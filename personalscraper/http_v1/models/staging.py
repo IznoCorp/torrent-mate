@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 from pydantic import Field, WithJsonSchema
 
 from personalscraper.app.acts.service import NotTried, QuarantinedAnswer, QueuedAct
-from personalscraper.app.tunnels.quarantine import Quarantined, QuarantineKept
+from personalscraper.app.tunnels.quarantine import GivenBack, LeftKept, Quarantined, QuarantineKept
 from personalscraper.app.tunnels.read_model import StagingBuckets
 from personalscraper.app.tunnels.staged_contents import Confirmed, StagedVideo
 from personalscraper.app.tunnels.staging import Contents, Destination, Discarded, Enqueued
@@ -182,6 +182,7 @@ class QuarantinedModel(ContractModel):
         state: What it holds now: handed back with its deletion, which refuses anything else.
         kept: Why it would not be deleted; ``None`` when it would.
         deletion_queued: Whether its deletion is asked already, and waits its turn or runs.
+        former: Whether it is what a correction moved out of a library folder: ``returnQuarantined`` gives it back.
     """
 
     id: str
@@ -193,6 +194,7 @@ class QuarantinedModel(ContractModel):
     state: str
     kept: _KeptOrNone
     deletion_queued: bool
+    former: bool
 
     @classmethod
     def from_entry(cls, entry: Quarantined, *, deletion_queued: bool) -> QuarantinedModel:
@@ -215,6 +217,7 @@ class QuarantinedModel(ContractModel):
             state=entry.state,
             kept=entry.kept,
             deletion_queued=deletion_queued,
+            former=entry.former,
         )
 
 
@@ -238,6 +241,42 @@ class QuarantinedChoice(ContractModel):
 
     id: str
     state: str
+
+
+class ReturnedFileModel(ContractModel):
+    """A file ``returnQuarantined`` left where it is kept.
+
+    Attributes:
+        name: The name it had in its folder.
+        reason: Why it stays.
+    """
+
+    name: str
+    reason: LeftKept
+
+
+class ReturnQuarantinedResult(ContractModel):
+    """``returnQuarantined``'s answer.
+
+    Attributes:
+        back: The files in their folder again, by the name they have there now.
+        kept: Those still kept.
+    """
+
+    back: list[str]
+    kept: list[ReturnedFileModel]
+
+    @classmethod
+    def from_given(cls, given: GivenBack) -> ReturnQuarantinedResult:
+        """Map what the service gave back.
+
+        Args:
+            given: Its answer.
+
+        Returns:
+            The body.
+        """
+        return cls(back=list(given.back), kept=[ReturnedFileModel(name=name, reason=why) for name, why in given.kept])
 
 
 class DeleteQuarantinedAsk(ContractModel):

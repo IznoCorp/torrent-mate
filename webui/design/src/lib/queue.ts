@@ -36,7 +36,8 @@ import { toast } from "./shell-doors";
 import type { QueueCard } from "./engine-queue";
 import type { Schemas } from "./contract-schemas";
 import { store } from "./store-access";
-import { aimOf, DECISIONS_KEY, decisionHeldWaits, NotAssociable, type Aim, type Delivered, type Identity, type Subject } from "./decision-resolution";
+import { IDENTITY_ADDRESS } from "./library-identity";
+import { aimOf, DECISIONS_KEY, decisionHeldWaits, NotAssociable, subjectName, type Aim, type Delivered, type Identity, type Subject } from "./decision-resolution";
 import { isSetAside, setAsideInQueue } from "./set-aside";
 import { acquisitionKey } from "./arrival-slots";
 
@@ -114,7 +115,7 @@ type Which = (card: QueueCard) => boolean;
 const ofSubject = (subject: Subject): Which => (card) =>
   subject === null ? false
     : typeof subject === "string" ? card.mediaId === subject
-    : subject.journeyId !== null && card.mediaId == null && card.journeyId === subject.journeyId;
+    : "journeyId" in subject && subject.journeyId !== null && card.mediaId == null && card.journeyId === subject.journeyId;
 
 /**
  * The card of one wanted row: the id its act carries, never the title two cards share.
@@ -638,7 +639,8 @@ export const REPLAY_REFRESHES: readonly {
  */
 function resolveOutcome(sending: Promise<Delivered>): Promise<ResolveOutcome> {
   return sending.then(
-    (applied): ResolveOutcome => (applied === "resolved" ? "identified" : applied),
+    (applied): ResolveOutcome =>
+      typeof applied === "object" ? { refused: applied.partly } : applied === "resolved" ? "identified" : applied,
     (refusal): ResolveOutcome => {
       const reason = refusal instanceof NotAssociable ? refusal.message : isRequestFailure(refusal) ? failureWords(refusal) : undefined;
       return reason === undefined ? "refused" : { refused: reason };
@@ -712,6 +714,13 @@ export function installQueueActions(queryClient: QueryClient): void {
     void queryClient.invalidateQueries({ queryKey: stagingKey(scenario) });
     void queryClient.invalidateQueries({ queryKey: queueKey(scenario) });
     if (aim.applied !== "continued") void queryClient.invalidateQueries({ queryKey: DECISIONS_KEY });
+    // WHAT WAS SHOWN OF A LIBRARY MEDIUM IS NO LONGER WHAT IS THERE: opened again, it is read again.
+    if (aim.path === IDENTITY_ADDRESS) {
+      queryClient.removeQueries({ queryKey: [IDENTITY_ADDRESS] });
+      // ONE OF ITS FOLDERS WAS TAKEN BY SOMETHING ELSE MEANWHILE and is as it was: « identifié » would hide it.
+      const { corrected, folders } = answer as { corrected: number; folders: number };
+      if (corrected < folders) return { partly: i18next.t("verbs.decision.partlyCorrected", { count: corrected, folders }) };
+    }
     return aim.applied;
   };
 
@@ -790,7 +799,7 @@ export function installQueueActions(queryClient: QueryClient): void {
       };
       return heldActions.hold({
         // THE FOLDER'S OWN ID, which two cards of one title do not share; a card naming none is refused at the send.
-        key: subject === null || typeof subject === "string" ? subject ?? "" : subject.decisionId,
+        key: subjectName(subject),
         scope: scenario,
         send: async (leaving) => {
           const outcome = await resolveOutcome(deliver(scenario, restore, () => leave(leaving)));

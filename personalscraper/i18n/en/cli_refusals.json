@@ -104,6 +104,8 @@
     "folder_unreadable": "One of this medium's folders cannot be read whole: nothing was done.",
     "folders_changed": "The folders of this medium changed since they were shown: nothing was done. Read them again, then decide.",
     "locked": "The pipeline holds the library: try again when the run ends; nothing was deleted.",
+    "disk_away": "The disk “{{disk}}” is not connected: this medium cannot be corrected for now. Nothing changed.",
+    "id_elsewhere": "“{{title}}” is already this medium in the library, in the folder “{{folder}}”: nothing changed. Correct or delete that other folder first, or choose another medium.",
     "obligations_unreadable": "The seeding obligations cannot be read: nothing was deleted while what a tracker is still owed is unknown.",
     "unavailable": "The library index (library.db) is unreadable or absent; nothing was read or changed."
   },
@@ -217,5 +219,9 @@
   "act": {
     "unknown": "This request is no longer queued: it was cancelled, or it is no longer kept.",
     "started": "Too late to cancel: this request already started."
+  },
+  "quarantine": {
+    "not_returnable": "This item does not say which library folder it came from: it cannot be given back.",
+    "folder_gone": "The folder these files came from is no longer in its place: nothing was given back, they are still kept."
   }
 }

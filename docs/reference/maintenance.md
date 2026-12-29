@@ -362,7 +362,18 @@ by `AcquisitionChanged` when it comes. A failure waits 1, 3, 12 then 24 h, « no
 five seconds at most for its providers.
 
 A trailer the correction of a medium finds is removed with the former medium's other files when the application recorded
-writing it (`written_file`, migration 039); one filed before that migration stays and must be deleted by hand.
+writing it (`written_file`, migration 039); one filed before that migration is set aside with them.
+
+## What a correction set aside
+
+The files a correction moved out of a library folder without knowing whose they were (`scraping.md`, « Corrected
+identity ») are listed in Maintenance's quarantine beside the staging's entries (`former` true), from every disk's
+`.torrentmate-kept`. They stay on their disk because the staging's quarantine is on another volume: reaching it would be a
+copy then a deletion, never a rename. An entry is deleted as the others are, or given back (`returnQuarantined`): each
+file returns under the name its medium bears today, in exchange for what the correction put there, which is deleted when
+the application is proved to have written it and kept in its stead otherwise. A sheet that names another medium than the
+folder's stays kept (`names_another`): correct the folder first. The folder moved to another disk, or gone, is refused
+(`quarantine.folder_gone`). A place whose record cannot be read is listed and cannot be given back.
 
 ## The push of « À traiter »
 

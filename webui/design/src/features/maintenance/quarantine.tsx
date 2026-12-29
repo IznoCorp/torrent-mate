@@ -5,7 +5,10 @@
 // names them. An entry a torrent still has its files in is listed with that reason and cannot be chosen: the server
 // judges it again at the act, whatever this list said. One whose deletion waits its turn says so and cannot be chosen
 // again: asked twice, it would only join the act listed above.
-import { useState, type ReactElement } from "react";
+//
+// BESIDE THEM, WHAT A CORRECTION MOVED OUT OF A LIBRARY FOLDER, kept on its own disk: deleted as the others are, or
+// given back to its folder.
+import { Fragment, useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { useRights } from "../../lib/account";
 import { sizeOf } from "../../lib/byte-size";
@@ -15,7 +18,7 @@ import { QueuedActs } from "../../ui/queued-acts";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { actionButton, option, optionLabel, optionList, optionMark, section, sectionHeading } from "../../ui/variants";
 import { guidance } from "../../ui/variants/layout";
-import { askToEmpty, type QuarantinedEntry } from "./quarantine-act";
+import { askToEmpty, askToReturn, type QuarantinedEntry } from "./quarantine-act";
 import { useQuarantine } from "./queries";
 
 /** The acts asked from this list. */
@@ -31,7 +34,7 @@ export function entryLine(entry: QuarantinedEntry, t: (key: string, options?: Re
   const said = (key: string, options?: Record<string, string | number>) => t(`screens.maintenance.quarantine.${key}`, options);
   return [
     said("holds", { count: entry.files, size: sizeOf(entry.sizeBytes) }),
-    entry.origin === null ? said("originUnknown") : said("origin", { origin: entry.origin }),
+    entry.origin === null ? said("originUnknown") : said(entry.former ? "formerOrigin" : "origin", { origin: entry.origin }),
     ...(entry.setAsideAt === null ? [] : [said("since", { when: dayStampOf(entry.setAsideAt) })]),
   ].join(" · ");
 }
@@ -87,8 +90,8 @@ export function QuarantineSection(): ReactElement {
       {entries.length === 0 ? null : (
         <div className={`${optionList()} quarantine`} data-part="quarantine">
           {entries.map((entry) => (
+            <Fragment key={entry.id}>
             <button
-              key={entry.id}
               type="button"
               className={`${option()} check`}
               data-part="quarantine/entry"
@@ -106,6 +109,15 @@ export function QuarantineSection(): ReactElement {
                 {entry.kept === null || entry.deletionQueued ? null : <small data-part="quarantine/kept">{quarantineKeptWords(entry.kept)}</small>}
               </span>
             </button>
+            {/* WHAT A CORRECTION MOVED OUT OF A FOLDER GOES BACK TO IT: it was moved without knowing whose it was. */}
+            {mayDelete && entry.former && !entry.deletionQueued ? (
+              <button type="button" className={actionButton({ kind: "cardFoot" })} data-part="quarantine/return"
+                aria-label={t("screens.maintenance.quarantine.giveBackOf", { title: entry.title })}
+                onClick={(event) => askToReturn(entry, event.currentTarget)}>
+                {t("screens.maintenance.quarantine.giveBack")}
+              </button>
+            ) : null}
+            </Fragment>
           ))}
           {mayDelete ? (!entries.some(canGo) ? null : (
             <button

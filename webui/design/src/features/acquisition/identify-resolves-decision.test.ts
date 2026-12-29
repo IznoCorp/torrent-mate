@@ -7,12 +7,13 @@
 // WHAT MAKES THIS NON-VACUOUS. The chain is run whole with the REAL queue and the REAL add verb: only the
 // network (`send`) and the screen's plumbing are stubbed, so what is asserted is the request that leaves
 // and the sentence said once it answered — never what a helper returns.
+import type { FolderIdentity, IdentityTarget } from "../../lib/library-identity";
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const verbs = vi.hoisted(() => new Map<string, (value: string, element?: HTMLElement) => void>());
 const sent = vi.hoisted(() => [] as { method: string; address: string; body: unknown }[]);
-const answer = vi.hoisted(() => ({ refuse: false as boolean | object }));
+const answer = vi.hoisted(() => ({ refuse: false as boolean | object, body: { ok: true } as object }));
 // What the SERVER answers the decisions read with.
 const server = vi.hoisted(() => ({ pending: [] as unknown[], settled: [] as unknown[], fails: false as boolean | object }));
 const said = vi.hoisted(() => [] as string[]);
@@ -32,7 +33,7 @@ vi.mock("../../lib/query-client", () => {
     sent.push({ method, address, body });
     if (outbox.keeps) return Symbol.for("test-held");
     if (answer.refuse) throw answer.refuse === true ? new Error("refused") : answer.refuse;
-    return { ok: true };
+    return answer.body;
   };
   return {
   HELD: Symbol.for("test-held"),
@@ -74,6 +75,7 @@ doors.fillBridgeDoor({ back: () => undefined, rewind: () => void moves.made.push
 >[0]);
 const { installQueueActions, queueKey, stagingKey } = await import("../../lib/queue");
 const { installDecisionLookup } = await import("./decision-queries");
+const { identityQuery } = await import("../../lib/library-identity");
 await import("./add-verbs");
 await import("./resolution-verbs");
 
@@ -122,6 +124,12 @@ const JOURNEY = "journey-of-the-correction";
 const FILED_CARD = { title: "Chernobyl", mediaId: null, journeyId: JOURNEY };
 const FILED = { ...WAITING, folder: LIBRARY_FOLDER, mediaId: null, journeyId: JOURNEY };
 
+/** What its screen showed before the choice: the files that leave the folder, and their state. */
+const SHOWN = {
+  kind: "show", title: "Chernobyl", year: 2019, seen: "state-shown", candidates: [],
+  folders: [{ path: LIBRARY_FOLDER, disk: "disk", files: [{ name: "tvshow.nfo", part: "sheet" }], standing: null }],
+} as unknown as FolderIdentity;
+
 /**
  * The queue's cache with a filed medium whose correction waits.
  *
@@ -133,6 +141,7 @@ function arrangeFiled(): QueryClient {
   client.setQueryData(stagingKey(""), { stuck: [FILED_CARD], moving: [], settled: [] });
   server.pending = [FILED];
   client.setQueryData(["/api/v1/decisions/"], { pending: [FILED], settled: [] });
+  client.setQueryData(identityQuery({ decisionId: DECISION }).queryKey, SHOWN);
   installQueueActions(client);
   installDecisionLookup(client);
   return client;
@@ -146,6 +155,7 @@ beforeEach(() => {
   said.length = 0;
   Object.assign(moves, { made: [], at: "/add" });
   answer.refuse = false;
+  answer.body = { ok: true };
   server.settled = [];
   state.current = { resolveTarget: FOLDER, resolveMedium: MEDIUM, page: "add" };
 });
@@ -448,10 +458,55 @@ describe("the correction of a filed medium, which no staged medium names", () =>
 
     expect(sent).toEqual([{
       method: "POST",
-      address: `/api/v1/decisions/${DECISION}/resolve`,
-      body: { provider: "tvdb", providerId: 360893, via: "search_override", title: "Chernobyl" },
+      address: "/api/v1/library/identity",
+      body: { decisionId: DECISION, provider: "tvdb", providerId: 360893, via: "search_override", title: "Chernobyl", seen: "state-shown" },
     }]);
     expect(said.at(-1)).toBe("verbs.acquisition.identified");
+  });
+
+  // THE CHOICE MOVES THEM: nothing leaves over files the reader was not shown.
+  it("sends nothing while the files it moves have not been shown, and says so", async () => {
+    const client = arrangeFiled();
+    client.removeQueries({ queryKey: identityQuery({ decisionId: DECISION }).queryKey });
+    state.current = { resolveTarget: LIBRARY_FOLDER, resolveMedium: undefined, page: "add" };
+
+    verbs.get("add")?.("0");
+    await settled();
+
+    expect([sent, said]).toEqual([[], ["verbs.decision.filesUnseen"]]);
+  });
+
+  it.each([
+    ["its sheet's medium", { ref: { provider: "tvdb", providerId: "1" }, kind: "show" }],
+    ["its folder", { folder: LIBRARY_FOLDER }],
+  ] as [string, IdentityTarget][])("corrects a medium no decision names, by %s", async (_by, target) => {
+    const client = arrangeFiled();
+    client.setQueryData(["/api/v1/decisions/"], { pending: [], settled: [] });
+    client.setQueryData(identityQuery(target).queryKey, SHOWN);
+    state.current = {
+      resolveTarget: LIBRARY_FOLDER, resolveMedium: undefined, page: "add", resolveCorrection: { folder: LIBRARY_FOLDER, target },
+    };
+
+    verbs.get("add")?.("0");
+    await settled();
+
+    expect(sent).toEqual([{
+      method: "POST", address: "/api/v1/library/identity",
+      body: { ...target, provider: "tvdb", providerId: 360893, via: "search_override", title: "Chernobyl", seen: "state-shown" },
+    }]);
+    // READ AGAIN IF IT IS OPENED AGAIN: what was shown is no longer there.
+    expect(client.getQueryData(identityQuery(target).queryKey)).toBeUndefined();
+  });
+
+  it("never says « identified » of a medium one of whose folders was left as it was", async () => {
+    arrangeFiled();
+    state.current = { resolveTarget: LIBRARY_FOLDER, resolveMedium: undefined, page: "add" };
+    answer.body = { corrected: 1, folders: 2 };
+
+    verbs.get("add")?.("0");
+    await settled();
+
+    expect(said).toEqual(["verbs.decision.partlyCorrected"]);
   });
 
   it("puts the card back when the server refuses", async () => {
@@ -481,7 +536,8 @@ describe("the correction of a filed medium, which no staged medium names", () =>
     }
 
     expect(sent.map(({ address, body }) => [address, body])).toEqual([[
-      `/api/v1/decisions/${DECISION}/resolve`, { provider: "tmdb", providerId: 87108, via: "pick", title: "Chernobyl" },
+      "/api/v1/library/identity",
+      { decisionId: DECISION, provider: "tmdb", providerId: 87108, via: "pick", title: "Chernobyl", seen: "state-shown" },
     ]]);
   });
 

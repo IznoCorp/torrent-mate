@@ -7,7 +7,8 @@
     "sizeBytes": 8804682956,
     "files": 5,
     "state": "seed-1",
-    "kept": null
+    "kept": null,
+    "former": false
   },
   {
     "id": "Example Show (2021) [1785758400]",
@@ -17,7 +18,8 @@
     "sizeBytes": 3435973837,
     "files": 12,
     "state": "seed-2",
-    "kept": null
+    "kept": null,
+    "former": false
   },
   {
     "id": "Sample.Release.1080p",
@@ -27,6 +29,7 @@
     "sizeBytes": 1503238553,
     "files": 1,
     "state": "seed-3",
-    "kept": "torrent_held"
+    "kept": "torrent_held",
+    "former": false
   }
 ]

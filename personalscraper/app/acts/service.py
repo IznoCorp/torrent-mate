@@ -511,7 +511,7 @@ class HandActs:
             target=entry_id,
             title=self._quarantine.title_of(entry_id),
             confirmed={"entry": entry_id, "state": seen},
-            paths=(str(self._quarantine.root / entry_id),),
+            paths=(str(self._quarantine.path_of(entry_id) or self._quarantine.root / entry_id),),
         )
         return self._queue(actor, act)
 

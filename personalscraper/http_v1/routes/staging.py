@@ -36,12 +36,14 @@ from personalscraper.http_v1.models.staging import (
     DiscardedModel,
     EnqueueAsk,
     EnqueuedModel,
+    QuarantinedChoice,
     QuarantinedDeletion,
     QuarantinedModel,
     QuarantineModel,
     ReclassifiedModel,
     ReclassifyAsk,
     RemovalAsk,
+    ReturnQuarantinedResult,
     StagingBucketsModel,
     StagingDestinationModel,
 )
@@ -332,6 +334,40 @@ def delete_quarantined(
     """
     answers = app_services.acts.delete_quarantined(signed_in, [(one.id, one.state) for one in ask.entries])
     return DeleteQuarantinedResult(entries=[QuarantinedDeletion.from_answer(one) for one in answers])
+
+
+@router.post(
+    "/staging/quarantine/return",
+    operation_id="returnQuarantined",
+    response_model=ReturnQuarantinedResult,
+    status_code=200,
+    responses=_VERB_RESPONSES,
+)
+def return_quarantined(
+    ask: QuarantinedChoice,
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> ReturnQuarantinedResult:
+    """Give a library folder back the files its correction moved out of it.
+
+    Args:
+        ask: The entry, as it was shown.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        What became of each file.
+
+    Raises:
+        AppNotFound: ``media.not_found`` when nothing of that name is kept.
+        AppConflict: ``quarantine.not_returnable``, ``quarantine.folder_gone``, ``library.folders_changed``,
+            ``library.locked`` or ``library.folder_unreadable``.
+        AppUnavailable: ``library.unavailable`` when the journal does not answer, or
+            ``staging.quarantine_unreadable`` when what is kept is not known.
+    """
+    with staged_answers():
+        given = app_services.tunnels.quarantine.give_back(signed_in, ask.id, seen=ask.state)
+    return ReturnQuarantinedResult.from_given(given)
 
 
 @router.post(

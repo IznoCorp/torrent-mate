@@ -1386,7 +1386,29 @@
         "pick": "choisi dans la liste",
         "search_override": "trouvé par une recherche manuelle"
       },
-      "subject": "les décisions en attente"
+      "subject": "les décisions en attente",
+      "correctHint": "Choisissez ce qu'est vraiment ce média.",
+      "identitySubject": "ce que contient ce dossier",
+      "former": {
+        "heading_one": "{{count}} fichier sera mis de côté",
+        "heading_other": "{{count}} fichiers seront mis de côté",
+        "note": "Ils portent des noms que l'application donne elle-même, et rien ne dit s'ils viennent d'elle ou de vous. Votre choix les sort du dossier sans en supprimer aucun : la page Maintenance permet de les rendre.",
+        "none": "Le choix refait la fiche et les images, et renomme le dossier. Vos vidéos et vos sous-titres ne bougent pas.",
+        "several_one": "Ce média est dans {{count}} dossier.",
+        "several_other": "Ce média est dans {{count}} dossiers : votre choix les corrige tous.",
+        "others_one": "Voir {{count}} autre fichier",
+        "others_other": "Voir les {{count}} autres fichiers",
+        "part": {
+          "sheet": "Fiche",
+          "poster": "Affiche",
+          "landscape": "Image de fond",
+          "season_poster": "Affiche de saison",
+          "episode_sheet": "Fiche d'épisode",
+          "episode_image": "Vignette d'épisode",
+          "trailer": "Bande-annonce",
+          "plex_hint": "Repère pour Plex"
+        }
+      }
     },
     "system": {
       "errorSubject": "l'état de la machine",
@@ -1942,7 +1964,7 @@
       "gridLabel": "Grille",
       "unidentifiedHeading_one": "Sans identité · {{count}} dossier",
       "unidentifiedHeading_other": "Sans identité · {{count}} dossiers",
-      "unidentifiedNote": "Ces dossiers sont dans la médiathèque sans identifiant de fournisseur : ils n'ont ni fiche ni action ici. Leur chemin permet de les retrouver sur le disque.",
+      "unidentifiedNote": "Ces dossiers sont dans la médiathèque sans identifiant de fournisseur : ils n'ont pas de fiche. Dites ce qu'ils sont, et ils en auront une. Leur chemin permet de les retrouver sur le disque.",
       "unidentifiedNoPath": "chemin non enregistré",
       "incompleteTitle": "Séries incomplètes",
       "incompleteEpisodes": "{{owned}}/{{all}} épisodes",
@@ -2058,7 +2080,9 @@
         "keptPartly": "Une partie des fichiers a été supprimée avant l'échec.",
         "close": "Fermer"
       },
-      "farLoadError": "Ces titres n'ont pas pu être chargés."
+      "farLoadError": "Ces titres n'ont pas pu être chargés.",
+      "unidentifiedAct": "Identifier",
+      "unidentifiedActOf": "Identifier {{title}}"
     },
     "acquisition": {
       "tabNow": "En cours",
@@ -2606,8 +2630,8 @@
         "heading": "Quarantaine",
         "errorSubject": "la quarantaine",
         "empty": "La quarantaine est vide : rien n'a été mis de côté.",
-        "guidance_one": "{{count}} dossier mis de côté occupe {{size}} dans la zone de tri. Choisissez ce qui peut être supprimé.",
-        "guidance_other": "{{count}} dossiers mis de côté occupent {{size}} dans la zone de tri. Choisissez ceux qui peuvent être supprimés.",
+        "guidance_one": "{{count}} élément mis de côté occupe {{size}}. Choisissez ce qui peut être supprimé.",
+        "guidance_other": "{{count}} éléments mis de côté occupent {{size}}. Choisissez ceux qui peuvent être supprimés.",
         "holds_one": "{{size}}, {{count}} fichier",
         "holds_other": "{{size}}, {{count}} fichiers",
         "origin": "venait de {{origin}}",
@@ -2650,7 +2674,24 @@
           "fold": "Replier la liste",
           "act": "Supprimer définitivement",
           "cancel": "Annuler"
-        }
+        },
+        "formerOrigin": "écartés quand l'identité a été corrigée, venaient de {{origin}}",
+        "giveBack": "Rendre au dossier",
+        "giveBackOf": "Rendre les fichiers de {{title}} à leur dossier",
+        "givingBack": "Restitution des fichiers de « {{title}} »…",
+        "returnRefused": "Ces fichiers n'ont pas pu être rendus : ils sont toujours gardés.",
+        "returned_one": "{{count}} fichier de « {{title}} » est de retour dans son dossier.",
+        "returned_other": "{{count}} fichiers de « {{title}} » sont de retour dans leur dossier.",
+        "returnedNone": "Aucun fichier de « {{title}} » n'a été rendu.",
+        "stillKept_one": "{{count}} fichier reste gardé : il nomme l'ancien média. Corrigez d'abord l'identité du dossier pour le reprendre.",
+        "stillKept_other": "{{count}} fichiers restent gardés : ils nomment l'ancien média. Corrigez d'abord l'identité du dossier pour les reprendre.",
+        "returnConfirm": {
+          "heading": "Rendre ces fichiers à leur dossier ?",
+          "text": "Chacun reprend sa place, sous le nom que le média porte aujourd'hui. L'image que l'application avait mise à sa place est supprimée ; un fichier à vous est gardé ici en échange.",
+          "act": "Rendre les fichiers",
+          "cancel": "Annuler"
+        },
+        "returnUnknown": "Aucune réponse n'est arrivée : la liste dit ce qui est encore gardé."
       },
       "journal": "Journal des modifications",
       "loadErrorLead": "Impossible de charger la suite.",
@@ -3577,7 +3618,8 @@
       "when": "Quand",
       "state": "Décision",
       "notApplied": "Ce choix n'est pas appliqué : le dossier garde l'identité qu'il avait.",
-      "correct": "Corriger"
+      "correct": "Corriger",
+      "none": "Aucune identification n'est enregistrée pour ce média : il a été rangé par une version précédente, ou à la main."
     },
     "card": {
       "subtitlesAccepted": "VOSTFR acceptée",
@@ -4605,7 +4647,12 @@
         "gone": "Cette identification n'est plus sur le serveur : il n'y a plus rien à corriger.",
         "conflict": "L'état de ce média a changé entre-temps : rouvrez sa fiche et réessayez.",
         "other": "Le serveur a refusé la correction."
-      }
+      },
+      "opening": "Lecture de ce que contient ce dossier…",
+      "openingRefused": "Ce média n'a pas pu être lu : rien n'a changé.",
+      "filesUnseen": "Les fichiers de ce dossier n'ont pas encore été affichés : rouvrez cette page, puis choisissez.",
+      "partlyCorrected_one": "{{count}} dossier corrigé sur {{folders}} : un autre travail tenait le reste, qui n'a pas changé. Rouvrez la fiche du média pour le corriger.",
+      "partlyCorrected_other": "{{count}} dossiers corrigés sur {{folders}} : un autre travail tenait le reste, qui n'a pas changé. Rouvrez la fiche du média pour le corriger."
     },
     "library": {
       "sorted": "Trié par {{way}}.",
@@ -4754,7 +4801,7 @@
       "completionNotOffered": "« {{title}} » : la recherche de cette série n'est pas lancée depuis votre compte, rien n'est cherché.",
       "tmdbConnected": "Compte TMDB connecté — la réserve se remplit, vos notes sont lues.",
       "identified": "« {{target}} » identifié comme {{medium}} — le scrape reprend, aucun suivi créé.",
-      "identifyRefused": "« {{target}} » n'a pas pu être identifié : le serveur a refusé, le dossier reste à traiter.",
+      "identifyRefused": "« {{target}} » n'a pas pu être identifié : le serveur a refusé, rien n'a changé.",
       "continuedNotIdentified": "« {{target}} » reprend sans identification : aucune décision n'attendait ce dossier, « {{title}} » n'a pas été appliqué.",
       "decisionsUnread": "« {{target}} » reprend sans identification : les décisions en attente n'ont pas pu être lues, « {{title}} » n'a pas été appliqué.",
       "keptNotIdentified": "Le réseau est revenu et le dossier a repris, mais « {{title}} » n'a pas pu lui être appliqué : choisissez-le de nouveau dans « À traiter ».",
@@ -5558,6 +5605,8 @@
     },
     "library": {
       "locked": "Le pipeline est en cours : la médiathèque ne se modifie pas pendant qu'il tourne. Réessayez à la fin de l'exécution.",
+      "disk_away": "Le disque « {{disk}} » n'est pas branché : ce média ne peut pas être corrigé pour l'instant. Rien n'a changé.",
+      "id_elsewhere": "« {{title}} » est déjà ce média dans la médiathèque, dans le dossier « {{folder}} » : rien n'a changé. Corrigez ou supprimez d'abord cet autre dossier, ou choisissez un autre média.",
       "obligations_unreadable": "Les obligations de partage sont illisibles : rien n'est supprimé tant qu'on ne sait pas ce qu'un tracker attend encore.",
       "unavailable": "La médiathèque est indisponible : le serveur ne peut pas la lire pour le moment. Réessayez dans un instant.",
       "folders_changed": "Les dossiers de ce média ont changé depuis leur affichage : rien n'a été fait. Relisez-les, puis décidez.",
@@ -5690,6 +5739,10 @@
       "not_found": "Cette règle n'existe plus, ou ne propose plus ce titre : rien n'a été changé.",
       "already_exists": "Vous avez déjà la règle {{label}} sur ce critère : modifiez-la plutôt.",
       "too_many": "Vous avez déjà {{count}} règles, le maximum : supprimez-en une pour en créer une autre."
+    },
+    "quarantine": {
+      "not_returnable": "Cet élément ne dit pas de quel dossier de la médiathèque il vient : il ne peut pas y être rendu.",
+      "folder_gone": "Le dossier d'où viennent ces fichiers n'est plus à sa place : rien n'a été rendu, ils sont toujours gardés."
     }
   },
   "push": {

@@ -29,10 +29,10 @@ vi.mock("../../lib/query-client", async (original) => ({
 }));
 
 const { QuarantineSection } = await import("./quarantine");
-const { askToEmpty } = await import("./quarantine-act");
+const { askToEmpty, askToReturn } = await import("./quarantine-act");
 
 const entry = (id: string, over: Partial<QuarantinedEntry> = {}): QuarantinedEntry => ({
-  id, title: id, origin: `001-MOVIES/${id}`, setAsideAt: 1786190400, sizeBytes: 2 ** 30, files: 3, state: `state-${id}`, kept: null, deletionQueued: false, ...over,
+  id, title: id, origin: `001-MOVIES/${id}`, setAsideAt: 1786190400, sizeBytes: 2 ** 30, files: 3, state: `state-${id}`, kept: null, deletionQueued: false, former: false, ...over,
 });
 
 /** The section as drawn over what the quarantine answered. */
@@ -160,5 +160,37 @@ describe("deleting what was chosen", () => {
     seen.answer = { status: 409, code: "nothing.known" };
     await empty([entry("Heat (1995)")]);
     expect(seen.toasts.at(-1)).toMatch(/rien n.a été supprimé/); // french-ok: the words of the catalogue
+  });
+});
+
+// A CORRECTION MOVED THEM without knowing whose they were: what is a person's goes back to its folder.
+describe("giving a corrected folder its files back", () => {
+  const kept = entry("Heat (1995)", { former: true, origin: "Disk1:films/Heat (1995)" });
+
+  it("is offered on what a correction moved alone, to an account that may, and says where it came from", () => {
+    const html = drawn([kept, entry("Release")]);
+    expect(html.match(/data-part="quarantine\/return"/g)).toHaveLength(1);
+    expect(html).toContain("venaient de Disk1:films/Heat (1995)");
+    expect(drawn([{ ...kept, deletionQueued: true }])).not.toContain("quarantine/return");
+    seen.may = false;
+    expect(drawn([kept])).not.toContain("quarantine/return");
+  });
+
+  it("asks first, then says how many are back and why the others are not", async () => {
+    seen.answer = { back: ["poster.jpg", "landscape.jpg"], kept: [{ name: "movie.nfo", reason: "names_another" }] };
+    askToReturn(kept);
+    expect(seen.sent).toEqual([]);
+    await (seen.opened[0] as DialogDescriptor).actions[0].run!();
+
+    expect(seen.sent).toEqual([["POST", "/api/v1/staging/quarantine/return", { id: "Heat (1995)", state: "state-Heat (1995)" }]]);
+    expect(seen.toasts.at(-1)).toContain("2 fichiers de « Heat (1995) » sont de retour"); // french-ok: the words of the catalogue
+    expect(seen.toasts.at(-1)).toContain("1 fichier reste gardé"); // french-ok: the words of the catalogue
+  });
+
+  it("says a refusal, and that they are still kept", async () => {
+    seen.answer = { status: 409, code: "quarantine.folder_gone" };
+    askToReturn(kept);
+    await (seen.opened[0] as DialogDescriptor).actions[0].run!();
+    expect(seen.toasts.at(-1)).toBe(i18next.t("refusals.quarantine.folder_gone").replace(/\u00a0/g, " "));
   });
 });

@@ -4,6 +4,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import i18next from "i18next";
 import type { Schemas } from "./contract-schemas";
+import { IDENTITY_ADDRESS, identityName, shownIdentity, type IdentityTarget } from "./library-identity";
 import { isRequestFailure, read } from "./query-client";
 
 /** How an identity was reached: one the decision offered, or one a search found (`resolveDecision`'s `via`). */
@@ -30,8 +31,25 @@ export class NotAssociable extends Error {}
  */
 export type FiledDecision = { decisionId: string; journeyId: string | null };
 
-/** What an act of the arbitration is about: a staged medium by its id, a filed one by its decision, or nothing known. */
-export type Subject = string | FiledDecision | null;
+/** A medium of the library « Corriger » or « Identifier » opened, whatever was recorded of it. */
+export type LibraryMedium = { identity: IdentityTarget };
+
+/**
+ * What an act of the arbitration is about: a staged medium by its id, a filed one by its decision or by what its sheet
+ * names, or nothing known.
+ */
+export type Subject = string | FiledDecision | LibraryMedium | null;
+
+/**
+ * One name for a subject, for the acts that wait on it.
+ *
+ * @param subject The subject.
+ * @returns It; empty where nothing is known.
+ */
+export function subjectName(subject: Subject): string {
+  if (subject === null || typeof subject === "string") return subject ?? "";
+  return "identity" in subject ? identityName(subject.identity) : subject.decisionId;
+}
 
 /** The key the decisions are cached under (the address, deliberately: `features/acquisition/decision-queries.ts`). */
 export const DECISIONS_KEY = ["/api/v1/decisions/"];
@@ -40,10 +58,10 @@ export const DECISIONS_KEY = ["/api/v1/decisions/"];
 const LEFT: Schemas["DecisionState"] = "dismissed";
 
 /** The one send that answers a decision: its address, and the identity a resolve carries. */
-export type Resolution = { address: string; body?: Identity };
+export type Resolution = { address: string; body?: Identity & { seen?: string } };
 
 /** What a send came to: « unread » is a folder sent on without its identity, the decisions not read. */
-export type Delivered = "resolved" | "continued" | "held" | "unread";
+export type Delivered = "resolved" | "continued" | "held" | "unread" | { partly: string };
 
 /** What is read of a decision that waits. */
 type Waiting = { id: string; kind?: Schemas["PendingDecision"]["kind"] };
@@ -112,7 +130,8 @@ function answerOf({ kind, ...body }: Identity, waiting: Waiting | undefined): Id
 export function decisionHeldWaits(queryClient: QueryClient, subject: Subject): boolean {
   const held = queryClient.getQueryData<Partial<DecisionsRead>>(DECISIONS_KEY);
   return subject !== null && (held?.pending ?? []).some((decision) =>
-    typeof subject === "string" ? decision.mediaId === subject : decision.id === subject.decisionId);
+    typeof subject === "string" ? decision.mediaId === subject
+      : "decisionId" in subject && decision.id === subject.decisionId);
 }
 
 /**
@@ -147,15 +166,28 @@ export async function resolutionOf(
 }
 
 /**
- * What answers the decision of a filed medium: its resolve with the identity chosen, or its dismissal, which
- * leaves the medium as it was filed. There is no « continue »: nothing of it waits in the staging area.
+ * What answers a medium of the library: the identity chosen with the state its files were shown in, or the
+ * dismissal of its decision, which leaves the medium as it was filed. There is no « continue »: nothing of it waits
+ * in the staging area.
  *
- * @param queryClient The cache, which says the kind of the medium the decision is about.
- * @param filed The decision.
+ * NOTHING LEAVES WITHOUT THE FILES SHOWN: the choice moves them out of the folder. A decision whose medium the server
+ * says is no library's is a staged one's, no card of which was found: its own resolve answers it.
+ *
+ * @param queryClient The cache, which holds what was shown.
+ * @param filed The medium.
  * @param identity The identity the tap carried; none for « Laisser tel quel ».
  * @returns The send.
+ * @throws NotAssociable When its files were not shown.
  */
-export function filedAnswer(queryClient: QueryClient, filed: FiledDecision, identity: Identity | undefined): Resolution {
+export function filedAnswer(
+  queryClient: QueryClient, filed: FiledDecision | LibraryMedium, identity: Identity | undefined,
+): Resolution {
+  const target = "identity" in filed ? filed.identity : { decisionId: filed.decisionId };
+  const shown = shownIdentity(queryClient, target);
+  if (identity !== undefined && typeof shown === "object")
+    return { address: IDENTITY_ADDRESS, body: { ...target, ...answerOf(identity, { id: "", kind: shown.kind }), seen: shown.seen } };
+  if (!("decisionId" in filed) || (identity !== undefined && shown === undefined))
+    throw new NotAssociable(i18next.t("verbs.decision.filesUnseen"));
   const address = `/api/v1/decisions/${encodeURIComponent(filed.decisionId)}`;
   if (identity === undefined) return { address: `${address}/dismiss` };
   const held = queryClient.getQueryData<Partial<DecisionsRead>>(DECISIONS_KEY)?.pending;
@@ -163,7 +195,7 @@ export function filedAnswer(queryClient: QueryClient, filed: FiledDecision, iden
 }
 
 /** The one send an act of the arbitration makes, and what it comes to once the server took it. */
-export type Aim = { path: string; body: unknown; applied: Exclude<Delivered, "held"> };
+export type Aim = { path: string; body: unknown; applied: Exclude<Delivered, "held" | { partly: string }> };
 
 /**
  * What an act of the arbitration sends.

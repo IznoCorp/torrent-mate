@@ -98,6 +98,36 @@ export function settledDecisionOf(decisions: Decisions | undefined, subject: Dec
   return decisions.settled.find(known.length > 0 ? byId : byTitle) ?? null;
 }
 
+/** The providers a medium of the library is named at, the first that names it wins. */
+const PROVIDERS = ["tvdb", "tmdb", "imdb"];
+
+/**
+ * What names a medium the library holds, for the correction of its folders, whatever was decided of it.
+ *
+ * @param decisions The decisions read: one that waits on the medium is answered from its card.
+ * @param subject The medium.
+ * @returns `kind:provider:id`; null for a medium the library does not hold, or that its number does not name.
+ */
+export function sheetMedium(decisions: Decisions | undefined, subject: DecisionSubject): string | null {
+  if (subject.owned !== true || (subject.kind !== "movie" && subject.kind !== "show")) return null;
+  if (decisions?.pending.some((pending) => pending.title === subject.title)) return null;
+  const known = new Map(namesOf(subject));
+  const provider = PROVIDERS.find((one) => known.has(one));
+  return provider === undefined ? null : `${subject.kind}:${provider}:${known.get(provider)}`;
+}
+
+/** « Corriger » on a medium the library holds: it opens the screen its folders are corrected on, and writes nothing. */
+function CorrectMedium({ medium }: { medium: string }) {
+  const { t } = useTranslation();
+  const { icons } = useEngineDrawing();
+  return (
+    <button className={actionButton({ kind: "panelAction" })} data-part="decision/correct" data-library-correct={medium}>
+      <Icon paths={icons.search} />
+      {t("surfaces.decision.correct")}
+    </button>
+  );
+}
+
 /** The captions of the rows a decision is told in: its choice, among how many, by whom and when. */
 const CAPTIONS = ["chosen", "among", "by", "when"] as const;
 
@@ -134,7 +164,10 @@ function DecisionAwaited({ act }: { act: boolean }) {
  * (dev, 2026-12-29).
  *
  * @param props.subject The medium.
- * @returns The block, or null when the medium has no settled decision.
+ * A MEDIUM THE LIBRARY HOLDS WITH NO DECISION, filed by an earlier version or put there by hand, is told so and can be
+ * corrected all the same: its sheet said to correct it and offered no way to.
+ *
+ * @returns The block, or null when the medium has no settled decision and is not the library's.
  */
 export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
   const { t } = useTranslation();
@@ -144,7 +177,14 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
   const correctOffered = useRights().holds("pipeline.control");
   const decision = settledDecisionOf(data, subject);
   if (isPending && failureCount === 0 && subject.owned === true) return <DecisionAwaited act={correctOffered} />;
-  if (decision === null) return null;
+  const medium = correctOffered ? sheetMedium(data, subject) : null;
+  if (decision === null) return medium === null ? null : (
+    <section data-part="decision/none">
+      <h2 className={`${sectionHeading()} ${decisionHeadingPlace()}`} data-part="heading">{t("surfaces.decision.heading")}</h2>
+      <p className={ruleNote()}>{t("surfaces.decision.none")}</p>
+      <div className={sheetActions()}><CorrectMedium medium={medium} /></div>
+    </section>
+  );
   const state = decisionState(decision.state);
   const rows: [string, string, string][] = [
     decision.state === "resolved" && decision.choice
@@ -181,7 +221,8 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
       </div>
       {/* « CORRIGER », the block's one act (S5): its verb creates or re-opens
           the decision, then opens the candidates screen. */}
-      {correctOffered && correctable(decision, subject) ? <div className={sheetActions()}>
+      {medium !== null && decision.mediaId == null ? <div className={sheetActions()}><CorrectMedium medium={medium} /></div>
+        : correctOffered && correctable(decision, subject) ? <div className={sheetActions()}>
         <button
           className={actionButton({ kind: "panelAction" })}
           data-part="decision/correct"

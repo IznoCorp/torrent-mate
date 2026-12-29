@@ -11,7 +11,7 @@
 // (review of torrent-mate#989, finding 4).
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 
@@ -34,6 +34,8 @@ const held = vi.hoisted(() => ({
   pending: [] as unknown[],
   settled: [] as unknown[],
   state: {} as Record<string, unknown>,
+  asked: [] as string[],
+  identity: undefined as unknown,
   answer: undefined as unknown,
   refusal: undefined as unknown,
 }));
@@ -46,7 +48,12 @@ vi.mock("../../lib/query-client", () => ({
     if (held.answer !== undefined) return held.answer;
     return { ok: true, destination: "Docs", mediaId: "0a1b2c3d4e5f6071" };
   },
-  read: async () => [{ name: "Docs" }],
+  read: async (address: string, query?: URLSearchParams) => {
+    if (address !== "/api/v1/library/identity") return [{ name: "Docs" }];
+    held.asked.push(String(query));
+    if (held.refusal !== undefined) throw held.refusal;
+    return held.identity;
+  },
   isRequestFailure: (error: unknown) => error !== undefined && error === held.refusal,
   get sharedQueryClient() {
     return held.client;
@@ -118,6 +125,14 @@ function settledDecision(settledBy: "engine" | "operator", mediaId: string | nul
   };
 }
 
+/** What is read of a medium of the library before its correction. */
+function identity(over: Record<string, unknown> = {}) {
+  return {
+    kind: "show", title: "Furious", year: null, seen: "state", candidates: [],
+    folders: [{ path: FOLDER, disk: "Disk1", files: [{ name: "tvshow.nfo", part: "sheet" }], standing: null }], ...over,
+  };
+}
+
 /** A decision waiting, as the server serves it. */
 function pendingDecision(mediaId: string | null) {
   return { folder: FOLDER, mediaId, kind: "show", title: "Furious", reason: "low_confidence", at: 1, candidates: [] };
@@ -181,7 +196,7 @@ function drawnChoice(): string {
  * @param decision The settled decision.
  */
 async function correct(decision: ReturnType<typeof settledDecision>): Promise<void> {
-  const client = new QueryClient();
+  const client = held.client as QueryClient;
   client.setQueryData(["/api/v1/decisions/"], { pending: [], settled: [decision] });
   installCorrectVerb(client);
   held.verbs.get("decision-correct")?.(decision.id);
@@ -199,7 +214,8 @@ function drawnOn(kind: "movie" | "show" | null, ids: Record<string, number>): st
 }
 
 /** The candidates screen of the decision's folder, drawn in French. */
-const drawnScreen = (): string => renderToStaticMarkup(createElement(ResolutionScreen));
+const drawnScreen = (): string =>
+  renderToStaticMarkup(createElement(QueryClientProvider, { client: held.client as QueryClient }, createElement(ResolutionScreen)));
 
 /** The attributes of the screen's « Ce n'est pas un média » button, or null where it is not drawn. */
 function notMediaButton(markup: string): string | null {
@@ -208,6 +224,8 @@ function notMediaButton(markup: string): string | null {
 
 beforeEach(async () => {
   held.addressed.length = 0;
+  held.asked.length = 0;
+  held.identity = undefined;
   held.shown.length = 0;
   held.opened.length = 0;
   held.produced.length = 0;
@@ -247,26 +265,48 @@ describe("« Corriger » on an identification the engine made alone", () => {
 
   // OPENING WRITES NOTHING on a filed medium: re-opened by the tap, a screen looked at and left kept the film in
   // « À traiter » and took « Corriger » off its sheet (replay of 2026-12-28, second pass).
-  it.each(["engine", "operator"] as const)("only searches for a filed medium the %s identified, and opens it", async (by) => {
+  it.each(["engine", "operator"] as const)("only reads a filed medium the %s identified, names its files, and opens it", async (by) => {
     held.settled = [settledDecision(by, null)];
     expect(drawnBlock()).toContain('data-decision-correct="decision-7"');
-    held.answer = [{ provider: "tmdb", id: 334, title: "Magnolia", score: 0.5 }];
+    held.identity = identity({ candidates: [{ provider: "tmdb", id: 334, title: "Magnolia", score: 0.5, year: null, poster: null }] });
     await correct(settledDecision(by, null));
-    expect(held.addressed).toEqual(["POST /api/v1/decisions/decision-7/search"]);
+    expect(held.addressed).toEqual([]);
+    expect(held.asked).toEqual(["decisionId=decision-7&search=1"]);
     expect(held.opened).toEqual([FOLDER]);
     const drawn = drawnScreen();
     expect(drawn).toContain("Magnolia");
     expect(drawn).toContain(i18next.t("screens.resolution.correctBody").split("'")[0]);
     expect(drawn).not.toContain("data-leave");
+    // THE FILES BEFORE THE CANDIDATES: they are what the choice moves.
+    expect(drawn.indexOf("tvshow.nfo")).toBeGreaterThan(0);
+    expect(drawn.indexOf("tvshow.nfo")).toBeLessThan(drawn.indexOf("Magnolia"));
   });
 
-  it("offers what the decision offered when the search of a filed medium is refused", async () => {
-    held.refusal = { status: 503, detail: "", code: "provider.unavailable" };
-    const decision = settledDecision("engine", null);
-    await correct(decision);
-    expect(held.opened).toEqual([FOLDER]);
-    expect(held.shown).toEqual([]);
-    expect((held.state.resolveCorrection as { candidates: unknown }).candidates).toEqual(decision.candidates);
+  it("opens nothing on a medium that could not be read, and says why", async () => {
+    held.refusal = { status: 503, detail: "", code: "library.unavailable" };
+    await correct(settledDecision("engine", null));
+    expect(held.opened).toEqual([]);
+    expect(held.shown.at(-1)).toBe(i18next.t("refusals.library.unavailable"));
+  });
+
+  it("offers no choice on a medium whose disk is not there", async () => {
+    held.settled = [settledDecision("engine", null)];
+    held.identity = identity({ folders: [{ path: FOLDER, disk: "Disk2", files: [], standing: "disk_away" }] });
+    await correct(settledDecision("engine", null));
+    const drawn = drawnScreen();
+    expect(drawn).toContain("Disk2");
+    expect(drawn).not.toContain("data-manual");
+  });
+
+  it("folds the files of a show beyond the first ones, and names them all", async () => {
+    const files = Array.from({ length: 9 }, (_, episode) => ({ name: `Saison 01/S01E0${episode + 1}.nfo`, part: "episode_sheet" }));
+    held.settled = [settledDecision("engine", null)];
+    held.identity = identity({ folders: [{ path: FOLDER, disk: "Disk1", files, standing: null }] });
+    await correct(settledDecision("engine", null));
+    const drawn = drawnScreen();
+    for (const { name } of files) expect(drawn).toContain(name);
+    expect(drawn).toContain(i18next.t("screens.resolution.former.heading", { count: 9 }));
+    expect(drawn).toContain(i18next.t("screens.resolution.former.others", { count: 4 }));
   });
 
   it("draws a filed medium's settled decision, with no candidate, on a screen no « Corriger » opened", () => {
@@ -297,6 +337,35 @@ describe("« Corriger » on an identification the engine made alone", () => {
     tapRendered(drawnBlock(), "decision-correct");
     await settle();
     expect(held.addressed).toEqual([`POST /api/v1/staging/media/${MEDIUM}/enqueue`]);
+  });
+});
+
+describe("« Corriger » on a medium no decision was ever recorded for", () => {
+  const block = (over: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(DecisionBlock, {
+    subject: { title: "Furious", ids: { tvdb: 81189, imdb: "tt1" }, kind: "show", owned: true, ...over },
+  }));
+
+  it("is offered on the sheet of a medium the library holds, and opens it by what the sheet names", async () => {
+    installCorrectVerb(held.client as QueryClient);
+    held.identity = identity();
+    tapRendered(block(), "library-correct");
+    await settle();
+    expect(held.asked).toEqual(["provider=tvdb&providerId=81189&kind=show&search=1"]);
+    expect(held.addressed).toEqual([]);
+    expect(held.opened).toEqual([FOLDER]);
+    expect(drawnScreen()).toContain("tvshow.nfo");
+  });
+
+  it("is offered beside a decision too: every folder of the medium is corrected", () => {
+    held.settled = [{ ...settledDecision("operator", null), choice: { provider: "tvdb", id: 81189, title: "Furious", via: "pick", poster: null } }];
+    expect(block()).toContain('data-library-correct="show:tvdb:81189"');
+    expect(block()).not.toContain("data-decision-correct");
+  });
+
+  it("is not offered on what the library does not hold, nor while its question waits", () => {
+    expect(block({ owned: false })).toBe("");
+    held.pending = [pendingDecision(null)];
+    expect(block()).toBe("");
   });
 });
 

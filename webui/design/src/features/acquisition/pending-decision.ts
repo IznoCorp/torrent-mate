@@ -6,6 +6,7 @@
 // made them one — while `PendingDecision.mediaId` is, by the contract, the very id `QueueCard.mediaId`
 // serves for that folder.
 import type { QueueCard } from "../../lib/engine-queue";
+import type { IdentityTarget } from "../../lib/library-identity";
 import type { PendingDecision, SettledDecision } from "./types";
 
 /** What a card is joined to its decision by. */
@@ -81,28 +82,21 @@ export function pendingDecisionOf(
   );
 }
 
-/** What « Corriger » opened the screen with, on a filed medium: its settled decision, and what it can become. */
-export type Correction = { id: string; candidates: SettledDecision["candidates"] };
+/** What « Corriger » or « Identifier » opened the screen with: a medium of the library, and the folder it was opened on. */
+export type Correction = { folder: string; target: IdentityTarget };
 
 /**
- * The settled decision of a FILED medium the screen was opened to correct.
+ * The medium of the library the screen was opened to correct.
  *
- * It waits on nothing: only the act that opened the screen says it is being corrected.
+ * Nothing waits on it: only the act that opened the screen says it is being corrected.
  *
- * @param settled The settled decisions.
  * @param folder The folder the screen is opened on.
- * @param correction What « Corriger » opened the screen with, or nothing.
- * @returns The decision with those candidates, or null where the folder's is not being corrected.
+ * @param correction What the act opened the screen with, or nothing.
+ * @returns What is corrected, or null where the folder is not.
  */
-export function correctedDecisionOf(
-  settled: readonly SettledDecision[],
-  folder: string,
-  correction: unknown,
-): SettledDecision | null {
+export function correctedOf(folder: string, correction: unknown): IdentityTarget | null {
   const opened = correction as Correction | null | undefined;
-  const found = settled.find((entry) => entry.id === opened?.id && entry.mediaId === null &&
-    entry.folder.normalize("NFC") === folder.normalize("NFC"));
-  return found === undefined || !opened ? null : { ...found, candidates: opened.candidates };
+  return opened?.folder.normalize("NFC") === folder.normalize("NFC") ? opened.target : null;
 }
 
 /**

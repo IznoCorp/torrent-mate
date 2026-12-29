@@ -13,15 +13,20 @@
 //
 // A DECISION NAMING NONE IS A FILED MEDIUM'S, AND OPENING ITS SCREEN WRITES NOTHING. The re-opening went with
 // the tap: a screen looked at and left kept the film in « À traiter » as if nobody had recognised it, and its
-// sheet had lost the act. The screen opens on the settled decision, and the choice alone corrects it.
+// sheet had lost the act. The screen opens on what the medium's folders hold, and the choice alone corrects it.
+//
+// A MEDIUM NO DECISION NAMES IS CORRECTED THE SAME WAY, from its sheet, and a folder no id names from its row of the
+// library (« Identifier »).
 //
 // A refused call opens nothing, and says why in the interface's OWN sentence
 // for that kind of refusal — never the server's text, which is English and
 // written for a log (« reopenDecision is set to answer 404 »).
 import i18next from "i18next";
 import type { QueryClient } from "@tanstack/react-query";
+import { whileTaken } from "../../lib/act-taken";
+import { identityName, identityQuery, type IdentityTarget } from "../../lib/library-identity";
 import { HELD, isRequestFailure, send } from "../../lib/query-client";
-import { refusalCode, refusalKey } from "../../lib/refusal";
+import { refusalCode, refusalKey, refusalWords } from "../../lib/refusal";
 import { registerVerb } from "../../lib/verbs";
 import { screens, toast } from "../../lib/shell-doors";
 import { stagedMediaAddress } from "../../lib/queue";
@@ -31,10 +36,6 @@ import { folderTitle } from "../../lib/titles";
 import { queuedAct } from "./verb-outcome";
 import type { Decisions } from "./decision-queries";
 import type { Correction } from "./pending-decision";
-import type { SettledDecision } from "./types";
-
-/** One medium the providers offer for a folder. */
-type Candidate = SettledDecision["candidates"][number];
 
 /** The refusal of a medium its journey is copying to the library. */
 const FILING = "decision.filing";
@@ -55,27 +56,40 @@ function refusalSentence(error: unknown): string {
   return i18next.t(`verbs.decision.correctRefused.${kind}`);
 }
 
+/** What the correction of one medium is known by, among the acts in progress. */
+const OPENING = "library-identity";
+
 /**
- * What a filed medium can be corrected to: the candidates its decision offered, then those a search finds now.
+ * Opens the screen a medium of the library is corrected on, once what it starts from is read. Nothing is written.
  *
- * THE SEARCH WRITES NOTHING, and is not left to wait for the network: offline or refused, the decision's own
- * candidates stand, and the search by hand is on the screen.
+ * READ BEFORE THE SCREEN: it opens on the files that would leave the folder and on what the providers offer, never on
+ * « no medium identified ». A read refused opens nothing and says why.
  *
- * @param decision The settled decision.
- * @returns The candidates.
+ * @param client The cache the surfaces read.
+ * @param target The medium.
+ * @param control The control tapped.
  */
-async function correctionCandidates(decision: SettledDecision): Promise<Candidate[]> {
-  const offered = decision.candidates;
-  if (navigator.onLine === false) return offered;
-  try {
-    const found = await send("POST", `/api/v1/decisions/${encodeURIComponent(decision.id)}/search`,
-      { query: decision.title });
-    if (!Array.isArray(found)) return offered;
-    const known = new Set(offered.map((one) => `${one.provider}:${one.id}`));
-    return [...offered, ...(found as Candidate[]).filter((one) => !known.has(`${one.provider}:${one.id}`))];
-  } catch {
-    return offered;
-  }
+async function openCorrection(client: QueryClient, target: IdentityTarget, control?: Element | null): Promise<void> {
+  await whileTaken(`${OPENING}:${identityName(target)}`, i18next.t("verbs.decision.opening"), control, async () => {
+    try {
+      const [shown] = (await client.fetchQuery(identityQuery(target))).folders;
+      store.write({ resolveCorrection: { folder: shown.path, target } satisfies Correction });
+      screens.resolution(shown.path);
+    } catch (error) {
+      toast?.show({ message: refusalWords(error, "verbs.decision.openingRefused") });
+    }
+  });
+}
+
+/**
+ * The medium a sheet's « Corriger » names.
+ *
+ * @param value `kind:provider:id`, as the block writes it.
+ * @returns The target.
+ */
+export function sheetTarget(value: string): IdentityTarget {
+  const [kind, provider, ...id] = value.split(":");
+  return { ref: { provider, providerId: id.join(":") }, kind } as IdentityTarget;
 }
 
 /**
@@ -83,18 +97,14 @@ async function correctionCandidates(decision: SettledDecision): Promise<Candidat
  *
  * @param client The cache the surfaces read.
  * @param decisionId The settled decision the block names.
+ * @param control The control tapped.
  */
-async function correct(client: QueryClient, decisionId: string): Promise<void> {
+async function correct(client: QueryClient, decisionId: string, control?: Element | null): Promise<void> {
   const decision = client
     .getQueryData<Decisions>(["/api/v1/decisions/"])
     ?.settled.find((settled) => settled.id === decisionId);
   if (decision === undefined) return;
-  if (decision.mediaId === null) {
-    const candidates = await correctionCandidates(decision);
-    store.write({ resolveCorrection: { id: decision.id, candidates } satisfies Correction });
-    screens.resolution(decision.folder);
-    return;
-  }
+  if (decision.mediaId === null) return openCorrection(client, { decisionId: decision.id }, control);
   const address = decision.settledBy === "engine"
     ? stagedMediaAddress(decision.mediaId, "enqueue")
     : `/api/v1/decisions/${encodeURIComponent(decision.id)}/reopen`;
@@ -119,10 +129,12 @@ async function correct(client: QueryClient, decisionId: string): Promise<void> {
 }
 
 /**
- * Declares « Corriger » to the tap registry.
+ * Declares « Corriger » and « Identifier » to the tap registry.
  *
  * @param client The cache the surfaces read.
  */
 export function installCorrectVerb(client: QueryClient): void {
-  registerVerb("decision-correct", (decisionId) => correct(client, decisionId));
+  registerVerb("decision-correct", (decisionId, element) => correct(client, decisionId, element));
+  registerVerb("library-correct", (medium, element) => openCorrection(client, sheetTarget(medium), element));
+  registerVerb("library-identify", (folder, element) => openCorrection(client, { folder }, element));
 }

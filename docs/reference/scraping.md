@@ -57,6 +57,16 @@ beside its video ».
 A record that cannot be read stops the scrape with an error, before a file is judged; a `.plexmatch` that could not be
 written is not recorded. The sheets an episode correction writes are recorded too.
 
+**A medium nothing was recorded of** (filed by an earlier version, or put there by hand) is corrected too
+(`app/library/folder_identity.py`): from its sheet by its provider id, every folder that holds it, or from the list of
+the folders no id names. `readFolderIdentity` names the files whose name is one the application gives and that nothing
+proves it wrote (`personalscraper/former_files.py`); `correctFolderIdentity` gives back the state it showed (`seen`) and
+is refused when a file changed since. Those files are neither deleted nor left to pass for the new medium's: once the
+new identity is read whole from its provider, and right before the first file is written, each is renamed on its own disk
+into `<disk>/.torrentmate-kept/<key>-<folder>/`, journaled first. A sheet that cannot be written gives them back; a
+process killed midway leaves the rest to the next pass of the scrape, by the same key. A person's other files, the
+videos and the subtitles are never candidates. The ways back: `maintenance.md`, « What a correction set aside ».
+
 A film's subtitles are named after its video (`scraper/_film_subtitles.py`): the stem, the SDH mark, the language, then
 « forced » (`Film.sdh.en.srt`, `Film.fr.forced.srt`), an idx/sub pair together, two of one language kept apart. The
 language comes after `sdh`: Plex's reader of local files takes the last word for the language, and `sdh` is Southern
@@ -152,7 +162,7 @@ made since the scrape sends it back there, and a folder sent to arbitration by h
 `decision.filing`: the medium is corrected from its sheet once filed. A journey the pause stopped between two rungs is
 corrected as one at rest: it keeps the state of a run, and its request waiting says no worker is on it
 (`service.climbs`). Opening « Corriger » on a filed medium writes
-nothing: the screen shows the settled decision's candidates and a search's, and the choice (`resolve`) alone moves the
+nothing: the screen shows the settled decision's candidates and a search's, and the choice (`correctFolderIdentity`) alone moves the
 decision to the library folder, settles it and sends its correction to the scrape, or gives everything back when it is
 refused. One an earlier version re-opened on opening, never answered or left as it was, is given its verdict back by the
 watch cycle (`DecisionService.end_left_corrections`). The settled decision keeps the chosen title in `scrape_decision.resolution_json`; one settled before says the provider and its id.

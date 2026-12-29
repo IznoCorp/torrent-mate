@@ -104,6 +104,8 @@
     "folder_unreadable": "Un des dossiers de ce média ne peut pas être lu en entier : rien n'a été fait.",
     "folders_changed": "Les dossiers de ce média ont changé depuis leur affichage : rien n'a été fait. Relisez-les, puis décidez.",
     "locked": "Le pipeline tient la médiathèque : réessayez à la fin de l'exécution ; rien n'a été supprimé.",
+    "disk_away": "Le disque « {{disk}} » n'est pas branché : ce média ne peut pas être corrigé pour l'instant. Rien n'a changé.",
+    "id_elsewhere": "« {{title}} » est déjà ce média dans la médiathèque, dans le dossier « {{folder}} » : rien n'a changé. Corrigez ou supprimez d'abord cet autre dossier, ou choisissez un autre média.",
     "obligations_unreadable": "Les obligations de partage sont illisibles : rien n'a été supprimé tant qu'on ne sait pas ce qu'un tracker attend encore.",
     "unavailable": "L'index de la médiathèque (library.db) est illisible ou absent ; rien n'a été lu ni changé."
   },
@@ -217,5 +219,9 @@
   "act": {
     "unknown": "Cette demande n'est plus en file : elle a été annulée, ou elle n'est plus gardée.",
     "started": "Trop tard pour annuler : cette demande a déjà commencé."
+  },
+  "quarantine": {
+    "not_returnable": "Cet élément ne dit pas de quel dossier de la médiathèque il vient : il ne peut pas y être rendu.",
+    "folder_gone": "Le dossier d'où viennent ces fichiers n'est plus à sa place : rien n'a été rendu, ils sont toujours gardés."
   }
 }

@@ -25,6 +25,8 @@ import { takeWaiting } from "./take-waiting";
 import { whileTaken } from "../../lib/act-taken";
 import { onReplayed, sharedQueryClient } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
+import { subjectName } from "../../lib/decision-resolution";
+import { IDENTITY_ADDRESS } from "../../lib/library-identity";
 import { queueNow, queueActions, stagedMediumOf, type Identity, type ResolveOutcome, type Subject } from "../../lib/queue";
 import { isSetAside } from "../../lib/set-aside";
 import { idOn } from "../../lib/act-ids";
@@ -36,6 +38,7 @@ import { whenSeen } from "../../lib/when-seen";
 import { answerMatch, heldMatch, journeyOfMatch } from "./plex-verbs";
 import { chosenNamed } from "./chosen-name";
 import { decisionOf, DECISIONS_QUERY, filedDecisionOf, filedFolderOf, pendingMediumOf } from "./decision-queries";
+import { correctedOf } from "./pending-decision";
 
 /**
  * Takes the medium a `data-take` value names.
@@ -140,7 +143,7 @@ onReplayed(({ path, body, answer }) => {
 // A CHOICE SENT WITHOUT ITS PAGE — left within its undo's seconds, or made offline — says what it came to.
 onReplayed(({ path, body, answer }) => {
   const { title, provider, providerId } = (body ?? {}) as { title?: string; provider?: string; providerId?: number };
-  const decisionId = /\/decisions\/([^/]+)\/resolve$/.exec(path)?.[1];
+  const decisionId = path === IDENTITY_ADDRESS ? "" : /\/decisions\/([^/]+)\/resolve$/.exec(path)?.[1];
   if (answer === undefined || title === undefined || decisionId === undefined) return false;
   // THE WRITE CARRIES NO YEAR: the decision it answered says it, read if this page has not yet. Not waited for here,
   // the outbox's next write is.
@@ -180,15 +183,16 @@ function heldCards() {
 }
 
 /**
- * What the arbitration answers: the decision of a filed medium in correction, which no staged medium names, else
- * the staged medium (`resolveMedium`).
+ * What the arbitration answers: the decision waiting on a filed medium, else the medium of the library the screen was
+ * opened to correct, which no staged medium names, else the staged medium (`resolveMedium`).
  *
  * @returns The subject; undefined where neither a card nor a decision names one.
  */
 export function resolveSubject(): Subject | undefined {
   const { resolveTarget, resolveMedium: carried, resolveCorrection } = store.read().state;
-  return filedDecisionOf(String(resolveTarget), carried as string | null | undefined, heldCards(), resolveCorrection) ??
-    resolveMedium();
+  const waiting = filedDecisionOf(String(resolveTarget), carried as string | null | undefined, heldCards());
+  const corrected = typeof carried === "string" ? null : correctedOf(String(resolveTarget), resolveCorrection);
+  return waiting ?? (corrected === null ? resolveMedium() : { identity: corrected });
 }
 
 /**
@@ -264,7 +268,7 @@ registerVerb("leave", (named, element) => {
   }
   // THE KEY IS THE FOLDER'S OWN where it is known: two folders can share a title.
   const folder = resolveSubject();
-  const key = typeof folder === "object" && folder !== null ? folder.decisionId : folder ?? target;
+  const key = folder == null ? target : subjectName(folder);
   // « MIS DE CÔTÉ » IS SAID ONCE THE SERVER HAS TAKEN IT, never at the tap: over a refusal it announced what had
   // not happened. The tap is said by the standing words, since the screen and its button leave with it.
   return whileTaken(`leave-staged:${key}`, i18next.t("verbs.acquisition.leaving", { title: folderTitle(target) }), null,

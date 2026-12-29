@@ -1,4 +1,4 @@
-"""The staging's quarantine: what is set aside there, and what is deleted for good, entry by entry.
+"""What is kept apart from the library: the staging's quarantine, and the files a correction moved out of a folder.
 
 « Abandonner » moves a staged medium into ``<staging>/_quarantine`` (:meth:`StagedMedia.discard`) and nothing ever
 emptied it. Here each entry is listed with its size and where it came from, and the ones a person chose are
@@ -12,6 +12,11 @@ does not answer proves nothing: the entry is kept.
 
 An entry is named by its name in the quarantine, matched against what the folder lists now: no path a client sends
 ever reaches the disk.
+
+THE FILES OF A CORRECTED FOLDER ARE LISTED BESIDE THEM (:mod:`personalscraper.former_files`). They are not in the
+staging's folder: it is on another disk than the library's, where they would only go by a copy and a deletion. Each
+library disk keeps its own, hidden at its root; they are listed, judged and deleted as the others are, and they alone
+are given back (:meth:`Quarantine.give_back`).
 """
 
 from __future__ import annotations
@@ -22,7 +27,7 @@ import shutil
 import stat
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -30,6 +35,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.errors import AppConflict, AppNotFound, RefusalCode
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import hold
 from personalscraper.app.tunnels.events import StagingChanged
@@ -44,14 +50,29 @@ from personalscraper.app.tunnels.staging import (
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_within_sandbox
 from personalscraper.core.event_bus import EventBus
-from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, PARTIAL_PREFIX
-from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
+from personalscraper.core.sqlite import SqliteLockError, is_mounted
+from personalscraper.former_files import RECORD, GivenBack, KeptAside, LeftKept, kept_places, may_be_kept
+from personalscraper.indexer.destructive_journal import (
+    FAILED_PREFIX,
+    INTENT_PREFIX,
+    PARTIAL_PREFIX,
+    AppDestructionJournal,
+)
+from personalscraper.lock import (
+    acquire_tunnel_lock,
+    library_folders_lock,
+    release_tunnel_lock,
+    tunnel_locks_dir_for,
+)
 from personalscraper.logger import get_logger
+from personalscraper.written_files import WrittenFiles
 
 if TYPE_CHECKING:
     from personalscraper.api.torrent._base import TorrentItem
 
 __all__ = [
+    "GivenBack",
+    "LeftKept",
     "Quarantine",
     "QuarantineJournal",
     "QuarantineKept",
@@ -122,6 +143,7 @@ class Quarantined:
         files: How many they are.
         state: What it holds now, which a deletion is judged against.
         kept: Why it would not be deleted; ``None`` when it would.
+        former: Whether it is what a correction moved out of a library folder, which can be given back.
     """
 
     id: str
@@ -132,6 +154,7 @@ class Quarantined:
     files: int
     state: str
     kept: QuarantineKept | None
+    former: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,6 +202,8 @@ class Quarantine:
         journal: QuarantineJournal,
         torrents: Callable[[], Sequence[TorrentItem]] | None,
         bus: EventBus,
+        folder_now: Callable[[int], tuple[Path, str] | None] = lambda _decision: None,
+        mounted: Callable[[Path], bool] = is_mounted,
     ) -> None:
         """Bind it to where it reads and deletes.
 
@@ -189,12 +214,17 @@ class Quarantine:
             torrents: Lists every torrent of the download client, whoever's; ``None`` when no client is configured,
                 and then no torrent is held.
             bus: The process's bus, where a deletion is published.
+            folder_now: The folder a correction's decision names now, whatever it was called when it lost its files,
+                and its kind (``movie`` or ``tvshow``); ``None`` when no decision says.
+            mounted: Whether a disk is there.
         """
         self._config = config
         self._store = store
         self._journal = journal
         self._torrents = torrents
         self._bus = bus
+        self._folder_now = folder_now
+        self._mounted = mounted
 
     @property
     def root(self) -> Path:
@@ -244,7 +274,159 @@ class Quarantine:
                     kept=_kept(entry, content, torrents),
                 )
             )
+        listed.extend(self._read_kept())
         return tuple(sorted(listed, key=lambda one: (-one.size_bytes, one.title)))
+
+    def _read_kept(self) -> list[Quarantined]:
+        """List what the library's disks keep of corrected folders.
+
+        A disk that is not there is logged, and what it keeps is listed once it is back.
+
+        Returns:
+            One entry a folder; none for a place that holds no file.
+        """
+        places, _whole = kept_places([disk.path for disk in self._config.disks], mounted=self._mounted)
+        torrents = self._torrent_paths() if places else ()
+        listed: list[Quarantined] = []
+        for one in places:
+            content = _content_of(one.place)
+            if content is not None and content.files == 0:
+                continue
+            disk = next((each.id for each in self._config.disks if one.place.is_relative_to(each.path)), "")
+            listed.append(
+                Quarantined(
+                    id=one.place.name,
+                    title=one.title,
+                    origin=None if one.folder is None else f"{disk}:{one.folder.parent.name}/{one.folder.name}",
+                    set_aside_at=one.at or None,
+                    size_bytes=0 if content is None else content.size_bytes,
+                    files=0 if content is None else content.files,
+                    state=_UNREAD if content is None else content.state,
+                    kept=_kept(one.place, content, torrents),
+                    former=one.folder is not None,
+                )
+            )
+        return listed
+
+    @requires("returnQuarantined")
+    def give_back(self, actor: Actor, entry_id: str, *, seen: str) -> GivenBack:
+        """Give a library folder back the files its correction moved out of it.
+
+        Each goes under the name the medium bears today, in exchange for what bears it
+        (:meth:`~personalscraper.former_files.KeptAside.give_back`).
+
+        Args:
+            actor: Who asks.
+            entry_id: The entry's name.
+            seen: Its ``state`` when it was shown.
+
+        Returns:
+            What became of each file.
+
+        Raises:
+            AppNotFound: ``media.not_found`` when no such entry is there.
+            AppConflict: ``quarantine.not_returnable`` for one no correction put there; ``quarantine.folder_gone``
+                when its folder is not there; ``library.folders_changed`` when it is no longer what was shown;
+                ``library.locked`` while the folder is held or a writer is at work; ``library.folder_unreadable`` when
+                a file could not go back: it and those after it are still kept. But for that one, nothing moved.
+            QuarantineUnreadable: What is kept is not known.
+            OutsideSandbox: In a sandbox, one of the two is outside its roots: nothing moved.
+            JournalUnavailable: The journal does not answer: nothing moved.
+        """
+        kept = self._kept_named(entry_id)
+        if kept is None:
+            if self.path_of(entry_id) is None:
+                raise AppNotFound("Nothing of that name is kept.", code=RefusalCode.MEDIA_NOT_FOUND)
+            raise AppConflict("No library folder is named for it.", code=RefusalCode.QUARANTINE_NOT_RETURNABLE)
+        if kept.folder is None:
+            raise AppConflict("Its record cannot be read.", code=RefusalCode.QUARANTINE_NOT_RETURNABLE)
+        folder, kind = self._folder_of(kept, kept.folder)
+        try:
+            assert_all_within_sandbox(self._config, kept.place, folder)
+        except SandboxGuardError as exc:
+            raise OutsideSandbox(str(exc)) from exc
+        if not self._journal.reachable():
+            raise JournalUnavailable("the deletion journal is unavailable")
+        db_path = Path(self._config.app_db_path)
+        with self._folder_held(folder), self._claimed(folder):
+            content = _content_of(kept.place)
+            if content is None or content.state != seen:
+                raise AppConflict("It is no longer what was shown.", code=RefusalCode.LIBRARY_FOLDERS_CHANGED)
+            try:
+                done = kept.give_back(folder, kind, WrittenFiles(db_path), AppDestructionJournal(db_path))
+            except OSError as exc:
+                log.error("app.tunnels.quarantine.not_given_back", place=str(kept.place), error=str(exc))
+                self._bus.emit(StagingChanged(media_id=entry_id))
+                raise AppConflict("A file could not go back.", code=RefusalCode.LIBRARY_FOLDER_UNREADABLE) from exc
+        self._bus.emit(StagingChanged(media_id=entry_id))
+        log.info(
+            "app.tunnels.quarantine.given_back",
+            folder=str(folder),
+            back=len(done.back),
+            kept=len(done.kept),
+            account_id=actor.account_id,
+        )
+        return done
+
+    def _folder_of(self, kept: KeptAside, then: Path) -> tuple[Path, str]:
+        """The folder a kept place's files go back to, under its name of today.
+
+        Args:
+            kept: The place.
+            then: The folder's path when it lost them.
+
+        Returns:
+            It, and its kind.
+
+        Raises:
+            AppConflict: ``quarantine.folder_gone``.
+        """
+        now = self._folder_now(kept.decision)
+        folder, kind = (then, "tvshow" if (then / "tvshow.nfo").is_file() else "movie") if now is None else now
+        disk = kept.place.parent.parent
+        # ON THE DISK THAT KEEPS THEM: a folder moved to another one since would only be reached by a copy.
+        if not folder.is_dir() or not folder.is_relative_to(disk):
+            raise AppConflict("The folder is not there.", code=RefusalCode.QUARANTINE_FOLDER_GONE)
+        return folder, kind
+
+    @contextmanager
+    def _folder_held(self, folder: Path) -> Iterator[None]:
+        """Hold a library folder as a dispatch does, or refuse at once.
+
+        Args:
+            folder: The folder.
+
+        Yields:
+            Once, held.
+
+        Raises:
+            AppConflict: ``library.locked``.
+        """
+        with ExitStack() as held:
+            try:
+                held.enter_context(library_folders_lock([folder], Path(self._config.paths.data_dir), timeout=0))
+            except (SqliteLockError, OSError) as exc:
+                raise AppConflict("The folder is held.", code=RefusalCode.LIBRARY_LOCKED) from exc
+            yield
+
+    def _kept_named(self, entry_id: str) -> KeptAside | None:
+        """Find a place of the library's disks by its name.
+
+        Args:
+            entry_id: The name.
+
+        Returns:
+            It; ``None`` when no disk has it.
+
+        Raises:
+            QuarantineUnreadable: None has it, a disk is not there, and the name is one of a disk's: it is not said
+                gone. A staged medium's is, whatever disk is away.
+        """
+        places, whole = kept_places([disk.path for disk in self._config.disks], mounted=self._mounted)
+        found = next((one for one in places if one.place.name == entry_id), None)
+        if found is None and not whole and may_be_kept(entry_id):
+            raise QuarantineUnreadable("a disk is not there")
+        return found
 
     @requires("deleteQuarantined")
     def delete(self, actor: Actor, entry_id: str, *, seen: str) -> QuarantinedEnd:
@@ -313,6 +495,10 @@ class Quarantine:
         Returns:
             The folder it was; its name when the journal does not say.
         """
+        places, _whole = kept_places([disk.path for disk in self._config.disks], mounted=self._mounted)
+        kept = next((one for one in places if one.place.name == entry_id), None)
+        if kept is not None:
+            return kept.title
         aside = self._journal.set_aside().get(str(self.root / entry_id))
         return entry_id if aside is None else Path(aside.origin).name
 
@@ -328,7 +514,11 @@ class Quarantine:
         Raises:
             QuarantineUnreadable: What the quarantine holds is not known.
         """
-        return next((entry for entry in self._entries() if entry.name == entry_id), None)
+        found = next((entry for entry in self._entries() if entry.name == entry_id), None)
+        if found is not None:
+            return found
+        kept = self._kept_named(entry_id)
+        return None if kept is None else kept.place
 
     def _entries(self) -> tuple[Path, ...]:
         """The quarantine's own children, hidden files left out.
@@ -527,6 +717,8 @@ def _content_of(entry: Path) -> _Content | None:
     for _, one in read:
         inside[one.st_dev, one.st_ino] = inside.get((one.st_dev, one.st_ino), 0) + 1
     state = hashlib.sha256()
+    # What a kept place says of itself is no file of a person's: it is neither counted nor weighed.
+    read = [(name, one) for name, one in read if not Path(name).name.startswith(RECORD)]
     for name, one in read:
         state.update(f"{name}\0{one.st_size}\0{one.st_mtime_ns}\n".encode("utf-8", "surrogateescape"))
     return _Content(

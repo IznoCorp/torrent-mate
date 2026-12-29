@@ -215,6 +215,7 @@ def ordered_episode_providers(
 def fetch_season_with_fallback(
     season: int,
     providers: list[tuple[str, Callable[[int], list[tuple[int, dict[str, Any]]]]]],
+    unread: list[Exception] | None = None,
 ) -> dict[tuple[int, int], dict[str, Any]]:
     """Iterate providers in priority order, return the first non-empty result.
 
@@ -227,15 +228,18 @@ def fetch_season_with_fallback(
         season: Season number to fetch.
         providers: Ordered ``(name, fetch)`` list from
             :func:`ordered_episode_providers`.
+        unread: When given, receives the first failure of a season no provider gave an episode of.
 
     Returns:
         ``{(season, episode): payload}`` mapping. Empty when all
         providers came back empty or raised.
     """
+    failed: list[Exception] = []
     for name, fetch in providers:
         try:
             items = fetch(season)
         except Exception as e:  # provider clients raise a wide variety
+            failed.append(e)
             log.warning(
                 "show_season_fetch_failed",
                 provider=name,
@@ -249,6 +253,8 @@ def fetch_season_with_fallback(
             continue
         log.info("show_season_fetched", provider=name, season=season, count=len(items))
         return {(season, e_num): payload for e_num, payload in items}
+    if unread is not None:
+        unread.extend(failed[:1])
     return {}
 
 

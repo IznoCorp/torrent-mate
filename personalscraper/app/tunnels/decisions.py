@@ -46,12 +46,15 @@ from personalscraper.app.errors import AppBadRequest, AppConflict, AppNotFound, 
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.service import RunAsked
 from personalscraper.app.tunnels.events import DecisionsChanged
+from personalscraper.app.tunnels.folder_mark import find_marked
 from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.service import MediumFiling, TunnelService, climbs, is_filing, runs, scrape_begun
 from personalscraper.core.decision_port import ReleasedFolder
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite import connect_read_only
+from personalscraper.former_files import FormerListing, FormerOrder, read_former
 from personalscraper.logger import get_logger
+from personalscraper.nfo_utils import parse_title_year
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.decision_writer import (
     MANUAL_TRIGGER,
@@ -63,6 +66,7 @@ from personalscraper.scraper.decision_writer import (
 from personalscraper.scraper.decision_writer import (
     DecisionFolderTaken as FolderTakenWrite,
 )
+from personalscraper.written_files import WrittenFiles
 
 __all__ = [
     "DecisionChoice",
@@ -271,11 +275,15 @@ class OperatorChoice:
         media_kind: ``movie`` or ``tvshow``.
         provider: ``tmdb`` or ``tvdb``.
         provider_id: The provider's id.
+        decision_id: The decision.
+        former: What the operator confirmed is moved out of a filed medium's folder; ``None`` for nothing.
     """
 
     media_kind: str
     provider: str
     provider_id: int
+    decision_id: int = 0
+    former: FormerOrder | None = None
 
 
 def _nfc(path: str | PurePath) -> str:
@@ -342,7 +350,8 @@ class DecisionRecords:
         if not isinstance(provider, str) or not isinstance(provider_id, int):
             log.warning("app.tunnels.decisions.choice_unreadable", decision_id=row.id)
             return None
-        return OperatorChoice(row.media_kind, provider, provider_id)
+        former = FormerOrder.read(resolution.get("former"))
+        return OperatorChoice(row.media_kind, provider, provider_id, row.id, former)
 
     def asked_since(self, tunnel: Tunnel) -> float | None:
         """Say whether a person settled or reopened a staged medium's identity since its tunnel's last scrape.
@@ -687,6 +696,7 @@ class DecisionService:
         *,
         via: str = "pick",
         title: str | None = None,
+        seen: str | None = None,
     ) -> RunAsked | None:
         """Resolve a pending decision with the operator's choice, then send its folder's tunnel on.
 
@@ -706,6 +716,8 @@ class DecisionService:
             via: ``pick`` (a candidate offered) or ``search_override`` (found by hand).
             title: The chosen medium's title, as it was shown: kept with the choice, which it names where no
                 candidate does. The scrape reads the id alone.
+            seen: For a filed medium, the state of the files the correction moves out of its folder, as they were
+                shown (:meth:`former_files`).
 
         Returns:
             The request the tunnel's run answers; ``None`` when the tunnels carrying the folder need no
@@ -716,6 +728,8 @@ class DecisionService:
             DecisionNotPending: It is settled.
             DecisionMediumGone: No tunnel and no staged folder carries the medium: nothing written.
             MediumFiling: A tunnel is filing the medium: the decision still waits.
+            AppConflict: ``library.folders_changed`` when a filed medium's folder holds files to move out that were
+                not shown so; ``library.folder_unreadable`` when it cannot be read: nothing written.
             AppBadRequest: ``request.invalid``: an unknown provider or route, or a film named by TVDB.
             AppUnavailable: ``library.unavailable``.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
@@ -732,14 +746,94 @@ class DecisionService:
             raise AppBadRequest(f"no provider {provider!r} or route {via!r}", code=RefusalCode.REQUEST_INVALID)
         if row.media_kind == "movie" and provider != _MOVIE_PROVIDER:
             raise AppBadRequest("a film is identified by TMDB", code=RefusalCode.REQUEST_INVALID)
+        folder = self._library_folder(row)
+        former = None if folder is None else self._former(folder, row.media_kind, provider, provider_id, seen)
         if corrected is None:
-            return self._settle(actor, row, aside, provider, provider_id, via=via, title=title)
+            return self._settle(actor, row, aside, provider, provider_id, via=via, title=title, former=former)
         self._take_back_to_choose(actor, corrected, _candidates(corrected))
         try:
-            return self._settle(actor, self._row(decision_id), [], provider, provider_id, via=via, title=title)
+            return self._settle(
+                actor, self._row(decision_id), [], provider, provider_id, via=via, title=title, former=former
+            )
         except AppRefusal:
             self._give_back(actor, corrected)
             raise
+
+    def _library_folder(self, row: DecisionRow) -> Path | None:
+        """The library folder a decision's choice corrects in place.
+
+        Args:
+            row: The decision, waiting or settled.
+
+        Returns:
+            It; ``None`` for a medium still staged, or one no journey filed.
+        """
+        if row.status in _REOPENABLE:
+            filed = self._filed_only(row)
+        else:
+            filed = next((one for one in self._on_their_way(row.staging_path) if one.filed), None)
+        return None if filed is None or filed.filed_path is None else Path(filed.filed_path)
+
+    def former_files(self, folder: Path, media_kind: str) -> FormerListing:
+        """Read what a correction would move out of a library folder; nothing is written.
+
+        Args:
+            folder: The folder.
+            media_kind: ``movie`` or ``tvshow``.
+
+        Returns:
+            The files, and what a choice is judged against.
+
+        Raises:
+            AppConflict: ``library.folder_unreadable``.
+        """
+        try:
+            return read_former(self._where(folder), media_kind, WrittenFiles(self._db_path))
+        except OSError as exc:
+            log.warning("app.tunnels.decisions.folder_unreadable", folder=str(folder), error=str(exc))
+            raise AppConflict(
+                "The folder to correct cannot be read whole.", code=RefusalCode.LIBRARY_FOLDER_UNREADABLE
+            ) from exc
+
+    def _where(self, folder: Path) -> Path:
+        """Where a library folder is: under its new name, when a correction was killed once it had renamed it.
+
+        Args:
+            folder: The folder, as its journey records it.
+
+        Returns:
+            The folder the disk proves to be it; the one asked when it is there, or when nothing is proved.
+        """
+        if folder.is_dir():
+            return folder
+        marks = [one.folder_mark for one in self._store.tunnels.filed_into(str(folder)) if one.folder_mark is not None]
+        return find_marked(folder, marks) or folder
+
+    def _former(
+        self, folder: Path, media_kind: str, provider: str, provider_id: int, seen: str | None
+    ) -> FormerOrder | None:
+        """Order what a choice moves out of a library folder, when it is what was shown.
+
+        Args:
+            folder: The folder.
+            media_kind: ``movie`` or ``tvshow``.
+            provider: The provider of the medium chosen.
+            provider_id: Its id there.
+            seen: The state shown.
+
+        Returns:
+            The order; ``None`` when nothing moves: the folder holds no such file, or the medium chosen is the one its
+            sheet names already, whose files these are.
+
+        Raises:
+            AppConflict: ``library.folders_changed`` or ``library.folder_unreadable``.
+        """
+        listing = self.former_files(folder, media_kind)
+        if not listing.files or f"{media_kind}:{provider}:{provider_id}" in listing.named:
+            return None
+        if listing.state != seen:
+            raise AppConflict("The files changed since they were shown.", code=RefusalCode.LIBRARY_FOLDERS_CHANGED)
+        return FormerOrder.of(listing)
 
     def _settle(
         self,
@@ -751,6 +845,7 @@ class DecisionService:
         *,
         via: str,
         title: str | None,
+        former: FormerOrder | None = None,
     ) -> RunAsked | None:
         """Settle a waiting decision with a choice, and send its journeys on (:meth:`resolve`).
 
@@ -762,6 +857,7 @@ class DecisionService:
             provider_id: Its id there.
             via: How it was reached.
             title: Its title, as it was shown.
+            former: What moves out of the filed medium's folder.
 
         Returns:
             The request the tunnel's run answers, if one is asked.
@@ -785,7 +881,10 @@ class DecisionService:
         if filing is not None:
             raise MediumFiling(filing.id)
         named = (title or "").strip()[:_TITLE_CHARS] or None
-        if not self._write(lambda writer: writer.resolve(row.id, provider, provider_id, via=via, title=named)):
+        told = None if former is None else former.told()
+        if not self._write(
+            lambda writer: writer.resolve(row.id, provider, provider_id, via=via, title=named, former=told)
+        ):
             raise DecisionNotPending(row.id)
         log.info("app.tunnels.decisions.resolved", decision_id=row.id, provider=provider, account_id=actor.account_id)
         if carriers:
@@ -1231,6 +1330,41 @@ class DecisionService:
             log.warning("app.tunnels.decisions.identify_search_failed", folder=str(folder), error=str(exc))
             found = []
         candidates = [one for one in found if (one.provider, str(one.provider_id)) != but]
+        decision_id = self._wait_on(actor, folder, media_kind, title, year, candidates)
+        log.info(
+            "app.tunnels.decisions.identify_anew",
+            decision_id=decision_id,
+            candidates=len(candidates),
+            account_id=actor.account_id,
+        )
+        return Reopened(decision_id=decision_id, folder=_nfc(folder), candidates_count=len(candidates))
+
+    def _wait_on(
+        self,
+        actor: Actor,
+        folder: Path,
+        media_kind: str,
+        title: str,
+        year: int | None,
+        candidates: Sequence[DecisionCandidate],
+    ) -> int:
+        """Open a decision on a library folder, and the tunnel that waits on it.
+
+        Args:
+            actor: Who asks.
+            folder: The folder, as the index spells it.
+            media_kind: ``movie`` or ``tvshow``.
+            title: Its title.
+            year: Its year, if known.
+            candidates: What the decision offers.
+
+        Returns:
+            The decision.
+
+        Raises:
+            DecisionStarted: A tunnel of the folder runs: the decision does not wait.
+            AppUnavailable: ``library.unavailable``.
+        """
         # THE TUNNEL FIRST: it is the move that can refuse, and a tunnel waiting on a decision not yet written
         # reads as waiting; a decision with no tunnel would resolve into nothing.
         tunnel = self._tunnels.correct_library_folder(actor, str(folder), self._new_id())
@@ -1251,13 +1385,148 @@ class DecisionService:
         if decision_id is None:
             raise AppUnavailable("the decision could not be written", code=RefusalCode.LIBRARY_UNAVAILABLE)
         self._announce(decision_id)
-        log.info(
-            "app.tunnels.decisions.identify_anew",
-            decision_id=decision_id,
-            candidates=len(candidates),
-            account_id=actor.account_id,
+        return decision_id
+
+    def candidates_for(self, media_kind: str, title: str, year: int | None) -> list[DecisionCandidate]:
+        """Search what a library folder may be, for a correction not yet asked; nothing is written.
+
+        Args:
+            media_kind: ``movie`` or ``tvshow``.
+            title: The title to search.
+            year: Its year, if known.
+
+        Returns:
+            The candidates; none when no provider answers, and the person searches by hand.
+        """
+        try:
+            return list(self._search(media_kind, title, year))
+        except ProviderSearchError as exc:
+            log.warning("app.tunnels.decisions.correction_search_failed", error=str(exc))
+            return []
+
+    def filed_place(self, decision_id: str) -> tuple[Path, str]:
+        """The library folder a decision's choice corrects in place, with its kind.
+
+        Args:
+            decision_id: The decision.
+
+        Returns:
+            The folder and ``movie`` or ``tvshow``.
+
+        Raises:
+            DecisionNotFound: No such decision.
+            DecisionMediumGone: Its medium is not in the library.
+            AppUnavailable: ``library.unavailable``.
+        """
+        row = self._row(decision_id)
+        folder = self._library_folder(row)
+        if folder is None:
+            raise DecisionMediumGone(row.id)
+        return folder, row.media_kind
+
+    def folder_now(self, decision_id: int) -> tuple[Path, str] | None:
+        """The folder a decision is on now, which it follows through every rename.
+
+        Args:
+            decision_id: The decision.
+
+        Returns:
+            The folder and ``movie`` or ``tvshow``; ``None`` when no decision has the id, or its medium was deleted.
+
+        Raises:
+            AppUnavailable: ``library.unavailable``.
+        """
+        row = self._records_read(partial(DecisionRecords.get, decision_id=decision_id))
+        if row is None or ReleasedFolder.read(row.staging_path) is not None:
+            return None
+        return Path(row.staging_path), row.media_kind
+
+    def runs_on(self, folder: Path) -> bool:
+        """Whether a journey works on a library folder now.
+
+        Args:
+            folder: The folder.
+
+        Returns:
+            Whether one does.
+        """
+        found = [*self._store.tunnels.filed_into(str(folder)), *self._tunnels_of(_nfc(folder))]
+        return any(
+            runs(tunnel, self._store.runs.open_for_tunnel(tunnel.id)) for tunnel in found if tunnel.state not in _ENDED
         )
-        return Reopened(decision_id=decision_id, folder=_nfc(folder), candidates_count=len(candidates))
+
+    @requires("correctFolderIdentity")
+    def identify(
+        self,
+        actor: Actor,
+        folder: Path,
+        media_kind: str,
+        provider: str,
+        provider_id: int,
+        *,
+        via: str,
+        title: str | None,
+        seen: str,
+    ) -> int:
+        """Say what a library folder is, whether a decision was ever recorded for it or not: opened and settled at once.
+
+        NOTHING WAITS BETWEEN THE TWO: a correction left half-way would keep a medium that has nothing in « À traiter ».
+        The folder's own decision is settled again where it has one; else one is opened with its tunnel, and given back
+        when the choice is refused.
+
+        Args:
+            actor: Who says it.
+            folder: The library folder, as the index spells it.
+            media_kind: ``movie`` or ``tvshow``.
+            provider: The provider of the medium chosen.
+            provider_id: Its id there.
+            via: How it was reached (:meth:`resolve`).
+            title: Its title, as it was shown.
+            seen: The state of the files shown (:meth:`former_files`).
+
+        Returns:
+            The decision.
+
+        Raises:
+            AppConflict: ``library.folders_changed`` or ``library.folder_unreadable``.
+            DecisionStarted: A tunnel of the folder runs.
+            AppBadRequest: ``request.invalid``.
+            AppUnavailable: ``library.unavailable``.
+        """
+        self._former(folder, media_kind, provider, provider_id, seen)  # judged before anything is opened
+        row = self._decision_of(folder)
+        opened = row is None
+        if row is None:
+            named, year = parse_title_year(folder.name)
+            row = self._row(str(self._wait_on(actor, folder, media_kind, named, year, [])))
+        try:
+            self.resolve(actor, str(row.id), provider, provider_id, via=via, title=title, seen=seen)
+        except AppRefusal:
+            if opened:
+                with suppress(DecisionStarted, DecisionNotPending):
+                    self.dismiss(actor, str(row.id))
+            raise
+        return row.id
+
+    def _decision_of(self, folder: Path) -> DecisionRow | None:
+        """The decision a library folder's identity is settled by again.
+
+        Args:
+            folder: The folder.
+
+        Returns:
+            Its own, or that of the journey that filed it; ``None`` where none can be settled again.
+        """
+        filed = sorted(self._store.tunnels.filed_into(str(folder)), key=lambda one: one.created_at, reverse=True)
+        places = dict.fromkeys([str(folder), *(one.staging_path for one in filed if one.staging_path is not None)])
+        for place in places:
+            row = self._records_read(partial(DecisionRecords.of_folder, folder=place))
+            if row is None:
+                continue
+            held = self._library_folder(row)
+            if held is not None and _nfc(held) == _nfc(folder):
+                return row
+        return None
 
     def release_deleted_folders(self) -> None:
         """Take off the settled decisions the library folders of media deleted since, however they were deleted.
@@ -1442,6 +1711,7 @@ class DecisionService:
                     provider_id,
                     via=via if isinstance(via, str) else "pick",
                     title=_kept_title(row),
+                    former=former if isinstance(former := resolution.get("former"), dict) else None,
                 )
             )
         for tunnel_id in withheld:
