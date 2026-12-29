@@ -147,7 +147,7 @@ writers (`pipeline_history.py`, `scraper/decision_writer.py`, `indexer/destructi
 - `media_processor()`, `sanitize_filename()` — `personalscraper/text_utils.py`: accent stripping for titles; the
   characters illegal in a file name (`<>:"/\|?*`) and the non-breaking space leave every artwork and NFO name.
 - `SortResult`, `StepReport`, `PipelineReport` — `personalscraper/models.py`.
-- Media-type constants (`VIDEO_EXTENSIONS`, `FileType`, `is_trailer_filename`) — `personalscraper/core/media_types.py`.
+- Media-type constants (`VIDEO_EXTENSIONS`, `FileType`, `is_trailer_filename`) and the one rule of the trailer a medium holds (`find_trailer`) — `personalscraper/core/media_types.py`.
 - TV show folders: the sorter creates `Show Name/`; the scraper renames it `Show Name (Year)/` once the API has
   matched it (idempotent).
 - Tags (`seed-only`, the instance tag) — `core/tags.py`: the one seam between triage and acquisition.

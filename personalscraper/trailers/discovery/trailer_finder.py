@@ -1,7 +1,8 @@
 """Where a medium's trailer may be: every address worth trying, best first.
 
 1. The trailers, then the teasers, TMDB holds for the medium, in each language of the settings in turn,
-   then in the medium's original language.
+   then in the medium's original language. TMDB says neither what a video is called nor how long it is: each
+   is judged when it is read, before anything of it is downloaded (:meth:`TrailerFinder.refusal`).
 2. The uploads a YouTube search answers, only those that are the medium's trailer
    (:mod:`personalscraper.trailers.discovery.upload_judge`): asked with its title, then with its original
    title when the first gave none.
@@ -26,7 +27,7 @@ from personalscraper.api._contracts import ApiError, CircuitOpenError
 from personalscraper.api.metadata._base import original_language_of
 from personalscraper.logger import get_logger
 from personalscraper.trailers.discovery.trailers_cache import TrailersCache
-from personalscraper.trailers.discovery.upload_judge import same_title, trailers_among
+from personalscraper.trailers.discovery.upload_judge import other_than_the_trailer, same_title, trailers_among
 
 if TYPE_CHECKING:
     from personalscraper.api.metadata._base import Video
@@ -65,6 +66,7 @@ class TrailerFinder:
         _youtube_search: The YouTube search.
         _cache: What both answered, for a week.
         _languages: The languages of the settings, in order.
+        _listed: The addresses TMDB gave, each with the medium's TMDB id, type and title.
     """
 
     def __init__(
@@ -89,6 +91,7 @@ class TrailerFinder:
         self._youtube_search = youtube_search
         self._cache = cache
         self._languages = languages
+        self._listed: dict[str, tuple[int, str, str]] = {}
 
     def candidates(
         self,
@@ -131,10 +134,14 @@ class TrailerFinder:
         original_title: str | None = None
         if tmdb_id is not None:
             for language in self._languages:
-                yield from self._provider_urls(tmdb_id, media_type, season_number, language, seen, unread)
+                for url in self._provider_urls(tmdb_id, media_type, season_number, language, seen, unread):
+                    self._listed[url] = (tmdb_id, media_type, title)
+                    yield url
             original_language, original_title = self._original(tmdb_id, media_type)
             if original_language and original_language not in {tag.split("-")[0].lower() for tag in self._languages}:
-                yield from self._provider_urls(tmdb_id, media_type, season_number, original_language, seen, unread)
+                for url in self._provider_urls(tmdb_id, media_type, season_number, original_language, seen, unread):
+                    self._listed[url] = (tmdb_id, media_type, title)
+                    yield url
         if seen and not search_after_providers:
             return
         titles = [title]
@@ -149,6 +156,29 @@ class TrailerFinder:
             raise unread[-1]
         if not seen:
             logger.info("trailer_not_found", title=title, year=year)
+
+    def refusal(self, url: str, title: str, duration_s: float | None) -> str | None:
+        """Say why a video TMDB lists is not the medium's trailer, once its title and length are read.
+
+        TMDB files under « trailer » critics' reviews, prize speeches, whole films and memes: 13 of the 96 media
+        measured on 2026-12-30 had one first, that would have been filed. One the search answered was judged by
+        its own, stricter rule.
+
+        Args:
+            url: The address, as :meth:`candidates` yielded it.
+            title: The video's title.
+            duration_s: Its length in seconds, or ``None``.
+
+        Returns:
+            The reason, or ``None`` when it is taken.
+        """
+        if (listed := self._listed.get(url)) is None:
+            return None
+        tmdb_id, media_type, own = listed
+        reason = other_than_the_trailer(title, duration_s, [own])
+        if reason is not None and (original := self._original(tmdb_id, media_type)[1]):
+            reason = other_than_the_trailer(title, duration_s, [own, original])
+        return reason
 
     def _provider_urls(
         self,

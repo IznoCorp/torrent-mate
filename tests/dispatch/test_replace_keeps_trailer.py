@@ -114,3 +114,14 @@ def test_a_trailer_that_cannot_be_moved_costs_the_replacement_nothing(
     assert _movie.replace(source, dest)
 
     assert _held(dest) == {f"{_NAME}.mkv": b"new film"}
+
+
+def test_every_trailer_an_earlier_version_wrote_is_carried(tmp_path: Path) -> None:
+    """Several, under its own names: all are the film's, and all follow it."""
+    held = {f"{_NAME} - trailer #{number} -trailer.mp4": b"old trailer %d" % number for number in (1, 2)}
+    held["Film-trailer.mp4"] = b"older trailer"
+    source, dest = _folders(tmp_path, {f"{_NAME}.mkv": b"old film", **held}, {f"{_NAME}.mkv": b"new film"})
+
+    assert _movie.replace(source, dest)
+
+    assert _held(dest) == {f"{_NAME}.mkv": b"new film", **held}

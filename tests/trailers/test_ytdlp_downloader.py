@@ -266,6 +266,33 @@ class TestShape:
         assert result.status is (DownloadStatus.SUCCESS if refused is None else DownloadStatus.NOT_A_TRAILER)
         assert result.error_message == refused
 
+    @pytest.mark.parametrize("reason", [None, "it is another thing"])
+    def test_what_its_title_and_length_say_is_asked_before_the_data(self, tmp_path: Path, reason: str | None) -> None:
+        """The judge handed over reads both, and its reason leaves the video where it is."""
+        asked: list[tuple[str, float | None]] = []
+
+        def refuse(title: str, duration_s: float | None) -> str | None:
+            """Answer the reason."""
+            asked.append((title, duration_s))
+            return reason
+
+        def tried(_self: Any, _url: str, output: Path, opts: dict[str, Any], _within: int) -> None:
+            """Stand for yt-dlp: its filter first, then the data."""
+            info = {"title": "Ha ha ha", "duration": 27, "width": 640, "height": 480}
+            if opts["match_filter"](info, incomplete=False) is None:
+                output.write_bytes(b"x" * 1024)
+
+        downloader = YtdlpDownloader(
+            output_dir=tmp_path, ytdlp_format="best", socket_timeout_sec=10, retries=0, cookie_config=None
+        )
+        with patch.object(YtdlpDownloader, "_attempt_download", tried):
+            result = downloader.download("https://www.youtube.com/watch?v=x", tmp_path / "t.mp4", refuse=refuse)
+
+        assert asked == [("Ha ha ha", 27)]
+        assert (result.status, result.error_message, (tmp_path / "t.mp4").exists()) == (
+            (DownloadStatus.SUCCESS, None, True) if reason is None else (DownloadStatus.NOT_A_TRAILER, reason, False)
+        )
+
 
 class TestSolver:
     """What yt-dlp needs to solve YouTube's challenges."""

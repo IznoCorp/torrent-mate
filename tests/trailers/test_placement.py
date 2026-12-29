@@ -12,9 +12,10 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
+from personalscraper.core.completeness import trailer_present
+from personalscraper.core.media_types import film_trailers, find_trailer
 from personalscraper.trailers.placement import (
-    find_existing_trailer,
-    find_show_trailer,
+    trailer_already_on_disk,
     trailer_exists,
     trailer_path_for,
     trailer_path_for_season,
@@ -125,39 +126,77 @@ class TestTrailerPathForSeason:
         assert "Trailers" in [p.name for p in path.parents]
 
 
-# ── tolerant lookup across known extensions ──────────────────────────────────
+# ── a film's trailers, whoever wrote them ─────────────────────────────────────
+
+#: The names production's 694 film trailers bear: the version before this one wrote the first two.
+_V0_NAMES = [
+    "Dune Part One-trailer.mp4",
+    "Dune Part One (2021) - trailer #1 -trailer.mp4",
+    "Dune  Part One-trailer.mp4",
+    "Dune Part One (2021)-trailer.mp4",
+]
 
 
-class TestFindExistingTrailer:
-    """Tests for find_existing_trailer() — tolerant lookup across known extensions."""
+class TestFilmTrailers:
+    """A video at a film's root named ``…-trailer`` is its trailer, whatever stands before."""
 
-    def test_finds_mp4(self, tmp_path: Path) -> None:
-        """find_existing_trailer prefers mp4 when multiple candidates exist."""
-        d = tmp_path / "X"
-        d.mkdir()
-        (d / "X-trailer.mp4").write_bytes(b"x" * 200000)
-        assert find_existing_trailer(d, "X") == d / "X-trailer.mp4"
+    @staticmethod
+    def _film(tmp_path: Path, *names: str, folder: str = "Dune Part One (2021)") -> Path:
+        """Create a film's folder holding these files."""
+        film = tmp_path / folder
+        film.mkdir()
+        for name in names:
+            (film / name).parent.mkdir(exist_ok=True)
+            (film / name).write_bytes(b"x" * 2048)
+        return film
 
-    def test_finds_mkv_when_only_mkv_present(self, tmp_path: Path) -> None:
-        """Falls back to .mkv if no .mp4."""
-        d = tmp_path / "X"
-        d.mkdir()
-        (d / "X-trailer.mkv").write_bytes(b"x" * 200000)
-        assert find_existing_trailer(d, "X") == d / "X-trailer.mkv"
+    @pytest.mark.parametrize("name", _V0_NAMES)
+    def test_every_name_production_holds_is_seen(self, tmp_path: Path, name: str) -> None:
+        """Read as absent, each would have a second trailer downloaded beside it."""
+        film = self._film(tmp_path, "Dune Part One.mkv", name)
+        assert film_trailers(film) == [film / name]
+        assert trailer_present(film, "movie")
+        assert trailer_already_on_disk(
+            film,
+            trailer_path_for(film, film.name),
+            media_type="movie",
+            season_number=None,
+            min_size_bytes=1024,
+        )
 
-    def test_prefers_mp4_over_webm(self, tmp_path: Path) -> None:
-        """When both mp4 and webm exist, mp4 wins (Plex-friendliness)."""
-        d = tmp_path / "X"
-        d.mkdir()
-        (d / "X-trailer.webm").write_bytes(b"x" * 200000)
-        (d / "X-trailer.mp4").write_bytes(b"x" * 200000)
-        assert find_existing_trailer(d, "X") == d / "X-trailer.mp4"
+    def test_several_are_all_the_film_s(self, tmp_path: Path) -> None:
+        """109 films hold two to four of them."""
+        names = [f"Dune Part One (2021) - trailer #{number} -trailer.mp4" for number in (1, 2, 3)]
+        film = self._film(tmp_path, "Dune Part One.mkv", *names)
+        assert [one.name for one in film_trailers(film)] == names
 
-    def test_returns_none_when_nothing_present(self, tmp_path: Path) -> None:
-        """Returns None when no trailer file exists with any known extension."""
-        d = tmp_path / "X"
-        d.mkdir()
-        assert find_existing_trailer(d, "X") is None
+    def test_what_is_no_trailer_is_not_one(self, tmp_path: Path) -> None:
+        """The film, an extra, a sheet, macOS's twin, a stream never merged, a file under the floor."""
+        film = self._film(
+            tmp_path,
+            "Dune Part One.mkv",
+            "Dune Part One-behindthescenes.mp4",
+            "Making of the trailer.mp4",
+            "Dune Part One-trailer.nfo",
+            "._Dune Part One-trailer.mp4",
+            "Dune Part One (2021)-trailer.f137.mp4",
+            "Featurettes/Bonus-trailer.mp4",
+        )
+        (film / "Dune Part One-trailer.mp4").write_bytes(b"cut")
+        assert film_trailers(film, 1024) == []
+
+    @pytest.mark.parametrize("name", ["The Long-Trailer.mkv", "The Long-Trailer (1954).mkv"])
+    def test_a_film_whose_title_ends_with_trailer_is_not_its_own(self, tmp_path: Path, name: str) -> None:
+        """Its trailer is still to come, and is seen once there."""
+        film = self._film(tmp_path, name, folder="The Long-Trailer (1954)")
+        assert not trailer_present(film, "movie")
+        trailer = trailer_path_for(film, film.name)
+        trailer.write_bytes(b"x")
+        assert film_trailers(film) == [trailer]
+
+    def test_a_folder_unread_holds_none(self, tmp_path: Path) -> None:
+        """An unmounted disk reads as absent, never raising."""
+        assert find_trailer(tmp_path / "nothing here", is_show=False) is None
 
 
 # ── trailer_exists ────────────────────────────────────────────────────────────
@@ -369,53 +408,11 @@ class TestWriteTrailerUrlToNfo:
         assert result is True
 
 
-# ── TV-show trailer lookup ──────────────────────────────────────────────────
-
-
-class TestFindExistingTrailerTvShows:
-    """Tests for find_existing_trailer() TV-show subfolder lookup."""
-
-    def test_find_existing_trailer_returns_subfolder_path(self, tmp_path: Path) -> None:
-        """find_existing_trailer() returns the canonical Trailers/ path."""
-        show_dir = tmp_path / "Breaking Bad (2008)"
-        show_dir.mkdir()
-        trailers_dir = show_dir / "Trailers"
-        trailers_dir.mkdir()
-        canonical = trailers_dir / "Breaking Bad (2008).mp4"
-        canonical.write_bytes(b"x" * 1000)
-
-        result = find_existing_trailer(show_dir, "Breaking Bad (2008)", media_type="tvshow")
-
-        assert result == canonical
-
-    def test_find_existing_trailer_ignores_flat_tvshow_path(self, tmp_path: Path) -> None:
-        """TV-show lookup does not scan the movie-style flat path."""
-        show_dir = tmp_path / "Breaking Bad (2008)"
-        show_dir.mkdir()
-        flat = show_dir / "Breaking Bad (2008)-trailer.mp4"
-        flat.write_bytes(b"x" * 1000)
-
-        result = find_existing_trailer(show_dir, "Breaking Bad (2008)", media_type="tvshow")
-
-        assert result is None
-
-    def test_movie_lookup_still_uses_flat_path(self, tmp_path: Path) -> None:
-        """Movies use flat trailer naming."""
-        movie_dir = tmp_path / "Fight Club (1999)"
-        movie_dir.mkdir()
-        flat = movie_dir / "Fight Club (1999)-trailer.mp4"
-        flat.write_bytes(b"x" * 1000)
-
-        result = find_existing_trailer(movie_dir, "Fight Club (1999)", media_type="movie")
-
-        assert result == flat
-
-
 # ── layout-tolerant presence (the legacy lowercase folder) ───────────────────
 
 
 class TestFindShowTrailer:
-    """Tests for find_show_trailer() — presence across every layout ever written.
+    """Tests for find_trailer() on a show — presence across every layout ever written.
 
     Storage mounts here are case-sensitive, so a show-level trailer folder
     written under the older lowercase name is a directory of its own rather
@@ -434,43 +431,45 @@ class TestFindShowTrailer:
     def test_finds_the_canonical_placement(self, tmp_path: Path) -> None:
         """The Plex-conformant Trailers/{show}.mp4 is found."""
         show_dir = self._make_show(tmp_path, "Trailers", "Ahsoka (2023).mp4", 2048)
-        assert find_show_trailer(show_dir, 1024) == show_dir / "Trailers" / "Ahsoka (2023).mp4"
+        assert (
+            find_trailer(show_dir, is_show=True, minimum_size_bytes=1024) == show_dir / "Trailers" / "Ahsoka (2023).mp4"
+        )
 
     def test_finds_a_trailer_in_the_legacy_lowercase_folder(self, tmp_path: Path) -> None:
         """The defect: a legacy folder read as absent triggers a second download."""
         show_dir = self._make_show(tmp_path, "trailers", "Ahsoka - Saison 1 - trailer.mp4", 2048)
         expected = show_dir / "trailers" / "Ahsoka - Saison 1 - trailer.mp4"
-        assert find_show_trailer(show_dir, 1024) == expected
+        assert find_trailer(show_dir, is_show=True, minimum_size_bytes=1024) == expected
 
     def test_finds_a_trailer_whose_name_does_not_match_the_folder(self, tmp_path: Path) -> None:
         """A hand-placed trailer counts as present; naming it again duplicates it."""
         show_dir = self._make_show(tmp_path, "Trailers", "Trailer - The One with the Trailer.mkv", 2048)
-        assert find_show_trailer(show_dir, 1024) is not None
+        assert find_trailer(show_dir, is_show=True, minimum_size_bytes=1024) is not None
 
     def test_ignores_a_file_below_the_minimum_size(self, tmp_path: Path) -> None:
         """A truncated download is not a trailer, whatever folder holds it."""
         show_dir = self._make_show(tmp_path, "trailers", "Ahsoka - Saison 1 - trailer.mp4", 10)
-        assert find_show_trailer(show_dir, 1024) is None
+        assert find_trailer(show_dir, is_show=True, minimum_size_bytes=1024) is None
 
     def test_ignores_a_non_video_extension(self, tmp_path: Path) -> None:
         """Sidecars living beside a trailer never stand in for one."""
         show_dir = self._make_show(tmp_path, "trailers", "Ahsoka.nfo", 2048)
-        assert find_show_trailer(show_dir, 1024) is None
+        assert find_trailer(show_dir, is_show=True, minimum_size_bytes=1024) is None
 
     def test_ignores_a_folder_that_is_not_a_trailer_folder(self, tmp_path: Path) -> None:
         """Only the trailer folder answers — other Plex extras dirs do not."""
         show_dir = self._make_show(tmp_path, "Behind The Scenes", "Gag Reel.mkv", 2048)
-        assert find_show_trailer(show_dir, 1024) is None
+        assert find_trailer(show_dir, is_show=True, minimum_size_bytes=1024) is None
 
     def test_returns_none_when_no_trailer_folder_exists(self, tmp_path: Path) -> None:
         """A show with seasons and no trailer folder is genuinely without one."""
         show_dir = tmp_path / "Ahsoka (2023)"
         (show_dir / "Saison 01").mkdir(parents=True)
-        assert find_show_trailer(show_dir, 1024) is None
+        assert find_trailer(show_dir, is_show=True, minimum_size_bytes=1024) is None
 
     def test_returns_none_when_the_media_dir_is_absent(self, tmp_path: Path) -> None:
         """An unmounted or moved media dir reads as absent, never raising."""
-        assert find_show_trailer(tmp_path / "nothing here", 1024) is None
+        assert find_trailer(tmp_path / "nothing here", is_show=True, minimum_size_bytes=1024) is None
 
     def test_finds_a_trailer_that_carries_no_extension(self, tmp_path: Path) -> None:
         """128 of this library's 670 trailer files have none (measured 2026-09-05) — a yt-dlp artefact.
@@ -479,14 +478,14 @@ class TestFindShowTrailer:
         second trailer, which is the defect this function exists to end.
         """
         show_dir = self._make_show(tmp_path, "trailers", "trailer #1", 2048)
-        assert find_show_trailer(show_dir, 1024) == show_dir / "trailers" / "trailer #1"
+        assert find_trailer(show_dir, is_show=True, minimum_size_bytes=1024) == show_dir / "trailers" / "trailer #1"
 
     def test_still_ignores_a_sidecar_that_does_carry_an_extension(self, tmp_path: Path) -> None:
         """Admitting extensionless files must not admit every file."""
         show_dir = self._make_show(tmp_path, "Trailers", "poster.jpg", 2048)
-        assert find_show_trailer(show_dir, 1024) is None
+        assert find_trailer(show_dir, is_show=True, minimum_size_bytes=1024) is None
 
     def test_an_extensionless_file_below_the_floor_is_not_a_trailer(self, tmp_path: Path) -> None:
         """With no suffix to judge by, the size floor is the only guard left."""
         show_dir = self._make_show(tmp_path, "trailers", "trailer #1", 10)
-        assert find_show_trailer(show_dir, 1024) is None
+        assert find_trailer(show_dir, is_show=True, minimum_size_bytes=1024) is None

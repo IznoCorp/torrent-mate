@@ -15,7 +15,12 @@ It is off by default (`trailers.enabled = false`).
 
 1. What TMDB `/videos` holds, in each language of `languages`, then in the medium's original language: the trailers
    (official first), then the teasers. A clip, a featurette or a making-of is not a trailer. A medium known by TVDB or
-   IMDb alone has its TMDB id asked first.
+   IMDb alone has its TMDB id asked first. TMDB says neither what a video is called nor how long it is, and files under
+   « trailer » reviews, prize speeches and whole films: each is judged once read, before anything of it is downloaded
+   (`TrailerFinder.refusal`). It is refused outside 20 seconds to 5 minutes, on a word that says it is something else, or
+   when it neither calls itself a trailer nor bears the medium's title; another language or another year refuses nothing.
+   Of 96 media TMDB lists a video for (2026-12-30), 13 had such an entry first: 11 now get their real trailer, 2 go on
+   to the search.
 2. The uploads a YouTube search answers, with the medium's title, then its original one. The search goes through the
    YouTube Data API with `YOUTUBE_API_KEY`, else through yt-dlp. An upload is taken only when it is the medium's trailer
    (`discovery/upload_judge.py`): the title stands whole, the year agrees, it calls itself a trailer, it is no review,
@@ -30,6 +35,15 @@ never « no trailer », and no item in error. Anything else raised is a crash of
 
 Vimeo entries of TMDB are followed. TVDB's trailers add nothing: measured on 30 media, every one was on YouTube and
 already held by TMDB.
+
+### Which trailers a medium already holds
+
+One rule, `find_trailer` in `core/media_types.py`, answers every reader: the download, the scan, the audit, the purge, the
+sheet, the owed work, a replacement, a correction. A film's trailers are the videos at its folder's root whose name ends
+with `-trailer`, whoever wrote them (v0 wrote `{title}-trailer` and `{folder} - trailer #1 -trailer`, several to a film),
+the film's own video excepted; a show's are the files of its `Trailers/` folder, in either case. None is renamed. A film
+replaced by a copy without a trailer keeps them all. A folder corrected into another medium keeps none: those the
+application wrote are removed, the others are moved out with the former sheet, and come back when asked.
 
 ### Refusals
 

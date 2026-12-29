@@ -487,7 +487,13 @@ class YtdlpDownloader:
 
         return None
 
-    def download(self, url: str, output_path: Path, before_placing: Callable[[], None] | None = None) -> DownloadResult:
+    def download(
+        self,
+        url: str,
+        output_path: Path,
+        before_placing: Callable[[], None] | None = None,
+        refuse: Callable[[str, float | None], str | None] | None = None,
+    ) -> DownloadResult:
         """Download a video from url to output_path, through a work folder outside the library (row 650).
 
         yt-dlp writes its fragments, its ``.part`` files and the streams it merges beside its
@@ -505,6 +511,8 @@ class YtdlpDownloader:
             output_path: Destination file path for the downloaded video.
             before_placing: Called once the trailer is whole, before anything is written in the media folder; what it
                 raises is let through, and nothing is written.
+            refuse: Told the video's title and length in seconds before anything is downloaded; the reason it
+                answers leaves the video there.
 
         Returns:
             DownloadResult with status and optional path or error message.
@@ -516,7 +524,7 @@ class YtdlpDownloader:
             return DownloadResult(status=DownloadStatus.YTDLP_ERROR, error_message=f"no work folder: {exc}")
         try:
             staged = work / output_path.name
-            result = self._download_staged(url, staged)
+            result = self._download_staged(url, staged, refuse)
             if result.status is not DownloadStatus.SUCCESS or result.output_path is None:
                 return result
             if before_placing is not None:
@@ -600,7 +608,12 @@ class YtdlpDownloader:
         except OSError as exc:
             logger.warning("ytdlp_trailers_dir_kept", path=str(made_folder), error=str(exc))
 
-    def _download_staged(self, url: str, output_path: Path) -> DownloadResult:
+    def _download_staged(
+        self,
+        url: str,
+        output_path: Path,
+        refuse: Callable[[str, float | None], str | None] | None = None,
+    ) -> DownloadResult:
         """Run yt-dlp against a path of the work folder, twice at most.
 
         The second try is for a refusal that may pass: a 403 on the data (from a fresh extraction, in a
@@ -611,12 +624,13 @@ class YtdlpDownloader:
         Args:
             url: YouTube (or other yt-dlp-supported) video URL.
             output_path: The trailer's path in the work folder.
+            refuse: What judges the video, as :meth:`download` takes it.
 
         Returns:
             DownloadResult with status and optional path or error message.
         """
         ends_at = time.monotonic() + self._max_wall_clock_sec
-        first = self._try(url, output_path, with_cookies=True, within_sec=self._max_wall_clock_sec)
+        first = self._try(url, output_path, with_cookies=True, within_sec=self._max_wall_clock_sec, refuse=refuse)
         without_cookies = first.status is DownloadStatus.BOT_DETECTED and self._cookie_config is not None
         if not without_cookies and first.status is not DownloadStatus.HTTP_ERROR:
             return first
@@ -627,9 +641,19 @@ class YtdlpDownloader:
         time.sleep(_SECOND_TRY_WAIT_SEC)
         again = output_path.parent / "again"
         again.mkdir()
-        return self._try(url, again / output_path.name, with_cookies=not without_cookies, within_sec=left)
+        return self._try(
+            url, again / output_path.name, with_cookies=not without_cookies, within_sec=left, refuse=refuse
+        )
 
-    def _try(self, url: str, output_path: Path, *, with_cookies: bool, within_sec: int) -> DownloadResult:
+    def _try(
+        self,
+        url: str,
+        output_path: Path,
+        *,
+        with_cookies: bool,
+        within_sec: int,
+        refuse: Callable[[str, float | None], str | None] | None = None,
+    ) -> DownloadResult:
         """Run yt-dlp once, and say what came of it.
 
         Args:
@@ -637,21 +661,25 @@ class YtdlpDownloader:
             output_path: The trailer's path in the work folder.
             with_cookies: Give yt-dlp the cookies, when some are configured.
             within_sec: The seconds it may take.
+            refuse: What judges the video, as :meth:`download` takes it.
 
         Returns:
             The result: ``BOT_DETECTED`` when YouTube refuses the machine, ``HTTP_ERROR`` for an HTTP
-            refusal of the data, ``NOT_A_TRAILER`` for a video of another shape (nothing of it is
-            downloaded), ``YTDLP_ERROR`` for the rest.
+            refusal of the data, ``NOT_A_TRAILER`` for a video of another shape or refused by *refuse*
+            (nothing of it is downloaded), ``YTDLP_ERROR`` for the rest.
         """
-        shapes: list[str] = []
+        reasons: list[str] = []
 
-        def by_shape(info: Mapping[str, Any], **_incomplete: object) -> str | None:
+        def by_what_it_is(info: Mapping[str, Any], **_incomplete: object) -> str | None:
             """yt-dlp's own filter: a reason leaves the video undownloaded, without an error."""
-            if (reason := _shape_refused(info)) is not None:
-                shapes.append(reason)
+            reason = _shape_refused(info)
+            if reason is None and refuse is not None and (title := info.get("title")):
+                reason = refuse(title, info.get("duration"))
+            if reason is not None:
+                reasons.append(reason)
             return reason
 
-        opts = {**self._build_opts(output_path, with_cookies), "match_filter": by_shape}
+        opts = {**self._build_opts(output_path, with_cookies), "match_filter": by_what_it_is}
         try:
             self._attempt_download(url, output_path, opts, within_sec)
         except _WallClockTimeout:
@@ -667,9 +695,9 @@ class YtdlpDownloader:
             return DownloadResult(
                 status=DownloadStatus.HTTP_ERROR if refused else DownloadStatus.YTDLP_ERROR, error_message=message
             )
-        if shapes:
-            logger.info("ytdlp_not_a_trailer", url=url, reason=shapes[0])
-            return DownloadResult(status=DownloadStatus.NOT_A_TRAILER, error_message=shapes[0])
+        if reasons:
+            logger.info("ytdlp_not_a_trailer", url=url, reason=reasons[0])
+            return DownloadResult(status=DownloadStatus.NOT_A_TRAILER, error_message=reasons[0])
         refused_output = self._verify_output(output_path)
         if refused_output is not None:
             return refused_output

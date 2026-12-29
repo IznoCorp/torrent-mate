@@ -252,3 +252,23 @@ class TestAnOutageIsNotNoTrailer:
         sources.tmdb.get_movie.side_effect = ApiError(provider="tmdb", http_status=503)
         sources.videos = {"fr-FR": [_video("fr")]}
         assert sources.candidates() == [_YT + "fr"]
+
+
+def test_what_tmdb_lists_is_judged_and_what_the_search_answered_is_not_again(sources: _Sources) -> None:
+    """TMDB lists a meme as the French teaser: refused once its title is read; the search has its own judge."""
+    sources.videos = {"fr-FR": [_video("meme", "teaser")], "en-US": [_video("good")]}
+    sources.search.search.return_value = [Upload("searched", "Fight Club (1999) - Trailer", 100)]
+    assert sources.candidates() == [_YT + "meme", _YT + "good", _YT + "searched"]
+
+    assert sources.finder.refusal(_YT + "meme", "Ha ha ha", 27) is not None
+    assert sources.finder.refusal(_YT + "good", "Fight Club - Trailer", 150) is None
+    assert sources.finder.refusal(_YT + "searched", "Ha ha ha", 27) is None
+
+
+def test_the_original_title_is_enough(sources: _Sources) -> None:
+    """The library's title is French, the video bears the original one alone."""
+    sources.videos = {"fr-FR": [_video("one")]}
+    sources.tmdb.get_movie.return_value = SimpleNamespace(original_language="en", original_title="War Witch")
+    sources.candidates(title="Rebelle")
+
+    assert sources.finder.refusal(_YT + "one", "War Witch (2012)", 106) is None

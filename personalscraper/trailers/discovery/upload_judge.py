@@ -13,6 +13,9 @@ nothing would ever replace it, so an upload is taken only when all of this holds
 - it lasts what a trailer lasts.
 
 Two media of the same title and the same year cannot be told apart here.
+
+What TMDB lists under a medium is judged too, more lightly (:func:`other_than_the_trailer`): a person tied it
+to that very medium, but called « trailer » a critic's review, a prize's speech, the film whole or a meme.
 """
 
 from __future__ import annotations
@@ -67,10 +70,18 @@ _PLAIN_WORDS: Final = _KIND_WORDS | frozenset(
 #: The words that say the upload is something else about the medium.
 _OTHER_THINGS: Final = frozenset(
     {
-        *("review", "critique", "avis", "reaction", "reactions", "reacts", "reagit", "explained", "analyse"),
+        *("review", "reviews", "critique", "avis", "reaction", "reactions", "reacts", "reagit", "explained", "analyse"),
         *("analysis", "breakdown", "parody", "parodie", "fan", "fanmade", "concept", "recut", "edit", "modern"),
         *("honest", "interview", "extrait", "extraits", "excerpt", "scene", "scenes", "clip", "ost", "soundtrack"),
         *("gameplay", "game", "lego", "ai", "ia", "podcast", "behind", "making", "featurette", "sweded"),
+    }
+)
+
+#: What a video TMDB lists says when it is something about the medium, and does not call itself a trailer.
+_ABOUT_IT: Final = frozenset(
+    {
+        *("video", "song", "theme", "opening", "ending", "prologue", "epilogue", "wins", "winning", "won"),
+        *("oscar", "oscars", "bafta", "cesar", "critics", "critic"),
     }
 )
 
@@ -195,6 +206,40 @@ def is_the_trailer(
             ):
                 return True
     return False
+
+
+def other_than_the_trailer(title: str, duration_s: float | None, titles: Sequence[str]) -> str | None:
+    """Say why a video TMDB lists as the medium's trailer is not one.
+
+    TMDB says which medium it is about: a title in another language, a year of re-release or none at all refuse
+    nothing. It is refused on its length, on a word that says it is something else, or when it neither calls itself
+    a trailer nor bears the medium's title, whole or first.
+
+    Args:
+        title: The video's title.
+        duration_s: Its length in seconds, or ``None`` when the site does not say it: not judged on it.
+        titles: The medium's title, then its original one when it has another.
+
+    Returns:
+        The reason, or ``None`` when it is taken.
+    """
+    if duration_s is not None and not _SHORTEST_S <= duration_s <= _LONGEST_S:
+        return f"it lasts {duration_s:.0f} s"
+    tokens = _tokens(title)
+    said = {token for token in tokens if _is_word(token)}
+    bears_title = False
+    for own in titles:
+        words = [token for token in _tokens(own) if _is_word(token)]
+        for start, end in _title_spans(tokens, words) if words else ():
+            said -= set(words)
+            bears_title = bears_title or start == 0 or _stands_whole(tokens, start, end)
+    if about := said & _OTHER_THINGS:
+        return f"it says « {sorted(about)[0]} »"
+    if said & _KIND_WORDS:
+        return None
+    if about := said & _ABOUT_IT:
+        return f"it says « {sorted(about)[0]} »"
+    return None if bears_title else "it neither calls itself a trailer nor bears the title"
 
 
 def _year_agrees(others: Sequence[str], year: int | None, *, telling: bool) -> bool:

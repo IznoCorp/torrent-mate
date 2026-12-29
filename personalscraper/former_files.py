@@ -7,7 +7,7 @@ cannot be told apart: it is neither removed nor left. It is MOVED OUT of the fol
 it is kept until a person gives it back or deletes it.
 
 * :func:`unproven_files` lists them, for the screen that shows them before a choice is made: only names the
-  application itself gives, never a video, a subtitle or another file.
+  application itself gives, and every trailer whatever its name; never the film, an episode, a subtitle or another file.
 * :class:`FormerAside` carries them out, during the scrape that writes the new medium: a rename each, journaled, never
   a copy. A failure puts them back; a process killed on the way leaves a record its next pass goes on from.
 * :class:`KeptAside` reads one kept place, and gives its files back.
@@ -38,7 +38,7 @@ import os
 import re
 import time
 import uuid
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from enum import StrEnum
@@ -50,7 +50,9 @@ from personalscraper.core.dispatch_marks import KEPT_DIR
 from personalscraper.core.media_types import (
     TV_TRAILER_SUBFOLDER,
     VIDEO_EXTENSIONS,
+    film_trailers,
     is_trailer_filename,
+    trailers_in_folder,
 )
 from personalscraper.core.path_forms import fold_text
 from personalscraper.indexer.destructive_journal import OP_DELETE, OP_MOVE
@@ -244,7 +246,7 @@ def _inside(path: str) -> bool:
 
 
 def _film_part(name: str, stems: frozenset[str], patterns: NamingPatterns) -> FormerPart | None:
-    """What a file at a film folder's root is.
+    """What a file at a film folder's root is, its trailers left out.
 
     Args:
         name: Its name.
@@ -256,8 +258,6 @@ def _film_part(name: str, stems: frozenset[str], patterns: NamingPatterns) -> Fo
     """
     if name == _PLEX_HINT:
         return FormerPart.PLEX_HINT
-    if is_trailer_filename(name) and Path(name).suffix.lstrip(".").lower() in VIDEO_EXTENSIONS:
-        return FormerPart.TRAILER if fold_text(Path(name).stem)[: -len("-trailer")] in stems else None
     folded = fold_text(name)
     for pattern, part in (
         (patterns.movie_nfo, FormerPart.SHEET),
@@ -339,29 +339,30 @@ def _is_trailers(name: str) -> bool:
     return name.casefold() == TV_TRAILER_SUBFOLDER.casefold()
 
 
-def _trailers_of(folder: Path, show: Path) -> list[Path]:
-    """The trailers the application would have named in a show's or a season's trailer folder.
+def _trailers_of(folder: Path) -> list[Path]:
+    """Every trailer of a show's or a season's trailer folder, whatever its name.
+
+    One left behind would be read as the new medium's (:func:`~personalscraper.core.media_types.find_trailer`).
 
     Args:
         folder: The show's folder, or a season's.
-        show: The show's folder, whose name begins the trailer's.
 
     Returns:
         Them.
     """
-    season = "" if folder == show else f" - {folder.name}"
-    named = {fold_text(f"{one}{season}") for one in (show.name, parse_title_year(show.name)[0])}
     return [
         one
         for trailers in sorted(folder.iterdir())
         if _is_trailers(trailers.name) and trailers.is_dir() and not trailers.is_symlink()
-        for one in sorted(trailers.iterdir())
-        if fold_text(one.stem) in named and one.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
+        for one in trailers_in_folder(trailers)
     ]
 
 
 def _named_by_the_application(folder: Path, kind: str, patterns: NamingPatterns) -> list[tuple[Path, FormerPart]]:
-    """Every file of a media folder under a name the application gives a sheet, an image or a trailer.
+    """Every file of a media folder under a name the application gives a sheet or an image, and every trailer.
+
+    A TRAILER GOES WHATEVER ITS NAME: an earlier version wrote several to a film, under names of its own, and one
+    left behind would be taken for the new medium's, whose own would then never come.
 
     Args:
         folder: The media folder.
@@ -382,16 +383,19 @@ def _named_by_the_application(folder: Path, kind: str, patterns: NamingPatterns)
         stems = _stems_of(folder) | {
             fold_text(one) for title in titles | own for one in (title, sanitize_filename(title))
         }
-        return [(one, part) for one in root if (part := _film_part(one.name, stems, patterns)) is not None]
+        trailers = film_trailers(folder)
+        return [(one, FormerPart.TRAILER) for one in trailers] + [
+            (one, part) for one in root if (part := _film_part(one.name, stems, patterns)) is not None
+        ]
     found += [(one, part) for one in root if (part := _show_part(one.name, patterns)) is not None]
-    found += [(one, FormerPart.TRAILER) for one in _trailers_of(folder, folder)]
+    found += [(one, FormerPart.TRAILER) for one in _trailers_of(folder)]
     for season in root:
         if SEASON_DIR_RE.match(season.name) and season.is_dir() and not season.is_symlink():
             stems = _stems_of(season)
             found += [
                 (one, part) for one in sorted(season.iterdir()) if (part := _episode_part(one.name, stems)) is not None
             ]
-            found += [(one, FormerPart.TRAILER) for one in _trailers_of(season, folder)]
+            found += [(one, FormerPart.TRAILER) for one in _trailers_of(season)]
     return found
 
 
@@ -873,7 +877,7 @@ class KeptAside:
                 kept.append((name, LeftKept.NAMES_ANOTHER))
                 continue
             try:
-                today = _name_today(name, kind, folder)
+                today = _name_today(name, kind, folder, back)
                 journaled(
                     journal,
                     op=OP_MOVE,
@@ -1014,13 +1018,14 @@ def _part_of(name: str, kind: str) -> FormerPart | None:
     return FormerPart.SHEET if len(path.parts) == 1 else FormerPart.EPISODE_SHEET
 
 
-def _name_today(name: str, kind: str, folder: Path) -> str:
+def _name_today(name: str, kind: str, folder: Path, back: Collection[str] = ()) -> str:
     """The name a kept file has in its folder today: its medium's, or its episode's, renamed since.
 
     Args:
         name: The name it had.
         kind: ``movie`` or ``tvshow``.
         folder: The media folder now.
+        back: The names given to those of the same place already back: a second trailer takes another.
 
     Returns:
         The name; the one it had where nothing says another.
@@ -1031,14 +1036,20 @@ def _name_today(name: str, kind: str, folder: Path) -> str:
             return name
         title = sanitize_filename(parse_title_year(folder.name)[0])
         if is_trailer_filename(path.name):
-            return f"{folder.name}-trailer{path.suffix}"
+            wanted, count = f"{folder.name}-trailer{path.suffix}", 1
+            while wanted in back:
+                wanted, count = f"{folder.name} - trailer #{count + 1} -trailer{path.suffix}", count + 1
+            return wanted
         for ending in (".nfo", "-poster.jpg", "-landscape.jpg"):
             if path.name.lower().endswith(ending):
                 return f"{title}{ending}"
         return name
     if len(path.parts) > 1 and _is_trailers(path.parts[-2]):
         season = "" if len(path.parts) == 2 else f" - {path.parts[0]}"
-        return str(path.with_name(f"{folder.name}{season}{path.suffix}"))
+        wanted, count = str(path.with_name(f"{folder.name}{season}{path.suffix}")), 1
+        while wanted in back:
+            wanted, count = str(path.with_name(f"{folder.name}{season} #{count + 1}{path.suffix}")), count + 1
+        return wanted
     episode = _EPISODE.match(path.name)
     if episode is None or len(path.parts) != 2 or not (folder / path.parts[0]).is_dir():
         return name

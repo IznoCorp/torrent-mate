@@ -371,18 +371,85 @@ def find_trailer_in_media_dir(media_dir: Path, minimum_size_bytes: int = 0) -> P
     """
     for folder in trailer_folders_in(media_dir):
         try:
-            candidates = sorted(folder.iterdir())
+            candidates = trailers_in_folder(folder)
         except OSError:
             continue
         for candidate in candidates:
-            if not candidate.is_file() or _is_not_a_trailer(candidate.name):
-                continue
             try:
                 if candidate.stat().st_size >= minimum_size_bytes:
                     return candidate
             except OSError:
                 continue
     return None
+
+
+def trailers_in_folder(folder: Path) -> list[Path]:
+    """Return the trailers of one of a show's trailer folders, whatever their names.
+
+    Args:
+        folder: The trailer folder.
+
+    Returns:
+        Its files that are neither a sidecar nor an interrupted download, by path.
+
+    Raises:
+        OSError: The folder cannot be read.
+    """
+    return [one for one in sorted(folder.iterdir()) if not _is_not_a_trailer(one.name) and one.is_file()]
+
+
+def film_trailers(media_dir: Path, minimum_size_bytes: int = 0) -> list[Path]:
+    """Return every trailer of a film: the videos at its folder's root named ``…-trailer``.
+
+    THE single rule for a film, as :func:`find_trailer_in_media_dir` is for a show. What stands before the
+    suffix says nothing: the version before this one wrote ``{title}-trailer`` and
+    ``{folder} - trailer #1 -trailer``, several to a folder, this one writes ``{folder}-trailer``, and Plex
+    takes them all. A reader that names one spelling reads the others as absent, and a second trailer is
+    downloaded beside the first.
+
+    The film's own video is never its trailer, even when the film's title itself ends with « -trailer ».
+
+    Args:
+        media_dir: The film's folder.
+        minimum_size_bytes: Smallest size counting as a trailer.
+
+    Returns:
+        Them, by path.
+
+    Raises:
+        OSError: The folder cannot be read.
+    """
+    folder = media_dir.name.casefold()
+    own = {folder, folder.rpartition(" (")[0]}
+    return sorted(
+        entry
+        for entry in media_dir.iterdir()
+        if is_trailer_filename(entry.name)
+        and entry.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
+        and not entry.name.startswith(".")
+        and entry.stem.casefold() not in own
+        and entry.is_file()
+        and entry.stat().st_size >= minimum_size_bytes
+    )
+
+
+def find_trailer(media_dir: Path, *, is_show: bool, minimum_size_bytes: int = 0) -> Path | None:
+    """Return a trailer a medium already holds, whoever wrote it and under whatever name.
+
+    Args:
+        media_dir: The film's folder, or the show's.
+        is_show: Whether it is a show.
+        minimum_size_bytes: Smallest size counting as a trailer.
+
+    Returns:
+        One, or ``None`` — including when *media_dir* is unreadable.
+    """
+    if is_show:
+        return find_trailer_in_media_dir(media_dir, minimum_size_bytes)
+    try:
+        return next(iter(film_trailers(media_dir, minimum_size_bytes)), None)
+    except OSError:
+        return None
 
 
 def _is_not_a_trailer(name: str) -> bool:

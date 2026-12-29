@@ -136,7 +136,7 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
 - **Movie replace (`_movie.replace`).** Three phases: the new copy is written to `.tmp_replace_new_*`; the swap parks the
   original as `.tmp_replace_old_*` and renames the new copy into place, restoring the original if that fails; the
   cleanup removes the parked original and the source, and only warns if it fails, the replace being complete. Before it,
-  a trailer the original had is moved into the new folder when that one came without any (`_carry_trailer`): never over
+  the trailers the original had are moved into the new folder, all of them, when that one came without any (`_carry_trailer`): never over
   a file, never beside another trailer. After a
   crash in the swap the parked copy may be the only copy of the original, so the orphan sweep never removes the
   `.tmp_replace_*` folders.

@@ -33,6 +33,7 @@ from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome
 from personalscraper.core._contracts import ApiError
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.media_types import find_trailer, is_trailer_filename
 from personalscraper.former_files import KEPT_DIR, GivenBack, LeftKept
 from personalscraper.indexer.destructive_journal import list_recent
 from personalscraper.indexer.library_view import LibraryIndex
@@ -347,7 +348,7 @@ def test_a_person_s_own_files_never_move(filed: Callable[[str], _Unrecorded]) ->
         "Autumn Quarry.fr.srt": b"subtitle",
         "notes.nfo": b"my notes",
         "behind.jpg": b"my picture",
-        "mine-trailer.mkv": b"my own cut",
+        "mine-behindthescenes.mkv": b"my own cut",
         "Extras/Autumn Quarry-poster.jpg": b"my scan",
     }
     for name, content in mine.items():
@@ -363,6 +364,40 @@ def test_a_person_s_own_files_never_move(filed: Callable[[str], _Unrecorded]) ->
     assert {name: left[name] for name in mine if name in left} == {
         name: content for name, content in mine.items() if not name.endswith(".srt")
     }
+
+
+@pytest.mark.parametrize("kind", ["movie", "tvshow"])
+def test_every_trailer_of_the_former_medium_goes(filed: Callable[[str], _Unrecorded], kind: str) -> None:
+    """Whoever wrote it: one left behind would be read as the new medium's, whose own would never come.
+
+    They come back when asked, each under a name of its own.
+
+    Args:
+        filed: What files a medium.
+        kind: ``movie`` or ``tvshow``.
+    """
+    medium = filed(kind)
+    held = (
+        ["Autumn Quarry-trailer.mp4", *(f"Autumn Quarry (2018) - trailer #{one} -trailer.mp4" for one in (1, 2))]
+        if kind == "movie"
+        else ["Trailers/trailer #1", "Trailers/Autumn Quarry - Saison 1 - trailer.mp4"]
+    )
+    for name in held:
+        (medium.folder / name).write_bytes(name.encode())
+
+    assert set(held) <= medium.listed()
+    medium.correct()
+    assert medium.run() is TunnelRunOutcome.DONE
+
+    assert find_trailer(medium.now, is_show=kind == "tvshow") is None
+    kept = medium.kept()
+    assert {name: kept[name] for name in held} == {name: name.encode() for name in held}
+
+    medium.give_back()
+
+    trailers = medium.now if kind == "movie" else medium.now / "Trailers"
+    back = {one.read_bytes() for one in trailers.iterdir() if kind == "tvshow" or is_trailer_filename(one.name)}
+    assert back == {b"trailer", *(name.encode() for name in held)}
 
 
 def test_a_show_two_folders_hold_is_corrected_in_both(filed: Callable[[str], _Unrecorded]) -> None:

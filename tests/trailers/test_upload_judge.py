@@ -8,6 +8,7 @@ from personalscraper.trailers.discovery.upload_judge import (
     MAX_UPLOADS,
     Upload,
     is_the_trailer,
+    other_than_the_trailer,
     same_title,
     trailers_among,
 )
@@ -106,3 +107,46 @@ def test_two_titles_are_compared_by_their_words() -> None:
     """Case, accents and marks do not count; a word more does."""
     assert same_title("Vase de Noces", "VASE DE NOCES !")
     assert not same_title("Swan Song", "Swan Song 2")
+
+
+@pytest.mark.parametrize(
+    ("title", "duration_s", "titles"),
+    [
+        ("\N{ROLLING ON THE FLOOR LAUGHING}" * 40, 27, ["Luxo Jr."]),
+        ("Mark Kermode reviews Plan 9 from Outer Space (1958) | BFI Player", 205, ["Plan 9 from Outer Space"]),
+        ("Dana Gould on PLAN 9 FROM OUTER SPACE", 176, ["Plan 9 from Outer Space"]),
+        ("Un homme qui dort (1974)", 4665, ["Un homme qui dort"]),
+        ("Alan Parker on Fame | TCM Interviews | TCM", 101, ["Fame"]),
+        ('"Fame" Wins Original Song: 1981 Oscars', 193, ["Fame"]),
+        ("Kenny Loggins - Footloose (Official Video)", 176, ["Footloose"]),
+        ('Halloween / Featurette "Les Coulisses" [Au cinéma le 24 Octobre]', 61, ["Halloween"]),
+        ("Cowboy Bebop - Opening | Tank!", 90, ["Cowboy Bebop"]),
+        ("Alien : Covenant\xa0| Prologue : La Traversée", 165, ["Alien : Covenant"]),
+        ("Dune - Trailer Reaction", 120, ["Dune"]),
+    ],
+)
+def test_what_tmdb_lists_and_is_no_trailer(title: str, duration_s: float, titles: list[str]) -> None:
+    """Real entries TMDB holds as « trailer » or « teaser », read on 2026-12-30 (the last one is made up)."""
+    assert other_than_the_trailer(title, duration_s, titles) is not None
+
+
+@pytest.mark.parametrize(
+    ("title", "duration_s", "titles"),
+    [
+        ("Partly Cloudy - Trailer", 93, ["Passages nuageux"]),
+        ("ONE DEADLY SUMMER - Trailer", 152, ["L'Été meurtrier"]),
+        ("NOSFERATU HD Restoration 2013 Theatrical Trailer (Masters of Cinema)", 109, ["Nosferatu le vampire"]),
+        ("New trailer for Akira Kurosawa's Rashomon - back in cinemas from 6 January 2023 | BFI", 92, ["Rashomon"]),
+        ("Qui a tué Bambi ?", 119, ["Qui a tué Bambi ?"]),
+        ("Rebelle (War Witch)", 106, ["Rebelle"]),
+        ("La Cicatrice intérieure - Philippe Garrel", 93, ["La Cicatrice intérieure"]),
+        ("Mortelle Adèle sur Gulli", 45, ["Mortelle Adèle"]),
+        ("Le jeu de la dame | Date de lancement VOSTFR | Netflix France", 48, ["Le Jeu de la dame"]),
+        ("The Game - bande-annonce", 120, ["The Game"]),
+        ("YANNICK - Teaser 3", 32, ["Yannick"]),
+        ("Any trailer", None, ["Another title"]),
+    ],
+)
+def test_what_tmdb_lists_and_is_a_trailer(title: str, duration_s: float | None, titles: list[str]) -> None:
+    """Real ones, kept whatever their language, their year or the words they lack (the last one is made up)."""
+    assert other_than_the_trailer(title, duration_s, titles) is None
