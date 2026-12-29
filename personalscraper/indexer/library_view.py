@@ -231,7 +231,7 @@ class IndexItem:
     Attributes:
         item_id: ``media_item.id``.
         kind: ``"movie"`` or ``"show"``.
-        title: The title every screen says: the NFO's, else the stored one.
+        title: The title every screen says: the folder's, as the NFO spells it.
         title_sort: The sort title (French articles stripped).
         original_title: The original-language title, or ``None``.
         year: The year, or ``None``.
@@ -1333,7 +1333,7 @@ class LibraryReader:
         """Name the medium held by each media folder name, on the disks the index says are mounted.
 
         A record that kept a medium by the folder it was filed in (a run's subject) is told in the title
-        every screen says (the NFO's, else the stored one), which the folder cannot spell.
+        every screen says (as the NFO spells it, else the stored one), which the folder cannot hold whole.
 
         Args:
             names: Media folder names, as spelt on disk (``The Rookie (2018)``).
