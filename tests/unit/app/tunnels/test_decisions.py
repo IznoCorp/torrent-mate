@@ -312,6 +312,7 @@ def _filed(
     Returns:
         The tunnel.
     """
+    library.mkdir(parents=True, exist_ok=True)
     tunnel = Tunnel(
         id=TunnelId(tunnel_id),
         created_at=1000,
@@ -1449,6 +1450,7 @@ class TestAReopenHoldsAStagedTunnel:
         """Paused between its filing and its Plex check: the choice alone corrects it, and the journey ends."""
         staged = staging / "001-MOVIES" / "Inception (2010)"
         library = tmp_path / "disk_a" / "Films" / "Inception (2010)"
+        library.mkdir(parents=True)
         decision_id = _pending(db_path, staged)
         DecisionWriter(db_path).resolve(decision_id, "tmdb", 27205)
         filed = Tunnel(
@@ -2138,6 +2140,7 @@ class TestIdentifyAnew:
         Killed by: writing the decision with no tunnel (the resolve then moves nothing), or a tunnel per ask.
         """
         library = tmp_path / "disk_a" / "movies" / "Inception (2010)"
+        library.mkdir(parents=True)
         for _ in range(2):
             waits = service.identify_anew(_SYSTEM, library, "movie", "Inception", 2010, ("tmdb", "1"))
         tunnel = _tunnel(store, "opened-1")
@@ -2185,6 +2188,7 @@ class TestIdentifyAnew:
         library = tmp_path / "disk_a" / "movies" / "Inception (2010)"
         _filed(store, staging / "001-MOVIES" / "Inception (2010)", library, plex_block=BlockReason.PLEX_MATCH)
         [filed] = store.tunnels.filed_into(str(library))
+        library.rmdir()
 
         service.library_folders_deleted([str(library)])
 
@@ -2540,7 +2544,8 @@ class TestAnAcceptedCorrectionIsWhatIsFiled:
         assert library.is_dir()
         (running.library / _CORRECTED[1]).mkdir()
 
-        service.resolve(_SYSTEM, str(decision_id), "tvdb", _CORRECTED[0])
+        seen = service.former_files(library, "tvshow").state
+        service.resolve(_SYSTEM, str(decision_id), "tvdb", _CORRECTED[0], seen=seen)
         running.run("opened-1")
 
         refused = _tunnel(store, "opened-1")
@@ -2549,7 +2554,7 @@ class TestAnAcceptedCorrectionIsWhatIsFiled:
         media = DecisionMedia(store.tunnels, MagicMock(), staging_root=config.paths.staging_dir)
         assert media.places([str(library)]).held_as == {str(library): HeldIdentity("tvdb", _TAKEN_FOR[0])}
 
-        service.resolve(_SYSTEM, str(decision_id), "tvdb", _FREE[0])
+        service.resolve(_SYSTEM, str(decision_id), "tvdb", _FREE[0], seen=seen)
         running.run("opened-2")
 
         assert sorted(running.filed_names()) == sorted([_CORRECTED[1], _FREE[1]])

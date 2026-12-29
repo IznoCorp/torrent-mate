@@ -13,14 +13,18 @@ from fastapi import APIRouter, Body, Depends, Query
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.acts.service import QueuedAct
+from personalscraper.app.library.folder_identity import IdentityTarget
 from personalscraper.app.library.identity import Provider, parse_media_ref
 from personalscraper.app.library.listing import LibrarySort
 from personalscraper.app.services import AppServices
 from personalscraper.http_v1.contract import PROBLEM_RESPONSES
 from personalscraper.http_v1.deps import actor, services
 from personalscraper.http_v1.models.library import (
+    CorrectFolderIdentityBody,
     DeleteLibraryItemsBody,
     DeleteLibraryItemsResult,
+    FolderIdentity,
+    FolderIdentityCorrected,
     IncompleteShow,
     KeepLibraryFolderBody,
     LibraryCategory,
@@ -420,3 +424,97 @@ def reidentify_library_folder(
     return ReidentifiedFolder(
         decision_id=str(waits.decision_id), folder=waits.folder, candidates_count=waits.candidates_count
     )
+
+
+@router.get(
+    "/library/identity",
+    operation_id="readFolderIdentity",
+    response_model=FolderIdentity,
+    response_model_exclude_unset=True,
+    status_code=200,
+    responses=_DELETE_RESPONSES,
+)
+def read_folder_identity(
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+    provider: Annotated[Provider | None, Query(description="the provider of the medium a sheet names")] = None,
+    provider_id: Annotated[str | None, Query(alias="providerId", description="its id there")] = None,
+    kind: Annotated[Literal["movie", "show"] | None, Query(description="what that id names")] = None,
+    folder: Annotated[str | None, Query(description="a library folder, for one no id names")] = None,
+    decision_id: Annotated[str | None, Query(alias="decisionId", description="a filed medium's decision")] = None,
+    search: Annotated[Literal["1"] | None, Query(description="whether the providers are searched")] = None,
+) -> FolderIdentity:
+    """What a correction starts from: the folders, the files it would move out of them, and what they may be.
+
+    Args:
+        signed_in: The signed-in actor.
+        app_services: The application services.
+        provider: The provider of the medium a sheet names.
+        provider_id: Its id there.
+        kind: What that id names.
+        folder: A library folder.
+        decision_id: A filed medium's decision.
+        search: ``"1"`` to search the providers under the folder's title.
+
+    Returns:
+        It; nothing is written.
+    """
+    target = _identity_target(provider, provider_id, kind, folder, decision_id)
+    return FolderIdentity.from_shown(app_services.identities.read(signed_in, target, search=search is not None))
+
+
+@router.post(
+    "/library/identity",
+    operation_id="correctFolderIdentity",
+    response_model=FolderIdentityCorrected,
+    status_code=200,
+    responses=_DELETE_RESPONSES,
+)
+def correct_folder_identity(
+    body: CorrectFolderIdentityBody,
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> FolderIdentityCorrected:
+    """Say what a filed medium is: its decision opened and settled at once, its folder scraped in place.
+
+    Args:
+        body: The folder, the medium chosen and the state shown.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        How many folders are being corrected.
+    """
+    ref = body.ref
+    target = _identity_target(
+        None if ref is None else ref.provider,
+        None if ref is None else ref.provider_id,
+        body.kind,
+        body.folder,
+        body.decision_id,
+    )
+    corrected, folders = app_services.identities.correct(
+        signed_in, target, body.provider, body.provider_id, via=body.via, title=body.title, seen=body.seen
+    )
+    return FolderIdentityCorrected(corrected=corrected, folders=folders)
+
+
+def _identity_target(
+    provider: Provider | None, provider_id: str | None, kind: str | None, folder: str | None, decision_id: str | None
+) -> IdentityTarget:
+    """Name what a correction is asked of.
+
+    Args:
+        provider: The provider of the medium a sheet names.
+        provider_id: Its id there.
+        kind: What that id names.
+        folder: A library folder.
+        decision_id: A filed medium's decision.
+
+    Returns:
+        The target; one that names nothing is refused by the service.
+    """
+    medium = None
+    if provider is not None and provider_id is not None and kind is not None:
+        medium = (parse_media_ref(provider.value, provider_id), kind)
+    return IdentityTarget(medium=medium, folder=folder, decision=decision_id)

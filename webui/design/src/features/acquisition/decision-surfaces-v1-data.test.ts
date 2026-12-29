@@ -16,6 +16,7 @@
 // rendered screen and off what the registered verb hands the doors, never off a helper's return value.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 
@@ -109,7 +110,7 @@ const settledDecision = (folder: string, title: string) => ({
 
 /** The candidates screen, drawn in French, its text only (the markup's apostrophes read back as typed). */
 const screenText = (): string =>
-  renderToStaticMarkup(createElement(ResolutionScreen))
+  renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(ResolutionScreen)))
     .replace(/<[^>]*>/g, " ")
     .replace(/&#x27;/g, "'")
     .replace(/[ \n]+/g, " ");
@@ -190,7 +191,7 @@ describe("« Résoudre » on a decision whose folder is the server's staging pa
 describe("« Réglées récemment »", () => {
   it("names each decision by its folder's name in the mono face, never by the path that holds it", () => {
     held.settled = [settledDecision("/Volumes/Staging/001-MOVIES/Pluto (2024)", "Pluto")];
-    const markup = renderToStaticMarkup(createElement(ResolutionScreen));
+    const markup = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(ResolutionScreen)));
     const settled = markup.split(i18next.t("screens.resolution.settledHeading"))[1];
     // The folder is drawn in `<code>`, as the validated drawing has it, and its text has no separator.
     const [, drawn] = /<code>([^<]*)<\/code>/.exec(settled) ?? [];
@@ -202,7 +203,7 @@ describe("« Réglées récemment »", () => {
 
   it("leaves a folder the maquette already names by a bare name as it is", () => {
     held.settled = [settledDecision("The Bombing of Pan Am 103", "The Bombing of Pan Am S01E03")];
-    const settled = renderToStaticMarkup(createElement(ResolutionScreen)).split(
+    const settled = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(ResolutionScreen))).split(
       i18next.t("screens.resolution.settledHeading"),
     )[1];
     expect(settled).toContain("<code>The Bombing of Pan Am 103</code>");
@@ -219,7 +220,7 @@ describe("the screen of a folder already settled", () => {
     choice: { title: "Metropolis", provider: "tmdb", id: 19, via: "auto_match", poster: null },
     ...extra,
   });
-  const drawn = () => renderToStaticMarkup(createElement(ResolutionScreen));
+  const drawn = () => renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(ResolutionScreen)));
 
   it("says it is settled, by whom, and offers no act that no longer applies", () => {
     held.param = FOLDER;
@@ -332,7 +333,7 @@ describe("the screen « Corriger » opens on a staged film", () => {
   });
 
   it("is headed by the title, and says the path nowhere", () => {
-    const markup = renderToStaticMarkup(createElement(ResolutionScreen));
+    const markup = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(ResolutionScreen)));
     expect(/<h2[^>]*><code>([^<]*)<\/code>/.exec(markup)?.[1]).toBe(TITLE);
     expect(markup).toContain(`aria-label="${TITLE}"`);
     expect(screenText()).not.toContain("/Volumes");
@@ -361,6 +362,6 @@ describe("the screen « Corriger » opens on a staged film", () => {
   it("leaves a title that holds a slash as it is", () => {
     held.param = "Night/Day";
     held.pending = [];
-    expect(renderToStaticMarkup(createElement(ResolutionScreen))).toContain("<code>Night/Day</code>");
+    expect(renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(ResolutionScreen)))).toContain("<code>Night/Day</code>");
   });
 });

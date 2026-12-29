@@ -5,7 +5,10 @@
 // names them. An entry a torrent still has its files in is listed with that reason and cannot be chosen: the server
 // judges it again at the act, whatever this list said. One whose deletion waits its turn says so and cannot be chosen
 // again: asked twice, it would only join the act listed above.
-import { useState, type ReactElement } from "react";
+//
+// BESIDE THEM, WHAT A CORRECTION MOVED OUT OF A LIBRARY FOLDER, kept on its own disk: deleted as the others are, or
+// given back to its folder.
+import { Fragment, useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { useRights } from "../../lib/account";
 import { sizeOf } from "../../lib/byte-size";
@@ -14,12 +17,12 @@ import { quarantineKeptWords } from "../../lib/queued-acts";
 import { QueuedActs } from "../../ui/queued-acts";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { actionButton, option, optionLabel, optionList, optionMark, section, sectionHeading } from "../../ui/variants";
-import { guidance } from "../../ui/variants/layout";
-import { askToEmpty, type QuarantinedEntry } from "./quarantine-act";
+import { guidance, ruleNote } from "../../ui/variants/layout";
+import { askToEmpty, askToReturn, type QuarantinedEntry } from "./quarantine-act";
 import { useQuarantine } from "./queries";
 
 /** The acts asked from this list. */
-const VERBS = ["delete_quarantined"] as const;
+const VERBS = ["delete_quarantined", "return_quarantined"] as const;
 
 /**
  * What one entry holds, where it was and since when it is there, on one line.
@@ -31,18 +34,35 @@ export function entryLine(entry: QuarantinedEntry, t: (key: string, options?: Re
   const said = (key: string, options?: Record<string, string | number>) => t(`screens.maintenance.quarantine.${key}`, options);
   return [
     said("holds", { count: entry.files, size: sizeOf(entry.sizeBytes) }),
-    entry.origin === null ? said("originUnknown") : said("origin", { origin: entry.origin }),
+    entry.origin === null ? said("originUnknown") : said(entry.former ? "formerOrigin" : "origin", { origin: entry.origin }),
     ...(entry.setAsideAt === null ? [] : [said("since", { when: dayStampOf(entry.setAsideAt) })]),
   ].join(" · ");
 }
 
 /**
- * Whether an entry can be chosen: nothing keeps it, and its deletion is not asked already.
+ * Whether an entry can be chosen: nothing keeps it, no act on it waits, and its reader may delete it.
  *
  * @param entry The entry.
+ * @param ofLibrary Whether the reader may delete the library's files, which a corrected folder's are.
  * @returns True where ticking it would do something.
  */
-const canGo = (entry: QuarantinedEntry): boolean => entry.kept === null && !entry.deletionQueued;
+const canGo = (entry: QuarantinedEntry, ofLibrary: boolean): boolean =>
+  entry.kept === null && !entry.deletionQueued && !entry.returnQueued && (ofLibrary || !entry.former);
+
+/**
+ * What stands under an entry that cannot be chosen: the act that waits on it, or why it stays.
+ *
+ * @param props.entry The entry.
+ * @param props.ofLibrary Whether the reader may delete the library's files.
+ * @returns The line; null under one that can.
+ */
+function Standing({ entry, ofLibrary }: { entry: QuarantinedEntry; ofLibrary: boolean }): ReactElement | null {
+  const { t } = useTranslation();
+  if (entry.deletionQueued) return <small data-part="quarantine/queued">{t("screens.maintenance.quarantine.queued")}</small>;
+  if (entry.returnQueued) return <small data-part="quarantine/queued">{t("screens.maintenance.quarantine.returnWaiting")}</small>;
+  if (entry.kept !== null) return <small data-part="quarantine/kept">{quarantineKeptWords(entry.kept)}</small>;
+  return entry.former && !ofLibrary ? <small data-part="quarantine/kept">{t("screens.maintenance.quarantine.formerRight")}</small> : null;
+}
 
 /**
  * The section: its entries, the ones chosen, and the act.
@@ -65,10 +85,11 @@ export function QuarantineSection(): ReactElement {
       </>
     );
   }
-  const { entries } = data;
+  const { entries, disksAway } = data;
+  const ofLibrary = rights.holds("library.delete");
   const mayDelete = rights.holds("pipeline.control");
   // WHAT IS CHOSEN IS WHAT IS STILL THERE AND WOULD GO: an entry gone, or held since, leaves the choice with it.
-  const going = entries.filter((entry) => chosen.has(entry.id) && canGo(entry));
+  const going = entries.filter((entry) => chosen.has(entry.id) && canGo(entry, ofLibrary));
   const total = entries.reduce((bytes, entry) => bytes + entry.sizeBytes, 0);
   const toggle = (id: string) => {
     const next = new Set(chosen);
@@ -80,34 +101,48 @@ export function QuarantineSection(): ReactElement {
       {heading}
       <div className={guidance()} data-part="guidance">
         {entries.length === 0
-          ? t("screens.maintenance.quarantine.empty")
+          ? t(`screens.maintenance.quarantine.${disksAway.length === 0 ? "empty" : "emptyElsewhere"}`)
           : t("screens.maintenance.quarantine.guidance", { count: entries.length, size: sizeOf(total) })}
       </div>
+      {/* A DISK AWAY KEEPS WHAT NOBODY CAN LIST: « vide » said that nothing was there. */}
+      {disksAway.length === 0 ? null : (
+        <p className={ruleNote()} data-part="quarantine/away">
+          {t("screens.maintenance.quarantine.away", { count: disksAway.length, disks: disksAway.join(", ") })}
+        </p>
+      )}
       <QueuedActs verbs={VERBS} />
       {entries.length === 0 ? null : (
         <div className={`${optionList()} quarantine`} data-part="quarantine">
           {entries.map((entry) => (
+            <Fragment key={entry.id}>
             <button
-              key={entry.id}
               type="button"
               className={`${option()} check`}
               data-part="quarantine/entry"
               data-fact={entry.id}
               role="checkbox"
-              aria-checked={chosen.has(entry.id) && canGo(entry)}
-              disabled={!mayDelete || !canGo(entry)}
+              aria-checked={chosen.has(entry.id) && canGo(entry, ofLibrary)}
+              disabled={!mayDelete || !canGo(entry, ofLibrary)}
               onClick={() => toggle(entry.id)}
             >
               <span className={optionMark({ kind: "check" })} />
               <span className={optionLabel({ wraps: true })}>
                 {entry.title}
                 <small>{entryLine(entry, t)}</small>
-                {entry.deletionQueued ? <small data-part="quarantine/queued">{t("screens.maintenance.quarantine.queued")}</small> : null}
-                {entry.kept === null || entry.deletionQueued ? null : <small data-part="quarantine/kept">{quarantineKeptWords(entry.kept)}</small>}
+                <Standing entry={entry} ofLibrary={ofLibrary} />
               </span>
             </button>
+            {/* WHAT A CORRECTION MOVED OUT OF A FOLDER GOES BACK TO IT: it was moved without knowing whose it was. */}
+            {mayDelete && entry.former && entry.origin !== null && !entry.deletionQueued && !entry.returnQueued ? (
+              <button type="button" className={actionButton({ kind: "cardFoot" })} data-part="quarantine/return"
+                aria-label={t("screens.maintenance.quarantine.giveBackOf", { title: entry.title })}
+                onClick={(event) => askToReturn(entry, event.currentTarget)}>
+                {t("screens.maintenance.quarantine.giveBack")}
+              </button>
+            ) : null}
+            </Fragment>
           ))}
-          {mayDelete ? (!entries.some(canGo) ? null : (
+          {mayDelete ? (!entries.some((entry) => canGo(entry, ofLibrary)) ? null : (
             <button
               type="button"
               className={actionButton({ kind: "panelAction", size: "screen", tone: "danger" })}

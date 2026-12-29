@@ -7,6 +7,7 @@
 // and a candidate's « Choisir »), and each is looked for in what is drawn.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { QueueCard } from "../../lib/engine-queue";
@@ -104,7 +105,7 @@ async function drawn(load: () => Promise<() => unknown>, shown: QueueCard = card
   const Component = (await load()) as () => null;
   held.cards = [shown];
   await i18next.changeLanguage("fr");
-  return renderToStaticMarkup(createElement(Component));
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(Component)));
 }
 
 /** The visible words of a markup. */

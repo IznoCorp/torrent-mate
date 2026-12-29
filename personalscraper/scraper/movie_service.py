@@ -25,7 +25,12 @@ from personalscraper.scraper._match import run_chain
 from personalscraper.scraper._movie_convert import _coerce_to_movie_data
 from personalscraper.scraper._root_videos import rename_video, settle_root_videos
 from personalscraper.scraper._shared import ScrapeResult, _find_video_file, refuse_unwritten_sheet
-from personalscraper.scraper._writeback import names_no_other, recover_artwork, remove_former_medium
+from personalscraper.scraper._writeback import (
+    keep_former_apart,
+    names_no_other,
+    recover_artwork,
+    remove_former_medium,
+)
 from personalscraper.scraper.classifier import _parse_folder_name
 from personalscraper.scraper.decision_triage import (
     apply_decision_to_result,
@@ -45,6 +50,7 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.filing_port import FiledRecords
+    from personalscraper.former_files import FormerAside
     from personalscraper.naming_patterns import NamingPatterns
     from personalscraper.scraper.artwork import ArtworkDownloader
     from personalscraper.scraper.confidence import MatchResult
@@ -100,6 +106,8 @@ class MovieServiceMixin:
     # A year a person typed for the film a folder held, which the folder's name may carry: the release never said it,
     # so it dates no film scraped there (``_parsed_folder``). Class default: none was typed.
     typed_year: int | None = None
+    # What moves out a corrected folder's former files a person confirmed. Class default: none was.
+    former: FormerAside | None = None
     _artwork: ArtworkDownloader
     _imdb: Any
     _rotten_tomatoes: Any
@@ -691,6 +699,10 @@ class MovieServiceMixin:
         # both paths produce an identical NFO (the forced==auto invariant).
         self._apply_movie_external_ids(movie_data_dict, match, year)
 
+        # WHAT A PERSON CONFIRMED OF THE FORMER MEDIUM MOVES OUT FIRST: the new sheet may bear its sheet's name.
+        if not self.dry_run and not keep_former_apart(self.former, movie_dir, result):
+            return result
+
         # Generate and write NFO
         try:
             xml = self._nfo.generate_movie_nfo(
@@ -706,6 +718,8 @@ class MovieServiceMixin:
         except Exception as e:
             result.error = f"NFO generation failed: {e}"
             refuse_unwritten_sheet(result, e)
+            if self.former is not None:
+                self.former.give_back()
             log.error("nfo_generation_failed", title=title, error=str(e), exc_info=True)
             return result
 

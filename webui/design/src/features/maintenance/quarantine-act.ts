@@ -3,14 +3,14 @@
 // A REAL DELETION, the only copy often: nothing is sent before the confirmation, and what is sent carries the state
 // each entry was shown in, so one that changed since is kept.
 import i18next from "i18next";
-import { actIsTaken, takeAct } from "../../lib/act-taken";
+import { actIsTaken, takeAct, whileTaken } from "../../lib/act-taken";
 import { sizeOf } from "../../lib/byte-size";
 import type { Schemas } from "../../lib/contract-schemas";
 import { HELD, send, sharedQueryClient } from "../../lib/query-client";
 import { quarantineKeptWords, sayQueued, sayQueuedMany } from "../../lib/queued-acts";
 import { refusalWords } from "../../lib/refusal";
 import { dialog, toast } from "../../lib/shell-doors";
-import { deletionFailureWords } from "../../lib/unsent-words";
+import { deletionFailureWords, isDeletionRefused } from "../../lib/unsent-words";
 import type { DialogBlock } from "../../ui/dialog/contract";
 import { quarantineQuery } from "./queries";
 
@@ -19,6 +19,9 @@ export type QuarantinedEntry = Schemas["QuarantinedEntry"];
 
 /** The act of emptying, one at a time. */
 const EMPTYING = "quarantine-delete";
+
+/** The act of giving a folder its files back, one at a time for each. */
+const RETURNING = "quarantine-return";
 
 /** The entries a confirmation names before it folds the others. */
 const NAMED = 5;
@@ -124,4 +127,58 @@ function sayWhatWent(entries: readonly QuarantinedEntry[], ends: readonly Schema
   } else if (waiting.length === 0) {
     toast?.show({ message: freed ?? say("alreadyGone", { count: already.length, title: already[0]?.entry.title ?? entries[0].title }) });
   }
+}
+
+/**
+ * Asks before the files of a corrected folder go back to it: what bears their names by now gives its place.
+ *
+ * @param entry What is kept of the folder.
+ * @param control The control tapped.
+ */
+export function askToReturn(entry: QuarantinedEntry, control?: Element | null): void {
+  if (actIsTaken(`${RETURNING}:${entry.id}`)) return;
+  dialog?.open({
+    heading: say("returnConfirm.heading"),
+    body: [
+      { type: "manifest", entries: [{ text: entry.title, value: sizeOf(entry.sizeBytes) }] },
+      { type: "paragraph", runs: [{ text: say("returnConfirm.text") }] },
+    ],
+    actions: [
+      { text: say("returnConfirm.act"), tone: "primary", run: () => giveBack(entry, control) },
+      { text: say("returnConfirm.cancel"), tone: "ghost", dismiss: true },
+    ],
+  });
+}
+
+/**
+ * Gives the files back, and says how many are in their folder and why the others are not.
+ *
+ * @param entry What is kept of the folder.
+ * @param control The control the act was asked from, held busy until the answer.
+ */
+async function giveBack(entry: QuarantinedEntry, control?: Element | null): Promise<void> {
+  const { id, state, title } = entry;
+  await whileTaken(`${RETURNING}:${id}`, say("givingBack", { title }), control, async () => {
+    try {
+      const answer = await send<{ back: string[]; kept: { name: string; reason: string }[]; act: string | null }>(
+        "POST", "/api/v1/staging/quarantine/return", { id, state });
+      if (answer === HELD || answer === undefined) return;
+      if (answer.act !== null) return sayQueued("return_quarantined", title, answer.act);
+      const { back } = answer;
+      // TWO REASONS, TWO SENTENCES: a file its disk refused is not one the correction holds back.
+      const stuck = answer.kept.filter(({ reason }) => reason === "not_moved").length;
+      const naming = answer.kept.length - stuck;
+      toast?.show({ message: [
+        back.length === 0 ? say("returnedNone", { title }) : say("returned", { count: back.length, title }),
+        ...(stuck === 0 ? [] : [say("notMoved", { count: stuck })]),
+        ...(naming === 0 ? [] : [say("stillKept", { count: naming })]),
+      ].join(" ") });
+    } catch (failure) {
+      // A REQUEST WITH NO ANSWER MAY HAVE BEEN DONE: only a refusal says that nothing moved.
+      toast?.show({ message: isDeletionRefused(failure)
+        ? refusalWords(failure, "screens.maintenance.quarantine.returnRefused") : say("returnUnknown") });
+    } finally {
+      await sharedQueryClient?.invalidateQueries({ queryKey: quarantineQuery.queryKey });
+    }
+  });
 }

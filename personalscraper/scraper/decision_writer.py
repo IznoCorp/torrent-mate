@@ -41,7 +41,7 @@ import json
 import sqlite3
 import time
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -426,6 +426,7 @@ class DecisionWriter:
         provider_id: int,
         via: str = "pick",
         title: str | None = None,
+        former: Mapping[str, object] | None = None,
     ) -> bool:
         """Mark a *pending* decision as resolved with the chosen provider identity.
 
@@ -443,6 +444,8 @@ class DecisionWriter:
             via: Resolution method (``'pick'`` for a candidate selection,
                 ``'search_override'`` for a manual search override).
             title: The chosen medium's title, kept with the choice when known.
+            former: What the person confirmed is moved out of a filed medium's folder
+                (``former_files.FormerOrder.told``), kept with the choice until its scrape has done it.
 
         Returns:
             ``True`` when exactly one pending row was updated; ``False`` when the
@@ -455,7 +458,8 @@ class DecisionWriter:
         """
         now = time.time()
         choice: dict[str, object] = {"provider": provider, "provider_id": provider_id, "via": via}
-        resolution = json.dumps(choice if title is None else choice | {"title": title})
+        choice |= ({} if title is None else {"title": title}) | ({} if former is None else {"former": dict(former)})
+        resolution = json.dumps(choice)
         conn: sqlite3.Connection | None = None
         try:
             conn = connect_for_write(self._db_path)
@@ -622,6 +626,26 @@ class DecisionWriter:
                     conn.close()
                 except Exception:
                     pass
+
+    def former_done(self, decision_id: int) -> bool:
+        """Forget what a choice had moved out of its folder: its scrape has done it, and no later one does it again.
+
+        Args:
+            decision_id: Primary key of the ``scrape_decision`` row.
+
+        Returns:
+            Whether a row was updated.
+
+        Raises:
+            DecisionWriteError: On any DB error.
+        """
+        return self._verdict(
+            "former_done",
+            decision_id,
+            "UPDATE scrape_decision SET resolution_json = json_remove(resolution_json, '$.former') "
+            "WHERE id = ? AND json_extract(resolution_json, '$.former') IS NOT NULL",
+            (decision_id,),
+        )
 
     def reopen(self, decision_id: int, candidates_json: str, staging_path: Path | str | None = None) -> bool:
         """Re-open a *settled* decision for arbitration: « Corriger » (K4b DESIGN § 2.10, ruling O-11 A).

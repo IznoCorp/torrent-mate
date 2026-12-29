@@ -39,6 +39,8 @@ const ACTS: Readonly<Record<string, Asked>> = {
   "lost-abandon": PIPELINE,
   resolution: PIPELINE,
   "decision-correct": PIPELINE,
+  "library-correct": PIPELINE,
+  "library-identify": PIPELINE,
   "journey-abandon": PIPELINE,
   "staging-delete": PIPELINE,
   "journey-requeue": PILOT,

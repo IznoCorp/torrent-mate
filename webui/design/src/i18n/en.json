@@ -1386,7 +1386,29 @@
         "pick": "chosen from the list",
         "search_override": "found by a manual search"
       },
-      "subject": "the pending decisions"
+      "subject": "the pending decisions",
+      "correctHint": "Choose what this medium really is.",
+      "identitySubject": "what this folder holds",
+      "former": {
+        "heading_one": "{{count}} file will be set aside",
+        "heading_other": "{{count}} files will be set aside",
+        "note": "They bear names the application gives itself, and nothing says whether they come from it or from you. Your choice takes them out of the folder and deletes none: the Maintenance page gives them back.",
+        "none": "The choice writes the sheet and the images again, and renames the folder and its files after the new title. No video and no subtitle is deleted.",
+        "several_one": "This medium is in {{count}} folder.",
+        "several_other": "This medium is in {{count}} folders: your choice corrects them all.",
+        "others_one": "See {{count}} other file",
+        "others_other": "See the {{count}} other files",
+        "part": {
+          "sheet": "Sheet",
+          "poster": "Poster",
+          "landscape": "Background image",
+          "season_poster": "Season poster",
+          "episode_sheet": "Episode sheet",
+          "episode_image": "Episode thumbnail",
+          "trailer": "Trailer",
+          "plex_hint": "Hint for Plex"
+        }
+      }
     },
     "system": {
       "errorSubject": "the machine's state",
@@ -1947,7 +1969,7 @@
       "gridLabel": "Grid",
       "unidentifiedHeading_one": "No identity · {{count}} folder",
       "unidentifiedHeading_other": "No identity · {{count}} folders",
-      "unidentifiedNote": "These folders are in the library with no provider identifier: they have no sheet and no action here. Their path finds them on the disk.",
+      "unidentifiedNote": "These folders are in the library with no provider identifier: they have no sheet. Say what they are, and they will have one. Their path finds them on the disk.",
       "unidentifiedNoPath": "path not recorded",
       "incompleteTitle": "Incomplete series",
       "incompleteEpisodes": "{{owned}}/{{all}} episodes",
@@ -2063,7 +2085,9 @@
         "keptPartly": "Some of the files were deleted before the failure.",
         "close": "Close"
       },
-      "farLoadError": "These titles could not be loaded."
+      "farLoadError": "These titles could not be loaded.",
+      "unidentifiedAct": "Identify",
+      "unidentifiedActOf": "Identify {{title}}"
     },
     "acquisition": {
       "tabNow": "In progress",
@@ -2611,8 +2635,8 @@
         "heading": "Quarantine",
         "errorSubject": "the quarantine",
         "empty": "The quarantine is empty: nothing was set aside.",
-        "guidance_one": "{{count}} folder set aside takes {{size}} of the sorting area. Choose what may be deleted.",
-        "guidance_other": "{{count}} folders set aside take {{size}} of the sorting area. Choose the ones that may be deleted.",
+        "guidance_one": "{{count}} item set aside takes {{size}}. Choose what can be deleted.",
+        "guidance_other": "{{count}} items set aside take {{size}}. Choose those that can be deleted.",
         "holds_one": "{{size}}, {{count}} file",
         "holds_other": "{{size}}, {{count}} files",
         "origin": "came from {{origin}}",
@@ -2643,7 +2667,7 @@
           "client_unreadable": "The torrent client does not answer: whether a torrent needs it is not known. Try again once it answers.",
           "unreadable": "Its content could not be read whole: it is left alone.",
           "changed": "Its content has changed since it was shown: read it again, then decide.",
-          "failed": "Its deletion failed on the way: some of its files may be gone."
+          "failed": "Its deletion stopped on the way: some of its files may be gone, and those that came meanwhile stay."
         },
         "confirm": {
           "heading_one": "Delete “{{title}}” from the quarantine?",
@@ -2655,7 +2679,31 @@
           "fold": "Fold the list",
           "act": "Delete for good",
           "cancel": "Cancel"
-        }
+        },
+        "formerOrigin": "set aside when the identity was corrected, came from {{origin}}",
+        "giveBack": "Give back to the folder",
+        "giveBackOf": "Give the files of {{title}} back to their folder",
+        "givingBack": "Giving back the files of “{{title}}”…",
+        "returnRefused": "These files could not be given back: they are still kept.",
+        "returned_one": "{{count}} file of “{{title}}” is back in its folder.",
+        "returned_other": "{{count}} files of “{{title}}” are back in their folder.",
+        "returnedNone": "No file of “{{title}}” was given back.",
+        "stillKept_one": "{{count}} file is still kept: it names the former medium. Correct the folder's identity first to have it back.",
+        "stillKept_other": "{{count}} files are still kept: they name the former medium. Correct the folder's identity first to have them back.",
+        "returnConfirm": {
+          "heading": "Give these files back to their folder?",
+          "text": "Each takes its place again, under the name the medium bears today. The image the application had put there is deleted; a file of yours is kept here in exchange.",
+          "act": "Give the files back",
+          "cancel": "Cancel"
+        },
+        "returnUnknown": "No answer came: the list says what is still kept.",
+        "away_one": "The disk {{disks}} is not plugged in: what it keeps aside is not in this list.",
+        "away_other": "The disks {{disks}} are not plugged in: what they keep aside is not in this list.",
+        "emptyElsewhere": "Nothing else was set aside.",
+        "returnWaiting": "Its return to its folder is queued: it will be done at its turn.",
+        "formerRight": "These files are those of a library folder: your account may give them back, not delete them.",
+        "notMoved_one": "{{count}} file could not be moved: it is still kept. Check its disk, then give it back again.",
+        "notMoved_other": "{{count}} files could not be moved: they are still kept. Check their disk, then give them back again."
       },
       "journal": "Library change log",
       "loadErrorLead": "Unable to load more.",
@@ -3595,7 +3643,8 @@
       "when": "When",
       "state": "Decision",
       "notApplied": "This choice is not applied: the folder keeps the identity it had.",
-      "correct": "Correct"
+      "correct": "Correct",
+      "none": "No identification is recorded for this medium: an earlier version filed it, or it was put there by hand."
     },
     "card": {
       "subtitlesAccepted": "VOSTFR accepted",
@@ -4623,7 +4672,12 @@
         "gone": "This identification is no longer on the server: there is nothing left to correct.",
         "conflict": "The state of this title has changed in the meantime: reopen its sheet and try again.",
         "other": "The server refused the correction."
-      }
+      },
+      "opening": "Reading what this folder holds…",
+      "openingRefused": "This medium could not be read: nothing changed.",
+      "filesUnseen": "This folder's files have not been shown yet: open this page again, then choose.",
+      "partlyCorrected_one": "{{count}} folder corrected out of {{folders}}: other work held the rest, which has not changed. Open the medium's sheet again to correct it.",
+      "partlyCorrected_other": "{{count}} folders corrected out of {{folders}}: other work held the rest, which has not changed. Open the medium's sheet again to correct it."
     },
     "library": {
       "sorted": "Sorted by {{way}}.",
@@ -4772,7 +4826,7 @@
       "completionNotOffered": "“{{title}}”: this series' search is not started from your account, nothing is searched.",
       "tmdbConnected": "TMDB account connected — the reserve is filling up, your ratings are being read.",
       "identified": "“{{target}}” identified as {{medium}} — scraping resumes, no follow created.",
-      "identifyRefused": "“{{target}}” could not be identified: the server refused, the folder is still to handle.",
+      "identifyRefused": "“{{target}}” could not be identified: the server refused, nothing changed.",
       "continuedNotIdentified": "“{{target}}” resumes without identification: no decision was waiting on this folder, “{{title}}” was not applied.",
       "decisionsUnread": "“{{target}}” resumes without identification: the waiting decisions could not be read, “{{title}}” was not applied.",
       "keptNotIdentified": "The network is back and the folder resumed, but “{{title}}” could not be applied to it: choose it again in “To handle”.",
@@ -5277,7 +5331,8 @@
       "correct_episode": "renaming of an episode",
       "undo_correction": "undoing of a correction",
       "close_correction": "closing of a correction",
-      "delete_quarantined": "deletion from the quarantine"
+      "delete_quarantined": "deletion from the quarantine",
+      "return_quarantined": "return to the folder"
     },
     "wait": {
       "behind_run": "waits for the current run to end",
@@ -5310,7 +5365,12 @@
       "refusedSaid": "“{{title}}”: request refused. {{reason}}",
       "refusedPlain": "The server refused it when its turn came.",
       "changed": "Its content is no longer what you confirmed: read it again, then decide.",
-      "interrupted": "“{{title}}”: request interrupted part-way, with no known end. Look at this medium before trying again."
+      "interrupted": "“{{title}}”: request interrupted part-way, with no known end. Look at this medium before trying again.",
+      "return_quarantined": "The files of “{{title}}” are back in their folder.",
+      "returnKept": {
+        "names_another": "“{{title}}”: the files that name the former medium are still kept. All the rest is back in the folder.",
+        "not_moved": "“{{title}}”: not every file could be moved. The quarantine shows those it still keeps; check their disk, then give them back again."
+      }
     },
     "cancel": "Cancel",
     "cancelLabel": "Cancel the request on “{{title}}”",
@@ -5576,6 +5636,8 @@
     },
     "library": {
       "locked": "The pipeline is running: the library cannot be modified while it runs. Try again when the run ends.",
+      "disk_away": "The disk “{{disk}}” is not connected: this medium cannot be corrected for now. Nothing changed.",
+      "id_elsewhere": "“{{title}}” is already this medium in the library, in the folder “{{folder}}”: nothing changed. Correct or delete that other folder first, or choose another medium.",
       "obligations_unreadable": "The seeding obligations cannot be read: nothing is deleted while what a tracker is still owed is unknown.",
       "unavailable": "The library is unavailable: the server cannot read it right now. Try again in a moment.",
       "folders_changed": "The folders of this medium changed since they were shown: nothing was done. Read them again, then decide.",
@@ -5708,6 +5770,10 @@
       "not_found": "That rule no longer exists, or no longer proposes that title: nothing was changed.",
       "already_exists": "You already have the rule {{label}} on this: change that one instead.",
       "too_many": "You already have {{count}} rules, the most allowed: delete one to create another."
+    },
+    "quarantine": {
+      "not_returnable": "This item does not say which library folder it came from: it cannot be given back.",
+      "folder_gone": "The folder these files came from is no longer in its place: nothing was given back, they are still kept."
     }
   },
   "push": {

@@ -153,6 +153,14 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   reidentifyLibraryFolder: {
     method: "POST", template: "/library/duplicates/reidentify", holding: "never", gesture: "screens.library.sameId.another",
   },
+  // KEPT AS A DECISION'S CHOICE IS, through its undo and an outage: it carries the state its files were shown in, and
+  // the server refuses it once one of them changed.
+  correctFolderIdentity: { method: "POST", template: "/library/identity", holding: "held" },
+  // A REPLAY DAYS LATER would exchange images of a folder a person looks at with others.
+  returnQuarantined: {
+    method: "POST", template: "/staging/quarantine/return", holding: "never",
+    gesture: "screens.maintenance.quarantine.returnConfirm.act",
+  },
   // A REPLAY DAYS LATER would rename a file on names confirmed for another state, or answer for files seen no more.
   correctEpisode: {
     method: "POST", template: "/library/off-catalogue/{fileId}/correct", holding: "never",

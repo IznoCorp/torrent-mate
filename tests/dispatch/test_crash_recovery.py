@@ -18,12 +18,14 @@ from unittest.mock import patch
 
 import pytest
 
+from personalscraper.core.dispatch_marks import KEPT_DIR
 from personalscraper.dispatch._transfer import force_rmtree, restore_merge_backup
 from personalscraper.dispatch.crash_recovery import (
     ARTIFACT_TABLE,
     DISPATCH_TMP_PREFIX,
     INGEST_TMP_PREFIX,
     LEGACY_DISPATCH_TMP_PREFIX,
+    LEGACY_REPLACE_BACKUP_SUFFIX,
     LOCKOUT_STALE_AGE_S,
     MERGE_BACKUP_NAME,
     REPLACE_NEW_PREFIX,
@@ -81,6 +83,19 @@ class TestMediaTreeSweep:
         assert cleaned == 1
         assert not orphan.exists()
         assert keeper.exists()
+
+    def test_what_a_correction_keeps_apart_is_no_orphan(self, tmp_path: Path) -> None:
+        """Named as a film parked by an older version, or holding a backup's name: a person's files stay."""
+        kept = tmp_path / KEPT_DIR
+        parked = kept / f"0123456789ab-Movie (2024){LEGACY_REPLACE_BACKUP_SUFFIX}"
+        backup = kept / "ba9876543210-Show (2024)" / MERGE_BACKUP_NAME
+        for folder in (parked, backup):
+            folder.mkdir(parents=True)
+            (folder / "poster.jpg").write_bytes(b"mine")
+
+        assert sweep_orphans([_media_tree_root(tmp_path)], dry_run=False) == 0
+
+        assert (parked / "poster.jpg").exists() and (backup / "poster.jpg").exists()
 
     def test_keeps_the_stage_of_a_medium_still_in_staging(self, tmp_path: Path) -> None:
         """With ``resumable_from``, a stage named after a staged medium survives; any other goes.

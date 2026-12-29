@@ -28,7 +28,15 @@ from personalscraper.nfo_utils import extract_nfo_metadata, glob_nfo_candidates,
 if TYPE_CHECKING:
     from personalscraper.core.destruction_port import DestructionPort
 
-__all__ = ["WrittenFiles", "media_named_by", "set_sheet_aside", "sheet_held", "sheets_aside"]
+__all__ = [
+    "WrittenFiles",
+    "is_sheet_aside",
+    "may_be_ours",
+    "media_named_by",
+    "set_sheet_aside",
+    "sheet_held",
+    "sheets_aside",
+]
 
 log = get_logger("written_files")
 
@@ -92,7 +100,7 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _may_be_ours(path: Path) -> bool:
+def may_be_ours(path: Path) -> bool:
     """Whether a file is of a sort the application writes: a sheet, an image, Plex's hint or a trailer.
 
     Args:
@@ -106,6 +114,18 @@ def _may_be_ours(path: Path) -> bool:
     if path.name == _PLEX_HINT or path.name.startswith(_ASIDE) or path.suffix.lower() in _SIDECARS:
         return True
     return is_trailer_filename(path.name) or path.parent.name.casefold() == TV_TRAILER_SUBFOLDER.casefold()
+
+
+def is_sheet_aside(name: str) -> bool:
+    """Whether a name is one :func:`set_sheet_aside` keeps a show's sheet under.
+
+    Args:
+        name: The file's name.
+
+    Returns:
+        Whether it is.
+    """
+    return name.startswith(_ASIDE)
 
 
 def set_sheet_aside(sheet: Path) -> Path:
@@ -243,7 +263,7 @@ class WrittenFiles:
         Raises:
             OSError: The file or the record cannot be read: nothing is proven, and the file is not to be removed.
         """
-        return _may_be_ours(path) and bool(self._written_for(path))
+        return may_be_ours(path) and bool(self._written_for(path))
 
     def found_category(self, sheet: Path) -> bool:
         """Whether a sheet's category is one the application found, which a new scrape may find otherwise.
@@ -372,6 +392,6 @@ def _files_of(folder: Path) -> list[Path]:
         own_folder = SEASON_DIR_RE.match(path.name) or path.name.casefold() == TV_TRAILER_SUBFOLDER.casefold()
         if path.is_dir() and not path.is_symlink() and own_folder:
             found += _files_of(path)
-        elif _may_be_ours(path):
+        elif may_be_ours(path):
             found.append(path)
     return found

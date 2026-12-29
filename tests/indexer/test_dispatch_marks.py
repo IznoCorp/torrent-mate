@@ -9,6 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from personalscraper.conf.sandbox_guard import ROOT_MARKERS
+from personalscraper.core.dispatch_marks import KEPT_DIR
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite import apply_migrations
 from personalscraper.dispatch.copy_hold import COPY_RECORD_PREFIX
@@ -39,13 +40,14 @@ def disk(tmp_path: Path) -> Path:
 
 
 def _marks(root: Path, replaced_new: Path, replaced_old: Path) -> tuple[Path, ...]:
-    """One file in each of the places a dispatch writes beside the media."""
+    """One file in each of the places a dispatch writes beside the media, and one a correction keeps apart."""
     return (
         dispatch_tmp_dir(root / "films" / "Autre (2021)") / "Autre.mkv",
         replaced_new / "Film.mkv",
         replaced_old / "Film.mkv",
         root / f"{COPY_RECORD_PREFIX}0123abcd",
         root / "series" / "Serie" / MERGE_BACKUP_NAME / "Saison 01" / "S01E01.mkv",
+        root / KEPT_DIR / "0123456789ab-Film (2020)" / "Film-trailer.mp4",
     )
 
 
@@ -122,13 +124,13 @@ def test_the_rows_an_earlier_scan_wrote_for_a_copy_go_at_the_next(disk: Path, mo
         patch("personalscraper.indexer.scanner.retire_dispatch_marks", return_value=0),
     ):
         _scan(conn, row, ScanMode.full, 1)
-    assert len(_live(conn)) == 7
+    assert len(_live(conn)) == 8
 
     _scan(conn, _disk(conn), mode, 2)
 
     assert _live(conn) == {_FILM, _EPISODE}
     assert _rows(conn) == 2, "a mark's row leaves the index outright: soft-deleted, it stood as a lost file for ever"
-    assert sum(1 for one in disk.rglob("*") if one.is_file()) == 7, "no file on the disk was touched"
+    assert sum(1 for one in disk.rglob("*") if one.is_file()) == 8, "no file on the disk was touched"
 
 
 @pytest.mark.parametrize("marker", sorted(ROOT_MARKERS.values()))

@@ -43,8 +43,11 @@
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { useQuery } from "@tanstack/react-query";
+import { identityQuery, isStaged } from "../../lib/library-identity";
 import { useDecisions } from "./decision-queries";
-import { correctedDecisionOf, leftDecisionOf, openedJourney, openedMedium, pendingDecisionOf } from "./pending-decision";
+import { canCorrect, CorrectionFiles } from "./correction-files";
+import { correctedOf, leftDecisionOf, openedJourney, openedMedium, pendingDecisionOf } from "./pending-decision";
 import { useAcquisitionQueue, useStaging } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
 import { Candidates, DecisionCard, ReleaseCard, folderName } from "./resolution-cards";
@@ -60,6 +63,31 @@ import { Icon } from "../../ui/icon";
 import { bridge } from "../../lib/shell-doors";
 import { folderTitle } from "../../lib/titles";
 import { asMediaKind } from "../../lib/held-identity";
+import type { FolderIdentity } from "../../lib/library-identity";
+import type { PendingDecision, SettledDecision } from "./types";
+
+/**
+ * What the screen offers to choose among: the decision that waits, or the library medium being corrected with what
+ * its last decision offered, the choice it kept, and what the providers offer now.
+ *
+ * @param waiting The decision that waits, if one does.
+ * @param identity What was read of the medium being corrected, if one is.
+ * @param former Its last decision, if it has one.
+ * @returns The decision drawn; null where there is none.
+ */
+function offeredHere(
+  waiting: PendingDecision | SettledDecision | null, identity: FolderIdentity | undefined, former: SettledDecision | null | undefined,
+): PendingDecision | null {
+  if (waiting !== null) return waiting as PendingDecision;
+  if (identity === undefined) return null;
+  const offered = former?.candidates ?? [];
+  const known = new Set(offered.map((one) => `${one.provider}:${one.id}`));
+  return {
+    id: "", folder: identity.folders[0]?.path ?? "", mediaId: null, journeyId: null, kind: identity.kind,
+    title: identity.title, reason: "", at: 0, kept: former?.choice,
+    candidates: [...offered, ...identity.candidates.filter((one) => !known.has(`${one.provider}:${one.id}`))],
+  };
+}
 
 export function ResolutionScreen() {
   const { folder: raw } = useParams({ from: "/resolution/$folder" });
@@ -110,9 +138,13 @@ export function ResolutionScreen() {
   // ONE LEFT AS IT IS OFFERS ITS CANDIDATES AGAIN: a choice among them takes the folder up from where it was left.
   const waiting = pendingDecisionOf(decisions?.pending ?? [], folder, medium, openedJourney(folder, medium, cards)) ??
     leftDecisionOf(decisions?.settled ?? [], medium);
-  // A FILED MEDIUM BEING CORRECTED: its decision is settled and stays so until a candidate is chosen.
-  const corrected = waiting ? null : correctedDecisionOf(settledDecisions, folder, ui.resolveCorrection);
-  const decision = waiting ?? (corrected && { ...corrected, kept: corrected.choice });
+  // A MEDIUM OF THE LIBRARY BEING CORRECTED: whatever was decided of it stays so until a candidate is chosen. One
+  // whose decision waits is shown the same way: the choice moves the same files out of its folder.
+  const corrected = waiting || typeof carried === "string" ? null : correctedOf(folder, ui.resolveCorrection);
+  const target = corrected ?? (waiting && waiting.mediaId === null ? { decisionId: waiting.id } : null);
+  const { data: identity, error: identityError, refetch: readIdentity } = useQuery(identityQuery(target));
+  const former = corrected && settledDecisions.find((one) => folderName(one.folder) === folderName(folder));
+  const decision = offeredHere(waiting, corrected === null ? undefined : identity, former);
   // A FOLDER ALREADY SETTLED ASKS NOTHING: its decision says who named it and what, and none of the acts below
   // applies. A folder left as it was is taken up again from here, and a replaced decision says nothing of it.
   const settledName = folder.startsWith("/") ? folderName(folder) : folder;
@@ -129,9 +161,11 @@ export function ResolutionScreen() {
   // NOTHING IS KNOWN OF THE FOLDER BEFORE ITS READS ANSWER: « Aucun média identifié » and the acts beneath it were
   // drawn over a folder already settled, live until the decisions landed and for good where they were refused. The
   // cards count too: a decision is found through the medium they carry.
-  const unread = !held && (decisions === undefined || (!decision && !settledHere && (stagingOut || queueOut)));
+  // A LIBRARY MEDIUM IS NOT ANSWERED BEFORE ITS FILES ARE SHOWN; a staged one no card names has none to show.
+  const identityUnread = target !== null && identity === undefined && !isStaged(identityError);
+  const unread = identityUnread || !held && (decisions === undefined || (!decision && !settledHere && (stagingOut || queueOut)));
   // THE FOLDER'S OWN DECISION IS DRAWN ABOVE, never twice.
-  const otherSettled = settledDecisions.filter((one) => one !== settledHere && one !== waiting && one.id !== corrected?.id);
+  const otherSettled = settledDecisions.filter((one) => one !== settledHere && one !== waiting && one !== former);
   // The legacy screen picked its own subject between `decision.folder` and
   // `state.resolveTarget`; here the ROUTE PARAM is the identity, and
   // the decision is found through that very `folder` — so the two legacy branches
@@ -160,10 +194,13 @@ export function ResolutionScreen() {
           {decisions === undefined && decisionsFailed ? (
             <SurfaceError subject={t("screens.resolution.subject")} failure={decisionsError ?? undefined}
               onRetry={() => void readDecisions()} />
+          ) : identityUnread && identityError ? (
+            <SurfaceError subject={t("screens.resolution.identitySubject")} failure={identityError}
+              onRetry={() => void readIdentity()} />
           ) : unread ? <Reading /> : null}
           {unread ? null : <p className={qualityHint()}>
             {decision
-              ? reasonDetail(decision.reason)
+              ? corrected ? t("screens.resolution.correctHint") : reasonDetail(decision.reason)
               : nothingFound
               ? t(plexUnrecognised(held) ? "screens.resolution.plexUnrecognised"
                 : plexNoSection(held) ? "screens.resolution.plexNoSection" : "screens.resolution.plexNotFound")
@@ -176,7 +213,7 @@ export function ResolutionScreen() {
           {/* NOTHING FOUND DRAWS NO ROW OF CHIPS: an empty one left a hole under the sentence. */}
           {nothingFound || unread ? null : (
             <CardMeta as="div" className="mb-6">
-              {decision ? (
+              {decision && !corrected ? (
                 <Chip
                   tone={(REASON_TONE[decision.reason] ?? "neutral") as ChipTone}
                   label={reasonLabel(decision.reason)}
@@ -186,9 +223,10 @@ export function ResolutionScreen() {
               )}
             </CardMeta>
           )}
+          {identity && !unread ? <CorrectionFiles identity={identity} /> : null}
           {/* A DECISION WITH NO CANDIDATE says so too: the providers offered
               nothing, and the manual search below is the way on (§ 3). */}
-          {unread ? null : decision && decision.candidates.length > 0 ? (
+          {unread || (identity && !canCorrect(identity)) ? null : decision && decision.candidates.length > 0 ? (
             <Candidates decision={decision} />
           ) : held && nothingFound ? (
             <PlexNotFoundBlock folder={folder} held={held} card={heldCard} />
@@ -226,7 +264,7 @@ export function ResolutionScreen() {
           ) : (
             <p className={ruleNote()}>{t("screens.resolution.noCandidates")}</p>
           )}
-          {nothingFound || settledHere || unread ? null : (
+          {nothingFound || settledHere || unread || (identity && !canCorrect(identity)) ? null : (
             <>
               <div className={emptyNote()} data-part="empty-state">
                 <b>{t("screens.resolution.emptyTitle")}</b>

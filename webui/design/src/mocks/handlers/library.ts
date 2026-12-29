@@ -14,6 +14,7 @@ import { compareTitles } from "../../lib/title-order";
 import { DELETE, GET, POST, field, route } from "./shared";
 import { mockState } from "../state";
 import { settledNow } from "./decisions";
+import { identityRoutes } from "./library-identity";
 import { queueAct } from "./queued-acts";
 import { refused, type MockRequest, type MockRoute } from "../router";
 import { holdersOf, incompleteHolding, type MediaRef } from "./membership";
@@ -299,6 +300,7 @@ export function libraryRoutes(): MockRoute[] {
       mockState().sameIdMedia = mockState().sameIdMedia.filter((one) => one !== medium);
       return { ...none, outcome: "deleted", reason: null, foldersDeleted: going.length, foldersOfAnotherMedium };
     }),
+    ...identityRoutes(),
     route("reidentifyLibraryFolder", POST, "/library/duplicates/reidentify", (request) => {
       const held = sameIdAsked(request, "folder");
       if ("refusal" in held) return held.refusal;

@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 from pydantic import Field, WithJsonSchema
 
 from personalscraper.app.acts.service import NotTried, QuarantinedAnswer, QueuedAct
-from personalscraper.app.tunnels.quarantine import Quarantined, QuarantineKept
+from personalscraper.app.tunnels.quarantine import GivenBack, LeftKept, Quarantined, QuarantineKept
 from personalscraper.app.tunnels.read_model import StagingBuckets
 from personalscraper.app.tunnels.staged_contents import Confirmed, StagedVideo
 from personalscraper.app.tunnels.staging import Contents, Destination, Discarded, Enqueued
@@ -182,6 +182,7 @@ class QuarantinedModel(ContractModel):
         state: What it holds now: handed back with its deletion, which refuses anything else.
         kept: Why it would not be deleted; ``None`` when it would.
         deletion_queued: Whether its deletion is asked already, and waits its turn or runs.
+        former: Whether it is what a correction moved out of a library folder: ``returnQuarantined`` gives it back.
     """
 
     id: str
@@ -193,14 +194,17 @@ class QuarantinedModel(ContractModel):
     state: str
     kept: _KeptOrNone
     deletion_queued: bool
+    return_queued: bool
+    former: bool
 
     @classmethod
-    def from_entry(cls, entry: Quarantined, *, deletion_queued: bool) -> QuarantinedModel:
+    def from_entry(cls, entry: Quarantined, *, deletion_queued: bool, return_queued: bool) -> QuarantinedModel:
         """Map one entry.
 
         Args:
             entry: The service's entry.
             deletion_queued: Whether its deletion waits its turn.
+            return_queued: Whether its return to its folder does.
 
         Returns:
             The body.
@@ -215,6 +219,8 @@ class QuarantinedModel(ContractModel):
             state=entry.state,
             kept=entry.kept,
             deletion_queued=deletion_queued,
+            return_queued=return_queued,
+            former=entry.former,
         )
 
 
@@ -223,9 +229,11 @@ class QuarantineModel(ContractModel):
 
     Attributes:
         entries: What the quarantine holds, the heaviest first.
+        disks_away: The library disks that could not be read: what they keep is not in the list.
     """
 
     entries: list[QuarantinedModel]
+    disks_away: list[str]
 
 
 class QuarantinedChoice(ContractModel):
@@ -238,6 +246,47 @@ class QuarantinedChoice(ContractModel):
 
     id: str
     state: str
+
+
+class ReturnedFileModel(ContractModel):
+    """A file ``returnQuarantined`` left where it is kept.
+
+    Attributes:
+        name: The name it had in its folder.
+        reason: Why it stays.
+    """
+
+    name: str
+    reason: LeftKept
+
+
+class ReturnQuarantinedResult(ContractModel):
+    """``returnQuarantined``'s answer.
+
+    Attributes:
+        back: The files in their folder again, by the name they have there now.
+        kept: Those still kept.
+        act: The act that waits its turn, nothing having moved yet; ``None`` when it was done.
+    """
+
+    back: list[str]
+    kept: list[ReturnedFileModel]
+    act: str | None
+
+    @classmethod
+    def from_given(cls, given: GivenBack | QueuedAct) -> ReturnQuarantinedResult:
+        """Map what the service gave back.
+
+        Args:
+            given: Its answer, or the act that waits.
+
+        Returns:
+            The body.
+        """
+        if isinstance(given, QueuedAct):
+            return cls(back=[], kept=[], act=given.uid)
+        kept = [ReturnedFileModel(name=name, reason=why) for name, why in given.kept]
+        return cls(back=list(given.back), kept=kept, act=None)
 
 
 class DeleteQuarantinedAsk(ContractModel):

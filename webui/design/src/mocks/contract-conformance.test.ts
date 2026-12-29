@@ -127,6 +127,8 @@ describe("every answer carries what the contract requires of it", () => {
           query.set(parameter.name, KNOWN_VALUE[parameter.name] ?? "1");
         }
       }
+      // NAMED BY ONE OF THREE SELECTORS, none of which is required alone.
+      if (route.operationId === "readFolderIdentity") query.set("folder", "/disk1/movies/Demo (2020)");
       const request: MockRequest = {
         path: route.template, parameters, query, body: undefined,
       };

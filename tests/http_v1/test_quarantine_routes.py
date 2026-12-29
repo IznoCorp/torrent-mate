@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import json
 import os
 import sqlite3
 import time
@@ -26,6 +27,7 @@ from personalscraper.app.tunnels.read_model import media_id_for
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import folder_name
 from personalscraper.core.app_store import ensure_app_schema
+from personalscraper.former_files import KEPT_DIR, RECORD
 from personalscraper.indexer.destructive_journal import INTENT_PREFIX, list_recent, read_page
 from tests.http_v1.test_acts_routes import _acts, _run
 
@@ -470,13 +472,15 @@ def test_a_deletion_cut_midway_says_so_and_is_journaled(
     (aside / "subtitles.srt").write_text("x")
     [shown] = _entries(client)
 
-    def cut(path: Path) -> None:
-        """Remove one file or none, then fail."""
-        if gone:
-            (Path(path) / "subtitles.srt").unlink()
-        raise OSError("Input/output error")
+    unlink = Path.unlink
 
-    monkeypatch.setattr("personalscraper.app.tunnels.quarantine.shutil.rmtree", cut)
+    def cut(path: Path, missing_ok: bool = False) -> None:
+        """Remove the subtitles or nothing, then fail."""
+        if path.parent == aside and (path.name == "video.mkv" or not gone):
+            raise OSError("Input/output error")
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", cut)
 
     [end] = _delete(client, shown)
 
@@ -500,11 +504,15 @@ def test_a_process_killed_during_the_deletion_leaves_its_trace(
     class Killed(BaseException):
         """The process ends here: no handler of the deletion runs."""
 
-    def killed(path: Path) -> None:
-        """Stop the process at the first file."""
-        raise Killed
+    unlink = Path.unlink
 
-    monkeypatch.setattr("personalscraper.app.tunnels.quarantine.shutil.rmtree", killed)
+    def killed(path: Path, missing_ok: bool = False) -> None:
+        """Stop the process at the first file."""
+        if path.parent == aside:
+            raise Killed
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", killed)
 
     with pytest.raises(BaseException):  # noqa: B017 — the client may wrap it
         _delete(client, shown)
@@ -595,3 +603,86 @@ def test_an_entry_its_disk_answers_an_error_for_is_kept_and_said_unreadable(
     assert (end["outcome"], end["reason"]) == ("kept", "unreadable")
     assert any("quarantine.unread" in record.getMessage() for record in caplog.records)
     assert (sick / "video.mkv").exists()
+
+
+def _kept_apart(client: TestClient, config: Config, *, mounted: bool = True) -> tuple[Path, Path]:
+    """Have a library disk keep the poster a correction moved out of a film's folder.
+
+    Args:
+        client: The client.
+        config: The config.
+        mounted: Whether the library's disks are there.
+
+    Returns:
+        The film's folder, and the place.
+    """
+    disk = config.disks[0].path
+    folder, place = disk / "films" / "Heat (1995)", disk / KEPT_DIR / "0123456789ab-Heat (1995)"
+    for one in (folder, place):
+        one.mkdir(parents=True)
+    (folder / "Heat.mkv").write_bytes(b"x" * 1000)
+    (place / "Heat-poster.jpg").write_bytes(b"mine")
+    told = {"folder": str(folder), "title": "Heat (1995)", "decision": 1, "named": [], "at": 1.0, "done": True}
+    (place / RECORD).write_text(json.dumps(told))
+    _services(client).tunnels.quarantine._mounted = lambda _disk: mounted
+    return folder, place
+
+
+@pytest.mark.parametrize("may", [False, True])
+def test_the_library_s_files_are_deleted_by_who_may_delete_the_library(
+    v1_client: Callable[..., TestClient], staging: Config, may: bool
+) -> None:
+    """Asked with others, they are judged first: refused, nothing of the request goes, and nothing is queued."""
+    client = v1_client(rights=_RIGHTS | ({Right.LIBRARY_DELETE} if may else frozenset()))
+    aside, _ = _set_aside(client, staging, "Dune (2021)")
+    _folder, place = _kept_apart(client, staging)
+    shown = _entries(client)
+    assert {one["title"]: one["former"] for one in shown} == {"Dune (2021)": False, "Heat (1995)": True}
+
+    if may:
+        assert [one["outcome"] for one in _delete(client, *shown)] == ["deleted", "deleted"]
+        assert not place.exists()
+        return
+
+    assert _refused(client, *shown) == (403, "right.missing")
+
+    assert aside.is_dir() and (place / "Heat-poster.jpg").is_file()
+    assert _acts(client) == []
+
+
+def test_behind_a_run_a_return_waits_its_turn(v1_client: Callable[..., TestClient], staging: Config) -> None:
+    """Never « busy »: queued by the medium's name, shown so on its entry, and done once the run ended."""
+    client = v1_client(rights=_RIGHTS)
+    folder, place = _kept_apart(client, staging)
+    [shown] = _entries(client)
+    store = _services(client).app_store
+    batch = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("account-1"), 1000.0)
+    batch.admit(os.getpid(), time.time())
+    store.runs.insert(batch)
+
+    answer = client.post("/staging/quarantine/return", json={"id": shown["id"], "state": shown["state"]})
+
+    assert answer.status_code == 200, answer.text
+    queued = answer.json()
+    assert (queued["back"], queued["kept"]) == ([], []) and queued["act"]
+    assert [(act["title"], act["verb"]) for act in _acts(client)] == [("Heat (1995)", "return_quarantined")]
+    [entry] = _entries(client)
+    assert (entry["returnQueued"], entry["deletionQueued"]) == (True, False)
+    batch.settle(acts_module.Settlement.SUCCESS, time.time())
+    store.runs.save(batch)
+    _run(client, staging, queued["act"])
+
+    assert (folder / "Heat-poster.jpg").read_bytes() == b"mine"
+    assert not place.exists()
+    assert [(act["outcome"], act["reason"]) for act in _acts(client)] == [("done", None)]
+
+
+def test_a_disk_away_is_said_with_the_list(v1_client: Callable[..., TestClient], staging: Config) -> None:
+    """What it keeps cannot be listed: without its name, the page called the quarantine empty."""
+    client = v1_client(rights=_RIGHTS)
+    _kept_apart(client, staging, mounted=False)
+
+    answer = client.get("/staging/quarantine").json()
+
+    assert answer["entries"] == []
+    assert answer["disksAway"] == [disk.id for disk in staging.disks]

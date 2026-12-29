@@ -43,8 +43,6 @@ What is done, read or attached less than the person was given to expect, however
 - Plex drops the SDH mark of a subtitle when the film's title has an accent. The fault is on Plex's side, where the name
   the application gives is right; why is not proved. Not the Unicode form: the disks are HFS+, which stores every name
   decomposed whatever form is written, so a video and its subtitle never differ there.
-- A trailer filed before 2026-12-27 was never recorded as the application's own: when its medium is corrected into another,
-  it stays in the folder and passes for the new medium's, which is then owed none (`written_files.py`, `remove_former`).
 
 ## 5. Late or cosmetic — fixed in groups by module, after the journeys
 

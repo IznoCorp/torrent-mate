@@ -41,8 +41,8 @@ async function load() {
 }
 
 /** Chooses, as the arbitration does. */
-async function choose(page: Awaited<ReturnType<typeof load>>) {
-  const write = await page.keepWrite("POST", RESOLVE, { providerId: 334 }, WINDOW_MS);
+async function choose(page: Awaited<ReturnType<typeof load>>, address = RESOLVE) {
+  const write = await page.keepWrite("POST", address, { providerId: 334 }, WINDOW_MS);
   return page.acts.hold({
     key: "7", scope: "", drawAgain: () => undefined, putBack: () => undefined,
     send: async (leaving) => void await write.send(leaving).catch(() => undefined), drop: () => void write.drop(),
@@ -72,6 +72,15 @@ afterEach(() => {
 });
 
 describe("a write held back for its undo", () => {
+  // A DECISION'S CHOICE AND A LIBRARY MEDIUM'S wait out the same undo: an address the outbox refuses could be chosen
+  // and never sent.
+  it("is one of the two a candidate's choice makes", async () => {
+    const page = await load();
+    await choose(page, "/api/v1/library/identity");
+    await vi.advanceTimersByTimeAsync(WINDOW_MS);
+    expect(sent).toHaveLength(1);
+  });
+
   it("is sent once its window has passed, and nothing is left of it", async () => {
     const page = await load();
     await choose(page);

@@ -60,6 +60,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.library.deleting import LibraryDeletion
     from personalscraper.app.library.episode_correction import EpisodeCorrections
+    from personalscraper.app.library.folder_identity import FolderIdentities
     from personalscraper.app.library.off_catalogue import OffCatalogue
     from personalscraper.app.library.reads import LibraryReads
     from personalscraper.app.library.rescrape import LibraryRescrape
@@ -214,6 +215,7 @@ class AppServices:
         rescrape: A medium's rescrape, launched through the maintenance path.
         deletion: A medium's deletion: its folders, its index rows and its Plex entry.
         same_id: A provider id several library folders hold, settled by the operator.
+        identities: What a library folder is said to be, whatever was recorded for it.
         off_catalogue: The episode files the catalogue does not know, and what is said right of them.
         owed: What the filed media still miss, and when each thing is tried again.
         corrections: The episode files renamed as the episode they are, and their undo.
@@ -249,6 +251,7 @@ class AppServices:
     rescrape: LibraryRescrape
     deletion: LibraryDeletion
     same_id: SameIdFolders
+    identities: FolderIdentities
     off_catalogue: OffCatalogue
     owed: OwedReads
     corrections: EpisodeCorrections

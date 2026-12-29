@@ -29,7 +29,12 @@ from personalscraper.scraper._drift_persistence import DriftIssueStore
 from personalscraper.scraper._loose_subtitles import attach_episode_subtitles
 from personalscraper.scraper._shared import ScrapeResult, refuse_unwritten_sheet
 from personalscraper.scraper._tvdb_convert import fetch_show_data
-from personalscraper.scraper._writeback import names_no_other, remove_former_medium, remove_sheets_aside
+from personalscraper.scraper._writeback import (
+    keep_former_apart,
+    names_no_other,
+    remove_former_medium,
+    remove_sheets_aside,
+)
 from personalscraper.scraper.classifier import _parse_folder_name
 from personalscraper.scraper.plexmatch import PLEXMATCH_FILENAME, write_plexmatch
 from personalscraper.scraper.rename_service import (
@@ -48,6 +53,7 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.filing_port import FiledRecords
+    from personalscraper.former_files import FormerAside
     from personalscraper.naming_patterns import NamingPatterns
     from personalscraper.scraper.artwork import ArtworkDownloader
     from personalscraper.scraper.confidence import MatchResult
@@ -77,6 +83,8 @@ class TvServiceWriteMixin:
     _filings: FiledRecords | None = None
     # Class default: only a journey, which holds the folder joined, lets the show a person identified join it.
     enter_staged: Callable[[Path], None] | None = None
+    # What moves out a corrected folder's former files a person confirmed. Class default: none was.
+    former: FormerAside | None = None
     _written: WrittenFiles
     _imdb: Any
     _rotten_tomatoes: Any
@@ -119,6 +127,7 @@ class TvServiceWriteMixin:
         result: ScrapeResult,
         *,
         drift_rescrape_episode_nfo: bool,
+        episodes: dict[tuple[int, int], dict[str, Any]] | None = None,
     ) -> ScrapeResult:
         """Apply a confirmed TV-show match to the folder (rename + NFO + episodes + artwork).
 
@@ -144,6 +153,7 @@ class TvServiceWriteMixin:
             drift_rescrape_episode_nfo: When True, ALSO re-sweep episodes already
                 in ``Saison NN/`` so per-episode NFOs are regenerated (a forced
                 resolve always passes True; ``rename_episodes`` is idempotent).
+            episodes: The show's episodes, when they were read before anything was touched; ``None`` reads them here.
 
         Returns:
             The populated :class:`ScrapeResult` (``action="scraped"`` on success).
@@ -235,6 +245,10 @@ class TvServiceWriteMixin:
         # the NFO write, and touches only the id / rating fields the writer keys on.
         self._apply_external_ids(show_data, match, year)
 
+        # WHAT A PERSON CONFIRMED OF THE FORMER SHOW MOVES OUT FIRST: the new sheet bears the name of its sheet.
+        if not self.dry_run and not keep_former_apart(self.former, show_dir, result):
+            return result
+
         # Generate tvshow.nfo
         try:
             xml = self._nfo.generate_tvshow_nfo(show_data, category_id=category_id)
@@ -246,6 +260,8 @@ class TvServiceWriteMixin:
         except Exception as e:
             result.error = f"tvshow.nfo failed: {e}"
             refuse_unwritten_sheet(result, e)
+            if self.former is not None:
+                self.former.give_back()
             return result
 
         # Plex match-hint (PMS 1.25.9+): a .plexmatch carrying the canonical
@@ -320,7 +336,11 @@ class TvServiceWriteMixin:
             # episodes with empty names and post-facto fallbacks share the same
             # user-configurable wording (default "Episode").
             episode_default_name = self.config.scraper.episode_default_name if self.config is not None else "Episode"
-            api_episodes = self._build_episode_map(show_dir, match, tmdb_id, episode_default_name)
+            api_episodes = (
+                self._build_episode_map(show_dir, match, tmdb_id, episode_default_name)
+                if episodes is None
+                else episodes
+            )
 
             # Sequential xref enrichment (phase 5) — backfill the IDs of
             # the non-canonical provider into ``api_episodes`` so the
@@ -593,6 +613,19 @@ class TvServiceWriteMixin:
         match, show_data, tmdb_id, resolved_title = lookup
         # The result names the identity it was forced with, as a free match's does (see ``scrape_movie_forced``).
         result.match = match
+        episodes: dict[tuple[int, int], dict[str, Any]] | None = None
+        if self.former is not None:
+            # READ WHOLE BEFORE ANYTHING IS TOUCHED: the former show's episode sheets move out, and a provider that
+            # then answers nothing of the new one's would leave the episodes with none.
+            unread: list[Exception] = []
+            default_name = self.config.scraper.episode_default_name if self.config is not None else "Episode"
+            episodes = self._build_episode_map(show_dir, match, tmdb_id, default_name, unread=unread)
+            if unread:
+                result.error = f"Get episodes failed: {unread[0]}"
+                result.code, result.error_class = StepReasonCode.SCRAPE_DETAILS_FAILED, type(unread[0]).__name__
+                result.action = "error"
+                log.error("forced_show_episodes_failed", provider=source, provider_id=provider_id, error=str(unread[0]))
+                return result
         return self._write_confirmed_show(
             show_dir,
             match,
@@ -603,4 +636,5 @@ class TvServiceWriteMixin:
             year,
             result,
             drift_rescrape_episode_nfo=True,
+            episodes=episodes,
         )
