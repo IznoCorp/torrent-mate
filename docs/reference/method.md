@@ -77,6 +77,10 @@ keep, no reading to owe, no rule to add.
 The preprod is told « ready to test » only after its screens were read at phone width after the
 deployment, and never by the hour of a deployment.
 
+**Before a delivery**, the version is replayed on an isolated copy of the preprod: `./play.sh <ref>` in
+`tools/preprod-play` of the `review-archive` repository, about 25 minutes; exit 0 nothing failed, 1 something
+failed, 2 it could not be played.
+
 ## His ratio
 
 dev and the preprod download on his real tracker accounts. No agent starts a download without his

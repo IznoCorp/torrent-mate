@@ -5,18 +5,18 @@ still owed. The method is `docs/reference/method.md`; what is known broken is `B
 `git log -- IMPLEMENTATION.md` (the page of the previous method, with its lots K0–K9 and its dispatch
 rows, is this file at `b085e2bb0`).
 
-Written on 2026-12-25 by the session that took the work over that day, and brought to `8552b98ee` on
-2026-12-28. What it says of the code was read in the code or in the pull request that brought it; what it
+Written on 2026-12-25 by the session that took the work over that day, and brought to `218756f92` on
+2026-12-29. What it says of the code was read in the code or in the pull request that brought it; what it
 says of the application is marked « played » only when a journey was run on the real application since
 2026-12-25.
 
 ## 1. Environments
 
-| Environment | Branch | Runs | State on 2026-12-28 |
+| Environment | Branch | Runs | State on 2026-12-29 |
 | --- | --- | --- | --- |
 | prod (`tm`) | `prod` at `6fddba725` | v0, the previous application | in service; its last two hotfixes (`e0fd6e8dd`, `6fddba725`, of 2026-12-24) are merged back into `develop`, whose own code guards both cases |
-| preprod (`tm-staging`) | `staging` at `5d669d350` | v1 | `main` at the same commit; behind `develop` by torrent-mate#1606, torrent-mate#1611, torrent-mate#1612, torrent-mate#1613, torrent-mate#1614, torrent-mate#1616 and torrent-mate#1617, which the next delivery carries |
-| dev (`tm-design`) | `develop` at `8552b98ee` | v1 | follows `develop` at every merge; both cost limits are set in its overlay (a 1.5 GB ceiling; a list of trackers taken in freeleech only) |
+| preprod (`tm-staging`) | `staging` at `218756f92` | v1 | `main` and `develop` at the same commit, served since 2026-12-29 at 02:11 (Paris); emptied on the operator's order on 2026-12-28, he fills it by his own requests |
+| dev (`tm-design`) | `develop` at `218756f92` | v1 | follows `develop` at every merge; both cost limits are set in its overlay (a 1.5 GB ceiling; a list of trackers taken in freeleech only) |
 
 `develop` is v1 whole: v0 is deleted from it. Production moves to v1 by the switchover, on the
 operator's word, under the conditions of § 4.
@@ -24,8 +24,7 @@ operator's word, under the conditions of § 4.
 ## 2. What v1 holds
 
 Everything is built except what § 5 lists. The contract (`contract/openapi.json`) describes 155
-operations and the server serves the 155. This is what a person can do on `develop`; the preprod lacks the
-points marked « next delivery ».
+operations and the server serves the 155. This is what a person can do on `develop` and on the preprod.
 
 **Ask for a medium.**
 
@@ -40,6 +39,8 @@ points marked « next delivery ».
   when another film bears its title.
 - Read why a request waits: a tracker silent, a key refused, no seeders, the size ceiling, freeleech only,
   only the copy already held.
+- Follow a show after asking one of its seasons: the request joins the follow, and « Abandonner la demande »
+  never ends a follow. A request left by a removed follow is ended from its card.
 
 **Follow a medium to its place.**
 
@@ -48,22 +49,26 @@ points marked « next delivery ».
 - Act without being told « busy »: a deletion, an act on a staged medium and an abandon say « En file »,
   can be taken back while they wait, and say how they ended.
 - Answer what stopped a journey, with its reason: choose the identity, type the year of a film no source
-  dates (next delivery), relaunch, set aside. « Relancer » says whether something keeps it from starting
-  (next delivery).
+  dates or correct the one typed, relaunch, set aside. « Relancer » says whether something keeps it from
+  starting. A step cut short by a restart finds its folder again.
 - Have the episodes that verified filed while the others stay in the staging with their own card, an
-  episode nothing knows included (next delivery).
-- Be told that Plex has not recognised a film, rather than that it matched another one (next delivery).
+  episode nothing knows included, whether a torrent brought them or a folder dropped by hand.
+- Identify a show by hand beside a staged folder of the same show: the two are joined, no file replaced.
+- Be told that Plex has not recognised a film, rather than that it matched another one.
 - See, before a staged show is deleted or set aside, every video its folder holds. An account that may not see
   the others' acquisitions is told that some are theirs, and is refused the act.
 
 **Look after the library.**
 
 - Browse it with an index beside each long list, open any medium's sheet, delete one after a confirmation.
+- Correct a film or a show wherever it stands, staged, under way or filed. Only the choice changes anything;
+  a refused correction says why and can be made again. The sheet, the images, the folder, the subtitles, the
+  index and Plex then name one medium, and a file a person put there stays.
+- Read the quality of a medium as soon as it is filed, so that « Remplacer… » compares with it.
 - Settle the ids several folders hold.
 - In Maintenance, answer « Épisodes hors catalogue »: say a file is right, or rename it as another episode
-  of its show, every new name shown first, with an undo for thirty days (the renaming: next delivery). A file that holds several
-  episodes keeps them all. A
-  video filed under its raw name is listed there (next delivery).
+  of its show, every new name shown first, with an undo for thirty days. A file that holds several episodes
+  keeps them all. A video filed under its raw name is listed there.
 - Empty the quarantine, each entry with its size, its origin and what keeps it.
 - Read a maintenance run in words, a trial and a check that found something told apart from a failure.
 
@@ -73,7 +78,7 @@ points marked « next delivery ».
 - Read every seeding obligation: kept, met, or broken with its cause. Files deleted by hand break it until
   the client seeds them again.
 - Rely on the obligation following its torrent when a staged folder is renamed, merged in part, or was
-  added by hand (next delivery): the library folder is then refused to a deletion while its seeding is owed.
+  added by hand: the library folder is then refused to a deletion while its seeding is owed.
 
 **Run the server.**
 
@@ -88,8 +93,8 @@ points marked « next delivery ».
 The product is done when each works end to end on the preprod (§ 4, « Done »). « Played » means run
 for real on the application since 2026-12-25. The ten were played end to end on dev between
 2026-12-25 and 2026-12-26, then rehearsed there at phone width on 2026-12-27, slow and refused answers
-included, and read on the preprod the same day. Two more replays ran on dev on 2026-12-28: what they found
-is fixed (torrent-mate#1589, torrent-mate#1599 and the pull requests after it). None of this is the
+included, and read on the preprod the same day. Replays on dev and on isolated copies of the preprod's data
+followed on 2026-12-28; what they found is fixed, save what `BUGS.md` and § 4 name. None of this is the
 operator's own test of the preprod (§ 4). The table says what no session is recorded to have played for
 real.
 
@@ -153,22 +158,20 @@ moves to v1 on his word, once these are delivered:
 
 ### What is left before the switchover
 
-What the session still finishes before it proposes the switchover to him, on 2026-12-28. His own
+What the session still finishes before it proposes the switchover to him, on 2026-12-29. His own
 conditions are the four above; items 3 to 7 are of the groups he ordered after the switchover (below),
 built ahead of it.
 
-1. A corrected medium has one identity everywhere, its sheet, images, folder, index and Plex:
-   torrent-mate#1615, open.
-2. The limits left on a journey: a step cut short finds its folder again, a wrong year is corrected from
-   the card, a queued quarantine deletion is said (torrent-mate#1618, open, which merges after
-   torrent-mate#1615).
+1. A correction that fails while its sheet is written keeps the film whole and correctable, and a medium
+   corrected, deleted, then filed again can be corrected (torrent-mate#1637, open).
+2. The buttons keep their place when a block of the page arrives late (torrent-mate#1638, open).
 3. The correction of an episode file that belongs to another show.
 4. The profile page of a season asked once, of a show nobody follows.
 5. The Système index page.
 6. The Plex watchlist.
 7. The 22 duplicate groups of production's library.
 8. The rehearsal of the switchover on a copy of production's data, replayed on the commit that will be
-   deployed. It checks that each of production's 17 open seeding obligations reaches v1 with its library
+   deployed. It checks that each of production's open seeding obligations reaches v1 with its library
    folder: v0's own rows hold no path, the take-over fills it from the provenance
    (`app/reprise/plan.py::_with_folders`), and that was tested, not yet run on those rows
    (torrent-mate#1614).
@@ -234,9 +237,9 @@ of his replaced, is not here.
   cannot be read goes back to the queue with a log line alone (a damaged store, never seen).
 - **The interface reflects the real state of the data**, with an executable cross-check at zero
   anomaly. Two read-only checks: `scripts/check-acquisition-coherence.py` (requests) and
-  `scripts/check-library-coherence.py` (staging area and library). Both read zero anomaly on the dev's
-  and the preprod's stores on 2026-12-26. Nothing schedules them; missing: one run on the preprod right
-  before he tests.
+  `scripts/check-library-coherence.py` (staging area and library). The first learned four more anomalies on
+  2026-12-28, found by hand on the preprod's data and fixed since (torrent-mate#1625,
+  torrent-mate#1636). Nothing schedules them; missing: one run of both on the preprod once he has filled it.
 - **A confirmed replacement of a film the library holds.** The act is built, contract, server and
   screen (torrent-mate#1537); missing: it played on the running application. A film's follow ends once
   the film is confirmed in Plex (his ruling of 2026-09-15), its card staying visible until then; the

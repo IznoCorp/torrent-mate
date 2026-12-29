@@ -5,9 +5,10 @@ application, or because the code shows it can lose a file, spend the operator's 
 seeding obligation. An entry leaves this file in the pull request that fixes it, with a regression
 test seen red. History: `git log -p -- BUGS.md`.
 
-Brought to `develop` at `8552b98ee` on 2026-12-28. The list was emptied that morning (torrent-mate#1584); the
-defects the replays on dev found since are fixed by the pull requests that followed, each with its regression
-test, save the two below. The register of the previous method is `BUGS.md` at `b085e2bb0`.
+Brought to `develop` at `218756f92` on 2026-12-29. Not listed below, because a pull request open now fixes them: a
+correction that fails while its sheet is written leaves the film out of the library (torrent-mate#1637), and a button
+moves when a block above it arrives late (torrent-mate#1638). The register of the previous method is `BUGS.md` at
+`b085e2bb0`.
 
 A defect the operator or a tester reports enters here the same day, in their words.
 
@@ -26,13 +27,18 @@ Nothing known.
 
 ## 3. Seen, or to be seen, on a main journey
 
-Nothing known.
+- The « Plex ne répond pas » card of a film deleted since stays for as long as Plex is down. Known on 2026-12-29.
+- Plex shows no SDH mark on the subtitles of a film whose title has an accent. The cause is not proved: the library's
+  disk stores names decomposed, while Plex keeps the video's name composed. Known on 2026-12-29.
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
 
-- The card of what a partly placed pack left in the staging comes about a minute late: the filing ends the pack's journey,
-  and the files left get a new one from the arrivals watch, once their folder has been still for the settling time. Seen on
-  dev, 2026-12-28.
+- The card of what a partly placed pack left in the staging comes about a minute late: the filing ends the pack's
+  journey, and the files left get a new one from the arrivals watch, once their folder has been still for the settling
+  time. Seen on dev, 2026-12-28.
+- Système shows a changed schedule up to a minute late. Known on 2026-12-29.
+- Subtitles in a `Subs/` folder of a film's release keep their name, so Plex does not attach them: only those beside the
+  video are renamed (`scraper/_film_subtitles.py`). Code, 2026-12-29.
 
 ## 5. Not defects: not built
 

@@ -29,9 +29,9 @@ accepts. Nothing in the code knows a disk's name, its size or its brand.
   changes in two steps.
 - `personalscraper info` prints each disk with its mount state and free space.
 
-**On the machine that serves TorrentMate** the media disks, `Medias1` and `Medias2`, are HFS+, and the backup disks,
-`Backup1` and `Backup2`, are exFAT. No NTFS disk is left since 2026-11-02, and macFUSE is uninstalled. What this page
-says of NTFS is what the code does on a machine that has such a disk, and for a filesystem it does not recognise.
+**On the machine that serves TorrentMate** the media disks are HFS+ and the backup disks exFAT. No NTFS
+disk is left since 2026-11-02, and macFUSE is uninstalled. What this page says of NTFS is what the code does on a
+machine that has such a disk, and for a filesystem it does not recognise.
 
 ## Move Rules (dispatch)
 
