@@ -14,6 +14,7 @@ import { passageOutcome } from "./outcome";
 import { commandName } from "../../lib/command-name";
 import {
   dependencyRow,
+  dependencyRows,
   diskRow,
   errorRows,
   indexRow,
@@ -73,6 +74,17 @@ describe("a service and a dependency", () => {
   it("still says « inconnu » for a client that is on and says nothing", () => {
     const row = dependencyRow({ id: "qbittorrent", state: "unknown", since: null, checkedAt: null });
     expect(row).toMatchObject({ label: "qBittorrent", value: "inconnu" }); // french-ok: the rendered words
+  });
+
+  it("says which category's folder no Plex section covers, beside a Plex that answers", () => {
+    const plex = { id: "plex", state: "reachable", since: SINCE, checkedAt: SINCE } as const;
+    const [own, uncovered] = dependencyRows({
+      ...plex, withoutSection: [{ category: "tv_programs", folder: "/disk/emissions" }, { category: "anime", folder: "/disk/animes" }],
+    });
+    expect(own).toEqual(dependencyRow(plex));
+    expect(uncovered).toMatchObject({ value: "2 dossiers", tone: "warning" }); // french-ok: the rendered words
+    expect(uncovered!.secondaryLine).toContain("Émissions (/disk/emissions) · Animés (/disk/animes)."); // french-ok: the rendered words
+    expect(dependencyRows(plex)).toEqual([own]);
   });
 
   it("keeps the state of a dependency with no restriction", () => {

@@ -400,7 +400,8 @@ def test_an_agreeing_match_closes_the_tunnel_done(world: _World) -> None:
 
 
 def test_a_mismatched_match_blocks_with_the_held_identity(world: _World) -> None:
-    """Another guid: blocked ``plex_match``, lifted by hand, naming what Plex matched and what is held."""
+    """Another guid and no medium of Plex's for the held id: ``plex_match``, naming what it matched and what is held."""
+    world.plex.candidates = []
     world.plex.scan(world.folder, _WRONG, title="Interception")
 
     assert world.run() is TunnelRunOutcome.BLOCKED
@@ -416,6 +417,86 @@ def test_a_mismatched_match_blocks_with_the_held_identity(world: _World) -> None
         "held_key": "tmdb:27205",
     }
     assert world.plex.matched == []
+
+
+def test_a_film_plex_took_for_its_namesake_is_put_right_without_asking(world: _World) -> None:
+    """Two films of one title: Plex is given the one the held id names, then checked; no card, no one asked."""
+    world.plex.scan(world.folder, _WRONG)
+
+    assert world.run() is TunnelRunOutcome.WAITING
+    assert world.plex.searched == [("42", "tmdb-27205")]
+    assert world.plex.matched == [("42", _CANDIDATE.guid)]
+
+    world.clock.now += 60
+    assert world.run() is TunnelRunOutcome.DONE
+    assert world.tunnel().blocks == []
+    assert len(world.plex.matched) == 1
+
+
+@pytest.mark.parametrize("guids", [(), ("local://5521",)], ids=["none", "local"])
+def test_an_item_plex_recognised_as_nothing_is_given_the_held_medium(world: _World, guids: tuple[str, ...]) -> None:
+    """Listed under no medium: the held one is given at once, never waited for."""
+    world.plex.scan(world.folder, *guids)
+
+    assert world.run() is TunnelRunOutcome.WAITING
+    world.clock.now += 60
+    assert world.run() is TunnelRunOutcome.DONE
+    assert world.plex.matched == [("42", _CANDIDATE.guid)]
+
+
+def test_a_match_plex_undoes_or_refuses_is_sent_again_then_asked(world: _World) -> None:
+    """A scan still matching may undo it, a busy server refuse it: sent again at each look, a person past the wait."""
+    world.plex.scan(world.folder, _WRONG)
+    world.plex.accepts = False
+    assert world.run() is TunnelRunOutcome.WAITING
+
+    world.plex.accepts, world.plex.applied = True, None
+    for _look in range(2):
+        world.clock.now += 60
+        assert world.run() is TunnelRunOutcome.WAITING
+    assert len(world.plex.matched) == 2
+
+    world.clock.now += PLEX_WAIT_S
+    assert world.run() is TunnelRunOutcome.BLOCKED
+    assert world.tunnel().block_details["cause"] == "guid_mismatch"
+    assert len(world.plex.matched) == 2
+
+
+def test_a_held_id_plex_resolves_to_several_media_is_never_guessed(world: _World) -> None:
+    """No first candidate taken on faith: the person is asked at once."""
+    world.plex.scan(world.folder, _WRONG)
+    world.plex.candidates = [_CANDIDATE, PlexMatchCandidate("plex://movie/other", "Inception", 2010)]
+
+    assert world.run() is TunnelRunOutcome.BLOCKED
+    assert world.plex.matched == []
+
+
+def test_a_medium_plex_holds_without_the_id_compared_is_recognised_by_its_own(world: _World) -> None:
+    """Plex resolves the held id to the very medium it matched, for which it lists no provider id: they agree."""
+    world.plex.scan(world.folder, own=_CANDIDATE.guid)
+
+    assert world.run() is TunnelRunOutcome.DONE
+    assert world.plex.matched == []
+
+
+def test_an_item_still_showing_another_id_under_the_right_guid_is_waited_for(world: _World) -> None:
+    """Its provider ids read back after its own guid: nothing is sent again meanwhile, nothing passes either."""
+    world.plex.scan(world.folder, _WRONG, own=_CANDIDATE.guid)
+
+    assert world.run() is TunnelRunOutcome.WAITING
+    assert world.plex.matched == []
+
+
+@pytest.mark.parametrize("environment", ["staging", "dev"])
+def test_a_sandbox_s_check_never_matches_an_item_outside_its_own_roots(
+    world: _World, monkeypatch: pytest.MonkeyPatch, environment: str
+) -> None:
+    """The server is production's too: a folder under no marked root is read, never re-matched."""
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", environment)
+    world.plex.scan(world.folder, _WRONG)
+
+    assert world.run() is TunnelRunOutcome.BLOCKED
+    assert (world.plex.searched, world.plex.matched) == ([], [])
 
 
 def test_a_right_guid_under_another_title_blocks(world: _World) -> None:
@@ -468,6 +549,7 @@ def test_a_film_known_by_tvdb_only_is_compared_on_it(world: _World) -> None:
         '<movie><title>Inception</title><uniqueid type="tvdb">113</uniqueid></movie>', encoding="utf-8"
     )
     world.plex.scan(world.folder, "tvdb://999")
+    world.plex.candidates = []
 
     assert world.run() is TunnelRunOutcome.BLOCKED
     assert world.tunnel().block_details["held_key"] == "tvdb:113"
@@ -693,13 +775,15 @@ def test_abandoning_a_waiting_tunnel_leaves_its_check_unpassed(world: _World) ->
 
 
 def _blocked_on_a_mismatch(world: _World) -> None:
-    """Leave the tunnel blocked on a mismatched match.
+    """Leave the tunnel blocked on a mismatched match: Plex held no medium of the id then, and holds it since.
 
     Args:
         world: The world.
     """
     world.plex.scan(world.folder, _WRONG)
+    world.plex.candidates = []
     assert world.run() is TunnelRunOutcome.BLOCKED
+    world.plex.candidates = [_CANDIDATE]
     world.events.clear()
     world.plex.searched.clear()
     world.clock.now += 3600
@@ -783,6 +867,7 @@ def test_a_correction_not_visible_yet_waits_then_blocks(world: _World) -> None:
 @pytest.mark.parametrize("in_place", [False, True], ids=["filed", "corrected_in_place"])
 def test_a_check_asked_again_of_an_unchanged_item_reads_it_once_more(world: _World, in_place: bool) -> None:
     """« Revérifier » alone, on the item it was blocked on: one more look, not the wait of a correction."""
+    world.plex.candidates = []
     if in_place:
         _corrected_in_place(world)
         world.plex.scan(world.folder, _WRONG)
@@ -791,6 +876,7 @@ def test_a_check_asked_again_of_an_unchanged_item_reads_it_once_more(world: _Wor
         assert _check_correction(world) is TunnelRunOutcome.BLOCKED
     else:
         _blocked_on_a_mismatch(world)
+    world.plex.candidates = []
     world.service.requeue(_ADMIN, _ID)
 
     assert world.run() is TunnelRunOutcome.WAITING
@@ -803,6 +889,7 @@ def test_a_check_asked_again_of_an_unchanged_item_reads_it_once_more(world: _Wor
 def test_a_check_asked_again_of_an_item_plex_is_changing_waits_for_it_to_settle(world: _World) -> None:
     """Changed a moment ago, the item is not its answer yet: the check waits past the short bound."""
     _blocked_on_a_mismatch(world)
+    world.plex.candidates = []
     world.service.requeue(_ADMIN, _ID)
     assert world.run() is TunnelRunOutcome.WAITING
 
@@ -817,6 +904,7 @@ def test_a_check_asked_again_of_an_item_plex_is_changing_waits_for_it_to_settle(
 def test_a_check_asked_again_of_another_item_waits_for_plex(world: _World) -> None:
     """The item Plex shows now is another than the one blocked on: Plex read the folder again, and it waits."""
     _blocked_on_a_mismatch(world)
+    world.plex.candidates = []
     del world.plex.items["42"]
     world.plex.scan(world.folder, _WRONG, key="43")
     world.service.requeue(_ADMIN, _ID)
@@ -828,6 +916,7 @@ def test_a_check_asked_again_of_another_item_waits_for_plex(world: _World) -> No
 
 def test_a_medium_scraped_again_since_the_block_waits_as_a_correction(world: _World) -> None:
     """Its scrape ran since: Plex is asked to read a folder that changed, never a check asked again alone."""
+    world.plex.candidates = []
     _corrected_in_place(world)
     world.plex.scan(world.folder, _WRONG)
     assert _check_correction(world) is TunnelRunOutcome.WAITING
@@ -846,6 +935,7 @@ def test_a_medium_scraped_again_since_the_block_waits_as_a_correction(world: _Wo
 
 def test_a_mismatch_names_the_years_that_tell_two_films_of_one_title_apart(world: _World) -> None:
     """The year Plex displays and the year held, beside the two titles."""
+    world.plex.candidates = []
     nfo = world.folder / "Inception.nfo"
     nfo.write_text(nfo.read_text(encoding="utf-8").replace("<movie>", "<movie><year>2010</year>"), encoding="utf-8")
     world.plex.scan(world.folder, _WRONG)
@@ -930,15 +1020,20 @@ def test_only_a_plex_match_is_resolved(world: _World) -> None:
 _HELD_KEY = AcquisitionKey.of(MediaRef(tmdb_id=27205), "movie")
 
 
-def test_a_mismatch_stays_a_disagreement_when_the_candidate_search_fails(world: _World) -> None:
-    """The item's guids were read and disagree: the operator is asked, whatever a candidate search does."""
+def test_a_candidate_search_that_fails_is_tried_again_then_the_disagreement_is_asked(world: _World) -> None:
+    """The item's guids were read and disagree: never an outage, searched again at each look, asked past the wait."""
     world.plex.searchable = False
     world.plex.scan(world.folder, _WRONG, title="Interception")
 
+    assert world.run() is TunnelRunOutcome.WAITING
+    world.clock.now += 60
+    assert world.run() is TunnelRunOutcome.WAITING
+    assert world.plex.searched == [("42", "tmdb-27205")] * 2
+
+    world.clock.now += PLEX_WAIT_S
     assert world.run() is TunnelRunOutcome.BLOCKED
     tunnel = world.tunnel()
     assert (tunnel.block_reason, tunnel.block_details["cause"]) == (BlockReason.PLEX_MATCH, "guid_mismatch")
-    assert world.plex.searched == []
 
 
 def test_an_item_that_cannot_be_read_is_plex_unreachable(world: _World) -> None:
@@ -965,6 +1060,7 @@ def test_an_item_with_no_provider_guid_yet_waits(world: _World, guids: tuple[str
 @pytest.mark.parametrize("own", ["", "local://5521"], ids=["none", "local"])
 def test_an_item_plex_did_not_recognise_blocks_past_the_wait(world: _World, own: str) -> None:
     """Past the bound, an item Plex matched to nothing is said unrecognised: its item to correct, nothing to confirm."""
+    world.plex.candidates = []
     world.plex.scan(world.folder, title="Paris Jamais Vu", own=own)
     assert world.run() is TunnelRunOutcome.WAITING
 
@@ -980,12 +1076,14 @@ def test_an_item_plex_did_not_recognise_blocks_past_the_wait(world: _World, own:
     with pytest.raises(NothingToConfirm):
         world.service.resolve_plex(_ADMIN, _ID)
     assert world.tunnel().state is TunnelState.BLOCKED
+    world.plex.candidates = [_CANDIDATE]
     world.service.resolve_plex(_ADMIN, _ID, correction=AcquisitionKey.of(MediaRef(tmdb_id=27205), "movie"))
     assert world.plex.matched == [("42", _CANDIDATE.guid)]
 
 
 def test_an_item_matched_with_no_provider_guid_is_a_match_to_confirm(world: _World) -> None:
     """Plex holds some of its own films with no TMDB nor TVDB id: it named the medium, so its title can be confirmed."""
+    world.plex.candidates = []
     world.plex.scan(world.folder, title="Paris Jamais Vu", own="plex://movie/5d77682a6f4521001ea9b1c2")
     assert world.run() is TunnelRunOutcome.WAITING
 
@@ -1191,6 +1289,7 @@ def test_a_rescrape_that_failed_before_running_blocks_a_filed_tunnel_on_plex(wor
 )
 def test_a_show_agrees_on_its_tvdb_id_alone(world: _World, guids: tuple[str, str], outcome: TunnelRunOutcome) -> None:
     """A show's TVDB id decides: its TMDB id neither passes nor fails the check."""
+    world.plex.candidates = []
     (world.folder / "Inception.nfo").unlink()
     (world.folder / "tvshow.nfo").write_text(
         '<tvshow><title>Inception</title><uniqueid type="tvdb">81189</uniqueid>'
@@ -1218,6 +1317,7 @@ def test_the_original_title_is_not_a_suspect_title(world: _World) -> None:
 
 def test_the_match_key_is_the_guid_of_the_provider_compared(world: _World) -> None:
     """The block names what Plex matched at the compared provider, whatever its guids' order."""
+    world.plex.candidates = []
     world.plex.scan(world.folder, "imdb://tt1", _WRONG, "tvdb://5")
 
     assert world.run() is TunnelRunOutcome.BLOCKED
@@ -1418,8 +1518,32 @@ def test_a_correction_waits_while_plex_still_shows_the_former_medium(world: _Wor
     assert _check_correction(world) is TunnelRunOutcome.DONE
 
 
+def test_a_film_corrected_to_its_namesake_is_put_right_at_once(world: _World) -> None:
+    """Same title, same year, same folder: Plex has nothing to read again, so its match is given, not waited for."""
+    _corrected_in_place(world)
+    world.plex.scan(world.folder, _WRONG, updated=500)
+
+    assert _check_correction(world) is TunnelRunOutcome.WAITING
+    assert world.plex.matched == [("42", _CANDIDATE.guid)]
+
+    world.clock.now += 60
+    assert _check_correction(world) is TunnelRunOutcome.DONE
+
+
+def test_a_namesake_plex_cannot_name_is_asked_about_at_the_second_look(world: _World) -> None:
+    """Nothing in the folder to read and no medium for the id: the wait of a quarter of an hour would change nothing."""
+    _corrected_in_place(world)
+    world.plex.scan(world.folder, _WRONG, updated=500)
+    world.plex.candidates = []
+    assert _check_correction(world) is TunnelRunOutcome.WAITING
+
+    world.clock.now += 60
+    assert _check_correction(world) is TunnelRunOutcome.BLOCKED
+
+
 def test_a_correction_blocks_once_plex_has_read_the_folder_and_still_disagrees(world: _World) -> None:
     """Changed since the check began and left alone since, the item is Plex's answer: no need to wait the bound out."""
+    world.plex.candidates = []
     _corrected_in_place(world)
     world.plex.scan(world.folder, _WRONG, title="Paprika", updated=1005)
     world.clock.now = 1010

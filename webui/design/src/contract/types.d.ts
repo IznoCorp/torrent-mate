@@ -5020,6 +5020,15 @@ export interface components {
             restriction?: "sign_in_only" | "disabled";
             /** @description `true` for an offline dependency that refuses the key it is given (a metadata provider answering 401 or 403): it answers, and only a new key repairs it, so the interface never says it « does not answer »; absent otherwise */
             keyRefused?: boolean;
+            /** @description for a Plex that answers, the folders none of its sections covers: a medium filed there never shows in Plex until its folder is added to a section; absent when there is none */
+            withoutSection?: components["schemas"]["FolderWithoutSection"][];
+        };
+        /** @description A folder the engine files films or shows into that no section of Plex covers. */
+        FolderWithoutSection: {
+            /** @description the category filed there, by its configured id; the interface names it */
+            category: string;
+            /** @description the folder to add to a section, as the disk spells it */
+            folder: string;
         };
         /** @description One disk, as figures (K8-G1, DESIGN § 2.6). */
         DiskFact: {

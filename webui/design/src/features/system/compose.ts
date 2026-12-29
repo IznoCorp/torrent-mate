@@ -128,6 +128,30 @@ export function dependencyRow(fact: DependencyFact): FactRow {
   return componentRow(fact, label);
 }
 
+/**
+ * The rows of one dependency: its own, then for a Plex that answers, the folders none of its sections covers.
+ *
+ * SAID ONCE, WITH WHAT TO ADD. A medium filed there never shows in Plex, and it was only learnt from the card of
+ * each one, after its filing: the line names the categories and the folders to add.
+ *
+ * @param fact The dependency.
+ * @returns The rows.
+ */
+export function dependencyRows(fact: DependencyFact): FactRow[] {
+  const uncovered = fact.withoutSection ?? [];
+  if (uncovered.length === 0) return [dependencyRow(fact)];
+  const folders = uncovered.map(({ category, folder }) => i18next.t("screens.system.noSectionFolder", {
+    category: i18next.t(`settings.subjects.${category}`, { defaultValue: category }), folder,
+  }));
+  return [dependencyRow(fact), {
+    label: i18next.t("screens.system.noSection"),
+    value: i18next.t("screens.system.noSectionCount", { count: uncovered.length }),
+    tone: "warning",
+    fact: "plex-no-section",
+    secondaryLine: i18next.t("screens.system.noSectionLine", { count: uncovered.length, folders: folders.join(" · ") }),
+  }];
+}
+
 // A disk's name lives with the reasons that name disks; the system screen reads the same one.
 export { diskName };
 

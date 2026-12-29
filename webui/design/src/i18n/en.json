@@ -1504,6 +1504,12 @@
       "unknownNever": "never checked",
       "indexEveryCategory": "{{parts}} · every category",
       "signInOnly": "sign-in only",
+      "noSection": "No section in Plex",
+      "noSectionCount_one": "{{count}} folder",
+      "noSectionCount_other": "{{count}} folders",
+      "noSectionFolder": "{{category}} ({{folder}})",
+      "noSectionLine_one": "{{folders}}. A title filed there does not show in Plex: add this folder to a Plex section.",
+      "noSectionLine_other": "{{folders}}. A title filed there does not show in Plex: add these folders to a Plex section.",
       "disabled": "disabled",
       "disk": {
         "staging": "Sorting area",

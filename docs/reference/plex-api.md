@@ -163,13 +163,23 @@ item up again by its folder.
 
 `updatedAt` (epoch seconds) moves when Plex changes the item. After a medium was corrected in its library folder, the
 Plex check (`app/tunnels/plex.py`) takes a disagreement as Plex's answer only once `updatedAt` is later than the
-check's start, has not moved for 30 s, and every file the item lists is on the disk. Until then it waits, for 15
+check's start (or 45 s have passed: a correction to a namesake of the same year renames nothing, so Plex has nothing
+to read again), has not moved for 30 s, and every file the item lists is on the disk. Until then it waits, for 15
 minutes at most.
 
 A check asked again by hand (« Revérifier ») of the item it was blocked on, which Plex has left alone for 30 s, reads
 it once more and ends: 45 s, then the supervisor's next look, a minute later at most. What Plex does change shows
 within 10 to 35 s of the scan (read on the real server, 2026-12-29). A correction sent to Plex, a folder scraped
 again and an item Plex did not show yet keep the 15 minutes (`app/tunnels/plex_wait.py`).
+
+### The match is given by id, not left to the title
+
+Plex matches by title and year. Its film agent does not read the `tmdbid` of a `.plexmatch` (« L'Odyssée »,
+2026-12-12), and folder names never carry a hint. So the Plex check gives the match itself when Plex shows another
+medium, or none: `GET /library/metadata/{key}/matches?manual=1&title=tmdb-<id>` (`tvdb-<id>` for a show), then
+`PUT /library/metadata/{key}/match` with the one candidate. It looks again a minute later, sends again while Plex
+does not show it, and ends once it does. A person is asked only when Plex resolves the id to no single medium, or
+after 15 minutes. A sandbox does it under its own roots alone.
 
 ---
 
@@ -202,22 +212,15 @@ disks.
 No matching section ⇒ `refresh()` logs `plex.no_section_for_path` and returns
 `False`. That is the honest outcome for a library Plex does not know about.
 
-### Operator action — two dispatch targets are in no section
+### A folder in no section
 
-Resolution can only work for roots Plex actually indexes. Cross-checking the
-live `GET /library/sections` against every `(disk, category)` the config allows
-to dispatch (via `conf.resolver.folder_for`) gives **25 covered / 2 uncovered**:
-
-| Disk     | Category             | Folder                                    |
-| -------- | -------------------- | ----------------------------------------- |
-| `disk_1` | `anime`              | `/Volumes/Disk1/medias/series animes`     |
-| `disk_4` | `tv_shows_animation` | `/Volumes/Disk4/medias/series animations` |
-
-Media dispatched to those two folders logs `plex.no_section_for_path` and is
-**never scanned** — the Margin Call symptom persists there. This is a Plex-side
-configuration gap, not a code one: add both folders to the `Séries TV` section
-(section 5) and the trigger covers the whole dispatch surface. Re-run the
-cross-check after any disk or library reorganisation.
+Resolution can only work for roots Plex actually indexes: a medium filed in any
+other folder never shows. The supervisor compares the sections with every
+`(disk, category)` the configuration files films and shows into
+(`folders_without_section`, `app/system/components.py`), at its start and every
+five minutes. What it finds is logged (`component_watch.plex_no_section`) and
+shown under Plex in Système, with the folders to add. Sections are changed in
+Plex, by hand; the row leaves at the next look.
 
 ---
 

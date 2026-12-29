@@ -24,11 +24,9 @@ Nothing known.
 
 ## 3. Seen, or to be seen, on a main journey
 
-- The « Plex ne répond pas » card of a film deleted since stays for as long as Plex is down: a
-  deletion closes the cards that wait for a person, and this one waits for Plex (`held_folder`, `app/tunnels/closures.py`).
-- A filed film corrected to a namesake of the same title and year waits the whole 15 minutes for its Plex check: its
-  folder keeps its name, so Plex has nothing new to read and never dates its item later (`app/tunnels/plex.py`,
-  `_read_again`).
+- The preprod's two Plex sections cover « films » and « series » alone, and dev's leave out the animated and documentary
+  shows, the programmes, the stand-up and the theatre: a medium filed in another folder never shows in Plex. Système
+  now names those folders; they are added in Plex, by hand. Production covers every film and show. Read 2026-12-29.
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
 
@@ -41,7 +39,8 @@ Nothing known.
 - With reduced motion, the placeholder of a block still being read is almost invisible: its gradient stands still on the
   colour of a card, which is nearly the page's (`skeleton`, `ui/variants/surfaces.ts`).
 - Plex drops the SDH mark of a subtitle when the film's title has an accent. The fault is on Plex's side, where the name
-  the application gives is right; why is not proved.
+  the application gives is right; why is not proved. Not the Unicode form: the disks are HFS+, which stores every name
+  decomposed whatever form is written, so a video and its subtitle never differ there.
 - A binary frame sent on `/api/v1/events` would end the socket with a `KeyError` logged as a server error: the route
   reads text frames alone. The interface sends none. Read in the code, not reproduced.
 - Subtitles in a `Subs/` folder of a film's release keep their name, so Plex does not attach them: only those beside the
