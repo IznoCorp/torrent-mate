@@ -321,6 +321,15 @@ export function indexRow(fact: IndexFact): FactRow {
       ].join(" — "),
     };
   }
+  // FILES GONE ARE A FIGURE, with nothing to do: no act clears them, and one that comes back is known again.
+  if (fact.id === "soft_deleted" && fact.state === null) {
+    return {
+      label: i18next.t("screens.system.indexFact.soft_deleted"),
+      value: counted("screens.system.indexSome.soft_deleted", fact.count ?? 0),
+      tone: "info",
+      secondaryLine: i18next.t("screens.system.filesGoneKept"),
+    };
+  }
   return {
     label: i18next.t(`screens.system.indexFact.${fact.id}`),
     value,

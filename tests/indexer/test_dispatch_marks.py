@@ -127,7 +127,7 @@ def test_the_rows_an_earlier_scan_wrote_for_a_copy_go_at_the_next(disk: Path, mo
     _scan(conn, _disk(conn), mode, 2)
 
     assert _live(conn) == {_FILM, _EPISODE}
-    assert conn.execute("SELECT COUNT(*) FROM deleted_item WHERE reason = 'dispatch_mark'").fetchone()[0] == 5
+    assert _rows(conn) == 2, "a mark's row leaves the index outright: soft-deleted, it stood as a lost file for ever"
     assert sum(1 for one in disk.rglob("*") if one.is_file()) == 7, "no file on the disk was touched"
 
 
@@ -150,5 +150,59 @@ def test_a_sandbox_s_root_marker_is_no_medium(disk: Path, marker: str) -> None:
     _scan(conn, _disk(conn), ScanMode.quick, 2)
 
     assert _live(conn) == {_FILM, _EPISODE}
-    assert conn.execute("SELECT COUNT(*) FROM deleted_item WHERE reason = 'root_marker'").fetchone()[0] == 1
+    assert _rows(conn) == 2
     assert (disk / marker).exists()
+
+
+def _rows(conn: sqlite3.Connection) -> int:
+    """Every file row, live or not."""
+    count: int = conn.execute("SELECT COUNT(*) FROM media_file").fetchone()[0]
+    return count
+
+
+def test_a_marker_soft_deleted_before_goes_with_what_hangs_on_it(disk: Path) -> None:
+    """The preprod's case: soft-deleted by the former sweep, it stood as « 1 fichier marqué absent » for ever.
+
+    Contract: its row leaves with its streams and the release no other file is of; a real file gone keeps its row.
+    """
+    marker = min(ROOT_MARKERS.values())
+    (disk / marker).write_text("")
+    conn, row = _index(disk)
+    with (
+        patch("personalscraper.indexer.scanner._exclusions.EXCLUDED_NAMES", frozenset()),
+        patch("personalscraper.indexer.scanner.retire_dispatch_marks", return_value=0),
+    ):
+        _scan(conn, row, ScanMode.full, 1)
+    conn.execute("UPDATE media_file SET deleted_at = 100")
+    conn.execute(
+        "INSERT INTO media_stream (file_id, idx, kind) SELECT id, 0, 'video' FROM media_file WHERE filename = ?",
+        (marker,),
+    )
+    (disk / _FILM).unlink()
+
+    _scan(conn, _disk(conn), ScanMode.quick, 2)
+
+    assert conn.execute("SELECT COUNT(*) FROM media_file WHERE filename = ?", (marker,)).fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM media_stream").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM media_file WHERE filename = 'Film.mkv'").fetchone()[0] == 1
+
+
+def test_an_unmounted_disk_loses_no_row(disk: Path) -> None:
+    """Nothing is taken out of the index for a disk that does not answer."""
+    marker = min(ROOT_MARKERS.values())
+    (disk / marker).write_text("")
+    conn, row = _index(disk)
+    with (
+        patch("personalscraper.indexer.scanner._exclusions.EXCLUDED_NAMES", frozenset()),
+        patch("personalscraper.indexer.scanner.retire_dispatch_marks", return_value=0),
+    ):
+        _scan(conn, row, ScanMode.full, 1)
+    before = _rows(conn)
+
+    with (
+        patch("personalscraper.indexer.scanner.guard_disk_mounted"),
+        patch("personalscraper.indexer.scanner.verify_disk_mounted", return_value=DiskMountStatus.UNMOUNTED),
+    ):
+        scan([_disk(conn)], ScanMode.quick, 2, conn, event_bus=EventBus())
+
+    assert _rows(conn) == before == 3
