@@ -140,9 +140,8 @@ export function dependencyRow(fact: DependencyFact): FactRow {
 export function dependencyRows(fact: DependencyFact): FactRow[] {
   const uncovered = fact.withoutSection ?? [];
   if (uncovered.length === 0) return [dependencyRow(fact)];
-  const folders = uncovered.map(({ category, folder }) => i18next.t("screens.system.noSectionFolder", {
-    category: i18next.t(`settings.subjects.${category}`, { defaultValue: category }), folder,
-  }));
+  const folders = uncovered.map(({ category, folder }) =>
+    `${i18next.t(`settings.subjects.${category}`, { defaultValue: category })} (${folder})`);
   return [dependencyRow(fact), {
     label: i18next.t("screens.system.noSection"),
     value: i18next.t("screens.system.noSectionCount", { count: uncovered.length }),
