@@ -168,8 +168,8 @@ def test_a_medium_in_one_folder_leaves_no_empty_row_behind(config: Config) -> No
     assert _held(config) == {"70000": {"Joey (2004)/S01E01", "Joey (2004)/S01E02"}}
 
 
-def test_a_folder_named_after_another_show_is_shown_under_one_identity(config: Config) -> None:
-    """A correction that failed leaves the folder its name: the title and the year are both the sheet's."""
+def test_a_folder_and_a_sheet_that_name_two_shows_are_shown_under_one_identity(config: Config) -> None:
+    """The title and the year are both the folder's: a correction names the folder before it writes the sheet."""
     folder = _show(config, "Maid (2021)", "362696", (1,))
     (folder / "tvshow.nfo").write_text(
         '<?xml version="1.0"?><tvshow><title>The Virtues</title><year>2019</year>'
@@ -183,7 +183,7 @@ def test_a_folder_named_after_another_show_is_shown_under_one_identity(config: C
     with LibraryIndex(db_path).reader() as reader:
         page = reader.page(categories=frozenset(), query=None, order=ListingOrder.AZ, reversed_=False, page=0)
 
-    assert [(one.title, one.year) for one in page.items] == [("The Virtues", 2019)]
+    assert [(one.title, one.year) for one in page.items] == [("Maid", 2021)]
 
 
 def _records(config: Config) -> list[Path]:
