@@ -110,6 +110,19 @@ describe("a medium that copies, or waits for its disk", () => {
   });
 });
 
+describe("a filed medium under its Plex check", () => {
+  const CHECKED = [LADDER[0], { rung: "shelved", state: "done", at: 1790000001 }];
+
+  it("is not asked to be checked again while it waits between two looks", () => {
+    const requeue = (card: Record<string, unknown>) => actsOver({ mediaId: null, ...card })
+      .filter((act) => act.target?.["journey-requeue"] !== undefined);
+
+    expect(requeue({ ladder: [...CHECKED, { rung: "verified", state: "waiting", at: null }],
+      plexCheck: { since: 1790000002, until: 1790000107 } })).toEqual([]);
+    expect(requeue({ ladder: [...CHECKED, { rung: "verified", state: "blocked", at: null, reason: "plex_match" }] })).toHaveLength(1);
+  });
+});
+
 describe("a journey stopped on purpose", () => {
   const STOPPED = { failedStep: "scrape", failedReason: { code: "step.stopped", params: { by: "Camille" } } };
   const FAILED = "échou"; // french-ok: the word a stop must never say
