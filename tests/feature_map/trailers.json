@@ -7,6 +7,12 @@
         "tests/integration/test_design_trailers.py::TestTrailerPlacementContract::test_movie_trailer_is_flat_next_to_media",
         "tests/integration/test_design_trailers.py::TestTrailerPlacementContract::test_tvshow_trailer_lands_in_trailers_subfolder"
       ]
+    },
+    "after-the-filing": {
+      "tests": [
+        "tests/unit/app/owed/test_work.py::test_a_film_filed_without_its_trailer_has_it_an_hour_later",
+        "tests/unit/app/owed/test_kinds.py::test_the_trailers_ladder_is_the_configured_days_after_two_tries_the_same_day"
+      ]
     }
   },
   "skip_audit": [
