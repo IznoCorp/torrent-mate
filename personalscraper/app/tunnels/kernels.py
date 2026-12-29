@@ -864,7 +864,7 @@ class EngineKernels:
         tunnel.lacks = tuple(
             StepReason(one.code, {"name": result.media_path.name, **one.params})
             for one in result.reasons
-            if one.code in PROBLEM_CODES or one.code is StepReasonCode.SCRAPE_IMAGE_STAND_IN
+            if "part" in one.params  # what names no image nor sheet is a remark, said beside
         )
         return result.media_path
 

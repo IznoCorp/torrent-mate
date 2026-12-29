@@ -45,6 +45,7 @@ from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.model import Lane
 from personalscraper.app.supervisor.requesters import AcquireRequesters
 from personalscraper.app.supervisor.service import RunService
+from personalscraper.app.tunnels.remarks import remarks_of
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.app.tunnels.staged_contents import videos_in
 from personalscraper.conf.environment import StoreName, store_path
@@ -1148,6 +1149,7 @@ def _build_tunnel_services(
             held_title=held_title,
             held_key=held_key,
             sheet_medium=sheet_medium,
+            remarks=lambda tunnel_id: remarks_of(config.paths.data_dir, tunnel_id),
         )
 
     return TunnelServices(

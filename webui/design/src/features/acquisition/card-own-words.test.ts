@@ -128,16 +128,13 @@ describe("a card says what its medium lacks", () => {
       .toContain("Il manque les affiches des saisons 1 et 2 et la fiche de l'épisode 2×3."); // french-ok: the rendered words
   });
 
-  it("says once each what names no image, and ends each sentence before the next", () => {
-    const lacks = [
-      lack("category_defaulted", { folder: "Films" }), lack("subtitle_left", { files: ["a.srt"] as never }),
-      lack("image_missing", { part: "poster" }),
-    ];
-    const said = words(mediumCardMarkup(card({ lacks })));
+  it("says an unplaced subtitle once, beside the image that lacks", () => {
+    const remarks = [lack("subtitle_left", { files: ["Subs/eng.srt"] as never }), lack("category_defaulted", { folder: "Films" })];
+    const lacks = [lack("image_missing", { part: "poster" })];
+    const said = words(mediumCardMarkup(card({ remarks, lacks })));
 
-    for (const one of ["rangé par défaut avec", "Films", "a.srt.", "Il manque l'affiche."]) // french-ok: the rendered words
-      expect(said.split(one)).toHaveLength(2);
-    expect(said).toMatch(/Films\s»\. Silo/);
+    // french-ok: the rendered words
+    for (const one of ["sous-titre", "rangé par défaut", "Il manque l'affiche."]) expect(said.split(one)).toHaveLength(2);
   });
 
   it("says its failure alone when it stopped, and nothing when nothing lacks", () => {

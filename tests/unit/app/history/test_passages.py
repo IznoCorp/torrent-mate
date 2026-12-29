@@ -46,7 +46,7 @@ from personalscraper.app.supervisor.supervisor import Supervisor
 from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, RungVanished, RungWithout
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, RungState, Tunnel, TunnelId
 from personalscraper.app.tunnels.plex import PlexMatchRung
-from personalscraper.app.tunnels.remarks import keep_remarks, take_remarks
+from personalscraper.app.tunnels.remarks import keep_remarks
 from personalscraper.app.tunnels.steps import RungKernel, RungWaiting
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.pipeline import PipelineConfig, TunnelsConfig
@@ -405,7 +405,7 @@ def test_a_filed_medium_is_one_settled_line_with_its_title_and_its_duration(worl
 
 
 def test_a_passage_says_what_its_scrape_left_for_a_person(world: _World) -> None:
-    """On the scrape's step alone, once: the next line of the same journey says nothing of it."""
+    """On the scrape's step alone."""
     said = StepReason(StepReasonCode.SCRAPE_SUBTITLE_LANGUAGE_UNKNOWN, {"files": ["Some Movie.sup"]})
 
     def scrape(tunnel: Tunnel, medium: Path | None) -> Path | None:
@@ -423,7 +423,21 @@ def test_a_passage_says_what_its_scrape_left_for_a_person(world: _World) -> None
         ("scrape", (named,)),
         ("dispatch", ()),
     ]
-    assert take_remarks(world.config.paths.data_dir, _TUNNEL) == []
+
+
+def test_a_scrape_that_failed_says_nothing_of_what_the_one_before_left(world: _World) -> None:
+    """Its line says why it failed: what a former scrape left is not of this passage."""
+    said = StepReason(StepReasonCode.SCRAPE_SUBTITLE_LEFT, {"files": ["Subs/eng.srt"]})
+    keep_remarks(world.config.paths.data_dir, _TUNNEL, "Some Movie (2024)", [said])
+
+    def broken(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        raise RuntimeError("no provider")
+
+    world.tunnel(release_name="Some.Movie.2024.1080p")
+    uid = world.run({**_passes(world, Rung.INGEST), Rung.SCRAPE: broken})
+    detail = RunHistory(world.app_db, world.library_db).run(uid)
+    assert detail is not None
+    assert [step.reasons for step in detail.steps if step.name == "scrape"] == [()]
 
 
 def test_a_filing_without_its_trailer_is_a_success_with_that_step_skipped(world: _World) -> None:

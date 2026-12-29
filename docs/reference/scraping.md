@@ -82,8 +82,9 @@ language are numbered. Two outcomes are said, as reasons of the scrape:
 A featurette's and a sample's are not the medium's, and one beside a video the scrape did not place, under its name, waits
 with it.
 Before the scrape, the cleaning extracts the archives of a `Subs/` folder, and the archive of images one often holds.
-A journey keeps these reasons, with every other problem a scrape that passed said, for its line in Système's history
-(`app/tunnels/remarks.py`).
+A journey keeps these reasons, with every other problem a scrape that passed said, until its next scrape
+(`app/tunnels/remarks.py`): its card says them in few words while it has one, its sheet names the files, and its line in
+Système's history keeps them.
 
 **A filed film's correction that fails** gives the folder, the video and the subtitles their former names back until the
 new sheet is written, the seeding records with the folder. The library lists a film by the sheet bearing its folder's

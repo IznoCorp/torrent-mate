@@ -559,6 +559,7 @@ class QueueCardModel(ContractModel):
         tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.
         folder_holds: Every episode or video of its staged folder, when the folder holds more than this card's
             release; left out otherwise.
+        remarks: What its scrape, though it passed, left for a person; left out when it left nothing.
     """
 
     journey_id: str | None
@@ -603,6 +604,7 @@ class QueueCardModel(ContractModel):
     search_queued: bool | None = None
     tracker_key_refused: bool | None = None
     folder_holds: list[str] | None = None
+    remarks: list[StepReason] | None = None
 
     @classmethod
     def from_card(cls, card: Card) -> QueueCardModel:
@@ -659,6 +661,7 @@ class QueueCardModel(ContractModel):
             "folder_holds": list(card.folder_holds) or None,
             "tracks_read": TracksReadModel.worth_saying(card.tracks_read),
             "lacks": [StepReason(code=one.code, params=one.params) for one in card.lacks] or None,
+            "remarks": [StepReason(code=one.code, params=one.params) for one in card.remarks] or None,
             "plex_check": card.plex_check and PlexCheckModel.from_check(card.plex_check),
         }
         values.update({name: value for name, value in optional.items() if value is not None})

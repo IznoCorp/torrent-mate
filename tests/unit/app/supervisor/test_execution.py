@@ -26,7 +26,10 @@ from personalscraper.i18n import t
 from personalscraper.indexer import migrations
 from personalscraper.indexer.db import IndexerInvalidPathError, ensure_library_schema
 from personalscraper.indexer.deletion import remove_items
+from personalscraper.indexer.ghost_items import GHOST_REASON, GhostItem, _retire
+from personalscraper.indexer.merge_items import MERGE_REASON
 from personalscraper.indexer.outbox._publish import publish_event
+from personalscraper.indexer.reidentify import RETIRED_REASON
 from personalscraper.indexer.scanner._modes._item_stage import scan_and_stage_dir
 from personalscraper.maintenance.rescraper import LibraryRescrapeResult, RescrapeAction
 from personalscraper.reports.reasons import StepReason, StepReasonCode
@@ -456,15 +459,37 @@ def test_a_medium_deleted_meanwhile_ends_its_rescrape_done_and_says_so(
     assert step["reason_codes"] == [{"code": "step.scrape.medium_gone", "params": {"name": "Primer"}}]
 
 
-@pytest.mark.parametrize("lost", ["merged", "folder", "disk", "never"])
-def test_a_medium_not_deleted_whose_rescrape_finds_nothing_stays_a_failure(
-    test_config, monkeypatch: pytest.MonkeyPatch, lost: str
+@pytest.mark.parametrize(
+    ("lost", "said"),
+    [
+        ("merged", {"code": "step.scrape.row_replaced", "params": {"name": "Primer"}}),
+        ("identified again", {"code": "step.scrape.row_replaced", "params": {"name": "Primer"}}),
+        ("folder", {"code": "step.scrape.folder_unreadable", "params": {"name": "Primer"}}),
+        ("folder, scanned since", {"code": "step.scrape.folder_removed", "params": {"name": "Primer"}}),
+        ("disk", {"code": "step.scrape.folder_unreadable", "params": {"name": "Primer"}}),
+        ("never", {"code": "step.scrape.row_unknown", "params": {"id": 2}}),
+    ],
+)
+def test_a_medium_not_deleted_whose_rescrape_finds_nothing_fails_with_its_cause(
+    test_config, monkeypatch: pytest.MonkeyPatch, lost: str, said: dict[str, object]
 ) -> None:
     """A row merged into another, a missing folder, an absent disk, an id nothing bore: none is a deletion."""
     monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
     db_path, item_id, folder = _held_item(test_config)
     if lost == "merged":
-        remove_items(db_path, [item_id], journal=None, actor="web:1", reason="merged_duplicate")
+        with sqlite3.connect(db_path) as conn:
+            conn.execute("PRAGMA foreign_keys = ON")
+            conn.execute(
+                "INSERT INTO deleted_item (kind, original_id, deleted_at, reason, payload_json) VALUES (?, ?, 1, ?, ?)",
+                ("item", item_id, MERGE_REASON, json.dumps({"merged_into": 9, "title": "Primer"})),
+            )
+            conn.execute("DELETE FROM media_item WHERE id = ?", (item_id,))
+    elif lost == "identified again":
+        remove_items(db_path, [item_id], journal=None, actor="tunnel", reason=RETIRED_REASON)
+    elif lost == "folder, scanned since":
+        with sqlite3.connect(db_path) as conn:
+            conn.execute("PRAGMA foreign_keys = ON")
+            _retire(conn, GhostItem(item_id, "Primer", "movie", str(folder), GHOST_REASON), 1)
     elif lost == "folder":
         folder.rename(folder.with_name("Elsewhere"))
     elif lost == "disk":
@@ -475,8 +500,7 @@ def test_a_medium_not_deleted_whose_rescrape_finds_nothing_stays_a_failure(
     code, outcome, error, steps = _rescraped(test_config, item_id)
 
     assert (code, outcome, error) == (1, "error", "1")
-    unreadable = [{"code": "step.scrape.folder_unreadable", "params": {"name": "Primer"}}]
-    assert [step["reason_codes"] for step in steps] == ([unreadable] if lost in ("folder", "disk") else [])
+    assert [step["reason_codes"] for step in steps] == [[said]]
 
 
 def test_a_row_deleted_whose_id_another_medium_took_since_is_not_said_gone(

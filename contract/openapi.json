@@ -11947,6 +11947,13 @@
           "tracksRead": {
             "$ref": "#/components/schemas/TracksRead",
             "description": "what its files really hold, once its verification read them, where that differs from what was asked or announced, or cannot be said. Left out otherwise"
+          },
+          "remarks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StepReason"
+            },
+            "description": "what the scrape of this journey, though it passed, left for a person: a subtitle whose video cannot be told, one whose language is unknown, a category given by default, a season its provider did not answer for. An image or a sheet not put in place is in `lacks`, never here. Codes and facts, worded by the interface from its `reasons` catalogue. Its next scrape replaces them. Left out when it left nothing"
           }
         },
         "required": [
@@ -20043,6 +20050,9 @@
           "step.scrape.episode_coverage_unknown",
           "step.scrape.medium_gone",
           "step.scrape.folder_unreadable",
+          "step.scrape.folder_removed",
+          "step.scrape.row_replaced",
+          "step.scrape.row_unknown",
           "step.cleanup.removed",
           "step.cleanup.would_remove",
           "step.cleanup.remove_failed",

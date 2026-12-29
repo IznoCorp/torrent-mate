@@ -6,11 +6,10 @@
 import i18next from "i18next";
 
 import type { Schemas } from "./contract-schemas";
-import { knownReasonInWords } from "./reasons";
 
 type StepReason = Schemas["StepReason"];
 
-/** What is not there, or is there for want of better, in phrases; what no phrase groups keeps its own sentence. */
+/** What is not there, or is there for want of better, in phrases. */
 export type Lacks = {
   /** What is missing, or null when nothing is. */
   missing: string | null;
@@ -20,8 +19,6 @@ export type Lacks = {
   unread: string | null;
   /** Whether the folder itself could not be read: nothing is then known of what it lacks. */
   folderUnread: boolean;
-  /** The reasons that name no part, each in its own sentence. */
-  others: string[];
 };
 
 /** The code of an image taken from the video, no provider having given one. */
@@ -63,15 +60,6 @@ function partsSaid(reasons: readonly StepReason[]): string | null {
 }
 
 /**
- * A reason's sentence with its full stop: the catalogue's have none, and another sentence follows it here.
- *
- * @param sentence The sentence, or null when this build has no words for the reason.
- * @returns It, ended.
- */
-const ended = (sentence: string | null): string | null =>
-  sentence === null || /[.?!]$/.test(sentence) ? sentence : `${sentence}.`;
-
-/**
  * What a medium lacks, grouped by what it is.
  *
  * @param lacks The reasons served, or undefined when nothing lacks.
@@ -85,7 +73,6 @@ export function lacksOf(lacks: readonly StepReason[] | undefined): Lacks {
     standIn: partsSaid(named.filter((one) => one.code === STAND_IN)),
     unread: partsSaid(named.filter((one) => one.code === UNREAD)),
     folderUnread: all.some((one) => one.code === FOLDER_UNREAD),
-    others: all.filter((one) => !named.includes(one)).flatMap((one) => ended(knownReasonInWords(one)) ?? []),
   };
 }
 
@@ -97,12 +84,11 @@ export function lacksOf(lacks: readonly StepReason[] | undefined): Lacks {
  * @returns The sentences, none when nothing lacks.
  */
 export function lacksSentences(lacks: readonly StepReason[] | undefined, filed: boolean): string[] {
-  const { missing, standIn, unread, others } = lacksOf(lacks);
+  const { missing, standIn, unread } = lacksOf(lacks);
   return [
     ...(missing === null ? []
       : [i18next.t(filed ? "surfaces.card.lacks.filedMissing" : "surfaces.card.lacks.missing", { what: missing })]),
     ...(standIn === null ? [] : [i18next.t("surfaces.card.lacks.standIn", { what: standIn })]),
     ...(unread === null ? [] : [i18next.t("surfaces.card.lacks.unread", { what: unread })]),
-    ...others,
   ];
 }

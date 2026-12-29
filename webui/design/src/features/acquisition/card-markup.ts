@@ -111,6 +111,8 @@ export type MediumCard = {
   folderHolds?: string[];
   /** What its files really hold, where that differs from what was asked or announced. */
   tracksRead?: Schemas["TracksRead"];
+  /** What its scrape, though it passed, left for a person. */
+  remarks?: Schemas["StepReason"][];
   /** Who launched it: a person's ask, or the engine's own rule — null when not known. */
   trigger?: "manual" | "automatic" | null;
   /** The pipeline step a tunnel error stopped on. */
@@ -701,6 +703,21 @@ function beforeLacks(medium: MediumCard, reason: string | undefined): string | u
 }
 
 /**
+ * A card's reason line, followed by what its scrape left for a person: a subtitle whose video cannot be told.
+ *
+ * IT ADDS TO THE REASON, never replaces it, and says it in few words: the journey's sheet names the files.
+ *
+ * @param medium The medium.
+ * @param reason The card's reason, as markup.
+ * @returns The line, as markup.
+ */
+function withRemarks(medium: MediumCard, reason: string | undefined): string | undefined {
+  if (medium.closure || !medium.remarks?.length) return reason;
+  const said = [...new Set(medium.remarks.map((one) => shortReasonInWords(one) ?? reasonInWords(one)))].join(", ");
+  return [reason, escapeMarkup(i18next.t("surfaces.card.remarks", { said }))].filter(Boolean).join(" ");
+}
+
+/**
  * One medium's card.
  *
  * TWO DIFFERENT ABSENCES, never merged: `withoutPoster` says there is no artwork, a
@@ -766,7 +783,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     subtitle: line,
     // A CLOSED TUNNEL SAYS WHY, once (Q8, Q9): it outranks what its ladder
     // said when it was still running.
-    reason: beforeLacks(medium, afterNotAsked(medium, medium.closure
+    reason: beforeLacks(medium, withRemarks(medium, afterNotAsked(medium, medium.closure
       ? closureMarkup(medium.closure)
       : medium.plexMatch
       ? escapeMarkup(plexSaid(medium.plexMatch, title))
@@ -801,7 +818,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       : medium.releaseUndated && !medium.foundNothing ? escapeMarkup(i18next.t("surfaces.card.awaitedUndated"))
       : medium.foundNothing
       ? escapeMarkup(searchVerdict(medium.searchStopped === true ? null : medium.nextSearchAt, medium.allFiltered === true, medium.searchRefusals))
-      : undefined)),
+      : undefined))),
     overview: medium.overview,
     // A CLOSED TUNNEL DRAWS NO LADDER POSITION (row 869): « 5 sur 8 » and a red stopped cell beside « clos » read
     // as a failure still running. It reads « clos » and its closure's sentence; the ladder stays in its journey.

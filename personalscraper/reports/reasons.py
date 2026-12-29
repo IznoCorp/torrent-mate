@@ -144,6 +144,10 @@ class StepReasonCode(StrEnum):
     SCRAPE_MEDIUM_GONE = "step.scrape.medium_gone"  # name: deleted from the library meanwhile. Nothing failed.
     SCRAPE_FOLDER_UNREADABLE = "step.scrape.folder_unreadable"  # name: in the library, its folder not on the disks
 
+    SCRAPE_FOLDER_REMOVED = "step.scrape.folder_removed"  # name: out of the index since its folder left the disks
+    SCRAPE_ROW_REPLACED = "step.scrape.row_replaced"  # name: its row went for another's: merged, identified again
+    SCRAPE_ROW_UNKNOWN = "step.scrape.row_unknown"  # the library holds no such medium, and no trace says why
+
     CLEANUP_REMOVED = "step.cleanup.removed"  # path
     CLEANUP_WOULD_REMOVE = "step.cleanup.would_remove"  # path
     CLEANUP_REMOVE_FAILED = "step.cleanup.remove_failed"  # path, errorClass
@@ -275,6 +279,9 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.SCRAPE_EPISODES_UNMATCHED,
         StepReasonCode.SCRAPE_EPISODE_COVERAGE_UNKNOWN,
         StepReasonCode.SCRAPE_FOLDER_UNREADABLE,
+        StepReasonCode.SCRAPE_FOLDER_REMOVED,
+        StepReasonCode.SCRAPE_ROW_REPLACED,
+        StepReasonCode.SCRAPE_ROW_UNKNOWN,
         StepReasonCode.CLEANUP_REMOVE_FAILED,
         StepReasonCode.ENFORCE_SANITIZE_FAILED,
         StepReasonCode.ENFORCE_NAME_COLLISION,
