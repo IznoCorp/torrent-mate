@@ -216,6 +216,17 @@ def test_live_items_category_counts_and_recent_match_the_python_reads(seeded: Fi
         assert [item.item_id for item in reader.recent(12)] == [row[0] for row in rows[:12]]
 
 
+def test_the_titles_of_an_unplugged_disk_are_still_listed(tmp_path: Path) -> None:
+    """An unplugged disk loses nobody's title: the suggestions refresh takes what is not listed for gone."""
+    index = FixtureIndex(tmp_path / "library.db")
+    index.movie_file(index.item("Away", tmdb="1"), "films/away")
+    index.conn.execute("UPDATE disk SET is_mounted = 0, mount_path = NULL")
+    index.conn.commit()
+
+    with LibraryIndex(index.path).reader() as reader:
+        assert [item.title for item in reader.live_items()] == ["Away"]
+
+
 def test_a_negative_page_is_refused(seeded: FixtureIndex) -> None:
     """A page below zero names no page."""
     with LibraryIndex(seeded.path).reader() as reader, pytest.raises(ValueError):

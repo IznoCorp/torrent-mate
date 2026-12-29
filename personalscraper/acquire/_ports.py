@@ -1080,6 +1080,10 @@ class SuggestionSubStore(Protocol):
         """Record when seeds were answered for (``seed_key`` → unix time), the deck left as it is (row 924)."""
         ...
 
+    def withdraw(self, seeds: Collection[str], gone: Collection[int], moved: Sequence[SuggestionRow]) -> None:
+        """Forget *seeds*, remove the cards *gone*, write *moved* under their new seeds, in one transaction."""
+        ...
+
     def seeds_asked_at(self) -> dict[str, int]:
         """Return when each seed was last asked (``seed_key`` → unix time); a seed never asked is absent."""
         ...

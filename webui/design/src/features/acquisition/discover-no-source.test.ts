@@ -8,6 +8,7 @@ import { QueryClient } from "@tanstack/react-query";
 import i18next from "i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Schemas } from "../../lib/contract-schemas";
+import { scheduleInWords } from "../../lib/setting-words";
 import { installSuggestionsLookup, loadMoreSuggestions, suggestionsQuery } from "./queries";
 
 vi.mock("../../lib/store-access", () => ({
@@ -73,6 +74,20 @@ describe("the empty reserve of a deck with no source", () => {
     // WELL-FORMED: each line opens and closes as a paragraph, no stray list item left from an earlier shape.
     expect(html).not.toContain("</li>");
     expect(html.match(/<p/g)?.length).toBe(html.match(/<\/p>/g)?.length);
+  });
+
+  it("says why nothing can come and what fills it, over an empty library with nothing followed", () => {
+    answered({
+      suggestions: [], nextCursor: null, source: null, unavailable: { reason: "no_seed", sources: [] },
+      refresh: { cron: "0 5 * * *" },
+    });
+
+    const html = nothingLeftHTML();
+
+    expect(html).toContain(i18next.t("discover.noSeedRest"));
+    expect(html).toContain(i18next.t("discover.noSeedNext"));
+    expect(html).toContain(i18next.t("discover.about.rebuilt", { schedule: scheduleInWords("0 5 * * *") }));
+    expect(html).not.toContain(i18next.t("discover.noSourceLead"));
   });
 
   it("keeps the plain sentence when the layer says nothing of a missing source", () => {

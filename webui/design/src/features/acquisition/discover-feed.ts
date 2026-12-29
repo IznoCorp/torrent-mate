@@ -23,7 +23,7 @@ import { actionButton, emptyNote, endMark, loadFooterAction, posterGrid, skeleto
 import { cx } from "../../ui/cva";
 import { deckCard, deckHints, suggestionRow, suggestionTile, type Suggestion } from "./discover-cards";
 import {
-  hasMoreSuggestions, isReserveExhausted, isReserveRead, loadMoreSuggestions, onSourcesLanded, reserveUnavailable, suggestions,
+  hasMoreSuggestions, isReserveExhausted, isReserveRead, loadMoreSuggestions, onSourcesLanded, rebuiltWords, reserveUnavailable, suggestions,
 } from "./queries";
 import { failureWords } from "../../lib/refusal";
 import { rejectSuggestion } from "./rejection-verb";
@@ -139,7 +139,7 @@ export function passerSug(position: number): void {
  */
 function noSourceHTML(): string | null {
   const unavailable = reserveUnavailable();
-  if (unavailable === undefined) return null;
+  if (unavailable === undefined || unavailable.reason !== "no_source") return null;
   const lines = unavailable.sources.map((source) => {
     const secret = i18next.t(`settings.secrets.${source.secret}`, { defaultValue: source.secret });
     const provider = i18next.t(`settings.labels.${source.provider}`, { defaultValue: source.provider });
@@ -149,6 +149,21 @@ function noSourceHTML(): string | null {
   });
   return `<div class="${emptyNote()}" data-part="empty-state"><b>${say("noSourceLead")}</b>
         <p>${say("noSourceRest")}</p>${lines.join("")}</div>`;
+}
+
+/**
+ * The empty mark of a deck with nothing to resemble: the library is empty and nothing is followed.
+ *
+ * WHAT FILLS IT IS SAID: a first title filed or followed, then the next rebuild, on the schedule the layer tells.
+ *
+ * Returns:
+ *     The mark, or null when the layer did not say so.
+ */
+function noSeedHTML(): string | null {
+  if (reserveUnavailable()?.reason !== "no_seed") return null;
+  const rebuilt = rebuiltWords();
+  return `<div class="${emptyNote()}" data-part="empty-state"><b>${say("emptyReserve")}</b>
+        <p>${say("noSeedRest")}</p><p>${say("noSeedNext")}${rebuilt === undefined ? "" : ` ${escapeHtml(rebuilt)}`}</p></div>`;
 }
 
 /**
@@ -198,6 +213,9 @@ export function nothingLeftHTML(): string {
   // not yet answered (in flight, or refused) is not known to be empty: the mark says nothing.
   if (reserve().length === 0) {
     if (!isReserveRead()) return "";
+    // NOTHING TO RESEMBLE comes before a source that failed: answering, it would have had nothing to be asked of.
+    const bare = noSeedHTML();
+    if (bare !== null) return bare;
     // A SOURCE THAT REFUSED OR DID NOT ANSWER IS SAID ABOVE THE DECK (`./source-note`, row 916): « Aucune suggestion
     // pour le moment » under it would say there is nothing to propose, when nothing could be asked.
     if (aSourceFailed()) return "";

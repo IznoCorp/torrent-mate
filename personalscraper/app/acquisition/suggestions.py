@@ -239,6 +239,8 @@ class SuggestionPage:
         no_source: The recommenders that are no source, and why, when the deck has none to be refilled from;
             told on the deck's first page only (empty when it has one, on a later page, or when this service
             is not told).
+        nothing_to_resemble: The deck is empty and nothing is held nor followed: no title can bring a suggestion;
+            told on the first page only.
         source: The provider the deck was fed by (the first source that answered, row 924); ``None`` when the
             deck holds no card.
         totals: What there is to discover, by kind: every row of the deck the reader neither owns, follows nor
@@ -252,6 +254,7 @@ class SuggestionPage:
     items: tuple[SuggestedMedium, ...]
     after: str | None
     no_source: tuple[MissingSource, ...] = ()
+    nothing_to_resemble: bool = False
     source: str | None = None
     totals: Mapping[FollowKind, int] | None = None
     refresh_cron: str | None = None
@@ -416,6 +419,7 @@ class Suggestions:
         sources_missing: Callable[[], tuple[MissingSource, ...]] | None = None,
         titles: OneTitle | None = None,
         refresh_cron: Callable[[], str | None] | None = None,
+        held: Callable[[], Collection[object]] | None = None,
     ) -> None:
         """Hold the seams; nothing is opened yet.
 
@@ -434,7 +438,10 @@ class Suggestions:
                 library names it.
             refresh_cron: The schedule the deck is rebuilt on, read at each call; it answers ``None`` when nothing
                 rebuilds it by itself. ``None`` itself says nothing of it.
+            held: The titles of the library that can bring suggestions; raises ``IndexUnavailable`` when it cannot
+                be read. ``None`` says nothing of it.
         """
+        self._held = held
         self._refresh_cron = refresh_cron
         self._titles = titles
         self._sources_missing = sources_missing
@@ -492,17 +499,38 @@ class Suggestions:
                     cursor = rows[-1].id
             titles = self._seed_titles(actor, store, kept)
             source = store.suggestions.source()
+            bare = after is None and source is None and self._nothing_to_resemble(store)
         items = tuple(_medium_of(row, key, titles.get((row.reason, row.seed_key, row.kind))) for row in kept)
         # A page short of its limit read the deck to its end: nothing follows it.
         return SuggestionPage(
             items=items,
             after=items[-1].cursor if len(items) == limit else None,
             no_source=() if after is not None or self._sources_missing is None else self._sources_missing(),
+            nothing_to_resemble=bare,
             source=source,
             totals=totals,
             refresh_cron=None if after is not None or self._refresh_cron is None else self._refresh_cron(),
             refresh_told=after is None and self._refresh_cron is not None,
         )
+
+    def _nothing_to_resemble(self, store: AcquireStore) -> bool:
+        """Whether nothing is followed and the library holds no title: what suggestions are drawn from.
+
+        A paused follow is still one: « nothing is followed » would be false over it.
+
+        Args:
+            store: The acquire store, open.
+
+        Returns:
+            Whether both are empty; false when the library cannot be read, which proves nothing.
+        """
+        if self._held is None or any(_stands(follow) for follow in store.follow.list_all()):
+            return False
+        try:
+            return not self._held()
+        except IndexUnavailable:
+            log.warning("app.acquisition.suggestions.index_unavailable")
+            return False
 
     def _left(
         self, actor: Actor, store: AcquireStore, ownership: OwnershipReader, rows: Sequence[SuggestionRow]

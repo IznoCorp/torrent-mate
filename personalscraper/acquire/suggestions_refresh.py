@@ -14,7 +14,12 @@ library among equals, so the seeds a run left over are the next run's first. A p
 one seed is counted and the run goes on (that seed is not marked asked, and is retried first); a
 run in which no provider gave a title leaves the previous deck and its date untouched, so an outage
 neither empties the deck nor makes it look fresh. A title that two seeds recommend is stored once,
-under the first seed that reaches it in the round-by-round walk.
+under the first seed that reaches it in the round-by-round walk, the others kept beside it.
+
+A title that left the library and the follows is no source any more: every run, a fresh deck's and one no provider
+answers included, first withdraws what it alone brought (:func:`_withdraw_departed`). The seeds are read before
+anything is written, so a library that cannot be read removes nothing; the titles of an unplugged disk stay in the
+index, and stay sources.
 
 Each provider is asked by the id it numbers titles with (TMDB's, TVDB's; IMDb's for Trakt and the
 rest): a seed holding no such id costs the provider no call and the run no slot.
@@ -222,6 +227,7 @@ class SuggestionsRefreshReport:
         details_remaining: Cards holding a TMDB id whose title and poster TMDB has not answered for yet (the
             run's bound reached, or a failed call): the next run takes them.
         calls_left: What the run did not spend of ``max_details``: the library's synopses are asked with it.
+        withdrawn: Cards that left with the titles, no longer held nor followed, that alone brought them.
     """
 
     asked: int = 0
@@ -231,6 +237,7 @@ class SuggestionsRefreshReport:
     fresh: bool = False
     details_remaining: int = 0
     calls_left: int = 0
+    withdrawn: int = 0
 
 
 @dataclass(frozen=True)
@@ -319,6 +326,72 @@ def _seeds(store: AcquireStore, library_titles: Callable[[], Iterable[HeldTitle]
     return seeds
 
 
+def _withdraw_departed(store: AcquireStore, standing: Sequence[_Seed]) -> int:
+    """Take out of the deck what only titles that are neither held nor followed any more brought to it.
+
+    A card another standing title recommends too stays where it is, under that title. A title is recognised by any of
+    its ids, so one whose first id changed (a show that gained its TVDB id) has not departed.
+
+    Args:
+        store: The acquire store.
+        standing: The titles held or followed now.
+
+    Returns:
+        How many cards left.
+    """
+    reasons: dict[tuple[str, ...], SuggestionReason] = {}
+    for seed in standing:
+        for token in _identity(seed.ref, seed.kind):
+            reasons.setdefault(token, seed.reason)
+    names = {":".join(token[-2:]) for token in reasons}
+
+    def reason_of(key: str, kind: FollowKind) -> SuggestionReason | None:
+        """Say why a seed counts for a card of its kind; ``None`` once it departed."""
+        provider, _, number = key.partition(":")
+        return reasons.get((provider, number) if provider == "imdb" else (kind, provider, number))
+
+    gone: list[int] = []
+    moved: list[SuggestionRow] = []
+    for row in _deck(store):
+        assert row.id is not None  # read from the store
+        keys = (row.seed_key, *row.also_seeds)
+        left = [key for key in keys if reason_of(key, row.kind) is not None]
+        if not left:
+            gone.append(row.id)
+        elif len(left) < len(keys):
+            reason = reason_of(left[0], row.kind) or row.reason
+            moved.append(replace(row, seed_key=left[0], also_seeds=tuple(left[1:]), reason=reason))
+    departed = [key for key in store.suggestions.seeds_asked_at() if key not in names]
+    if gone or moved or departed:
+        store.suggestions.withdraw(departed, gone, moved)
+        log.info(
+            "acquire.suggestions_refresh.withdrawn", cards=len(gone), kept_by_others=len(moved), seeds=len(departed)
+        )
+    return len(gone)
+
+
+def _with_every_seed(
+    row: SuggestionRow, source: _Source, previous: dict[tuple[str, str, str], SuggestionRow]
+) -> SuggestionRow:
+    """Name beside a card's seed every other title that recommends it.
+
+    Args:
+        row: The card, under the first seed that reached it.
+        source: What the source answered, seed by seed.
+        previous: The previous deck: a seed this run did not ask keeps what it brought there.
+
+    Returns:
+        The card, its ``also_seeds`` set.
+    """
+    identity = _identity_of(row)
+    now = [seed.key for seed, rows in source.answers if any(_identity_of(one) == identity for one in rows)]
+    before = previous.get(identity)
+    earlier = () if before is None else (before.seed_key, *before.also_seeds)
+    others = dict.fromkeys([*now, *(key for key in earlier if key not in source.asked_seeds)])
+    others.pop(row.seed_key, None)
+    return replace(row, also_seeds=tuple(others))
+
+
 def _native_id(provider: Recommender, ref: MediaRef) -> str | None:
     """Return the id a provider is asked a seed by.
 
@@ -353,6 +426,7 @@ def refresh_suggestions(
     (401, 403) is not asked again in the run. When no source gives a title, the previous deck and its date stand.
     A seed whose ask failed keeps the cards the previous deck held for it from that source; a seed that answered
     with nothing loses them (row 676).
+    Before that, and whatever follows, what only departed titles brought leaves the deck.
     The deck's cards then take their title in the configured metadata language and their poster from TMDB
     (``cards``), at most ``max_details`` calls a run, the rest taken by the next run (rows 941, 942); that pass
     runs on a fresh deck too.
@@ -378,11 +452,13 @@ def refresh_suggestions(
             at every card and every run (see :func:`_complete_ids` and :func:`_complete_details` for what stands).
     """
     budget = _Budget(max_details)
+    standing = _seeds(store, library_titles)
+    withdrawn = _withdraw_departed(store, standing)
 
     def settled(report: SuggestionsRefreshReport) -> SuggestionsRefreshReport:
         """Complete the deck's cards, then report the run with the calls it has left."""
         details_remaining = _complete_details(store, cards, show_titles, now, budget)
-        return replace(report, details_remaining=details_remaining, calls_left=budget.left)
+        return replace(report, details_remaining=details_remaining, calls_left=budget.left, withdrawn=withdrawn)
 
     last = store.suggestions.refreshed_at()
     if not force and last is not None and now - last < min_interval_s:
@@ -396,7 +472,7 @@ def refresh_suggestions(
 
     last_asked = store.suggestions.seeds_asked_at()
     # Least recently asked first; the sort is stable, so seeds never asked keep the follows-first order.
-    seeds = sorted(_seeds(store, library_titles), key=lambda s: last_asked.get(s.key, -1))
+    seeds = sorted(standing, key=lambda s: last_asked.get(s.key, -1))
     previous = {_identity_of(row): row for row in _deck(store)}
     asked = failed = remaining = 0
     answered_seeds: dict[str, int] = {}
@@ -412,7 +488,8 @@ def refresh_suggestions(
         if show_titles is not None:
             # NO SOURCE GIVES A SHOW ITS SHEET'S TITLE, TMDB's own recommendations included: it is read below.
             laid = [replace(row, details_at=None) if row.kind == "show" else row for row in laid]
-        rows = _complete_ids(provider, [_carried(row, previous) for row in laid], budget)
+        laid = [_carried(_with_every_seed(row, source, previous), previous) for row in laid]
+        rows = _complete_ids(provider, laid, budget)
         if not rows:
             continue  # nothing this source gave can be shown: the next source is asked (row 924)
         rows += _kept_for_failed_seeds(provider, source, previous, rows)
@@ -622,7 +699,9 @@ def _kept_for_failed_seeds(
     return [
         row
         for identity, row in previous.items()
-        if row.provider == provider.provider_name and row.seed_key in source.failed_seeds and identity not in taken
+        if row.provider == provider.provider_name
+        and not source.failed_seeds.isdisjoint((row.seed_key, *row.also_seeds))
+        and identity not in taken
     ]
 
 
