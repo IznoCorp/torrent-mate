@@ -57,6 +57,7 @@ import { overrideWords, restricts, sameOverride, type ProfileOverride } from "..
 import { AddProfile } from "./profile-add";
 import { ExceptionChoice, FloorChoice, OverrideChoices, ProfileApplied, underFloor, type ProfileDraft } from "./profile-choices";
 import { ProfileFrame } from "./profile-frame";
+import { onceAGesture } from "../../lib/one-gesture";
 
 // The id the GLOBAL profile is opened under (`/quality/global`): the filter that holds for every follow. It is an
 // address, not a name — the header says « profil par défaut », in the operator's words.
@@ -369,7 +370,7 @@ function FollowProfile({ subject }: { subject: string }) {
           offered={changes > 0}
           saving={saving}
           outcome={outcome ?? (waiting === undefined ? null : t("screens.profile.held"))}
-          onSave={() => void save()}
+          onSave={() => void onceAGesture(`save:${address}`, save)}
         />
       ) : null}
     </ProfileFrame>
@@ -490,7 +491,7 @@ function DefaultProfile() {
           offered={pending !== undefined}
           saving={saving}
           outcome={outcome}
-          onSave={() => void save()}
+          onSave={() => void onceAGesture("save:accepted-audio", save)}
         />
       ) : null}
     </ProfileFrame>

@@ -14,11 +14,11 @@
 // `panel-seasons.tsx`: a verb is behaviour, the block is drawing, and invariant
 // 6 asks for the cut before the ceiling rather than after it.
 import type { QueryClient } from "@tanstack/react-query";
-import { useSyncExternalStore } from "react";
 import { forgetUnknownSeason, markSeasonUnknown } from "./season-unknown";
 import { refusalCode } from "../../lib/refusal";
 import i18next from "i18next";
 import { HELD, isRequestFailure, send } from "../../lib/query-client";
+import { IN_FLIGHT, fly, useFlights } from "../../lib/acts-in-flight";
 import { followedTitles, panel, toast } from "../../lib/shell-doors";
 import { followSegment } from "../../lib/follow-key";
 import { keepAsked } from "../../lib/asked-outcomes";
@@ -95,11 +95,17 @@ export async function askForSeason(
   season: number,
   key: string | null,
 ): Promise<void> {
-  // THE ROW'S REFUSAL IS THE LAST ASK'S: a new ask takes it down before it answers.
-  forgetUnknownSeason(client, title, season);
-  // THE WAIT IS SAID BY THE SEASON'S SERVED CARD (`searchQueued`), read again below: the browser keeps
+  // KEYED BY THE MEDIUM'S KEY AND SEASON: season 2 while season 3 is in flight is another ask, and two media of one
+  // title are two. A SECOND PRESS IS THE SAME INTENTION: answered with silence, since a refusal would say « occupé » to
+  // a legitimate act (NE-DOIT-PAS-3), and nothing on the screen moves for it.
+  const asked = await fly(seasonAskKey(key, season), "", () => {
+    // THE ROW'S REFUSAL IS THE LAST ASK'S: a new ask takes it down before it answers.
+    forgetUnknownSeason(client, title, season);
+    return grabSeason(title, season, key, () => markSeasonUnknown(client, title, season));
+  });
+  if (asked === IN_FLIGHT) return;
+  // THE WAIT IS SAID BY THE SEASON'S SERVED CARD (`searchQueued`), read again here: the browser keeps
   // no mark of its own, which a reload lost while the ask was still waiting.
-  await grabSeason(title, season, key, () => markSeasonUnknown(client, title, season));
   await client.refetchQueries({ queryKey: ["/api/v1/acquisition/followed"] });
   // AND THE QUEUE: a season of a series nobody follows is queued as a one-off
   // card, and the season's row says « demandée » from that card.
@@ -107,51 +113,23 @@ export async function askForSeason(
   panel?.redraw();
 }
 
-/* THE ASKS IN FLIGHT, keyed `<follow key>|season`. Module state and not a React ref:
-   the same season is reachable from two surfaces, and a guard held by one
-   component would not see a press on the other. */
-const inFlight = new Set<string>();
+/* THE ASKS IN FLIGHT are the application's own (`lib/acts-in-flight.ts`): the same season is reachable from two
+   surfaces, both draw their act as TAKEN while its ask is out, and the second tap of one gesture asks nothing, even
+   when the answer came between the two. */
+export const useAskedInFlight = useFlights;
 
 // The status a refusal by the account's rights answers with (§ 17).
 const FORBIDDEN = 403;
 
-/* AND WHAT IS IN FLIGHT IS DRAWN. The guard below answers a second press with
-   silence, and the operator saw a button that had taken nothing: with the answer
-   held back 2.5 s the pressed act read no state at all, the same text at full
-   opacity, while three more presses did nothing visible. So the asks in flight
-   are published, and both surfaces draw their act as TAKEN while its ask is out.
-
-   A SNAPSHOT REPLACED ON EVERY CHANGE, never the live set: the subscription
-   compares what it is handed, so a set mutated in place would report no change
-   and a fresh copy on every read would report one on every render. */
-let flightSnapshot: ReadonlySet<string> = new Set();
-const flightListeners = new Set<() => void>();
-
-function announceFlight(): void {
-  flightSnapshot = new Set(inFlight);
-  for (const listener of flightListeners) listener();
-}
-
 /**
- * The season asks in flight, keyed by `seasonAskKey`, for a surface drawing acts.
+ * The ask itself, and what is said of its answer; `askForSeason` runs it once per gesture.
  *
- * Not the store, for `app/message-presence.ts`'s measured reason: a store write
- * re-renders every page, and a node replaced between a press and its click
- * loses the click (B-247).
- *
- * Returns:
- *     The asks under way right now.
+ * @param title The medium, for the words said of it.
+ * @param season The season number, 1-based.
+ * @param key The medium's key, as the act carried it.
+ * @param onUnknown Called when the ask is refused because the show's episode list is not known.
+ * @returns Whether the ask waits on the pipeline.
  */
-export function useAskedInFlight(): ReadonlySet<string> {
-  return useSyncExternalStore(
-    (onChange) => {
-      flightListeners.add(onChange);
-      return () => flightListeners.delete(onChange);
-    },
-    () => flightSnapshot,
-  );
-}
-
 export async function grabSeason(
   title: string,
   season: number,
@@ -160,20 +138,6 @@ export async function grabSeason(
 ): Promise<boolean> {
   const say = (key: string, values?: Record<string, unknown>) =>
     i18next.t(`verbs.media.${key}`, values ?? {});
-  // ONE ASK AT A TIME PER SEASON. Two presses with no settle between them sent
-  // two identical requests and produced ONE message, because the second answer
-  // replaced the first — so the interface asked twice and said so once. A
-  // second press while the first is in flight is not a second intention: it is
-  // the same one, made again because nothing had visibly happened yet. It is
-  // answered with silence rather than a refusal, because a refusal would say
-  // « occupé » to a legitimate act, which is the clause NE-DOIT-PAS-3 refuses.
-  //
-  // KEYED BY THE MEDIUM'S KEY AND SEASON: asking for season 2 while season 3 is in flight is a different
-  // ask and must land, and two media of one title are two asks.
-  const asked = seasonAskKey(key, season);
-  if (inFlight.has(asked)) return false;
-  inFlight.add(asked);
-  announceFlight();
   try {
     // THE MEDIUM'S KEY, as the act carried it (K3-G1): a series nobody follows is addressed the same
     // way, which is what a one-off is.
@@ -242,12 +206,5 @@ export async function grabSeason(
     const refusal = forbidden ? "seasonForbidden" : unknown ? "seasonUnknown" : "seasonRefused";
     toast?.show({ message: say(refusal, { season, title }) });
     return false;
-  } finally {
-    // IN A `finally`, so a refused ask can be made again. Released on the
-    // throwing path as much as on the answering one: a guard that survived a
-    // failure would make the second press — the one that follows a refusal and
-    // is the operator's whole recourse — do nothing, for ever.
-    inFlight.delete(asked);
-    announceFlight();
   }
 }

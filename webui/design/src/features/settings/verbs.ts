@@ -109,7 +109,7 @@ registerVerb("cancelsetting", (identifier) => settingsVerbs.cancelEdit(identifie
 // The save ASKS THE LAYER (B-299): a conflict is the layer's answer, never a
 // banner raised on the strength of the tap.
 registerVerb("save", () => {
-  void settingsVerbs.save();
+  return settingsVerbs.save();
 });
 
 registerVerb("reloadsettings", () => settingsVerbs.reload());

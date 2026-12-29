@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../i18n";
+import { forgetGestures } from "../lib/one-gesture";
 
 const net = vi.hoisted(() => ({
   open: [] as { resolve: (answer: unknown) => void; reject: (failure: unknown) => void }[],
@@ -147,6 +148,8 @@ describe("the « ⋮ » sheet, open while its check goes", () => {
     expect(said).toContain(momentOf(AFTER));
     expect(said).not.toContain(momentOf(BEFORE));
     expect(button(sheet())).not.toContain('disabled=""');
+    // A MOMENT LATER: a tap just after the answer belongs to the gesture before it.
+    forgetGestures();
     net.verbs.get("watch-now")!("");
     expect(net.open).toHaveLength(2);
     expect(said).not.toContain("En cours"); // french-ok: the rendered line

@@ -251,11 +251,10 @@ export function openSwitchConfirm(tracker: string): void {
 /* THE SWITCH ON A TRACKER'S PANEL: off asks first, on writes at once. */
 registerVerb("cross-seed-switch", (tracker, element) => {
   const summary = sharedQueryClient?.getQueryData<Schemas["Tracker"][]>(trackersKey)?.find((one) => one.name === tracker);
-  if (summary === undefined) return;
+  if (summary === undefined) return undefined;
   // A WRITE OF THIS SWITCH IN PROGRESS: the read still says the value before it, and a tap now would ask the reverse.
-  if (actIsTaken(`cross-seed-switch:${tracker}`)) return;
-  if (summary.crossSeed.enabled) openSwitchConfirm(tracker);
-  else void writeSwitch(tracker, true, false, element);
+  if (actIsTaken(`cross-seed-switch:${tracker}`)) return undefined;
+  return summary.crossSeed.enabled ? openSwitchConfirm(tracker) : writeSwitch(tracker, true, false, element);
 });
 
 /**
@@ -361,8 +360,8 @@ export function openTitleConfirm(infoHash: string): void {
  * @param tracker The pair's tracker, or null for the whole title.
  * @param message What is said once it is lifted.
  */
-function include(infoHash: string, tracker: string | null, message: string): void {
-  void gesture("DELETE", `/api/v1/torrents/${encodeURIComponent(infoHash)}/cross-seed/exclusions`, { tracker }, () => message);
+function include(infoHash: string, tracker: string | null, message: string): Promise<void> {
+  return gesture("DELETE", `/api/v1/torrents/${encodeURIComponent(infoHash)}/cross-seed/exclusions`, { tracker }, () => message);
 }
 
 /* A PAIR'S CUT, from the torrent's panel: `<origin hash>:<tracker>`. */
@@ -377,12 +376,12 @@ registerVerb("cross-seed-exclude-title", (infoHash) => openTitleConfirm(infoHash
 /* THE UNDOS, at once. */
 registerVerb("cross-seed-include", (value) => {
   const [infoHash, tracker] = value.split(":");
-  if (infoHash && tracker) include(infoHash, tracker, say("includeDone", { tracker }));
+  return infoHash && tracker ? include(infoHash, tracker, say("includeDone", { tracker })) : undefined;
 });
 registerVerb("cross-seed-include-title", (infoHash) => {
   const title = sharedQueryClient?.getQueryData<Schemas["Downloads"]>(downloadsKey)?.downloads
     .find((entry) => entry.infoHash === infoHash)?.title ?? "";
-  include(infoHash, null, say("includeTitleDone", { title }));
+  return include(infoHash, null, say("includeTitleDone", { title }));
 });
 
 /** The searches asked and not yet answered: a second tap asks nothing (DOIT-4). */
@@ -395,12 +394,13 @@ const asking = new Set<string>();
  *
  * @param infoHash The origin's hash.
  * @param tracker The pair's tracker, or null for every pair.
+ * @returns The ask while it is out, for the tap registry to hold; nothing when it was already asked.
  */
-function search(infoHash: string, tracker: string | null): void {
+function search(infoHash: string, tracker: string | null): Promise<void> | undefined {
   const subject = `${infoHash}:${tracker ?? ""}`;
-  if (asking.has(subject)) return;
+  if (asking.has(subject)) return undefined;
   asking.add(subject);
-  void gesture<{ queued: boolean; trackers: string[]; startsAt: number | null }>(
+  return gesture<{ queued: boolean; trackers: string[]; startsAt: number | null }>(
     "POST", `/api/v1/torrents/${encodeURIComponent(infoHash)}/cross-seed/search`, { tracker },
     (answer) => {
       if (answer !== undefined) watchCrossSeed(infoHash, answer.trackers);
@@ -412,7 +412,7 @@ function search(infoHash: string, tracker: string | null): void {
 /* « CHERCHER UN CROSS-SEED » on a pair, from the torrent's panel: `<origin hash>:<tracker>`. */
 registerVerb("cross-seed-search", (value) => {
   const [infoHash, tracker] = value.split(":");
-  if (infoHash && tracker) search(infoHash, tracker);
+  return infoHash && tracker ? search(infoHash, tracker) : undefined;
 });
 
 /* THE CARD'S LEFT DRAWER: every pair of the origin the engine would act on, in its one search. */
@@ -439,5 +439,5 @@ async function writeUploads(tracker: string, on: boolean, control?: Element | nu
 /* « ACCEPTE LES UPLOADS » ON A TRACKER'S PANEL: written at once, both ways. */
 registerVerb("uploads-switch", (tracker, element) => {
   const summary = sharedQueryClient?.getQueryData<Schemas["Tracker"][]>(trackersKey)?.find((one) => one.name === tracker);
-  if (summary !== undefined) void writeUploads(tracker, !summary.crossSeed.acceptsUploads, element);
+  return summary === undefined ? undefined : writeUploads(tracker, !summary.crossSeed.acceptsUploads, element);
 });

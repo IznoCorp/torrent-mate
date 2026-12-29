@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
 import type { DialogDescriptor } from "../../ui/dialog/contract";
 import type { SameIdFolder, SameIdMedium } from "./same-id-acts";
+import { forgetGestures } from "../../lib/one-gesture";
 
 const opened: DialogDescriptor[] = [];
 const toasts: string[] = [];
@@ -226,6 +227,8 @@ describe("an identifier several folders hold", () => {
     expect(sent.map((one) => [one.address, one.body.folder])).toEqual([["/api/v1/library/duplicates/reidentify", SECOND.id]]);
     expect(shown).toEqual(["/disk/tv/Demo Uncut"]);
 
+    // A MOMENT LATER: a tap just after the answer belongs to the gesture before it.
+    forgetGestures();
     answer = new Error("refused");
     await tap("same-id-another", medium, SECOND);
     expect(shown).toHaveLength(1);

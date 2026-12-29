@@ -8,6 +8,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "i18next";
 import "../../i18n";
+import { forgetGestures } from "../../lib/one-gesture";
 
 const net = vi.hoisted(() => ({
   waiting: undefined as unknown,
@@ -170,6 +171,8 @@ describe("why a role was not given", () => {
     expect(await said(new TypeError("Failed to fetch"))).not.toBe(refused("screens.accounts.refused"));
     net.toasts.length = 0;
     net.open.length = 0;
+    // A MOMENT LATER: a tap just after the answer belongs to the gesture before it.
+    forgetGestures();
     expect(await said({ status: 403, title: "x", detail: "" })).toBe(refused("screens.accounts.refused"));
   });
 });

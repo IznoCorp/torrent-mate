@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const listeners: ((event: Event) => void)[] = [];
 vi.stubGlobal("document", { body: null, addEventListener: (_name: string, heard: (event: Event) => void) => listeners.push(heard) });
 
-const { SETTLE_MS, TURNS, turnedNow } = await import("./one-gesture");
+const { DOUBLE_TAP_MS, SEEN_MS, SETTLE_MS, TURNS, onceAGesture, turnedNow } = await import("./one-gesture");
 const { installVerbs, registerVerb } = await import("./verbs");
 installVerbs();
 
@@ -99,5 +99,68 @@ describe("a control that names what it turns, as a switch does", () => {
     expect(tap(drawn())).toBe(false);
     await vi.advanceTimersByTimeAsync(SETTLE_MS);
     expect(tap(drawn())).toBe(true);
+  });
+});
+
+describe("an act that keeps its meaning", () => {
+  it.each([60, 200, 400, 800])("is asked once for two taps %i ms apart, its answer come between them", async (gap) => {
+    const act = vi.fn(async () => undefined);
+    registerVerb("ask", act);
+    // A FAST ANSWER GIVES THE CONTROL BACK in the middle of the gesture, or draws another in its place.
+    tap(control({ ask: `one${subject}` }));
+    await vi.advanceTimersByTimeAsync(gap);
+    tap(control({ ask: `one${subject}` }));
+    expect(act).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(DOUBLE_TAP_MS);
+    tap(control({ ask: `one${subject}` }));
+    expect(act).toHaveBeenCalledTimes(2);
+  });
+
+  it("goes out again for a second act meant one second after the first, its answer seen", async () => {
+    const act = vi.fn(() => new Promise<void>((resolve) => { setTimeout(resolve, 600); }));
+    registerVerb("ask", act);
+    tap(control({ ask: `one${subject}` }));
+    await vi.advanceTimersByTimeAsync(1_000);
+    tap(control({ ask: `one${subject}` }));
+    expect(act).toHaveBeenCalledTimes(2);
+  });
+
+  it("is not asked by a tap that lands with a slow answer, meant before it was seen", async () => {
+    const act = vi.fn(() => new Promise<void>((resolve) => { setTimeout(resolve, 3_000); }));
+    registerVerb("ask", act);
+    tap(control({ ask: `one${subject}` }));
+    await vi.advanceTimersByTimeAsync(3_000 + SEEN_MS - 50);
+    tap(control({ ask: `one${subject}` }));
+    expect(act).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(50);
+    tap(control({ ask: `one${subject}` }));
+    expect(act).toHaveBeenCalledTimes(2);
+  });
+
+  it("holds no other subject, whether its value or another of its data tells them apart", () => {
+    const act = vi.fn(async () => undefined);
+    registerVerb("ask", act);
+    tap(control({ ask: `one${subject}`, id: "1" }));
+    tap(control({ ask: `other${subject}`, id: "1" }));
+    tap(control({ ask: `one${subject}`, id: "2" }));
+    expect(act).toHaveBeenCalledTimes(3);
+  });
+
+  it("is asked again a moment after a refusal", async () => {
+    const act = vi.fn(async () => { throw new Error("refused"); });
+    const asked = () => onceAGesture(`refused${subject}`, act)?.catch(() => undefined);
+    await asked();
+    expect(asked()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(DOUBLE_TAP_MS);
+    await asked();
+    expect(act).toHaveBeenCalledTimes(2);
+  });
+
+  it("runs an act that ends at the tap as many times as it is tapped: a step, a page", () => {
+    const step = vi.fn();
+    registerVerb("step", step);
+    for (let taps = 0; taps < 3; taps += 1) tap(control({ step: `one${subject}` }));
+    expect(step).toHaveBeenCalledTimes(3);
   });
 });

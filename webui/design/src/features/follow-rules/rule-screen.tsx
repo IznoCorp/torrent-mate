@@ -26,6 +26,7 @@ import { isSaving, requestingOf, useRequesting } from "./requesting";
 import { changeRule, foundDeleted, settleDeletion, wasSaidDeleted } from "./rule-acts";
 import { estimateLine, filmsOnly, FIRST_WEEKLY_BOUND, kindsLabel, partRead, ruleLine, WEEKLY_BOUNDS, yearTyped } from "./rule-words";
 import { ruleGroup, ruleSummary, ruleSwitchRow } from "./variants";
+import { onceAGesture } from "../../lib/one-gesture";
 
 const KINDS: readonly Kinds[] = ["both", "movie", "show"];
 
@@ -168,7 +169,8 @@ function Settings({ rule }: { rule: FollowRule }): ReactElement {
   const saving = isSaving(rule.id);
   const typed = yearTyped(year);
   /** Writes one change, its controls held until the server answered. */
-  const change = (patch: Parameters<typeof changeRule>[1]) => void changeRule(rule, patch);
+  const change = (patch: Parameters<typeof changeRule>[1]) =>
+    void onceAGesture(`rule:${rule.id}|${JSON.stringify(patch)}`, () => changeRule(rule, patch));
   const automatic = rule.autoPerWeek !== null;
   return (
     <section className={ruleGroup()} data-part="rule/settings" aria-busy={saving}>

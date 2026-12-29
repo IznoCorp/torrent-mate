@@ -69,6 +69,7 @@ from personalscraper.app.supervisor.acquisition_execution import (
     AcquisitionEngine,
     AcquisitionUnavailable,
     EngineOpener,
+    PassRefused,
     run_acquisition_job,
 )
 from personalscraper.app.supervisor.act_end import ActEnd, ActResult
@@ -483,7 +484,8 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
         The engine, filled with what the job needs.
 
     Raises:
-        AcquisitionUnavailable: If the acquisition store, or the grab core of a job that grabs, is not wired.
+        AcquisitionUnavailable: If the acquisition store is not wired.
+        PassRefused: If a job that grabs has no torrent client.
     """
     from personalscraper.acquire import build_search_service  # noqa: PLC0415 — the engine loads only when a pass runs
     from personalscraper.acquire.detect import DetectService  # noqa: PLC0415
@@ -518,7 +520,7 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
         )
         core = acquire.grab if job.kind in NEEDS_TORRENT_CLIENT else None
         if job.kind is JobKind.GRAB and core is None:
-            raise AcquisitionUnavailable("no torrent client: the grab service is not wired")
+            raise PassRefused("no torrent client: the grab service is not wired", RunErrorCode.NO_TORRENT_CLIENT)
         # A prime or a check with no client still detects and searches: only its grab needs the client.
         search = core.service if core is not None else None
         if search is None and job.kind in (JobKind.SEARCH, JobKind.PRIME, JobKind.CHECK):
@@ -621,6 +623,8 @@ def _failure_code(exc: BaseException) -> tuple[RunErrorCode | None, Mapping[str,
     from personalscraper.api.metadata.registry import RegistryConfigError  # noqa: PLC0415
 
     if isinstance(exc, _JobFailed):
+        return exc.code, exc.params
+    if isinstance(exc, PassRefused):
         return exc.code, exc.params
     if isinstance(exc, RegistryConfigError):
         return RunErrorCode.CONFIG_INVALID, {}
@@ -1388,6 +1392,10 @@ def run_request(
         with _Heartbeat(store, uid, heartbeat_interval_s, clock):
             try:
                 code = _run_body(bodies, config, settings, request, store)
+            except PassRefused as refused:
+                # A KNOWN OBSTACLE IS NO CRASH: named in the row and here, without the trace of a breakdown.
+                log.error("worker.refused", uid=uid, kind=request.kind, code=refused.code, error=str(refused))
+                code = FAILED_EXIT
             except Exception:
                 log.exception("worker.failed", uid=uid, kind=request.kind)
                 code = FAILED_EXIT

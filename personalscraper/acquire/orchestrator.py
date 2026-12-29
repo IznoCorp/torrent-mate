@@ -1185,6 +1185,11 @@ class GrabOrchestrator:
         """
         return self._last_scope_refusal
 
+    @property
+    def scope_category(self) -> str | None:
+        """The torrent category this instance downloads under; ``None`` when its scope holds none."""
+        return self._scope.category if isinstance(self._scope, TorrentScope) else None
+
     # ------------------------------------------------------------------
     # Shared search→filter→rank chain
     # ------------------------------------------------------------------

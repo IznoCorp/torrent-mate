@@ -22,7 +22,8 @@ vi.mock("../../lib/shell-doors", () => ({
   followedTitles: undefined,
 }));
 
-const { grabSeason } = await import("./season-grab");
+const { askForSeason, grabSeason } = await import("./season-grab");
+const { forgetFlights } = await import("../../lib/acts-in-flight");
 
 describe("grabSeason addressed by key", () => {
   beforeEach(() => {
@@ -40,5 +41,21 @@ describe("grabSeason addressed by key", () => {
     expect(sent).toEqual([]);
     expect(shown).toHaveLength(1);
     expect(shown[0]).not.toBe(i18next.t("verbs.media.seasonAsked", { season: 5, count: 3, title: "Silo" }));
+  });
+});
+
+describe("a double tap on a season", () => {
+  const client = { getQueryData: () => undefined, refetchQueries: async () => undefined, invalidateQueries: async () => undefined, setQueryData: () => undefined } as never;
+
+  it("asks once and says so once, its answer come between the two taps; another season is another ask", async () => {
+    forgetFlights();
+    shown.length = 0;
+    sent.length = 0;
+    await askForSeason(client, "Silo", 5, "tvdb:42");
+    await askForSeason(client, "Silo", 5, "tvdb:42");
+    expect(sent).toEqual(["POST /api/v1/acquisition/follows/tvdb%3A42/seasons/5/grab"]);
+    expect(shown).toHaveLength(1);
+    await askForSeason(client, "Silo", 6, "tvdb:42");
+    expect(sent).toHaveLength(2);
   });
 });

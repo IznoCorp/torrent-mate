@@ -18,6 +18,7 @@ import { deviceSupport, enablePush, lineSupport, type ServedPushConfiguration } 
 import { atRest, canBeAsked, markPushOffered, OFFER_AFTER_MILLISECONDS, OFFER_RETRY_MILLISECONDS, wasOfferedPush } from "./push-offer-state";
 import { usePreferences, usePushConfiguration } from "./push-queries";
 import { useAccount } from "./queries";
+import { onceAGesture } from "../../lib/one-gesture";
 
 /**
  * The offer, or nothing: for a device that cannot be asked, nothing is even read.
@@ -83,11 +84,11 @@ export function OfferCard({ web, account, onEnd }: {
   const [asking, setAsking] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  function enable(): void {
+  function enable(): Promise<void> {
     setAsking(true);
     setFailed(false);
     // CALLED FROM THE PRESS, before any await: iOS grants the permission only inside the gesture.
-    enablePush(web, account)
+    return enablePush(web, account)
       .then((outcome) => {
         // A PROMPT CLOSED WITHOUT AN ANSWER refuses nothing: the permission can still be asked.
         const left = lineSupport(web, deviceSupport(), outcome === "granted");
@@ -111,7 +112,8 @@ export function OfferCard({ web, account, onEnd }: {
             onClick={() => onEnd(t("shell.pushOffer.declined"))}>
             {t("shell.pushOffer.no")}
           </button>
-          <button className={actionButton({ kind: "panelAction", tone: "primary" })} data-part="push-offer/yes" disabled={asking} onClick={enable}>
+          <button className={actionButton({ kind: "panelAction", tone: "primary" })} data-part="push-offer/yes" disabled={asking}
+            onClick={() => void onceAGesture("push-enable", enable)}>
             {t(asking ? "screens.accountPage.notifications.device.enabling" : failed ? "shell.pushOffer.again" : "shell.pushOffer.yes")}
           </button>
         </div>

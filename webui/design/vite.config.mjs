@@ -214,5 +214,5 @@ export default defineConfig(({ mode }) => ({
     buildWorker(),
   ],
   // The unit suite's browser language, pinned whatever the host's locale.
-  test: { setupFiles: ["./src/i18n/suite-language.ts"] },
+  test: { setupFiles: ["./src/i18n/suite-language.ts", "./src/lib/suite-gestures.ts"] },
 }));
