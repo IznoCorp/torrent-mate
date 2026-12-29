@@ -440,7 +440,7 @@ class SeriesCatalog:
         unread_seasons: The seasons of the poll that could not be read, empty for a whole poll.
             The episodes are then a part of the show, and a show is read whole or not at all:
             detect withholds a partial catalogue from the cache, the enqueue and the season mint.
-        undated_seasons: The seasons the provider lists an episode of with no air date: a season on
+        undated_seasons: The seasons the provider lists an episode of with no air date, or no episode: one on
             a break, or announced, whose end is not known. It is not finished (row 706).
     """
 

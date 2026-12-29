@@ -58,7 +58,7 @@ def test_every_caller_of_the_refresh_builder_hands_it_the_library_settings() -> 
 
 
 def test_the_only_clients_of_the_plex_server_are_built_where_the_switch_is_read() -> None:
-    """``PlexClient(`` is built in the six places known, each beside ``library_settings``."""
+    """``PlexClient(`` is built in the seven places known, each beside ``library_settings``."""
     builders = {
         path
         for path, text in _sources().items()
@@ -69,6 +69,7 @@ def test_the_only_clients_of_the_plex_server_are_built_where_the_switch_is_read(
         "app/composition.py",
         "app/jobs/owed_retry.py",
         "app/tunnels/kernels.py",
+        "app/tunnels/show_ending.py",
         "commands/plex_guard.py",
         "commands/supervise.py",
         "subscribers/plex.py",

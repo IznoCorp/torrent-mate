@@ -1423,3 +1423,17 @@ def test_a_replacement_without_a_session_is_401(v1_client: ClientFactory) -> Non
     response = v1_client(role=None).post("/acquisition/replacements", json=HEAT_REPLACEMENT)
 
     assert (response.status_code, response.json()["code"]) == (401, "auth.required")
+
+
+def test_following_a_show_over_and_held_whole_is_refused_by_its_own_code(
+    v1_client: ClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The answer is a 409 the interface has words for, never a follow that leaves by itself."""
+    client = v1_client()
+    services: Any = client.app.state.services  # type: ignore[attr-defined]
+    monkeypatch.setattr(services.acquisition.follows, "_already_whole", lambda key, title, until: True)
+
+    response = client.post("/acquisition/followed", json=SILO)
+
+    assert (response.status_code, response.json()["code"]) == (409, "follow.complete")
+    assert client.get("/acquisition/followed").json() == []

@@ -113,6 +113,7 @@ class RefusalCode(StrEnum):
     FOLLOW_AMBIGUOUS = "follow.ambiguous"
     FOLLOW_PAUSED = "follow.paused"
     FOLLOW_NOT_RELEASED = "follow.not_released"
+    FOLLOW_COMPLETE = "follow.complete"
     REPLACEMENT_FILM_ONLY = "replacement.film_only"
     REPLACEMENT_NOT_HELD = "replacement.not_held"
     REPLACEMENT_ALREADY_ASKED = "replacement.already_asked"
