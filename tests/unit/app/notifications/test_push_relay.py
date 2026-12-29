@@ -6,6 +6,7 @@ import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -35,8 +36,10 @@ from personalscraper.core.circuit import CircuitBreakerClosed, CircuitBreakerOpe
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.i18n import Language
 from personalscraper.indexer.events import DiskFullWarning
-from personalscraper.pipeline_events import StepErrored
+from personalscraper.models import PipelineReport, StepReport
+from personalscraper.pipeline_events import PipelineEnded, StepErrored
 from personalscraper.push.dispatch import DispatchReport
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.conftest import LoggedEvents
 
 _VIEWER = "account-viewer"
@@ -916,3 +919,40 @@ def test_a_failed_scheduled_job_is_pushed_once_until_it_succeeds_again(
     memory.forget(push_events.job_failed_entry("search"))
     relay.push_job_failed("search")
     assert len(push.sent) == 2
+
+
+def _ended(*steps: StepReport) -> PipelineEnded:
+    """The end of a pipeline run.
+
+    Args:
+        steps: What its steps reported.
+
+    Returns:
+        The event.
+    """
+    report = PipelineReport(started_at=datetime(2026, 1, 1, tzinfo=UTC))
+    for step in steps:
+        report.add_step(step.name, step)
+    return PipelineEnded(report=report)
+
+
+def test_a_run_that_ended_with_items_in_error_says_how_many(bus: EventBus, push: _Push, operator: str) -> None:
+    """Its steps did not crash, so no ``StepErrored`` said it: the run's end does, once for the whole run."""
+    bus.emit(_ended(StepReport(name="clean", error_count=1), StepReport(name="scrape", success_count=3, error_count=2)))
+
+    assert [(account, m.code, dict(m.params), m.link) for account, m in push.sent] == [
+        (operator, "system.run_failed.with_errors", {"count": 3}, "/system")
+    ]
+
+
+def test_a_run_with_nothing_in_error_or_whose_step_crashed_pushes_nothing_at_its_end(
+    bus: EventBus, push: _Push, operator: str
+) -> None:
+    """All went well, there is nothing to say; a crash was pushed by its own event, never twice."""
+    crashed = StepReport(
+        name="scrape", error_count=1, reasons=[StepReason(StepReasonCode.CRASHED, {"errorClass": "OSError"})]
+    )
+    bus.emit(_ended(StepReport(name="scrape", success_count=3)))
+    bus.emit(_ended(crashed))
+
+    assert push.sent == []

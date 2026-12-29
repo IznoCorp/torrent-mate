@@ -1,6 +1,6 @@
 """The push relay: the engine's events pushed to the accounts that receive them (K5 DESIGN § 2.7).
 
-:class:`PushRelay` maps twelve events to their notification type, push code, parameters and link
+:class:`PushRelay` maps thirteen events to their notification type, push code, parameters and link
 (``contract/openapi.json`` ``NotificationType`` / ``PushCode``; the device's worker words them):
 
 - ``SeedObligationSatisfied`` → ``obligation.met``;
@@ -12,6 +12,8 @@
 - ``CrossSeedRejected`` of a publication or a draft with an upload's failure → ``crossseed.failed``, once for
   each publication across the processes that share a :class:`~.push_memory.PushMemory`;
 - ``StepErrored`` → ``system.run_failed``;
+- ``PipelineEnded`` of a run whose steps counted items in error → ``system.run_failed.with_errors``, with how many;
+  a step that crashed was pushed by its ``StepErrored`` and is not counted again;
 - a scheduled job that failed has no event: the worker hands it to :meth:`PushRelay.push_job_failed`, as
   ``system.run_failed.job``, pushed once until the job succeeds again;
 - ``DiskFullWarning`` → ``system.disk_full`` (``.followed`` when it names a followed download, ``.unreadable`` when
@@ -78,7 +80,8 @@ from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.i18n import t
 from personalscraper.indexer.events import DiskFullWarning
 from personalscraper.logger import get_logger
-from personalscraper.pipeline_events import StepErrored
+from personalscraper.pipeline_events import PipelineEnded, StepErrored
+from personalscraper.reports.reasons import StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.acquire.domain import BreachCause
@@ -113,6 +116,7 @@ _DISABLED: Final = "tracker.disabled"
 _CROSSSEED_FAILED: Final = "crossseed.failed"
 _RUN_FAILED: Final = "system.run_failed"
 _JOB_FAILED: Final = "system.run_failed.job"
+_RUN_WITH_ERRORS: Final = "system.run_failed.with_errors"
 _DISK_FULL: Final = "system.disk_full"
 _DISK_FULL_FOLLOWED: Final = "system.disk_full.followed"
 _DISK_UNREADABLE: Final = "system.disk_full.unreadable"
@@ -423,6 +427,7 @@ class PushRelay:
             bus.subscribe(CrossSeedRejected, self.on_cross_seed_rejected),
             bus.subscribe(ItemDispatched, self.on_item_dispatched),
             bus.subscribe(StepErrored, self.on_step_errored),
+            bus.subscribe(PipelineEnded, self.on_pipeline_ended),
             bus.subscribe(DiskFullWarning, self.on_disk_full),
             bus.subscribe(CircuitBreakerOpened, self.on_breaker_opened),
             bus.subscribe(CircuitBreakerClosed, self.on_breaker_closed),
@@ -633,6 +638,20 @@ class PushRelay:
             event: The failed step.
         """
         self._relay(_RUN_FAILED, _RUN_FAILED, lambda: {"step": event.step}, _SYSTEM_LINK, object_key=event.step)
+
+    def on_pipeline_ended(self, event: PipelineEnded) -> None:
+        """Push ``system.run_failed.with_errors`` for a run whose steps went to their end with items in error.
+
+        Args:
+            event: The end of the run, with what each step reported.
+        """
+        errors = sum(
+            step.error_count
+            for step in event.report.steps.values()
+            if all(reason.code is not StepReasonCode.CRASHED for reason in step.reasons)
+        )
+        if errors:
+            self._relay(_RUN_FAILED, _RUN_WITH_ERRORS, lambda: {"count": errors}, _SYSTEM_LINK)
 
     def push_job_failed(self, job: str) -> None:
         """Push ``system.run_failed.job``: a scheduled job failed, with no step's event to say so.

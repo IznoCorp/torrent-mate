@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
-from typing import Protocol
+from typing import Final, Protocol
 
 from personalscraper.reports.reasons import StepReason
 
@@ -101,6 +101,30 @@ INCOMPLETE_EXIT = 4
 #: The exit code by which a check says it ran to its end and found something to look at. The run is
 #: ``warned``: it did not fail, and it does not read as if all were well.
 FINDINGS_EXIT = 5
+
+
+#: How a run, and a step of it, are recorded when they went to their end.
+_SUCCESS: Final = "success"
+
+#: How one that went to its end without doing all it was asked is said.
+_INCOMPLETE: Final = "incomplete"
+
+
+def ended_as(recorded: str | None, errors: int | None) -> str | None:
+    """How a step, or a run, ended, once the items it counted in error are heard.
+
+    A batch step that did not crash is recorded ``success`` whatever became of its items: read as it stands, it would
+    say « done » over « 1 in error ». Told at the reading, the runs recorded before say it too, and nothing the
+    supervisor settles a request on, nor any exit code, changes.
+
+    Args:
+        recorded: What the row holds.
+        errors: How many items were counted in error; ``None`` for none counted.
+
+    Returns:
+        ``incomplete`` for a success with items in error, else what is recorded.
+    """
+    return _INCOMPLETE if recorded == _SUCCESS and errors else recorded
 
 
 class RunHistoryPort(Protocol):

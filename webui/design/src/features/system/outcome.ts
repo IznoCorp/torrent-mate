@@ -32,7 +32,9 @@ export function outcomeWord(outcome: RunOutcome | null | undefined): string {
 }
 
 /** One step of a passage, as far as saying how and when it ended needs it. */
-export type PassageStep = { name: string; status?: string | null; endedAt?: string | null; endedAfterRun?: boolean };
+export type PassageStep = {
+  name: string; status?: string | null; endedAt?: string | null; endedAfterRun?: boolean; errorCount?: number | null;
+};
 
 /** A medium's passage, as far as saying whether it stayed blocked, or failed after it ended, needs it. */
 type Passage = { outcome?: RunOutcome | null; endedAt?: string | null; steps?: PassageStep[] };
@@ -102,6 +104,36 @@ export function blockedStep(run: Passage): string | null {
   return run.steps?.find((step) => step.status === BLOCKED)?.name ?? null;
 }
 
+/** The word of a passage, or of a step, that went to its end with items in error, how many it was. */
+const WITH_ERRORS = "withErrors";
+
+/** What the server serves for a passage, or a step, that went to its end without doing all it was asked. */
+const INCOMPLETE = "incomplete";
+
+/**
+ * How a step ended, in words: one that went to its end says how many of its items were in error.
+ *
+ * @param step The step, its status served.
+ * @returns The `fr.json` key and its values.
+ */
+export function stepOutcome(step: PassageStep): { word: string; params?: { count: number } } {
+  const count = step.errorCount ?? 0;
+  return step.status === INCOMPLETE && count > 0
+    ? { word: `screens.run.stepStatus.${WITH_ERRORS}`, params: { count } }
+    : { word: `screens.run.stepStatus.${step.status}` };
+}
+
+/**
+ * How many items a passage that went to its end counted in error.
+ *
+ * @param run The passage.
+ * @returns The count; zero for a passage that ended any other way.
+ */
+export function itemsInError(run: Passage): number {
+  if (run.outcome !== INCOMPLETE) return 0;
+  return (run.steps ?? []).reduce((count, step) => count + (step.errorCount ?? 0), 0);
+}
+
 /**
  * The word and the tone a passage is said in.
  *
@@ -112,7 +144,7 @@ export function blockedStep(run: Passage): string | null {
  * @returns The `fr.json` key, the tone and the key's values when it takes some; undefined while it says no outcome.
  */
 export function passageOutcome(run: Passage):
-    { word: string; tone: (typeof OUTCOME_TONE)[RunOutcome]; params?: Record<string, string> } | undefined {
+    { word: string; tone: (typeof OUTCOME_TONE)[RunOutcome]; params?: Record<string, string | number> } | undefined {
   if (!run.outcome) return undefined;
   // THE OUTCOME IS NOT REWRITTEN BY WHAT CAME AFTER IT (row 904, the auditor's ruling), and it is not said bare
   // either: a passage that succeeded and whose step failed, or stayed blocked, later reads both, with that end's hour where it is served.
@@ -128,5 +160,7 @@ export function passageOutcome(run: Passage):
   if (run.outcome === "success" && blockedStep(run) !== null) {
     return { word: `screens.run.outcome.${BLOCKED}`, tone: "warning" };
   }
+  const count = itemsInError(run);
+  if (count > 0) return { word: `screens.run.outcome.${WITH_ERRORS}`, tone: OUTCOME_TONE[INCOMPLETE], params: { count } };
   return { word: outcomeWord(run.outcome), tone: OUTCOME_TONE[run.outcome] };
 }

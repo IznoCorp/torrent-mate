@@ -1703,6 +1703,8 @@
         "incomplete": "incomplete",
         "warned": "with warnings",
         "blocked": "blocked",
+        "withErrors_one": "finished, {{count}} in error",
+        "withErrors_other": "finished, {{count}} in error",
         "lateFailure": "succeeded, then {{step}} failed",
         "lateFailureAt": "succeeded, then {{step}} failed, {{time}}",
         "lateBlocked": "succeeded, then {{step}} got blocked",
@@ -1734,6 +1736,8 @@
         "running": "Step in progress",
         "unknown": "—",
         "blocked": "blocked",
+        "withErrors_one": "finished, {{count}} in error",
+        "withErrors_other": "finished, {{count}} in error",
         "unfinished": "not finished",
         "incomplete": "incomplete",
         "warned": "with warnings"
@@ -5757,6 +5761,10 @@
         "job": {
           "title": "Scheduled job failed",
           "body": "The job “{{job}}” failed. See System."
+        },
+        "with_errors": {
+          "title": "Pipeline finished with errors",
+          "body": "Finished, {{count}} in error. See System."
         }
       },
       "disk_full": {
@@ -5862,7 +5870,7 @@
       "system": {
         "run_failed": {
           "label": "Pipeline or job failed",
-          "description": "A pipeline step or a scheduled job fails."
+          "description": "A pipeline step or a scheduled job fails, or a run finishes with items in error."
         },
         "disk_full": {
           "label": "Disk almost full",

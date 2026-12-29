@@ -1703,6 +1703,8 @@
         "incomplete": "incomplet",
         "warned": "avec alertes",
         "blocked": "bloqué",
+        "withErrors_one": "terminé, {{count}} en erreur",
+        "withErrors_other": "terminé, {{count}} en erreur",
         "lateFailure": "réussi, puis {{step}} a échoué",
         "lateFailureAt": "réussi, puis {{step}} a échoué, {{time}}",
         "lateBlocked": "réussi, puis {{step}} s'est bloquée",
@@ -1734,6 +1736,8 @@
         "running": "Étape en cours",
         "unknown": "—",
         "blocked": "bloquée",
+        "withErrors_one": "terminée, {{count}} en erreur",
+        "withErrors_other": "terminée, {{count}} en erreur",
         "unfinished": "non terminée",
         "incomplete": "incomplète",
         "warned": "avec alertes"
@@ -5757,6 +5761,10 @@
         "job": {
           "title": "Tâche planifiée en échec",
           "body": "La tâche « {{job}} » a échoué. Voir Système."
+        },
+        "with_errors": {
+          "title": "Pipeline terminé avec des erreurs",
+          "body": "Terminé, {{count}} en erreur. Voir Système."
         }
       },
       "disk_full": {
@@ -5862,7 +5870,7 @@
       "system": {
         "run_failed": {
           "label": "Pipeline ou tâche en échec",
-          "description": "Une étape du pipeline ou une tâche planifiée échoue."
+          "description": "Une étape du pipeline ou une tâche planifiée échoue, ou un passage se termine avec des éléments en erreur."
         },
         "disk_full": {
           "label": "Disque presque plein",

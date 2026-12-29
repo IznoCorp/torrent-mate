@@ -68,8 +68,8 @@ _MAINTENANCE: Final = "maintenance"
 class RunOutcome(StrEnum):
     """How a run ended, or that it has not (the contract's ``RunOutcome``).
 
-    ``incomplete`` is a run that did not fail and did not do all it was asked: it deferred items, or
-    could not read a disk. ``warned`` is a check that ran to its end and found something to look at.
+    ``incomplete`` is a run that did not fail and did not do all it was asked: it deferred items, could not
+    read a disk, or is a batch whose steps counted items in error. ``warned`` is a check that ran to its end and found something to look at.
     """
 
     SUCCESS = "success"

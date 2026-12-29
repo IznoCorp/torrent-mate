@@ -20,7 +20,7 @@ from types import TracebackType
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.history.uncoded import HEALTH_COMMAND, uncoded_failure
-from personalscraper.core.run_history_port import RunHistoryUnavailable
+from personalscraper.core.run_history_port import RunHistoryUnavailable, ended_as
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
@@ -70,7 +70,8 @@ class PipelineStepRecord:
 
     Attributes:
         name: The step.
-        status: How it ended (``success``, ``error``…), ``None`` when the entry names none.
+        status: How it ended (``success``, ``error``…), ``None`` when the entry names none; ``incomplete`` for a
+            success that counted items in error (:func:`ended_as`).
         success_count: What it did, ``None`` when the entry does not hold it.
         skip_count: What it skipped, likewise.
         error_count: What failed, likewise.
@@ -218,6 +219,7 @@ def _step_record(entry: dict[str, object], name: str) -> PipelineStepRecord:
     status = entry.get("status")
     raw_counts = entry.get("counts")
     opened = entry.get("wanted_ids")
+    errors = _count(entry.get("error_count"))
     counts = (
         {key: value for key, value in raw_counts.items() if isinstance(key, str) and _count(value) is not None}
         if isinstance(raw_counts, dict)
@@ -225,10 +227,10 @@ def _step_record(entry: dict[str, object], name: str) -> PipelineStepRecord:
     )
     return PipelineStepRecord(
         name=name,
-        status=status if isinstance(status, str) else None,
+        status=ended_as(status if isinstance(status, str) else None, errors),
         success_count=_count(entry.get("success_count")),
         skip_count=_count(entry.get("skip_count")),
-        error_count=_count(entry.get("error_count")),
+        error_count=errors,
         unmatched_count=_count(entry.get("unmatched_count")),
         counts=counts or None,
         started_at=_moment(entry.get("started_at")),
@@ -262,6 +264,18 @@ def _step_records(steps_json: str | None) -> tuple[PipelineStepRecord, ...]:
     )
 
 
+def _in_error(steps: tuple[PipelineStepRecord, ...]) -> int:
+    """How many items a run's steps counted in error.
+
+    Args:
+        steps: Its steps.
+
+    Returns:
+        The sum.
+    """
+    return sum(step.error_count or 0 for step in steps)
+
+
 def _run_row(row: sqlite3.Row) -> RunRow:
     """A ``pipeline_run`` row selected with ``_RUN_COLUMNS``, with or without its error and output.
 
@@ -290,7 +304,7 @@ def _run_row(row: sqlite3.Row) -> RunRow:
         dry_run=bool(row["dry_run"]),
         started_at=float(row["started_at"]),
         ended_at=_moment(row["ended_at"]),
-        outcome=None if row["outcome"] is None else str(row["outcome"]),
+        outcome=ended_as(None if row["outcome"] is None else str(row["outcome"]), _in_error(steps)),
         kind=kind,
         command=command,
         options_json=None if row["options_json"] is None else str(row["options_json"]),
@@ -394,13 +408,14 @@ class RunHistoryReader:
         ).fetchone()
         if row is None:
             return None
+        steps = _step_records(row["steps_json"])
         return PipelineRunRecord(
             run_uid=str(row["run_uid"]),
             trigger=str(row["trigger"]),
             started_at=float(row["started_at"]),
             ended_at=float(row["ended_at"]),
-            outcome=str(row["outcome"]),
-            steps=_step_records(row["steps_json"]),
+            outcome=ended_as(str(row["outcome"]), _in_error(steps)) or "",
+            steps=steps,
         )
 
     def history_page(
