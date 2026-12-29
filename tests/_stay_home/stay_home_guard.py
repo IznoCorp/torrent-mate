@@ -27,8 +27,8 @@ LEDGER = "TM_TESTS_STAY_HOME"
 OUTSIDE = "TM_TESTS_OUTSIDE"
 _REFUSED = "refused"
 _SERVED = "served"
-#: The frames of the tests' tools and of the one HTTP transport, which say nothing of who asked.
-_NOT_THE_ASKER = ("site-packages", "stay_home_guard", "/lib/python", "/api/transport/")
+#: The frames of the tests' tools, of the HTTP transport and of the metadata clients, which say nothing of who asked.
+_NOT_THE_ASKER = ("site-packages", "stay_home_guard", "/lib/python", "/api/transport/", "/api/metadata/")
 
 
 class OutsideConnection(ConnectionRefusedError):

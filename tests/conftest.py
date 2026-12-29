@@ -69,6 +69,7 @@ _os.environ["PERSONALSCRAPER_ENV"] = "prod"
 import inspect
 import logging
 import os
+import socket
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
@@ -844,6 +845,17 @@ def _connections_ledger(tmp_path_factory: pytest.TempPathFactory) -> None:
         tmp_path_factory: Session-scoped factory for temporary directories.
     """
     stay_home_guard.open_ledger(tmp_path_factory.mktemp("stay-home"))
+
+
+@pytest.fixture
+def dead_host() -> str:
+    """Give the address of a server that is there no more: the test opened its port, then closed it.
+
+    Returns:
+        Its base URL, which refuses every connection.
+    """
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        return f"http://127.0.0.1:{server.getsockname()[1]}"
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)

@@ -10,7 +10,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from personalscraper.api._contracts import ApiError
 from personalscraper.app import composition
 from personalscraper.app.accounts.actor import RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
@@ -26,37 +25,10 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.http_v1.app import create_v1_app
 from personalscraper.http_v1.perimeter import ActorResolver
 from personalscraper.http_v1.session_cookie import SESSION_COOKIE
+from tests._doubles.metadata_providers import ProvidersThatKnowNothing
 
 #: The role an ordinary role with listed rights is created as, in ``v1_client``.
 LISTED_ROLE_ID = "role-listed"
-
-
-class _KnowsNothing:
-    """TMDB and TVDB as they answer about a medium neither knows: no result to a search, « not found » to an id."""
-
-    def _none(self, *_args: object, **_kwargs: object) -> list[object]:
-        return []
-
-    def _not_found(self, *_args: object, **_kwargs: object) -> object:
-        raise ApiError(provider="test", http_status=404, message="not found")
-
-    search_movie = search_tv = search_series = _none
-    get_movie = get_tv = get_series = _not_found
-
-
-class _KnowsNothingRegistry:
-    """The metadata providers of the process, both of them knowing nothing."""
-
-    def get(self, _provider: str) -> _KnowsNothing:
-        """Return a provider's client.
-
-        Returns:
-            It.
-        """
-        return _KnowsNothing()
-
-    def close(self) -> None:
-        """Hold nothing to close."""
 
 
 @pytest.fixture(autouse=True)
@@ -68,7 +40,7 @@ def _providers_that_know_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     Args:
         monkeypatch: pytest's.
     """
-    monkeypatch.setattr(composition, "_build_library_registry", lambda *_args, **_kwargs: _KnowsNothingRegistry())
+    monkeypatch.setattr(composition, "_build_library_registry", lambda *_args, **_kwargs: ProvidersThatKnowNothing())
 
 
 @pytest.fixture
