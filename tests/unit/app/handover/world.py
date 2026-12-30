@@ -96,6 +96,8 @@ class Client:
         self.items: dict[str, TorrentItem] = {}
         self.moves: list[tuple[tuple[str, ...], Path]] = []
         self.refuse_move = False
+        #: Torrents whose client entry keeps its old place after a move.
+        self.stalled: set[str] = set()
 
     def add(self, info_hash: str, content: Path, *, progress: float = 1.0, size: int = 4096) -> None:
         """Add a torrent with its file on the disk.
@@ -140,7 +142,8 @@ class Client:
             target = location / item.content_path.name
             if item.content_path.exists():
                 os.rename(item.content_path, target)
-            self.items[one] = _with(item, content_path=target, save_path=str(location))
+            if one not in self.stalled:
+                self.items[one] = _with(item, content_path=target, save_path=str(location))
 
     def add_tags(self, info_hash: str, tags: Sequence[str]) -> None:
         """Add tags."""
@@ -207,6 +210,19 @@ class World:
     def downloads(self) -> Path:
         """The preprod's complete folder."""
         return self.preprod.config.paths.torrent_complete_dir
+
+    def sign_in_to_production(self, account_id: str, name: str, email: str, plex_id: int) -> None:
+        """Give production an account it lacked.
+
+        Args:
+            account_id: Its key.
+            name: Its name.
+            email: Its e-mail.
+            plex_id: Its Plex id.
+        """
+        app = AppStore(self.prod.stores.app_db)
+        _account(app, account_id, name, email, plex_id)
+        app.close()
 
     def index(self) -> None:
         """Index both libraries, as each environment's scan did."""

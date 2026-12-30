@@ -404,7 +404,8 @@ included) or an ISO date.
 - **A follow** leaves when it is standing, was asked for from the cut on and somebody asks for it. Its row, its requesters and
   what it still wants are copied; production's follow of the same medium keeps its own values and gains the requesters.
   Accounts are matched by Plex id, else by e-mail: one not signed in to production, or two different answers, **holds** the
-  follow, named. It is carried by a later run, once that person has signed in; the media do not wait for it.
+  follow, named. It is carried by a later run, once that person has signed in, running or paused as its owner left it; the media do
+  not wait for it.
 - The preprod's history (runs, journeys, closed obligations of removed media) stays.
 
 **What it does.**
@@ -424,7 +425,8 @@ included) or an ISO date.
 
 **Before the first write** it copies production's stores into a `reprise-before-<date>/` folder, which it prints.
 `handover.json` in production's data folder holds each folder filed (from, to, its files) and each torrent's former save path
-and tags. A run cut anywhere is run again. `--verify` is for right after: it checks each file at its new place, each torrent's
+and tags. A run cut anywhere is run again, and so is a run after `--undo`: a number the first run writes in `acquire.db`'s
+header tells the stores were put back, and the follows are carried again. `--verify` is for right after: it checks each file at its new place, each torrent's
 marks and debt, each follow and requester, and writes nothing.
 
 **Going back** before D12: the `--undo` of D8b restores the stores, never the files. Each folder is moved back to the `source`

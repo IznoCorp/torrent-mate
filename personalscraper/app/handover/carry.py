@@ -12,12 +12,13 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import sqlite3
 import tempfile
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import closing, contextmanager, nullcontext, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Protocol
@@ -156,9 +157,17 @@ def read_journal(prod: Side) -> dict[str, Any]:
         prod: Production.
 
     Returns:
-        ``titles``, ``torrents``, ``follows`` and ``aside``; empty before the first run.
+        ``titles``, ``torrents``, ``follows``, ``paused`` (the preprod follows the handover paused itself),
+        ``token`` and ``aside``; empty before the first run.
     """
-    empty: dict[str, Any] = {"titles": {}, "torrents": {}, "follows": {}, "aside": None}
+    empty: dict[str, Any] = {
+        "titles": {},
+        "torrents": {},
+        "follows": {},
+        "paused": [],
+        "token": None,
+        "aside": None,
+    }
     path = journal_path(prod)
     if not path.is_file():
         return empty
@@ -522,6 +531,29 @@ def _carry_follow(conn: sqlite3.Connection, follow: Follow) -> int:
     return followed_id
 
 
+def _check_stores(prod: Side, journal: dict[str, Any], report: Report) -> None:
+    """Forget what the journal says was carried when production's store no longer holds it.
+
+    The number of the first run is written in ``acquire.db``'s header. ``reprise --undo`` puts back a store
+    without it, while the journal stays: its follows are then carried again. A follow somebody removed in
+    production since is not: the number is still there.
+
+    Args:
+        prod: Production.
+        journal: The journal.
+        report: What the run says.
+    """
+    with closing(open_db(prod.stores.acquire_db)) as conn:
+        held = conn.execute("PRAGMA application_id").fetchone()[0]
+        if journal["token"] is None or held != journal["token"]:
+            if journal["follows"]:
+                report.say("production's stores were put back since the last run: its follows are carried again")
+                journal["follows"] = {}
+            journal["token"] = 1 + secrets.randbelow(2**31 - 1)
+            atomic_write_json(journal_path(prod), journal)
+            conn.execute(f"PRAGMA application_id = {int(journal['token'])}")
+
+
 def _carry_follows(prod: Side, follows: Sequence[Follow], journal: dict[str, Any], report: Report) -> dict[int, int]:
     """Write every follow that leaves.
 
@@ -543,6 +575,9 @@ def _carry_follows(prod: Side, follows: Sequence[Follow], journal: dict[str, Any
                 # The preprod's row is paused since: what was carried is production's now.
                 where[follow.row["id"]] = done
                 continue
+            if follow.row["id"] in journal["paused"]:
+                # Paused by an earlier run, not by its owner: it is carried as it stood.
+                follow = replace(follow, row={**follow.row, "active": 1})
             conn.execute("BEGIN IMMEDIATE")
             try:
                 followed_id = _carry_follow(conn, follow)
@@ -577,13 +612,16 @@ def rebased(path: str | None, journal: dict[str, Any]) -> str | None:
     return path
 
 
-def move_refusal(item: TorrentItem, old_root: Path, new_root: Path) -> tuple[Path | None, str]:
+def move_refusal(
+    item: TorrentItem, old_root: Path, new_root: Path, *, arrived: Collection[str] = ()
+) -> tuple[Path | None, str]:
     """Where a torrent's files would go, or why they stay.
 
     Args:
         item: The torrent.
         old_root: The preprod's complete folder.
         new_root: Production's.
+        arrived: Files already where another torrent of the same files put them, by real path.
 
     Returns:
         The new save path and ``""``; ``None`` and ``""`` when it is under production's already; else
@@ -598,8 +636,9 @@ def move_refusal(item: TorrentItem, old_root: Path, new_root: Path) -> tuple[Pat
     if not new.is_dir() or new.stat().st_dev != old.stat().st_dev:
         return None, "the two complete folders are not on one volume, the move would copy"
     target = new / save.relative_to(old)
-    if item.content_path is not None and os.path.lexists(target / Path(item.content_path).name):
-        return None, f"production already holds a file named {Path(item.content_path).name}"
+    moved = None if item.content_path is None else target / Path(item.content_path).name
+    if moved is not None and str(moved) not in arrived and os.path.lexists(moved):
+        return None, f"production already holds a file named {moved.name}"
     return target, ""
 
 
@@ -720,9 +759,44 @@ def _recorded_paths(preprod: Side, info_hash: str) -> list[str]:
     return [row["dispatch_path"] for row in found if row["dispatch_path"]]
 
 
+def _files_key(item: TorrentItem, roots: tuple[Path, Path]) -> str:
+    """What names a torrent's files wherever the handover left them.
+
+    Args:
+        item: The torrent.
+        roots: The preprod's complete folder, then production's.
+
+    Returns:
+        Their path below either folder; the torrent's own hash when the client gives none.
+    """
+    if item.content_path is None:
+        return item.hash.lower()
+    real = Path(os.path.realpath(item.content_path))
+    for root in roots:
+        base = Path(os.path.realpath(root))
+        if real.is_relative_to(base):
+            return str(real.relative_to(base))
+    return str(real)
+
+
+def _group(item: TorrentItem, roots: tuple[Path, Path], client: TorrentClient) -> dict[str, TorrentItem]:
+    """A torrent and every torrent of the preprod's on the same files, as the client says them now.
+
+    Args:
+        item: The torrent.
+        roots: The preprod's complete folder, then production's.
+        client: The preprod's client.
+
+    Returns:
+        Lower-case hash to torrent.
+    """
+    key = _files_key(item, roots)
+    shared = {one.hash.lower(): one for one in client.get_completed() if _files_key(one, roots) == key}
+    return {**shared, item.hash.lower(): item}
+
+
 def _move_files(
-    item: TorrentItem,
-    group: set[str],
+    group: dict[str, TorrentItem],
     hashes: set[str],
     roots: tuple[Path, Path],
     client: TorrentClient,
@@ -730,11 +804,10 @@ def _move_files(
     timeout: float,
     sleep: Callable[[float], None],
 ) -> tuple[bool, str]:
-    """Move a torrent's files under production's complete folder, with every torrent that shares them.
+    """Move the files of torrents that share them under production's complete folder, all or none.
 
     Args:
-        item: The torrent.
-        group: Its hash and those of the preprod's on the same files.
+        group: The torrents on one set of files.
         hashes: Every torrent that leaves.
         roots: The preprod's complete folder, then production's.
         client: The preprod's client.
@@ -742,19 +815,169 @@ def _move_files(
         sleep: Waits.
 
     Returns:
-        Whether the handover of this torrent goes on, and why its files stay where they are (``""`` when moved).
+        Whether the handover of these torrents goes on, and why their files stay where they are (``""`` when
+        moved).
     """
-    target, why = move_refusal(item, *roots)
-    if target is None:
-        return True, why
-    if not group <= hashes:
+    arrived = {os.path.realpath(one.content_path) for one in group.values() if one.content_path is not None}
+    targets: dict[Path, list[str]] = {}
+    for info_hash, item in sorted(group.items()):
+        target, why = move_refusal(item, *roots, arrived=arrived)
+        if why:
+            return True, why
+        if target is not None:
+            targets.setdefault(target, []).append(info_hash)
+    if not targets:
+        return True, ""
+    if not set(group) <= hashes:
         return True, "another torrent that stays shares its files"
     try:
-        client.set_location(sorted(group), target)
-        return _moved(client, group, target, timeout=timeout, sleep=sleep), ""
-    except Exception as exc:  # noqa: BLE001 — whatever the client refuses, the torrent stays the preprod's
+        for target, members in targets.items():
+            client.set_location(members, target)
+        done = all(
+            _moved(client, set(members), target, timeout=timeout, sleep=sleep) for target, members in targets.items()
+        )
+    except Exception as exc:  # noqa: BLE001 — whatever the client refuses, the torrents stay the preprod's
         log.warning("app.handover.move_refused", error=str(exc))
         return False, ""
+    return done, ""
+
+
+def _move_noted(
+    prod: Side,
+    group: dict[str, TorrentItem],
+    members: set[str],
+    hashes: set[str],
+    roots: tuple[Path, Path],
+    client: TorrentClient,
+    journal: dict[str, Any],
+    *,
+    timeout: float,
+    sleep: Callable[[float], None],
+) -> tuple[bool, str]:
+    """Write where each torrent was, then move their files.
+
+    Args:
+        prod: Production, for the journal.
+        group: The torrents on one set of files.
+        members: Those of them that leave.
+        hashes: Every torrent that leaves.
+        roots: The preprod's complete folder, then production's.
+        client: The preprod's client.
+        journal: The journal.
+        timeout: Seconds the move is waited for.
+        sleep: Waits.
+
+    Returns:
+        As :func:`_move_files`.
+    """
+    for one in members:
+        item = group[one]
+        journal["torrents"].setdefault(
+            one, {"name": item.name, "save_path": item.save_path, "tags": list(item.tags), "stays": ""}
+        )
+    atomic_write_json(journal_path(prod), journal)
+    return _move_files(group, hashes, roots, client, timeout=timeout, sleep=sleep)
+
+
+def _hand_over(
+    preprod: Side,
+    prod: Side,
+    item: TorrentItem,
+    why: str,
+    journal: dict[str, Any],
+    follows: dict[int, int],
+    client: TorrentClient,
+    report: Report,
+) -> None:
+    """Write what a torrent owes in production, then give it production's marks.
+
+    Args:
+        preprod: The preprod.
+        prod: Production.
+        item: The torrent.
+        why: Why its files stayed where they are, ``""`` when they did not.
+        journal: The journal.
+        follows: Preprod follow id to production's.
+        client: The preprod's client.
+        report: What the run says.
+    """
+    scope = preprod.config.torrent.active_scope()
+    theirs = prod.config.torrent.active_scope()
+    assert scope is not None and theirs is not None
+    if why:
+        report.say(f"torrent {item.name}: its files stay where they are, {why}")
+    _carry_records(preprod, prod, item.hash.lower(), journal, follows, item.name)
+    client.add_tags(item.hash, theirs.grab_tags)
+    client.remove_tags(item.hash, scope.instance_tags)
+    # Last: while the category stands, a run again still finds the torrent the preprod's.
+    client.set_category(item.hash, "")
+    atomic_write_json(journal_path(prod), journal)
+    report.say(f"torrent handed over: {item.name}")
+
+
+def _carry_group(
+    preprod: Side,
+    prod: Side,
+    info_hash: str,
+    hashes: set[str],
+    pending: Sequence[Title],
+    journal: dict[str, Any],
+    follows: dict[int, int],
+    client: TorrentClient,
+    report: Report,
+    *,
+    timeout: float,
+    sleep: Callable[[float], None],
+) -> set[str]:
+    """Hand over one torrent, with every torrent that leaves on the same files.
+
+    Args:
+        preprod: The preprod.
+        prod: Production.
+        info_hash: The torrent.
+        hashes: Every torrent that leaves.
+        pending: The folders that leave and are not filed yet.
+        journal: The journal.
+        follows: Preprod follow id to production's.
+        client: The preprod's client.
+        report: What the run says.
+        timeout: Seconds a move is waited for.
+        sleep: Waits.
+
+    Returns:
+        The torrents dealt with, handed over or not.
+    """
+    scope = preprod.config.torrent.active_scope()
+    assert isinstance(scope, TorrentScope)
+    roots = (preprod.config.paths.torrent_complete_dir, prod.config.paths.torrent_complete_dir)
+    # Read now: an earlier torrent's move may have taken these files.
+    item = _found(client, {info_hash}).get(info_hash)
+    group = {} if item is None else _group(item, roots, client)
+    members = {info_hash, *(set(group) & hashes)}
+    names = {one: group[one].name if one in group else one[:8] for one in sorted(members)}
+    recorded = [path for one in members for path in _recorded_paths(preprod, one)]
+    if any(is_under(path, title.source) for path in recorded for title in pending):
+        for name in names.values():
+            report.problem(f"torrent {name}: its media is not filed, so it stays the preprod's. Run again.")
+        return members
+    if item is None or not item.category:
+        _carry_records(preprod, prod, info_hash, journal, follows, info_hash if item is None else item.name)
+        if item is None:
+            report.say(f"torrent {info_hash[:8]}: not in the client; its records carried")
+        return {info_hash}
+    if item.category != scope.category:
+        report.problem(f"torrent {item.name}: in the category {item.category}, neither side's; left")
+        return {info_hash}
+    goes, why = _move_noted(prod, group, members, hashes, roots, client, journal, timeout=timeout, sleep=sleep)
+    for one in sorted(members):
+        if goes:
+            journal["torrents"][one]["stays"] = why
+            _hand_over(preprod, prod, group[one], why, journal, follows, client, report)
+        else:
+            report.problem(
+                f"torrent {names[one]}: the client did not move it; it stays the preprod's, with its debt. Run again."
+            )
+    return members
 
 
 def _carry_torrents(
@@ -782,53 +1005,26 @@ def _carry_torrents(
         timeout: Seconds a move is waited for.
         sleep: Waits.
     """
-    scope = preprod.config.torrent.active_scope()
-    theirs = prod.config.torrent.active_scope()
-    assert isinstance(scope, TorrentScope) and theirs is not None
-    roots = (preprod.config.paths.torrent_complete_dir, prod.config.paths.torrent_complete_dir)
     hashes = set(selection.hashes) | set(journal["torrents"])
     if not hashes:
         return
-    found = _found(client, hashes)
-    mine = client.get_completed()
     pending = [one for one in selection.titles if journal["titles"].get(str(one.source), {}).get("state") != "moved"]
+    handled: set[str] = set()
     for info_hash in sorted(hashes):
-        item = found.get(info_hash)
-        if any(is_under(path, title.source) for path in _recorded_paths(preprod, info_hash) for title in pending):
-            name = info_hash[:8] if item is None else item.name
-            report.problem(f"torrent {name}: its media is not filed, so it stays the preprod's. Run again.")
-            continue
-        if item is None or not item.category:
-            name = info_hash if item is None else item.name
-            _carry_records(preprod, prod, info_hash, journal, follows, name)
-            if item is None:
-                report.say(f"torrent {info_hash[:8]}: not in the client; its records carried")
-            continue
-        if item.category != scope.category:
-            report.problem(f"torrent {item.name}: in the category {item.category}, neither side's; left")
-            continue
-        record = journal["torrents"].setdefault(
-            info_hash, {"name": item.name, "save_path": item.save_path, "tags": list(item.tags), "stays": ""}
-        )
-        atomic_write_json(journal_path(prod), journal)
-        shared = {one.hash.lower() for one in mine if one.content_path == item.content_path}
-        group = {info_hash} | (shared if item.content_path is not None else set())
-        goes, why = _move_files(item, group, hashes, roots, client, timeout=timeout, sleep=sleep)
-        if not goes:
-            report.problem(
-                f"torrent {item.name}: the client did not move it; it stays the preprod's, with its debt. Run again."
+        if info_hash not in handled:
+            handled |= _carry_group(
+                preprod,
+                prod,
+                info_hash,
+                hashes,
+                pending,
+                journal,
+                follows,
+                client,
+                report,
+                timeout=timeout,
+                sleep=sleep,
             )
-            continue
-        record["stays"] = why
-        if why:
-            report.say(f"torrent {item.name}: its files stay where they are, {why}")
-        _carry_records(preprod, prod, info_hash, journal, follows, item.name)
-        client.add_tags(item.hash, theirs.grab_tags)
-        client.remove_tags(item.hash, scope.instance_tags)
-        # Last: while the category stands, a run again still finds the torrent the preprod's.
-        client.set_category(item.hash, "")
-        atomic_write_json(journal_path(prod), journal)
-        report.say(f"torrent handed over: {item.name}")
 
 
 # -- The run ----------------------------------------------------------------------
@@ -903,16 +1099,21 @@ def preview_handover(
         report.problem(f"still running, --apply would refuse: {name}")
 
 
-def _pause_preprod(preprod: Side, ids: Sequence[int]) -> None:
+def _pause_preprod(preprod: Side, prod: Side, ids: Sequence[int], journal: dict[str, Any]) -> None:
     """Pause the preprod's follows that left, or whose media did: its library no longer holds them.
 
     Without this the preprod would ask again for what it just handed over.
 
     Args:
         preprod: The preprod.
+        prod: Production, for the journal.
         ids: Its follow ids.
+        journal: The journal: which of them ran until now, written before the pause.
     """
     with closing(open_db(preprod.stores.acquire_db)) as conn:
+        running = {row[0] for row in conn.execute("SELECT id FROM followed_series WHERE active = 1")}
+        journal["paused"] = sorted(set(journal["paused"]) | (running & set(ids)))
+        atomic_write_json(journal_path(prod), journal)
         for followed_id in ids:
             conn.execute("UPDATE followed_series SET active = 0 WHERE id = ?", (followed_id,))
 
@@ -961,13 +1162,14 @@ def apply_handover(
     # Made and migrated before anything is written into it.
     with closing(build_acquire_store(prod.config.acquire)) as store:
         store.follow.list_active()
+    _check_stores(prod, journal, report)
     follows = _carry_follows(prod, selection.follows, journal, report)
     _file_titles(prod, selection.titles, journal, settings, report, allow_copy=allow_copy, plex=plex)
     _carry_torrents(preprod, prod, selection, journal, follows, client, report, timeout=move_timeout, sleep=sleep)
     gone = {source for source, entry in journal["titles"].items() if entry["state"] == "moved"}
     paused = {int(one) for one in journal["follows"]}
     paused |= {one for source in gone for one in journal["titles"][source]["follows"]}
-    _pause_preprod(preprod, sorted(paused))
+    _pause_preprod(preprod, prod, sorted(paused), journal)
 
 
 # -- The check --------------------------------------------------------------------

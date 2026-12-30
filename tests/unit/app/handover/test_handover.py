@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from personalscraper.app.handover import carry
 from personalscraper.app.handover.selection import HandoverRefused
+from personalscraper.app.reprise.aside import undo_reprise
 from personalscraper.conf.models.config import Config
 from personalscraper.dispatch import _transfer
-from tests.unit.app.handover.world import AFTER, BEFORE, World, build, film, show
+from tests.unit.app.handover.world import AFTER, BEFORE, GUEST_PLEX, World, build, film, show
 
 SHOW = '{"tvdb_id": 101, "tmdb_id": null, "imdb_id": null}'
 FILM = '{"tvdb_id": null, "tmdb_id": 202, "imdb_id": null}'
@@ -162,6 +164,83 @@ def test_an_account_not_signed_in_to_production_holds_its_follow_not_its_media(w
     assert world.sql(world.prod, "acquire", "SELECT COUNT(*) FROM followed_series") == [(0,)]
     assert (world.prod_disk / "cat_tv_shows" / "Kitchen (2022)").is_dir()
     assert world.sql(world.preprod, "acquire", "SELECT active FROM followed_series") == [(0,)]
+
+    world.sign_in_to_production("account-prod-guest", "Guest", "g@x.test", GUEST_PLEX)
+    assert world.run().problems == []
+
+    # The pause was the handover's, not the guest's: production goes on looking for it.
+    assert world.sql(world.prod, "acquire", "SELECT active FROM followed_series") == [(1,)]
+    assert world.verify() == []
+
+
+def test_a_follow_its_owner_paused_stays_paused_across_runs(world: World) -> None:
+    """The handover gives back only the pause it put."""
+    world.follow(2, "Kitchen", SHOW, active=0)
+    world.index()
+
+    world.run()
+    world.run()
+
+    assert world.sql(world.prod, "acquire", "SELECT active FROM followed_series") == [(0,)]
+
+
+def test_a_run_after_the_undo_carries_the_follows_again(world: World) -> None:
+    """Production's stores are put back: what the journal calls done is no longer there."""
+    _populate(world)
+    world.run()
+    aside = json.loads((world.prod.config.paths.data_dir / "handover.json").read_text())["aside"]
+    (world.prod.config.paths.data_dir / ".tm-environment").write_text("prod", encoding="utf-8")
+    undo_reprise(world.prod.config, Path(aside))
+    assert world.sql(world.prod, "acquire", "SELECT COUNT(*) FROM followed_series") == [(0,)]
+
+    assert world.run().problems == []
+
+    assert world.sql(world.prod, "acquire", "SELECT title, active FROM followed_series") == [("Kitchen", 1)]
+    assert world.sql(world.prod, "acquire", "SELECT COUNT(*) FROM seed_obligation") == [(2,)]
+    assert world.verify() == []
+
+
+def _cross_seeded(world: World) -> None:
+    """The film's torrent seeded a second time, from the same file."""
+    folder = film(world.pre_disk, "Sight (2021)", 202)
+    world.follow(3, "Sight", FILM, kind="movie", removed=True)
+    world.filed("bbbb2222", folder, 3)
+    first = world.client.items["bbbb2222"]
+    world.client.items["cccc3333"] = replace(first, hash="cccc3333")
+    world.sql(
+        world.preprod,
+        "acquire",
+        "INSERT INTO staging_provenance (info_hash, followed_id, dispatch_path, dispatched_at, status)"
+        " VALUES ('cccc3333', 3, ?, ?, 'dispatched')",
+        str(folder),
+        AFTER,
+    )
+    world.index()
+
+
+def test_two_torrents_on_one_file_are_moved_once_and_both_handed_over(world: World) -> None:
+    """The second is not judged on where it was before the first moved them."""
+    _cross_seeded(world)
+
+    assert world.run().problems == []
+
+    assert not [line for line in world.lines if "stay where they are" in line]
+    assert [world.client.items[one].category for one in ("bbbb2222", "cccc3333")] == ["", ""]
+
+
+def test_a_move_half_reported_hands_over_both_or_neither(world: World) -> None:
+    """The file arrived and one of its two torrents does not say so yet: neither is handed over, then both."""
+    _cross_seeded(world)
+    world.client.stalled = {"cccc3333"}
+
+    report = world.run()
+
+    assert len(report.problems) == 2
+    assert [world.client.items[one].category for one in ("bbbb2222", "cccc3333")] == ["tm-preprod"] * 2
+
+    world.client.stalled = set()
+    assert world.run().problems == []
+    assert [world.client.items[one].category for one in ("bbbb2222", "cccc3333")] == ["", ""]
 
 
 def test_a_journey_still_running_refuses_the_run(world: World) -> None:
