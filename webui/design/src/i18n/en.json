@@ -128,7 +128,7 @@
       "cross_seed": "Cross-seed",
       "accepts_uploads": "Accepts uploads",
       "verify_seed_pure": "Check that a share stays intact",
-      "cutoff_days": "Time before a season not found is searched episode by episode",
+      "cutoff_days": "Time before searching otherwise: a season by its episodes, episodes by their season",
       "budget_seconds": "Time allowed for a search",
       "language": "Metadata language",
       "languages": "Accepted languages",

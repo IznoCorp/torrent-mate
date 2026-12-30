@@ -128,7 +128,7 @@
       "cross_seed": "Cross-seed",
       "accepts_uploads": "Accepte les uploads",
       "verify_seed_pure": "Vérifier qu'un partage reste intact",
-      "cutoff_days": "Délai avant de chercher une saison introuvable épisode par épisode",
+      "cutoff_days": "Délai avant de chercher autrement : une saison par ses épisodes, des épisodes par leur saison",
       "budget_seconds": "Temps accordé à une recherche",
       "language": "Langue des métadonnées",
       "languages": "Langues acceptées",

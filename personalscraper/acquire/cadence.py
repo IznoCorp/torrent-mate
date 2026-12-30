@@ -86,7 +86,8 @@ class Cadence:
         tiers: Ordered tuple of :class:`CadenceTier` (ascending max_age_s).
             Covers Hot, Warm, Cold in the canonical policy.
         cutoff_s: Age in seconds at or after which a season nothing was found for is split into its
-            episodes (``is_past_cutoff`` returns True). No request is ever dropped for its age: an
+            episodes, and the missing episodes of a mostly held one are asked as the whole season
+            (``is_past_cutoff`` returns True). No request is ever dropped for its age: an
             episode and a film past it go on being searched at the last tier's interval.
     """
 
