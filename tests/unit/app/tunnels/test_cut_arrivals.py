@@ -7,6 +7,7 @@ tracker, the provenance and the journey's store are real.
 from __future__ import annotations
 
 import itertools
+import os
 import shutil
 import time
 from collections.abc import Callable, Iterator
@@ -18,6 +19,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.api.torrent import TorrentUnreachableError
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.arrivals import ArrivalWatch, StagingTree
 from personalscraper.app.tunnels.folder_mark import bears, find_moved, mark_of
@@ -98,13 +100,13 @@ class _World:
         self.client.is_seeding.return_value = False
         self.authority.obligation_state.return_value = ObligationState.FREE
 
-    def run(self) -> TunnelRunOutcome:
-        """Run the journey through its ingest and its sort.
+    def kernels(self) -> EngineKernels:
+        """The engine's own steps over this world.
 
         Returns:
-            How it ended.
+            Them.
         """
-        kernels = EngineKernels(
+        return EngineKernels(
             config=self.config,
             settings=Settings(),
             event_bus=EventBus(),
@@ -114,7 +116,14 @@ class _World:
             destruction=RecordingJournal(),
             filings=self.store.tunnels,
         )
-        built = kernels.by_rung()
+
+    def run(self) -> TunnelRunOutcome:
+        """Run the journey through its ingest and its sort.
+
+        Returns:
+            How it ended.
+        """
+        built = self.kernels().by_rung()
         return run_tunnel(
             _ID,
             TunnelRunContext(
@@ -286,6 +295,85 @@ def test_a_staged_folder_that_is_not_the_torrents_is_never_taken_for_it(
 
     assert one.run() is TunnelRunOutcome.BLOCKED
     assert one.journey().block_reason is BlockReason.STEP_ERROR and staged.read_bytes() == b"other"
+
+
+@pytest.mark.parametrize("case", ["episode-folder", "episode-file"])
+@pytest.mark.parametrize(
+    "instant",
+    [
+        "personalscraper.sorter.run._record_sort_terminal",
+        "personalscraper.ingest.tracker.IngestTracker.prune_consumed_dest_paths",
+    ],
+    ids=["sorted-not-recorded", "sorted-not-kept"],
+)
+def test_an_episode_cut_at_its_sort_is_not_lost_when_a_sibling_works_on_the_show_first(
+    world: Callable[[str], _World], monkeypatch: pytest.MonkeyPatch, instant: str, case: str
+) -> None:
+    """The sibling's first step says where the episode is, before any of its steps puts it in its season's folder."""
+    one = world(case)
+    _cut(one, monkeypatch, instant)
+    sibling = Tunnel(id=TunnelId("journey-2"), created_at=950, updated_at=950, staging_path=str(one.root))
+    sibling.advance(Rung.CLEAN, 960)
+    one.store.tunnels.save(sibling)
+
+    one.kernels().by_rung()[Rung.CLEAN](sibling, one.root)
+
+    assert one.journey().staging_path == str(one.root) and one.journey().carried == ((1, 2),)
+    [current] = one.acquire.provenance._conn.execute("SELECT current_path FROM staging_provenance").fetchone()
+    assert current == str(one.root), "the filing would leave the seeding obligation with no path"
+    # What the sibling's scrape does next.
+    [video] = one.root.rglob("*.mkv")
+    (one.root / "Saison 01").mkdir()
+    video.rename(one.root / "Saison 01" / "S01E02 - Second.mkv")
+    for left in [each for each in one.root.iterdir() if each.name != "Saison 01"]:
+        shutil.rmtree(left)
+    assert one.run() is TunnelRunOutcome.DONE
+    one.assert_sorted()
+
+
+def test_the_room_a_cut_copy_took_is_counted_free_for_the_next(
+    world: Callable[[str], _World], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On a nearly full disk, the copy does not wait for the room its own leftover holds."""
+    one = world("film-folder")
+    _cut(one, monkeypatch, "personalscraper.ingest.ingest._verify_transfer")
+    ingest_dir = one.config.paths.staging_dir / "097-TEMP"
+    assert list(ingest_dir.glob(f"{STAGING_TMP_PREFIX}*"))
+    monkeypatch.setattr(
+        ingest_module, "_check_disk_space", lambda *_args: not list(ingest_dir.glob(f"{STAGING_TMP_PREFIX}*"))
+    )
+
+    assert one.run() is TunnelRunOutcome.DONE
+    one.assert_sorted()
+
+
+def test_a_client_away_while_the_place_is_proven_is_waited_for(
+    world: Callable[[str], _World], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It is the client that is away, which lifts alone: never a failure that asks for a hand."""
+    one = world("film-folder")
+    _cut(one, monkeypatch, "personalscraper.ingest.ingest._mark_taken")
+    one.client.get_content_path.side_effect = TorrentUnreachableError(
+        provider="qbittorrent", http_status=0, message="away"
+    )
+
+    assert one.run() is TunnelRunOutcome.BLOCKED
+    assert one.journey().block_reason is BlockReason.CLIENT_UNREACHABLE
+
+
+@pytest.mark.parametrize("instant", ["_record_staged", "_mark_taken"])
+def test_a_release_found_in_its_category_is_taken_up_after_a_cut(
+    world: Callable[[str], _World], monkeypatch: pytest.MonkeyPatch, instant: str
+) -> None:
+    """Its files had left the download for the staging already: the journey stands on them again."""
+    one = world("film-folder")
+    there = one.config.paths.staging_dir / "001-MOVIES" / _FILM
+    there.parent.mkdir(parents=True, exist_ok=True)
+    os.rename(one.download, there)
+    _cut(one, monkeypatch, f"personalscraper.ingest.ingest.{instant}")
+
+    assert one.run() is TunnelRunOutcome.DONE
+    assert one.journey().staging_path == str(there)
 
 
 def test_a_leftover_no_note_names_is_kept_and_the_copy_is_made_beside_it(tmp_path: Path) -> None:

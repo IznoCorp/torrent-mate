@@ -74,6 +74,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
@@ -160,10 +161,15 @@ MAX_UNREADABLE_ROW_READS: Final = 30
 MAX_CONSECUTIVE_TICK_FAILURES: Final = 30
 
 #: Attempts to start a request's worker that fail for a transient cause before it is abandoned
-#: (about ten seconds of admission ticks: an fd or memory shortage that lasts longer is not brief). As many for a
-#: tunnel whose worker starts and ends before its work, before the tunnel is blocked by hand with its reason: a
-#: settings file read while it is written passes, a broken one does not.
+#: (about ten seconds of admission ticks: an fd or memory shortage that lasts longer is not brief).
 MAX_WORKER_START_ATTEMPTS: Final = 5
+
+#: How long a tunnel whose worker starts and ends before its work is tried again by itself, before it is blocked by
+#: hand with its reason: settings being edited or synchronised are whole again within minutes, broken ones are not.
+FAILED_START_PATIENCE_S: Final = 3600.0
+
+#: The wait before the next try: it doubles from the first to the last of these.
+FAILED_START_WAITS_S: Final = (2.0, 300.0)
 
 #: How many requests of the jobs lane run at once: a long index never delays the hourly passes.
 JOBS_ROOM: Final = 2
@@ -381,6 +387,21 @@ def _settlement_of(code: int) -> Settlement:
     return Settlement.ERROR
 
 
+@dataclass(frozen=True)
+class _FailedStart:
+    """The tries of a tunnel's request whose workers ended before their work.
+
+    Attributes:
+        since: When the first one ended.
+        attempts: How many did.
+        next_at: When the next one may start.
+    """
+
+    since: float
+    attempts: int
+    next_at: float
+
+
 class Supervisor:
     """Holds the lease, admits each lane within its bound, settles its workers, and watches."""
 
@@ -467,7 +488,7 @@ class Supervisor:
         self._held_logged = False
         self._seen: set[str] = set()
         self._start_failures: dict[str, int] = {}
-        self._failed_starts: dict[str, int] = {}
+        self._failed_starts: dict[str, _FailedStart] = {}
         self._unreadable_reads: dict[str, int] = {}
         self._child_outlives_logged: set[str] = set()
         self._next_orphan_sweep = 0.0
@@ -1113,8 +1134,9 @@ class Supervisor:
         """Judge a tunnel's worker that ended by itself and left the tunnel on its way: it never did its work.
 
         A worker that climbed leaves its tunnel done, waiting, closed or blocked, and says a lock or a pause by an exit
-        code of its own. Put back in the queue :data:`MAX_WORKER_START_ATTEMPTS` times at most, counted by request; then
-        the tunnel is blocked by hand with its reason. Never settled over a tunnel on its way: nothing would start it.
+        code of its own. Put back in the queue, each try waiting longer than the last, for
+        :data:`FAILED_START_PATIENCE_S`; then the tunnel is blocked by hand with its reason, once. Never settled over
+        a tunnel on its way: nothing would start it.
 
         Args:
             request: The running request.
@@ -1128,22 +1150,48 @@ class Supervisor:
             return False
         if not self._tunnel_left_on_its_way(request):
             return False
-        attempt = self._failed_starts.get(request.uid, 0) + 1
         log.error(
             "supervisor.tunnel_worker_failed",
             uid=request.uid,
             tunnel_id=request.tunnel_job.tunnel_id,
             exit_code=code,
-            attempt=attempt,
         )
-        if attempt < MAX_WORKER_START_ATTEMPTS:
-            request.back_to_queue(WaitReason.WORKER_START_FAILED)
-            if self._store.runs.save(request):
-                self._failed_starts[request.uid] = attempt
-            return True
-        if self._block_not_started(request, attempt, unread=code == SETTINGS_EXIT):
-            self._failed_starts.pop(request.uid, None)
+        if not self._tried_again_later(request, now, unread=code == SETTINGS_EXIT):
             self._settle(request, _settlement_of(code), now, exit_code=code)
+        return True
+
+    def _tried_again_later(self, request: RunRequest, now: float, *, unread: bool) -> bool:
+        """Put back in the queue a tunnel's request whose worker did not start, or block its tunnel once it lasted.
+
+        Its next try waits longer than the last. A block that fails or is refused gives nothing up: the request stays
+        in the queue, and the next try asks the block again.
+
+        Args:
+            request: The running request.
+            now: The tick's epoch.
+            unread: Whether its worker said that the settings could not be read.
+
+        Returns:
+            Whether it is in the queue again; ``False`` once its tunnel is blocked, for the caller to settle it.
+        """
+        before = self._failed_starts.get(request.uid)
+        attempt = 1 if before is None else before.attempts + 1
+        since = now if before is None else before.since
+        if now - since >= FAILED_START_PATIENCE_S:
+            try:
+                blocked = self._block_not_started(request, attempt, unread=unread)
+            except Exception:  # what kept the worker from starting may keep the block from being written
+                log.exception("supervisor.tunnel_not_blocked", uid=request.uid)
+                blocked = False
+            if blocked:
+                self._failed_starts.pop(request.uid, None)
+                return False
+        first, longest = FAILED_START_WAITS_S
+        request.back_to_queue(WaitReason.WORKER_START_FAILED)
+        if self._store.runs.save(request):
+            self._failed_starts[request.uid] = _FailedStart(
+                since, attempt, now + min(longest, first * 2 ** (attempt - 1))
+            )
         return True
 
     def _block_not_started(self, request: RunRequest, attempts: int, *, unread: bool) -> bool:
@@ -1417,7 +1465,10 @@ class Supervisor:
         """
         runs = self._store.runs
         held = self._medium_held(lane)
-        head = self._head(lane, held)
+        # One whose worker ended before its work waits for its next try, and takes nobody's place meanwhile.
+        later = {uid for uid, failed in self._failed_starts.items() if failed.next_at > now}
+        passed = held | later
+        head = self._head(lane, passed)
         reason = WaitReason.BEHIND_RUN
         while head is not None and len(runs.running(lane)) < self._room(lane):
             blocker = self._blocker(lane)
@@ -1426,12 +1477,13 @@ class Supervisor:
                 break
             if not self._start(head, now):
                 return
-            head = self._head(lane, held)
+            head = self._head(lane, passed)
         if lane in (Lane.TUNNEL, Lane.JOBS, Lane.CROSS_SEED, Lane.ACTS):
             # One waiting on a held folder waits behind the run that holds it, whatever stops the lane.
             on_held = WaitReason.ITEMS_HELD if lane is Lane.ACTS else WaitReason.BEHIND_RUN
             for waiting in runs.queued(lane):
-                self._wait(waiting, on_held if waiting.uid in held else reason)
+                other = WaitReason.WORKER_START_FAILED if waiting.uid in later else reason
+                self._wait(waiting, on_held if waiting.uid in held else other)
         elif head is not None:
             self._wait(head, reason)
 
@@ -1597,6 +1649,14 @@ class Supervisor:
             now: The tick's epoch.
             exc: Why the start failed.
         """
+        if self._tunnel_left_on_its_way(request):
+            log.error("supervisor.worker_start_failed", uid=request.uid, kind=request.kind, error=str(exc))
+            if self._tried_again_later(request, now, unread=False):
+                return
+            request.back_to_queue(WaitReason.WORKER_START_FAILED)
+            request.abandon(now)
+            self._save_settled(request, Settlement.ABANDONED, now, exit_code=None)
+            return
         transient = isinstance(exc, OSError) and exc.errno in _TRANSIENT_START_ERRNOS
         attempt = self._start_failures.get(request.uid, 0) + 1
         log.error(
@@ -1613,8 +1673,6 @@ class Supervisor:
             self._store.runs.save(request)
             return
         self._start_failures.pop(request.uid, None)
-        if self._tunnel_left_on_its_way(request):
-            self._block_not_started(request, attempt, unread=False)
         request.abandon(now)
         self._save_settled(request, Settlement.ABANDONED, now, exit_code=None)
 

@@ -18,7 +18,7 @@ from pathlib import Path
 from personalscraper.app.tunnels.model import Tunnel
 from personalscraper.logger import get_logger
 
-__all__ = ["bears", "find_marked", "find_moved", "holds_marked", "interrupted_marks", "mark_of"]
+__all__ = ["bears", "find_marked", "find_marked_in", "find_moved", "holds_marked", "interrupted_marks", "mark_of"]
 
 log = get_logger(__name__)
 
@@ -118,11 +118,26 @@ def find_moved(categories: Iterable[Path], mark: str) -> Path | None:
         except OSError:
             continue
         for one in there:
-            if bears(one, mark):
-                return one
-            if holds_marked(one, (mark,)):
-                return next((inner for inner in one.iterdir() if bears(inner, mark)), None)
+            if (found := find_marked_in(one, mark)) is not None:
+                return found
     return None
+
+
+def find_marked_in(folder: Path, mark: str) -> Path | None:
+    """Find a medium that is a folder, or lies directly in it.
+
+    Args:
+        folder: The folder.
+        mark: What proves the medium.
+
+    Returns:
+        The medium; ``None`` when neither is proven to be it.
+    """
+    if bears(folder, mark):
+        return folder
+    if not holds_marked(folder, (mark,)):
+        return None
+    return next((inner for inner in folder.iterdir() if bears(inner, mark)), None)
 
 
 def holds_marked(folder: Path, marks: tuple[str, ...]) -> bool:
