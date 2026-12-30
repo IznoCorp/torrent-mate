@@ -1,6 +1,6 @@
 // What a CLOSED tunnel's card says and offers (Q8, Q9; maquette-blocked §
 // 1.5, § 1.6) — the acquisition card's own reason line, chip and foot, fed by
-// the closure the queue serves until the account has seen it. Nothing here is
+// the closure the queue serves until somebody it is about has seen it. Nothing here is
 // drawn: `card-markup.ts` draws it, as it draws every card.
 //
 // ITS OWN FILE on a SUBJECT — what a closure says — and because the card's

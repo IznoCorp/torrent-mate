@@ -120,7 +120,7 @@ const dayAndMonthFormats = new Map<string, Intl.DateTimeFormat>();
  * @param instant The instant.
  * @returns Them, in the interface's language.
  */
-function dayAndMonth(instant: Date): string {
+export function dayAndMonth(instant: Date): string {
   let format = dayAndMonthFormats.get(i18next.language);
   if (format === undefined) {
     format = new Intl.DateTimeFormat(i18next.language, { day: "numeric", month: "long" });

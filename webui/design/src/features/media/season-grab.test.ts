@@ -5,7 +5,10 @@
 // is the follow the verb reads; the followed leg holds the count sentence, the
 // one-off leg the sentence naming « En cours », and each names its key's text.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { QueryClient } from "@tanstack/react-query";
+import { flightOf } from "../../lib/acts-in-flight";
 import i18next from "../../lib/unit-words";
+import { seasonAskKey } from "./season-ask-key";
 
 const shown: string[] = [];
 let followed: string[] = [];
@@ -30,7 +33,7 @@ vi.mock("../../lib/shell-doors", () => ({
   },
 }));
 
-const { grabSeason } = await import("./season-grab");
+const { askForSeason, grabSeason } = await import("./season-grab");
 
 describe("grabSeason's sentence", () => {
   beforeEach(() => {
@@ -58,5 +61,25 @@ describe("grabSeason's sentence", () => {
     followed = ["Silo"];
     await grabSeason("Silo", 5, "tvdb:1");
     expect(shown).toEqual([i18next.t("verbs.media.seasonAsked", { season: 5, count: 23, title: "Silo" })]);
+  });
+});
+
+describe("askForSeason", () => {
+  it("keeps the season asked until the queue, which holds its card, is read again", async () => {
+    let read = (): void => undefined;
+    const client = {
+      invalidateQueries: () => new Promise<void>((resolve) => { read = resolve; }),
+      refetchQueries: () => Promise.resolve(),
+      setQueryData: () => undefined, getQueryData: () => undefined, removeQueries: () => undefined,
+    } as unknown as QueryClient;
+
+    const ask = askForSeason(client, "Silo", 6, "tvdb:1");
+    await new Promise((settled) => setTimeout(settled, 0));
+    expect(shown.length).toBeGreaterThan(0);
+    expect(flightOf(seasonAskKey("tvdb:1", 6))).toBeDefined();
+
+    read();
+    await ask;
+    expect(flightOf(seasonAskKey("tvdb:1", 6))).toBeUndefined();
   });
 });

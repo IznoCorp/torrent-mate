@@ -51,9 +51,9 @@ describe("grabSeason refused", () => {
     refusal = { status: 409, title: "no", detail: "no", code: "acquisition.season_unknown" };
     let reported = 0;
 
-    await grabSeason("Silo", 5, "tvdb:1", () => {
+    await grabSeason("Silo", 5, "tvdb:1", { onUnknown: () => {
       reported += 1;
-    });
+    } });
 
     expect(shown).toEqual([i18next.t("verbs.media.seasonUnknown", { season: 5, title: "Silo" })]);
     expect(shown[0]).toContain("liste des épisodes"); // french-ok: the sentence, asserted as drawn
@@ -64,9 +64,9 @@ describe("grabSeason refused", () => {
     refusal = { status: 409, title: "no", detail: "no", code: "follow.ambiguous" };
     let reported = 0;
 
-    await grabSeason("Silo", 5, "tvdb:1", () => {
+    await grabSeason("Silo", 5, "tvdb:1", { onUnknown: () => {
       reported += 1;
-    });
+    } });
 
     expect(shown).toEqual([i18next.t("verbs.media.seasonRefused", { season: 5, title: "Silo" })]);
     expect(reported).toBe(0);

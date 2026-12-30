@@ -34,6 +34,7 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import JobKind, RunKind, Settlement
 from personalscraper.app.supervisor.requesters import AcquireRequesters
 from personalscraper.app.supervisor.service import RunService
+from personalscraper.app.tunnels.facts import AcquireFacts, queued_follow_passes, searches_under_way
 from personalscraper.app.tunnels.film_ending import FilmJourneys
 from personalscraper.app.tunnels.on_its_way import OnItsWay
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -327,6 +328,16 @@ class FollowWorld:
         self.search_fire: Callable[[float], int | None] = int
         #: What the provider answers of a show asked for now: nothing by default.
         self.read_show: Callable[[MediaRef, str, date], SeriesCatalog | None] = lambda ref, title, today: None
+        facts = AcquireFacts(
+            open_store=self.open_store,
+            name_of=lambda account: (str(account), False),
+            owner=lambda: OWNER,
+            queued_follows=lambda: queued_follow_passes(self.app_store.runs),
+            searches=lambda: searches_under_way(self.app_store.runs),
+        )
+        self.on_its_way = OnItsWay(
+            app_db=tmp_path / "app.db", acquire_db=self.acquire_db, asked=lambda: facts.asked_seasons()
+        )
         self.follows = FollowService(
             never_taken=self._never_taken,
             open_store=self.open_store,
@@ -342,7 +353,7 @@ class FollowWorld:
             search_fire=lambda due: self.search_fire(due),
             held_films=self.held_films,
             journeys=FilmJourneys(tmp_path / "app.db"),
-            on_its_way=OnItsWay(app_db=tmp_path / "app.db", acquire_db=self.acquire_db).read,
+            on_its_way=self.on_its_way.read,
             read_show=lambda ref, title, today: self.read_show(ref, title, today),
         )
         self.seasons = SeasonAsk(
@@ -353,6 +364,7 @@ class FollowWorld:
             runs=self.runs,
             owner=lambda: OWNER,
             bus=self.bus,
+            on_its_way=self.on_its_way.taken_now,
             clock=lambda: self.clock,
             today=lambda: TODAY,
         )
@@ -361,7 +373,7 @@ class FollowWorld:
             open_ownership=lambda: self.ownership,
             owner=lambda: OWNER,
             today=lambda: TODAY,
-            on_its_way=OnItsWay(app_db=tmp_path / "app.db", acquire_db=self.acquire_db).read,
+            on_its_way=self.on_its_way.read,
         )
 
     def delete_account(self, account: AccountId) -> None:
