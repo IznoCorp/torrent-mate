@@ -288,6 +288,7 @@ def test_an_episode_asks_no_whole_season_two_episodes_of_which_come(
 
 def test_the_composed_context_reads_what_comes(world: World, test_config: Config) -> None:
     """What every command and pass is built with reads the journeys, a torrent added by hand included."""
+    world.follow("movie")
     acquire_config = test_config.acquire.model_copy(update={"db_path": world.root / "acquire.db"})
     config = test_config.model_copy(update={"acquire": acquire_config})
     config.app_db_path.parent.mkdir(parents=True, exist_ok=True)
