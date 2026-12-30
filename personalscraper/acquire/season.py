@@ -29,7 +29,21 @@ if TYPE_CHECKING:
 
 log = get_logger("acquire.season")
 
-__all__ = ["SeasonRecovery", "without_covered"]
+__all__ = ["SeasonRecovery", "covers_its_episodes", "without_covered"]
+
+
+def covers_its_episodes(row: WantedItem) -> bool:
+    """Tell whether a season row stands for its season's episodes: while it is open, and no longer.
+
+    A season fallen back to its episodes handed the request to them, whatever torrent it still holds.
+
+    Args:
+        row: A wanted row, of any kind.
+
+    Returns:
+        ``True`` for a season row whose status is in :data:`OPEN_WANTED_STATUSES`.
+    """
+    return row.kind == "season" and row.status in OPEN_WANTED_STATUSES
 
 
 def without_covered(items: Iterable[WantedItem], held_for_a_person: Collection[int]) -> list[WantedItem]:
@@ -40,14 +54,14 @@ def without_covered(items: Iterable[WantedItem], held_for_a_person: Collection[i
     person's choice waits on them: both stay.
 
     Args:
-        items: Open wanted rows, of any follow.
+        items: Wanted rows, of any follow; a season row that is open no more covers nothing.
         held_for_a_person: The rows whose last grab attempt waits on a person (``HOLD_REASONS``).
 
     Returns:
         The others, in their order.
     """
     rows = list(items)
-    covered = {(one.followed_id, one.season) for one in rows if one.kind == "season"}
+    covered = {(one.followed_id, one.season) for one in rows if covers_its_episodes(one)}
     return [
         one
         for one in rows
@@ -73,7 +87,7 @@ class SeasonRecovery:
         """Return the open season wanted covering this follow's season, if any.
 
         The follow's season rows are read whole (a handful per follow) and the open one picked
-        here, so the rule « open » is :data:`OPEN_WANTED_STATUSES` and nothing else.
+        here, by the one rule :func:`covers_its_episodes`.
 
         Args:
             followed_id: The follow the episode belongs to.
@@ -85,7 +99,7 @@ class SeasonRecovery:
         if season is None:
             return None
         for row in self._store.wanted.list_for_followed(followed_id, kind="season"):
-            if row.season == season and row.status in OPEN_WANTED_STATUSES:
+            if row.season == season and covers_its_episodes(row):
                 return row
         return None
 

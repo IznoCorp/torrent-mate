@@ -238,14 +238,60 @@ def test_a_show_already_over_and_in_plex_leaves_at_the_ordinary_pass(world: _Wor
     assert len(world.said) == 1
 
 
-def test_a_dry_run_ends_nothing(world: _World) -> None:
-    """A preview neither asks Plex nor ends the follow, though an earlier pass left all it needs."""
-    world.known()
-
-    world.detect(dry_run=True)
+def test_a_dry_run_says_the_show_would_leave_and_ends_nothing(world: _World) -> None:
+    """The preview decides on the catalogue it has just read, none being kept yet, and writes nothing."""
+    assert DetectOutcome.SHOW_ENDED in world.detect(dry_run=True)
 
     assert world.followed
-    assert world.plex is not None and world.plex.asked == []
+    assert world.said == []
+    assert world.acquire.aired.list_for_followed(world.follow) == []
+
+
+@pytest.mark.parametrize("reason", ["not over", "not in Plex", "a file gone", "an ask open", "a season asked"])
+def test_a_dry_run_and_the_pass_after_it_keep_the_same_shows(world: _World, reason: str) -> None:
+    """What keeps a show at the real pass keeps it in the preview."""
+    if reason == "not over":
+        world.status = "Continuing"
+    elif reason == "not in Plex":
+        world.plex = _Plex(set())
+    elif reason == "a file gone":
+        world.index.conn.execute("UPDATE media_file SET deleted_at = 1 WHERE id = 1")
+        world.index.conn.commit()
+    else:
+        one_episode = reason == "an ask open"
+        world.acquire.wanted.add(
+            WantedItem(
+                media_ref=_REF,
+                kind="episode" if one_episode else "season",
+                season=3 if one_episode else 0,
+                episode=1 if one_episode else None,
+                status="pending",
+                enqueued_at=1,
+                followed_id=world.follow,
+            )
+        )
+
+    assert DetectOutcome.SHOW_ENDED not in world.detect(dry_run=True)
+    assert DetectOutcome.SHOW_ENDED not in world.detect()
+    assert world.followed
+
+
+def test_an_ask_the_library_answered_hides_nothing_in_a_dry_run(world: _World) -> None:
+    """The real pass closes that ask first and ends the show: the preview says so too."""
+    world.acquire.wanted.add(
+        WantedItem(
+            media_ref=_REF,
+            kind="episode",
+            season=1,
+            episode=1,
+            status="pending",
+            enqueued_at=1,
+            followed_id=world.follow,
+        )
+    )
+
+    assert DetectOutcome.SHOW_ENDED in world.detect(dry_run=True)
+    assert DetectOutcome.SHOW_ENDED in world.detect()
 
 
 @pytest.mark.parametrize("status", ["Continuing", "Returning Series", "Upcoming", None, ""])

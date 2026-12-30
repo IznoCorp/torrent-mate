@@ -165,16 +165,7 @@ class EndedShows:
         if show.id is None:
             return False
         try:
-            if polled is not None and (
-                not polled.complete
-                or aired_when_over(
-                    polled.series_status,
-                    ((one.season, one.episode, one.air_date) for one in polled.episodes),
-                    polled.undated_seasons,
-                    today,
-                )
-                is None
-            ):
+            if polled is not None and self._announced_over(polled, today) is None:
                 return False
             aired = self._over(store, show.id, today=today, now=now)
             if aired is None:
@@ -196,6 +187,57 @@ class EndedShows:
         log.info("tunnel.show_follow_ended", followed_id=show.id, title=show.title, episodes=len(aired))
         bus.emit(SeriesUnfollowed(media_ref=show.media_ref))
         return True
+
+    def would_end(self, store: AcquireStore, show: FollowedSeries, *, today: date, polled: SeriesCatalog) -> bool:
+        """Say whether a detection would end a show's follow, on the catalogue this pass read and has not kept.
+
+        THE SAME CONDITIONS AS :meth:`end`, and nothing written; Plex is asked, which only reads. An open ask of an
+        episode the library holds does not count: the detection closes those asks before it ends anything.
+        It never raises: what cannot be read proves nothing.
+
+        Args:
+            store: The open acquire store.
+            show: The show's follow.
+            today: The reference date.
+            polled: What the provider answered in this very pass.
+
+        Returns:
+            Whether the follow would end.
+        """
+        if show.id is None:
+            return False
+        try:
+            follow = store.follow.get(show.id)
+            aired = self._announced_over(polled, today)
+            if aired is None or follow is None or follow.removed_at is not None or follow.scope != "follow":
+                return False
+            seasons = {season for season, _ in aired}
+            for kind in _ASK_KINDS:
+                for row in store.wanted.list_for_followed(show.id, kind=kind):
+                    answered = row.season in seasons if kind == "season" else (row.season, row.episode) in aired
+                    if row.status in OPEN_WANTED_STATUSES and not answered:
+                        return False
+            held = self._held(show.media_ref, aired)
+            return held is not None and self._shown(show, held)
+        except Exception:
+            log.warning("tunnel.show_ending_not_previewed", followed_id=show.id, title=show.title, exc_info=True)
+            return False
+
+    @staticmethod
+    def _announced_over(polled: SeriesCatalog, today: date) -> frozenset[tuple[int, int]] | None:
+        """The aired episodes of a show its provider has just said over.
+
+        Args:
+            polled: What the provider answered.
+            today: The reference date.
+
+        Returns:
+            Them; ``None`` when it was read in part or does not say the show over.
+        """
+        if not polled.complete:
+            return None
+        episodes = ((one.season, one.episode, one.air_date) for one in polled.episodes)
+        return aired_when_over(polled.series_status, episodes, polled.undated_seasons, today)
 
     @staticmethod
     def _over(store: AcquireStore, followed_id: int, *, today: date, now: int) -> frozenset[tuple[int, int]] | None:

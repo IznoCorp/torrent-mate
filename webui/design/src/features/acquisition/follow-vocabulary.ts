@@ -333,7 +333,9 @@ export function nextSearchSentence(
     return follow.releaseUndated === true ? `${i18next.t("surfaces.card.awaitedUndated")} ${paused}` : paused;
   }
   // A FILM WHOSE RELEASE IS AHEAD IS NOT SEARCHED BEFORE IT (row 813): no hour is promised, the wait is said.
-  if (follow.releaseDate != null) return i18next.t("screens.acquisition.noSearchBeforeRelease");
+  // ONE ANNOUNCED WITH NO DATE NEITHER: the pass leaves it alone until its provider dates it or says it is out.
+  if (follow.releaseDate != null || follow.releaseUndated === true)
+    return i18next.t("screens.acquisition.noSearchBeforeRelease");
   if (fire === undefined) return null;
   if (!fire) return i18next.t("screens.acquisition.nextSearchNone");
   const own = ownNextSearchAfter(follow, fire);

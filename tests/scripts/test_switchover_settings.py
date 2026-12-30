@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from datetime import datetime, timedelta, tzinfo
@@ -323,3 +324,88 @@ def test_a_name_nobody_holds_stops_the_write(machine: Machine, capsys: pytest.Ca
     assert "V3X_API_KEY is missing — the operator gives it" in said.out
     assert "V3X_API_KEY" in said.err
     assert machine.written() == before
+
+
+def test_the_renewed_trakt_key_replaces_production_s(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
+    """Trakt refuses the key production's file was copied with: the preprod's goes in, no other name is replaced."""
+    with machine.staging_env.open("a", encoding="utf-8") as env:
+        env.write("TRAKT_CLIENT_ID=planted-renewed\nOMDB_API_KEY=planted-other\n")
+    before = machine.written()
+    machine.run()
+    said = capsys.readouterr().out
+    assert "TRAKT_CLIENT_ID is not the preprod's, renewed since — --apply replaces it" in said
+    assert "OMDB_API_KEY" not in said and "planted" not in said
+    assert machine.written() == before
+
+    assert machine.run("--apply", "--day", _TODAY) == 0
+    said = capsys.readouterr().out
+    assert "1 replaced" in said and "planted" not in said
+    secrets = machine.prod_env.read_text(encoding="utf-8")
+    assert "TRAKT_CLIENT_ID=planted-renewed\n" in secrets and secrets.count("TRAKT_CLIENT_ID=") == 1
+    assert "OMDB_API_KEY=planted-prod-OMDB_API_KEY" in secrets
+    (old_env,) = machine.prod_env.parent.glob(".env-prod.bak-*")
+    assert old_env.read_bytes() == before[str(machine.prod_env)], "the way back is the file as it was"
+    machine.run()
+    assert "TRAKT_CLIENT_ID" not in capsys.readouterr().out
+
+
+def test_a_preprod_without_the_renewed_key_replaces_nothing(machine: Machine) -> None:
+    """An absent or empty name on the preprod's side never empties production's."""
+    with machine.staging_env.open("a", encoding="utf-8") as env:
+        env.write("TRAKT_CLIENT_ID=\n")
+    assert machine.run("--apply", "--day", _TODAY) == 0
+    assert "TRAKT_CLIENT_ID=planted-prod-TRAKT_CLIENT_ID" in machine.prod_env.read_text(encoding="utf-8")
+
+
+_LEFT = ("--leave", "tracker.priority")
+
+
+def test_what_was_carried_is_read_back(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
+    """Each key carried on the day has its line, c411's floor too; what was left is not asked for."""
+    assert machine.run("--apply", "--day", _TODAY, *_LEFT) == 0
+    capsys.readouterr()
+    before = machine.written()
+    assert machine.run("--verify", *_LEFT) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert "✓ tracker.providers.c411.economy.account_min_ratio: 0.8" in lines
+    assert "✓ tracker.providers.c411.economy.min_ratio: absent" in lines
+    assert "✓ acquire.max_release_size_gb: 15" in lines
+    assert "✓ production loads c411's account_min_ratio: 0.8" in lines
+    assert any(line.startswith("5 of 5 keys carried are in") for line in lines), lines
+    assert not any("priority" in line for line in lines)
+    assert machine.written() == before
+
+
+@pytest.mark.parametrize("lost", ["a key", "the floor", "a secret", "the renewed key"])
+def test_a_key_lost_since_is_said(machine: Machine, capsys: pytest.CaptureFixture[str], lost: str) -> None:
+    """What --apply said is not believed: production's files are read."""
+    with machine.staging_env.open("a", encoding="utf-8") as env:
+        env.write("TRAKT_CLIENT_ID=planted-renewed\n")
+    assert machine.run("--apply", "--day", _TODAY, *_LEFT) == 0
+    capsys.readouterr()
+    tracker, secrets = machine.prod / "tracker.json5", machine.prod_env
+    if lost == "a key":
+        (machine.prod / "acquire.json5").write_text('{ acquire: { accepted_audio: ["VF"] } }\n', encoding="utf-8")
+        expected = "✗ acquire.max_release_size_gb: absent, expected 15"
+    elif lost == "the floor":
+        text = tracker.read_text(encoding="utf-8")
+        assert "account_min_ratio: 0.8" in text.replace('"', "")
+        tracker.write_text(re.sub(r',\s*"?account_min_ratio"?: 0\.8', "", text), encoding="utf-8")
+        expected = "✗ production loads c411's account_min_ratio: None"
+    elif lost == "a secret":
+        secrets.write_text(re.sub(r"V3X_API_KEY=.*\n", "", secrets.read_text(encoding="utf-8")), encoding="utf-8")
+        expected = "✗ secrets file: V3X_API_KEY"
+    else:
+        text = secrets.read_text(encoding="utf-8").replace("planted-renewed", "planted-former")
+        secrets.write_text(text, encoding="utf-8")
+        expected = "✗ secrets file: TRAKT_CLIENT_ID (not the renewed one)"
+    assert machine.run("--verify", *_LEFT) == 1
+    said = capsys.readouterr().out
+    assert expected in said
+    assert "planted" not in said
+
+
+def test_nothing_is_read_back_before_the_day(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
+    """With no file kept, there is no list to read back: refused, never green."""
+    assert machine.run("--verify") == 1
+    assert "--apply was not run" in capsys.readouterr().err

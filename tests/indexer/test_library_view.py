@@ -305,6 +305,23 @@ def test_an_idle_wal_index_is_readable_with_the_real_sqlite(tmp_path: Path) -> N
         assert reader.any_disk_unmounted() is False
 
 
+def test_the_titles_without_identifier_counted_are_the_ones_listed(tmp_path: Path) -> None:
+    """The System screen counted a film known by its IMDb id alone, and a title whose files are gone: the list none."""
+    index = FixtureIndex(tmp_path / "library.db")
+    index.movie_file(index.item("Known at IMDb", imdb="tt0000001"), "films/imdb")
+    index.movie_file(index.item("Known at TMDB", tmdb="1", canonical="tmdb"), "films/tmdb")
+    index.movie_file(index.item("Nameless"), "films/nameless")
+    index.item("Gone, and nameless")
+    index.conn.commit()
+
+    with LibraryIndex(index.path).reader() as reader:
+        listed = [one.title for one in reader.unidentified_items()]
+        counted = reader.index_figures().unidentified
+
+    assert listed == ["Nameless"]
+    assert counted == 1
+
+
 def test_any_disk_unmounted(tmp_path: Path) -> None:
     """The reader says whether the index knows a disk that is not mounted."""
     index = FixtureIndex(tmp_path / "library.db")

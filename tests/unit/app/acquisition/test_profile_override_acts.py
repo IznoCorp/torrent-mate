@@ -385,6 +385,17 @@ def test_the_pass_asked_is_held_to_the_requests_the_profile_refused(world: Follo
     assert _due(world, refused, *others) == [True, False, False]
 
 
+def test_a_refusal_the_reprise_carried_is_lifted_by_the_change(world: FollowWorld) -> None:
+    """Its date was emptied and its verdict kept: the change left it saying a refusal of the former profile."""
+    row = _follow(world)
+    carried = world.searched_row(row, 1, last_search_at=None, outcome="all_filtered")
+
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(override=DISC))
+
+    assert _due(world, carried) == [True]
+    assert _prime_rows(world) == [(carried,)]
+
+
 def test_the_follow_says_how_many_requests_a_change_searches_again(world: FollowWorld) -> None:
     """What the screen says before the tap: none once they are due, none while the follow is paused."""
     row = _follow(world)
