@@ -55,6 +55,23 @@ _TVSHOW_PATTERN: re.Pattern[str] = re.compile(
     r"|(?:season[\s.]*\d{1,2})"  # Season 01, Season.01
 )
 
+#: An episode numbered without its season, as anime releases are: a number no film bears (« One.Piece.E1071 »), or a
+#: run of them (« Les.Entrechats.Ep01-59 »). « Star.Wars.EP05 » is a film, « E1999 » an album's year, « [E1071F2C] » a
+#: checksum.
+_NUMBERED_EPISODE_PATTERN: re.Pattern[str] = re.compile(
+    r"(?<![a-z0-9])ep?(?!(?:19|20)\d\d(?!\d))(?:\d{3,4}|\d{2,4}-(?:ep?)?\d{2,4})(?:v\d)?(?![a-z0-9])", re.IGNORECASE
+)
+
+#: « [SubsPlease] Sousou no Frieren - 28 (1080p) »: a team first, then the number between a dash and a bracket or the
+#: end. A year there is a film's.
+_FANSUB_EPISODE_PATTERN: re.Pattern[str] = re.compile(
+    r"^\[[^\]]+\].*\S - (?!(?:19|20)\d\d(?!\d))\d{2,4}(?:v\d)?(?=\s*(?:$|[\[(]|\.[a-z0-9]{2,4}$))", re.IGNORECASE
+)
+
+#: What says that a numbered release is a film: the word, or the year films are named with.
+_FILM_WORD_PATTERN: re.Pattern[str] = re.compile(r"(?i)(?<![a-z0-9])(?:movie|film)(?![a-z0-9])")
+_FILM_YEAR_PATTERN: re.Pattern[str] = re.compile(r"[(\[](?:19|20)\d\d[)\]]")
+
 #: Tokens that mark a directory NAME as a VIDEO release (resolution / source /
 #: video codec). Used ONLY to gate the archive-packed → movie fallback, so a
 #: non-media pack (a game/app RePack in a .rar with a filmish name) is not
@@ -118,6 +135,24 @@ def _has_tvshow_markers(name: str) -> bool:
         True if the name contains recognizable TV show patterns.
     """
     return bool(_TVSHOW_PATTERN.search(name))
+
+
+def _is_numbered_episode(name: str) -> bool:
+    """Whether a VIDEO release's name gives an episode's number without its season.
+
+    A book's volume and an album are named so too: only what is known to hold videos is asked.
+
+    Args:
+        name: Filename or directory name.
+
+    Returns:
+        True when it does, and nothing in it says a film.
+    """
+    if _FILM_WORD_PATTERN.search(name):
+        return False
+    if _NUMBERED_EPISODE_PATTERN.search(name):
+        return True
+    return _FANSUB_EPISODE_PATTERN.search(name) is not None and _FILM_YEAR_PATTERN.search(name) is None
 
 
 def _looks_like_video_release(name: str) -> bool:
@@ -197,7 +232,7 @@ def detect_file_type(path: Path) -> FileType:
     if ext in APP_EXTENSIONS:
         return FileType.APP
     if ext in VIDEO_EXTENSIONS:
-        return FileType.TVSHOW if _has_tvshow_markers(path.name) else FileType.MOVIE
+        return FileType.TVSHOW if _has_tvshow_markers(path.name) or _is_numbered_episode(path.name) else FileType.MOVIE
     return FileType.OTHER
 
 
@@ -349,10 +384,12 @@ def detect_dir_type(path: Path) -> FileType:
             from personalscraper.sorter.cleaner import NameCleaner
 
             media_type = NameCleaner().get_media_type(path.name)
-            return FileType.TVSHOW if media_type == "episode" else FileType.MOVIE
+            episode = media_type == "episode" or _is_numbered_episode(path.name)
+            return FileType.TVSHOW if episode else FileType.MOVIE
         return FileType.OTHER
 
     if _outweighs(_without_clips(path, videos), beside):
         type_counts.pop(FileType.EBOOK, None)
         type_counts.pop(FileType.AUDIO, None)
-    return max(type_counts, key=type_counts.get)  # type: ignore[arg-type]
+    most = max(type_counts, key=type_counts.get)  # type: ignore[arg-type]
+    return FileType.TVSHOW if most is FileType.MOVIE and _is_numbered_episode(path.name) else most

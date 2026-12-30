@@ -27,6 +27,7 @@ _OTHERS: dict[str, str] = {
     "enforce/structure_validator.py::_validate_movie": "a sheet",
     "ingest/ingest.py::copy_verified": "a copy, from beside its place onto it, before the ingest records it",
     "ingest/ingest.py::transfer_torrent": "a download into the staging, which the ingest records",
+    "process/bonuses.py::move": "a bonus, within its medium's folder",
     "process/extract.py::_place_landed_members": "the files taken out of an archive",
     "scraper/_film_subtitles.py::_move_together": "a film's subtitle",
     "scraper/_film_subtitles.py::give_back": "a filed film's folder, video and subtitles, back under their names",
