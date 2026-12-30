@@ -10,6 +10,7 @@
 import type { ComponentType, ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { useRights } from "../lib/account";
+import { useDay } from "../lib/day-turn";
 import { useEngineDrawing } from "../lib/engine-drawing";
 import { bridge } from "../lib/shell-doors";
 import { Icon } from "../ui/icon";
@@ -73,6 +74,7 @@ export function screenOpens(page: string, rights: ReturnType<typeof useRights>, 
 export function gatedScreen(pageOf: () => string, Screen: ComponentType, asks?: Right[]): () => ReactElement | null {
   return function GatedScreen(): ReactElement | null {
     const rights = useRights();
+    useDay();
     const page = pageOf();
     if (!rights.known && rowFor(page)?.opens !== undefined) return null;
     return screenOpens(page, rights, asks) ? <Screen /> : <ScreenRefused page={page} asks={asks} />;

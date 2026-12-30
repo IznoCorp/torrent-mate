@@ -68,6 +68,7 @@ import {
   createQueryClient,
   installSharedQueryClient,
 } from "../lib/query-client";
+import { installDayTurn } from "../lib/day-turn";
 import { installForegroundRefresh } from "../lib/foreground-refresh";
 import { followAccountLanguage } from "../lib/account";
 import { installDecisionLookup } from "../features/acquisition/decision-queries";
@@ -162,6 +163,8 @@ const queryClient = createQueryClient();
 installSharedQueryClient(queryClient);
 // A screen put away and taken back reads everything again: the reload a phone never does.
 installForegroundRefresh(queryClient, document);
+// A screen left open past midnight says the new day.
+installDayTurn(queryClient, document);
 // The interface speaks the signed-in account's language from its first read on.
 followAccountLanguage(queryClient);
 installPanelHost(store, queryClient);

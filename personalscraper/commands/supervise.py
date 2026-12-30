@@ -38,6 +38,7 @@ from personalscraper.app.library.cut_short import settle_what_is_due
 from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches
 from personalscraper.app.notifications.push_memory import UNTIL_REARMED_S, component_entry, push_memory_of
 from personalscraper.app.notifications.to_handle import ToHandleWatch
+from personalscraper.app.notifications.wiring import notices_bus
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor import hold, watching
 from personalscraper.app.supervisor.launcher import ProcessWorkerLauncher
@@ -391,7 +392,8 @@ def _tell_admins_boot_refused(config: Config, settings: Settings) -> None:
     try:
         store = build_app_store(config)
         try:
-            tell_admins_boot_refused(store, now=time.time())
+            with notices_bus(config, "supervisor") as bus:
+                tell_admins_boot_refused(store, now=time.time(), bus=bus)
             # Apart from the notices: building or using the push channel may fail or hang, and
             # must never cost an Admin the in-app notice already written.
             try:
