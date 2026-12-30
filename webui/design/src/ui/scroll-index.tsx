@@ -137,10 +137,12 @@ export function ScrollIndexed({ index, total, inView, onGo, awaited = false, chi
   awaited?: boolean;
   children: ReactNode;
 }): ReactElement {
-  const box = useRef<HTMLDivElement | null>(null);
+  // A STATE, not a ref: mounted with its list, the rail runs its effect before React gives the list's box to a
+  // ref. It then measured nothing, and stayed 0 px high until another list was drawn.
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
   const drawn = isIndexed(index, total);
   return (
-    <div ref={box} className={indexedList({ railed: drawn || awaited })} data-part="scroll-index/list">
+    <div ref={setBox} className={indexedList({ railed: drawn || awaited })} data-part="scroll-index/list">
       {children}
       {drawn ? <Rail list={box} index={index} inView={inView} onGo={onGo} /> : null}
     </div>
@@ -149,7 +151,7 @@ export function ScrollIndexed({ index, total, inView, onGo, awaited = false, chi
 
 /** The rail itself, mounted only while it is drawn. */
 function Rail({ list, index, inView, onGo }: {
-  list: { readonly current: HTMLDivElement | null };
+  list: HTMLDivElement | null;
   index: ScrollMarks;
   inView: RowInView;
   onGo: (row: number) => void;
@@ -170,18 +172,17 @@ function Rail({ list, index, inView, onGo }: {
   const drawing = `${by}:${marks.map((mark) => `${mark.value}@${mark.position}`).join()}`;
 
   useLayoutEffect(() => {
-    const box = list.current;
-    const port = box?.closest<HTMLElement>('[data-part="viewport"]');
-    if (!box || !port) return undefined;
+    const port = list?.closest<HTMLElement>('[data-part="viewport"]');
+    if (!list || !port) return undefined;
     const measure = (): void => {
-      const next = placeOf(box);
+      const next = placeOf(list);
       if (next) setPlace((was) => (was.top === next.top && was.height === next.height ? was : next));
     };
     measure();
     // The port, and what stands above the list: either moves where the rail starts. Its bottom bars too.
     const watcher = new ResizeObserver(measure);
     watcher.observe(port);
-    for (let inner: Element | null = box; inner && inner !== port; inner = inner.parentElement)
+    for (let inner: Element | null = list; inner && inner !== port; inner = inner.parentElement)
       for (let above = inner.previousElementSibling; above; above = above.previousElementSibling) watcher.observe(above);
     const byHand = (event: Event): void => {
       if (rail.current?.contains(event.target as Node) || chosen.current === null) return;

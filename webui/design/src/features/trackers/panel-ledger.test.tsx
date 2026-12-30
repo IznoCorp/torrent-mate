@@ -48,7 +48,7 @@ function drawn(fields: Partial<Ledger> = {}): string {
 describe("a day of the ledger", () => {
   it("says a measured zero and an unknown apart, and a part of a day by its readings", () => {
     const day = { day: "2026-10-01", uploadedBytes: 0, downloadedBytes: 12 * GIB };
-    expect(daySentence({ ...day, state: "whole" })).toBe("1 octobre : 0 o envoyés, 12 Gio téléchargés."); // french-ok: the rendered line
+    expect(daySentence({ ...day, state: "whole" })).toBe("1er octobre : 0 o envoyés, 12 Gio téléchargés."); // french-ok: the rendered line
     expect(daySentence({ ...day, state: "running" })).toContain("jusqu'ici"); // french-ok: the rendered line
     expect(daySentence({ ...day, state: "partial" })).toContain("relevés incomplets"); // french-ok: the rendered line
     const unread = daySentence({ day: "2026-10-01", uploadedBytes: null, downloadedBytes: null, state: "unread" });
@@ -58,7 +58,7 @@ describe("a day of the ledger", () => {
 
   it("does not say a day was not read when it was, with nothing to compare its reading to", () => {
     const read = daySentence({ day: "2026-10-01", uploadedBytes: null, downloadedBytes: null, state: "unmeasured" });
-    expect(read).toBe("1 octobre : pas assez de relevés, volumes inconnus."); // french-ok: the rendered line
+    expect(read).toBe("1er octobre : pas assez de relevés, volumes inconnus."); // french-ok: the rendered line
     expect(drawn()).toContain("Volumes inconnus"); // french-ok: the legend covers both reasons
   });
 

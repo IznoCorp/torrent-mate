@@ -125,7 +125,17 @@ function dayAndMonth(instant: Date): string {
     format = new Intl.DateTimeFormat(i18next.language, { day: "numeric", month: "long" });
     dayAndMonthFormats.set(i18next.language, format);
   }
-  return format.format(instant);
+  return format.formatToParts(instant).map(({ type, value }) => (type === "day" ? dayInMonth(Number(value)) : value)).join("");
+}
+
+/**
+ * A day of the month as a date writes it: French says its first « 1er », every other day by its number.
+ *
+ * @param day The day, 1 to 31.
+ * @returns The words, in the interface's language.
+ */
+export function dayInMonth(day: number): string {
+  return day === 1 ? i18next.t("settingValue.firstOfMonth") : String(day);
 }
 
 /**
@@ -242,7 +252,7 @@ export function dateLabel(iso: string | null | undefined): string | null {
   if (!iso) return null;
   const [year, month, day] = iso.split("-").map(Number);
   const names = i18next.t("common.monthsShort", { returnObjects: true }) as string[];
-  return `${day} ${names[month - 1]} ${year}`;
+  return `${dayInMonth(day)} ${names[month - 1]} ${year}`;
 }
 
 /** One format per language: building one costs more than using it, and a drag says a month at every step. */

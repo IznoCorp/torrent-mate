@@ -23,7 +23,7 @@ from personalscraper.core.tags import SEED_PURE
 from tests.app_e2e.conftest import OWNER_EMAIL, AppServer
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Page
+    from playwright.sync_api import Page, Route
 
 pytestmark = pytest.mark.app_e2e
 
@@ -327,3 +327,39 @@ def test_a_request_dropped_after_the_show_was_followed_leaves_the_follow(
         assert row is not None
         assert (row.active, row.removed_at, row.scope) == (True, None, "follow")
         assert [one.status for one in store.wanted.list_for_followed(followed, kind="season")] == ["pending"]
+
+
+@pytest.mark.parametrize("tracker", ["digitalcore", "draupnirr", "a-tracker-of-tomorrow", "sixteenletterstv"])
+def test_the_name_of_a_tracker_that_does_not_answer_is_read_whole(
+    app_server: AppServer, signed_in_page: Page, tracker: str
+) -> None:
+    """The name written in its card's picture was cut at both ends: « DigitalCore » is wider than the picture."""
+
+    def down(route: Route) -> None:
+        """Answer the queue the server serves, with the tracker down."""
+        answer = route.fetch()
+        queue = {**answer.json(), "outages": [{"tracker": tracker, "since": None, "waiting": 1}]}
+        route.fulfill(response=answer, json=queue)
+
+    page = signed_in_page
+    page.route("**/api/v1/acquisition/to-handle*", down)
+    page.goto(app_server.origin + "/acquisition")
+    page.locator('[data-acqtab="todo"]').click()
+    name = page.locator("[data-outage] [data-part='card/poster-fallback'] b")
+    name.wait_for()
+    whole = name.bounding_box()
+    picture = page.locator("[data-outage] [data-part='card/poster-fallback']").bounding_box()
+
+    assert whole is not None and picture is not None
+    assert whole["x"] >= picture["x"] and whole["x"] + whole["width"] <= picture["x"] + picture["width"]
+    # A line of it is a whole word, or a part a hyphen ends.
+    lines = name.evaluate("""(b) => {
+        const range = document.createRange(), text = b.firstChild, tops = [];
+        for (let at = 0; at < text.length; at++) {
+            range.setStart(text, at); range.setEnd(text, at + 1);
+            const top = Math.round(range.getBoundingClientRect().top);
+            if (at === 0 || top > tops[tops.length - 1].top) tops.push({ top, before: text.data[at - 1] });
+        }
+        return tops.slice(1).map((line) => line.before);
+    }""")
+    assert set(lines) <= {"-", " "}

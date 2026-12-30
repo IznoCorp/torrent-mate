@@ -116,15 +116,31 @@ export const posterFrame = cva(
     "[&>.pfall]:absolute [&>.pfall]:inset-0",
 );
 
-/** A poster with no picture: an icon, faint, and the title's initial. */
+/**
+ * A poster with no picture: an icon, faint, and the title's initial, or a name (a tracker's).
+ *
+ * A NAME IS READ WHOLE: a poster is 84 px wide and a monospaced letter takes near two thirds of its size, so a
+ * long word is written smaller (`ui/poster.tsx` says which). It wraps between words; only one too long for the
+ * smallest size is broken.
+ */
 export const posterFallback = cva(
   "pfall relative grid place-items-center w-full h-full object-cover overflow-hidden " +
     "[background:linear-gradient(to_bottom_right,color-mix(in_oklab,var(--color-primary)_50%,transparent),var(--color-card),var(--color-muted))] " +
     "[&_svg]:absolute [&_svg]:bottom-[-14%] [&_svg]:right-[-11%] [&_svg]:w-[66%] [&_svg]:h-[66%] " +
     "[&_svg]:text-foreground [&_svg]:opacity-5 " +
-    "[&_b]:relative [&_b]:[font-family:ui-monospace,SFMono-Regular,Menlo,monospace] [&_b]:text-[1em] " +
+    "[&_b]:relative [&_b]:[font-family:ui-monospace,SFMono-Regular,Menlo,monospace] " +
     "[&_b]:font-semibold [&_b]:tracking-[-0.02em] " +
     "[&_b]:[color:color-mix(in_oklab,var(--color-muted-foreground)_90%,transparent)]",
+  {
+    variants: {
+      word: {
+        short: "[&_b]:text-[1em]",
+        long: "[&_b]:text-1 [&_b]:text-center",
+        longest: "[&_b]:text-[8px] [&_b]:text-center [&_b]:max-w-full [&_b]:[overflow-wrap:anywhere]",
+      },
+    },
+    defaultVariants: { word: "short" },
+  },
 );
 
 /** The poster in a panel's head: its own ratio, beside the title. */
