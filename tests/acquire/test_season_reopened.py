@@ -239,24 +239,6 @@ def test_a_season_abandoned_or_acquired_stays_ended(store: ConcreteAcquireStore,
     assert store.wanted.get(season_id).status == status  # type: ignore[union-attr]
 
 
-def test_a_pack_seen_by_its_name_alone_does_not_reopen_the_season(store: ConcreteAcquireStore) -> None:
-    """An episode's query showed a pack the season's own search refuses: opened on it, the season would split again."""
-    from tests.acquire.test_starvation_escalation import _season_pack_result
-
-    season_id, _episodes = _split_season(store)
-    named = _season_pack_result("Test Show S03 COMPLETE 1080p")
-    seen = SearchVerdict(
-        disposition="not_found",
-        outcome="no_matching_episode",
-        found=0,
-        raw_results=(named,),
-    )
-
-    _search(store, _Trackers(episode=seen))
-
-    assert store.wanted.get(season_id).status == "fallback_episodes"  # type: ignore[union-attr]
-
-
 def test_a_season_with_an_episode_set_aside_by_hand_stays_split(store: ConcreteAcquireStore) -> None:
     """Its pack would bring that episode back, and the pass splits such a season at once: reopened, it would loop."""
     season_id, _episodes = _split_season(store, episodes=range(1, 6))
@@ -335,3 +317,44 @@ def test_a_pack_with_no_hash_reopens_a_season_that_never_took_one(store: Concret
     _search(store, _Trackers(hashless=["Test.Show.S03.MULTi.1080p-GRP"]))
 
     assert store.wanted.get(season_id).status == "pending"  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize(
+    ("held", "asked"),
+    [((), True), ((1, 2, 3), True), ((1, 2, 3, 4, 5), False)],
+    ids=["none held", "half held", "the finale alone missing"],
+)
+def test_a_missing_finale_is_never_taken_as_its_whole_season(
+    store: ConcreteAcquireStore, held: tuple[int, ...], asked: bool
+) -> None:
+    """Five of six held and a pack to take: the whole season was downloaded again for one episode."""
+    finale = store.wanted.add(
+        WantedItem(
+            media_ref=_REF,
+            kind="episode",
+            status="pending",
+            enqueued_at=_NOW,
+            followed_id=1,
+            season=3,
+            episode=6,
+            attempts=1,
+        )
+    )
+    trackers = _Trackers(packs={"pack"})
+
+    _search(store, trackers, _Library(held))
+
+    assert bool(store.wanted.list_for_followed(1, kind="season")) is asked
+    row = store.wanted.get(finale)
+    assert row is not None and row.status == ("absorbed" if asked else "pending")
+    assert trackers.seasons_asked == ([3] if asked else []), "no tracker is asked for a season nothing may bring back"
+
+
+def test_an_unread_library_asks_no_whole_season(store: ConcreteAcquireStore) -> None:
+    """Nobody knows how much of it is held: the episode goes on, the next pass asks again."""
+    row = WantedItem(media_ref=_REF, kind="episode", status="pending", enqueued_at=_NOW, followed_id=1, season=3)
+    store.wanted.add(replace(row, episode=6, attempts=1))
+
+    _search(store, _Trackers(packs={"pack"}), _Library(blind=True))
+
+    assert store.wanted.list_for_followed(1, kind="season") == []

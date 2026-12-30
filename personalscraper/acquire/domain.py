@@ -456,8 +456,8 @@ class SeriesCatalog:
         unread_seasons: The seasons of the poll that could not be read, empty for a whole poll.
             The episodes are then a part of the show, and a show is read whole or not at all:
             detect withholds a partial catalogue from the cache, the enqueue and the season mint.
-        undated_seasons: The seasons the provider lists an episode of with no air date, or no episode: one on
-            a break, or announced, whose end is not known. It is not finished (row 706).
+        undated_seasons: The seasons the provider lists an episode of with no air date, or no episode: which
+            of them are not finished, :func:`seasons_on_a_break` says (row 706).
     """
 
     followed_id: int | None
@@ -471,6 +471,56 @@ class SeriesCatalog:
     def complete(self) -> bool:
         """Whether every season of the poll was read."""
         return not self.unread_seasons
+
+
+#: Provider production-status values that mean « no further episode will come ».
+#: Compared case-folded, so TVDB's ``Ended`` and TMDB's ``Ended`` / ``Canceled``
+#: all land here. Any other value — and ``None`` — means the series is NOT known
+#: to be finished; see :func:`series_has_ended`.
+SERIES_ENDED_STATUSES = frozenset({"ended", "canceled", "cancelled"})
+
+
+def series_has_ended(series_status: str | None) -> bool:
+    """Whether the provider POSITIVELY states the series is finished.
+
+    The distinction « À jour » vs « Terminé » rests on this and nothing else,
+    because the obvious alternative does not hold: an absence of announced
+    episodes is not the end of a series. On 2026-08-09 « House of the Dragon »
+    had zero future episodes in the catalogue while airing that very day — a
+    rule reading « plus rien d'annoncé ⇒ terminé » would have declared a running
+    series finished, the same shape of untruth as the founding « À jour » on
+    zero knowledge.
+
+    So silence is never a verdict here: ``None`` (never polled, or a provider
+    that names no status) returns ``False``.
+
+    Args:
+        series_status: The provider's raw production-status string, or ``None``.
+
+    Returns:
+        ``True`` only when the provider names a terminal status.
+    """
+    if series_status is None:
+        return False
+    return series_status.strip().casefold() in SERIES_ENDED_STATUSES
+
+
+def seasons_on_a_break(undated_seasons: Iterable[int], series_status: str | None) -> frozenset[int]:
+    """The seasons an episode with no date holds unfinished, among those whose dated episodes have all aired.
+
+    AN ENDED SHOW HAS NONE: nothing more of it airs, so an episode its provider never dated is a hole in the
+    catalogue, not a break. « Caméra Café », over since 2004, had seven seasons with one: none was ever asked
+    whole, and its 472 dated episodes were asked one by one. The app reads such an episode the same way
+    (:func:`~personalscraper.app.acquisition.states.season_ahead`).
+
+    Args:
+        undated_seasons: The seasons the provider lists with an episode of no date, or with none.
+        series_status: The provider's raw production status, or ``None``.
+
+    Returns:
+        The seasons not finished yet.
+    """
+    return frozenset() if series_has_ended(series_status) else frozenset(undated_seasons)
 
 
 def was_searched(last_search_at: int | None, last_search_outcome: str | None) -> bool:

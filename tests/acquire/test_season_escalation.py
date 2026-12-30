@@ -2,7 +2,7 @@
 
 Every test here fails on ``origin/develop`` (6089de748) and says which defect it pins:
 
-* GP-1 — R2 (the raw-results conversion) and D1 (the starvation probe) are two rules; R2 asks nothing.
+* GP-1 — two rules escalated an episode; one is left, and the season's own search is its only proof.
 * GP-2 — the grab claim adds to ``attempts``, the counter the escalation reads as « concluded searches ».
 * GP-5 — ``mark_grabbed`` writes over any row, and a refused intent still lets the torrent be added.
 * GP-6 — a row held for a person's own choice is absorbed into an automatic season want.
@@ -27,6 +27,7 @@ from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TrackerEconomyConfig
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.ownership import NullOwnershipChecker
 from personalscraper.core.units import ByteSize
 from tests.conftest import LoggedEvents
 
@@ -96,6 +97,7 @@ def _service(
         orchestrator=orch,  # type: ignore[arg-type]
         event_bus=bus if bus is not None else MagicMock(),
         config=config,
+        ownership=NullOwnershipChecker(),
     )
 
 
@@ -115,10 +117,8 @@ def _search(
     return orch, bus
 
 
-#: R2's shape: the episode query returned a release the episode filter dropped, and the raw results hold a pack.
-_MISS_WITH_PACK_IN_RAW = SearchVerdict(
-    disposition="not_found", outcome="no_matching_episode", found=0, raw_results=(_pack(),)
-)
+#: The episode query returned releases, none of this episode.
+_MISS_OF_OTHERS = SearchVerdict(disposition="not_found", outcome="no_matching_episode", found=0)
 _MISS_EMPTY = SearchVerdict(disposition="not_found", outcome="no_candidates", found=0)
 _PACK_AVAILABLE = SearchVerdict(disposition="available", outcome="available", found=1, chosen=_pack())
 _PACK_ABSENT = SearchVerdict(disposition="not_found", outcome="no_matching_season", found=0)
@@ -130,53 +130,39 @@ def _season_row(store: ConcreteAcquireStore) -> WantedItem | None:
 
 
 class TestOneEscalationRule:
-    """GP-1 — R2 asks what D1 asks: a second concluded miss, a season fully aired."""
+    """GP-1 — a second concluded miss, a season fully aired, a pack its own search takes."""
 
-    def test_control_second_miss_on_aired_season_converts_from_raw_results(self, store: ConcreteAcquireStore) -> None:
-        """Green before and after: the conversion R2 has always made, once its checks pass."""
+    def test_control_second_miss_on_aired_season_converts(self, store: ConcreteAcquireStore) -> None:
+        """The conversion, once its checks pass and the season's search found a pack to take."""
         _follow(store)
         store.wanted.add(_episode(attempts=1))
 
-        _search(store, [_MISS_WITH_PACK_IN_RAW])
+        _search(store, [_MISS_OF_OTHERS, _PACK_AVAILABLE])
 
         assert _season_row(store) is not None
 
-    def test_r2_does_not_convert_a_season_still_airing(self, store: ConcreteAcquireStore) -> None:
+    def test_the_rule_does_not_convert_a_season_still_airing(self, store: ConcreteAcquireStore) -> None:
         """A pack seen while the season airs is a pack in progress: no season want, the episode stays queued."""
         _follow(store, future_last=True)
         ep_id = store.wanted.add(_episode(attempts=1))
 
-        _search(store, [_MISS_WITH_PACK_IN_RAW])
+        _search(store, [_MISS_OF_OTHERS])
 
         assert _season_row(store) is None
         assert store.wanted.get(ep_id).status == "pending"
 
-    def test_r2_does_not_convert_on_the_first_concluded_miss(self, store: ConcreteAcquireStore) -> None:
-        """One miss can be an unlucky tracker moment: D1 waits for a second, so does R2."""
+    def test_the_rule_does_not_convert_on_the_first_concluded_miss(self, store: ConcreteAcquireStore) -> None:
+        """One miss can be an unlucky tracker moment: a second is waited for."""
         _follow(store)
         ep_id = store.wanted.add(_episode(attempts=0))
 
-        _search(store, [_MISS_WITH_PACK_IN_RAW])
+        _search(store, [_MISS_OF_OTHERS])
 
         assert _season_row(store) is None
         assert store.wanted.get(ep_id).status == "pending"
 
-    def test_the_raw_proof_converts_without_a_probe_or_an_escalation_event(self, store: ConcreteAcquireStore) -> None:
-        """R2's proof is the pack already in hand: no season query, and the D1 event stays D1's."""
-        _follow(store)
-        wid = store.wanted.add(_episode(attempts=1))
-
-        orch, bus = _search(store, [_MISS_WITH_PACK_IN_RAW])
-
-        assert orch.search.call_count == 1, "the raw results prove the pack: no season probe"
-        row = store.wanted.get(wid)
-        assert (row.status, row.last_search_outcome, row.last_search_found) == ("absorbed", "no_matching_episode", 0), (
-            "the absorbed episode still says why its own search concluded"
-        )
-        assert not [c for c in bus.emit.call_args_list if isinstance(c[0][0], SeasonEscalatedAfterEpisodeFailures)]
-
     def test_the_probe_proof_converts_and_says_why(self, store: ConcreteAcquireStore) -> None:
-        """No pack in the raw results: the season probe is the proof, and the escalation is announced."""
+        """The season's own search is the proof, and the escalation is announced."""
         _follow(store)
         wid = store.wanted.add(_episode(attempts=1))
 
@@ -200,20 +186,15 @@ class TestOneEscalationRule:
         assert orch.search.call_count == 3, "episode, season probe, episode: the second episode asks no probe"
         assert _season_row(store) is None
 
-    def test_a_raw_pack_that_is_not_one_falls_to_the_probe_which_finds_none(self, store: ConcreteAcquireStore) -> None:
-        """Raw results with no covering pack prove nothing: the probe is asked, finds nothing, the episode stays."""
+    def test_a_pack_the_profile_or_the_limits_refuse_proves_no_season(self, store: ConcreteAcquireStore) -> None:
+        """A VOSTFR pack, or one over the ceiling: the season is not asked, the episode goes on for itself."""
         _follow(store)
         wid = store.wanted.add(_episode(attempts=1))
-        no_pack = SearchVerdict(
-            disposition="not_found",
-            outcome="no_matching_episode",
-            found=0,
-            raw_results=(_pack("Test Show S03E02 1080p"),),
-        )
+        refused = SearchVerdict(disposition="not_found", outcome="all_filtered", found=0)
 
-        orch, _bus = _search(store, [no_pack, _PACK_ABSENT])
+        orch, _bus = _search(store, [_MISS_OF_OTHERS, refused])
 
-        assert orch.search.call_count == 2, "the season probe is the next proof"
+        assert orch.search.call_count == 2, "the season's own search is asked"
         assert _season_row(store) is None
         assert store.wanted.get(wid).status == "pending"
 
@@ -440,7 +421,8 @@ class TestHeldRowsAreTheirPersons:
         store.wanted.add(_episode(5, attempts=1))
 
         # A held row still waiting on a search is walked first (id order): its own miss is the first verdict.
-        _orch, bus = _search(store, [_MISS_WITH_PACK_IN_RAW, _MISS_WITH_PACK_IN_RAW])
+        verdicts = [_MISS_OF_OTHERS, _MISS_OF_OTHERS, _PACK_AVAILABLE]
+        _orch, bus = _search(store, verdicts if status == "pending" else verdicts[1:])
 
         assert _season_row(store) is not None, "the starved episode's conversion still happens"
         assert store.wanted.get(held).status == status, "the held sibling is still its person's to choose"
@@ -476,7 +458,7 @@ class TestHeldRowsAreTheirPersons:
         _follow(store)
         held = self._held_sibling(store, episode=5, status="pending")
 
-        _search(store, [_MISS_WITH_PACK_IN_RAW])
+        _search(store, [_MISS_OF_OTHERS])
 
         assert _season_row(store) is None
         assert store.wanted.get(held).status == "pending"

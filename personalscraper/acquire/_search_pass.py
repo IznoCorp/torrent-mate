@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import time
 from datetime import date
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from personalscraper.acquire._pass_gates import MOST_PROFILE_MOVES, PassGatesMixin
 from personalscraper.acquire._search_record import SearchRecordMixin, refusals_of, set_aside_of
@@ -27,6 +27,7 @@ from personalscraper.acquire.domain import (
     OPEN_WANTED_STATUSES,
     WantedItem,
     is_unhashable_token,
+    seasons_on_a_break,
 )
 from personalscraper.acquire.events import (
     SeasonAbsorbedEpisodes,
@@ -202,12 +203,10 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         tried = frozenset(self._store.wanted.list_tried_hashes(wanted_id))
         verdict = self._orchestrator.search(current, profile, exclude_hashes=tried)
 
-        # Episode → season escalation (R2 and D1). ONE rule says whether this episode MAY escalate
-        # (:meth:`_may_escalate`); only the proof that a covering pack exists differs by how the search
-        # concluded, and it is asked only once the rule said yes.
+        # Episode → season escalation: :meth:`_may_escalate` says whether this episode MAY, and the proof that a
+        # pack it could take exists is asked only once it said yes.
         if self._may_escalate(current, verdict, now):
-            proof = self._season_pack_proof(current, verdict, profile, season_probed)
-            if proof is not None:
+            if self._season_pack_proven(current, profile, season_probed):
                 # Verdict BEFORE status (the #320 order): an absorbed episode must still state WHY its own
                 # search concluded (review F12). ``found`` is 0 — both outcomes are concluded not_found,
                 # never an outage.
@@ -217,25 +216,24 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
                 # ``None``: terminal season row (post-R6 fallback) — the conversion is refused and the
                 # episode falls through to the ordinary verdict path, staying live.
                 if season_wid is not None:
-                    if proof == "probe":
-                        assert current.season is not None  # _may_escalate
-                        self._event_bus.emit(
-                            SeasonEscalatedAfterEpisodeFailures(
-                                season_wanted_id=season_wid,
-                                media_ref=current.media_ref,
-                                season=current.season,
-                                trigger_outcome=verdict.outcome,
-                                starved_episode_ids=(wanted_id,),
-                            ),
-                        )
-                        log.info(
-                            "acquire.service.starvation_escalated",
-                            wanted_id=wanted_id,
-                            season=current.season,
+                    assert current.season is not None  # _may_escalate
+                    self._event_bus.emit(
+                        SeasonEscalatedAfterEpisodeFailures(
                             season_wanted_id=season_wid,
-                            trigger=verdict.outcome,
-                            attempts=current.attempts,
-                        )
+                            media_ref=current.media_ref,
+                            season=current.season,
+                            trigger_outcome=verdict.outcome,
+                            starved_episode_ids=(wanted_id,),
+                        ),
+                    )
+                    log.info(
+                        "acquire.service.starvation_escalated",
+                        wanted_id=wanted_id,
+                        season=current.season,
+                        season_wanted_id=season_wid,
+                        trigger=verdict.outcome,
+                        attempts=current.attempts,
+                    )
                     return "waiting"
 
         outcome = self._apply_search_verdict(current, verdict)
@@ -254,11 +252,10 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         return outcome
 
     def _may_escalate(self, item: WantedItem, verdict: SearchVerdict, now: int) -> bool:
-        """Answer the ONE rule — may this episode escalate to its season? — that R2 and D1 both ask.
+        """Answer the ONE rule — may this episode escalate to its season?
 
-        Armed by evidence rather than by the calendar, so it deliberately bypasses the DETECT gates
-        ``last_air >= 7 days`` and ``owned <= total/2`` (both blocked the real cases, the latter is
-        anti-correlated with the need). It asks, in order, and every answer must be yes:
+        Armed by evidence rather than by the calendar, so it deliberately bypasses the DETECT gate
+        ``last_air >= 7 days``. It asks, in order, and every answer must be yes:
 
         1. the search concluded a MISS (:data:`_STARVATION_OUTCOMES`): the trackers answered and carried
            nothing takeable for this episode;
@@ -288,60 +285,45 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
             return False
         return item.id not in self._store.wanted.ids_with_grab_reason(HOLD_REASONS)
 
-    def _season_pack_proof(
-        self,
-        item: WantedItem,
-        verdict: SearchVerdict,
-        profile: QualityProfile,
-        season_probed: set[tuple[int, int]],
-    ) -> Literal["raw", "probe"] | None:
-        """Prove that a covering season pack exists, for an episode the rule let escalate.
+    def _season_pack_proven(
+        self, item: WantedItem, profile: QualityProfile, season_probed: set[tuple[int, int]]
+    ) -> bool:
+        """Prove that a season pack this request could take exists, for an episode the rule let escalate.
 
-        Two proofs, the free one first. ``"raw"`` (R2): the episode search returned releases the episode
-        filter dropped, and one of them is a whole-season pack (no tracker call). ``"probe"`` (D1): one
-        season-scoped search per (follow, season) per pass concluded ``available`` (the memo keeps ten
-        starved siblings from firing ten identical queries).
+        THE SEASON'S OWN SEARCH IS THE ONLY PROOF: one per (follow, season) per pass (the memo keeps ten starved
+        siblings from firing ten identical queries), concluded ``available``, so its pack passed the profile
+        and the cost limits. A pack merely SEEN among an episode's answers proves nothing: a VOSTFR one turned a
+        finale into a season request, and the finale itself, posted in French two days later, was asked again
+        thirty days after.
 
-        A season that already ended once (:meth:`_season_ended`) is reopened by the probe alone: a pack
-        seen by its name passed neither the filters nor what the season tried before, and reopening on it
-        would open and split the same season for ever. No tracker is asked for a season nothing may reopen.
+        NEVER FOR A SEASON MOSTLY HELD: the pack would download it all again for the few it lacks, and those go
+        on being searched for themselves. No tracker is asked for a season nothing may bring back.
 
         Args:
             item: The episode that may escalate (``item.season`` is not None).
-            verdict: Its concluded miss.
             profile: The effective quality profile (the probe applies it).
             season_probed: Per-pass memo of the (follow, season) pairs already probed.
 
         Returns:
-            Which proof held, or ``None`` when no pack covers the season.
+            Whether a pack is there to take.
         """
         assert item.season is not None  # _may_escalate
-        ended = self._season_ended(item)
-        # Only a « no matching episode » verdict carries the results the filter dropped.
-        if verdict.raw_results and not ended:
-            from personalscraper.acquire.orchestrator import filter_to_season, season_year_window
-
-            # F4 — verify pack coverage against the aired-episode count; an empty cache yields None and the
-            # filter rejects episode-marker releases conservatively. The same cache gives the season's year
-            # window: a pack of another season must not spawn a season wanted (prod audit 2026-12-12).
-            expected_count = len(self._aired_episodes_for_season(item.followed_id, item.season)) or None
-            year_window = season_year_window(self._store.aired.list_for_followed(item.followed_id), item.season)
-            # Series-identity guard: the raw results of an episode search can carry a WRONG show's season pack.
-            if filter_to_season(
-                list(verdict.raw_results),
-                item.season,
-                expected_count=expected_count,
-                titles=self._follow_titles(item.followed_id),
-                year_window=year_window,
-            ):
-                return "raw"
         key = (item.followed_id, item.season)
         if key in season_probed:
-            return None
+            return False
         season_probed.add(key)
+        ended = self._season_ended(item)
         if ended and not self._may_reopen(item, ended):
-            return None
-        return "probe" if self._probe_season_pack(item, profile, self._tried_by(ended)) else None
+            return False
+        if not self._library_holds_half_at_most(item):
+            log.info(
+                "acquire.service.season_escalation_refused",
+                followed_id=item.followed_id,
+                season=item.season,
+                reason="mostly_held",
+            )
+            return False
+        return self._probe_season_pack(item, profile, self._tried_by(ended))
 
     def _season_ended(self, item: WantedItem) -> tuple[WantedItem, ...]:
         """List the closed rows of an episode's season, when none of its rows is open.
@@ -382,9 +364,7 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         - no person's answer is awaited on it: a pick of theirs that was not taken and may still be offered is
           theirs to make again (``HOLD_REASONS``). The mark of a pack GONE awaits nothing more: it says nothing
           of the pack found now, and the reopening clears it;
-        - no episode of it is under way, and no pack of it is still being filed;
-        - the library answers, and holds half of the aired episodes at most, the rule by which the detection
-          asks a season whole (:meth:`~personalscraper.acquire.detect.DetectService._detect_seasons`).
+        - no episode of it is under way, and no pack of it is still being filed.
 
         Args:
             item: The episode that may escalate.
@@ -405,8 +385,6 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
             refused = "episode_under_way"
         elif any(self._pack_under_way(row) for row in ended):
             refused = "pack_under_way"
-        elif not self._library_holds_half_at_most(ended[-1]):
-            refused = "mostly_held"
         if refused is not None:
             log.info(
                 "acquire.service.season_reopening_refused",
@@ -428,22 +406,25 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         journey = self._store.provenance.by_hash(season.grabbed_hash) if season.grabbed_hash is not None else None
         return journey is not None and journey.dispatched_at is None
 
-    def _library_holds_half_at_most(self, season: WantedItem) -> bool:
+    def _library_holds_half_at_most(self, item: WantedItem) -> bool:
         """Tell whether the library holds at most half of a season's aired episodes.
 
+        The rule by which the detection asks a season whole
+        (:meth:`~personalscraper.acquire.detect.DetectService._detect_seasons`).
+
         Args:
-            season: The season row.
+            item: A row of the season, its own or an episode's.
 
         Returns:
             ``False`` when it holds more, and when it or the aired catalogue gives no answer: a blind library
-            reopens nothing.
+            asks no season whole.
         """
         if self._ownership is None:
             return False
         try:
-            held = season_ownership(self._store, self._ownership, season)
+            held = season_ownership(self._store, self._ownership, item)
         except OwnershipUnknown as exc:
-            log.warning("acquire.service.season_reopening_library_unread", wanted_id=season.id, reason=reason_of(exc))
+            log.warning("acquire.service.season_escalation_library_unread", wanted_id=item.id, reason=reason_of(exc))
             return False
         return held.missing is not None and held.aired - len(held.missing) <= held.aired / 2
 
@@ -543,17 +524,14 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         return "unverified"
 
     # ------------------------------------------------------------------
-    # R2: Episode→Season Conversion
+    # Episode→Season Conversion
     # ------------------------------------------------------------------
 
     def _enqueue_season_from_conversion(self, episode_item: WantedItem, now: int) -> int | None:
-        """Enqueue/reuse a season wanted for the episode's season (R2 and D1).
+        """Enqueue/reuse a season wanted for the episode's season.
 
-        Called from :meth:`_search_item` on both season-escalation paths: the R2
-        conversion (a ``no_matching_episode`` verdict revealed a pack in the raw
-        results) and the D1 starvation escalation (repeated concluded failures plus
-        a positive season probe). Both have ALREADY established that a covering pack
-        exists, so this method only owns the enqueue + absorption; it does not
+        Called from :meth:`_search_item` once the season's own search has established that a
+        covering pack exists, so this method only owns the enqueue + absorption; it does not
         re-examine candidates. Absorption is idempotent — if an OPEN season wanted
         already exists, only absorption runs.
 
@@ -565,7 +543,7 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
 
         Only when NO live row exists does a TERMINAL season row count. One split into its
         episodes (``fallback_episodes``) is REOPENED, its clock started again: the caller has
-        just found a pack it never tried (:meth:`_season_pack_proof`), where the episodes used
+        just found a pack it never tried (:meth:`_season_pack_proven`), where the episodes used
         to go on alone for ever beside it. No ping-pong: it is open for a whole cadence window
         again, and the pack it took before is remembered. An ``abandoned`` or ``done`` row
         refuses the conversion entirely (review F1): absorbing live episodes onto a dead
@@ -727,30 +705,14 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
 
         return season_wid
 
-    def _follow_titles(self, followed_id: int) -> list[str | None]:
-        """Resolve a follow's known titles (display + original) for the season identity guard.
-
-        Args:
-            followed_id: FK to the ``followed_series`` row.
-
-        Returns:
-            ``[title, original_title]`` of the follow row, or ``[None, None]``
-            when the row is absent — an all-empty sequence leaves the guard
-            inactive (an unknown wanted identity must not drop every pack).
-        """
-        row = self._store.follow.get(followed_id)
-        if row is None:
-            return [None, None]
-        return [row.title, row.original_title]
-
     def _season_fully_aired(self, followed_id: int, season: int, today: date) -> bool:
         """Return True when every catalogued episode of the season has aired.
 
         A season with a future episode cannot be covered by a complete pack, so
         probing for one would be wasted and could grab a partial release. Mirrors
-        DETECT gate (a), deliberately WITHOUT its calendar quarantine (b) and
-        ownership gate (c): this path is armed by proven search failure, and those
-        two gates are exactly what blocked the four real cases.
+        DETECT gate (a), deliberately WITHOUT its calendar quarantine (b): this path is
+        armed by proven search failure. The ownership gate (c) is asked with the pack
+        (:meth:`_season_pack_proven`).
 
         An empty catalog answers False — unknown coverage is never treated as
         complete, the same conservative reading ``filter_to_season`` applies.
@@ -776,8 +738,11 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         rows = [r for r in self._store.aired.list_for_followed(followed_id) if r.season == season]
         if not rows:
             return False
-        if season in self._store.aired.undated_seasons(followed_id):
-            # The provider lists an episode of the season with no date (row 706): on a break, not over.
+        card = self._store.follow.card(followed_id)
+        if season in seasons_on_a_break(
+            self._store.aired.undated_seasons(followed_id), card.series_status if card is not None else None
+        ):
+            # The provider lists an episode of a running show's season with no date (row 706): on a break, not over.
             return False
         for row in rows:
             try:

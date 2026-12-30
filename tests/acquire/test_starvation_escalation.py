@@ -7,8 +7,8 @@ exited on ``no_candidates`` and the R2 conversion — armed only on ``no_matchin
 while a 4-pack, 65-seeder season release sat on the trackers.
 
 The trigger here is EVIDENCE of failure, not the calendar: it therefore deliberately
-bypasses the DETECT gates ``last_air >= 7 days`` and ``owned <= total/2``, both of which
-provably blocked the four real cases.
+bypasses the DETECT gate ``last_air >= 7 days``. ``owned <= total/2`` was bypassed too until
+2026-12-30: a season mostly held is no longer downloaded whole for the episodes it lacks.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.ownership import NullOwnershipChecker
 from personalscraper.core.units import ByteSize
 
 _PINNED_NOW = 1_700_003_600
@@ -119,6 +120,7 @@ def _run(
         orchestrator=orch,  # type: ignore[arg-type]
         event_bus=event_bus,
         config=config,
+        ownership=NullOwnershipChecker(),
     )
     with patch("personalscraper.acquire.service.time.time", return_value=_PINNED_NOW):
         svc.run_search()
@@ -253,10 +255,9 @@ class TestRegressionAmericanDadS15E21:
     """The exact live shape that motivated this feature."""
 
     def test_episode_query_empty_season_query_has_packs_escalates(self, store: ConcreteAcquireStore) -> None:
-        """Episode query 0 results, season query has covering packs ⇒ escalation.
+        """Episode query 0 results, season query has covering packs, nothing held ⇒ escalation.
 
-        American Dad! S15 on 2026-08-04: 22 aired episodes, 20 owned (so DETECT gate
-        (c) ``owned <= total/2`` blocked the calendar path), episode query `American
+        American Dad! S15 on 2026-08-04: 22 aired episodes, episode query `American
         Dad! S15E21` returned raw=0 (so R2 could not fire), season query returned 4
         packs, top 65 seeders. 17 attempts over 20 days, zero escalation.
         """
