@@ -22,6 +22,7 @@ from personalscraper.core.unread import UnreadReason
 from personalscraper.i18n import Language, _catalogue
 from personalscraper.indexer.failures import IndexerFailure
 from personalscraper.insights.reporter import AudioProfile, RecommendationPriority, ScanIssue, ValidationFinding
+from personalscraper.maintenance.subtitle_names import NotNamed
 from personalscraper.pipeline_step_codes import StepCode
 from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.verify.checks.base import CheckName
@@ -42,6 +43,7 @@ CODE_SETS: dict[str, type[StrEnum]] = {
     "cli_library.reporter.priority": RecommendationPriority,
     "cli_library.keep_best_copy.reason": KeptWhole,
     "cli_library.keep_best_copy.verdict": CopyVerdict,
+    "cli_library.name_subtitles.kept": NotNamed,
     "cli_library.trial.reason": UnreadReason,
     "cli_maintenance.audit_sample": ReconcileSample,
     "cli_maintenance.keep_best_copy.plex_outcome": PlexOutcome,

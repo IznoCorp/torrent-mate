@@ -19,7 +19,12 @@ from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.scraper._match_tv import _candidate_has_any_season
 from personalscraper.scraper.confidence import MatchResult
-from personalscraper.scraper.episode_manager import match_episode_files, may_be_another_special
+from personalscraper.scraper.episode_manager import (
+    match_episode_files,
+    may_be_another_special,
+    released_as,
+    words_of_release,
+)
 from personalscraper.scraper.existing_validator_drift import verify_tvshow_scrape_drift
 from personalscraper.scraper.orchestrator import Scraper
 from personalscraper.scraper.scraper import ScrapeResult
@@ -179,6 +184,42 @@ def test_a_special_alone_is_placed_named_and_verified(
     status, failed = _verified(test_config, result.media_path)
     assert status in ("valid", "fixed"), failed
     assert not [one for one in failed if "season" in one.lower() or "saison" in one.lower()]
+
+
+def test_a_special_s_sheet_keeps_the_name_it_was_released_under(scraper: Scraper, tmp_path: Path) -> None:
+    """Its number alone gave it its title: the filing needs the release's name to know it, a second scrape past."""
+    folder = tmp_path / "Sherlock (2010)"
+    folder.mkdir()
+    released = "Sherlock.S00E01.1080p.BluRay.x264-GRP.mkv"
+    (folder / released).write_bytes(b"video")
+    (folder / "Sherlock.S01E01.mkv").write_bytes(b"video")
+
+    first, _ = _scrape(scraper, folder, by_hand=True)
+    sheet = first.media_path / "Saison 00" / "S00E01 - Unaired Pilot.nfo"
+    assert f"<original_filename>{released}</original_filename>" in sheet.read_text()
+    ordinary = first.media_path / "Saison 01" / "S01E01 - A Study in Pink.nfo"
+    assert "original_filename" not in ordinary.read_text()
+
+    again, _ = _scrape(scraper, first.media_path, by_hand=True)
+    assert released_as(again.media_path / "Saison 00" / "S00E01 - Unaired Pilot.mkv") == released
+
+
+@pytest.mark.parametrize(
+    ("released", "words"),
+    [
+        ("Silo.S00E02.1080p.WEB.H264-GRP.mkv", None),
+        ("Silo.S00E02.FRENCH.VOF.1080p.WEB.x264-GRP.mkv", None),
+        ("Silo.S00E02.Episode.2.1080p.mkv", None),
+        ("S00E02.mkv", None),
+        ("Silo.S00E02.The.Making.Of.MULTi.1080p.WEB-DL.DDP5.1.H264-GRP.mkv", "The Making Of"),
+        ("Silo.S00E02.La.Mariée.MULTi.VF2.1080p.WEB.x265-GRP.mkv", "La Mariée"),
+        ("Silo S00E02 - The Bride.mkv", "The Bride"),
+        ("Silo.S00E02-E03.Two.Parts.1080p.mkv", "Two Parts"),
+    ],
+)
+def test_the_title_a_release_gives_its_special(released: str, words: str | None) -> None:
+    """Read apart from the languages and tags that follow it; a number again is no title."""
+    assert words_of_release(released) == words
 
 
 @pytest.mark.parametrize("by_hand", [False, True], ids=["found", "chosen"])

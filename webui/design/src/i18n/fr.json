@@ -2980,6 +2980,10 @@
           "title": "Garder la meilleure copie",
           "description": "Supprime les copies les moins bien notées d'un média tenu dans plusieurs dossiers."
         },
+        "library-name-subtitles": {
+          "title": "Nommer les sous-titres pour Plex",
+          "description": "Place chaque sous-titre à côté de sa vidéo et écrit sa langue dans son nom, pour que Plex le propose. Aucune vidéo n'est touchée, rien n'est supprimé."
+        },
         "library-remove-phantom-rows": {
           "title": "Supprimer les lignes fantômes",
           "description": "Retire de l'index les lignes sans fichier d'un identifiant porté par une ligne avec fichiers."
@@ -4426,6 +4430,10 @@
           "copies_not_deleted": "Copies dont la suppression a échoué",
           "kept_whole": "Médias dont toutes les copies sont gardées",
           "copy_groups": "Médias en plusieurs copies",
+          "subtitles_named": "Sous-titres nommés",
+          "subtitles_to_name": "Sous-titres à nommer",
+          "subtitles_kept": "Sous-titres qui gardent leur nom",
+          "subtitle_groups": "Médias concernés",
           "files_not_found": "Fichiers introuvables, encore comptés comme possédés",
           "reprojected": "Suivis recalculés",
           "follows": "Suivis concernés"
@@ -6414,7 +6422,7 @@
         "image_unread": "{{name}} : {{partSaid}} est là, mais n'a pas pu être vérifiée. Elle a été laissée telle quelle.",
         "episode_nfo_failed": "{{name}} : fiche de l'épisode {{season}}×{{episode}} non écrite ({{errorClass}})",
         "episode_nfo_unreadable": "{{name}} : fiche de l'épisode {{season}}×{{episode}} illisible, gardée telle quelle ({{errorClass}})",
-        "special_kept": "{{name}} : {{file}} est gardé à côté de {{filesSaid}} — le même numéro d'épisode spécial, mais pas le même titre",
+        "special_kept": "{{name}} : {{file}} est gardé à côté de {{filesSaid}} — le même numéro d'épisode spécial, mais rien ne dit que c'est le même",
         "episode_exists": "{{name}} : {{file}} existe déjà dans {{destination}}",
         "episodes_not_renamed_one": "{{name}} : {{count}} épisode non renommé",
         "episodes_not_renamed_other": "{{name}} : {{count}} épisodes non renommés",
@@ -6479,7 +6487,7 @@
       },
       "dispatch": {
         "moved": "{{name}} → rangé sur {{disk}}",
-        "special_kept": "{{name}} : {{file}} est gardé à côté de {{filesSaid}} — le même numéro d'épisode spécial, mais pas le même titre",
+        "special_kept": "{{name}} : {{file}} est gardé à côté de {{filesSaid}} — le même numéro d'épisode spécial, mais rien ne dit que c'est le même",
         "merged": "{{name}} → fusionné sur {{disk}}",
         "replaced": "{{name}} → remplacé sur {{disk}}",
         "no_category": "{{name}} : aucune catégorie, rien rangé",

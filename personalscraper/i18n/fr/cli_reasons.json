@@ -116,7 +116,7 @@
       "image_unread": "{{name}} : {{partSaid}} est là, mais n'a pas pu être vérifiée. Elle a été laissée telle quelle.",
       "episode_nfo_failed": "{{name}} : fiche de l'épisode {{season}}×{{episode}} non écrite ({{errorClass}})",
       "episode_nfo_unreadable": "{{name}} : fiche de l'épisode {{season}}×{{episode}} illisible, gardée telle quelle ({{errorClass}})",
-      "special_kept": "{{name}} : {{file}} est gardé à côté de {{filesSaid}} — le même numéro d'épisode spécial, mais pas le même titre",
+      "special_kept": "{{name}} : {{file}} est gardé à côté de {{filesSaid}} — le même numéro d'épisode spécial, mais rien ne dit que c'est le même",
       "episode_exists": "{{name}} : {{file}} existe déjà dans {{destination}}",
       "episodes_not_renamed_one": "{{name}} : {{count}} épisode non renommé",
       "episodes_not_renamed_other": "{{name}} : {{count}} épisodes non renommés",
@@ -181,7 +181,7 @@
     },
     "dispatch": {
       "moved": "{{name}} → rangé sur {{disk}}",
-      "special_kept": "{{name}} : {{file}} est gardé à côté de {{filesSaid}} — le même numéro d'épisode spécial, mais pas le même titre",
+      "special_kept": "{{name}} : {{file}} est gardé à côté de {{filesSaid}} — le même numéro d'épisode spécial, mais rien ne dit que c'est le même",
       "merged": "{{name}} → fusionné sur {{disk}}",
       "replaced": "{{name}} → remplacé sur {{disk}}",
       "no_category": "{{name}} : aucune catégorie, rien rangé",

@@ -341,6 +341,19 @@
     "ntfs_unsafe_name": "Noms contenant des caractères interdits sur NTFS ({{characters}})",
     "release_group_artifact": "Dossiers vides laissés par des releases torrent"
   },
+  "name_subtitles": {
+    "command_help": "Donne aux sous-titres de la médiathèque le nom que Plex lit : à côté de leur vidéo, avec leur langue.\n\nUn sous-titre resté dans son dossier Subs/ n'est rattaché à rien, et un nom sans langue s'affiche « Inconnu ». Aucune vidéo n'est touchée, rien n'est remplacé. Essai à blanc sauf avec ``--apply``.",
+    "apply_help": "Donner les noms (par défaut : essai à blanc).",
+    "kept_line": "{{file}} garde son nom : {{reason}}",
+    "kept": {
+      "seeded": "un torrent encore à partager l'utilise",
+      "seeding_unknown": "impossible de savoir si un torrent l'utilise encore",
+      "busy": "une autre opération est en cours sur ce média, à relancer ensuite",
+      "refused": "le changement de nom n'a pas pu se faire"
+    },
+    "summary_dry_run": "Essai à blanc : {{subtitles}} sous-titre(s) à nommer, {{media}} médias lus. Ajoutez --apply pour les nommer.",
+    "summary_applied": "{{subtitles}} sous-titre(s) nommé(s), {{media}} médias lus."
+  },
   "keep_best_copy": {
     "command_help": "Garde la meilleure copie de chaque média qu'une ligne d'index tient dans plusieurs dossiers.\n\nLes copies sont notées par le classement d'acquisition sur les faits de l'index. Un groupe que ces faits ne tranchent pas est gardé entier, avec sa raison. Essai à blanc sauf avec ``--apply``.",
     "apply_help": "Supprimer les copies les moins bien notées (par défaut : essai à blanc).",

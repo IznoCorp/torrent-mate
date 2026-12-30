@@ -12,6 +12,7 @@ to organize episodes after metadata matching.
 import os
 import re
 import unicodedata
+import xml.etree.ElementTree as ET
 from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any, Final
@@ -21,6 +22,7 @@ from personalscraper.core.media_types import SUBTITLE_EXTENSIONS
 from personalscraper.core.path_forms import fold_text
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns, is_merge_landing
+from personalscraper.nfo_utils import read_episode_nfo_roots
 from personalscraper.scraper._subtitle_episodes import same_episodes
 from personalscraper.text_utils import media_processor
 
@@ -405,6 +407,11 @@ def create_season_dirs(
 #: The numbers are read whole, several of them or a span: « S00E01-02 » has no title.
 _OWN_SPECIAL_RE: Final = re.compile(r"^[Ss]0{1,2}[Ee]\d{1,4}(?:-?[Ee]\d{1,4}|-\d{1,4}(?=\s*(?:-|$)))*+\s*-\s*(\S.*)$")
 
+#: What guessit leaves at the end of a title it read in a release's name: a language it does not know.
+_RELEASE_TAGS_RE: Final = re.compile(
+    r"(?:^|\s)(?:MULTI\w*|VF\w{0,2}|VO\w{0,4}|TRUEFRENCH|SUBFRENCH)(?=\s|$)", re.IGNORECASE
+)
+
 #: A title that is the episode's number again, shortened (« Ep 1 »), which says nothing of it.
 _NUMBER_ALONE_RE: Final = re.compile(r"ep?\.?\s*0*(\d+)", re.IGNORECASE)
 
@@ -461,6 +468,63 @@ def may_be_another_special(one: str, other: str) -> bool:
         return False
     said = [_words_of_special(name, episode or 0) for name, (_, episode) in zip((one, other), numbers, strict=True)]
     return said[0] is None or said[1] is None or _one_spelling(said[0]) != _one_spelling(said[1])
+
+
+#: The element of a special's sheet that holds the name it was released under (tinyMediaManager's own).
+RELEASED_AS: Final = "original_filename"
+
+
+def released_as(video: Path) -> str | None:
+    """The name a special was released under, which says whether its title is its own or only its number's.
+
+    Args:
+        video: The special.
+
+    Returns:
+        Its own name while it still bears it; else the one its sheet keeps; ``None`` when neither says it.
+    """
+    _, episode = _extract_season_episode(video.name)
+    if _words_of_special(video.name, episode or 0) is None:
+        return video.name
+    try:
+        roots = read_episode_nfo_roots(video.with_suffix(".nfo"))
+    except (OSError, ET.ParseError):
+        return None
+    return next((said for root in roots if (said := (root.findtext(RELEASED_AS) or "").strip())), None)
+
+
+def words_of_release(name: str) -> str | None:
+    """The title a release gives its special (``Show.S00E03.The.Making.Of.1080p…``).
+
+    Args:
+        name: The release's name.
+
+    Returns:
+        It, less the languages and tags guessit leaves behind it; ``None`` when it gives none but the number.
+    """
+    from guessit import guessit  # noqa: PLC0415 — heavy import, a doubt on a special only
+
+    _, episode = _extract_season_episode(name)
+    said = guessit(name, {"type": "episode", "excludes": ["date", "country"]}).get("episode_title")
+    if not isinstance(said, str):
+        return None
+    title = _RELEASE_TAGS_RE.split(said, maxsplit=1)[0].strip(" -_.")
+    return _words_of_special(f"S00E{episode or 0:02d} - {title}", episode or 0) if title else None
+
+
+def special_is_proved(name: str, released: str) -> bool:
+    """Whether the name a special was released under says the title it bears now.
+
+    Args:
+        name: Its name now.
+        released: The other.
+
+    Returns:
+        Whether both say the same words: ``False`` for a release that gives a number alone, or another title.
+    """
+    _, episode = _extract_season_episode(name)
+    own, given = _words_of_special(name, episode or 0), words_of_release(released)
+    return own is not None and given is not None and _one_spelling(own) == _one_spelling(given)
 
 
 def is_untitled_special(name: str) -> bool:
@@ -724,6 +788,8 @@ def match_episode_files(
                 "title_fallback": bool(ep_info.get("title_fallback")),
                 **episode_range,
                 **_episode_facts(ep_info),
+                # Its number alone gave it that title: the name that would prove it is kept for the filing.
+                **({RELEASED_AS: said} if season == 0 and (said := released_as(video_path)) else {}),
             }
             continue
 

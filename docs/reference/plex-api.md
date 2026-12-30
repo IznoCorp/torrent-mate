@@ -176,12 +176,23 @@ what the disk lists. HFS+ lists every name decomposed, whatever form was written
 | An episode's `S01E01 - Title-thumb.jpg` | read | never read |
 | A show's and a season's poster, the folder's own name accented | read | read |
 | A film's trailer | read | read |
-| A subtitle and its language | read | read |
+| A subtitle, its language and « forced » | read | read |
+| A subtitle's SDH mark (`Title.sdh.en.srt`) | read | never read: it shows as a plain « English » |
 
 An earlier version named a season's images in French (« Saison01-poster.jpg »). Plex reads none of them: of the 46
 seasons of production that have no other poster on the disk, 22 show one from its own sources and 24 none (read on
 2026-12-30). The application reads them as the season's (`core/artwork_naming.py`), and writes such a poster a second
 time under the name Plex reads (`season01-poster.jpg`, `season-specials-poster.jpg`), as an accented film's below.
+
+The SDH mark is lost inside Plex, and no name of the subtitle avoids it. The language and « forced » are read by its
+plug-in for local files, which composes both names before it compares them and reads the subtitle's from its end. The mark
+is read apart, by the server: 1.43.5 looks for `hi` or `sdh` between two dots or at the start of what it is given
+(`(?:\.|^)(?:hi|sdh)(?:\.|$)`, read in its program), which is what follows the video's name; that name composed on one side
+and decomposed on the other, nothing follows. The last step is deduced, the program being closed: `Zodiac` and `Psycho`
+show « English SDH », `Rashōmon` and `Collatéral` « English », all four named alike (dev, 2026-12-29). The one way round
+is a video without an accent in its name, and a filed video is not renamed for it. What is lost is the mark on the
+label: the subtitle shows, in its language. No subtitle beside a video of production bears the mark (2026-12-30); one
+inside the video is not concerned.
 
 So the poster of an accented film is named `poster.jpg` from its scrape on. One filed under its title is written a second
 time under that name (`scraper/found_poster.py`) by the hourly retry, twenty media a pass, and Plex is told; the run
