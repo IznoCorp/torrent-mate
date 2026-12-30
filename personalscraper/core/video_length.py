@@ -301,7 +301,7 @@ def damage_of_arrival(video: Path, *, through: bool = False) -> Damage | None:
 
     Args:
         video: The file.
-        through: Go through a Matroska from end to end too, seconds for an episode, a minute or more for a heavy film.
+        through: Go through a Matroska from end to end too, four seconds for 10 GB on the staging's disk.
 
     Returns:
         It; ``None`` when nothing is. What nothing could tell, its length apart, is not held against it.
