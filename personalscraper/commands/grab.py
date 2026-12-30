@@ -239,12 +239,12 @@ def _run_dry(
     store = acquire.store
     assert store is not None  # the caller checked
     preview = service.preview(limit=limit, followed_id=followed_id)
-    for label, left in (
-        (t("cli_acquisition.grab.dry_run_absorbed"), preview.absorbed),
-        (t("cli_acquisition.grab.dry_run_fall_back"), preview.falling_back),
-    ):
-        for item in left:
-            console.print(f"\n[bold]{label}[/bold] {item.media_ref} ({item.kind})")
+    for item in preview.absorbed:
+        item_line = f"{item.media_ref} ({item.kind})"
+        console.print("\n[bold]" + t("cli_acquisition.grab.dry_run_absorbed") + "[/bold] " + item_line)
+    for item in preview.falling_back:
+        item_line = f"{item.media_ref} ({item.kind})"
+        console.print("\n[bold]" + t("cli_acquisition.grab.dry_run_fall_back") + "[/bold] " + item_line)
     if not preview.asked:
         unsearched = [one for one in store.wanted.list_pending() if followed_id in (None, one.followed_id)]
         msg = t("cli_acquisition.grab.dry_run_empty", waiting=len(unsearched))
