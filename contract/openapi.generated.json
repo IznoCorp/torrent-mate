@@ -7568,7 +7568,7 @@
         "type": "object"
       },
       "OwedKindId": {
-        "description": "What a filed medium may miss, by the name the store and the contract give it.\n\n``EPISODE_TITLES`` is a show whose episodes were filed under another language's titles because the list in the\nclient's language did not answer.",
+        "description": "What a filed medium may miss, by the name the store and the contract give it.\n\n``EPISODE_TITLES`` is a show whose episodes were filed under another language's titles because the list in the\nclient's language did not answer. The last two are images the folder holds and Plex does not show: the medium lacks\nnothing, and a screen lists them only once Plex failed to take them.",
         "enum": [
           "trailer",
           "episode_titles",
@@ -7576,7 +7576,9 @@
           "landscape",
           "season_poster",
           "episode_image",
-          "episode_nfo"
+          "episode_nfo",
+          "poster_untold",
+          "episode_images_untold"
         ],
         "title": "OwedKindId",
         "type": "string"

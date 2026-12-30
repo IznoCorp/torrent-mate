@@ -49,9 +49,10 @@ def run(
     Returns:
         Code 0 with the pass's figures; no figure before the library has an index.
     """
-    from personalscraper.api.plex import PlexClient  # noqa: PLC0415 — loads only when the job runs
+    from personalscraper.api.plex_images import PlexImages  # noqa: PLC0415 — loads only when the job runs
     from personalscraper.app.composition import build_app_services, build_engine_ports  # noqa: PLC0415 — idem
     from personalscraper.app.library.plex_gone import PlexGone  # noqa: PLC0415 — idem
+    from personalscraper.app.owed.episode_images import EpisodeImages  # noqa: PLC0415 — idem
     from personalscraper.app.owed.kinds import KINDS  # noqa: PLC0415 — idem
     from personalscraper.app.owed.model import OwedContext  # noqa: PLC0415 — idem
     from personalscraper.app.owed.trailer import say_trailers_came  # noqa: PLC0415 — idem
@@ -65,7 +66,7 @@ def run(
         log.info("owed.no_index")
         return JobResult(0)
     server = library_settings(config, settings)
-    plex = PlexClient(server.plex_url, server.plex_token) if server.plex_token else None
+    plex = PlexImages(server.plex_url, server.plex_token) if server.plex_token else None
     services = build_app_services(config, settings, event_bus=event_bus)
     try:
         with job_boundary(
@@ -89,6 +90,9 @@ def run(
                 ),
                 writer_runs=lambda: hold.excludes(writer()),
                 told_plex=plex.changed if plex is not None else lambda _folder: False,
+                episode_images=EpisodeImages(plex, services.app_store.owed, config, clock=clock, sleep=sleep)
+                if plex is not None
+                else None,
                 plex_answers=lambda: plex is not None and bool(plex.sections()),
                 clock=clock,
                 sleep=sleep,
