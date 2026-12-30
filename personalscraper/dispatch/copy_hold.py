@@ -225,7 +225,11 @@ def _open_locked(record: Path, *, create: bool) -> int | None:
                 os.close(fd)
                 raise
             # No kernel lock on this disk: what is left is the process the record names.
-            leftover = _read(fd).get("rsync")
+            try:
+                leftover = _read(fd).get("rsync")
+            except OSError:
+                os.close(fd)
+                raise
             if leftover is not None and not _gone(leftover):
                 os.close(fd)
                 return None
@@ -243,10 +247,14 @@ def _read(fd: int) -> dict[str, Any]:
 
     Returns:
         What it says; empty for one that was cut while it was written, which then proves nothing.
+
+    Raises:
+        OSError: The disk refused the read: nothing is known of what it says.
     """
+    text = os.pread(fd, os.fstat(fd).st_size, 0)
     try:
-        said = json.loads(os.pread(fd, os.fstat(fd).st_size, 0))
-    except (OSError, ValueError):
+        said = json.loads(text)
+    except ValueError:
         return {}
     return said if isinstance(said, dict) else {}
 
@@ -312,6 +320,9 @@ def _stop_proven(record: Path, signum: signal.Signals) -> None:
         return
     try:
         said = _read(fd)
+    except OSError:
+        log.warning("copy_leftover_not_proven", record=str(record), exc_info=True)
+        return
     finally:
         os.close(fd)
     leftover = said.get("rsync")
@@ -356,7 +367,7 @@ class CopyHold:
             Whether something was kept: the copy resumes.
 
         Raises:
-            OSError: The stage could not be cleaned.
+            OSError: The stage could not be cleaned, or its record not be read: what is there stays.
         """
         from personalscraper.dispatch._transfer import force_rmtree  # noqa: PLC0415 — it imports this module
 
@@ -530,7 +541,11 @@ def recorded_stage(stage: Path) -> Iterator[dict[str, list[int]] | None]:
         yield None
         return
     try:
-        said = _read(fd)
+        try:
+            said = _read(fd)
+        except OSError:
+            log.warning("copy_record_unread", record=str(record), exc_info=True)
+            said = {}
         files = said.get("files")
         yield files if isinstance(files, dict) and files and said.get("stage") == stage.name else None
     finally:

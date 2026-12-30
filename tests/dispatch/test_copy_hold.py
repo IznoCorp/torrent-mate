@@ -5,6 +5,7 @@ Real rsyncs, slowed by their own ``--bwlimit``, run by a child process killed ou
 
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import signal
@@ -16,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.dispatch import _movie, _tv
+from personalscraper.dispatch import _movie, _tv, copy_hold
 from personalscraper.dispatch.crash_recovery import (
     RootKind,
     SweepRoot,
@@ -335,3 +336,34 @@ def test_the_sweep_leaves_a_stage_an_rsync_still_writes_and_forgets_the_record_o
     sweep_orphans(roots, dry_run=False, resumable_from=tmp_path / "staging")
     sweep_orphans(roots, dry_run=False, resumable_from=tmp_path / "staging")
     assert [p.name for p in (tmp_path / "disk").iterdir()] == ["movies"]
+
+
+def test_a_record_the_disk_does_not_let_read_is_left_with_its_stage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Taken for one cut while it was written, it went, and the copy it proves began again from nothing."""
+    source, stage = tmp_path / "staged", tmp_path / "disk" / ".tmp_dispatch_6_films_A film"
+    for folder, content in ((source, b"whole"), (stage, b"wh")):
+        folder.mkdir(parents=True)
+        (folder / "film.mkv").write_bytes(content)
+    with copy_hold.holding_copy(stage) as hold:
+        shutil.move(stage, tmp_path / "aside")
+        hold.keep_what_is_of(source)
+        shutil.move(tmp_path / "aside", stage)
+    [record] = stage.parent.glob(".tmp_copy_*")
+
+    def refused(*_args: object) -> bytes:
+        """The disk answers an error."""
+        raise OSError(errno.EIO, "Input/output error")
+
+    with monkeypatch.context() as disk:
+        disk.setattr(os, "pread", refused)
+        copy_hold.forget_ended_copy(record)
+        with copy_hold.recorded_stage(stage) as files:
+            assert files is None
+        with pytest.raises(OSError, match="Input/output"), copy_hold.holding_copy(stage) as hold:
+            hold.keep_what_is_of(source)
+    assert record.exists() and (stage / "film.mkv").read_bytes() == b"wh"
+
+    with copy_hold.holding_copy(stage) as hold:
+        assert hold.keep_what_is_of(source), "the copy goes on from its half"
