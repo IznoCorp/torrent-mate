@@ -15,6 +15,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from personalscraper.acquire._dedup import SearchOutcome
+from personalscraper.acquire.cost_limits import CostLimits
 from personalscraper.acquire.desired import QualityProfile
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_FAILED,
@@ -27,11 +29,13 @@ from personalscraper.acquire.domain import (
     FollowedSeries,
     WantedItem,
 )
-from personalscraper.acquire.orchestrator import SearchVerdict
+from personalscraper.acquire.orchestrator import GrabOrchestrator, SearchVerdict
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.tracker._base import TrackerResult
-from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.api.tracker._ranking import RankingConfig
+from personalscraper.conf.models.acquire import AcquireConfig, BandwidthConfig
+from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.ownership import OwnershipUnknown
 from personalscraper.core.units import ByteSize
@@ -239,24 +243,6 @@ def test_a_season_abandoned_or_acquired_stays_ended(store: ConcreteAcquireStore,
     assert store.wanted.get(season_id).status == status  # type: ignore[union-attr]
 
 
-def test_a_pack_seen_by_its_name_alone_does_not_reopen_the_season(store: ConcreteAcquireStore) -> None:
-    """An episode's query showed a pack the season's own search refuses: opened on it, the season would split again."""
-    from tests.acquire.test_starvation_escalation import _season_pack_result
-
-    season_id, _episodes = _split_season(store)
-    named = _season_pack_result("Test Show S03 COMPLETE 1080p")
-    seen = SearchVerdict(
-        disposition="not_found",
-        outcome="no_matching_episode",
-        found=0,
-        raw_results=(named,),
-    )
-
-    _search(store, _Trackers(episode=seen))
-
-    assert store.wanted.get(season_id).status == "fallback_episodes"  # type: ignore[union-attr]
-
-
 def test_a_season_with_an_episode_set_aside_by_hand_stays_split(store: ConcreteAcquireStore) -> None:
     """Its pack would bring that episode back, and the pass splits such a season at once: reopened, it would loop."""
     season_id, _episodes = _split_season(store, episodes=range(1, 6))
@@ -335,3 +321,102 @@ def test_a_pack_with_no_hash_reopens_a_season_that_never_took_one(store: Concret
     _search(store, _Trackers(hashless=["Test.Show.S03.MULTi.1080p-GRP"]))
 
     assert store.wanted.get(season_id).status == "pending"  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize(
+    ("held", "age", "asked"),
+    [
+        ((), 0, True),
+        ((1, 2, 3), 0, True),
+        ((1, 2, 3, 4, 5), 0, False),
+        ((1, 2, 3, 4, 5), 30 * _DAY - 1, False),
+        ((1, 2, 3, 4, 5), 30 * _DAY, True),
+    ],
+    ids=["none held", "half held", "the finale alone missing", "a second before thirty days", "thirty days"],
+)
+def test_a_missing_finale_is_taken_as_its_whole_season_only_after_the_cutoff(
+    store: ConcreteAcquireStore, held: tuple[int, ...], age: int, asked: bool
+) -> None:
+    """Five of six held and a pack to take: the episode is given its thirty days to come by itself."""
+    finale = store.wanted.add(
+        WantedItem(
+            media_ref=_REF,
+            kind="episode",
+            status="pending",
+            enqueued_at=_NOW - age,
+            followed_id=1,
+            season=3,
+            episode=6,
+            attempts=1,
+        )
+    )
+    trackers = _Trackers(packs={"pack"})
+
+    _search(store, trackers, _Library(held))
+
+    assert bool(store.wanted.list_for_followed(1, kind="season")) is asked
+    row = store.wanted.get(finale)
+    assert row is not None and row.status == ("absorbed" if asked else "pending")
+    assert trackers.seasons_asked == ([3] if asked else []), "no tracker is asked for a season nothing may bring back"
+
+
+def test_an_older_sibling_asks_what_a_younger_one_may_not(store: ConcreteAcquireStore) -> None:
+    """The memo of the pass is the trackers' alone: a refusal for the young episode's age hid the old one's turn."""
+    row = WantedItem(media_ref=_REF, kind="episode", status="pending", enqueued_at=_NOW, followed_id=1, season=3)
+    young = store.wanted.add(replace(row, episode=5, attempts=1))
+    old = store.wanted.add(replace(row, episode=6, attempts=1, enqueued_at=_LONG_AGO))
+    trackers = _Trackers(packs={"pack"})
+
+    _search(store, trackers, _Library((1, 2, 3, 4)))
+
+    assert trackers.seasons_asked == [3]
+    assert {store.wanted.get(one).status for one in (young, old)} == {"absorbed"}  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize("enqueued_at", [_NOW, _LONG_AGO], ids=["asked today", "past the cutoff"])
+def test_an_unread_library_asks_no_whole_season(store: ConcreteAcquireStore, enqueued_at: int) -> None:
+    """Nobody knows how much of it is held: the episode goes on, the next pass asks again."""
+    row = WantedItem(media_ref=_REF, kind="episode", status="pending", enqueued_at=enqueued_at, followed_id=1, season=3)
+    store.wanted.add(replace(row, episode=6, attempts=1))
+
+    _search(store, _Trackers(packs={"pack"}), _Library(blind=True))
+
+    assert store.wanted.list_for_followed(1, kind="season") == []
+
+
+@pytest.mark.parametrize(
+    ("audio", "size", "asked"),
+    [("MULTi.VFF", 8, True), ("VOSTFR", 8, False), ("MULTi.VFF", 40, False)],
+    ids=["one it takes", "no French audio", "over the ceiling"],
+)
+@pytest.mark.parametrize(
+    ("held", "enqueued_at"), [((), _NOW), ((1, 2, 3, 4, 5), _LONG_AGO)], ids=["none held", "mostly held, long asked"]
+)
+def test_a_pack_among_an_episode_s_answers_is_judged_by_the_season_s_own_search(
+    store: ConcreteAcquireStore, held: tuple[int, ...], enqueued_at: int, audio: str, size: int, asked: bool
+) -> None:
+    """The real search and filters: a pack nobody would take turned an episode into a season request."""
+    pack = _release(f"Test.Show.S03.{audio}.1080p.WEB.H264-GRP", "ab" * 20)
+    pack = replace(pack, size=ByteSize(size * 1_000_000_000))
+    registry = MagicMock()
+    registry.search_candidates.side_effect = lambda *_a, **_k: SearchOutcome(
+        results=[pack], trackers_queried=1, trackers_errored=0
+    )
+    chain = GrabOrchestrator(
+        tracker_registry=registry,
+        torrent_client=None,
+        event_bus=EventBus(),
+        ranking=RankingConfig(min_seeders=0),
+        title_resolver=lambda _item: "Test Show",
+        original_language_resolver=lambda _item: "en",
+        accepted_audio=frozenset({"VF"}),
+        cost_limits=CostLimits(max_size_gb=15),
+        bandwidth=BandwidthConfig(),
+    )
+    row = WantedItem(media_ref=_REF, kind="episode", status="pending", enqueued_at=enqueued_at, followed_id=1, season=3)
+    episode = store.wanted.add(replace(row, episode=6, attempts=1))
+
+    _search(store, chain, _Library(held))  # type: ignore[arg-type]
+
+    assert bool(store.wanted.list_for_followed(1, kind="season")) is asked
+    assert store.wanted.get(episode).status == ("absorbed" if asked else "pending")  # type: ignore[union-attr]

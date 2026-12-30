@@ -19,6 +19,7 @@ from personalscraper.acquire.domain import (
     ObligationRecord,
     RatioState,
     RequesterVia,
+    SeasonReason,
     SeedObligation,
     WantedCandidate,
     WantedItem,
@@ -152,6 +153,8 @@ def _row_to_wanted(row: sqlite3.Row) -> WantedItem:
     # The outages in a row (migration 047), optional the same way.
     outage_streak = int(row["outage_streak"]) if "outage_streak" in row.keys() else 0
     carried = bool(row["carried"]) if "carried" in row.keys() else False
+    # Why the engine asked a season whole (migration 060), optional the same way.
+    reason_blob = row["season_reason_json"] if "season_reason_json" in row.keys() else None
     return WantedItem(
         media_ref=_media_ref_from_json(row["media_ref_json"]),
         # kind/status are CHECK-constrained columns; cast the raw string to the
@@ -175,6 +178,7 @@ def _row_to_wanted(row: sqlite3.Row) -> WantedItem:
         last_search_refusals=SearchRefusals.from_json(refusals_blob),
         outage_streak=outage_streak,
         carried=carried,
+        season_reason=SeasonReason.from_json(reason_blob),
     )
 
 

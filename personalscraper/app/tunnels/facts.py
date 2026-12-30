@@ -51,6 +51,7 @@ from personalscraper.app.tunnels.read_model import (
     Download,
     RequesterVia,
     TrackerDown,
+    WholeSeason,
     watch_refusal,
 )
 from personalscraper.core import ApiError
@@ -426,6 +427,9 @@ class AcquireFacts:
             release_name=(provenance.release_name or None) if provenance is not None else None,
             taken_instead=other_film_taken(provenance.release_name, follow, card) if provenance is not None else None,
             release_cost=self._release_cost(store, item.grabbed_hash),
+            whole_season=self._whole_season(store, item)
+            if provenance is None or provenance.dispatched_at is None
+            else None,
             trigger=item.trigger,
             absorbed_by=item.absorbed_by,
             poster=poster,
@@ -442,6 +446,27 @@ class AcquireFacts:
             search_queued=item.status == _PENDING_ROW and item.grabbed_hash is None and item.followed_id in queued,
             search_under_way=under_way,
         )
+
+    def _whole_season(self, store: AcquireStore, item: WantedItem) -> WholeSeason | None:
+        """Read why the engine asked a season whole, with its pack's size.
+
+        THE REASON IS THE ONE RECORDED when the engine asked it: a season a person or the detection asks has none.
+
+        Args:
+            store: The open store.
+            item: The wanted row.
+
+        Returns:
+            The reason, and the size once a pack is found; ``None`` for a row that recorded none, or is closed.
+        """
+        reason = item.season_reason
+        if reason is None or item.id is None or item.status not in OPEN_WANTED_STATUSES:
+            return None
+        cost = self._release_cost(store, item.grabbed_hash)
+        # The best release its last search kept: the one the next pass takes.
+        found = store.candidates.list_for(item.id)[:1] if item.status == "available" else []
+        size = cost.size_bytes if cost is not None else next((one.size_bytes for one in found), 0)
+        return WholeSeason(reason, size or None)
 
     @staticmethod
     def _release_cost(store: AcquireStore, grabbed_hash: str | None) -> RatioCost | None:

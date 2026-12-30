@@ -7,8 +7,8 @@ exited on ``no_candidates`` and the R2 conversion — armed only on ``no_matchin
 while a 4-pack, 65-seeder season release sat on the trackers.
 
 The trigger here is EVIDENCE of failure, not the calendar: it therefore deliberately
-bypasses the DETECT gates ``last_air >= 7 days`` and ``owned <= total/2``, both of which
-provably blocked the four real cases.
+bypasses the DETECT gate ``last_air >= 7 days``. ``owned <= total/2`` is bypassed only once the
+episode was searched for the whole cadence cutoff (30 days): until then it may still come by itself.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.ownership import NullOwnershipChecker
 from personalscraper.core.units import ByteSize
 
 _PINNED_NOW = 1_700_003_600
@@ -103,6 +104,7 @@ def _starved_episode(season: int = 3, episode: int = 5, attempts: int = 1) -> Wa
 def _run(
     store: ConcreteAcquireStore,
     verdicts: list[SearchVerdict],
+    ownership: object | None = None,
 ) -> tuple[MagicMock, MagicMock]:
     """Drive one search pass whose orchestrator answers *verdicts* in order.
 
@@ -119,6 +121,7 @@ def _run(
         orchestrator=orch,  # type: ignore[arg-type]
         event_bus=event_bus,
         config=config,
+        ownership=ownership or NullOwnershipChecker(),  # type: ignore[arg-type]
     )
     with patch("personalscraper.acquire.service.time.time", return_value=_PINNED_NOW):
         svc.run_search()
@@ -252,13 +255,15 @@ class TestProbeIsReadOnly:
 class TestRegressionAmericanDadS15E21:
     """The exact live shape that motivated this feature."""
 
-    def test_episode_query_empty_season_query_has_packs_escalates(self, store: ConcreteAcquireStore) -> None:
-        """Episode query 0 results, season query has covering packs ⇒ escalation.
+    @pytest.mark.parametrize(("days", "asked"), [(20, False), (29, False), (30, True)])
+    def test_the_season_is_asked_once_the_episode_had_its_thirty_days(
+        self, store: ConcreteAcquireStore, days: int, asked: bool
+    ) -> None:
+        """Episode query 0 results, season query has covering packs, 20 of 22 held ⇒ the season, on day 30.
 
-        American Dad! S15 on 2026-08-04: 22 aired episodes, 20 owned (so DETECT gate
-        (c) ``owned <= total/2`` blocked the calendar path), episode query `American
+        American Dad! S15 on 2026-08-04: 22 aired episodes, episode query `American
         Dad! S15E21` returned raw=0 (so R2 could not fire), season query returned 4
-        packs, top 65 seeders. 17 attempts over 20 days, zero escalation.
+        packs, top 65 seeders. 17 attempts over 20 days, zero escalation: it went on for ever.
         """
         store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=73141), title="American Dad!", added_at=1))
         store.aired.replace_for_followed(
@@ -271,7 +276,7 @@ class TestRegressionAmericanDadS15E21:
                 media_ref=MediaRef(tvdb_id=73141),
                 kind="episode",
                 status="pending",
-                enqueued_at=1_700_000_000,
+                enqueued_at=_PINNED_NOW - days * 86_400,
                 followed_id=_FOLLOWED_ID,
                 season=15,
                 episode=21,
@@ -279,12 +284,16 @@ class TestRegressionAmericanDadS15E21:
             )
         )
 
-        _orch, event_bus = _run(store, [_NO_CANDIDATES, _PACK_AVAILABLE])
+        library = MagicMock()
+        library.owns.side_effect = lambda _ref, *, kind, season, episode: episode not in (21, 22)
+
+        _orch, event_bus = _run(store, [_NO_CANDIDATES, _PACK_AVAILABLE], library)
 
         season_row = store.wanted.find(followed_id=_FOLLOWED_ID, kind="season", season=15, episode=None)
-        assert season_row is not None, "S15 must escalate to the season pack"
-        assert store.wanted.get(ep_id).status == "absorbed"
-        assert any(isinstance(c[0][0], SeasonEscalatedAfterEpisodeFailures) for c in event_bus.emit.call_args_list)
+        assert (season_row is not None) is asked
+        assert store.wanted.get(ep_id).status == ("absorbed" if asked else "pending")
+        events = [c[0][0] for c in event_bus.emit.call_args_list]
+        assert any(isinstance(one, SeasonEscalatedAfterEpisodeFailures) for one in events) is asked
 
 
 class TestMalformedCatalogNeverKillsThePass:

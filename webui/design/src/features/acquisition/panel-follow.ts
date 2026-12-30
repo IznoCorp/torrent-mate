@@ -48,6 +48,7 @@ import { CLOSED_TONE } from "./closure-markup";
 import { AWAITING_ANSWER_TONE } from "./card-markup";
 import { reasonInWords } from "../../lib/reasons";
 import { notAskedSaid } from "../../lib/not-asked";
+import { wholeSeasonSaid } from "../../lib/whole-season";
 import { askAgainBlocks } from "./search-again-foot";
 import { tracksSaid } from "../../lib/real-tracks";
 import { asksAudio } from "../../lib/reasons";
@@ -285,6 +286,7 @@ function followPanel(
   const readOnly = follow.requesters !== undefined && !isOwn(follow, rights);
   const pause = pauseOffer(follow, rights);
   const notAsked = notAskedSaid(facts.acquisitionCard?.kind, facts.acquisitionCard?.askedFor);
+  const wholeSeason = wholeSeasonSaid(facts.acquisitionCard);
   const tracks = tracksSaid(facts.acquisitionCard?.tracksRead, asksAudio(facts.acquisitionCard?.failedReason));
   return {
     address,
@@ -328,6 +330,8 @@ function followPanel(
       ...(facts.acquisitionCard?.takenInstead === undefined ? [] : [{
         type: "note" as const, text: translate("surfaces.card.takenInstead", { taken: facts.acquisitionCard.takenInstead }),
       }]),
+      // A SEASON THE ENGINE ASKED WHOLE: its card's own sentence, with its size.
+      ...(wholeSeason === null ? [] : [{ type: "note" as const, text: wholeSeason }]),
       // THE MEDIUM IDENTIFIED IS NOT THE ONE ASKED FOR: its card's own sentence.
       ...(notAsked === null ? [] : [{ type: "note" as const, text: notAsked }]),
       ...askAgainBlocks(facts.acquisitionCard?.askedFor, facts.acquisitionCard?.askedForIds),

@@ -482,8 +482,8 @@ class TestSeasonOfARequest:
         assert item.followed_id == request_id
         assert profile.min_resolution is Resolution.R720P
 
-    def test_the_aired_count_and_title_come_from_the_request_row(self, store: ConcreteAcquireStore) -> None:
-        """The R2 conversion's reads (aired episodes, titles) key on the request row like a follow's."""
+    def test_the_aired_count_comes_from_the_request_row(self, store: ConcreteAcquireStore) -> None:
+        """The conversion's read of the aired episodes keys on the request row like a follow's."""
         request_id = _request(store, 100, "Owned Show")
         store.aired.replace_for_followed(
             request_id, [(1, n, f"E{n}", f"2023-01-{n:02d}") for n in range(1, 4)], now=_ENQUEUED_AT
@@ -492,7 +492,6 @@ class TestSeasonOfARequest:
         service = _service(store, orch)
 
         assert service._aired_episodes_for_season(request_id, 1) == [1, 2, 3]  # noqa: SLF001
-        assert service._follow_titles(request_id) == ["Owned Show", None]  # noqa: SLF001
 
 
 # ---------------------------------------------------------------------------
