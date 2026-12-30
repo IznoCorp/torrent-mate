@@ -18,12 +18,14 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
+from personalscraper.acquire.reconcile import missing_of_season
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import WantedItem
     from personalscraper.core.identity import MediaRef
+    from personalscraper.core.ownership import OwnershipChecker
 
 __all__ = ["Arriving", "ArrivingRead", "ReadsArriving", "read_arriving"]
 
@@ -58,6 +60,17 @@ class Arriving(Protocol):
         """
         ...
 
+    def taken(self, ids: MediaRef) -> frozenset[tuple[int, int | None]]:
+        """The seasons and episodes of one show that come.
+
+        Args:
+            ids: The show.
+
+        Returns:
+            Them, a season whole with no episode.
+        """
+        ...
+
 
 class ReadsArriving(Protocol):
     """Reads what comes now."""
@@ -81,20 +94,23 @@ class ArrivingRead:
     Attributes:
         store: The acquire store: what a request tried, and whether it replaces a film.
         arriving: What comes; ``None`` when nobody reads it here, or when it could not be read.
+        ownership: What the library holds, asked for a season; ``None`` when the caller has no reader of it.
         unread: Whether it could not be read.
     """
 
     store: AcquireStore
     arriving: Arriving | None
+    ownership: OwnershipChecker | None
     unread: bool = False
 
-    def holds_back(self, item: WantedItem, *, lacking: Collection[int] | None = None) -> bool:
+    def holds_back(self, item: WantedItem) -> bool:
         """Say whether a request must neither be opened, searched nor taken now: what it asks is coming.
+
+        A season is held back when every aired episode the library does not hold comes: one that nothing brings is
+        enough to ask it. Those are read HERE, so that no reader can answer another thing than the engine.
 
         Args:
             item: The request, written or about to be.
-            lacking: For a season, the episodes the library does not hold; ``None`` when that is not known. The
-                season is held back when every one of them comes: one that nothing brings is enough to ask it.
 
         Returns:
             Whether it must; always when what comes is unread.
@@ -109,25 +125,31 @@ class ArrivingRead:
         ref, season = item.media_ref, item.season
         if item.kind != "season":
             return coming.brings(ref, season, item.episode)
-        return coming.brings(ref, season) or (
-            bool(lacking) and all(coming.brings(ref, season, one) for one in lacking or ())
-        )
+        if coming.brings(ref, season):
+            return True
+        if all(one != season for one, _ in coming.taken(ref)):
+            return False  # nothing of it comes: the library is not asked
+        lacking = missing_of_season(self.store, self.ownership, item)
+        return bool(lacking) and all(coming.brings(ref, season, one) for one in lacking or ())
 
 
-def read_arriving(store: AcquireStore, reader: ReadsArriving | None) -> ArrivingRead:
+def read_arriving(
+    store: AcquireStore, reader: ReadsArriving | None, ownership: OwnershipChecker | None
+) -> ArrivingRead:
     """Read what comes now, for the requests about to be decided.
 
     Args:
         store: The acquire store.
         reader: The reader; ``None`` for a caller that knows no journey, which holds nothing back.
+        ownership: What the library holds; ``None`` when the caller has no reader of it.
 
     Returns:
         The reading; one that could not be made holds everything back (logged).
     """
     if reader is None:
-        return ArrivingRead(store, None)
+        return ArrivingRead(store, None, ownership)
     try:
-        return ArrivingRead(store, reader.taken_now())
+        return ArrivingRead(store, reader.taken_now(), ownership)
     except Exception:  # noqa: BLE001 — whatever stops the reading, what comes is not known
         log.warning("acquire.arriving.unread", exc_info=True)
-        return ArrivingRead(store, None, unread=True)
+        return ArrivingRead(store, None, ownership, unread=True)

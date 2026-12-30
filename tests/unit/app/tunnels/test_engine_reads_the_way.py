@@ -7,7 +7,8 @@ opened a request beside it and the grab took a second release, which spends rati
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from contextlib import closing
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -19,10 +20,13 @@ from personalscraper.acquire.domain import AiredEpisode, FollowedSeries, SeriesC
 from personalscraper.acquire.orchestrator import GrabOrchestrator, GrabOutcome, SearchVerdict
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.app.composition import build_app_context
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Resumes, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.on_its_way import OnItsWay
 from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.conf.models.config import Config
+from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 
@@ -260,6 +264,41 @@ def test_a_season_one_episode_of_which_nothing_brings_is_searched(world: World) 
     world.by_hand("episode")
     world.engine().run_search()
     world.trackers.search.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("by_hand", "given_up", "searches"),
+    [(False, False, 2), (True, False, 1), (True, True, 2)],
+    ids=["nothing comes", "its others come", "their release was given up"],
+)
+def test_an_episode_asks_no_whole_season_two_episodes_of_which_come(
+    world: World, by_hand: bool, given_up: bool, searches: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Missed twice, an episode has its season's pack looked for: not while a missing one of the season comes."""
+    row = world.acquire.wanted.add(replace(_request("episode", world.follow("episode")), episode=3, attempts=1))
+    if by_hand:
+        world.by_hand("episode")
+    if given_up:
+        world.acquire.wanted.append_tried_hash(row, HASH)
+    with caplog.at_level("INFO"):
+        world.engine().run_search()
+    assert world.trackers.search.call_count == searches
+    assert ("already_coming" in caplog.text) is (searches == 1)
+
+
+def test_the_composed_context_reads_what_comes(world: World, test_config: Config) -> None:
+    """What every command and pass is built with reads the journeys, a torrent added by hand included."""
+    world.follow("movie")
+    acquire_config = test_config.acquire.model_copy(update={"db_path": world.root / "acquire.db"})
+    config = test_config.model_copy(update={"acquire": acquire_config})
+    config.app_db_path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(AppStore(config.app_db_path)) as app:
+        app.tunnels.save(Tunnel(id=TunnelId("t"), created_at=1, updated_at=1, info_hash=HASH, media_key="tmdb:10001"))
+    context = build_app_context(config, Settings(_env_file=None))  # type: ignore[call-arg]
+    assert context.acquire is not None
+    with closing(context.provider_registry), closing(context.acquire) as acquire:
+        assert acquire.on_its_way is not None
+        assert acquire.on_its_way.taken_now().brings(FILM)
 
 
 @pytest.mark.parametrize(

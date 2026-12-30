@@ -346,8 +346,8 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
                 reason="library_unread" if held is None else "mostly_held",
             )
             return False
-        coming = read_arriving(self._store, self._on_its_way)
-        if any(coming.holds_back(replace(item, id=None, episode=one)) for one in held.missing or ()):
+        coming = read_arriving(self._store, self._on_its_way, self._ownership)
+        if any(coming.holds_back(replace(item, episode=one)) for one in held.missing or ()):
             # Its pack would bring again what comes already: the season is judged anew once that is filed.
             log.info("acquire.service.season_escalation_refused", season=item.season, reason="already_coming")
             return False

@@ -2212,7 +2212,7 @@ class FollowService:
             # NO SEARCH IS PROMISED BEFORE THE RELEASE: the pass leaves the film alone until its date.
             next_search_at=None
             if awaited is not None or searched_now
-            else self._next_search_at(store, row, card, coming),
+            else self._next_search_at(store, ownership, row, card, coming),
             all_filtered=self._all_filtered(store, row),
             search_inconclusive=self._search_inconclusive(store, row),
             ask_counts=asks,
@@ -2651,12 +2651,18 @@ class FollowService:
         )
 
     def _next_search_at(
-        self, store: AcquireStore, row: FollowedSeries, card: FollowCard | None, coming: Coming = NOTHING_COMING
+        self,
+        store: AcquireStore,
+        ownership: OwnershipReader,
+        row: FollowedSeries,
+        card: FollowCard | None,
+        coming: Coming = NOTHING_COMING,
     ) -> int | None:
         """When the search pass takes the follow's waiting rows again (:func:`~.facts.next_search_of`).
 
         Args:
             store: The open acquire store.
+            ownership: The library's ownership reader.
             row: The follow's row.
             card: Its card facts.
             coming: What is on its way to the library: no pass searches it again.
@@ -2664,7 +2670,7 @@ class FollowService:
         Returns:
             The instant, epoch seconds; ``None`` as described on :attr:`FollowView.next_search_at`.
         """
-        arriving = ArrivingRead(store, coming)
+        arriving = ArrivingRead(store, coming, ownership)
         waiting = [
             item
             for kind in _ROW_KINDS
@@ -2704,7 +2710,7 @@ class FollowService:
                 (item.id or 0, item.status, item.last_search_outcome, item.last_search_found) for item in films
             )
             stranded = False
-            if ArrivingRead(store, coming).holds_back(_film_want(row, films)):
+            if ArrivingRead(store, coming, ownership).holds_back(_film_want(row, films)):
                 status = "grabbed"  # added by hand, its journey not ended: it comes, as a release taken does
             elif status == "grabbed" and any((one.grabbed_hash or "").lower() in coming.refused for one in films):
                 stranded = True

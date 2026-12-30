@@ -242,6 +242,56 @@ def test_a_film_whose_download_will_never_be_filed_is_not_acquiring(tmp_path: Pa
         world.close()
 
 
+@pytest.mark.parametrize("carried", [(), ((3, 1), (3, 2))], ids=["whole", "its episodes named"])
+def test_a_season_added_by_hand_says_one_thing_on_the_follows_and_in_the_queue(
+    tmp_path: Path, carried: tuple[tuple[int, int], ...]
+) -> None:
+    """Asked whole, every aired episode of it brought by hand: no next search and no second card, sorted or not."""
+    world = FollowWorld(tmp_path)
+    try:
+        show = AcquisitionKey.parse("tvdb:81189")
+        world.follows.create(actor(ALICE), show, title="Breaking Bad", kind="show", year=2008)
+        world.settle_all()
+        world.aired(1, [(3, 1, "2020-01-01"), (3, 2, "2020-01-08")])
+        world.store.wanted.add(
+            WantedItem(
+                media_ref=show.ref(),
+                kind="season",
+                status="pending",
+                enqueued_at=NOW,
+                followed_id=1,
+                season=3,
+                last_search_at=NOW - 3_600,
+            )
+        )
+        cards = AcquireFacts(
+            open_store=world.open_store,
+            name_of=lambda account: (str(account), False),
+            owner=lambda: ALICE,
+            open_ownership=lambda: world.ownership,
+            on_its_way=world.on_its_way,
+        )
+        journey = Tunnel(
+            id=TunnelId("t"),
+            created_at=NOW,
+            updated_at=NOW,
+            info_hash=HASH,
+            media_key=show.wire,
+            season=3,
+            carried=carried,
+        )
+        world.app_store.tunnels.save(journey)
+        (follow,) = world.follows.read_follows(actor(ALICE))
+        assert (follow.next_search_at, cards.open_acquisitions()) == (None, [])
+        journey.done(NOW)
+        world.app_store.tunnels.save(journey)
+        (follow,) = world.follows.read_follows(actor(ALICE))
+        assert follow.next_search_at is not None
+        assert len(cards.open_acquisitions()) == 1
+    finally:
+        world.close()
+
+
 def test_databases_not_there_bring_nothing(tmp_path: Path) -> None:
     """A first start reads no figure from files nothing wrote."""
     assert OnItsWay(app_db=tmp_path / "app.db", acquire_db=tmp_path / "acquire.db").read() == NOTHING_COMING
