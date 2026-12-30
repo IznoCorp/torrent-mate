@@ -105,6 +105,7 @@ from personalscraper.conf.isolation import EnvironmentIsolationError, assert_pro
 from personalscraper.conf.loader import load_config
 from personalscraper.conf.models.schedules import JobId
 from personalscraper.config import get_settings
+from personalscraper.core.identity import ItemId
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.lock import release_tunnel_locks_of, tunnel_locks_dir_for
 from personalscraper.logger import configure_logging, get_logger

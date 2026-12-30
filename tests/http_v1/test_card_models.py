@@ -146,7 +146,7 @@ def test_a_blocked_rung_names_its_details_under_the_contract_s_names() -> None:
 
 
 def test_a_disk_with_no_room_says_how_much_the_medium_needs() -> None:
-    """Preprod rehearsal: « n'a la place de le recevoir () » — the filing writes gibibytes, the card served bytes alone."""
+    """« n'a la place de le recevoir () »: the filing writes gibibytes, the card served bytes alone."""
     stage = Stage(
         LadderRung.SHELVED,
         StageState.BLOCKED,

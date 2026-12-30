@@ -173,4 +173,4 @@ def test_the_run_names_the_medium_it_is_about(test_config, monkeypatch: pytest.M
         request = RunRequest.ask(RunKind.RESCRAPE, RunTrigger.SYSTEM, options, AccountId("account-admin"), 1000.0)
         worker._run_rescrape(test_config, MagicMock(), request)
 
-    assert given == ['{"subject": "The Varenne Mists"}', None], "a title the index does not hold is left to the rescrape"
+    assert given == ['{"subject": "The Varenne Mists"}', None], "one the index does not hold is left out"

@@ -973,7 +973,8 @@ class LibraryReader:
             Their titles.
         """
         rows = self._conn.execute(
-            f"SELECT {_TITLE_SQL} FROM media_item m WHERE m.nfo_status IN ('invalid', 'missing') OR m.nfo_status IS NULL"
+            f"SELECT {_TITLE_SQL} FROM media_item m"
+            " WHERE m.nfo_status IN ('invalid', 'missing') OR m.nfo_status IS NULL"
             " ORDER BY COALESCE(m.nfo_status, 'missing'), COALESCE(m.title_sort, m.title), m.id LIMIT ?",
             (limit,),
         ).fetchall()

@@ -29,8 +29,8 @@ from personalscraper.nfo_utils import parse_title_year
 if TYPE_CHECKING:
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.torrent._contracts import TorrentLister
-    from personalscraper.app.trackers.corrected import CorrectedMediaRead
     from personalscraper.app.library.one_title import OneTitle
+    from personalscraper.app.trackers.corrected import CorrectedMediaRead
     from personalscraper.conf.models.config import Config
     from personalscraper.core.identity import MediaRef
 
