@@ -454,7 +454,7 @@ def test_a_stop_while_the_pushes_are_sent_still_pings_and_leaves_no_run_id(_hc_f
     relay = MagicMock()
     relay.close.side_effect = KeyboardInterrupt
     try:
-        with patch("personalscraper.app.notifications.wiring.attach_push_relay", return_value=relay):
+        with patch("personalscraper.app.supervisor.execution.attach_push_relay", return_value=relay):
             runner.invoke(app, ["run"])
 
         relay.close.assert_called_once()

@@ -305,7 +305,8 @@ function reasonOf(refusals: SearchRefusals): Reason {
   const sole = soleCause(beside);
   if (sole === SEEDERS_CAUSE) return { is: "sources" };
   if (sole === REMOVED_CAUSE) return { is: "removed" };
-  const taken = beside.causes.every(({ cause }) => [TRIED_CAUSE, REMOVED_CAUSE, TITLE_CAUSE].includes(cause));
+  const left = beside.causes.filter(({ cause }) => cause !== TITLE_CAUSE);
+  const taken = left.length > 0 && left.every(({ cause }) => cause === TRIED_CAUSE || cause === REMOVED_CAUSE);
   return { is: taken ? "tried" : "others" };
 }
 

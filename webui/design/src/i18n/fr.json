@@ -2265,8 +2265,8 @@
           "only_other": "{{count}} trouvées, toutes déjà essayées : elles ne sont pas reprises automatiquement"
         },
         "removed": {
-          "only_one": "{{count}} trouvée, celle dont le téléchargement a été retiré : elle n'est pas reprise automatiquement, une autre est attendue",
-          "only_other": "{{count}} trouvées, dont le téléchargement a été retiré : elles ne sont pas reprises automatiquement, une autre est attendue"
+          "only_one": "{{count}} trouvée, mais son téléchargement a été retiré : elle n'est pas reprise automatiquement",
+          "only_other": "{{count}} trouvées, mais leur téléchargement a été retiré : elles ne sont pas reprises automatiquement"
         },
         "not_video": {
           "only_one": "{{count}} trouvée, qui n'est pas une vidéo",
@@ -5056,8 +5056,8 @@
       "searchDone_other": "« {{title}} » : {{count}} recherches faites, {{found}} avec une sortie à récupérer.",
       "searchOnlyTried_one": "« {{title}} » : {{count}} recherche n'a trouvé que des sorties déjà essayées, qui ne sont pas reprises automatiquement.",
       "searchOnlyTried_other": "« {{title}} » : {{count}} recherches n'ont trouvé que des sorties déjà essayées, qui ne sont pas reprises automatiquement.",
-      "searchOnlyRemoved_one": "« {{title}} » : {{count}} recherche n'a trouvé que des sorties dont le téléchargement a été retiré, qui ne sont pas reprises automatiquement.",
-      "searchOnlyRemoved_other": "« {{title}} » : {{count}} recherches n'ont trouvé que des sorties dont le téléchargement a été retiré, qui ne sont pas reprises automatiquement.",
+      "searchOnlyRemoved_one": "« {{title}} » : {{count}} recherche n'a trouvé que des sorties dont le téléchargement a été retiré, qui ne sont pas reprises automatiquement.",
+      "searchOnlyRemoved_other": "« {{title}} » : {{count}} recherches n'ont trouvé que des sorties dont le téléchargement a été retiré, qui ne sont pas reprises automatiquement.",
       "searchNoSeeders_one": "« {{title}} » : {{count}} recherche n'a trouvé que des sorties que plus personne ne partage.",
       "searchNoSeeders_other": "« {{title}} » : {{count}} recherches n'ont trouvé que des sorties que plus personne ne partage.",
       "searchKeyRefused_one": "« {{title}} » : {{count}} recherche n'a pas abouti, les trackers ont refusé leur clé.",

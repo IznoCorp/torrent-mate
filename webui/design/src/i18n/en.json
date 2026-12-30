@@ -2265,8 +2265,8 @@
           "only_other": "{{count}} found, all already tried: they are not taken again automatically"
         },
         "removed": {
-          "only_one": "{{count}} found, the one whose download was removed: it is not taken again automatically, another is awaited",
-          "only_other": "{{count}} found, whose download was removed: they are not taken again automatically, another is awaited"
+          "only_one": "{{count}} found, but its download was removed: it is not taken again automatically",
+          "only_other": "{{count}} found, but their download was removed: they are not taken again automatically"
         },
         "not_video": {
           "only_one": "{{count}} found, which is not a video",
