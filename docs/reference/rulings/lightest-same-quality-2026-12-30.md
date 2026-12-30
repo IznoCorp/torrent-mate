@@ -11,6 +11,9 @@
   version normale ? », verbatim: « A : Oui, la même qualité : la plus légère gagne, donc le plus souvent la HDLight.
   Gain : 3 à 6 fois moins de ratio et de place, dans les poids que vous avez déjà. Coût : une image un peu moins fine sur
   grand écran. »
+- **2026-12-30, 23:07 Paris**, asked « Parmi les 5.1 : la plus légère, ou le meilleur son ? », verbatim: « A : Oui, la
+  plus légère des 5.1, quel que soit le format. Gain : beaucoup moins de ratio et de place, comme « L'Odyssée » à 3,1 Go
+  au lieu de 13,3. Coût : le plus souvent un son 5.1 compressé au lieu d'un son sans perte. »
 
 How it is read:
 
