@@ -37,6 +37,7 @@ import {
   nextSearchSentence,
   askSentence,
 } from "./follow-vocabulary";
+import { searchAgainFoot } from "./search-again-foot";
 import { costDoor, grabFailedSentence, heldPickSentence, outcomeSentence, refusedByProfile, waitsForAPick } from "../../lib/follow-outcome";
 
 // The swipe action a follow that can be searched again reveals. It is a
@@ -125,7 +126,7 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
     // WHAT THE FOLLOW'S ASKS SAY, counted per outcome, whatever its status (row 633): a follow with no catalogue reads
     // « Non vérifié » and still says what its rows found. A server that counts none leaves the older sentence.
     // THE RELEASE HE PICKED WAS NOT TAKEN, AND WHY, FIRST: the limit is said on the card, never in the log alone.
-    reason: [
+    reason: follow.answeredBy !== undefined ? t("screens.acquisition.answeredBy", { other: follow.answeredBy }) : [
       heldPickSentence(follow.pickHeld, t),
       // FOUND AND NOT TAKEN, or taken and lost: a follow that stays « à récupérer » says what stopped it.
       grabFailedSentence(follow.grabFailed, t),
@@ -180,6 +181,8 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
   // THE WAY OUT OF A SEARCH THAT REFUSED EVERY RELEASE, one tap away (row 857): the setting where a cost limit of the
   // configuration did, his profile where one of its demands did — the profile lifts no ceiling.
   const wayOutOf = (follow: Follow): MediumCardFoot | undefined => {
+    // ANOTHER FILM CAME FOR IT: searched again on a tap, never by itself.
+    if (follow.answeredBy !== undefined) return searchAgainFoot(follow.title, follow.ids);
     // THE RELEASES KEPT FOR A PICK stay there while the searches that follow conclude nothing (« non vérifié »).
     if ((follow.status === "pending" || follow.status === "unverified") && waitsForAPick(follow.searchRefusals))
       return { label: t("screens.acquisition.pickDoor"), attributes: { "data-releases": follow.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(follow)) } };

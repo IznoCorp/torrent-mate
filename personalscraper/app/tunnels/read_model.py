@@ -646,6 +646,8 @@ class Card:
         release: The release it follows, once one is taken.
         asked_for: The title its request asked for, when its medium was identified as another: ``title``, ``poster``
             and ``media_key`` are then the medium identified's.
+        asked_for_key: The film ``asked_for`` names, once the medium identified instead is filed: nothing seeks the
+            one asked for any more, and the card offers to search it again.
         taken_instead: What that release names when it is another film than the one asked for: the card says what
             was downloaded, never that it is the film. ``None`` else.
         release_cost: What taking that release added to the account's counted download; ``None`` when no grab
@@ -702,6 +704,7 @@ class Card:
     absorbed_by: TunnelId | None = None
     release: str | None = None
     asked_for: str | None = None
+    asked_for_key: str | None = None
     taken_instead: str | None = None
     release_cost: RatioCost | None = None
     plex_match: PlexMatch | None = None
@@ -1465,6 +1468,8 @@ _NOT_FOUND_OUTCOMES: Final = frozenset({"no_candidates", "no_matching_episode", 
 #: :data:`_NOT_FOUND_OUTCOMES` it stays a block, in « À traiter » (the auditor's ruling of 2026-12-22): only a
 #: new profile or a conforming release lifts it. Nothing is being grabbed either, so its card says « cherché ».
 _FILTERED_OUTCOME: Final = "all_filtered"
+#: How long a follow's own request waits before its refused releases are told: the French ones come days later.
+_REFUSED_AFTER_S: Final = 2 * 24 * 3600
 
 #: The outcomes of a search that stored what refused its releases (the follow's reading, row 857): every release
 #: failed the profile or a cost limit, or the swarm was dead.
@@ -2051,7 +2056,8 @@ class CardReads:
         """Read the cards of « À traiter » a person alone can lift: what its push announces.
 
         A rung blocked whose block a hand lifts (:class:`Resumes`): never an outage or a full disk, which the
-        engine resumes itself, a closure, a folder set aside, a download kept for seeding, which only waits.
+        engine resumes itself, a closure, a folder set aside, a download kept for seeding, which only waits. And a
+        request whose every release was refused by a demand a person can change (:func:`_refused_item`).
 
         Args:
             actor: The reader.
@@ -2059,8 +2065,9 @@ class CardReads:
         Returns:
             The items, as :meth:`queue` orders their cards; one the reader may not see is left out.
         """
-        found = []
-        for card in self.queue(actor).arrivals:
+        queue = self.queue(actor)
+        found = [item for card in queue.blocked if (item := _refused_item(card, self._owner.account_id)) is not None]
+        for card in queue.arrivals:
             key = card.journey_id or card.media_id
             if key is None or card.closure is not None:
                 continue
@@ -2070,12 +2077,10 @@ class CardReads:
             )
             if stopped is None or any(one.state is StageState.ASIDE for one in card.ladder):
                 continue
-            numbers = "" if card.season is None else f" S{card.season:02d}"
-            numbers += "" if card.season is None or card.episode is None else f"E{card.episode:02d}"
             found.append(
                 WaitingItem(
                     key=key,
-                    title=f"{card.title}{numbers}",
+                    title=_numbered(card),
                     journey_id=card.journey_id,
                     since=stopped.blocked_since,
                     askers=frozenset(one.account_id for one in card.requesters or (self._owner,)),
@@ -2248,6 +2253,10 @@ class CardReads:
             remarks=() if self._remarks is None else self._remarks(tunnel.id),
             release=tunnel.release_name,
             asked_for=acquisition.title if other is not None and acquisition is not None else None,
+            # Only once filed: until then its request still stands, and asking again would ask twice.
+            asked_for_key=acquisition.media_key
+            if other is not None and acquisition is not None and tunnel.filed and tunnel.kind is TunnelKind.MOVIE
+            else None,
             taken_instead=next(
                 (
                     one.taken_instead
@@ -2892,3 +2901,46 @@ class CardReads:
             _pending_shelf(),
             Stage(LadderRung.VERIFIED, StageState.PENDING),
         )
+
+
+def _numbered(card: Card) -> str:
+    """A card's title with its season and episode.
+
+    Args:
+        card: The card.
+
+    Returns:
+        « Title S02E03 », or the title alone for a film.
+    """
+    numbers = "" if card.season is None else f" S{card.season:02d}"
+    numbers += "" if card.season is None or card.episode is None else f"E{card.episode:02d}"
+    return f"{card.title}{numbers}"
+
+
+def _refused_item(card: Card, owner: AccountId) -> WaitingItem | None:
+    """What a request whose last search refused every release announces.
+
+    Asked by hand, it is told at once. Asked by a follow, only once it waited :data:`_REFUSED_AFTER_S`: on the day an
+    episode airs no release is in French yet, which is no news.
+
+    Args:
+        card: A card no journey carries.
+        owner: The account a card with no requester belongs to.
+
+    Returns:
+        The item; ``None`` when nothing was refused, or by nothing a person can change.
+    """
+    refusals, asked_at = card.search_refusals, card.ladder[0].at
+    demand = refusals.demand if card.all_filtered and refusals is not None else None
+    if demand is None or card.wanted_id is None or card.searched_at is None:
+        return None
+    if card.trigger != "manual" and (asked_at is None or card.searched_at - asked_at < _REFUSED_AFTER_S):
+        return None
+    return WaitingItem(
+        key=f"refused:{card.wanted_id}",
+        title=_numbered(card),
+        journey_id=None,
+        since=card.searched_at,
+        askers=frozenset(one.account_id for one in card.requesters) or frozenset({owner}),
+        refused=demand,
+    )

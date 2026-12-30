@@ -276,6 +276,17 @@ class FilmJourneys(Protocol):
         """
         ...
 
+    def answered_by(self, film: FollowedSeries) -> str | None:
+        """Name the other film a film's request brought, corrected or identified since.
+
+        Args:
+            film: The film's follow.
+
+        Returns:
+            Its title; ``None`` when what was filed last is the film asked for.
+        """
+        ...
+
 
 class EndsShows(Protocol):
     """What ends the follow of a show that is over (``app/tunnels/show_ending.py``)."""

@@ -47,7 +47,10 @@ from personalscraper.scraper.search_ranking import (
     gather_tv_candidates,
     identify_shows,
     is_answered,
+    is_known_by_name,
+    is_named,
     is_near,
+    other_writing,
     plain_names,
     rank_search_results,
     shorter_texts,
@@ -658,7 +661,8 @@ def _completed(
 ) -> list[RankedResult]:
     """Rank what the providers answered, once asked again for what a mistake or an accent hid.
 
-    A search that is answered asks nothing more. Otherwise: two calls at most for a title typed with a mistake
+    A search a known medium of that name answers asks nothing more. Otherwise: one call for a title that may be written
+    another way (:func:`_searched_otherwise`), or two at most for one typed with a mistake that nothing answered
     (:func:`_searched_shorter`), and one of TVDB for a show it did not know under the text typed.
 
     Args:
@@ -672,15 +676,16 @@ def _completed(
         The candidates, best first.
     """
     shorter: list[SearchResult] = []
-    if not any(is_answered(text, candidates) for text in (asked.query, asked.title)):
-        # A show TVDB joined is not brought back by the shorter text as another one.
-        joined = {one.external_ids.get("tmdb") for one in candidates if one.popularity is not None}
-        shorter = [
-            one
-            for one in _searched_shorter(tmdb_client, asked.title, asked.kind)
-            if str(one.media_type) != "tv" or one.provider_id not in joined
-        ]
-    lot = {(one.provider, one.media_type, one.provider_id): one for one in [*candidates, *shorter]}
+    otherwise: list[SearchResult] = []
+    texts = (asked.query, asked.title)
+    if not any(is_answered(text, candidates) for text in texts):
+        shorter = _searched_shorter(tmdb_client, asked.title, asked.kind)
+    elif not any(is_known_by_name(text, candidates) for text in texts):
+        otherwise = _searched_otherwise(tmdb_client, asked, candidates)
+    # A show TVDB joined is not brought back by the other text as another one.
+    joined = {one.external_ids.get("tmdb") for one in candidates if one.popularity is not None}
+    more = [one for one in (*shorter, *otherwise) if str(one.media_type) != "tv" or one.provider_id not in joined]
+    lot = {(one.provider, one.media_type, one.provider_id): one for one in [*candidates, *more]}
     joined_lot = identify_shows(list(lot.values()), [])
     ranked = _in_order(asked, joined_lot, mistyped=bool(shorter))
     unnamed = show_to_name_again(asked.title, ranked)
@@ -694,6 +699,47 @@ def _completed(
         failed.append((_TV_PROVIDER, exc))
         return ranked
     return _in_order(asked, named, mistyped=bool(shorter))
+
+
+def _searched_otherwise(tmdb_client: TMDBClient, asked: _Asked, candidates: list[SearchResult]) -> list[SearchResult]:
+    """Search again a title only a namesake answered, written another way: one call, one page.
+
+    Args:
+        tmdb_client: The TMDB client.
+        asked: What is searched.
+        candidates: What the providers answered.
+
+    Returns:
+        The media found that are called what was typed, or almost; empty when there is no other way to write it. A
+        failure leaves the lot as it was.
+    """
+    text = other_writing(asked.title, candidates)
+    if text is None:
+        return []
+    try:
+        rows = _one_page(tmdb_client, text, asked.kind)
+    except Exception as exc:  # noqa: BLE001 — provider adapters raise a mixed bag
+        logger.warning("acquisition_search_otherwise_failed", query=asked.title, error=str(exc))
+        return []
+    return [row for row in rows if is_named(asked.title, row)]
+
+
+def _one_page(tmdb_client: TMDBClient, text: str, kind: SearchKind | None) -> list[SearchResult]:
+    """Ask TMDB one text in one call.
+
+    Args:
+        tmdb_client: The TMDB client.
+        text: The text.
+        kind: The kind restriction, or ``None`` for both.
+
+    Returns:
+        The first page it answers.
+    """
+    if kind is None:
+        return tmdb_client.search_multi(text)
+    if kind == "movie":
+        return tmdb_client.search_movie(text, max_pages=1)
+    return tmdb_client.search_tv(text, max_pages=1)
 
 
 def _searched_shorter(tmdb_client: TMDBClient, query: str, kind: SearchKind | None) -> list[SearchResult]:
@@ -713,12 +759,7 @@ def _searched_shorter(tmdb_client: TMDBClient, query: str, kind: SearchKind | No
     near: list[SearchResult] = []
     for text in shorter_texts(query):
         try:
-            if kind is None:
-                rows = tmdb_client.search_multi(text)
-            elif kind == "movie":
-                rows = tmdb_client.search_movie(text, max_pages=1)
-            else:
-                rows = tmdb_client.search_tv(text, max_pages=1)
+            rows = _one_page(tmdb_client, text, kind)
         except Exception as exc:  # noqa: BLE001 — provider adapters raise a mixed bag
             logger.warning("acquisition_search_shorter_failed", query=query, error=str(exc))
             return near

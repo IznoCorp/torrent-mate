@@ -1005,7 +1005,8 @@
       "neverSearched": "Pas encore cherché : aucune recherche n'a eu lieu pour ce titre.",
       "yearUnsaid": "le nom ne dit pas l'année",
       "yearUnsaidAll": "Aucune n'est prise automatiquement : un autre film porte ce titre, et aucun de ces noms ne dit l'année. C'est à vous de choisir.",
-      "pickThis": "Prendre celle-ci"
+      "pickThis": "Prendre celle-ci",
+      "undersizedAll": "Aucune n'est prise automatiquement : chacune est trop légère pour la durée du film à la qualité annoncée, ce peut être un faux. C'est à vous de choisir."
     },
     "error": {
       "message": "Cet écran a échoué à s'afficher. Détail dans la console."
@@ -1174,7 +1175,9 @@
         "in_production": "en production",
         "planned": "prévue"
       },
-      "replace": "Remplacer…"
+      "replace": "Remplacer…",
+      "answeredBy": "non recherché : le fichier reçu était « {{other}} »",
+      "askAgain": "Chercher à nouveau"
     },
     "profile": {
       "back": "Retour",
@@ -2259,15 +2262,6 @@
         },
         "noneKept_one": "{{count}} trouvée, non retenue",
         "noneKept_other": "{{count}} trouvées, aucune retenue",
-        "noMedium": {
-          "several": "{{total}} trouvées : {{kinds}}",
-          "disc_one": "{{count}} copie de disque que Plex ne lit pas",
-          "disc_other": "{{count}} copies de disque que Plex ne lit pas",
-          "extras_one": "{{count}} avec uniquement des bonus",
-          "extras_other": "{{count}} avec uniquement des bonus",
-          "not_video_one": "{{count}} qui n'est pas une vidéo",
-          "not_video_other": "{{count}} qui ne sont pas des vidéos"
-        },
         "adult": {
           "only_one": "{{count}} trouvée, pour adultes",
           "only_other": "{{count}} trouvées, toutes pour adultes"
@@ -2295,8 +2289,6 @@
           "onTrackers_one": "{{count}} release hors freeleech sur {{trackers}}",
           "onTrackers_other": "{{count}} releases hors freeleech sur {{trackers}}"
         },
-        "offProfile_one": "{{count}} release hors profil",
-        "offProfile_other": "{{count}} releases hors profil",
         "year": {
           "notStated_one": "{{count}} conforme au profil, mais son nom ne dit pas l'année et un autre film porte ce titre",
           "notStated_other": "{{count}} conformes au profil, mais aucun nom ne dit l'année et un autre film porte ce titre"
@@ -2316,6 +2308,47 @@
         "better_off_profile": {
           "setAside_one": "{{count}} meilleure que la version en place, écartée par le profil de ce titre",
           "setAside_other": "{{count}} meilleures que la version en place, écartées par le profil de ce titre"
+        },
+        "several": "{{total}} trouvées : {{kinds}}",
+        "part": {
+          "language_one": "{{count}} dans aucune langue acceptée par le profil",
+          "language_other": "{{count}} dans aucune langue acceptée par le profil",
+          "resolution_one": "{{count}} pas à la résolution du profil",
+          "resolution_other": "{{count}} pas à la résolution du profil",
+          "source_one": "{{count}} d'une source pas gardée pour ce titre",
+          "source_other": "{{count}} d'une source pas gardée pour ce titre",
+          "codec_one": "{{count}} dans un codec pas gardé pour ce titre",
+          "codec_other": "{{count}} dans un codec pas gardé pour ce titre",
+          "track_one": "{{count}} sans piste française gardée pour ce titre",
+          "track_other": "{{count}} sans piste française gardée pour ce titre",
+          "stereo_3d_one": "{{count}} en 3D",
+          "stereo_3d_other": "{{count}} en 3D",
+          "seeders_one": "{{count}} sans assez de sources",
+          "seeders_other": "{{count}} sans assez de sources",
+          "not_video_one": "{{count}} qui n'est pas une vidéo",
+          "not_video_other": "{{count}} qui ne sont pas des vidéos",
+          "disc_one": "{{count}} copie de disque que Plex ne lit pas",
+          "disc_other": "{{count}} copies de disque que Plex ne lit pas",
+          "extras_one": "{{count}} avec uniquement des bonus",
+          "extras_other": "{{count}} avec uniquement des bonus",
+          "recorded_one": "{{count}} filmée en salle",
+          "recorded_other": "{{count}} filmées en salle",
+          "too_small_one": "{{count}} bien trop petite",
+          "too_small_other": "{{count}} bien trop petites",
+          "adult_one": "{{count}} pour adultes",
+          "adult_other": "{{count}} pour adultes",
+          "identity_one": "{{count}} d'un autre titre",
+          "identity_other": "{{count}} d'un autre titre",
+          "french_one": "{{count}} pas en français",
+          "french_other": "{{count}} pas en français",
+          "not_the_season_one": "{{count}} d'une autre saison",
+          "not_the_season_other": "{{count}} d'une autre saison",
+          "not_the_episode_one": "{{count}} d'un autre épisode",
+          "not_the_episode_other": "{{count}} d'un autre épisode"
+        },
+        "undersized": {
+          "kept_one": "{{count}} trouvée, trop légère pour la durée du film à la qualité annoncée : à vous de juger",
+          "kept_other": "{{count}} trouvées, trop légères pour la durée du film à la qualité annoncée : à vous de juger"
         }
       },
       "setAsideByLastSearch": "Laissées de côté par la dernière recherche : {{causes}}.",
@@ -2401,6 +2434,7 @@
       "noSearchWhilePaused": "Aucune recherche pendant la pause.",
       "noSearchBeforeRelease": "Pas de recherche automatique avant la sortie.",
       "movieStatus": {
+        "answered": "Non recherché",
         "up_to_date": "Acquis",
         "ended": "Acquis",
         "disabled": "Recherche arrêtée"
@@ -2519,7 +2553,9 @@
       },
       "emptyFilterBody_one": " Votre seul suivi ne porte pas ce nom. Le filtre ignore la casse et les accents.",
       "emptyFilterBody_other": " Aucun de vos {{count}} suivis ne porte ce nom. Le filtre ignore la casse et les accents.",
-      "pickDoor": "Choisir une release"
+      "pickDoor": "Choisir une release",
+      "answeredBy": "Le fichier reçu pour ce film était « {{other}} ». Ce film n'est ni dans la médiathèque ni recherché.",
+      "askAgainFoot": "Chercher à nouveau « {{title}} »"
     },
     "accountPage": {
       "install": {
@@ -3991,7 +4027,8 @@
       "liftWithoutThreshold": "Il repart seul dès que ce ratio l'atteint.",
       "verifiedEpisode": "épisode vérifié dans Plex",
       "verifiedSeason": "épisodes vérifiés dans Plex",
-      "yearUnsaid": "année non dite"
+      "yearUnsaid": "année non dite",
+      "undersized": "trop légère pour ce film"
     },
     "filing": {
       "share": "{{percent}} %",
@@ -6025,6 +6062,46 @@
         "several": {
           "title": "À traiter",
           "body": "{{count}} éléments attendent que vous les débloquiez."
+        },
+        "refused_language": {
+          "title": "Aucune version retenue",
+          "body": "{{title}} : des releases existent, aucune dans une langue acceptée."
+        },
+        "refused_resolution": {
+          "title": "Aucune version retenue",
+          "body": "{{title}} : des releases existent, aucune à la résolution demandée."
+        },
+        "refused_source": {
+          "title": "Aucune version retenue",
+          "body": "{{title}} : des releases existent, aucune d'une source gardée pour ce titre."
+        },
+        "refused_codec": {
+          "title": "Aucune version retenue",
+          "body": "{{title}} : des releases existent, aucune dans un codec gardé pour ce titre."
+        },
+        "refused_track": {
+          "title": "Aucune version retenue",
+          "body": "{{title}} : des releases existent, aucune avec une piste française gardée pour ce titre."
+        },
+        "refused_stereo_3d": {
+          "title": "Aucune version retenue",
+          "body": "{{title}} : des releases existent, toutes en 3D."
+        },
+        "refused_over_size": {
+          "title": "Aucune version retenue",
+          "body": "{{title}} : des releases existent, toutes au-dessus de la taille maximale."
+        },
+        "refused_not_freeleech": {
+          "title": "Aucune version retenue",
+          "body": "{{title}} : des releases existent, aucune en freeleech sur un tracker qui l'exige."
+        },
+        "refused_several": {
+          "title": "Aucune version retenue",
+          "body": "{{title}} : des releases existent, chacune refusée par un critère du profil ou une limite."
+        },
+        "refused_pick": {
+          "title": "Aucune version retenue",
+          "body": "{{title}} : des releases existent, aucune n'est prise automatiquement : à vous de choisir."
         }
       }
     },
@@ -6138,7 +6215,7 @@
         },
         "to_handle": {
           "label": "À traiter",
-          "description": "Un élément reste arrêté plus de cinq minutes tant que vous ne l'avez pas débloqué : média à identifier, correspondance Plex à vérifier, étape en échec. Une fois par élément ; jamais pour ce qui reprend tout seul."
+          "description": "Un élément reste arrêté plus de cinq minutes tant que vous ne l'avez pas débloqué : média à identifier, correspondance Plex à vérifier, étape en échec, ou demande dont toutes les releases ont été refusées par le profil ou une limite. Une fois par élément ; jamais pour ce qui reprend tout seul."
         }
       },
       "system": {

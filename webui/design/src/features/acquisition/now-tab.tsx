@@ -7,6 +7,7 @@ import { mediumCardMarkup } from "./card-markup";
 import { awaitsRelease, inFlightCards } from "../../lib/arrival-slots";
 import type { QueueCard } from "../../lib/engine-queue";
 import { followOffered } from "./follow-offer";
+import { searchAgainFoot } from "./search-again-foot";
 import { requestDropFoot } from "./request-drop";
 import { episodeSetAsideFoot } from "./episode-set-aside";
 import { filingAbandonFoot } from "./filing-abandon";
@@ -92,6 +93,7 @@ export function NowTab(): ReactElement {
             },
           }
         : undefined,
+      searchAgainFoot(card.askedFor, card.askedForIds),
       requestDropFoot(card, card.title, rights.id),
       episodeSetAsideFoot(card, card.title),
       filingAbandonFoot(card),

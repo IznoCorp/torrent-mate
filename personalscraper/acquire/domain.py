@@ -187,7 +187,7 @@ _HELD_PICK: dict[str, str] = {
 def takes_a_pick(row: WantedItem) -> bool:
     """Tell whether a person can pick a release for a row: one found takeable, or one kept for their choice.
 
-    A search whose releases all leave a doubt only a person can lift (``RefusalCause.YEAR``) puts its row back in
+    A search whose releases all leave a doubt only a person can lift (``refusals.PICK_CAUSES``) puts its row back in
     the queue, so the engine goes on looking, and keeps the releases for the pick list.
 
     Args:
