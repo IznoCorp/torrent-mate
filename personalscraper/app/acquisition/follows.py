@@ -734,7 +734,7 @@ class FollowService:
             started = started or ((only_asked or strayed) and row is not None and row.active)
             log.info("app.follows.requester_added", followed_id=follow.id, account_id=actor.account_id)
         if not held and row is not None:
-            self._bus.emit(SeriesFollowed(media_ref=row.media_ref, title=row.title))
+            self._bus.emit(SeriesFollowed(media_ref=row.media_ref, title=row.shown_title))
         return self._after_write(actor, key, follow.id, started and prime, again, until)
 
     def _asked_anew(self, store: AcquireStore, follow: Follow, found: Follow | None, now: int) -> tuple[Follow, bool]:
@@ -901,7 +901,7 @@ class FollowService:
             self._bus.emit(
                 AcquisitionChanged(media_ref=row.media_ref)
                 if already_asked
-                else SeriesFollowed(media_ref=row.media_ref, title=row.title)
+                else SeriesFollowed(media_ref=row.media_ref, title=row.shown_title)
             )
         return self._after_write(actor, key, follow.id, started or (row is not None and row.active), until=until)
 
@@ -1500,7 +1500,7 @@ class FollowService:
             row = repository.row(follow.id)
             log.info("app.follows.restored", followed_id=follow.id, account_id=actor.account_id)
         if row is not None:  # every restore accepted brought the follow back to somebody
-            self._bus.emit(SeriesFollowed(media_ref=row.media_ref, title=row.title))
+            self._bus.emit(SeriesFollowed(media_ref=row.media_ref, title=row.shown_title))
         return self._after_write(actor, key, follow.id, started)
 
     @requires("setAcquisitionProfile")
@@ -2130,7 +2130,7 @@ class FollowService:
         announced = awaited if row.kind == "movie" and waits else None
         return FollowView(
             key=follow.key.wire,
-            title=book.of(row.media_ref, row.kind, row.title),
+            title=book.of(row.media_ref, row.kind, row.shown_title),
             kind=row.kind,
             year=book.year(row.media_ref, row.kind, row.year),
             # A paused follow reads paused whatever is queued (row 894): no pass takes its rows, so a

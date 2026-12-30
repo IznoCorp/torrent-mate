@@ -2899,6 +2899,8 @@ export interface components {
             /** @description the state shown, handed back with the choice */
             seen: string;
             candidates: components["schemas"]["DecisionCandidate"][];
+            /** @description the medium its folders are filed as, by its number at each provider, whoever chose it; empty when their sheets name none */
+            current: components["schemas"]["HeldIdentity"][];
             /** @description false when the providers were asked and could not be heard: that no candidate is offered then does not say that they have none */
             providersAnswered: boolean;
         };

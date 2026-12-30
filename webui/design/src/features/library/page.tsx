@@ -24,7 +24,7 @@ import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { useUiState } from "../../lib/store-access";
 import { useLibraryCategories, useLibraryIncomplete } from "./queries";
-import { incompleteListed } from "./category-filter";
+import { incompleteListed, isWholeLibrary } from "./category-filter";
 import { useRights } from "../../lib/account";
 import { IncompleteLens } from "./incomplete-lens";
 import { CountLine, SelectAction } from "./library-count";
@@ -105,7 +105,8 @@ export function LibraryPage(): ReactElement | null {
       </div>
       <div className={body()} data-part="surface/body">
         {/* SETTLED BY WHO MAY DELETE: the read is not asked without the right (§ 17). */}
-        {rights.holds("library.delete") ? <SameIdFolders /> : null}
+        {/* OF THE WHOLE LIBRARY: under a search or a category, its figure would be of what was not asked for. */}
+        {rights.holds("library.delete") && isWholeLibrary(state) ? <SameIdFolders /> : null}
         <LibraryList />
       </div>
     </>

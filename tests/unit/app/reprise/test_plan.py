@@ -178,6 +178,15 @@ def test_the_deleted_titles_count_only_the_titles_tombstones(ready: World) -> No
     assert plan.left_behind[LeftBehind.DELETED_TITLES] == 1
 
 
+def test_a_follow_with_no_title_is_named_by_its_id_in_the_report(ready: World) -> None:
+    """Its line was blank: which follow it spoke of was not known."""
+    ready.v0.follow("", media_ref(tvdb=700))
+
+    plan = plan_reprise(ready.config, ready.v0.root)
+
+    assert list(_ends(plan, Table.FOLLOWS)) == list(_ends(plan, Table.REQUESTERS)) == ["tvdb:700"]
+
+
 def test_two_follows_of_one_medium_in_v0(ready: World) -> None:
     """The second finds the first, as a second write would: already there, listed."""
     ready.v0.follow("First", media_ref(tvdb=700))

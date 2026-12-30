@@ -170,23 +170,25 @@ def test_event_registry_has_all_v1_events() -> None:
     The ``lost-seeds`` fix adds ``LostSeedMoved`` — the lost files of a broken obligation came back or went (→ 84).
     The ``episode-correction`` feature adds ``LibraryEpisodesCorrected`` — an episode file renamed by hand (→ 85).
     The ``sweep-said`` fix adds ``RosterChanged`` — an account or a role written (→ 86).
+    The ``small-gaps`` fix adds ``OwedTried`` — one try of what a filed medium misses (→ 87).
     The literal count guards against silent
     additions that bypass the documented event catalog in
     ``docs/reference/event-bus.md``.
     """
     import personalscraper.app.accounts.events  # registers E8 (the catalog does not import app)
     import personalscraper.app.configuration.events  # registers ConfigurationChanged
+    import personalscraper.app.owed.events  # registers OwedTried
     import personalscraper.app.supervisor.events  # registers RunQueued, RunAdmitted, RunProgressed, RunSettled
     import personalscraper.app.system.events  # registers ServiceStateChanged
     import personalscraper.app.tunnels.events  # registers the tunnel events and PipelineStateChanged
     import personalscraper.events  # noqa: F401 — eager-import side effect
 
-    assert len(_EVENT_CLASS_REGISTRY) == 86, (
-        f"Expected 86 events (56 existing + the seven tunnel events + PipelineStateChanged + the two E7 events "
+    assert len(_EVENT_CLASS_REGISTRY) == 87, (
+        f"Expected 87 events (56 existing + the seven tunnel events + PipelineStateChanged + the two E7 events "
         f"+ DownloadRates + TorrentRemoved + RatioAlertRaised + ServiceStateChanged + ConfigurationChanged "
         f"+ CrossSeedSearched + the six writes made by hand + CrossSeedExclusionChanged + CrossSeedDraftChanged "
         f"+ RunProgressed + FilingProgressed + OffCatalogueAnswered "
-        f"+ LostSeedMoved + LibraryEpisodesCorrected + RosterChanged), "
+        f"+ LostSeedMoved + LibraryEpisodesCorrected + RosterChanged + OwedTried), "
         f"found {len(_EVENT_CLASS_REGISTRY)}: {sorted(_EVENT_CLASS_REGISTRY)}"
     )
 
@@ -212,6 +214,7 @@ def test_the_catalogue_doc_states_the_registry_count_and_documents_the_run_event
 
     import personalscraper.app.accounts.events  # registers E8
     import personalscraper.app.configuration.events  # registers ConfigurationChanged
+    import personalscraper.app.owed.events  # registers OwedTried
     import personalscraper.app.supervisor.events  # registers the run events
     import personalscraper.app.system.events  # registers ServiceStateChanged
     import personalscraper.app.tunnels.events  # registers the tunnel events

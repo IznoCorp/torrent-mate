@@ -45,6 +45,7 @@ from personalscraper.former_files import FormerFile, FormerPart
 from personalscraper.indexer.library_view import LibraryIndex, LibraryReader
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import parse_title_year
+from personalscraper.written_files import media_named_by
 
 if TYPE_CHECKING:
     from personalscraper.app.supervisor.ids import RunUid
@@ -118,6 +119,7 @@ class IdentityShown:
         folders: The folders.
         seen: The state of the whole, which the choice gives back.
         candidates: What the providers offer for that title; empty when they were not asked, or offer none.
+        current: The medium the folders' own sheets name, as ``(provider, id)``, whoever chose it; empty when none does.
         answered: Whether the providers answered; ``False`` when they were asked and could not be heard.
     """
 
@@ -127,6 +129,7 @@ class IdentityShown:
     folders: tuple[FolderShown, ...]
     seen: str
     candidates: tuple[DecisionCandidate, ...]
+    current: tuple[tuple[str, int], ...] = ()
     answered: bool = True
 
 
@@ -157,6 +160,26 @@ def _seen(folders: tuple[FolderShown, ...]) -> str:
     for one in sorted(folders, key=lambda each: str(each.path)):
         said.update(f"{one.path}\0{one.standing or ''}\0{one.state}\n".encode("utf-8", "surrogateescape"))
     return said.hexdigest()[:32]
+
+
+def _named_by_sheets(folders: tuple[FolderShown, ...]) -> tuple[tuple[str, int], ...]:
+    """Read the medium some folders are filed as: what their own sheets name.
+
+    Args:
+        folders: The folders; one that cannot be read now names nothing.
+
+    Returns:
+        Its ids at the providers a choice is made among, each once.
+    """
+    named: set[tuple[str, int]] = set()
+    for one in folders:
+        if one.standing is not None:
+            continue
+        for key in media_named_by(one.path):
+            _kind, provider, held = key.split(":", 2)
+            if provider in ("tmdb", "tvdb") and held.isdigit():
+                named.add((provider, int(held)))
+    return tuple(sorted(named))
 
 
 class FolderIdentities:
@@ -205,7 +228,16 @@ class FolderIdentities:
         kind, folders = self._shown(target)
         title, year = parse_title_year(folders[0].path.name)
         found = self._decisions.candidates_for(_media_kind(kind), title, year) if search else []
-        return IdentityShown(kind, title, year, folders, _seen(folders), tuple(found or ()), answered=found is not None)
+        return IdentityShown(
+            kind,
+            title,
+            year,
+            folders,
+            _seen(folders),
+            tuple(found or ()),
+            current=_named_by_sheets(folders),
+            answered=found is not None,
+        )
 
     @requires("correctFolderIdentity")
     def correct(

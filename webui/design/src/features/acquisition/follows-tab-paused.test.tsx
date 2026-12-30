@@ -83,6 +83,38 @@ describe("a list holding active and paused follows", () => {
   });
 });
 
+describe("what is folded under « En pause »", () => {
+  const film: Follow = { ...paused, title: "Autumn Quarry", kind: "movie", ids: { tmdb: 7 } };
+  const PAUSED = i18next.t("screens.acquisition.followsPaused", { lng: "fr" });
+
+  it("counts and holds the paused follows of the pill in force alone", async () => {
+    expect(await textOf([active, paused, film])).toContain(`${PAUSED} 2`);
+    const series = await textOf([active, paused, film], "series");
+    expect(series).toContain(`${PAUSED} 1`);
+    expect(series).not.toContain("Autumn Quarry");
+  });
+
+  it("follows the name searched, and never says that none has it", async () => {
+    held.filter = "rookie";
+    try {
+      const text = await textOf([active, paused, film]);
+      expect(text).toContain(`${PAUSED} 1`);
+      expect(text).not.toContain("Autumn Quarry");
+      expect(text).toContain(i18next.t("screens.acquisition.emptyOnlyPaused"));
+      expect(text).not.toContain(i18next.t("screens.acquisition.emptyFilterBody", { count: 3 }).trim());
+      held.filter = "silo";
+      expect(await textOf([active, paused, film])).not.toContain(PAUSED);
+    } finally {
+      held.filter = "";
+    }
+  });
+
+  it("stands in the order the list is sorted by", async () => {
+    const text = await textOf([paused, film]);
+    expect(text.indexOf("Autumn Quarry")).toBeLessThan(text.indexOf("The Rookie"));
+  });
+});
+
 describe("a name filter that keeps nothing", () => {
   it("says one whole sentence, for one follow and for several", async () => {
     held.filter = "zzz";

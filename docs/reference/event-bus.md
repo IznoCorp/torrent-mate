@@ -49,8 +49,8 @@ emits or subscribes takes it by injection. There is no module-level singleton: e
 
 ## Event catalogue
 
-The catalogue defines exactly 86 production event classes. The count is pinned by
-`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 86`), together with a factory for each class in
+The catalogue defines exactly 87 production event classes. The count is pinned by
+`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 87`), together with a factory for each class in
 `tests/fixtures/event_samples.py`.
 
 `personalscraper.events` imports every producer module of the engine, so that the classes register before any
@@ -59,7 +59,7 @@ modules. The catalogue sits below the application layer and imports nothing from
 the `personalscraper.app` packages register when `personalscraper.app.services` (or the package that defines them) is
 imported, which every process that can emit them does.
 
-`VerifyItemDone` used to be the one class outside the eager list. Unlike the other 85 classes it registered only when
+`VerifyItemDone` used to be the one class outside the eager list. Unlike the other 86 classes it registered only when
 `personalscraper.verify.run` was loaded. It is in the list now, and `tests/event_bus/test_verify_item_done_catalog.py`
 proves it resolves without the verify step loaded.
 
@@ -94,6 +94,7 @@ Producers, by module:
   and no value).
 - `personalscraper.app.accounts.events`: the role and roster writes and a Plex sign-in (`AccountRightsChanged`,
   `PlexSessionOpened`, `RosterChanged`).
+- `personalscraper.app.owed.events`: the retry of what a filed medium misses, once per try, whatever it gave (`OwedTried`).
 
 The payload fields of every class, generated from the code:
 
@@ -185,6 +186,7 @@ The payload fields of every class, generated from the code:
 | `AccountRightsChanged` | `personalscraper.app.accounts.events` | `account_ids: tuple[str, ...]`, `cause: RightsChangeCause` |
 | `PlexSessionOpened` | `personalscraper.app.accounts.events` | `account_id: AccountId`, `device: str \| None` |
 | `RosterChanged` | `personalscraper.app.accounts.events` | none |
+| `OwedTried` | `personalscraper.app.owed.events` | `medium: str`, `kind: str`, `outcome: str` |
 
 ## Boundary-only AppContext rule
 

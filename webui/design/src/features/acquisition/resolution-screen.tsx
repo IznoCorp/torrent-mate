@@ -253,7 +253,7 @@ export function ResolutionScreen() {
           {/* A DECISION WITH NO CANDIDATE says so too: the providers offered
               nothing, and the manual search below is the way on (§ 3). */}
           {unread || (identity && !canCorrect(identity)) ? null : decision && decision.candidates.length > 0 ? (
-            <Candidates decision={decision} />
+            <Candidates decision={decision} current={identity?.current} />
           ) : held && nothingFound ? (
             <PlexNotFoundBlock folder={folder} held={held} card={heldCard} />
           ) : held && !decision ? (
