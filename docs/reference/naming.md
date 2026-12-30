@@ -67,8 +67,20 @@ Show Name (Year)/
 - **Specials are season 0**: `Saison 00/S00E01 - Title.mkv`, the folder and the number Plex reads as « Specials ».
   They are scraped, named and verified as any season's episodes. Their poster is written `season00-poster.jpg`;
   `season-specials-poster.jpg`, which other tools write and Plex reads alike, counts as it. A special its provider
-  does not list keeps its name: it is never taken for the same number of another season.
-  Its image is asked of the provider that lists it under its number and its title; another one's is never taken.
+  does not list keeps its name: it is never taken for the same number of another season. One filed under words of its
+  own (`S00E03 - Opening.mkv`) that are not the title the provider gives that number keeps them, and takes neither its
+  sheet nor its image (`own_special_title`, `scraper/episode_manager.py`): nobody numbers the specials alike, and a
+  title in another language cannot be told from another special. A release's name (`Show.S00E03.1080p…`) is read by its
+  number. So is a file of several (`S00E01-E02 - Opening.mkv`). The image of a special is asked of the provider that
+  lists it under its number and its title; another one's is never taken.
+- **Two specials of one number are copies only when their names say the same words** (`may_be_another_special`,
+  `scraper/episode_manager.py`): everything that replaces a video or removes one as a copy asks it (the repair of the
+  staging, the merge and the precedence at the filing, `library-keep-best-copy`). Otherwise both stay, each under its
+  own name, and the step says so (`special_kept`). A name with no words is a doubt, and a doubt deletes nothing; only
+  the very same file name is one file at the filing, whatever it says. An ordinary episode is its number: the last
+  arrival replaces the one filed.
+- After a correction, a special takes the right show's title only when the sheet beside it proves that the application
+  had given it the wrong show's (an id and that very title); otherwise it keeps its words.
 - Episode files follow the pattern: `S{nn}E{nn} - {Episode Title}.{ext}`.
 - Verify accepts the episode names dispatch reads (`personalscraper/verify/episode_names.py`): a
   season of two digits or four (a year-numbered season, `S1946E14`), an episode of two or three

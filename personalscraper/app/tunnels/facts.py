@@ -29,11 +29,11 @@ from dataclasses import replace
 from datetime import date
 from functools import partial
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from personalscraper.acquire.cadence import Cadence
 from personalscraper.acquire.desired import accepts_subtitles, cadence_from_json, effective_cadence
-from personalscraper.acquire.domain import HOLD_REASONS, FollowCard, WantedItem, grab_failure_of
+from personalscraper.acquire.domain import HOLD_REASONS, OPEN_WANTED_STATUSES, FollowCard, WantedItem, grab_failure_of
 from personalscraper.acquire.film_release import awaited_of, other_film_taken, released_at
 from personalscraper.acquire.reconcile import owned_for
 from personalscraper.acquire.season import without_covered
@@ -596,6 +596,55 @@ class AcquireRequests:
                 return False
             return store.wanted.requeue_for_reswitch(wanted_id, info_hash, int(time.time()))
 
+    def standing(self, wanted_id: int, info_hash: str) -> dict[str, Any] | None:
+        """Read how a request holds a release about to be given up, so :meth:`stand_again` puts it back.
+
+        Args:
+            wanted_id: The request.
+            info_hash: The release, any letter case.
+
+        Returns:
+            Its row, plain values, and whether it replaces a film the library holds; ``None`` when it does not hold
+            that release: nothing of it is about to change.
+        """
+        with closing(self._open_store()) as store:
+            wanted, before = store.wanted.get(wanted_id), store.wanted.standing(wanted_id)
+            if wanted is None or before is None or (wanted.grabbed_hash or "").lower() != info_hash.lower():
+                return None
+            follow = store.follow.get(wanted.followed_id)
+            return {**before, "replacing": follow is not None and follow.replace_owned}
+
+    def stand_again(self, wanted_id: int, before: Mapping[str, Any]) -> bool:
+        """Put a request back as it stood before its release was given up.
+
+        One that took another release since keeps it, and one closed since stays closed; a replacement, which ended
+        with its release, is authorised again, unless its film was asked anew since.
+
+        Args:
+            wanted_id: The request.
+            before: What :meth:`standing` read.
+
+        Returns:
+            Whether it holds that release again.
+        """
+        with closing(self._open_store()) as store, store.transaction():
+            wanted = store.wanted.get(wanted_id)
+            if wanted is None:
+                return False
+            asked = store.wanted.find(
+                followed_id=wanted.followed_id,
+                kind=wanted.kind,
+                season=wanted.season,
+                episode=wanted.episode,
+                statuses=tuple(sorted(OPEN_WANTED_STATUSES)),
+            )
+            if asked is not None and asked.id != wanted_id:
+                return False
+            back = store.wanted.stand_again(wanted_id, before, ended_too=before["replacing"])
+            if back and before["replacing"]:
+                store.follow.set_replace_owned(wanted.followed_id)
+            return back
+
 
 class ProvenanceGrabDates:
     """When the engine grabbed a release (a ``GrabDates``), and for which acquisition (a ``GrabLinks``).
@@ -650,6 +699,22 @@ class ProvenanceGrabDates:
                 log.info("app.tunnels.facts.replacement_ended", path=path, followed_ids=ended)
         except Exception as exc:  # noqa: BLE001 — advisory: the removal is done, whatever acquire.db says
             log.warning("app.tunnels.facts.grab_close_failed", path=path, error=str(exc))
+
+    def end_replacements(self, path: str) -> None:
+        """End the replacements whose release is in a folder said to be no medium, its records left on it.
+
+        Advisory: the folder has moved already, so a failure is logged, never raised.
+
+        Args:
+            path: The folder its records name.
+        """
+        try:
+            with closing(self._open_store()) as store, store.transaction():
+                ended = store.follow.end_replacements_of(store.provenance.hashes_under(path))
+            if ended:
+                log.info("app.tunnels.facts.replacement_ended", path=path, followed_ids=ended)
+        except Exception as exc:  # noqa: BLE001 — advisory: the move is done, whatever acquire.db says
+            log.warning("app.tunnels.facts.replacement_end_failed", path=path, error=str(exc))
 
     def of_torrent(self, info_hash: str) -> int | None:
         """Read when a torrent was grabbed.

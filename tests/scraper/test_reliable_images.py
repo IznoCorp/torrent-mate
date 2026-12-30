@@ -22,6 +22,7 @@ from personalscraper.api.metadata._base import ArtworkItem, EpisodeInfo, MediaDe
 from personalscraper.api.metadata.registry._errors import UnknownProviderError
 from personalscraper.conf.models.config import Config
 from personalscraper.core import image_file
+from personalscraper.core.artwork_naming import artwork_status
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.image_file import ImageState, UndecodableImage, fits, image_state, write_image
 from personalscraper.lock import FolderBusy
@@ -36,6 +37,7 @@ from personalscraper.scraper._tvdb_convert import fetch_show_data
 from personalscraper.scraper._writeback import canonical_details, recover_artwork
 from personalscraper.scraper.artwork import ArtworkDownloader
 from personalscraper.scraper.episode_manager import match_episode_files
+from personalscraper.scraper.lacks import lacks_of_folder
 from personalscraper.scraper.nfo_generator import NFOGenerator
 from personalscraper.scraper.orchestrator import Scraper
 from personalscraper.scraper.tv_service_episodes import _episode_payload
@@ -456,6 +458,69 @@ def test_a_poster_under_another_name_is_no_missing_one(film: Path, frames: list[
 
     assert _film_poster(_downloader(_Web({}), _Provider("tmdb", [])), film, _FILM) == []
     assert (frames, sorted(one.name for one in film.iterdir())) == ([], ["Film.mkv", "folder.jpg"])
+
+
+def _backdrop(url: str) -> ArtworkItem:
+    """A background of a provider.
+
+    Args:
+        url: Its address.
+
+    Returns:
+        It.
+    """
+    return ArtworkItem(url=url, type="backdrop", language=None)
+
+
+@pytest.mark.parametrize("name", ["fanart.jpg", "Film-fanart.jpg", "fanart.png"])
+def test_a_fanart_is_the_background(film: Path, frames: list[Path], name: str) -> None:
+    """The background Plex reads is held: nothing says it lacks, and no second one is fetched beside it.
+
+    Args:
+        film: The film's folder.
+        frames: The videos a frame was taken from.
+        name: The name it bears.
+    """
+    (film / name).write_bytes(jpeg(size=(160, 90)))
+    (film / "Film-poster.jpg").write_bytes(jpeg())
+    provider = _Provider("tmdb", [_backdrop("https://t.test/b.jpg")])
+    web = _Web({"b.jpg": jpeg(size=(160, 90))})
+    said: list[StepReason] = []
+    assert lacks_of_folder(film, show=False) == ()
+
+    written = _downloader(web, provider).download_movie_artwork(_FILM, film, PATTERNS, reasons=said)
+
+    assert (said, written) == ([], [])
+    assert (provider.asked, web.asked, frames) == ([], [], []), "nobody is asked for what is there"
+    assert artwork_status(film).background
+
+
+def test_a_show_with_a_fanart_is_left_too(tmp_path: Path, frames: list[Path]) -> None:
+    """Its background is held; a season's is not the show's."""
+    show = tmp_path / "Show (2020)"
+    show.mkdir()
+    (show / "poster.jpg").write_bytes(jpeg())
+    (show / "season01-fanart.jpg").write_bytes(jpeg(size=(160, 90)))
+    assert [one.params["part"] for one in lacks_of_folder(show, show=True)] == ["landscape"]
+    (show / "fanart.jpg").write_bytes(jpeg(size=(160, 90)))
+    said: list[StepReason] = []
+
+    _downloader(_Web({})).download_tvshow_artwork({"name": "Show"}, show, PATTERNS, reasons=said)
+
+    assert (lacks_of_folder(show, show=True), said, frames) == ((), [], [])
+
+
+def test_a_broken_fanart_is_no_background(film: Path) -> None:
+    """One that shows nothing leaves the place to fill."""
+    (film / "Film-fanart.jpg").write_bytes(b"<html>")
+    provider = _Provider("tmdb", [_backdrop("https://t.test/b.jpg")])
+
+    written = _downloader(_Web({"b.jpg": jpeg(size=(160, 90))}), provider).download_movie_artwork(
+        _FILM, film, PATTERNS, only=MissingPart.LANDSCAPE
+    )
+
+    assert written == [film / "Film-landscape.jpg"]
+    assert lacks_of_folder(film, show=False)[0].params["part"] == "poster"
 
 
 def test_a_show_says_each_image_it_lacks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

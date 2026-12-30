@@ -10,12 +10,15 @@ import json
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from personalscraper import former_files
+from personalscraper.api.metadata._base import SeasonDetails
+from personalscraper.app.decisions.search import ProviderSearchError
 from personalscraper.app.errors import AppConflict, AppNotFound, AppRefusal, AppUnavailable, RefusalCode
 from personalscraper.app.library.folder_identity import (
     FolderIdentities,
@@ -39,6 +42,7 @@ from personalscraper.indexer.destructive_journal import list_recent, read_page
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.lock import library_folder_lock
 from personalscraper.naming_patterns import CASE_RENAME_MARK, PATTERNS
+from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.found_poster import give_found_poster, give_found_season_posters
 from tests._destruction_journal import RecordingJournal
 from tests._images import jpeg
@@ -956,6 +960,153 @@ class TestTheWayBack:
         assert medium.quarantine.read(_SYSTEM) == ()
         assert not (medium.disk / KEPT_DIR).exists()
 
+    def test_an_episode_s_image_returns_under_its_number_s_new_spelling(
+        self, filed: Callable[[str], _Unrecorded]
+    ) -> None:
+        """« S01E001 » is « S01E01 »: 52 images came back as strays beside the renamed episodes (2026-12-30).
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = filed("tvshow")
+        season = medium.folder / "Saison 01"
+        mine = jpeg(size=(90, 60), comment=b"mine")
+        for one in list(season.iterdir()):
+            one.rename(one.with_name(one.name.replace("S01E01 - Arrivals", "S01E001")))
+        (season / "S01E001-thumb.jpg").write_bytes(mine)
+        medium.index(medium.folder)
+        medium.correct()
+        assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+        [video] = (medium.now / "Saison 01").glob("*.mkv")
+        assert not video.name.startswith("S01E001"), "the episode bears its new number"
+
+        done = medium.give_back()
+
+        assert f"Saison 01/{video.stem}-thumb.jpg" in done.back
+        assert video.with_name(f"{video.stem}-thumb.jpg").read_bytes() == mine
+        assert not list((medium.now / "Saison 01").glob("S01E001*"))
+
+    @pytest.mark.parametrize("folder_too", [False, True])
+    def test_the_image_of_an_episode_gone_since_stays_kept_and_is_said(
+        self, filed: Callable[[str], _Unrecorded], folder_too: bool
+    ) -> None:
+        """Beside no video, it would be a stray nothing reads: it stays where it is, and the person is told.
+
+        Args:
+            filed: What files a medium.
+            folder_too: Whether its season's folder went as well.
+        """
+        medium = filed("tvshow")
+        medium.correct()
+        assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+        season = medium.now / "Saison 01"
+        for one in list(season.iterdir()):
+            one.unlink()
+        if folder_too:
+            season.rmdir()
+
+        done = medium.give_back()
+
+        assert dict(done.kept)["Saison 01/S01E01 - Arrivals-thumb.jpg"] == LeftKept.EPISODE_GONE
+        assert "poster.jpg" in done.back
+        assert not list(medium.now.glob("Saison 01/*"))
+        assert "Saison 01/S01E01 - Arrivals-thumb.jpg" in medium.kept()
+
+    def test_an_episode_s_image_follows_its_video_into_a_season_s_folder_renamed(
+        self, filed: Callable[[str], _Unrecorded]
+    ) -> None:
+        """« Saison 01 » became « Season 1 »: the image came back alone in a folder of the former name.
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = filed("tvshow")
+        medium.correct()
+        assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+        (medium.now / "Saison 01").rename(medium.now / "Season 1")
+        mine = medium.kept()["Saison 01/S01E01 - Arrivals-thumb.jpg"]
+
+        done = medium.give_back()
+
+        assert "Season 1/S01E01 - Arrivals-thumb.jpg" in done.back
+        assert (medium.now / "Season 1/S01E01 - Arrivals-thumb.jpg").read_bytes() == mine
+        assert not (medium.now / "Saison 01").exists()
+
+    @pytest.mark.parametrize("beside", [("The Bride", "Opening"), ("The Bride",), ("The Bride", "Opening", "Arrivals")])
+    def test_a_special_s_image_never_goes_beside_another_of_its_number(
+        self, filed: Callable[[str], _Unrecorded], beside: tuple[str, ...]
+    ) -> None:
+        """It took the first video of its number, whose own image gave way: it returns beside its own words, or stays.
+
+        Args:
+            filed: What files a medium.
+            beside: The words of the specials of that number the folder holds now.
+        """
+        medium = filed("tvshow")
+        specials = medium.folder / "Saison 00"
+        specials.mkdir()
+        mine, theirs = (jpeg(size=(90, 60), comment=one) for one in (b"mine", b"theirs"))
+        (specials / "S00E02 - Arrivals.mkv").write_bytes(b"special")
+        (specials / "S00E02 - Arrivals-thumb.jpg").write_bytes(mine)
+        (specials / "S00E02 - Arrivals.nfo").write_text("<episodedetails><title>Arrivals</title></episodedetails>")
+        medium.index(medium.folder)
+        medium.correct()
+        assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+        kept = "Saison 00/S00E02 - Arrivals-thumb.jpg"
+        assert medium.kept()[kept] == mine
+        now = medium.now / "Saison 00"
+        for one in list(now.iterdir()):
+            one.unlink()
+        for words in beside:
+            (now / f"S00E02 - {words}.mkv").write_bytes(words.encode())
+            (now / f"S00E02 - {words}-thumb.jpg").write_bytes(theirs)
+
+        done = medium.give_back()
+
+        others = [one for one in beside if one != "Arrivals"]
+        assert all((now / f"S00E02 - {one}-thumb.jpg").read_bytes() == theirs for one in others)
+        if "Arrivals" in beside:
+            assert kept in done.back
+            assert (now / "S00E02 - Arrivals-thumb.jpg").read_bytes() == mine
+        else:
+            assert dict(done.kept)[kept] == LeftKept.EPISODE_UNSURE
+            assert medium.kept()[kept] == mine
+            assert len(list(now.glob("*-thumb.jpg"))) == len(beside)
+
+    @pytest.mark.parametrize(
+        ("kept", "today", "goes_to"),
+        [
+            ("Show.S01E01.1080p-thumb.jpg", "S01E01 - Arrivals.mkv", "S01E01 - Arrivals-thumb.jpg"),
+            ("S01E01 - Arrivals-thumb.jpg", "S01E01-E02 - Arrivals.mkv", "S01E01 - Arrivals-thumb.jpg"),
+            ("S01E02 - Second-thumb.jpg", "S01E01-E03 - Arrivals.mkv", "S01E02 - Second-thumb.jpg"),
+            ("S01E01 - Arrivals-thumb.jpg", "Trailers/S01E01 - Arrivals-trailer.mkv", None),
+            ("S01E01 - Arrivals-thumb.jpg", "Saison 01/S01E01 - Arrivals-trailer.mkv", None),
+            ("Show.1080p-thumb.jpg", "S01E01 - Arrivals.mkv", "Show.1080p-thumb.jpg"),
+        ],
+        ids=["a-release-name", "a-double", "in-a-span", "a-trailer-folder", "a-trailer", "no-number"],
+    )
+    def test_an_episode_is_said_gone_only_when_no_video_holds_it(
+        self, tmp_path: Path, kept: str, today: str, goes_to: str | None
+    ) -> None:
+        """A release's name, and an episode a video of several holds, were said gone; a trailer is no episode.
+
+        Args:
+            tmp_path: The test's directory.
+            kept: The kept file's name.
+            today: The one video of the show.
+            goes_to: The name it returns under, ``None`` for an episode gone.
+        """
+        video = tmp_path / (today if "/" in today else f"Saison 01/{today}")
+        video.parent.mkdir()
+        video.write_bytes(b"video")
+        videos, name = former_files._episode_videos(tmp_path), f"Saison 01/{kept}"
+
+        assert former_files._episode_gone(name, videos) is (goes_to is None)
+        if goes_to is not None:
+            place = former_files._video_today(former_files.PurePosixPath(name), videos)
+            found = name if place is None else f"Saison 01/{place.stem}-thumb.jpg"
+            assert found == f"Saison 01/{goes_to}"
+
     def test_what_a_person_put_since_is_kept_in_exchange(self, filed: Callable[[str], _Unrecorded]) -> None:
         """A name a person's own file bears by now: the two change places, and neither is lost.
 
@@ -1289,3 +1440,104 @@ def test_a_choice_of_the_decisions_screen_that_showed_no_file_is_refused(
     with closing(sqlite3.connect(medium.config.app_db_path)) as conn:
         [(choice,)] = conn.execute("SELECT resolution_json FROM scrape_decision").fetchall()
     assert "former" not in json.loads(choice), "done once: a later rescrape moves nothing"
+
+
+@pytest.mark.parametrize("answered", [True, False])
+def test_providers_not_heard_are_not_providers_with_nothing(
+    filed: Callable[[str], _Unrecorded], monkeypatch: pytest.MonkeyPatch, answered: bool
+) -> None:
+    """What is shown before a choice tells « they have none » from « nobody answered ».
+
+    Args:
+        filed: What files a medium.
+        monkeypatch: The test's patcher.
+        answered: Whether the providers answer.
+    """
+
+    def search(*_asked: object) -> list[DecisionCandidate]:
+        """Find nothing, or fail."""
+        if not answered:
+            raise ProviderSearchError("down")
+        return []
+
+    medium = filed("movie")
+    monkeypatch.setattr(medium.decisions, "_search", search)
+
+    shown = medium.identities.read(_SYSTEM, medium.target, search=True)
+
+    assert (shown.candidates, shown.answered) == ((), answered)
+
+
+@pytest.mark.parametrize(
+    ("name", "sheet", "after"),
+    [
+        ("S00E01 - Wrong Special", "Wrong Special", "S00E01 - Right Special"),
+        ("S00E01 - Opening", None, "S00E01 - Opening"),
+        ("S00E01 - Opening", "Wrong Special", "S00E01 - Opening"),
+        ("S00E01-E02 - Wrong Special", "Wrong Special", "S00E01-E02 - Right Special"),
+    ],
+    ids=["named-by-the-application", "no-sheet", "a-sheet-of-another-title", "several-numbers"],
+)
+def test_a_special_loses_the_wrong_show_s_title_only_when_its_sheet_proves_it(
+    filed: Callable[[str], _Unrecorded], monkeypatch: pytest.MonkeyPatch, name: str, sheet: str | None, after: str
+) -> None:
+    """The application had named it after the wrong show's: corrected, it kept that title as if a person had chosen it.
+
+    Args:
+        filed: What files a medium.
+        monkeypatch: The test's monkeypatch.
+        name: The special's name, without its extension.
+        sheet: The title its sheet says; none when it has no sheet.
+        after: Its name once its show is corrected.
+    """
+    medium = filed("tvshow")
+    provider = medium.medium.provider
+    season_of = provider.get_tv_season
+
+    def season(provider_id: int, number: int, **options: object) -> SeasonDetails:
+        """The specials of the right show bear a title of their own."""
+        listed = season_of(provider_id, number, **options)
+        if number != 0:
+            return listed
+        return replace(listed, episodes=[replace(listed.episodes[0], title="Right Special")])
+
+    monkeypatch.setattr(provider, "get_tv_season", season)
+    specials = medium.folder / "Saison 00"
+    specials.mkdir()
+    (specials / f"{name}.mkv").write_bytes(b"special" * 1000)
+    if sheet is not None:
+        said = f'<title>{sheet}</title><uniqueid type="tmdb" default="true">9000010</uniqueid>'
+        (specials / f"{name}.nfo").write_text(f"<episodedetails>{said}</episodedetails>")
+    medium.index(medium.folder)
+
+    medium.correct()
+    assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+
+    assert [one.name for one in (medium.now / "Saison 00").glob("*.mkv")] == [f"{after}.mkv"]
+    assert (medium.now / "Saison 00" / f"{after}.mkv").read_bytes() == b"special" * 1000
+
+
+@pytest.mark.parametrize("named", ["fanart.jpg", "Autumn Quarry-fanart.jpg"])
+@pytest.mark.parametrize("kind", ["movie", "tvshow"])
+def test_the_former_medium_s_fanart_is_not_the_new_one_s_background(
+    filed: Callable[[str], _Unrecorded], kind: str, named: str
+) -> None:
+    """A ``fanart`` counts as the background held: the former's was kept, and the new medium's never fetched.
+
+    Args:
+        filed: What files a medium.
+        kind: ``movie`` or ``tvshow``.
+        named: The name of the former's.
+    """
+    medium = filed(kind)
+    former = jpeg(size=(160, 90), comment=b"former")
+    for one in medium.folder.glob("*landscape.jpg"):
+        one.unlink()
+    (medium.folder / named).write_bytes(former)
+
+    medium.correct()
+    assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+
+    assert former in medium.kept().values()
+    assert former not in _content(medium.now).values()
+    assert [one for one in medium.now.iterdir() if one.name.endswith(("landscape.jpg", "fanart.jpg"))]

@@ -352,7 +352,9 @@
           "undo_correction",
           "close_correction",
           "delete_quarantined",
-          "return_quarantined"
+          "return_quarantined",
+          "reclassify_staged",
+          "restore_reclassified"
         ],
         "title": "ActVerb",
         "type": "string"
@@ -2059,8 +2061,19 @@
       },
       "DecisionCandidateModel": {
         "additionalProperties": false,
-        "description": "The contract's ``DecisionCandidate``: one medium a decision offers, or a search found.\n\nAttributes:\n    title: Its title.\n    year: Its year; ``None`` where the provider names none.\n    provider: ``tmdb`` or ``tvdb``.\n    id: The provider's id.\n    score: The match score.\n    without_poster: True where the provider has no poster.\n    overview: Its overview, where the provider gives one.\n    poster: Its own poster's address, or ``None``.",
+        "description": "The contract's ``DecisionCandidate``: one medium a decision offers, or a search found.\n\nAttributes:\n    title: Its title.\n    year: Its year; ``None`` where the provider names none.\n    provider: ``tmdb`` or ``tvdb``.\n    id: The provider's id.\n    score: The match score.\n    without_poster: True where the provider has no poster.\n    overview: Its overview, where the provider gives one.\n    poster: Its own poster's address, or ``None``.\n    held: True where the library held it when the question was filed.",
         "properties": {
+          "held": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -3745,7 +3758,7 @@
       },
       "FolderIdentity": {
         "additionalProperties": false,
-        "description": "``readFolderIdentity``'s answer: what is shown before a choice.\n\nAttributes:\n    kind: ``movie`` or ``show``.\n    title: The title its folder's name gives.\n    year: Its year, or ``None``.\n    folders: The folders that hold it.\n    seen: Their state, given back by ``correctFolderIdentity``.\n    candidates: What the providers offer for that title.",
+        "description": "``readFolderIdentity``'s answer: what is shown before a choice.\n\nAttributes:\n    kind: ``movie`` or ``show``.\n    title: The title its folder's name gives.\n    year: Its year, or ``None``.\n    folders: The folders that hold it.\n    seen: Their state, given back by ``correctFolderIdentity``.\n    candidates: What the providers offer for that title.\n    providers_answered: Whether they answered: ``False`` when they were asked and could not be heard, which is not\n        that they have none.",
         "properties": {
           "candidates": {
             "items": {
@@ -3768,6 +3781,10 @@
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "providersAnswered": {
+            "title": "Providersanswered",
+            "type": "boolean"
           },
           "seen": {
             "title": "Seen",
@@ -3795,7 +3812,8 @@
           "year",
           "folders",
           "seen",
-          "candidates"
+          "candidates",
+          "providersAnswered"
         ],
         "title": "FolderIdentity",
         "type": "object"
@@ -4851,8 +4869,19 @@
       },
       "JournalRow": {
         "additionalProperties": false,
-        "description": "One entry of the journal of deletions (the contract's ``JournalRow``).\n\nAttributes:\n    at: When, epoch seconds.\n    op: What was done, as a code.\n    path: To what.\n    title: The medium's title, when the index knows it.\n    kind: ``movie`` or ``show`` when the index knows the medium; the interface words a film's row and a\n        show's differently.\n    actor: What did it, as a code.\n    run_uid: The run it belongs to.\n    rewritten: What a ``metadata-refresh`` wrote over its previous copy, as codes; ``None`` when the row does\n        not say, and for another operation.\n    removed: What a ``delete`` removed, as a code; ``None`` for another operation.\n    partial: Whether the act stopped part-way: some of it was done, the rest stayed.\n    unconfirmed: Whether how the act ended is not known: it was begun and nothing says it done (it still runs,\n        or its process stopped in the middle of it), or its call raised after it was made.\n    renamed_to: The name a ``move`` gave; ``None`` for another operation, or when the row does not say.\n    kept: What a correction did to a file of the folder it corrected, as a code; ``None`` for another act.",
+        "description": "One entry of the journal of deletions (the contract's ``JournalRow``).\n\nAttributes:\n    at: When, epoch seconds.\n    op: What was done, as a code.\n    path: To what.\n    title: The medium's title, when the index knows it.\n    kind: ``movie`` or ``show`` when the index knows the medium; the interface words a film's row and a\n        show's differently.\n    actor: What did it, as a code.\n    run_uid: The run it belongs to.\n    rewritten: What a ``metadata-refresh`` wrote over its previous copy, as codes; ``None`` when the row does\n        not say, and for another operation.\n    removed: What a ``delete`` removed, as a code; ``None`` for another operation.\n    partial: Whether the act stopped part-way: some of it was done, the rest stayed.\n    unconfirmed: Whether how the act ended is not known: it was begun and nothing says it done (it still runs,\n        or its process stopped in the middle of it), or its call raised after it was made.\n    renamed_to: The name a ``move`` gave; ``None`` for another operation, or when the row does not say.\n    kept: What a correction did to a file of the folder it corrected, as a code; ``None`` for another act.\n    act: What the lines of one act on one medium share, opaque; ``None`` for a line that stands alone.",
         "properties": {
+          "act": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Act"
+          },
           "actor": {
             "enum": [
               "clean",
@@ -5424,6 +5453,8 @@
         "description": "Why a kept file is not given back.",
         "enum": [
           "names_another",
+          "episode_gone",
+          "episode_unsure",
           "not_moved"
         ],
         "title": "LeftKept",
@@ -9871,6 +9902,8 @@
               "close_correction",
               "delete_quarantined",
               "return_quarantined",
+              "reclassify_staged",
+              "restore_reclassified",
               "correct_identity"
             ],
             "title": "Verb",
@@ -13988,6 +14021,7 @@
           "step.scrape.episode_nfo_failed",
           "step.scrape.episode_nfo_unreadable",
           "step.scrape.episode_exists",
+          "step.scrape.special_kept",
           "step.scrape.episodes_not_renamed",
           "step.scrape.episodes_unmatched",
           "step.scrape.episode_coverage_unknown",
@@ -14029,6 +14063,7 @@
           "step.follow.show_ended",
           "step.dispatch.moved",
           "step.dispatch.merged",
+          "step.dispatch.special_kept",
           "step.dispatch.replaced",
           "step.dispatch.no_category",
           "step.dispatch.illegal_names",
@@ -31436,7 +31471,7 @@
     },
     "/staging/media/{mediaId}/reclassify": {
       "delete": {
-        "description": "Put a reclassified medium back where it came from.\n\nArgs:\n    media_id: The medium, where it was reclassified to.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_reclassified``, ``staging.place_taken``, or ``staging.in_tunnel`` while a\n        tunnel on its way carries it where it is.",
+        "description": "Put a reclassified medium back where it came from, its journeys, their requests and its question as they were.\n\nArgs:\n    media_id: The medium, where it was reclassified to.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement; 202 while a run or another writer is at work: the act waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_reclassified``, ``staging.place_taken``, or ``staging.in_tunnel`` while a\n        tunnel on its way carries it where it is.\n    AppForbidden: ``right.missing`` for a folder holding files of requesters the actor does not see.",
         "operationId": "restoreReclassifiedMedia",
         "parameters": [
           {
@@ -31482,6 +31517,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActQueued"
+                }
+              }
+            },
+            "description": "Something holds the medium: the act waits its turn."
           },
           "400": {
             "content": {
@@ -31557,7 +31602,7 @@
         "summary": "Restore Reclassified Media"
       },
       "post": {
-        "description": "File a staged medium into a non-medium directory (\u00ab Ce n'est pas un m\u00e9dia \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    ask: The destination.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was filed, and the medium's ``mediaId`` there: its restore's address.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppBadRequest: ``request.invalid`` naming ``destination``.\n    AppConflict: ``staging.place_taken``, or ``staging.in_tunnel`` while a tunnel on its way carries it.",
+        "description": "File a staged medium into a non-medium directory (\u00ab Ce n'est pas un m\u00e9dia \u00bb).\n\nThe journey waiting on it ends, its request searched again without that release, and its decision is dismissed.\n\nArgs:\n    media_id: The staged medium.\n    ask: The destination.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was filed, and the medium's ``mediaId`` there: its restore's address. 202 while a run or another\n    writer is at work: the act waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppBadRequest: ``request.invalid`` naming ``destination``.\n    AppConflict: ``staging.place_taken``, or ``staging.in_tunnel`` while a tunnel carrying it runs.\n    AppForbidden: ``right.missing`` for a folder holding files of requesters the actor does not see.",
         "operationId": "reclassifyStagedMedia",
         "parameters": [
           {
@@ -31613,6 +31658,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActQueued"
+                }
+              }
+            },
+            "description": "Something holds the medium: the act waits its turn."
           },
           "400": {
             "content": {

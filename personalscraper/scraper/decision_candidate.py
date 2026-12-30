@@ -37,6 +37,7 @@ class DecisionCandidate(BaseModel):
             scheme.
         overview: A short plot summary, or ``None`` when the provider
             did not return one.
+        held: Whether the library holds it, as read when the question was filed.
     """
 
     # extra="forbid" makes the persisted candidates_json shape strict — an
@@ -52,6 +53,7 @@ class DecisionCandidate(BaseModel):
     score: float
     poster_url: str | None = None
     overview: str | None = None
+    held: bool = False
 
     @field_validator("poster_url")
     @classmethod

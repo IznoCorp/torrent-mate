@@ -69,7 +69,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
     UnjudgedRelease,
 )
-from personalscraper.app.tunnels.remarks import keep_remarks, keep_trailer_remark
+from personalscraper.app.tunnels.remarks import add_remarks, keep_remarks, keep_trailer_remark
 from personalscraper.app.tunnels.renames import (
     Following,
     JourneysOnFolder,
@@ -1792,6 +1792,7 @@ class EngineKernels:
                     tunnel.filed_path = str(result.destination)  # without a runner to save it at the signal
                     # The library may hold what the scrape did not find: its folder says what is lacking now.
                     tunnel.lacks = still_lacking(tunnel.lacks, result.destination)
+                add_remarks(self.config.paths.data_dir, tunnel.id, result.remarks())
                 # Filed (and recorded, under the disk lock): the rung has passed. What runs after is logged
                 # when it raises, never a block. No kill interrupts it either: the moves announce it at their
                 # commit, and this says it again for whatever filed without one of them.

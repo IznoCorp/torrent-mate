@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Final
 
-from personalscraper.core.artwork_naming import IMAGE_SUFFIXES, artwork_names, season_of_poster
+from personalscraper.core.artwork_naming import IMAGE_SUFFIXES, artwork_names, background_names, season_of_poster
 from personalscraper.core.image_file import ImageState, image_state
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filename
 from personalscraper.core.path_forms import fold_text
@@ -224,8 +224,10 @@ def images_showing(
     Raises:
         OSError: A folder could not be listed.
     """
-    if part in (MissingPart.POSTER, MissingPart.LANDSCAPE):
+    if part is MissingPart.POSTER:
         return [folder / name for name in artwork_names([one.name for one in folder.iterdir()], part.value)]
+    if part is MissingPart.LANDSCAPE:
+        return [folder / name for name in background_names(one.name for one in folder.iterdir())]
     if season is None:
         return None
     if part is MissingPart.SEASON_POSTER:

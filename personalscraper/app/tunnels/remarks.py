@@ -21,6 +21,7 @@ from personalscraper.pipeline_history import capped_reason_codes
 from personalscraper.reports.reasons import PROBLEM_CODES, StepReason, StepReasonCode
 
 __all__ = [
+    "add_remarks",
     "follow_remark_of",
     "keep_follow_remark",
     "keep_remarks",
@@ -59,6 +60,20 @@ def keep_remarks(data_dir: Path, tunnel_id: TunnelId, name: str, reasons: Iterab
         if one.code in PROBLEM_CODES and "part" not in one.params
     ]
     _keep(data_dir, tunnel_id, said)
+
+
+def add_remarks(data_dir: Path, tunnel_id: TunnelId, reasons: Iterable[StepReason]) -> None:
+    """Add what the filing of a journey has to say to what its scrape left for a person.
+
+    Args:
+        data_dir: The pipeline data directory.
+        tunnel_id: The journey.
+        reasons: What the filing said; one said already is not said twice.
+    """
+    said = list(remarks_of(data_dir, tunnel_id))
+    new = [one for one in reasons if one not in said]
+    if new:
+        _keep(data_dir, tunnel_id, [*said, *new])
 
 
 def keep_trailer_remark(data_dir: Path, tunnel_id: TunnelId, reasons: Iterable[StepReason]) -> None:

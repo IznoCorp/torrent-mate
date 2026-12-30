@@ -761,6 +761,7 @@ def build_app_services(
             tunnels=tunnels.tunnels,
             staged=tunnels.staged,
             quarantine=tunnels.quarantine,
+            decisions=tunnels.decisions,
             sessions=sessions,
             index=LibraryIndex(index_db),
             data_dir=config.paths.data_dir,

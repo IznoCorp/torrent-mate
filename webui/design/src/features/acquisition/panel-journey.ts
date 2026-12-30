@@ -347,7 +347,7 @@ function running(stages: Stage[]): boolean {
 }
 
 /** The acts that take a staged medium: one that waits is said in place of « Abandonner ». */
-const TAKES_THE_MEDIUM: readonly string[] = ["discard_staged", "delete_staged", "enqueue_staged"];
+const TAKES_THE_MEDIUM: readonly string[] = ["discard_staged", "delete_staged", "enqueue_staged", "reclassify_staged"];
 
 /**
  * The act asked by hand that this journey's medium waits for, if any.

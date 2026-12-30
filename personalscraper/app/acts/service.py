@@ -64,9 +64,10 @@ if TYPE_CHECKING:
     from personalscraper.app.library.same_id import SameIdFolders
     from personalscraper.app.store.store import AppStore
     from personalscraper.app.supervisor.service import RunService
+    from personalscraper.app.tunnels.decisions import DecisionService
     from personalscraper.app.tunnels.quarantine import GivenBack, Quarantine, QuarantinedEnd
     from personalscraper.app.tunnels.service import TunnelService
-    from personalscraper.app.tunnels.staging import Deleted, Discarded, Enqueued, StagedMedia
+    from personalscraper.app.tunnels.staging import Deleted, Discarded, Enqueued, Reclassified, Restored, StagedMedia
     from personalscraper.core.event_bus import EventBus
     from personalscraper.core.identity import MediaRef
     from personalscraper.indexer.library_view import LibraryIndex
@@ -87,7 +88,14 @@ _HELD: Final = frozenset({RefusalCode.LIBRARY_LOCKED, RefusalCode.JOURNEY_RUNNIN
 
 #: The acts a medium found no more does not end as done: what was asked did not come true by itself.
 _NOT_DONE_WHEN_GONE: Final = frozenset(
-    {ActVerb.ENQUEUE_STAGED, ActVerb.CORRECT_EPISODE, ActVerb.UNDO_CORRECTION, ActVerb.RETURN_QUARANTINED}
+    {
+        ActVerb.ENQUEUE_STAGED,
+        ActVerb.CORRECT_EPISODE,
+        ActVerb.UNDO_CORRECTION,
+        ActVerb.RETURN_QUARANTINED,
+        ActVerb.RECLASSIFY_STAGED,
+        ActVerb.RESTORE_RECLASSIFIED,
+    }
 )
 
 #: What the block of a tunnel stopped by hand names as its error (the worker's ``KILLED_ERROR``).
@@ -183,6 +191,7 @@ class HandActs:
         tunnels: TunnelService,
         staged: StagedMedia,
         quarantine: Quarantine,
+        decisions: DecisionService,
         sessions: SessionService,
         index: LibraryIndex,
         data_dir: Path,
@@ -200,6 +209,7 @@ class HandActs:
             tunnels: The tunnels' verbs.
             staged: The staged media's verbs.
             quarantine: The staging's quarantine.
+            decisions: The questions asked of a staged folder, closed and asked again with its reclassification.
             sessions: Reads who asked an act, as the account stands at its turn.
             index: ``library.db``, read-only: what a folder being corrected is held as.
             data_dir: The pipeline data directory, where a tunnel's stop is marked.
@@ -214,6 +224,7 @@ class HandActs:
         self._tunnels = tunnels
         self._staged = staged
         self._quarantine = quarantine
+        self._decisions = decisions
         self._sessions = sessions
         self._index = index
         self._data_dir = data_dir
@@ -608,6 +619,51 @@ class HandActs:
             lambda: self._staged.enqueue(actor, media_id, media_kind),
         )
 
+    @requires("reclassifyStagedMedia")
+    def reclassify_staged(self, actor: Actor, media_id: str, destination: str) -> Reclassified | QueuedAct:
+        """File a staged folder said to be no medium into another directory, now or once no writer is at work.
+
+        Args:
+            actor: Who asks.
+            media_id: The medium.
+            destination: The directory's label.
+
+        Returns:
+            Where it is, or the act that waits.
+
+        Raises:
+            AppRefusal: Any refusal of the verb but ``library.locked``; nothing moved nor queued.
+        """
+        return self._staged_act(
+            actor,
+            ActVerb.RECLASSIFY_STAGED,
+            media_id,
+            {"destination": destination},
+            lambda: self._staged.reclassify(actor, media_id, destination, self._decisions.dismiss_waiting_on),
+        )
+
+    @requires("restoreReclassifiedMedia")
+    def restore_reclassified(self, actor: Actor, media_id: str) -> Restored | QueuedAct:
+        """Put a reclassified folder back where it came from, now or once no writer is at work.
+
+        Args:
+            actor: Who asks.
+            media_id: The medium, where it was reclassified to.
+
+        Returns:
+            Where it is back, or the act that waits.
+
+        Raises:
+            AppRefusal: Any refusal of the verb but ``library.locked``; nothing moved nor queued.
+        """
+        return self._staged_act(
+            actor,
+            ActVerb.RESTORE_RECLASSIFIED,
+            media_id,
+            {},
+            lambda: self._staged.restore(actor, media_id, self._decisions.ask_again),
+        )
+
     @requires("abandonJourney")
     def abandon_journey(self, actor: Actor, journey_id: str) -> QueuedAct | None:
         """End a journey whose medium is filed, now or once its check stopped running.
@@ -742,7 +798,9 @@ class HandActs:
         except AppRefusal as exc:
             if exc.code is RefusalCode.STAGING_FOLDER_GONE:  # judged as any medium that is gone
                 exc = AppNotFound("The folder left the staging.", code=RefusalCode.MEDIA_NOT_FOUND)
-            if exc.code in _HELD:
+            # Taken already, a filing met by a journey that set out meanwhile waits for it: it is not refused.
+            sets_out = act.verb is ActVerb.RECLASSIFY_STAGED and exc.code is RefusalCode.STAGING_IN_TUNNEL
+            if exc.code in _HELD or sets_out:
                 self._stop_at_its_turn(actor, request)
                 raise ActHeld from exc
             if (
@@ -858,8 +916,9 @@ class HandActs:
             with staged_answers():
                 given = self._quarantine.give_back(actor, said["entry"], seen=said["state"])
             left = {why for _, why in given.kept}
-            # A FILE THE DISK REFUSED IS THE ONE TO SAY: a sheet of another medium stays by design.
-            why = next((one for one in (LeftKept.NOT_MOVED, LeftKept.NAMES_ANOTHER) if one in left), None)
+            # A FILE THE DISK REFUSED IS THE ONE TO SAY, then one with no episode left: a sheet stays by design.
+            order = (LeftKept.NOT_MOVED, LeftKept.EPISODE_GONE, LeftKept.EPISODE_UNSURE, LeftKept.NAMES_ANOTHER)
+            why = next((one for one in order if one in left), None)
             return ActEnd(ActResult.DONE) if why is None else ActEnd(ActResult.KEPT, why.value)
         return self._perform_staged(actor, act, begin)
 
@@ -891,6 +950,10 @@ class HandActs:
                 self._staged.discard(actor, media_id, confirmed)
             elif act.verb is ActVerb.DELETE_STAGED:
                 self._staged.delete(actor, media_id, confirmed)
+            elif act.verb is ActVerb.RECLASSIFY_STAGED:
+                self._staged.reclassify(actor, media_id, said["destination"], self._decisions.dismiss_waiting_on)
+            elif act.verb is ActVerb.RESTORE_RECLASSIFIED:
+                self._staged.restore(actor, media_id, self._decisions.ask_again)
             else:
                 enqueued = self._staged.enqueue(actor, media_id, said["media_kind"])
                 return ActEnd(ActResult.DONE, params={"decisionId": enqueued.decision_id})

@@ -12,7 +12,14 @@ from personalscraper.core._contracts import ApiError
 from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
-from personalscraper.scraper.episode_manager import _episode_facts, episode_file_stem, episode_name_span
+from personalscraper.scraper.episode_manager import (
+    _episode_facts,
+    episode_file_stem,
+    episode_name_span,
+    is_untitled_special,
+    may_be_another_special,
+    own_special_title,
+)
 from personalscraper.scraper.image_sources import told_of, whole_still
 
 if TYPE_CHECKING:
@@ -157,6 +164,29 @@ def _root_keeper(candidates: list[Path]) -> tuple[Path, list[Path]] | None:
     return ordered[0], ordered[1:]
 
 
+def group_by_words(files: list[Path]) -> list[list[Path]]:
+    """Part the root files of one number into those that may be copies of each other.
+
+    Args:
+        files: The root files of one ``(season, episode)``.
+
+    Returns:
+        One group for an ordinary episode; for a special, one per title, then one per file whose name says none: two
+        specials of one number are copies only when their words agree
+        (:func:`~personalscraper.scraper.episode_manager.may_be_another_special`).
+    """
+    groups: list[list[Path]] = []
+    for file in files:
+        alike = next((one for one in groups if not may_be_another_special(one[0].name, file.name)), None)
+        if alike is None:
+            groups.append([file])
+        else:
+            alike.append(file)
+    # One that says its title is filed before one that would be given that title by its number alone. A name that says
+    # none is the only one not even known to be a copy of itself.
+    return sorted(groups, key=lambda group: is_untitled_special(group[0].name))
+
+
 def _dedup_and_move_root_episode(
     show_dir: Path,
     s_num: int,
@@ -175,8 +205,9 @@ def _dedup_and_move_root_episode(
     mtime is renamed using the naming patterns and moved into ``Saison XX/``,
     never over a file already there; only then are the older copies removed,
     journaled first, and only those whose episodes the keeper's filed name covers
-    (R-7). The keeper's name keeps every episode it covers (``S01E01-E02``); a
-    keeper whose coverage is unknown is neither moved nor followed by any removal.
+    (R-7) and that are no other special (:func:`group_by_words`). The keeper's name keeps
+    every episode it covers (``S01E01-E02``); a keeper whose coverage is unknown is
+    neither moved nor followed by any removal.
 
     Args:
         show_dir: Path to the TV show directory.
@@ -230,6 +261,8 @@ def _dedup_and_move_root_episode(
     # Rename and move keeper to Saison XX/
     ep_info = root_api_episodes.get((s_num, e_num))
     ep_title = ep_info["title"] if ep_info else f"Episode {e_num}"
+    if s_num == 0:
+        ep_title = own_special_title(keeper.name, e_num, ep_info["title"] if ep_info else None) or ep_title
     season_dir_name = patterns.format("season_dir", Season=s_num)
     new_stem = episode_file_stem(patterns, s_num, e_num, ep_title, span[2])
     season_dir = show_dir / season_dir_name
@@ -257,6 +290,9 @@ def _dedup_and_move_root_episode(
     # did not hold an episode would never let a copy holding it go.
     kept_covered = _covered_episodes(dest.name)
     for old_f in older:
+        if may_be_another_special(keeper.name, old_f.name):
+            log.warning("special_kept_beside_another", kept=old_f.name, filed=dest.name)
+            continue
         old_covered = _covered_episodes(old_f.name)
         # An empty coverage is a name no reader parses: what it holds is unknown, so it is kept, never
         # taken as covered by the keeper (an empty set is a subset of any).
@@ -320,6 +356,8 @@ def _build_root_moved_map(
         if span is None or span[:2] != (s_num, e_num):
             continue
         ep_title = ep_info["title"]
+        if s_num == 0 and own_special_title(keeper.name, e_num, ep_title) is not None:
+            continue  # filed under its own words: it is not the episode listed under that number
         season_dir_name = patterns.format("season_dir", Season=s_num)
         new_stem = episode_file_stem(patterns, s_num, e_num, ep_title, span[2])
         # The keeper's own extension, as the move names it: the first candidate's may be another copy's

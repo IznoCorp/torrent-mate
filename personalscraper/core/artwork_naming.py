@@ -50,6 +50,9 @@ ARTWORK_KIND_RES: dict[str, re.Pattern[str]] = {
     "characterart": re.compile(r"(?:^|.+-)characterart\.(?:jpe?g|png)$", re.IGNORECASE),
 }
 
+#: The kinds that are a medium's background, whichever tool wrote it (:func:`background_names`).
+BACKGROUND_KINDS: tuple[str, ...] = ("fanart", "landscape")
+
 #: Season-level artwork (``seasonNN-poster.jpg``, ``season-specials-poster.jpg``) — excluded from item flags. An
 #: earlier version named it in French (« Saison01-poster.jpg »): never the show's own.
 SEASON_ARTWORK_RE = re.compile(r"^s(?:ea|ai)son(?:\d+|-specials)-", re.IGNORECASE)
@@ -182,6 +185,22 @@ def artwork_names(names: Iterable[str], kind: str) -> list[str]:
     return found
 
 
+def background_names(names: Iterable[str]) -> list[str]:
+    """List every background of a medium: the wide image behind its sheet.
+
+    A ``fanart`` is the one Plex reads. The application writes its own as a ``landscape``, which Kodi reads as another
+    kind of image: a folder that holds either lacks no background.
+
+    Args:
+        names: The plain filenames found directly in one directory.
+
+    Returns:
+        Them, each kind in sorted order, a season's left out.
+    """
+    listed = list(names)
+    return [name for kind in BACKGROUND_KINDS for name in artwork_names(listed, kind)]
+
+
 def artwork_inventory_from_names(names: Iterable[str]) -> dict[str, str | None]:
     """Classify already-listed filenames into the 8-kind artwork inventory.
 
@@ -296,6 +315,11 @@ class ArtworkStatus:
     fanart_name: str | None = None
     landscape_name: str | None = None
 
+    @property
+    def background(self) -> bool:
+        """Whether the medium has a background, under either kind (:data:`BACKGROUND_KINDS`)."""
+        return self.fanart or self.landscape
+
 
 def artwork_status(directory: Path, media_type: str = "movie") -> ArtworkStatus:
     """Detect canonical poster/fanart/landscape presence from ONE directory listing.
@@ -331,6 +355,7 @@ def artwork_status(directory: Path, media_type: str = "movie") -> ArtworkStatus:
 
 __all__ = [
     "ARTWORK_KIND_RES",
+    "BACKGROUND_KINDS",
     "IMAGE_SUFFIXES",
     "SEASON_ARTWORK_RE",
     "ArtworkStatus",
@@ -339,6 +364,7 @@ __all__ = [
     "artwork_inventory_from_names",
     "artwork_names",
     "artwork_status",
+    "background_names",
     "has_poster",
     "own_artwork_kind",
     "posters_plex_misses",

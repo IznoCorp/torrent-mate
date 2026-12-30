@@ -39,6 +39,7 @@ from personalscraper.scraper.run import (
     run_scrape,
 )
 from tests._destruction_journal import RecordingJournal
+from tests._images import jpeg
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -121,7 +122,7 @@ class TestHasUnscrapedItems:
         (movie / "Inception.nfo").write_text('<movie><uniqueid type="tmdb">27205</uniqueid></movie>')
         # Poster present, but no landscape.
         poster_name = PATTERNS.format("movie_poster", Title="Inception")
-        (movie / poster_name).write_bytes(b"\xff\xd8")
+        (movie / poster_name).write_bytes(jpeg())
         (tmp_path / "002-TVSHOWS").mkdir()
         assert _has_unscraped_items(settings, config) is True
 
@@ -136,10 +137,37 @@ class TestHasUnscrapedItems:
         (movie / "Inception.nfo").write_text('<movie><uniqueid type="tmdb">27205</uniqueid></movie>')
         poster = PATTERNS.format("movie_poster", Title="Inception")
         landscape = PATTERNS.format("movie_landscape", Title="Inception")
-        (movie / poster).write_bytes(b"\xff\xd8")
-        (movie / landscape).write_bytes(b"\xff\xd8")
+        (movie / poster).write_bytes(jpeg())
+        (movie / landscape).write_bytes(jpeg())
         # 002-TVSHOWS dir absent — exercises the cat_dir.exists() branch.
         assert _has_unscraped_items(settings, config) is False
+        (movie / landscape).rename(movie / "Inception-fanart.jpg")
+        assert _has_unscraped_items(settings, config) is False, "a fanart is a background too"
+
+    @pytest.mark.parametrize(("kind", "broken"), [("movie", "poster"), ("movie", "fanart"), ("show", "fanart")])
+    def test_a_broken_image_is_none(self, tmp_path: Path, kind: str, broken: str) -> None:
+        """An empty or cut-short file passed for the background: the show was never repaired.
+
+        Args:
+            tmp_path: The test's directory.
+            kind: What the medium is.
+            broken: Its broken image.
+        """
+        settings, config = _make_settings(), _make_config(tmp_path)
+        folder = tmp_path / ("001-MOVIES" if kind == "movie" else "002-TVSHOWS") / "Inception (2010)"
+        folder.mkdir(parents=True)
+        root, sheet = ("movie", "Inception.nfo") if kind == "movie" else ("tvshow", "tvshow.nfo")
+        named = '<uniqueid type="tmdb" default="true">27205</uniqueid>'
+        said = f"<title>Inception</title><year>2010</year>{named}<plot>P</plot>"
+        (folder / sheet).write_text(f"<{root}>{said}</{root}>")
+        ahead = "Inception-" if kind == "movie" else ""
+        for name in ("poster", "fanart"):
+            (folder / f"{ahead}{name}.jpg").write_bytes(jpeg(size=(60, 90) if name == "poster" else (160, 90)))
+        assert _has_unscraped_items(settings, config) is False
+
+        (folder / f"{ahead}{broken}.jpg").write_bytes(b"")
+
+        assert _has_unscraped_items(settings, config) is True
 
     def test_returns_true_on_tvshow_drift(self, tmp_path: Path) -> None:
         """Complete tvshow.nfo but drift detected → True (line 80 branch)."""

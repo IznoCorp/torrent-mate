@@ -312,6 +312,7 @@ class JournalRow(ContractModel):
             or its process stopped in the middle of it), or its call raised after it was made.
         renamed_to: The name a ``move`` gave; ``None`` for another operation, or when the row does not say.
         kept: What a correction did to a file of the folder it corrected, as a code; ``None`` for another act.
+        act: What the lines of one act on one medium share, opaque; ``None`` for a line that stands alone.
     """
 
     at: float
@@ -342,6 +343,7 @@ class JournalRow(ContractModel):
     unconfirmed: bool = False
     renamed_to: str | None = None
     kept: Literal["kept-apart", "put-back", "given-back", "exchanged", "discarded", None] = None
+    act: str | None = None
 
 
 class DeletionJournal(ContractModel):
@@ -383,6 +385,7 @@ class DeletionJournal(ContractModel):
                         "unconfirmed": row.unconfirmed,
                         "renamed_to": row.renamed_to,
                         "kept": row.kept,
+                        "act": row.act,
                     }
                 )
                 for row in page.rows

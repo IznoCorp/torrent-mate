@@ -1210,6 +1210,23 @@ class DecisionService:
         self.dismiss(actor, str(row.id))
         return True
 
+    def ask_again(self, folder: Path) -> None:
+        """Ask again the question an act closed on a folder, the act undone.
+
+        A scrape never asks again a question a person dismissed: the journey would stop on it unsaid.
+
+        Args:
+            folder: The folder, back in the staging.
+
+        Raises:
+            AppUnavailable: ``library.unavailable``.
+        """
+        row = self._records_read(lambda records: records.of_folder(folder))
+        if row is None or row.status != "dismissed":
+            return
+        self._write(lambda writer: writer.reopen(row.id, row.candidates_json))
+        self._announce(row.id)
+
     def _aside(self, folder: str) -> list[Tunnel]:
         """The tunnels holding a staged folder a person left as it is (« Laisser tel quel »).
 
@@ -1387,7 +1404,7 @@ class DecisionService:
         self._announce(decision_id)
         return decision_id
 
-    def candidates_for(self, media_kind: str, title: str, year: int | None) -> list[DecisionCandidate]:
+    def candidates_for(self, media_kind: str, title: str, year: int | None) -> list[DecisionCandidate] | None:
         """Search what a library folder may be, for a correction not yet asked; nothing is written.
 
         Args:
@@ -1396,13 +1413,13 @@ class DecisionService:
             year: Its year, if known.
 
         Returns:
-            The candidates; none when no provider answers, and the person searches by hand.
+            The candidates; ``None`` when the providers did not answer, which is not that they have none.
         """
         try:
             return list(self._search(media_kind, title, year))
         except ProviderSearchError as exc:
             log.warning("app.tunnels.decisions.correction_search_failed", error=str(exc))
-            return []
+            return None
 
     def filed_place(self, decision_id: str) -> tuple[Path, str]:
         """The library folder a decision's choice corrects in place, with its kind.

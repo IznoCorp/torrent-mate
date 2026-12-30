@@ -224,6 +224,8 @@ One chain for films, shows, seasons and episodes (`scraper/artwork.py`, `scraper
   and an episode by their numbers, whatever the title. Season 0's poster is looked for as any
   season's and written `season-specials-poster.jpg`, the name Plex documents for it
   (<https://support.plex.tv/articles/200220717-local-media-assets-tv-shows/>); a `season00-poster.jpg` in place counts.
+- A medium's background is a `fanart`, the one Plex reads, or a `landscape`, the name the application writes
+  (`background_names`, `core/artwork_naming.py`): a real one under either name is held, and no other is fetched.
 - A medium with no poster is filed: `poster_present` is a warning.
 - A film whose title has an accent has its poster under `poster.jpg`: Plex finds no other (`plex-api.md`, « A name with an
   accent »). One already there under the title is written again under that name instead of being fetched.
@@ -295,6 +297,10 @@ local title (« Rome » in « Les Secrets de Rome ») is not certain for that.
   apart by the seasons of the folder, then by TMDB's votes (`settle_namesakes`); failing both, a person is asked.
   The votes never name a show of another year than the stated one, nor one that lacks the season. A person is asked
   too when the year points to one show and the seasons to another.
+- **What the library holds** (`LiveTitles`, read once a run) is never outvoted: when TMDB's votes would set aside a show
+  or a film that is held, or a show that is followed, a person is asked, and every candidate held says so
+  (`DecisionCandidate.held`). A show held does not settle the tie by itself either. A library that cannot be read
+  leaves the votes of shows without effect.
 - **A provider that does not answer** proves nothing: with the seasons of one namesake unread, a person is asked, unless
   a show began the very year the name states and the folder holds its first season. TVDB failing the second question is told as its first failure is
   (`ProviderFallbackTriggered`), and TMDB's match stands.

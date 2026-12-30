@@ -25,12 +25,17 @@ missing TMDB id.
 
 from __future__ import annotations
 
+import xml.etree.ElementTree as ET
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, cast
 
+from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.logger import get_logger
-from personalscraper.nfo_utils import extract_nfo_metadata, parse_title_year
+from personalscraper.naming_patterns import SEASON_DIR_RE
+from personalscraper.nfo_utils import extract_nfo_metadata, parse_title_year, read_nfo_roots
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._shared import refuse_former_left
+from personalscraper.scraper.episode_manager import bears_title
 from personalscraper.scraper.image_sources import UNREAD_DETAILS
 from personalscraper.written_files import sheets_aside
 
@@ -116,6 +121,57 @@ def remove_former_medium(written: WrittenFiles, folder: Path, journal: Destructi
         log.error("former_medium_not_removed", folder=str(folder), error=str(exc))
         return False
     return True
+
+
+def titled_for_another(show_dir: Path, sheets: Iterable[Path]) -> frozenset[Path]:
+    """The episodes of a show being corrected that bear the title the application gave them, of its former medium.
+
+    A special keeps the words of its name when they are not the title listed. After a correction they may be the wrong
+    show's title of that number, which nobody chose. ONLY THE SHEET BESIDE THE VIDEO PROVES IT: it identifies the
+    episode at a provider, and says that very title. Without such a sheet the words may be a person's, and stay.
+
+    Args:
+        show_dir: The show's folder.
+        sheets: The folders the sheets of its seasons are read in: its own, and the one its former files are kept in.
+
+    Returns:
+        Their videos.
+    """
+    found: set[Path] = set()
+    roots = list(sheets)
+    for season in show_dir.iterdir():
+        if not SEASON_DIR_RE.match(season.name) or not season.is_dir():
+            continue
+        for video in season.iterdir():
+            if video.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS:
+                continue
+            if any(_names_it(root / season.name / f"{video.stem}.nfo", video.name) for root in roots):
+                found.add(video)
+    return frozenset(found)
+
+
+def _names_it(sheet: Path, video: str) -> bool:
+    """Whether an episode's sheet, identified at a provider, says the title its video bears.
+
+    Args:
+        sheet: The sheet, there or not.
+        video: The video's name.
+
+    Returns:
+        Whether it does; ``False`` for one that cannot be read: nothing is proven.
+    """
+    if not sheet.is_file():
+        return False
+    try:
+        roots = read_nfo_roots(sheet)
+    except (ET.ParseError, OSError) as exc:
+        log.warning("former_episode_sheet_unread", path=str(sheet), error=str(exc))
+        return False
+    return any(
+        bears_title(video, (root.findtext("title") or "").strip())
+        and any((one.text or "").strip() for one in root.findall("uniqueid"))
+        for root in roots
+    )
 
 
 def keep_former_apart(former: FormerAside | None, folder: Path, result: ScrapeResult) -> bool:
