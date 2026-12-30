@@ -164,7 +164,7 @@ class OwedReads:
             known = {row.kind for row in rows}
             now = self._clock()
             for name in seen & set(lacking) - known:
-                when = first_try(item.date_created, now, self._store.owed.looked_at(name))
+                when = first_try(item.known_since, now, self._store.owed.looked_at(name))
                 rows.append(OwedRow(keys[0] if keys else "", name, now, next_try=when))
         return self._things(rows, self._store.owed.lanes(), self._turns(everything)) if rows else ()
 

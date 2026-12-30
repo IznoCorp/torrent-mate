@@ -28,7 +28,7 @@ from pathlib import Path, PurePosixPath
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
 from personalscraper.app.library.identity import Provider
-from personalscraper.app.tunnels.model import Rung, RungState, Tunnel
+from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, RungState, Tunnel, TunnelState
 from personalscraper.app.tunnels.read_model import StagedFolderFacts, staged_card_journeys, staging_media_id
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.core.decision_port import ReleasedFolder
@@ -72,11 +72,14 @@ class DecisionPlaces:
         journey_ids: The latest tunnel opened on the folder's path, or ``None`` where none was.
         held_as: For a library folder whose correction its scrape has not applied, the medium it is still held as
             (``None`` where nothing says which); a folder absent from it is what its decision says.
+        applying: Among them, the folders whose correction is still on its way: it waits its turn, runs, or resumes
+            by itself. The others were refused or given up.
     """
 
     media_ids: dict[str, str | None]
     journey_ids: dict[str, str | None]
     held_as: dict[str, HeldIdentity | None] = field(default_factory=dict)
+    applying: frozenset[str] = frozenset()
 
 
 class DecisionMedia:
@@ -136,6 +139,7 @@ class DecisionMedia:
         named = staged_card_journeys(tunnels, staged, self._tunnels.reclassifications(), self._staging_root)
         latest = self._latest_on_path(tunnels)
         held_as: dict[str, HeldIdentity | None] = {}
+        applying: set[str] = set()
         media_ids: dict[str, str | None] = {}
         journey_ids: dict[str, str | None] = {}
         for path in staging_paths:
@@ -159,7 +163,11 @@ class DecisionMedia:
                 journey_ids[path] = None if last is None else last.id
                 if last is not None and _unapplied(last):
                     held_as[path] = self._held_now(last)
-        return DecisionPlaces(media_ids=media_ids, journey_ids=journey_ids, held_as=held_as)
+                    if _on_its_way(last):
+                        applying.add(path)
+        return DecisionPlaces(
+            media_ids=media_ids, journey_ids=journey_ids, held_as=held_as, applying=frozenset(applying)
+        )
 
     def _latest_on_path(self, tunnels: Sequence[Tunnel]) -> dict[str, Tunnel]:
         """The latest tunnel opened on each path, filed or not: the journey of a decision whose folder left.
@@ -209,6 +217,23 @@ def _unapplied(tunnel: Tunnel) -> bool:
         return False
     scrapes = [stay for stay in tunnel.rungs if stay.rung is Rung.SCRAPE]
     return bool(scrapes) and scrapes[-1].state is not RungState.DONE
+
+
+def _on_its_way(tunnel: Tunnel) -> bool:
+    """Say whether a correction not applied yet will go on without a person's hand.
+
+    WAITING FOR AN IDENTITY IS ONE OF THEM: its decision is settled an instant before its journey is sent on.
+
+    Args:
+        tunnel: The correction (:func:`_unapplied`).
+
+    Returns:
+        Whether it will; ``False`` for one refused, given up or ended.
+    """
+    if tunnel.state in (TunnelState.QUEUED, TunnelState.RUNNING):
+        return True
+    reason = tunnel.block_reason if tunnel.state is TunnelState.BLOCKED else None
+    return reason is not None and (reason is BlockReason.IDENTITY_PENDING or reason.resumes is Resumes.AUTO)
 
 
 def _held_identity(tunnel: Tunnel, media_key: str | None = None) -> HeldIdentity | None:

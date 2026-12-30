@@ -171,6 +171,21 @@ def test_the_old_media_are_caught_up_slowly_behind_the_new_ones(library: Library
     assert library.slept == [30.0, 30.0, 30.0]
 
 
+def test_a_film_corrected_now_is_new_however_long_the_library_holds_its_file(library: Library) -> None:
+    """The correction keeps the date the file entered: what the new film misses is still asked for at once."""
+    library.work().run()  # the whole library was looked at: only what is new is, until tomorrow
+    item, _ = library.movie("Corrected", "1", age=40 * DAY)
+    library.movie("Older", "3", age=40 * DAY)
+    library.index.attribute(item, "reidentified_at", str(int(library.now)))
+
+    library.work().run()
+
+    row = library.row("movie:tmdb:1")
+    assert row is not None and not row.backlog
+    assert row.next_try == library.now + HOUR
+    assert library.row("movie:tmdb:3") is None
+
+
 def test_a_renamed_folder_keeps_its_row_and_a_deleted_or_corrected_medium_loses_it(library: Library) -> None:
     """The row is the medium's, not the folder's."""
     renamed, folder = library.movie("Renamed", "1", age=30 * DAY)

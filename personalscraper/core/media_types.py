@@ -17,7 +17,8 @@ from __future__ import annotations
 
 import re
 from enum import Enum
-from pathlib import Path
+from pathlib import Path, PurePath
+from typing import Final
 
 from personalscraper.core.path_forms import fold_text
 
@@ -205,24 +206,109 @@ def is_sample_filename(name: str) -> bool:
 SAMPLE_MAX_BYTES = 100 * 1024 * 1024
 
 
-def is_sample_path(path: Path) -> bool:
-    """Check whether a path is (or is inside) a scene-release sample location.
+#: A disk holds ``<category folder>/<media folder>[/<sub folder>]``: a medium's folder is the first two segments.
+MEDIA_FOLDER_DEPTH: Final[int] = 2
 
-    ``True`` when any path component is a sample directory (``Sample/``,
-    ``Samples/``, ``Proof/`` — case-insensitive) OR the basename is a sample
-    clip per :func:`is_sample_filename`. This is the single predicate every
-    video-discovery glob uses to keep sample clips out of episode/feature
-    selection.
+
+def media_folder_of(place: Path) -> Path:
+    """The medium's folder a place of a disk is in.
 
     Args:
-        path: Path to test (file or directory).
+        place: A folder, or a file, by its path below the disk's root (the index's ``rel_path``).
 
     Returns:
-        ``True`` if the path lies under a sample dir or is a sample file.
+        Its first two segments; fewer when the place has fewer.
     """
-    if any(part.casefold() in SAMPLE_DIR_NAMES for part in path.parts):
-        return True
-    return is_sample_filename(path.name)
+    return Path(*place.parts[:MEDIA_FOLDER_DEPTH])
+
+
+def _folders_below(folder: PurePath, path: PurePath) -> frozenset[str]:
+    """The folders on the way from a medium's folder to one of its files, folded, the medium's own left out.
+
+    ONLY WHAT LIES BELOW THE MEDIUM'S FOLDER SAYS WHAT A FILE IS: the show « Extras », the film « Proof », a disk or a
+    staging named with such a word hold media.
+
+    Args:
+        folder: The medium's folder.
+        path: The file, under that folder.
+
+    Returns:
+        Their names.
+
+    Raises:
+        ValueError: The file is not under that folder: a caller gave a path of another root.
+    """
+    return frozenset(part.casefold().strip() for part in path.relative_to(folder).parts[:-1])
+
+
+def in_trailers_folder(folder: PurePath, path: PurePath) -> bool:
+    """Whether a medium's file lies under one of its ``Trailers/`` folders, whatever the case.
+
+    Args:
+        folder: The medium's folder.
+        path: The file, under that folder.
+
+    Returns:
+        Whether it does.
+
+    Raises:
+        ValueError: The file is not under that folder.
+    """
+    return TV_TRAILER_SUBFOLDER.casefold() in _folders_below(folder, path)
+
+
+def in_clips_folder(folder: PurePath, path: PurePath) -> bool:
+    """Whether a medium's file lies in one of its ``Trailers/``, ``Sample/`` or ``Proof/`` folders.
+
+    Args:
+        folder: The medium's folder.
+        path: The file, under that folder.
+
+    Returns:
+        Whether it does.
+
+    Raises:
+        ValueError: The file is not under that folder.
+    """
+    return not (SAMPLE_DIR_NAMES | {TV_TRAILER_SUBFOLDER.casefold()}).isdisjoint(_folders_below(folder, path))
+
+
+def is_trailer_path(folder: PurePath, path: PurePath) -> bool:
+    """Whether a medium's file is placed or named as a trailer: in a ``Trailers/`` folder of it, or ``…-trailer``.
+
+    What a name says, no proof: what the folder's other videos say of it is ``core.clips``'s to tell.
+
+    Args:
+        folder: The medium's folder.
+        path: The file, under that folder.
+
+    Returns:
+        Whether it is.
+
+    Raises:
+        ValueError: The file is not under that folder.
+    """
+    return in_trailers_folder(folder, path) or is_trailer_filename(path.name)
+
+
+def is_sample_path(folder: PurePath, path: PurePath) -> bool:
+    """Whether a medium's file is placed or named as a sample: in a ``Sample/`` or ``Proof/`` folder of it, or named so.
+
+    The single predicate every video discovery keeps sample clips out with. It takes the medium's folder, so that no
+    caller judges a file by the medium's own title nor by where the disk is mounted. What a name says, no proof: whether
+    the film itself is so named is ``core.clips``'s to tell.
+
+    Args:
+        folder: The medium's folder.
+        path: The file, under that folder.
+
+    Returns:
+        Whether it is.
+
+    Raises:
+        ValueError: The file is not under that folder.
+    """
+    return not SAMPLE_DIR_NAMES.isdisjoint(_folders_below(folder, path)) or is_sample_filename(path.name)
 
 
 # Lowercased names of subdirectory types that contain bonus/extra content
@@ -247,16 +333,20 @@ EXTRAS_DIR_NAMES: frozenset[str] = frozenset(
 )
 
 
-def is_extras_path(below: Path) -> bool:
-    """Check whether a file of a show lies under one of its bonus folders.
+def is_extras_path(folder: PurePath, path: PurePath) -> bool:
+    """Whether a medium's file lies under one of its bonus folders.
 
     Args:
-        below: The file's path below the show's folder.
+        folder: The medium's folder.
+        path: The file, under that folder.
 
     Returns:
         ``True`` when a folder on its way is one of :data:`EXTRAS_DIR_NAMES`.
+
+    Raises:
+        ValueError: The file is not under that folder.
     """
-    return any(part.lower().strip() in EXTRAS_DIR_NAMES for part in below.parts[:-1])
+    return not EXTRAS_DIR_NAMES.isdisjoint(_folders_below(folder, path))
 
 
 def is_archive_filename(name: str) -> bool:

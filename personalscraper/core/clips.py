@@ -31,7 +31,15 @@ from personalscraper.core.media_types import (
 )
 from personalscraper.core.path_forms import fold_text
 
-__all__ = ["FolderVideos", "Kind", "TRAILER_MAX_BYTES", "judge_videos", "named_as_clip", "read_videos"]
+__all__ = [
+    "FolderVideos",
+    "Kind",
+    "TRAILER_MAX_BYTES",
+    "films_among",
+    "judge_videos",
+    "named_as_clip",
+    "read_videos",
+]
 
 #: The heaviest trailer the application downloads (``trailers.filters.max_filesize_mb``'s default): up to it, a video
 #: named « …-trailer » beside its film is a trailer whatever the rest of its name.
@@ -111,7 +119,7 @@ def named_as_clip(below: PurePath) -> bool:
     Returns:
         Whether it is.
     """
-    return _lies_in(below, _TRAILERS_FOLDER) or is_trailer_filename(below.name) or is_sample_path(Path(below))
+    return _lies_in(below, _TRAILERS_FOLDER) or is_trailer_filename(below.name) or is_sample_path(PurePath(), below)
 
 
 def _by_itself(one: PurePath, size: int | None, own: Collection[tuple[str, ...]]) -> Kind | None:
@@ -133,7 +141,14 @@ def _by_itself(one: PurePath, size: int | None, own: Collection[tuple[str, ...]]
         return Kind.MEDIUM
     if _lies_in(one, SAMPLE_DIR_NAMES) and size < SAMPLE_MAX_BYTES:
         return Kind.CLIP
-    return Kind.MEDIUM if _words(one.stem) in own else None
+    words = _words(one.stem)
+    if words not in own:
+        return None
+    if is_trailer_filename(one.name):
+        return Kind.MEDIUM
+    # Under a sample's size: « sample.mkv » in « Sample (2019) » is any release's sample, and the folder's other videos
+    # say it; « Free-sample.mkv » in « Free-sample (2012) » may be the film whatever stands beside it.
+    return None if len(words) == 1 else Kind.DOUBTFUL
 
 
 def _is_clip(
@@ -186,7 +201,7 @@ def judge_videos(
       (« Heat-trailer » in « Heat (1995) »), and « {folder} - trailer #1 -trailer » at any size.
 
     An episode number makes an episode, unless another video holds that episode. A video that bears the folder's own
-    name is the medium. An unread size proves nothing.
+    name is the medium, a sample's name asking a film's size too. An unread size proves nothing.
 
     Args:
         folder: The medium's folder name.
@@ -213,6 +228,36 @@ def judge_videos(
             clip = _is_clip(one, videos[one] or 0, own, films, film_beside=film_beside)
             judged[one] = Kind.CLIP if clip else Kind.DOUBTFUL
     return judged
+
+
+def films_among(folder: Path, videos: Iterable[Path], *, film_beside: bool = False) -> list[Path]:
+    """The videos of a medium's folder that are its film or its episodes, for a reader that names or shows one.
+
+    A video no clip's name marks comes first: one that a name marks is the film only when it is alone, of a film's size,
+    and nothing else may hold the film. « sample.mkv » beside the film of « Sample (2019) » is never that film.
+
+    Args:
+        folder: The medium's folder.
+        videos: The videos looked at, under that folder.
+        film_beside: Whether something other than a video may hold the film (an archive).
+
+    Returns:
+        Them, in their order; none when nothing proves one.
+    """
+
+    def size_of(video: Path) -> int | None:
+        """Its size, ``None`` when it cannot be read."""
+        try:
+            return video.stat().st_size
+        except OSError:
+            return None
+
+    looked = list(videos)
+    plain = [one for one in looked if not named_as_clip(one.relative_to(folder))]
+    if plain or film_beside:
+        return plain
+    kinds = judge_videos(folder.name, {one.relative_to(folder): size_of(one) for one in looked})
+    return [one for one in looked if kinds[one.relative_to(folder)] is Kind.MEDIUM]
 
 
 def read_videos(

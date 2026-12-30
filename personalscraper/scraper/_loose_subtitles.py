@@ -22,7 +22,7 @@ from personalscraper.core.media_types import (
     EXTRAS_DIR_NAMES,
     SAMPLE_DIR_NAMES,
     VIDEO_EXTENSIONS,
-    is_sample_path,
+    is_sample_filename,
     is_trailer_filename,
 )
 from personalscraper.logger import get_logger
@@ -163,7 +163,7 @@ def _read_tree(root: Path) -> _Tree:
             for one in files
             if Path(one).suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
             and not one.startswith(".")
-            and not is_sample_path(Path(one))
+            and not is_sample_filename(one)
             and not is_trailer_filename(one)
         ]
         try:

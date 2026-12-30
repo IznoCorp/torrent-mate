@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filename
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_path
 from personalscraper.i18n import t
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
 from personalscraper.verify.checks.registry import register_check
@@ -44,7 +44,7 @@ class NoDuplicateVideos:
         Returns:
             Single-element list with the ``no_duplicate_videos`` result.
         """
-        videos = [f for f in _find_video_files(ctx.media_dir) if not is_trailer_filename(f.name)]
+        videos = [f for f in _find_video_files(ctx.media_dir) if not is_trailer_path(ctx.media_dir, f)]
         passed = len(videos) <= 1
         filenames = sorted(f.name for f in videos)
         return [

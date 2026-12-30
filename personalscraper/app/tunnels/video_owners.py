@@ -60,7 +60,7 @@ def videos_brought(medium: Path) -> tuple[str, ...]:
     videos = [
         _identity(file)
         for file in files
-        if file.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and not is_sample_path(file.relative_to(medium.parent))
+        if file.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and not is_sample_path(medium, file)
     ]
     return tuple(sorted(one for one in videos if one is not None))
 

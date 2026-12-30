@@ -203,7 +203,7 @@ def detect_file_type(path: Path) -> FileType:
 
 def _named_as_clip(below: PurePath) -> bool:
     """Whether a video of a release is named as a trailer, a sample or an extra."""
-    return named_as_clip(below) or is_extras_path(Path(below))
+    return named_as_clip(below) or is_extras_path(PurePath(), below)
 
 
 def may_hold_a_film(path: Path) -> bool:

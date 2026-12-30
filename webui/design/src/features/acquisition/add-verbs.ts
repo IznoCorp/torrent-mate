@@ -17,7 +17,8 @@ import { identifying, isAsking, markAdded } from "./add-visit";
 import { answerMatch, heldMatch, journeyOfMatch } from "./plex-verbs";
 import { chosenNamed } from "./chosen-name";
 import { decisionOf } from "./decision-queries";
-import { carriedMedium, resolveSubject, sayResolved } from "./resolution-verbs";
+import { followCorrection } from "./followed-correction";
+import { carriedMedium, resolveSubject, sayResolved, tellFollowed } from "./resolution-verbs";
 import { replacesHeld } from "./add-held";
 import { resultAt } from "./result-at";
 import type { SearchResult } from "./types";
@@ -66,9 +67,11 @@ async function identify(result: SearchResult): Promise<void> {
   // THE ARBITRATION'S MEDIUM: the one the card it was opened on named, else the waiting decision's.
   const subject = resolveSubject();
   const named = chosenNamed({ ...identity, title, year: result.year }, decisionOf(subject), target);
+  const following = followCorrection(target, subject, identity, title);
   const answered = queueActions?.resolve(target, title, subject, ...(identity ? [identity] : []));
   redraw();
   const outcome = await answered;
+  tellFollowed(following, outcome);
   if (outcome === "refused" || typeof outcome === "object") panel.close();
   else leaveTheSearch(result);
   // « IDENTIFIÉ » IS SAID ONCE A DECISION WAS RESOLVED, never before and never otherwise: a refusal has put

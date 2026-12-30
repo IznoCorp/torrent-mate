@@ -363,7 +363,7 @@ def clean_item(
     report = StepReport(name="clean")
 
     extract_report = extract_release_archives(
-        folder, dry_run=dry_run, journal=journal, brought=BroughtFiles(config.app_db_path)
+        folder, dry_run=dry_run, journal=journal, brought=BroughtFiles(config.app_db_path), holds_media=False
     )
     strip_report = strip_sample_artifacts(
         folder, dry_run=dry_run, journal=journal, holds_media=False, staging_dir=config.paths.staging_dir

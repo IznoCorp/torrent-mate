@@ -421,3 +421,30 @@ def test_a_correction_the_scrape_did_not_apply_says_what_the_folder_is_still_hel
     served = DecisionMedia(repository, folders, staging_root=STAGING_ROOT).places([LIBRARY])
 
     assert served.held_as == expected
+
+
+@pytest.mark.parametrize(
+    ("ends", "applying"),
+    [
+        (lambda one: (one.block(BlockReason.IDENTITY_PENDING, {}, 112), one.resume(115)), True),
+        (lambda _one: None, True),
+        (lambda one: one.block(BlockReason.IDENTITY_PENDING, {}, 120), True),
+        (lambda one: one.block(BlockReason.PROVIDER_UNREACHABLE, {}, 120), True),
+        (lambda one: one.block(BlockReason.STEP_ERROR, {"error": "taken"}, 120), False),
+        (lambda one: one.close(ClosureReason.SUPERSEDED, None, 120), False),
+    ],
+    ids=["waits its turn", "runs", "settled an instant ago", "a provider away", "refused", "given up"],
+)
+def test_a_correction_not_applied_yet_is_told_from_one_refused(
+    repository: TunnelRepository, folders: FakeFolders, ends: Callable[[Tunnel], object], applying: bool
+) -> None:
+    """The sheet « Corriger » gives back said a choice under way was not applied (dev, 2026-12-30)."""
+    correction = _tunnel("t-correction", staging_path=LIBRARY, filed_path=LIBRARY, media_key="tmdb:244")
+    correction.advance(Rung.SCRAPE, 110)
+    ends(correction)
+    repository.save(correction)
+
+    served = DecisionMedia(repository, folders, staging_root=STAGING_ROOT).places([LIBRARY])
+
+    assert served.held_as == {LIBRARY: HeldIdentity("tmdb", 244)}
+    assert (LIBRARY in served.applying) is applying

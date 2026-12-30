@@ -33,10 +33,9 @@ from personalscraper.conf.sandbox_guard import assert_within_sandbox
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import (
     SAMPLE_MAX_BYTES,
-    TV_TRAILER_SUBFOLDER,
     VIDEO_EXTENSIONS,
     is_sample_path,
-    is_trailer_filename,
+    is_trailer_path,
 )
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.core.unread import Unread, UnreadReason
@@ -458,12 +457,10 @@ def _is_no_episode_video(video: Path, show_dir: Path) -> bool:
     Returns:
         True when the file is no episode of the show.
     """
-    relative = video.relative_to(show_dir)
     return (
         is_apple_double(video.name)
-        or is_trailer_filename(video.name)
-        or (is_sample_path(relative) and _is_sample_sized(video))
-        or any(part.casefold() == TV_TRAILER_SUBFOLDER.casefold() for part in relative.parts[:-1])
+        or is_trailer_path(show_dir, video)
+        or (is_sample_path(show_dir, video) and _is_sample_sized(video))
     )
 
 

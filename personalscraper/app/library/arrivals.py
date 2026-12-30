@@ -7,7 +7,8 @@ season was filed yesterday stayed at the date of its first episode. What was fil
 - ``destructive_op``: the line a filing leaves on the folder it completes or replaces, which reaches back to the
   filings made before the journeys existed.
 
-Both are written by a filing alone, so a rename, a rescrape, an image, a trailer or a subtitle moves no title. The
+Both are written by a filing alone, so a rename, a rescrape, an image, a trailer or a subtitle moves no title. A
+folder corrected into another medium keeps both its date of entry and what was filed in it: the video is the same. The
 date of the video files is NOT read: a trailer is a video too, and a copy keeps the date of its source.
 """
 

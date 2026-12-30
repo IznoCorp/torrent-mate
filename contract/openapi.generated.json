@@ -13485,8 +13485,19 @@
       },
       "SettledDecisionModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SettledDecision``: a decision already settled.\n\nAttributes:\n    id: The decision, as the verbs address it.\n    folder: The folder it settled.\n    media_id: The staged medium its folder's card names; ``None`` where none does.\n    journey_id: The latest tunnel opened on its folder; ``None`` where none was.\n    kind: ``movie`` or ``show``.\n    title: The title read from the folder.\n    reason: Why the scrape could not decide alone, as a token.\n    state: ``resolved``, ``dismissed`` or ``superseded``.\n    at: When it was settled, epoch seconds.\n    year: The year, where the folder names one.\n    choice: The identity it was resolved with; left out when dismissed or superseded.\n    candidates: What it offered.\n    settled_by: ``operator`` or ``engine``.\n    held_as: The medium the folder is still held as where ``choice`` was not applied, ``None`` where nothing\n        says which; left out where ``choice`` is what the folder is.",
+        "description": "The contract's ``SettledDecision``: a decision already settled.\n\nAttributes:\n    id: The decision, as the verbs address it.\n    folder: The folder it settled.\n    media_id: The staged medium its folder's card names; ``None`` where none does.\n    journey_id: The latest tunnel opened on its folder; ``None`` where none was.\n    kind: ``movie`` or ``show``.\n    title: The title read from the folder.\n    reason: Why the scrape could not decide alone, as a token.\n    state: ``resolved``, ``dismissed`` or ``superseded``.\n    at: When it was settled, epoch seconds.\n    year: The year, where the folder names one.\n    choice: The identity it was resolved with; left out when dismissed or superseded.\n    candidates: What it offered.\n    settled_by: ``operator`` or ``engine``.\n    held_as: The medium the folder is still held as where ``choice`` was not applied, ``None`` where nothing\n        says which; left out where ``choice`` is what the folder is.\n    applying: Beside ``held_as``, ``True`` while ``choice`` is still being applied; left out where it was refused.",
         "properties": {
+          "applying": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applying"
+          },
           "at": {
             "title": "At",
             "type": "number"

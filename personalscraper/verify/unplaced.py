@@ -18,7 +18,7 @@ import os
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
-from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_extras_path, is_sample_path, is_trailer_filename
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_extras_path, is_sample_path, is_trailer_path
 from personalscraper.naming_patterns import SEASON_DIR_RE, release_key
 from personalscraper.verify.episode_names import is_episode_file_name
 
@@ -69,9 +69,9 @@ def episode_videos(show: Path) -> list[Path]:
             below = file.relative_to(show)
             if (
                 file.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
-                and not is_trailer_filename(name)
-                and not is_sample_path(below)
-                and not is_extras_path(below)
+                and not is_trailer_path(show, file)
+                and not is_sample_path(show, file)
+                and not is_extras_path(show, file)
             ):
                 found.append(below)
     return sorted(found)

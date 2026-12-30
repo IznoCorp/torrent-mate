@@ -10,7 +10,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from personalscraper.core.media_types import is_trailer_filename
+from personalscraper.core.media_types import is_trailer_path, media_folder_of
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 from personalscraper.trailers.discovery.youtube_search import youtube_api_key_from_env
@@ -51,7 +51,7 @@ def vertical_trailers(conn: sqlite3.Connection) -> list[Path]:
     return [
         Path(mount) / folder / name
         for mount, folder, name in conn.execute(_VERTICAL_VIDEOS)
-        if is_trailer_filename(name) or Path(folder).name.casefold() == "trailers"
+        if is_trailer_path(media_folder_of(Path(folder)), Path(folder, name))
     ]
 
 

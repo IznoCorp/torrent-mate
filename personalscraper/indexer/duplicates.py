@@ -21,6 +21,7 @@ import sqlite3
 import unicodedata
 from dataclasses import dataclass, field
 
+from personalscraper.core.media_types import MEDIA_FOLDER_DEPTH
 from personalscraper.indexer.repos import item_repo
 
 # The id a row is identified by, as ``(provider, series id text)``; NULL when the row
@@ -36,10 +37,6 @@ _PROVIDER_ID_SQL = (
 # Placeholder ids historical scrapes leaked into NFOs; they name no medium
 # (same set as ``item_repo._PLACEHOLDER_PROVIDER_IDS``).
 _PLACEHOLDER_IDS = frozenset({"", "0", "none"})
-
-# A disk holds ``<category folder>/<media folder>[/<sub folder>]``: season folders,
-# trailers and extras all lie below the media folder, so it is the first two segments.
-_MEDIA_FOLDER_DEPTH = 2
 
 # Live (non tombstoned) files of every item, movie releases and episode releases alike.
 _LIVE_FILES_SQL = """
@@ -216,7 +213,7 @@ def item_copies(conn: sqlite3.Connection, item_id: int) -> list[IndexCopy]:
             row
         )
         parts = rel_path.strip("/").split("/")
-        spelling = "/".join(parts[:_MEDIA_FOLDER_DEPTH])
+        spelling = "/".join(parts[:MEDIA_FOLDER_DEPTH])
         key = (disk_id, unicodedata.normalize("NFC", spelling))
         disks[key] = (label, mount, bool(mounted))
         spellings.setdefault(key, {})[spelling] = None
@@ -228,7 +225,7 @@ def item_copies(conn: sqlite3.Connection, item_id: int) -> list[IndexCopy]:
                 (file_id,),
             )
         )
-        name = unicodedata.normalize("NFC", "/".join([*parts[_MEDIA_FOLDER_DEPTH:], filename]))
+        name = unicodedata.normalize("NFC", "/".join([*parts[MEDIA_FOLDER_DEPTH:], filename]))
         files.setdefault(key, []).append(
             IndexFile(file_id, name, size, season, episode, streams, mtime_ns, bool(stale), bool(unread))
         )
@@ -252,7 +249,7 @@ def _media_folder(disk: str, rel_path: str) -> str:
         The NFC media folder keyed by its disk (``Disk1:series/Friends (1994)``).
     """
     parts = unicodedata.normalize("NFC", rel_path).strip("/").split("/")
-    return f"{disk}:{'/'.join(parts[:_MEDIA_FOLDER_DEPTH])}"
+    return f"{disk}:{'/'.join(parts[:MEDIA_FOLDER_DEPTH])}"
 
 
 def find_provider_id_duplicates(conn: sqlite3.Connection) -> list[DuplicateGroup]:
