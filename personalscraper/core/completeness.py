@@ -41,6 +41,7 @@ from personalscraper.core.artwork_naming import ArtworkStatus, artwork_status
 from personalscraper.core.media_types import (
     VIDEO_EXTENSIONS,
     find_trailer,
+    is_trailer_path,
 )
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.nfo_utils import is_nfo_complete, parse_title_year
@@ -214,7 +215,7 @@ def _main_video(directory: Path) -> Path | None:
 
     The single main-video selector for the completeness read-model, using the
     canonical :data:`personalscraper.core.media_types.VIDEO_EXTENSIONS` SSOT.
-    AppleDouble sidecars (``._*``) and files whose stem contains ``trailer`` are
+    AppleDouble sidecars (``._*``) and trailers are
     skipped. (The former ``verify.completeness.main_video`` bolt-on that this
     replaced was removed in VERIFY-MAINTENANCE-04.)
 
@@ -233,7 +234,7 @@ def _main_video(directory: Path) -> Path | None:
     for entry in entries:
         if not entry.is_file() or entry.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS:
             continue
-        if "trailer" in entry.stem.lower() or entry.name.startswith("._"):
+        if is_trailer_path(directory, entry) or entry.name.startswith("._"):
             continue
         try:
             size = entry.stat().st_size

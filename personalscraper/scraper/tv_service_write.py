@@ -21,7 +21,7 @@ import requests
 from personalscraper.api._contracts import MediaType
 from personalscraper.conf.classifier import _read_nfo_category
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
-from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_trailers_folder, is_sample_path
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.reports.reasons import StepReason, StepReasonCode
@@ -335,8 +335,8 @@ class TvServiceWriteMixin:
             if f.is_file()
             and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
             and (drift_rescrape_episode_nfo or not _is_in_season_dir(f))
-            and "Trailers" not in f.parts
-            and not is_sample_path(f)
+            and not in_trailers_folder(show_dir, f)
+            and not is_sample_path(show_dir, f)
         )
 
         if video_files:

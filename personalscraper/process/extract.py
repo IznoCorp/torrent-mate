@@ -29,10 +29,11 @@ import filecmp
 import os
 import re
 import shutil
+from collections.abc import Collection
 from pathlib import Path
 
 from personalscraper.brought_files import BroughtFiles
-from personalscraper.core.clips import read_videos
+from personalscraper.core.clips import films_among, read_videos
 from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.media_types import (
     SAMPLE_DIR_NAMES,
@@ -172,17 +173,34 @@ def _is_first_volume(name: str) -> bool:
     return name.casefold().endswith(".rar")
 
 
-def _find_rar_entrypoints(category_dir: Path) -> list[Path]:
+def _medium_of(path: Path, category_dir: Path, holds_media: bool) -> Path:
+    """The medium a file of the staging is of: what lies directly in the category, a folder or the file itself.
+
+    Args:
+        path: The file, under ``category_dir``.
+        category_dir: The category, or one medium's folder.
+        holds_media: ``category_dir`` is a category.
+
+    Returns:
+        It.
+    """
+    return category_dir / path.relative_to(category_dir).parts[0] if holds_media else category_dir
+
+
+def _find_rar_entrypoints(category_dir: Path, *, holds_media: bool = True) -> list[Path]:
     """Find first-volume ``.rar`` files under a category directory (recursive).
 
     Args:
         category_dir: Movies or TV-shows staging directory.
+        holds_media: ``category_dir`` is a category; False for one medium's folder, or one inside it.
 
     Returns:
         Sorted list of entry-volume ``.rar`` paths (deterministic order).
     """
     return sorted(
-        f for f in category_dir.rglob("*.rar") if f.is_file() and not is_sample_path(f) and _is_first_volume(f.name)
+        f
+        for f in category_dir.rglob("*.rar")
+        if f.is_file() and not is_sample_path(_medium_of(f, category_dir, holds_media), f) and _is_first_volume(f.name)
     )
 
 
@@ -206,20 +224,24 @@ def _archive_set_base(name: str) -> str:
     return Path(name).stem
 
 
-def _has_real_video(directory: Path) -> bool:
+def _has_real_video(directory: Path, members: Collection[Path] = ()) -> bool:
     """Check whether a directory holds a non-sample video file (non-recursive).
 
     Args:
         directory: Release directory to inspect — the extracted video lands
             directly next to the archives.
+        members: What came out of the archives.
 
     Returns:
-        ``True`` if a non-sample video file exists directly in ``directory``.
+        ``True`` if a non-sample video file exists directly in ``directory``, or if one of a film's size came out alone
+        under a sample's name (the film « Sample »).
     """
-    for f in directory.iterdir():
-        if f.is_file() and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and not is_sample_path(f):
-            return True
-    return False
+    videos = [f for f in directory.iterdir() if f.is_file() and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS]
+    # The archives stand beside: only what came out of them may be the film under a sample's name.
+    if any(not is_sample_path(directory, f) for f in videos):
+        return True
+    came_out = {member.name for member in members}
+    return any(f.name in came_out for f in films_among(directory, videos))
 
 
 def _holds_subtitles_only(members: list[Path]) -> bool:
@@ -278,6 +300,7 @@ def extract_release_archives(
     *,
     journal: DestructionPort,
     brought: BroughtFiles | None = None,
+    holds_media: bool = True,
 ) -> StepReport:
     """Extract multi-part RAR sets in place before scrape (DEV #1 C).
 
@@ -307,8 +330,9 @@ def extract_release_archives(
     blocks the item from dispatch.
 
     Args:
-        category_dir: Movies or TV-shows staging directory.
+        category_dir: Movies or TV-shows staging directory, or one medium's folder.
         dry_run: If True, log intended extractions without extracting.
+        holds_media: ``category_dir`` is a category; False for one medium's folder.
         journal: The destructive journal the consumed volumes' removals are recorded in.
         brought: Where what an archive holds beside its video is recorded as the release's; ``None`` records nothing.
 
@@ -320,7 +344,7 @@ def extract_release_archives(
     if not category_dir.exists():
         return report
 
-    entries = _find_rar_entrypoints(category_dir)
+    entries = _find_rar_entrypoints(category_dir, holds_media=holds_media)
     # The list grows: an archive that came out of another is extracted after it.
     for entry in entries:
         release_dir = entry.parent
@@ -372,14 +396,14 @@ def extract_release_archives(
             continue
 
         # Only delete the archives once a real video, or the release's subtitles, are verified present.
-        if not _has_real_video(release_dir) and not _holds_subtitles_only(members):
+        if not _has_real_video(release_dir, members) and not _holds_subtitles_only(members):
             log.warning("process_extract_no_video", archive=entry.name, directory=release_dir.name)
             report.error_count += 1
             report.reasons.append(StepReason(StepReasonCode.CLEAN_EXTRACT_NO_VIDEO, {"name": entry.name}))
             continue
 
         _remove_extracted_set(volumes, base, release_dir, journal)
-        entries += [one for one in _find_rar_entrypoints(release_dir) if one not in entries]
+        entries += [one for one in _find_rar_entrypoints(release_dir, holds_media=False) if one not in entries]
         log.info("process_extract_done", archive=entry.name, directory=release_dir.name)
         report.success_count += 1
         report.reasons.append(StepReason(StepReasonCode.CLEAN_EXTRACTED, {"name": entry.name}))
@@ -541,13 +565,13 @@ def strip_sample_artifacts(
             # An interrupted merge's landing may hold the only copy: said, never removed (wave 3, W3).
             log.warning("process_sample_merge_landing_kept", path=str(f))
             continue
-        if any(part.casefold() in SAMPLE_DIR_NAMES for part in f.parent.parts):
+        medium = _medium_of(f, category_dir, holds_media)
+        if any(part.casefold() in SAMPLE_DIR_NAMES for part in f.relative_to(medium).parts[:-1]):
             continue
         if not f.exists():
             continue
         rel = f.relative_to(category_dir)
         # Its medium's folder says whether it is a sample: alone there, it may be the film. A lone file is a medium.
-        medium = category_dir / rel.parts[0] if holds_media else category_dir
         try:
             known = medium != f and f in read_videos(medium).clips
         except OSError as exc:

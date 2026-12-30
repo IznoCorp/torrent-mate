@@ -14,6 +14,7 @@ from personalscraper.core.artwork_naming import artwork_inventory_from_names
 from personalscraper.core.completeness import media_completeness as _media_completeness
 from personalscraper.core.completeness import nfo_status as _core_nfo_status
 from personalscraper.core.media_types import VIDEO_EXTENSIONS as _VIDEO_EXTENSIONS
+from personalscraper.core.media_types import media_folder_of
 from personalscraper.indexer.mediainfo import MediaInfoUnavailableError, MediaInfoWrapper
 from personalscraper.indexer.release_linker import link_file_to_release
 from personalscraper.indexer.repos.item_repo import find_id_by_second_folder
@@ -97,7 +98,7 @@ _NFO_NA_CATEGORIES: frozenset[str] = frozenset({"audiobooks"})
 _TRAILER_MEDIA_TYPES: dict[str, Literal["movie", "tvshow"]] = {"movie": "movie", "show": "tvshow"}
 
 
-def _resolve_item_root_dir(file_path: Path) -> Path | None:
+def _resolve_item_root_dir(file_path: Path, media_dir: Path | None = None) -> Path | None:
     """Return the directory whose NFO + artwork describe ``file_path``'s item.
 
     Movies hold their NFO and artwork next to the video file (release dir).
@@ -107,6 +108,8 @@ def _resolve_item_root_dir(file_path: Path) -> Path | None:
 
     Args:
         file_path: Absolute path of the media file being enriched.
+        media_dir: The folder of its medium, when known: it holds the item's sheet and images whatever its
+            title (« Extras », « Films »).
 
     Returns:
         The directory to scan for NFO + artwork, or ``None`` to indicate the
@@ -115,6 +118,8 @@ def _resolve_item_root_dir(file_path: Path) -> Path | None:
         written by other files of the same item).
     """
     parent = file_path.parent
+    if parent == media_dir:
+        return parent
     if parent.name.lower() in _ITEM_ROOT_SKIP_DIRS:
         return None
     if _TV_SEASON_DIR_RE.match(parent.name):
@@ -297,6 +302,7 @@ def _enrich_one_file(
     item_id: int | None,
     wrapper: MediaInfoWrapper | None,
     nfo_artwork_cache: dict[str, tuple[str | None, ArtworkInventory | None]] | None = None,
+    media_dir: Path | None = None,
 ) -> None:
     """Enrich a single ``media_file`` row with streams, NFO status, artwork, and oshash.
 
@@ -333,6 +339,7 @@ def _enrich_one_file(
             folder holds 1 video + 3-10 sidecars and the FS scans for those
             checks are identical for every file. ``None`` disables caching
             (legacy behaviour, used by callers that do not see batches).
+        media_dir: The folder of the file's medium, when known.
 
     Raises:
         OSError: The file could not be read; ``enriched_at`` is left as it was.
@@ -342,7 +349,7 @@ def _enrich_one_file(
     # This may differ from ``file_path.parent`` for TV episodes (whose
     # show-level metadata lives one level up) and is ``None`` for sidecar
     # folders (.actors/, Plex extras) — those must NOT update item state.
-    item_root = _resolve_item_root_dir(file_path)
+    item_root = _resolve_item_root_dir(file_path, media_dir)
     parent_dir = str(item_root) if item_root is not None else None
 
     # --- Step 1: stream extraction ---
@@ -718,6 +725,7 @@ def _scan_disk_enrich(
                 item_id,
                 effective_wrapper,
                 nfo_artwork_cache=nfo_artwork_cache,
+                media_dir=Path(disk.mount_path) / media_folder_of(Path(rel_path)),
             )
         except Exception:  # noqa: BLE001
             log.warning(

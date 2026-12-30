@@ -59,7 +59,7 @@ if TYPE_CHECKING:
 # SCRAPER-11) so the movie/TV scrape entry points call ``recover_artwork``
 # directly, dropping two ``Callable`` cross-mixin contracts.
 
-from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_trailers_folder, is_sample_path
 from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.nfo_utils import extract_nfo_metadata
 from personalscraper.owed import note_unread_titles
@@ -233,7 +233,7 @@ class ExistingValidatorMixin:
             for f in list(show_dir.iterdir()):
                 if not f.is_file() or f.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS:
                     continue
-                if f.name.startswith(".") or is_sample_path(f):
+                if f.name.startswith(".") or is_sample_path(show_dir, f):
                     continue
                 m = _SXXEXX_RE.search(f.stem)
                 if not m:
@@ -282,7 +282,7 @@ class ExistingValidatorMixin:
         for f in list(show_dir.iterdir()):
             if not f.is_file() or f.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS:
                 continue
-            if is_sample_path(f):
+            if is_sample_path(show_dir, f):
                 continue
             if is_merge_landing(f):
                 # An interrupted merge's landing may hold the only copy: said, never deduplicated (wave 3, W3).
@@ -419,9 +419,9 @@ class ExistingValidatorMixin:
             and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
             and not SEASON_DIR_RE.match(f.parent.name)
             and f.parent != show_dir
-            and ".actors" not in f.parts
-            and "Trailers" not in f.parts
-            and not is_sample_path(f)
+            and ".actors" not in f.relative_to(show_dir).parts
+            and not in_trailers_folder(show_dir, f)
+            and not is_sample_path(show_dir, f)
         )
 
         if not unorganized:

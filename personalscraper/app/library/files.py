@@ -21,9 +21,8 @@ from pathlib import Path, PurePosixPath
 from personalscraper.app.library.copies import SubtitleTrack, VideoTracks, is_video
 from personalscraper.core.media_types import (
     TRAILER_EXTENSIONS,
-    TV_TRAILER_SUBFOLDER,
     VIDEO_EXTENSIONS,
-    is_trailer_filename,
+    is_trailer_path,
 )
 
 __all__ = ["MediumFiles", "VideoFile", "measure_folders"]
@@ -82,8 +81,7 @@ def _is_trailer(relative: PurePosixPath) -> bool:
     """
     if relative.suffix.lstrip(".").casefold() not in {*VIDEO_EXTENSIONS, *TRAILER_EXTENSIONS}:
         return False
-    folders = {part.casefold() for part in relative.parts[:-1]}
-    return is_trailer_filename(relative.name) or TV_TRAILER_SUBFOLDER.casefold() in folders
+    return is_trailer_path(PurePosixPath(), relative)
 
 
 def _read_folder(

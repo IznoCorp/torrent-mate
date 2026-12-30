@@ -12,8 +12,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from personalscraper.core.clips import films_among
 from personalscraper.core.completeness import media_completeness
-from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_archive_filename, is_trailer_filename
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_archive_filename, is_trailer_path
 from personalscraper.i18n import t
 from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.nfo_utils import parse_title_year
@@ -423,12 +424,8 @@ def _media_videos(videos: list[Path], media_dir: Path) -> list[Path]:
     Returns:
         The videos that are not trailers, in their order.
     """
-    return [
-        video
-        for video in videos
-        if not is_trailer_filename(video.name)
-        and not any(part.casefold() == "trailers" for part in video.relative_to(media_dir).parts[:-1])
-    ]
+    films = films_among(media_dir, videos)
+    return [video for video in videos if video in films or not is_trailer_path(media_dir, video)]
 
 
 def _find_video_files_recursive(directory: Path) -> list[Path]:

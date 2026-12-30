@@ -96,7 +96,7 @@ def _names_in_both(folder: Path, other: Path) -> list[str]:
             fold_text(file.name): file.name
             for file in _listed_files(show)
             if file.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS | SUBTITLE_EXTENSIONS
-            and not is_sample_path(file.relative_to(show))
+            and not is_sample_path(show, file)
         }
 
     there = named(other)
@@ -148,7 +148,8 @@ def _join(current: Path, target: Path, joins: JoinsStaged, result: ScrapeResult)
         log.warning("staged_folder_join_refused", source=current.name, dest=target.name, reason=refusal)
         return False
     # A folder named as a bonus or a sample one would hide its episodes from every reading of the show.
-    hidden = is_extras_path(Path(current.name, "file")) or is_sample_path(Path(current.name, "file"))
+    inside = target / current.name / "file"
+    hidden = is_extras_path(target, inside) or is_sample_path(target, inside)
     place = target / (f"{target.name} - {current.name}" if hidden else current.name)
     taken = [place.name] if os.path.lexists(place) else _names_in_both(current, target)
     if taken:
@@ -719,7 +720,7 @@ def _cleanup_empty_release_dirs(
         except OSError as exc:
             log.warning("release_dir_unlistable_kept", directory=subdir.name, error=str(exc))
             continue
-        samples = frozenset(f for f in files if f in clips and is_sample_path(f.relative_to(show_dir)))
+        samples = frozenset(f for f in files if f in clips and is_sample_path(show_dir, f))
         if any(f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and f not in samples for f in files):
             continue
         # Subtitles left behind by the episode move are content the show still needs (R-6).

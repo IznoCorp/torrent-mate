@@ -36,7 +36,13 @@ from typing import ContextManager, Final, Literal
 
 from personalscraper.core.identity import ItemId, MediaRef
 from personalscraper.core.languages import language_code
-from personalscraper.core.media_types import is_extras_path, is_sample_path, is_trailer_filename
+from personalscraper.core.media_types import (
+    MEDIA_FOLDER_DEPTH,
+    is_extras_path,
+    is_sample_path,
+    is_trailer_path,
+    media_folder_of,
+)
 from personalscraper.core.path_forms import fold_text
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy, find_provider_id_duplicates, item_copies
@@ -156,10 +162,6 @@ _ALL_LIVE_FOLDERS_SQL: Final[str] = (
     " JOIN episode e ON e.id = r.episode_id JOIN season s ON s.id = e.season_id"
     " WHERE f.deleted_at IS NULL"
 )
-
-#: A disk holds ``<category folder>/<media folder>[/<sub folder>]``: the media folder
-#: is the directory's first two segments (as ``indexer/duplicates.py`` reads it).
-MEDIA_FOLDER_DEPTH: Final[int] = 2
 
 # Path segments that name no folder of their own: a media folder spelt with one of them is
 # not one.
@@ -1268,8 +1270,8 @@ class LibraryReader:
         )
         without = unsaid = 0
         for folder, filename, langs in rows:
-            below = Path(*Path(folder).parts[MEDIA_FOLDER_DEPTH:], filename)  # a series may be named « Extras »
-            if is_trailer_filename(filename) or is_sample_path(below) or is_extras_path(below):
+            medium, file = media_folder_of(Path(folder)), Path(folder, filename)
+            if is_trailer_path(medium, file) or is_sample_path(medium, file) or is_extras_path(medium, file):
                 continue
             if any(audio_language(filename, lang or None) is None for lang in langs.split("\n")):
                 unsaid += 1

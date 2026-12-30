@@ -17,7 +17,13 @@ from pathlib import Path, PurePosixPath
 from typing import Final
 
 from personalscraper.core.identity import ItemId
-from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_extras_path, is_sample_path, is_trailer_filename
+from personalscraper.core.media_types import (
+    VIDEO_EXTENSIONS,
+    is_extras_path,
+    is_sample_path,
+    is_trailer_path,
+    media_folder_of,
+)
 from personalscraper.core.path_forms import fold_text
 from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.core.sqlite._pragmas import apply_pragmas
@@ -221,11 +227,12 @@ def unplaced_files(conn: sqlite3.Connection) -> list[UnplacedFile]:
     found = []
     for file_id, item, name, size, directory, disk in conn.execute(_UNPLACED_SQL):
         path = Path(directory) / name
+        medium = media_folder_of(Path(directory))
         if (
             path.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
-            and not is_trailer_filename(name)
-            and not is_sample_path(path)
-            and not is_extras_path(path)
+            and not is_trailer_path(medium, path)
+            and not is_sample_path(medium, path)
+            and not is_extras_path(medium, path)
         ):
             found.append(UnplacedFile(file_id, ItemId(item), name, size, directory, disk))
     return found

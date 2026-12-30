@@ -102,7 +102,7 @@ def _recover_title_from_episodes(show_dir: Path) -> str | None:
         return [
             f
             for f in show_dir.rglob("*")
-            if f.is_file() and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and not is_sample_path(f)
+            if f.is_file() and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and not is_sample_path(show_dir, f)
         ]
 
     # PRIMARY — restricted to root + canonical season dirs (cycle-2 behaviour).
@@ -116,7 +116,7 @@ def _recover_title_from_episodes(show_dir: Path) -> str | None:
         # FALLBACK — all videos minus extras-type locations.
         # Handles exotic season dirs (VOSTFR, Staffel, S03, Disc NN, …) that do
         # not match SEASON_DIR_RE but are not bonus content either.
-        video_files = sorted(f for f in _all_videos() if not is_extras_path(f.relative_to(show_dir)))
+        video_files = sorted(f for f in _all_videos() if not is_extras_path(show_dir, f))
 
     if not video_files:
         return None
@@ -693,7 +693,7 @@ class TvServiceMixin:
                     for f in show_dir.rglob("*")
                     if f.is_file()
                     and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
-                    and not is_sample_path(f)
+                    and not is_sample_path(show_dir, f)
                     and (s := _file_season(f.name)) is not None
                     and s > 0
                 }

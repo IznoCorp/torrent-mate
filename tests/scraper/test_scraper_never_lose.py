@@ -230,6 +230,35 @@ def test_two_root_videos_with_no_merge_both_stay_with_a_reason(
     assert [row for row in journal.rows if row["op"] == "delete"] == []
 
 
+@pytest.mark.parametrize(("beside", "read"), [(True, "Film"), (False, None)], ids=["beside-its-film", "alone"])
+def test_the_sample_of_the_film_sample_never_takes_its_place(
+    mock_registry: MagicMock, test_config: Config, beside: bool, read: str | None
+) -> None:
+    """In « Sample (2019) », a small and more recent ``sample.mkv`` is not renamed, read into the sheet nor removed."""
+    folder = test_config.paths.staging_dir / "001-MOVIES" / "Sample (2019)"
+    if beside:
+        _video(folder / "Film.2019.1080p.mkv", b"Film", 1_000_000)
+    clip = _video(folder / "sample.mkv", b"CLIP", 2_000_000)
+    journal = RecordingJournal()
+    scraper = _scraper(mock_registry, test_config, journal)
+    streams: list[bytes] = []
+
+    def read_streams(video: Path) -> None:
+        """Remember which video the sheet describes."""
+        streams.append(video.read_bytes())
+
+    with (
+        patch.object(scraper._registry.get("tmdb"), "get_movie", return_value=_movie_data("Sample", 2019)),
+        patch("personalscraper.scraper.scraper.extract_stream_info", side_effect=read_streams),
+        patch.object(scraper._artwork, "download_movie_artwork", return_value=[]),
+    ):
+        scraper.scrape_movie_forced(folder, _TMDB_ID)
+
+    assert streams == ([read.encode()] if read else [])
+    assert _root_payloads(folder) == ({b"Film", b"CLIP"} if beside else {b"CLIP"})
+    assert clip.exists() and [row for row in journal.rows if row["op"] == "delete"] == []
+
+
 def test_the_video_rename_refuses_a_taken_destination(
     tmp_path: Path, mock_registry: MagicMock, test_config: Config
 ) -> None:
