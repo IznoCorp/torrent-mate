@@ -98,8 +98,8 @@ describe("the card of a download under way", () => {
   });
 
   it("dates the last state given while qBittorrent does not answer, whatever that state was", () => {
-    expect(text(card({ knownAt: SINCE }))).toMatch(/42 %.*Dernier état donné par qBittorrent|Dernier état donné par qBittorrent.*42 %/);
-    expect(text(card({ state: "paused", knownAt: SINCE }))).toContain("Dernier état donné par qBittorrent");
+    expect(text(card({ knownAt: SINCE }))).toMatch(/42 %.*qBittorrent ne répond pas|qBittorrent ne répond pas.*42 %/);
+    expect(text(card({ state: "paused", knownAt: SINCE }))).toContain("qBittorrent ne répond pas");
   });
 });
 

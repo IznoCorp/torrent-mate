@@ -251,7 +251,7 @@ class DownloadStandingModel(ContractModel):
         state: How it stands; ``removed`` once two answers of the client in a row lacked it.
         progress: The share downloaded, ``0`` to ``1``.
         since: Since when it stands still, is broken or was removed; ``None`` when no reading dated it.
-        known_at: When the client last said this state, while it says nothing newer; ``None`` for one it says now.
+        known_at: While the client does not answer, when it last said this state; ``None`` while it answers.
     """
 
     state: Literal["running", "paused", "queued", "still", "broken", "removed"]

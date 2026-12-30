@@ -18,6 +18,9 @@ export type DownloadStanding = Schemas["DownloadStanding"];
 /** The states a card names in its chip, in place of the step. */
 const NAMED: ReadonlySet<DownloadStanding["state"]> = new Set(["paused", "still", "broken", "removed"]);
 
+/** The states whose line on a card is their beginning. */
+const DATED: ReadonlySet<DownloadStanding["state"]> = new Set(["still", "broken"]);
+
 /** What a float loses: 0.57 times 100 is 56.99…, and « 56 % » would contradict the client by one. */
 const ROUNDING = 1e-6;
 
@@ -89,4 +92,21 @@ export function downloadSentences(download: DownloadStanding, withheld = false, 
   if (!withheld && i18next.exists(`surfaces.download.next.${state}`)) said.push(i18next.t(`surfaces.download.next.${state}`));
   if (knownAt != null) said.push(i18next.t("surfaces.download.knownAt", { moment: moment(knownAt) }));
   return said;
+}
+
+/**
+ * The same on one line of a card, at a phone's width: the whole sentences are its journey's.
+ *
+ * A CLIENT THAT DOES NOT ANSWER IS SAID FIRST: what it last gave may be true no more.
+ *
+ * @param download The download.
+ * @param now The instant it is read at, in milliseconds.
+ * @returns The line; undefined for one that runs, or whose beginning nobody read.
+ */
+export function downloadCardLine(download: DownloadStanding, now: number = Date.now()): string | undefined {
+  const { knownAt, since, state } = download;
+  const moment = (at: number) => momentOf(at, new Date(now));
+  if (knownAt != null) return i18next.t("surfaces.downloadCard.silent", { moment: moment(knownAt) });
+  if (state === "running" || (since == null && DATED.has(state))) return undefined;
+  return i18next.t(`surfaces.downloadCard.${state}`, since == null ? {} : { moment: moment(since) });
 }

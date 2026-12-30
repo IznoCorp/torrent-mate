@@ -4171,7 +4171,15 @@
         "broken": "Après au moins 2 h sans rien recevoir, une autre release peut être cherchée.",
         "removed": "La demande est cherchée de nouveau seule, une fois ce retrait confirmé."
       },
-      "knownAt": "Dernier état donné par qBittorrent : {{moment}}."
+      "knownAt": "qBittorrent ne répond pas : dernier état donné, {{moment}}."
+    },
+    "downloadCard": {
+      "paused": "Relancez-le dans qBittorrent",
+      "queued": "Attend son tour dans qBittorrent",
+      "still": "À l'arrêt depuis {{moment}}",
+      "broken": "En erreur depuis {{moment}}",
+      "removed": "Cherché de nouveau dès que confirmé",
+      "silent": "qBittorrent muet depuis {{moment}}"
     },
     "withheld": {
       "chip": "Remplacement suspendu",

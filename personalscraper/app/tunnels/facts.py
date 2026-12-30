@@ -886,7 +886,7 @@ class WatchedDownloads:
 
     ONE ANSWER CANNOT SAY since when a download stands still, that a torrent was removed, nor how it stood before the
     client fell silent. The watcher's readings do (:mod:`personalscraper.acquire.download_readings`), and « removed »
-    is theirs alone: a torrent the client lacks at one answer keeps the last state it gave, said as such.
+    is theirs alone: a torrent the client lacks at one answer keeps the last state it gave until the watcher's next one.
     """
 
     def __init__(
@@ -913,10 +913,11 @@ class WatchedDownloads:
             Its download as the client says it now; else as the watcher last read it, removed or dated; ``None`` for a
             torrent neither knows.
         """
+        silent = False
         try:
             now = self._client.read_downloads({info_hash}).get(info_hash.lower())
         except ApiError:
-            now = None
+            now, silent = None, True
         if now is not None and now.standing not in _DATED:
             return now
         with closing(self._open_store()) as store:
@@ -933,7 +934,10 @@ class WatchedDownloads:
         if held.state is None or held.progress is None:
             return None
         return Download(
-            held.progress, standing=DownloadStanding(held.state), since=held.still_since, known_at=held.answered_at
+            held.progress,
+            standing=DownloadStanding(held.state),
+            since=held.still_since,
+            known_at=held.answered_at if silent else None,
         )
 
 

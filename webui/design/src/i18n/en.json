@@ -4171,7 +4171,15 @@
         "broken": "After at least 2 h with nothing received, another release may be searched for.",
         "removed": "The request is searched for again by itself, once this removal is confirmed."
       },
-      "knownAt": "Last state qBittorrent gave: {{moment}}."
+      "knownAt": "qBittorrent does not answer: last state given, {{moment}}."
+    },
+    "downloadCard": {
+      "paused": "Resume it in qBittorrent",
+      "queued": "Waits its turn in qBittorrent",
+      "still": "Standing still since {{moment}}",
+      "broken": "In error since {{moment}}",
+      "removed": "Searched again once confirmed",
+      "silent": "qBittorrent silent since {{moment}}"
     },
     "withheld": {
       "chip": "Replacement suspended",

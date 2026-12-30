@@ -1633,7 +1633,7 @@ class TestWatchedDownloads:
     def test_one_answer_without_it_is_not_a_removal_and_the_watcher_s_second_is(self, test_config: Config) -> None:
         """« Removed » is the watcher's alone."""
         self._held(test_config, state="running", progress=0.4, answered_at=200, missed_at=260)
-        assert self._read(test_config, None) == Download(0.4, known_at=200)
+        assert self._read(test_config, None) == Download(0.4)
 
         self._held(test_config, state="running", progress=0.4, answered_at=200, missed_at=260, removed_at=320)
         assert self._read(test_config, None) == Download(0.4, standing=DownloadStanding.REMOVED, since=260)

@@ -359,8 +359,7 @@ class Download:
             when the client gives no date.
         standing: How it stands in the client; ``REMOVED`` once two answers of the client in a row lacked it.
         since: Since when it stands still, is broken or was removed, as the watcher read it.
-        known_at: While the client does not answer, or the first time it answers without the torrent, when it last
-            said this state; ``None`` for a state it says now.
+        known_at: While the client does not answer, when it last said this state; ``None`` while it answers.
     """
 
     progress: float

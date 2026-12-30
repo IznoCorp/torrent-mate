@@ -3070,7 +3070,7 @@
       },
       "DownloadStandingModel": {
         "additionalProperties": false,
-        "description": "The contract's ``DownloadStanding``: where a download under way stands in the torrent client.\n\nAttributes:\n    state: How it stands; ``removed`` once two answers of the client in a row lacked it.\n    progress: The share downloaded, ``0`` to ``1``.\n    since: Since when it stands still, is broken or was removed; ``None`` when no reading dated it.\n    known_at: When the client last said this state, while it says nothing newer; ``None`` for one it says now.",
+        "description": "The contract's ``DownloadStanding``: where a download under way stands in the torrent client.\n\nAttributes:\n    state: How it stands; ``removed`` once two answers of the client in a row lacked it.\n    progress: The share downloaded, ``0`` to ``1``.\n    since: Since when it stands still, is broken or was removed; ``None`` when no reading dated it.\n    known_at: While the client does not answer, when it last said this state; ``None`` while it answers.",
         "properties": {
           "knownAt": {
             "anyOf": [
