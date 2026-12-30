@@ -29,8 +29,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from personalscraper.core.video_length import _STEP_BYTES, ARRIVAL_BLOCKS
-
 
 def write_placeholder_media(path: Path, size: int) -> Path:
     """Creates a file that reports `size` bytes while occupying almost none.
@@ -42,11 +40,6 @@ def write_placeholder_media(path: Path, size: int) -> Path:
     Returns:
         The same path, so a caller can chain.
     """
-    count = min(ARRIVAL_BLOCKS, size // _STEP_BYTES)
     with path.open("wb") as handle:
         handle.truncate(size)
-        # A byte wherever the ingest looks for a part that never came: all zeros, no filing would take it.
-        for number in range(count):
-            handle.seek(int(size * (number + 0.5) / count))
-            handle.write(b"\7")
     return path

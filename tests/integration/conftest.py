@@ -871,3 +871,13 @@ def rsync_available() -> None:
     """
     if shutil.which("rsync") is None:
         pytest.skip("rsync not available on this system")
+
+
+@pytest.fixture(autouse=True)
+def _placeholders_are_whole(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Take the sparse placeholders of these tests, which read as zeros, for videos with no part missing.
+
+    Args:
+        monkeypatch: The test's monkeypatch.
+    """
+    monkeypatch.setattr("personalscraper.core.video_length._holds_zeros", lambda *_read: False)
