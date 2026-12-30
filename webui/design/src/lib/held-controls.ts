@@ -10,7 +10,7 @@
 //
 // THE PAGE IS WATCHED ONLY WHILE SOMETHING IS HELD. The control is dimmed, not disabled: it keeps the focus.
 import { followHolds, isHeld, nextRelease, TURNS } from "./one-gesture";
-import { subjectData, type Refusing } from "./tap-guard";
+import { pressedIn, subjectData, type Refusing } from "./tap-guard";
 
 /** The attribute a control wears while a tap on it would do nothing: dimmed by `styles/base.css`. */
 export const GESTURE_HELD = "data-gesture-held";
@@ -86,6 +86,8 @@ export function installHeldControls(verbs: VerbCarriers): void {
     const names = [TURNS, ...verbs.names()];
     const held = release === null ? new Set<HTMLElement>() : heldNow(names);
     for (const control of refused?.controls ?? []) held.add(control);
+    // A CONTROL IS DIMMED, NEVER WHAT HOLDS CONTROLS: a card or a page at half strength reads as a page that blinks.
+    for (const control of held) if (pressedIn(control) !== control) held.delete(control);
     for (const control of drawn) if (!held.has(control)) control.removeAttribute(GESTURE_HELD);
     for (const control of held) if (!control.hasAttribute(GESTURE_HELD)) control.setAttribute(GESTURE_HELD, "");
     drawn = held;
