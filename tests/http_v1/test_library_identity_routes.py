@@ -5,6 +5,8 @@ What moves, and what a kill leaves, is held in ``tests/unit/app/tunnels/test_cor
 
 from __future__ import annotations
 
+import os
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -12,20 +14,27 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.library.folder_identity import (
+    Corrected,
     FolderIdentities,
     FolderShown,
     FolderStanding,
     IdentityShown,
     IdentityTarget,
 )
+from personalscraper.app.services import AppServices
+from personalscraper.app.supervisor.ids import RunUid
+from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger, TunnelAction, TunnelJob
+from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId
 from personalscraper.app.tunnels.quarantine import Quarantine
 from personalscraper.conf.models.config import Config
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.identity import MediaRef
 from personalscraper.former_files import FormerFile, FormerPart, GivenBack, LeftKept
 from personalscraper.scraper.decision_candidate import DecisionCandidate
+from tests.unit.app.library.world import FixtureIndex
 
 _RIGHTS = frozenset({Right.PIPELINE_CONTROL})
 _FOLDER = "/disk/films/Autumn Quarry (2018)"
@@ -121,10 +130,10 @@ def test_a_choice_carries_the_state_shown_and_says_how_many_folders_it_corrects(
     """One folder of two taken by something else meanwhile is told, never counted as corrected."""
     asked: list[Any] = []
 
-    def correct(_self: object, _actor: object, *args: object, **said: object) -> tuple[int, int]:
+    def correct(_self: object, _actor: object, *args: object, **said: object) -> Corrected:
         """Remember what was asked."""
         asked.append((args, said))
-        return 1, 2
+        return Corrected(1, 2, ())
 
     monkeypatch.setattr(FolderIdentities, "correct", correct)
 
@@ -142,7 +151,7 @@ def test_a_choice_carries_the_state_shown_and_says_how_many_folders_it_corrects(
     )
 
     assert answer.status_code == 200, answer.text
-    assert answer.json() == {"corrected": 1, "folders": 2}
+    assert answer.json() == {"corrected": 1, "folders": 2, "queued": False}
     assert asked == [
         (
             (IdentityTarget(medium=(MediaRef(tvdb_id=9), "show")), "tmdb", 7),
@@ -199,3 +208,112 @@ def test_an_account_that_does_not_decide_is_refused(
     """Without the pipeline's right, neither the read nor the acts answer."""
     answer = v1_client(rights=frozenset({Right.LIBRARY_READ})).request(method, path, json=body)
     assert answer.status_code == 403, answer.text
+
+
+def _index(config: Config) -> FixtureIndex:
+    """Write the index the services read.
+
+    Args:
+        config: The configuration.
+
+    Returns:
+        It, empty.
+    """
+    path = config.indexer.db_path
+    assert path is not None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return FixtureIndex(path)
+
+
+def _correction(services: AppServices, folder: str, uid_of: str, at: float, account: str) -> str:
+    """Ask the scrape of a folder a person said what it is, as « Corriger » does.
+
+    Args:
+        services: The application's services.
+        folder: The folder.
+        uid_of: The journey's id.
+        at: When it is asked.
+        account: Who asks.
+
+    Returns:
+        The request's uid.
+    """
+    journey = Tunnel(id=TunnelId(uid_of), created_at=1, updated_at=1, staging_path=folder, filed_path=folder)
+    journey.advance(Rung.SCRAPE, 1)
+    journey.block(BlockReason.IDENTITY_PENDING, {}, 1)
+    journey.resume(2)
+    services.app_store.tunnels.save(journey)
+    request = RunRequest.ask(
+        RunKind.TUNNEL, RunTrigger.WEB, TunnelJob(TunnelAction.RESUME, uid_of), AccountId(account), at
+    )
+    services.app_store.runs.insert(request)
+    return request.uid
+
+
+@pytest.mark.parametrize("writer", [True, False], ids=["a run writes", "nothing writes"])
+def test_a_choice_says_whether_it_waits_and_the_queue_lists_it_under_its_medium(
+    v1_client: Callable[..., TestClient], test_config: Config, monkeypatch: pytest.MonkeyPatch, writer: bool
+) -> None:
+    """« Le scrape reprend » was said of a correction that waited behind a run, and no screen showed it waiting.
+
+    Args:
+        v1_client: What signs an account in.
+        test_config: The synthetic config.
+        monkeypatch: The test's monkeypatch.
+        writer: Whether a run writes the library.
+    """
+    test_config.pipeline.tunnels.enabled = True
+    index = _index(test_config)
+    index.movie_file(index.item("Autumn Quarry", year=2018, tmdb="7"), "films/Autumn Quarry (2018)")
+    client = v1_client(rights=_RIGHTS)
+    services: AppServices = client.app.state.services  # type: ignore[attr-defined]
+    now, store = time.time(), services.app_store
+    assert store.lease.claim(os.getpid(), "host", now, 600.0, lambda _pid: True) is not None
+    if writer:
+        run = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("account-1"), now)
+        run.admit(os.getpid(), now)
+        store.runs.insert(run)
+    held = _correction(services, "/d1/films/Autumn Quarry (2018)", "one", now, "account-1")
+    nameless = _correction(services, "/d1/films/Home Video", "two", now + 1, "account-1")
+    _correction(services, "/d1/films/Another's (2001)", "three", now + 2, "somebody")
+    monkeypatch.setattr(FolderIdentities, "correct", lambda *_a, **_k: Corrected(1, 1, (RunUid(held),)))
+    body = {"folder": _FOLDER, "provider": "tmdb", "providerId": 8, "via": "pick", "seen": "s"}
+
+    answer = client.post("/library/identity", json=body)
+
+    assert answer.json() == {"corrected": 1, "folders": 1, "queued": writer}
+    listed = client.get("/acts").json()["acts"]
+    assert [(one["uid"], one["title"], one["ref"], one["folder"]) for one in listed] == [
+        (held, "Autumn Quarry", {"provider": "tmdb", "providerId": "7"}, "/d1/films/Autumn Quarry (2018)"),
+        (nameless, "Home Video", None, "/d1/films/Home Video"),
+    ]
+    assert {(one["verb"], one["state"], one["cancellable"], one["mine"]) for one in listed} == {
+        ("correct_identity", "queued", False, True)
+    }
+
+
+def test_a_correction_leaves_the_queue_once_its_folder_is_written(
+    v1_client: Callable[..., TestClient], test_config: Config
+) -> None:
+    """Running, it is said so; past its scrape it waits for nothing of the library.
+
+    Args:
+        v1_client: What signs an account in.
+        test_config: The synthetic config.
+    """
+    _index(test_config)
+    client = v1_client(rights=_RIGHTS)
+    services: AppServices = client.app.state.services  # type: ignore[attr-defined]
+    uid = _correction(services, "/d1/films/Home Video", "one", time.time(), "account-1")
+    request = services.app_store.runs.get(RunUid(uid))
+    assert request is not None
+    request.admit(os.getpid(), time.time())
+    services.app_store.runs.save(request)
+    assert [(one["state"], one["waitReason"]) for one in client.get("/acts").json()["acts"]] == [("running", None)]
+
+    journey = services.app_store.tunnels.get(TunnelId("one"))
+    assert journey is not None
+    journey.advance(Rung.PLEX, 3)
+    services.app_store.tunnels.save(journey)
+
+    assert client.get("/acts").json()["acts"] == []

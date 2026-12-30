@@ -74,14 +74,28 @@ export function followGroups(): FollowGroup[] {
 }
 
 /**
+ * The status a follow is shown with. The engine has no verdict on one whose aired episode was never searched, and
+ * « Non vérifié » beside « prochaine recherche à 3 h 10 » read as a fault: it waits for its torrent, like any other.
+ *
+ * @param follow The follow.
+ * @returns The status token its chip, its tone and its tile say.
+ */
+export function shownStatus(follow: Pick<FollowSubject, "status" | "askCounts">): string {
+  const asks = follow.askCounts;
+  return follow.status === "unverified" && asks != null && asks.notSearched > 0 && asks.inconclusive === 0
+    ? "pending" : follow.status;
+}
+
+/**
  * The word a follow's status is said with. A film has its own word for three
  * statuses — a film is « acquis », never « à jour » — and the series word
  * otherwise; an announced show adds the date of its first episode.
  *
- * @param follow The follow.
+ * @param subject The follow.
  * @returns The status word.
  */
-export function followStatusLabel(follow: FollowSubject): string {
+export function followStatusLabel(subject: FollowSubject): string {
+  const follow = { ...subject, status: shownStatus(subject) };
   // A FILM THAT IS NOT OUT YET SAYS WHEN IT IS (row 813): its release date, or that the provider names none.
   if (follow.kind === "movie" && follow.status === "announced") return awaitedReleaseLabel(follow);
   const movieKey = `screens.acquisition.movieStatus.${follow.status}`;
@@ -175,10 +189,11 @@ export function fractionMeta(fraction: string | null): string {
  * for the same follow (ten aired episodes not held, one of them asked) contradicts it. The catalogue's difference is
  * only the fallback where the server counts no ask.
  *
- * @param follow The follow.
+ * @param subject The follow.
  * @returns The badge's text and tone, or null.
  */
-export function gridBadge(follow: FollowSubject): { txt: string; tone: string } | null {
+export function gridBadge(subject: FollowSubject): { txt: string; tone: string } | null {
+  const follow = { ...subject, status: shownStatus(subject) };
   if (follow.status === "to_grab" || follow.status === "acquiring" || follow.status === "pending") {
     if (follow.kind === "movie") return { txt: "•", tone: follow.status };
     const counts = follow.askCounts;

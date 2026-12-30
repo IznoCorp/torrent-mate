@@ -30,6 +30,7 @@ from personalscraper.indexer.repos.item_repo import (
     find_id_by_dispatch_path,
     get_attr,
 )
+from personalscraper.indexer.repos.unidentified_repo import forget
 from personalscraper.indexer.scanner._modes._item_stage import _category_dirs_on_disk, scan_and_stage_dir
 from personalscraper.logger import get_logger
 
@@ -168,6 +169,8 @@ def stage_corrected_folder(
                 # NO FILE IS FORGOTTEN: the row only stops naming the folder it is about to leave.
                 forget_copy_files(db_path, ItemId(owner), [], kept_disk=label, kept_folder=stays)
         staged = scan_and_stage_dir(conn, scraped, disk, category, kind, disks=config.disks)
+        if staged is not None:
+            forget(conn, str(folder))  # the name it had: the scrape renames a folder nothing identified
         # A folder that kept its name keeps its files' rows: the refresh sees nothing moved, so they follow here.
         for file_id, _item_id, path in _files_of(conn, [scraped]) if staged is not None else ():
             relink_after_rename(conn, file_id, path)

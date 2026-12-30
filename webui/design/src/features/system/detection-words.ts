@@ -14,7 +14,9 @@ export type DetectionCounts = Partial<Record<
   // WHAT THE LATER PASSES DID with what was found new, read by the server from those very requests.
   | "available" | "grabbed" | "unsearched"
   // WHAT THE CHECK COULD NOT READ: shows whose catalogue answered in part, media the library could not speak for.
-  | "skipped_partial" | "ownership_unknown", number
+  | "skipped_partial" | "ownership_unknown"
+  // THE FOLLOWS IT ENDED, finished and held whole.
+  | "follows_ended", number
 >>;
 
 type Say = (key: string, options?: { count: number }) => string;
@@ -76,6 +78,18 @@ function foundWords(found: number, counts: DetectionCounts, say: Say): string | 
       : say("screens.system.watchUnsearchedAll", { count: unsearched }));
   }
   return parts.join(", ");
+}
+
+/**
+ * The follows a detection ended: fewer follows than the day before, with nothing said of it, read as a loss.
+ *
+ * @param counts The step's counts.
+ * @param say The translator.
+ * @returns The words; null when it ended none.
+ */
+export function endedWords(counts: DetectionCounts | null | undefined, say: Say): string | null {
+  const ended = counts?.follows_ended ?? 0;
+  return ended > 0 ? say("screens.system.followsEnded", { count: ended }) : null;
 }
 
 /**

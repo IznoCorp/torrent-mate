@@ -135,10 +135,10 @@ class TestMediaElchConformity:
         assert PATTERNS.format("movie_fanart", Title=title) == "The Piano Lesson-fanart.jpg"
 
     def test_real_movie_french_title(self):
-        """Matches real files for French movie titles with accents."""
+        """Matches real files for French movie titles with accents; the poster's name is one Plex finds."""
         title = "Gérald le Conquérant"
         assert PATTERNS.format("movie_nfo", Title=title) == "Gérald le Conquérant.nfo"
-        assert PATTERNS.format("movie_poster", Title=title) == "Gérald le Conquérant-poster.jpg"
+        assert PATTERNS.format("movie_poster", Title=title) == "poster.jpg"
         assert PATTERNS.format("movie_clearlogo", Title=title) == "Gérald le Conquérant-clearlogo.png"
         assert PATTERNS.format("movie_landscape", Title=title) == "Gérald le Conquérant-landscape.jpg"
 

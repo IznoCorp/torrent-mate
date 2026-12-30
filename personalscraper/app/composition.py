@@ -671,6 +671,7 @@ def build_app_services(
         read at boot and the account services over the environment's ``app.db``.
     """
     from personalscraper.app.acts.service import HandActs  # noqa: PLC0415 — the library and tunnel trees load here
+    from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
 
     owned: LazyProviders | None = None
     if providers is None:
@@ -688,6 +689,8 @@ def build_app_services(
     app_store = build_app_store(config)
     acquire_db = config.acquire.db_path
     assert acquire_db is not None  # resolved by the config loader
+    index_db = config.indexer.db_path
+    assert index_db is not None  # idem
     runs = RunService(
         store=app_store,
         data_dir=config.paths.data_dir,
@@ -759,6 +762,7 @@ def build_app_services(
             staged=tunnels.staged,
             quarantine=tunnels.quarantine,
             sessions=sessions,
+            index=LibraryIndex(index_db),
             data_dir=config.paths.data_dir,
             bus=event_bus,
         ),
@@ -1048,6 +1052,7 @@ def _build_tunnel_services(
     from personalscraper.app.acquisition.search_schedule import ScheduledPasses  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.search import v1_candidate_search  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.staged_medium import DecisionMedia  # noqa: PLC0415 — idem
+    from personalscraper.app.library.deletion import FollowUps  # noqa: PLC0415 — idem
     from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
     from personalscraper.app.supervisor.hold import pipeline_paused  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.corrected import CorrectedMediaRead  # noqa: PLC0415 — idem
@@ -1169,6 +1174,17 @@ def _build_tunnel_services(
         staging_root=config.paths.staging_dir,
         bus=event_bus,
     )
+    follow_ups = FollowUps()
+
+    def told_plex(folder: Path) -> None:
+        """Tell Plex a library folder changed, apart from the answer.
+
+        Args:
+            folder: It.
+        """
+        if plex is not None:
+            follow_ups.start(partial(plex.changed, folder))
+
     return TunnelServices(
         tunnels=tunnels,
         staged=StagedMedia(
@@ -1191,6 +1207,7 @@ def _build_tunnel_services(
             torrents=SharedTorrentClient(config.torrent).every if config.torrent.active else None,
             bus=event_bus,
             folder_now=decisions.folder_now,
+            told_plex=told_plex,
         ),
         cards=open_cards,
         levers=_build_levers(config, app_store, event_bus),
@@ -1893,6 +1910,7 @@ def _build_library_services(
             sheets=sheets,
             language_posters=language_posters,
             language_synopses=language_synopses,
+            disks={disk.id: disk.path for disk in config.disks},
         ),
         sheets,
         LibraryRescrape(index=index, runs=runs, config=config),

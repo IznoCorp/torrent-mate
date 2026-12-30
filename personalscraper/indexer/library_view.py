@@ -44,6 +44,7 @@ from personalscraper.indexer.episode_files import EpisodeFile, UnplacedFile, epi
 from personalscraper.indexer.merkle import BULK_CHANGE_FROZEN_EVENT
 from personalscraper.indexer.ownership import VIDEO_WITH_CONTENT_SQL
 from personalscraper.indexer.repos import item_repo
+from personalscraper.indexer.repos.unidentified_repo import list_all
 
 __all__ = [
     "LIBRARY_PAGE_SIZE",
@@ -105,10 +106,15 @@ _LIVE_SQL: Final[str] = (
 # A row the listings serve: live and identified (``tm_has_ids`` is registered by the reader).
 _LISTED_SQL: Final[str] = f"{_LIVE_SQL} AND tm_has_ids(m.external_ids_json)"
 
-# The title every screen says: the one the NFO names (the folder cannot spell a colon), else the stored
-# one. Row 413: the library and the filed sheet said the folder's, the follow and the sheet before
-# filing the provider's.
+# The title every screen says: the folder's, as the NFO spells it (the folder cannot hold a colon, row 413).
 _TITLE_SQL: Final[str] = item_repo.shown_title_sql("m")
+
+# Whether another title of the sheet (the original one, a translation) holds the text searched: « The Wire »
+# finds « Sur écoute », whose card says the title of its folder.
+_OTHER_TITLES_SQL: Final[str] = (
+    "EXISTS (SELECT 1 FROM item_attribute o"
+    f" WHERE o.item_id = m.id AND o.key = '{item_repo._ATTR_OTHER_TITLES}' AND instr(tm_fold(o.value), ?) > 0)"
+)
 
 _COLUMNS: Final[str] = (
     f"m.id, m.kind, {_TITLE_SQL} AS title, m.title AS stored_title, m.title_sort, m.original_title,"
@@ -120,10 +126,8 @@ _COLUMNS: Final[str] = (
 # The journal's path for a row removed from the index, whose id the digits after it are.
 _INDEX_ROW_PREFIX: Final[str] = "index:media_item/"
 
-# The title the A → Z order compares: the one the card says. A row whose NFO names another title than
-# its folder (« The Twilight Zone » filed under « La quatrième dimension ») is ordered under the title
-# shown, never under one the reader cannot see; a row with no displayed title of its own keeps its sort
-# title, the title when that is empty.
+# The title the A → Z order compares: the one the card says, never one the reader cannot see; a row with no
+# displayed title of its own keeps its sort title, the title when that is empty.
 _SORT_TITLE_SQL: Final[str] = (
     "COALESCE((SELECT NULLIF(a.value, '') FROM item_attribute a"
     f" WHERE a.item_id = m.id AND a.key = '{item_repo._ATTR_DISPLAY_TITLE}'),"
@@ -228,7 +232,7 @@ class IndexItem:
     Attributes:
         item_id: ``media_item.id``.
         kind: ``"movie"`` or ``"show"``.
-        title: The title every screen says: the NFO's, else the stored one.
+        title: The title every screen says: the folder's, as the NFO spells it.
         title_sort: The sort title (French articles stripped).
         original_title: The original-language title, or ``None``.
         year: The year, or ``None``.
@@ -323,7 +327,7 @@ class IndexFigures:
         outbox_oldest_at: When the oldest write still waiting was published, epoch seconds; ``None`` when
             none waits.
         soft_deleted: Tombstoned files.
-        unidentified: Items with no canonical provider.
+        unidentified: Items with no canonical provider, and the library folders the index refused for holding no id.
         without_french: Live files whose every audio track names its language, none of them French.
         audio_unnamed: Live files with no French track either, one of whose tracks names no language.
     """
@@ -345,19 +349,23 @@ class IndexFigures:
 
 @dataclass(frozen=True)
 class UnidentifiedItem:
-    """One live row holding no provider id: on no listing, served apart.
+    """One library folder no provider id names: on no listing, served apart.
 
     Attributes:
-        item_id: Its primary key.
+        item_id: The primary key of its row; ``None`` for a folder the index refused one, its scan's word kept.
         kind: ``"movie"`` or ``"show"``.
         title: The title every screen says of it.
         folder: Its media folder as the index holds it (``dispatch_path``), or ``None`` when none is recorded.
+        disk: The configured id of the disk it is on, or ``None`` when none is recorded.
+        disk_away: Whether that disk is not there: what was seen of the folder last still stands.
     """
 
-    item_id: int
+    item_id: int | None
     kind: str
     title: str
     folder: str | None
+    disk: str | None = None
+    disk_away: bool = False
 
 
 @dataclass(frozen=True)
@@ -770,9 +778,10 @@ class LibraryReader:
         if wanted:
             clauses.append(
                 f"(instr(tm_fold({_TITLE_SQL}), ?) > 0 OR instr(tm_fold(m.title), ?) > 0"
-                " OR (m.original_title IS NOT NULL AND instr(tm_fold(m.original_title), ?) > 0))"
+                " OR (m.original_title IS NOT NULL AND instr(tm_fold(m.original_title), ?) > 0)"
+                f" OR {_OTHER_TITLES_SQL})"
             )
-            params.extend((wanted, wanted, wanted))
+            params.extend((wanted, wanted, wanted, wanted))
         return " AND ".join(clauses) or "1", params
 
     @staticmethod
@@ -946,18 +955,22 @@ class LibraryReader:
         return middle(films), middle("mr.episode_id IS NOT NULL")
 
     def unidentified_items(self) -> list[UnidentifiedItem]:
-        """Read the live rows holding no provider id, the ones no listing serves.
+        """Read the library folders no provider id names, the ones no listing serves.
 
         Returns:
-            The rows, by sort title then id, each with the media folder the index holds for it.
+            The live rows holding none, by sort title then id, each with the media folder the index holds for it;
+            then the folders a scan saw and could not index, by title.
         """
         rows = self._conn.execute(
             f"SELECT m.id, m.kind, {_TITLE_SQL} AS title,"
-            " (SELECT a.value FROM item_attribute a WHERE a.item_id = m.id AND a.key = 'dispatch_path') AS folder"
+            " (SELECT a.value FROM item_attribute a WHERE a.item_id = m.id AND a.key = 'dispatch_path') AS folder,"
+            " (SELECT a.value FROM item_attribute a WHERE a.item_id = m.id AND a.key = 'dispatch_disk') AS disk"
             f" FROM media_item m WHERE {_LIVE_SQL} AND NOT tm_has_ids(m.external_ids_json)"
             " ORDER BY COALESCE(m.title_sort, m.title), m.id"
         ).fetchall()
-        return [UnidentifiedItem(int(row[0]), str(row[1]), str(row[2]), row[3] or None) for row in rows]
+        held = [UnidentifiedItem(int(row[0]), str(row[1]), str(row[2]), row[3] or None, row[4] or None) for row in rows]
+        refused = [UnidentifiedItem(None, one.kind, one.title, one.path, one.disk) for one in list_all(self._conn)]
+        return held + refused
 
     def category_counts(self) -> dict[str, int]:
         """Count the live, identified rows of each leaf category.
@@ -1186,7 +1199,8 @@ class LibraryReader:
             " (SELECT COUNT(*) FROM repair_queue WHERE status = 'pending') AS repair_pending,"
             " (SELECT COUNT(*) FROM index_outbox WHERE status = 'pending') AS outbox_pending,"
             " (SELECT COUNT(*) FROM media_file WHERE deleted_at IS NOT NULL) AS soft_deleted,"
-            " (SELECT COUNT(*) FROM media_item WHERE canonical_provider IS NULL) AS unidentified,"
+            " (SELECT COUNT(*) FROM media_item WHERE canonical_provider IS NULL)"
+            " + (SELECT COUNT(*) FROM unidentified_folder) AS unidentified,"
             " (SELECT MIN(created_at) FROM index_outbox WHERE status = 'pending') AS outbox_oldest_at"
         ).fetchone()
         # Every figure is a count, save the oldest pending write's moment, absent when none waits.
@@ -1279,6 +1293,24 @@ class LibraryReader:
         )
         return {path: str(titles[item]) for path, item in holders.items()}
 
+    def items_of_paths(self, paths: Iterable[str]) -> dict[str, IndexItem]:
+        """Read the medium whose folder holds each path, on the disks the index says are mounted.
+
+        Args:
+            paths: Absolute paths.
+
+        Returns:
+            ``{path: item}`` for the paths inside the media folder of one item with live files.
+        """
+        holders = self._holders_of_paths(paths)
+        if not holders:
+            return {}
+        items = set(holders.values())
+        marks = ", ".join("?" for _ in items)
+        rows = self._conn.execute(f"SELECT {_COLUMNS} FROM media_item m WHERE m.id IN ({marks})", list(items))
+        held = {item.item_id: item for item in map(_to_item, rows)}
+        return {path: held[item] for path, item in holders.items()}
+
     def kinds_of_paths(self, paths: Iterable[str]) -> dict[str, str]:
         """Say what kind of medium holds each path, on the disks the index says are mounted.
 
@@ -1329,7 +1361,7 @@ class LibraryReader:
         """Name the medium held by each media folder name, on the disks the index says are mounted.
 
         A record that kept a medium by the folder it was filed in (a run's subject) is told in the title
-        every screen says (the NFO's, else the stored one), which the folder cannot spell.
+        every screen says (as the NFO spells it, else the stored one), which the folder cannot hold whole.
 
         Args:
             names: Media folder names, as spelt on disk (``The Rookie (2018)``).

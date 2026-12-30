@@ -19,7 +19,7 @@ import { crossReference, crossReferenceLink, emptyNote, factList, sectionHeading
 import { FactRows } from "../../ui/fact-rows";
 import { guidance } from "../../ui/variants/layout";
 import { Reading, SurfaceError } from "../../ui/state-surfaces";
-import { detectionWords, type DetectionCounts } from "./detection-words";
+import { detectionWords, endedWords, type DetectionCounts } from "./detection-words";
 import { blockedStep, endedAfterRun, itemsInError, lateFailure, passageOutcome } from "./outcome";
 import { usePipelineHistory, usePipelineState } from "./queries";
 import { commandName } from "../../lib/command-name";
@@ -164,6 +164,8 @@ export function whatItDid(run: RunSummary,
       parts.push(detectionWords(steps[0]?.counts as DetectionCounts | undefined, say as never, {
         found: "screens.system.detectedCount", owned: "screens.system.runNothingOwned", nothing: "screens.system.runNothing",
       }));
+      const ended = endedWords(steps[0]?.counts as DetectionCounts | undefined, say as never);
+      if (ended !== null) parts.push(ended);
     }
     if (duration !== "") parts.push(duration);
     // WHAT IT COPIES NOW, and how far it is: a run that files for an hour is not one that hangs.
