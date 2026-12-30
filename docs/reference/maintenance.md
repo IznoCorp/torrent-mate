@@ -359,9 +359,12 @@ asked; it renames the episodes of a show owed its titles, which no other rescrap
 by its size and date. One never seen is judged by its two ends (128 bytes) and read whole only when they do not settle it; one
 that changed is read whole.
 
-**A sheet does not wait for its folder** (`app/library/folder_look.py`): it is read on a thread of its own, the sheet waits
-half a second for it, then opens and says `folderBeingRead`; the page asks again every four seconds until it says what the
-folder lacks. A sheet's judgements are remembered in `image_mark` like the daily look's.
+**A sheet does not wait for its folder** (`app/library/folder_look.py`): it is read on a thread of its own, one reading at a
+time, the sheet waits half a second for it, then opens and says `folderBeingRead`; the page asks again every four seconds
+until it says what the folder lacks. A sheet is told only what a reading begun after its own request found: whatever was
+written before is then seen. The long first reading leaves its judgements (also in `image_mark`, like the daily look's), and
+the next one only lists the folder. A reading that judges no image for two minutes, or whose thread does not start, says the
+folder unread; the next opening tries again.
 
 **An open sheet** is read again when a trailer comes (`TrailerDownloaded`) and after each try, whatever it gave (`OwedTried`),
 both relayed without their fields: the image that came shows, or the date of the next try.
