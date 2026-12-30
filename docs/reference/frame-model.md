@@ -302,7 +302,7 @@ platform entry points (share target, link handling).
 beside `index.html`; the manifest and the worker route in `serve.py` until switchover.
 *What it owns.* The cached SHELL — the document, the bundles, the icons, the fonts — and nothing
 under `/api/` or the stream (`NetworkOnly`, as `docs/production/web-ui.md@a50cf558d` § PWA has it); the update discipline
-(`registerType: 'prompt'`, check on load / visibility / 15 min / a live-stream hello naming another commit, one reload, at a calm moment). **L11 changed the
+(`registerType: 'prompt'`, check on load / visibility / 15 min / a live-stream hello naming another commit, one reload, at a calm moment, which brings back the words typed in a list's filter: `app/kept-over-reload.ts`). **L11 changed the
 SIGNAL and the ORDER, and both are recorded where they were decided**: the comparison is
 `/build.json` against a build identity baked into the bundle, never `/api/version` — the mock layer
 replaces the page's network call and answers only the contract, so a poll there could not fail; and

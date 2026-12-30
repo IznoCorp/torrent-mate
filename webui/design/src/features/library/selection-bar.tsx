@@ -61,6 +61,7 @@ export function SelectionBar(): ReactElement | null {
     <div
       className={selectionBar()}
       data-part="selection/bar"
+      data-unsent={size > 0 ? "" : undefined}
       // A NAMED REGION, so the caption and the two actions stop being page
       // content adrift outside every landmark. The bar exists only while a
       // selection does, which is exactly what the name says.

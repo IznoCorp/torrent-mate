@@ -203,7 +203,7 @@ function Settings({ rule }: { rule: FollowRule }): ReactElement {
           </select>
         </div>
       )}
-      <form className={formField()} noValidate onSubmit={(event) => {
+      <form className={formField()} data-unsent={typed === rule.sinceYear ? undefined : ""} noValidate onSubmit={(event) => {
         event.preventDefault();
         if (typed !== undefined && typed !== rule.sinceYear && !saving) change({ sinceYear: typed });
       }}>

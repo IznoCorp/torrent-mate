@@ -98,6 +98,7 @@ export function ByIdentifier({ identify, follows, asked, onAsk }: {
               <input
                 className={searchInput()}
                 id="byidv"
+                data-unsent={typed.trim() === "" || answered ? undefined : ""}
                 // An identifier is typed as written (B-690).
                 autoCapitalize="off"
                 autoCorrect="off"

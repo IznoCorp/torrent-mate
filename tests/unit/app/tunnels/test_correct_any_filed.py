@@ -28,6 +28,7 @@ from personalscraper.app.library.folder_identity import (
 )
 from personalscraper.app.tunnels.corrected_index import refresh_corrected
 from personalscraper.app.tunnels.decisions import DecisionService
+from personalscraper.app.tunnels.filed_index import settle_owed
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.quarantine import Quarantine
 from personalscraper.app.tunnels.service import TunnelService
@@ -808,6 +809,44 @@ class TestTheWayBack:
         assert _ids_said(medium.now) == {str(_CHOSEN)}
         assert set(medium.kept()) == {"Autumn Quarry.nfo", ".plexmatch"}, "the images fetched were the application's"
         assert medium.plex == [medium.now], "Plex keeps the poster it read until it is told"
+
+    def test_the_index_holds_what_went_back_at_the_supervisor_s_next_cycle(
+        self, filed: Callable[[str], _Unrecorded], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No provider had an image of the film: the list drew no poster until the weekly scan, the folder holding one.
+
+        Args:
+            filed: What files a medium.
+            monkeypatch: Pytest's patcher.
+        """
+        monkeypatch.setattr("personalscraper.app.tunnels.filed_index.is_mounted", lambda _path: True)
+        monkeypatch.setattr("personalscraper.dispatch.post_maintenance.is_mounted", lambda _path: True)
+        medium = filed("movie")
+        medium.correct()
+        medium.run()
+        (medium.now / "Winter Harbour-poster.jpg").unlink()
+        with closing(sqlite3.connect(medium.index_path)) as conn, conn:
+            conn.execute("UPDATE media_item SET artwork_json = json_set(artwork_json, '$.poster', json('false'))")
+
+        def drawn() -> tuple[list[bool], set[str]]:
+            """Whether the list draws the folder's poster, and the files the index counts.
+
+            Returns:
+                Both.
+            """
+            with LibraryIndex(medium.index_path).reader() as reader:
+                posters = [item.has_local_poster for item in reader.live_items()]
+            with closing(sqlite3.connect(medium.index_path)) as conn:
+                files = conn.execute("SELECT filename FROM media_file WHERE deleted_at IS NULL").fetchall()
+            return posters, {name for (name,) in files}
+
+        assert drawn()[0] == [False]
+
+        back = medium.give_back().back
+        settle_owed(medium.config, event_bus=EventBus(), registry=None, reconcile=None)
+
+        assert "Winter Harbour-poster.jpg" in back
+        assert (drawn()[0], set(back) - drawn()[1]) == ([True], set())
 
     def test_the_poster_of_an_accented_film_goes_and_returns_too(self, filed: Callable[[str], _Unrecorded]) -> None:
         """It is named ``poster.jpg``: left there, the former film's would be shown for the new one.

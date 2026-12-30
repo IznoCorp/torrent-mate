@@ -562,8 +562,10 @@ def rescrape_item(
         The exit code: 0 on success, or when the medium was deleted from the library meanwhile; 1 on an unreachable
         index, a bad combination or an unresolved item.
     """
+    from personalscraper.app.tunnels.filed_index import owe_written  # noqa: PLC0415 — loads only for a rescrape
     from personalscraper.maintenance.rescraper import (  # noqa: PLC0415 — patched at source by tests
         episodes_kept_lines,
+        folders_written,
         publish_rescrape_to_index,
         rescrape_library,
         tell_plex_of_rescrape,
@@ -621,6 +623,7 @@ def rescrape_item(
                 )
                 # The index shows what the rescrape wrote as soon as it ends, not at the next pipeline run.
                 publish_rescrape_to_index(conn, config, result)
+                owe_written(config, folders_written(result))
                 tell_plex_of_rescrape(config, settings, result)
                 nothing = _nothing_to_rescrape(conn, item_id) if result.candidate_count == 0 else None
             except ValueError as exc:

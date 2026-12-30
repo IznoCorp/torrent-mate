@@ -10,6 +10,10 @@ one file a folder, and each part leaves it once done. It is its process's own wh
 short, a kill during the move as an error after it, the supervisor takes the record up. It tries what is left again, at
 growing intervals and also after a restart. After :data:`ATTEMPTS` failures it goes on once a day; ``library-doctor``
 counts what waits for more than a day.
+
+AN ACT THAT PUTS FILES IN A FILED MEDIUM'S FOLDER, no filing beside it, owes the index the same record
+(:func:`owe_written`): an image or a trailer obtained later, files given back, a rescrape. The folder is read again as
+it is then, so nothing says which files came. ``tests/architecture/test_filed_folder_writers.py`` lists those acts.
 """
 
 from __future__ import annotations
@@ -18,7 +22,7 @@ import json
 import os
 import sqlite3
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
@@ -39,7 +43,7 @@ if TYPE_CHECKING:
     from personalscraper.core.event_bus import EventBus
     from personalscraper.dispatch._types import DispatchResult
 
-__all__ = ["OVERDUE_S", "owe_again", "overdue", "owing_filings", "settle_filing", "settle_owed"]
+__all__ = ["OVERDUE_S", "owe_again", "owe_written", "overdue", "owing_filings", "settle_filing", "settle_owed"]
 
 log = get_logger("app.tunnels.filed_index")
 
@@ -50,6 +54,9 @@ QUALITY: Final = "quality"
 
 #: The parts, in the order they run: each of the others reads what the index holds.
 PARTS: Final = (INDEX, CATALOGUE, ACQUISITION, QUALITY)
+
+#: What files put in a filed medium's folder owe: who it is, and what it was asked for, did not change.
+_WRITTEN: Final = (INDEX, QUALITY)
 
 _SUBDIR: Final = "filed-refreshes"
 
@@ -65,6 +72,9 @@ _DAILY_S: Final = 86_400.0
 
 #: How long a filing cut short whose folder is not there is waited for: the crash recovery may put it back.
 _ABSENT_WAIT_S: Final = 3600.0
+
+#: How long one cycle goes on settling: a rescrape of a whole disk owes hundreds of folders, the next cycle goes on.
+_CYCLE_S: Final = 60.0
 
 #: How long what is owed waits before it is counted as a problem.
 OVERDUE_S: Final = 86_400.0
@@ -174,6 +184,29 @@ def owe_again(config: Config, folder: Path) -> None:
     _keep(_new_record(config), _Owed(disk.id, str(folder), PARTS, now, now))
 
 
+def owe_written(config: Config, folders: Iterable[Path]) -> None:
+    """Have the supervisor tell the index, at its next cycle, the folders an act put files in; it never raises.
+
+    Without it the index held those files after the weekly scan only: a poster given back was not drawn by the list.
+
+    Args:
+        config: The configuration.
+        folders: The media folders written in; one of no disk of the library, the staging's, is owed nothing.
+    """
+    if not _refreshes(config, no_post_maintenance=False):
+        return
+    now = time.time()
+    for folder in dict.fromkeys(folders):
+        disk = next((one for one in config.disks if folder.is_relative_to(one.path)), None)
+        if disk is None:
+            continue
+        # A filing at work keeps its own record, and takes it away once it told what it read before this act.
+        held = [(record, owed) for record, owed in _records_of(config.paths.data_dir, folder) if not owed.pid]
+        record, owed = held[0] if held else (_new_record(config), _Owed(disk.id, str(folder), (), now, now))
+        parts = tuple(part for part in PARTS if part in {*owed.parts, *_WRITTEN})
+        _keep(record, replace(owed, parts=parts, next_at=now))
+
+
 def settle_filing(
     config: Config,
     results: list[DispatchResult],
@@ -236,7 +269,8 @@ def settle_owed(
 ) -> int:
     """Try again what the library is owed of the filings: the supervisor asks it at each watch cycle.
 
-    One folder at a time, and that folder alone: a whole disk is never scanned here. It never raises.
+    One folder at a time, and that folder alone: a whole disk is never scanned here. After :data:`_CYCLE_S` the others
+    wait for the next cycle. It never raises.
 
     Args:
         config: The configuration.
@@ -249,11 +283,13 @@ def settle_owed(
         How many filings have nothing left to do.
     """
     at = time.time() if now is None else now
-    settled = 0
+    settled, started = 0, time.monotonic()
     for record in sorted((config.paths.data_dir / _SUBDIR).glob("*.json")):
         owed = _read(record)
         if owed is None or owed.next_at > at:
             continue
+        if time.monotonic() - started > _CYCLE_S:
+            break
         # Its process has it, however long its copy lasts. Past a day the number may be another process's.
         if owed.pid and pid_alive(owed.pid) and at < owed.filed_at + OVERDUE_S:
             continue
@@ -271,21 +307,38 @@ def settle_owed(
             left = _try_again(config, owed, event_bus, registry, reconcile)
         except _IndexHeld:
             break  # it holds it for the others too
-        if not left:
-            _keep(record, None)
-            settled += 1
-            log.info("tunnel.filing_settled", folder=owed.folder)
-            continue
-        failed = owed.failed + 1
-        if failed >= ATTEMPTS and left == (CATALOGUE,):
-            _keep(record, None)  # the daily refresh of the catalogue asks for the show first
-            log.warning("tunnel.filing_catalogue_left_to_the_daily_job", folder=owed.folder)
-            continue
-        wait = _DAILY_S if failed >= ATTEMPTS else min(_FIRST_WAIT_S * 2**failed, _LONGEST_WAIT_S)
-        _keep(record, replace(owed, parts=left, failed=failed, next_at=at + wait, pid=0, filed=True))
-        say = log.error if failed >= ATTEMPTS else log.warning
-        say("tunnel.filing_still_owed", folder=owed.folder, parts=left, failed=failed, next_in_s=int(wait))
+        settled += _tried(record, owed, left, at)
     return settled
+
+
+def _tried(record: Path, owed: _Owed, left: tuple[str, ...], at: float) -> bool:
+    """Write down what a try left of a filing, unless more was owed of its folder while it was read.
+
+    Args:
+        record: Its file.
+        owed: What the try was for.
+        left: The parts still to do.
+        at: The time (epoch seconds).
+
+    Returns:
+        Whether nothing is left to do.
+    """
+    if _read(record) != owed:
+        return False  # files came meanwhile: the next cycle reads the folder as it is now
+    if not left:
+        _keep(record, None)
+        log.info("tunnel.filing_settled", folder=owed.folder)
+        return True
+    failed = owed.failed + 1
+    if failed >= ATTEMPTS and left == (CATALOGUE,):
+        _keep(record, None)  # the daily refresh of the catalogue asks for the show first
+        log.warning("tunnel.filing_catalogue_left_to_the_daily_job", folder=owed.folder)
+        return False
+    wait = _DAILY_S if failed >= ATTEMPTS else min(_FIRST_WAIT_S * 2**failed, _LONGEST_WAIT_S)
+    _keep(record, replace(owed, parts=left, failed=failed, next_at=at + wait, pid=0, filed=True))
+    say = log.error if failed >= ATTEMPTS else log.warning
+    say("tunnel.filing_still_owed", folder=owed.folder, parts=left, failed=failed, next_in_s=int(wait))
+    return False
 
 
 def overdue(data_dir: Path, now: float) -> list[str]:

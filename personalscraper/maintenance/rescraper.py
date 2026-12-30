@@ -1102,6 +1102,18 @@ def _repair_episode_images(
     return came
 
 
+def folders_written(result: LibraryRescrapeResult) -> list[Path]:
+    """The media folders a rescrape wrote in.
+
+    Args:
+        result: What the rescrape did, item by item.
+
+    Returns:
+        Them; none for a trial.
+    """
+    return [] if result.dry_run else [Path(action.path) for action in result.items if action.actions_taken]
+
+
 def tell_plex_of_rescrape(config: Config, settings: Settings, result: LibraryRescrapeResult) -> None:
     """Have Plex read again the media a rescrape wrote in: it scans no image of an item it already knows.
 
@@ -1115,9 +1127,9 @@ def tell_plex_of_rescrape(config: Config, settings: Settings, result: LibraryRes
     from personalscraper.api.plex import PlexClient  # noqa: PLC0415 — loads only when a rescrape wrote
     from personalscraper.conf.plex_scope import library_settings  # noqa: PLC0415 — idem
 
-    written = [Path(action.path) for action in result.items if action.actions_taken]
+    written = folders_written(result)
     server = library_settings(config, settings)
-    if result.dry_run or not written or not server.plex_token:
+    if not written or not server.plex_token:
         return
     plex = PlexClient(server.plex_url, server.plex_token)
     for folder in written:

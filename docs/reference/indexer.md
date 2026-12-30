@@ -201,6 +201,12 @@ waited for a day, the crash recovery may put it back. The supervisor does what i
 six hours, then once a day after 12 failures), also after a restart; an index held by a scan counts for no failure.
 `library-doctor` counts what has waited for more than a day (`filings_unindexed`), corrections included.
 
+**An act that puts files in a filed folder with no filing beside it owes the same record** (`owe_written`): an image or a
+trailer the hourly pass obtained, « Rendre au dossier », a rescrape. The next cycle (one minute) reads that folder again,
+files and images included, and the pages are told; a cycle settles for 60 s, the rest waits for the next one.
+`tests/architecture/test_filed_folder_writers.py` names every act that takes a filed folder's lock and what tells the
+index of it: a new one without its line fails there.
+
 Once a day, and each hour while some are left, the supervisor also reads the files no pass has read
 (`read_unread_files`): 30 s at most, no lock held, never while a filing or a pipeline runs.
 

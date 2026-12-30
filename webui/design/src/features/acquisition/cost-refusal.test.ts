@@ -58,9 +58,14 @@ describe("the word of a search that kept nothing", () => {
       expect(filteredWord(refusals(causes), i18next.t)).toBe("rien de mieux"); // french-ok: the rendered word, asserted
     });
 
-  it.each([[{ language: 3 }], [{ over_size: 2, seeders: 1 }], [{ title: 3 }]])(
-    "%j stays the profile's: no limit accounts for it alone", (causes) => {
-      expect(filteredWord(refusals(causes), i18next.t)).toBe("hors profil"); // french-ok: the rendered word, asserted
+  it.each([
+    [{ language: 3 }, "hors profil"], // french-ok: the rendered word, asserted
+    // The profile refused none of these: their sentence never named it.
+    [{ over_size: 2, seeders: 1 }, "rien qui corresponde"], // french-ok: the rendered word, asserted
+    [{ title: 3 }, "rien qui corresponde"], // french-ok: the rendered word, asserted
+  ])(
+    "%j names no limit: none accounts for it alone", (causes, word) => {
+      expect(filteredWord(refusals(causes), i18next.t)).toBe(word);
       expect(costDoor(refusals(causes), i18next.t)).toBeNull();
       expect(costDoorBesideProfile(refusals(causes), i18next.t)).toBeNull();
     });

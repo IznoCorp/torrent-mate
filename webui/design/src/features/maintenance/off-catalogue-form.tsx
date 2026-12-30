@@ -107,7 +107,7 @@ export function CorrectionForm({ show, file }: { show: OffCatalogueShow; file: O
   const reading = isReading(targetOf(season, typed, file), settled === typed, isFetching);
   const ready = target !== null && settled === typed && !isFetching && preview !== undefined && preview.block === null;
   return (
-    <form className={creationForm()} data-part="off-catalogue/form" noValidate onSubmit={(event) => {
+    <form className={creationForm()} data-part="off-catalogue/form" data-unsent={typed === "" ? undefined : ""} noValidate onSubmit={(event) => {
       event.preventDefault();
       if (ready && !held) void correct(client, show, file, target, preview.seen);
     }}>

@@ -13,7 +13,12 @@ import { fillPendingEditsDoor, type PendingEditsDoor } from "../lib/pending-edit
 import { forgetDraft, sayDrawn } from "../lib/screen-draft";
 import { duringWrite } from "../lib/writes-under-way";
 
+const SOURCES = import.meta.glob("../features/**/*.tsx", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+
 let focused: unknown;
+/** What the page marks entered and not sent, and its fields of a new password. */
+let unsent: unknown;
+let passwords: { value: string }[];
 
 /** A layer of the frame: a screen, whose address a reload comes back to, or a window over it. */
 const layer = (part: string) => ({
@@ -23,8 +28,11 @@ const layer = (part: string) => ({
 beforeEach(() => {
   vi.useFakeTimers();
   focused = null;
+  unsent = null;
+  passwords = [{ value: "" }];
   const root = { style: { getPropertyValue: () => "", setProperty: () => undefined } };
   vi.stubGlobal("document", {
+    querySelector: () => unsent, querySelectorAll: () => passwords,
     get activeElement() { return focused; }, getElementById: () => null, documentElement: root,
   });
 });
@@ -87,6 +95,25 @@ describe("a calm moment", () => {
     expect(readCalm()).toBe(false);
     waiting = 0;
     expect(readCalm()).toBe(true);
+  });
+});
+
+describe("what a form of the page holds unsent", () => {
+  it("holds the reload, a new password included", () => {
+    unsent = {};
+    expect(readCalm()).toBe(false);
+    unsent = null;
+    expect(readCalm()).toBe(true);
+    passwords = [{ value: "" }, { value: "typed" }];
+    expect(readCalm()).toBe(false);
+  });
+
+  it.each([
+    "features/follow-rules/rule-screen.tsx", "features/acquisition/by-identifier.tsx",
+    "features/maintenance/off-catalogue-form.tsx", "features/maintenance/quarantine.tsx",
+    "features/library/selection-bar.tsx",
+  ])("%s marks it", (file) => {
+    expect(SOURCES[`../${file}`]).toContain("data-unsent={");
   });
 });
 

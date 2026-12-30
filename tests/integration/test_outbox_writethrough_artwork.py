@@ -175,6 +175,7 @@ def test_kind_derivation(tmp_path: Path) -> None:
     - ``backdrop.jpg``  → kind='fanart' (backdrop alias)
     - ``thumb.jpg``     → no outbox row inserted
     - ``random.jpg``    → no outbox row inserted
+    - ``season01-poster.jpg`` → no outbox row inserted: its show, with none of its own, was said to hold a poster
     """
     db_path = tmp_path / "library.db"
     conn = _open_db(db_path)
@@ -193,7 +194,7 @@ def test_kind_derivation(tmp_path: Path) -> None:
         ("backdrop.jpg", "fanart"),
     ]
     # Unrecognised stems: producer must skip publish_event so no row is created.
-    unrecognised_filenames = ["thumb.jpg", "random.jpg"]
+    unrecognised_filenames = ["thumb.jpg", "random.jpg", "season01-poster.jpg", "season-specials-poster.jpg"]
 
     for filename, expected_kind in whitelisted_cases:
         dest = target_dir / filename

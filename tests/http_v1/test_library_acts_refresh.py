@@ -62,8 +62,8 @@ _ACTS: Final[dict[str, tuple[_Said, ...]]] = {
     "reidentifyLibraryFolder": (_CORRECTED,),
     "resolveDecision": (_CORRECTED, *_FILING),
     "rescrapeJourney": (_CORRECTED, *_FILING),
-    # « Rendre au dossier ».
-    "returnQuarantined": ((_TOLD, f"{_TUNNELS}.quarantine:Quarantine.give_back"),),
+    # « Rendre au dossier »: the sheet, which reads the folder, at once; the list once the index holds the files.
+    "returnQuarantined": ((_TOLD, f"{_TUNNELS}.quarantine:Quarantine.give_back"), _FILED_LATER, _QUALITY_READ),
     "correctEpisode": ((_TOLD, f"{_EPISODES}._told"),),
     "undoEpisodeCorrection": ((_TOLD, f"{_EPISODES}._told"),),
     "dismissEpisodeCorrection": ((_TOLD, f"{_EPISODES}.dismiss"),),
@@ -73,7 +73,7 @@ _ACTS: Final[dict[str, tuple[_Said, ...]]] = {
     ),
     # The copy kept: the others are deleted.
     "keepLibraryFolder": (("LibraryItemsDeleted", f"{_DELETION}._delete_together"),),
-    "rescrapeMedia": (_SETTLED,),
+    "rescrapeMedia": (_SETTLED, _FILED_LATER, _QUALITY_READ),
     "runMaintenanceAction": (_SETTLED,),
     # What files a medium, now or once it is downloaded: a replacement is filed over the one it replaces.
     "askReplacement": _FILING,
@@ -108,7 +108,7 @@ _LEAVE_IT: Final = frozenset(
 _RUNS: Final[dict[RunKind, tuple[_Said, ...]]] = {
     RunKind.PIPELINE: _FILING,
     RunKind.TUNNEL: (_CORRECTED, *_FILING),
-    RunKind.RESCRAPE: (_SETTLED,),
+    RunKind.RESCRAPE: (_SETTLED, _FILED_LATER, _QUALITY_READ),
     RunKind.MAINTENANCE: (_SETTLED,),
     RunKind.ACT: (),
     RunKind.ACQUISITION: (),
@@ -128,6 +128,8 @@ _JOBS: Final[dict[JobId, tuple[_Said, ...]]] = {
     JobId.OWED_RETRY: (
         (_TOLD, "personalscraper.app.jobs.owed_retry:_tell_the_pages"),
         (_TOLD, "personalscraper.dispatch.post_maintenance:drain_and_tell"),
+        _FILED_LATER,
+        _QUALITY_READ,
     ),
     JobId.SUGGESTIONS_REFRESH: (),
     JobId.FOLLOW_DETECT: (),
