@@ -44,8 +44,14 @@ const INDEX_KEY = ["/api/v1/maintenance/index-health"];
 const WRONG_TONES: readonly (string | undefined)[] = ["alert", "warning"];
 const SWEEP_PENDING = "pending";
 
-/** One thing the badge counts: the section of the page it stands in, none where Maintenance draws it, and its row. */
-export type Attention = { section: string | null; row: () => FactRow };
+/**
+ * One thing the badge counts: the section of the page it stands in, none where Maintenance draws it, its row, and the
+ * page that holds what it counts where that is another one.
+ */
+export type Attention = { section: string | null; row: () => FactRow; page?: string };
+
+/** The figures of the index whose media another page lists: the library's « Sans identité » lines. */
+const LISTED_ON: Readonly<Record<string, string>> = { unidentified: "lib" };
 
 /**
  * What Système has to say, one entry a thing: the badge counts them, the page's first block draws them.
@@ -85,7 +91,7 @@ export function systemAttention(): Attention[] {
     }
     const answer = sharedQueryClient?.getQueryData<unknown>(key);
     for (const fact of replayed(Array.isArray(answer) ? (answer as One[]) : [])) {
-      if (WRONG_TONES.includes(factTone(fact))) said.push({ section, row: () => row(fact) });
+      if (WRONG_TONES.includes(factTone(fact))) said.push({ section, row: () => row(fact), page: LISTED_ON[fact.id] });
     }
   };
   add<Schemas["ServiceFact"]>(SERVICES_KEY, "services", serviceRow,

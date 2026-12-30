@@ -47,3 +47,15 @@ describe("the suggestion panel's meta (row 940)", () => {
     expect(zero.meta).toBe(i18next.t("panels.suggestion.metaRating", { facts: zero.facts, rating: "0,0" }));
   });
 });
+
+describe("a suggested series' panel", () => {
+  it("says that following it asks for every season already out", async () => {
+    await i18next.changeLanguage("fr");
+    const said = (kind: string): string => {
+      const suggestion = { id: "s1", title: "Silo", year: 2023, kind, ids: { tvdb: 1 }, why: { code: "similar_to_owned", titles: [], count: null }, rating: null };
+      return JSON.stringify(producerFor("suggestion")?.("0", { held: () => ({ suggestions: [suggestion], nextCursor: null }) } as never)?.blocs);
+    };
+    expect(said("show")).toContain(i18next.t("panels.add.unownedShow"));
+    expect(said("movie")).not.toContain(i18next.t("panels.add.unownedShow"));
+  });
+});

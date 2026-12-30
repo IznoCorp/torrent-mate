@@ -310,6 +310,8 @@ describe("« Corriger » on an identification the engine made alone", () => {
     const drawn = drawnScreen();
     expect(drawn).toContain("renomme le dossier et les fichiers"); // french-ok: the words of the catalogue
     expect(drawn).not.toContain("ne bougent pas"); // french-ok: the words this one replaces
+    // NO HEADING OVER NOTHING: « 0 fichier sera mis de côté », in bold, stood above that sentence.
+    expect(drawn).not.toContain(i18next.t("screens.resolution.former.heading", { count: 0 }));
   });
 
   it("folds the files of a show beyond the first ones, and names them all", async () => {

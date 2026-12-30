@@ -1,7 +1,8 @@
 // « À regarder », the first block of Système: what its badge counts, one row a thing.
 //
 // THE BADGE SENDS HERE AND THE PAGE IS LONG: a disk nearly full stands five screens down, behind the schedulers and
-// the runs. Each row is the one its section draws, and leads to that section, or to Maintenance for what a crash left.
+// the runs. Each row is the one its section draws, and leads to that section, to Maintenance for what a crash left, or to
+// the library for the titles no id names, which it lists.
 //
 // DRAWN ONLY WHEN THERE IS SOMETHING, and from the reads the page and its badge already make: one derivation with the
 // count (`./badge`), so the block holds as many rows as the badge says.
@@ -19,9 +20,9 @@ import { systemAttention, useSystemBadgeReads } from "./badge";
 export function AttentionBlock(): ReactElement | null {
   const { t } = useTranslation();
   useSystemBadgeReads();
-  const rows = systemAttention().map(({ section, row }): FactRow => ({
+  const rows = systemAttention().map(({ section, row, page }): FactRow => ({
     ...row(),
-    target: section === null ? { page: "maint" } : { "system-section": section },
+    target: page !== undefined ? { page } : section === null ? { page: "maint" } : { "system-section": section },
   }));
   if (rows.length === 0) return null;
   return (

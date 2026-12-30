@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
@@ -19,7 +22,10 @@ from personalscraper.app.store.store import AppStore, build_app_store
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.identity import MediaRef
+from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.i18n import Language
+from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.push.dispatch import DispatchReport, UnconfiguredPush
 
 _EVENT = TrackerDisabled(tracker="v3x", reason="unreachable", since=5)
@@ -119,6 +125,47 @@ def test_a_process_pushes_what_its_bus_carries(test_config: Config, push: _Push)
 
     assert [(account, m.code) for account, m in push.sent] == [("account-admin", "tracker.disabled")]
     assert push.built_with == ["/k/sa.json"]
+
+
+def test_an_arrival_is_named_as_the_library_names_it(test_config: Config, push: _Push) -> None:
+    """The push reads the title the screens say in ``library.db``; one the index does not hold keeps its folder's."""
+    _add_admin(test_config)
+    index_db = test_config.indexer.db_path
+    index_db.parent.mkdir(parents=True, exist_ok=True)
+    ensure_library_schema(index_db)
+    with closing(sqlite3.connect(index_db)) as conn, conn:
+        item = conn.execute(
+            "INSERT INTO media_item (kind, title, title_sort, category_id, canonical_provider, external_ids_json,"
+            " date_created, date_modified) VALUES ('show', 'Le Phare oublié', 'phare', 'tv_shows', 'tvdb', ?, 0, 0)",
+            ('{"tvdb": {"series_id": "800001", "episode_id": null}}',),
+        ).lastrowid
+        disk = conn.execute(
+            "INSERT INTO disk (uuid, label, mount_path, is_mounted) VALUES ('u', 'd', '/vol/d', 1)"
+        ).lastrowid
+        folder = conn.execute("INSERT INTO path (disk_id, rel_path) VALUES (?, 'series/Phare')", (disk,)).lastrowid
+        release = conn.execute("INSERT INTO media_release (item_id) VALUES (?)", (item,)).lastrowid
+        conn.execute(
+            "INSERT INTO media_file (release_id, path_id, filename, size_bytes, mtime_ns, scan_generation,"
+            " last_verified_at) VALUES (?, ?, 'x.mkv', 1, 1, 1, 1)",
+            (release, folder),
+        )
+    bus = EventBus()
+
+    handle = wiring.attach_push_relay(test_config, _settings(fcm_service_account_file="/k/sa.json"), bus)
+    for number in (800001, 800002):
+        bus.emit(
+            ItemDispatched(
+                item="The Forgotten Lighthouse (2021)",
+                target_disk=Path("/vol/d"),
+                category_id="tv_shows",
+                action="merged",
+                media_ref=MediaRef(tvdb_id=number),
+                episodes=((2, 3),),
+            )
+        )
+    handle.close()
+
+    assert [m.params["title"] for _account, m in push.sent] == ["Le Phare oublié", "The Forgotten Lighthouse"]
 
 
 def test_a_torrent_acquire_db_cannot_name_is_named_by_the_processs_client(test_config: Config, push: _Push) -> None:

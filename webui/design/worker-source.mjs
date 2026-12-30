@@ -5,8 +5,22 @@
 
 export const PLACEHOLDERS = ["__BUILD__", "__SHELL__", "__EXTRAS__", "__PUSH_TEXTS__"];
 
-// The `push` namespace of one catalogue: a push is worded on the device from the
-// same catalogue as every other string. Its GENERIC line is required — the worker
+// THE PARAMETERS THAT ARE AN ID, each with the catalogue nodes whose names the screens
+// show for it, the first that knows it wins. A push and the
+// System page then give one thing one name.
+// `features/account/notice-words.ts` reads this same table, for the notice kept of a push.
+export const PUSH_NAMES = {
+  job: ["screens.system.job"],
+  step: ["screens.run.step"],
+  tracker: ["settings.subjects"],
+  service: ["screens.system.service", "screens.system.dependency", "settings.subjects"],
+};
+
+// One node of a catalogue, by its dotted path; an empty one where it holds none.
+const nodeAt = (catalogue, path) => path.split(".").reduce((node, part) => node?.[part], catalogue) ?? {};
+
+// The `push` namespace of one catalogue, and the names of the ids a push carries (`names`):
+// a push is worded on the device from the same catalogue as every other string. Its GENERIC line is required — the worker
 // shows it for any code it cannot word, and a worker with nothing to show would
 // break iOS's rule that every push shows a notification.
 export function pushTexts(catalogue, name = "fr.json") {
@@ -14,7 +28,12 @@ export function pushTexts(catalogue, name = "fr.json") {
   if (!push || typeof push.generic?.title !== "string" || typeof push.generic?.body !== "string") {
     throw new Error(`build-worker: ${name} holds no push.generic title and body`);
   }
-  return push;
+  const names = Object.fromEntries(
+    Object.entries(PUSH_NAMES).map(([param, paths]) => [
+      param, Object.assign({}, ...paths.toReversed().map((path) => nodeAt(catalogue, path))),
+    ]),
+  );
+  return { ...push, names };
 }
 
 // The `push` namespace of every catalogue, by language: a push is worded in the

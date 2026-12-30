@@ -56,19 +56,13 @@ def test_a_replace_adds_nothing_whatever_its_folders_hold(tmp_path: Path) -> Non
     staged = _folder(tmp_path / "staging", _NAME, {f"{_SEASON}/Harbour S01E01.mkv": b"new"})
     in_place = _folder(tmp_path / "library", _NAME, {"film.mkv": b"old"})
 
-    assert (
-        _item._adds_media(
-            _spec(existing_action="replaced", transfer_fn=_FakeTransfer(success=True, destroyed=True)), staged, in_place
-        )
-        is False
-    )
+    assert _item._what_arrives(
+        _spec(existing_action="replaced", transfer_fn=_FakeTransfer(success=True, destroyed=True)), staged, in_place
+    ) == (False, ())
     # The same folders merged do add the episode: the replace alone answers False.
-    assert (
-        _item._adds_media(
-            _spec(existing_action="merged", transfer_fn=_FakeTransfer(success=True, destroyed=True)), staged, in_place
-        )
-        is True
-    )
+    assert _item._what_arrives(
+        _spec(existing_action="merged", transfer_fn=_FakeTransfer(success=True, destroyed=True)), staged, in_place
+    ) == (True, ((1, 1),))
 
 
 def test_the_episodes_a_later_choice_holds_are_not_an_arrival(config: Config, disk: Path, tmp_path: Path) -> None:

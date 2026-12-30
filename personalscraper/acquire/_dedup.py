@@ -53,7 +53,7 @@ class SearchOutcome:
     Returned by :meth:`TrackerRegistry.search_candidates`. It carries the un-ranked merged list plus
     enough bookkeeping for the failure taxonomy: an all-errored outcome is
     RETRYABLE (``trackers_unavailable``) whereas a clean zero-hit outcome is
-    TERMINAL (``no_candidates``) — see DESIGN §6.2.
+    CONCLUDED (``no_candidates``); the request stays queued either way.
 
     Attributes:
         results: Un-ranked, un-deduped list of every tracker result collected.

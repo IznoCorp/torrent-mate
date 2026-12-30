@@ -16,7 +16,7 @@ mapping is deliberate:
   known (a direct add, a folder dropped by hand, a follow whose provider gave none).
 
 A block's details are named as the engine writes them (``tracker``, ``threshold``, ``provider``,
-``size_bytes``) and served under the contract's names.
+``size_bytes``, or ``size_gb`` for a filing) and served under the contract's names.
 """
 
 from __future__ import annotations
@@ -113,7 +113,12 @@ _DETAIL_NAMES = {
     "ratio": "ratio",
     "provider": "provider",
     "size_bytes": "size",
+    "size_gb": "size",
 }
+
+#: The size a filing with no room wrote, in the binary gigabytes the engine measures a folder in.
+_SIZE_IN_GIB: Final = "size_gb"
+_BYTES_PER_GIB: Final = 1024**3
 
 #: The details served as numbers.
 _NUMERIC_DETAILS: Final = frozenset({"minimum_ratio", "ratio", "size"})
@@ -792,7 +797,7 @@ def _details(details: BlockDetails) -> dict[str, Any]:
         value = details.get(engine)
         if wire in _NUMERIC_DETAILS:
             if isinstance(value, int | float) and not isinstance(value, bool):
-                named[wire] = float(value)
+                named[wire] = float(value) * (_BYTES_PER_GIB if engine == _SIZE_IN_GIB else 1)
         elif isinstance(value, str):
             named[wire] = value
     return named

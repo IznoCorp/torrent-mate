@@ -109,7 +109,7 @@ The payload fields of every class, generated from the code:
 | `PipelinePaused` | `personalscraper.pipeline_events` | _(no fields)_ |
 | `PipelineResumed` | `personalscraper.pipeline_events` | _(no fields)_ |
 | `FilingProgressed` | `personalscraper.dispatch.events` | `item: str`, `disk: str`, `state: str`, `bytes_done: int \| None`, `bytes_total: int \| None` |
-| `ItemDispatched` | `personalscraper.dispatch.events` | `item: str`, `target_disk: Path`, `category_id: str`, `action: Literal['moved', 'merged', 'replaced']`, `target_path: Path \| None`, `media_ref: MediaRef \| None` |
+| `ItemDispatched` | `personalscraper.dispatch.events` | `item: str`, `target_disk: Path`, `category_id: str`, `action: Literal['moved', 'merged', 'replaced']`, `target_path: Path \| None`, `media_ref: MediaRef \| None`, `adds_media: bool`, `episodes: tuple[tuple[int, int], ...]` (the season and episode numbers the filing put in the library) |
 | `VerifyItemDone` | `personalscraper.verify.events` | `item: str`, `status: str`, `errors: list[str]`, `checks_passed: int`, `checks_total: int`, `error_codes: list[str]` |
 | `TrailerDownloaded` | `personalscraper.trailers.events` | `media_path: Path`, `trailer_path: Path`, `source_url: str` |
 | `DiskFullWarning` | `personalscraper.indexer.events` | `disk_path: Path`, `free_bytes: int`, `threshold_bytes: int` |
