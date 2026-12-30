@@ -127,6 +127,19 @@ def library_title(media_key: str | None, kind: MediumKind | None) -> str | None:
     return None if _library_titles is None else _library_titles.book().held(ids_of(media_key), kind)
 
 
+def library_poster(ref: MediaRef | None, kind: MediumKind) -> str | None:
+    """Read the poster file the library's folder of a medium holds.
+
+    Args:
+        ref: The medium, if known.
+        kind: A film or a show.
+
+    Returns:
+        Its address; ``None`` when no folder of that medium holds one.
+    """
+    return None if _library_titles is None else _library_titles.book().poster(ref, kind)
+
+
 def held_instead(store: AcquireStore, wanted: WantedItem | None, since: str | None) -> str | None:
     """Say which medium a torrent's corrected folder holds in place of the one it was grabbed for.
 

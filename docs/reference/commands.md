@@ -160,7 +160,7 @@ commands are the manual door.
 | `follow list` | Lists the followed series (`--all` includes the inactive). |
 | `follow remove` | Stops following a series, keeping its history (`--tvdb` or `--id`). |
 | `follow detect` | Detects the aired episodes of the followed series and queues them as wanted (`--dry-run`, `--series`). |
-| `follow backfill-metadata` | Fills the poster, overview and year of follows added before those fields existed (`--dry-run`). |
+| `follow backfill-metadata` | Fills the missing poster, overview and year of follows (`--dry-run`). |
 | `search` | The search pass: states the availability of the pending wanted items at the trackers (`--dry-run`, `--limit`/`-n`, `--followed-id`). |
 | `grab` | The grab loop: searches the trackers and adds the top-ranked exact-episode torrents (`--dry-run`, `--limit`/`-n`, `--followed-id`). `--dry-run` asks the trackers for the requests the grab would take, those a search found a release for, and nothing else. |
 | `acquisition-requeue` | Sends the `wanted` row of an item back to `pending` according to its journey state (`--hash`, `--dry-run`). |

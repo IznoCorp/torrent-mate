@@ -22,7 +22,8 @@ from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, Final, cast
 from urllib.parse import urlsplit
 
 import requests
@@ -67,11 +68,19 @@ from personalscraper.scraper.found_poster import (
     misses_background,
 )
 from personalscraper.scraper.held_images import best_of, images_showing
-from personalscraper.scraper.image_sources import UNREAD_DETAILS, MediumImages, ids_of, one_language, order_images
+from personalscraper.scraper.image_sources import (
+    UNREAD_DETAILS,
+    MediumImages,
+    as_artwork,
+    ids_of,
+    one_language,
+    order_images,
+)
 from personalscraper.scraper.video_frame import frame_of
 from personalscraper.written_files import WrittenFiles, media_named_by
 
 if TYPE_CHECKING:
+    from personalscraper.api.metadata._base import MediaDetails
     from personalscraper.api.metadata.registry import ProviderRegistry
 
 log = get_logger("artwork")
@@ -147,6 +156,29 @@ def build_lang_priority(preferred: str = "en") -> dict[str | None, int]:
     if preferred == "fr":
         return {"fr": 0, "en": 1}
     return {preferred: 0, "en": 1, "fr": 2}
+
+
+def poster_to_file(client: Any, details: MediaDetails, kind: str, *, artwork_language: str) -> str | None:
+    """Choose the poster of a medium not filed yet as its scrape will, from the provider that names it.
+
+    Args:
+        client: The provider's client, asked once more only when the details carry no poster in the wanted language.
+        details: What it said of the medium.
+        kind: ``"movie"`` or ``"show"``.
+        artwork_language: The ``scraper.artwork_language`` setting.
+
+    Returns:
+        The poster's address; ``None`` when the provider has none, or did not answer.
+    """
+    images = MediumImages(
+        cast("ProviderRegistry", SimpleNamespace(providers_for=lambda _capability: [client])),
+        MediaType.MOVIE if kind == "movie" else MediaType.TV,
+        {details.provider: str(details.provider_id)},
+        {"poster": [as_artwork(one) for one in details.images if one.type == "poster"]},
+        build_lang_priority(artwork_language),
+        one_language(details.original_language) if artwork_language == ORIGINAL_ARTWORK else None,
+    )
+    return next(images.addresses("poster"), None)
 
 
 def select_best_image(

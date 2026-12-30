@@ -192,6 +192,38 @@ def test_no_poster_and_a_failure_are_remembered_with_their_next_try(
         world.clock += 1
 
 
+def test_the_poster_kept_is_the_one_the_scrape_will_file(world: FollowWorld, tvdb: _Tvdb) -> None:
+    """The choice it is given names the poster, from the provider's client and details; a poster kept is not asked."""
+    asked: list[tuple[object, str]] = []
+
+    def choose(client: object, details: object, kind: str) -> str:
+        """Choose another poster than the first."""
+        asked.append((client, kind))
+        return "https://img.test/own.jpg"
+
+    tvdb.poster = _POSTER
+    service = FollowService(
+        open_store=world.open_store,
+        open_ownership=lambda: world.ownership,
+        app_store=world.app_store,
+        runs=world.runs,
+        owner=lambda: OWNER,
+        system=lambda: SYSTEM,
+        bus=world.bus,
+        clock=lambda: world.clock,
+        today=lambda: TODAY,
+        cadence=CADENCE,
+        clients=lambda: nullcontext((object(), tvdb)),
+        poster_of=choose,
+    )
+    _posters(service)
+    _until(lambda: _posters(service) == ["https://img.test/own.jpg"])
+    assert [_posters(service) for _ in range(3)] == [["https://img.test/own.jpg"]] * 3
+    service.close()
+
+    assert (asked, tvdb.asked) == ([(tvdb, "show")], 1)
+
+
 def test_no_wait_outlives_what_the_hourly_pass_keeps() -> None:
     """The pass drops a row of a medium the library does not hold this long after its last try: it is due by then."""
     assert _FILED_WITHIN_S >= 7 * DAY_S

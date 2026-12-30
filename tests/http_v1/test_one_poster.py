@@ -1,8 +1,7 @@
-"""One film, one poster: the library's tile and the torrent card draw the same image (preprod reading).
+"""One film, one poster: every screen draws its folder's file, the one Plex shows, once the folder holds one.
 
-The library's tile drew its folder's poster file, taken in the artwork language (English by default),
-and the torrent card drew the follow's poster, resolved in the metadata language (French): two posters
-for one film. Both now draw the follow's poster, the folder's file standing in where no follow holds one.
+The library's tile once drew that file and the torrent card the follow's address: two posters for one film. Both then
+drew the follow's, which was not the one Plex shows. The follow's stands in while no folder holds a file.
 """
 
 from __future__ import annotations
@@ -12,11 +11,12 @@ import sqlite3
 from pathlib import Path
 
 from personalscraper.acquire.follow_posters import poster_for, read_follow_posters
+from personalscraper.app.library.poster import poster_of_medium
 from personalscraper.app.library.reads import LibraryEntry
 from personalscraper.app.trackers.downloads import HeldPoster
+from personalscraper.http_v1.contract import V1_PREFIX
 from personalscraper.http_v1.models.downloads import _poster as card_poster
 from personalscraper.http_v1.models.library import _poster as tile_poster
-from personalscraper.http_v1.models.media import poster_of_medium
 
 #: An invented film: its provider number, and the two posters it has.
 _TMDB = 990101
@@ -48,8 +48,8 @@ def _acquire_db(tmp_path: Path, rows: list[tuple[dict[str, object], str, str | N
     return db_path
 
 
-def _entry(language_poster: str | None) -> LibraryEntry:
-    """A library entry of the film, its folder holding a poster file."""
+def _entry(language_poster: str | None, local_poster: bool = True) -> LibraryEntry:
+    """A library entry of the film, its folder holding a poster file or not."""
     return LibraryEntry(
         title="Invented Film",
         year=2031,
@@ -58,25 +58,31 @@ def _entry(language_poster: str | None) -> LibraryEntry:
         overview=None,
         ids={"tmdb": _TMDB},
         poster_url="https://image.tmdb.org/t/p/w780/nfo-first-thumb.jpg",
-        local_poster=True,
+        local_poster=local_poster,
         language_poster_url=language_poster,
     )
 
 
-def test_the_tile_draws_the_follow_poster_before_the_folder_file() -> None:
-    """A film a follow holds a poster for is drawn with it on its tile: the one its torrent card draws."""
-    assert tile_poster(_entry(_FRENCH)) == _FRENCH
+def test_the_tile_draws_the_folder_file_before_the_follow_poster() -> None:
+    """A film whose folder holds a file is drawn with it, whatever address its follow kept."""
+    assert tile_poster(_entry(_FRENCH)) == _FOLDER
 
 
-def test_the_tile_falls_back_to_the_folder_file() -> None:
-    """A film no follow holds a poster for is drawn with its folder's own file."""
-    assert tile_poster(_entry(None)) == _FOLDER
+def test_the_tile_falls_back_to_the_follow_poster() -> None:
+    """A film whose folder holds no file is drawn with its follow's poster."""
+    assert tile_poster(_entry(_FRENCH, local_poster=False)) == _FRENCH
+
+
+def test_the_folder_file_is_asked_where_the_interface_serves_it() -> None:
+    """The address the application writes is under the interface's own prefix."""
+    assert _FOLDER.startswith(f"{V1_PREFIX}/media/")
 
 
 def test_the_sheet_and_the_tile_share_the_derivation() -> None:
-    """The one derivation: the follow's poster, then the folder's file, then the provider URL."""
+    """The one derivation: the folder's file, then the follow's poster, then the provider URL."""
     ids = {"tmdb": _TMDB}
-    assert poster_of_medium("movie", ids, True, "https://provider/poster.jpg", _FRENCH) == _FRENCH
+    assert poster_of_medium("movie", ids, True, "https://provider/poster.jpg", _FRENCH) == _FOLDER
+    assert poster_of_medium("movie", ids, False, "https://provider/poster.jpg", _FRENCH) == _FRENCH
     assert poster_of_medium("movie", ids, True, "https://provider/poster.jpg", None) == _FOLDER
     assert poster_of_medium("movie", ids, False, "https://provider/poster.jpg", None) == "https://provider/poster.jpg"
 
@@ -96,13 +102,13 @@ class _Entry:
 
 
 def test_a_card_without_a_follow_poster_draws_what_the_tile_draws() -> None:
-    """A torrent whose follow holds no poster draws its medium as the library's tile does."""
+    """A torrent with no poster of its read draws its medium as the library's tile does."""
     held = HeldPoster(
         kind="movie", ids={"tmdb": _TMDB}, folder_poster=True, provider_url=None, language_poster_url=None
     )
 
     assert card_poster(_Entry(None, held)) == tile_poster(_entry(None)) == _FOLDER  # type: ignore[arg-type]
-    assert card_poster(_Entry(_FRENCH, held)) == tile_poster(_entry(_FRENCH)) == _FRENCH  # type: ignore[arg-type]
+    assert card_poster(_Entry(_FOLDER, held)) == tile_poster(_entry(_FRENCH)) == _FOLDER  # type: ignore[arg-type]
     assert card_poster(_Entry(None, None)) is None  # type: ignore[arg-type]
 
 
