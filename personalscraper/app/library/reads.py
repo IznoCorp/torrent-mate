@@ -94,8 +94,8 @@ class LibraryEntry:
         poster_url: The provider poster URL the NFO names, or ``None``.
         local_poster: Whether the folder holds a poster file of its own (a poster file seen, whatever
             ``poster_url`` says): the v1 image route serves it.
-        language_poster_url: The poster a follow of this medium holds, resolved in the metadata language:
-            the one its torrent card draws, shown before the folder's file; ``None`` when no follow holds one.
+        language_poster_url: The poster a follow of this medium holds, drawn when its folder holds no file; ``None``
+            when no follow holds one.
     """
 
     title: str
@@ -286,7 +286,7 @@ class LibraryReads:
             view: The aired catalogue and the ownership checker (shared: closed by its owner).
             sheets: The sheets, whose provider cache a show's seasons check an id against.
             clock: Epoch seconds; « today » for the aired counts.
-            language_posters: Reads the posters the follows hold (the metadata language's), once per
+            language_posters: Reads the posters the follows hold, once per
                 listing; none by default.
             language_synopses: Reads the synopses held in the metadata language for a listing's rows; none by
                 default.

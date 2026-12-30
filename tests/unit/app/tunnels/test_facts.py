@@ -22,6 +22,7 @@ from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.acquire.store import ConcreteAcquireStore, _FollowSubStore, build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.search_schedule import ScheduledPasses
+from personalscraper.app.library.one_title import TitleBook
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, Lane, RunKind, RunRequest, RunTrigger
 from personalscraper.app.tunnels.facts import (
     AcquireFacts,
@@ -1502,3 +1503,26 @@ def test_a_download_its_own_journey_filed_is_taken_not_passed_by() -> None:
     assert reader(["f" * 40]).never_taken == {"f" * 40}
     assert reader(["f" * 40], {"f" * 40: 50}).never_taken == set()
     assert reader(["f" * 40], {"f" * 40: 150}).never_taken == {"f" * 40}
+
+
+def test_a_card_draws_the_poster_its_folder_holds(test_config: Config) -> None:
+    """The library's own file, which Plex shows, goes before the address the follow kept."""
+    with _store(test_config) as store:
+        followed = _show(store)
+        store.follow.merge_metadata(followed, poster_url="https://img.test/kept.jpg", overview=None, year=None)
+        store.wanted.add(
+            WantedItem(
+                media_ref=MediaRef(tvdb_id=81189),
+                kind="episode",
+                status="pending",
+                enqueued_at=1,
+                season=1,
+                episode=1,
+                followed_id=followed,
+            )
+        )
+    [before] = _facts(test_config).open_acquisitions()
+    book = TitleBook({}, {("show", "tvdb", "81189"): "/folder.jpg"})
+    [after] = _facts(test_config, titles=SimpleNamespace(book=lambda: book)).open_acquisitions()
+
+    assert (before.poster, after.poster) == ("https://img.test/kept.jpg", "/folder.jpg")

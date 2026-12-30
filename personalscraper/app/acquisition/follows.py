@@ -70,7 +70,7 @@ from personalscraper.acquire.film_release import (
     followed_film_can_exist,
     released_at,
 )
-from personalscraper.acquire.metadata_enrich import FollowMetadata, enrich_follow_metadata
+from personalscraper.acquire.metadata_enrich import FollowMetadata, PosterChoice, enrich_follow_metadata
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
 from personalscraper.acquire.reconcile import ABSENT_SINCE, owned_for, release_landed
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
@@ -546,6 +546,7 @@ class FollowService:
         titles: OneTitle | None = None,
         journeys: FilmJourneys | None = None,
         read_show: Callable[[MediaRef, str, date], SeriesCatalog | None] | None = None,
+        poster_of: PosterChoice | None = None,
     ) -> None:
         """Build the service; nothing is opened until a call.
 
@@ -575,6 +576,7 @@ class FollowService:
             journeys: What the journeys say of a film; without it no film reads filed since it was asked.
             read_show: Reads a show at its provider now, for the ask of one that is over and held whole; without it
                 no ask is refused for that.
+            poster_of: Chooses a follow's poster as the scrape files it; ``None`` takes its provider's first.
         """
         self._read_show = read_show
         self._titles = titles
@@ -596,7 +598,9 @@ class FollowService:
         self._posters = (
             None
             if clients is None
-            else FollowPosterAsks(clients=clients, open_store=open_store, app_store=app_store, bus=bus, clock=clock)
+            else FollowPosterAsks(
+                clients=clients, open_store=open_store, app_store=app_store, bus=bus, clock=clock, poster_of=poster_of
+            )
         )
 
     def close(self) -> None:
@@ -2123,7 +2127,7 @@ class FollowService:
             aired=aired,
             owned=owned,
             ids=row.media_ref,
-            poster=card.poster_url if card is not None else None,
+            poster=book.poster(row.media_ref, row.kind) or (card.poster_url if card is not None else None),
             requesters=tuple(self._ref(one.account_id) for one in requesters),
             own_quality=own.floor if own is not None else None,
             quality=in_force.floor,

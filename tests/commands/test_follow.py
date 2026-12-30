@@ -793,10 +793,16 @@ class _BackfillArtwork:
     def __init__(self, type_: str, url: str) -> None:
         self.type = type_
         self.url = url
+        self.language = ""
+        self.vote_average = 0.0
 
 
 class _BackfillDetails:
     """Minimal MediaDetails stand-in carrying the three card fields."""
+
+    provider = "tvdb"
+    provider_id = "81189"
+    original_language = None
 
     def __init__(self, year: int, overview: str, poster_url: str, title: str = "Breaking Bad") -> None:
         self.year = year
