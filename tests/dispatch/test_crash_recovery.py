@@ -13,6 +13,7 @@ import logging
 import os
 import shutil
 import time
+import unicodedata
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -99,18 +100,20 @@ class TestMediaTreeSweep:
 
     @pytest.mark.parametrize("prefix", [DISPATCH_TMP_PREFIX, MERGE_TMP_PREFIX])
     def test_keeps_the_stage_of_a_medium_still_in_staging(self, tmp_path: Path, prefix: str) -> None:
-        """With ``resumable_from``, a stage named after a staged medium survives; any other goes.
+        """With ``resumable_from``, a stage named after a staged medium survives, however its disk spells it.
+
+        Any other goes.
 
         Regression (row 408, review 1): the sweep deleted the half copy a requeued tunnel resumes.
         """
         disk = tmp_path / "disk"
-        resumable = disk / _stage_name(prefix, disk / "movies" / "Movie (2024)")
+        resumable = disk / unicodedata.normalize("NFD", _stage_name(prefix, disk / "movies" / "Am\u00e9lie (2001)"))
         gone = disk / _stage_name(prefix, disk / "movies" / "Gone (2020)")
         for stage in (resumable, gone):
             stage.mkdir(parents=True)
             (stage / "partial.mkv").write_bytes(b"\x00" * 64)
         staging = tmp_path / "staging"
-        (staging / "movies" / "Movie (2024)").mkdir(parents=True)
+        (staging / "movies" / "Am\u00e9lie (2001)").mkdir(parents=True)
 
         cleaned = sweep_orphans([_media_tree_root(disk)], dry_run=False, resumable_from=staging)
 
@@ -129,7 +132,7 @@ class TestMediaTreeSweep:
             folder.mkdir(parents=True)
             (folder / "video.mkv").write_bytes(b"whole")
 
-        held = frozenset({show, stage, parked})
+        held = frozenset(map(str, (show, stage, parked)))
         with (
             patch("personalscraper.dispatch.crash_recovery.settle_cut_filings"),
             patch("personalscraper.dispatch.crash_recovery.held_by_commits", return_value=held),

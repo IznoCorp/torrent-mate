@@ -28,6 +28,7 @@ Coverage:
 
 from __future__ import annotations
 
+import os
 import shutil
 import sqlite3
 import threading
@@ -1494,15 +1495,16 @@ def test_a_new_medium_goes_on_onto_the_disk_that_holds_its_interrupted_copy(
     _rsync_available: None,
 ) -> None:
     """The half copied made its disk the less free of the two: the copy began again on another, the half left there."""
-    copied = 4 * 1024 * 1024
+    copied = 2 * _GB
     free = {str(disk): 1 * _GB for disk in char_disks}
     free[str(char_disks[0])] = 100 * _GB - copied // 2
     free[str(char_disks[1])] = 100 * _GB
     _patch_disk_usage(monkeypatch, free)
-    source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 2 * copied})
+    source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"one half, two halves"})
     films = char_disks[0] / char_config.category(CID.MOVIES).folder_name
     films.mkdir(parents=True, exist_ok=True)
-    _make_media_dir(char_disks[0], dispatch_tmp_dir(films / source.name).name, {"movie.mkv": b"\x00" * copied})
+    stage = _make_media_dir(char_disks[0], dispatch_tmp_dir(films / source.name).name, {"movie.mkv": b"one half"})
+    os.truncate(stage / "movie.mkv", copied)  # a sparse file: its size alone counts
     spec = _spec(existing_action="replaced", transfer_fn=_FakeTransfer(success=True, destroyed=False))
     index = MediaIndex(char_db_path, event_bus=EventBus())
     dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())

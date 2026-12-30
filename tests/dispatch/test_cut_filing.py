@@ -453,7 +453,8 @@ def test_a_parked_film_nothing_proves_is_kept_and_said_or_put_back_in_an_empty_p
 
     case = CASES["a film replaced"]
     source, filed = world.lay(case)
-    parked = world.write(replace_tmp_dirs(filed)[1], {"film.mkv": _video("older")}, case.category)
+    older = world.stage(case.category, case.name, {"film.mkv": _video("older")}, where="older")
+    parked = Path(shutil.copytree(older, replace_tmp_dirs(filed)[1]))
 
     assert world.file(source, case.category) == 0
     assert world.told("why") == [["step.dispatch.merge_backup_left", {"path": str(parked)}]]

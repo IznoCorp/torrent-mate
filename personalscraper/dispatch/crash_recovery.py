@@ -58,7 +58,7 @@ from personalscraper.core.dispatch_marks import (
     REPLACE_OLD_PREFIX,
 )
 from personalscraper.dispatch._transfer import force_rmtree, list_tree_entries, remove_emptied_tree
-from personalscraper.dispatch.commit_record import held_by_commits, settle_cut_filings
+from personalscraper.dispatch.commit_record import held_by_commits, settle_cut_filings, spelled
 from personalscraper.dispatch.copy_hold import copy_running, forget_ended_copy
 from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE, OP_MOVE
 from personalscraper.logger import get_logger
@@ -207,9 +207,9 @@ def stage_medium_name(entry_name: str, prefix: str) -> str:
         prefix: The marker it starts with.
 
     Returns:
-        The media name.
+        The media name, its accents composed: an HFS+ or NTFS disk gives them back decomposed.
     """
-    rest = entry_name[len(prefix) :]
+    rest = spelled(entry_name[len(prefix) :])
     if prefix in (DISPATCH_TMP_PREFIX, REPLACE_NEW_PREFIX, REPLACE_OLD_PREFIX, MERGE_TMP_PREFIX):
         length, sep, tail = rest.partition("_")
         if sep and length.isdigit() and tail[int(length) : int(length) + 1] == "_":
@@ -269,8 +269,21 @@ def merge_tmp_dir(dest: Path) -> Path:
     return dest.parent.parent / _stage_name(MERGE_TMP_PREFIX, dest)
 
 
+def _is_held(folder: Path, held: frozenset[str]) -> bool:
+    """Whether a commit that is not over holds a folder.
+
+    Args:
+        folder: The folder, as its disk spells it.
+        held: What those commits hold (:func:`held_by_commits`).
+
+    Returns:
+        Whether one does.
+    """
+    return spelled(str(folder)) in held
+
+
 def give_back_parked(
-    root: Path, held: frozenset[Path], *, name: str | None = None, destruction: DestructionPort | None = None
+    root: Path, held: frozenset[str], *, name: str | None = None, destruction: DestructionPort | None = None
 ) -> int:
     """Put a film a cut replacement parked back in its place, when that place is empty.
 
@@ -294,8 +307,8 @@ def give_back_parked(
         return 0
     for entry in parked:
         medium = stage_medium_name(entry.name, REPLACE_OLD_PREFIX)
-        length, _, rest = entry.name[len(REPLACE_OLD_PREFIX) :].partition("_")
-        if (name is not None and medium != name) or not length.isdigit() or entry in held:
+        length, _, rest = spelled(entry.name[len(REPLACE_OLD_PREFIX) :]).partition("_")
+        if (name is not None and medium != spelled(name)) or not length.isdigit() or _is_held(entry, held):
             continue
         original = root / rest[: int(length)] / medium
         try:
@@ -363,7 +376,7 @@ def sweep_orphans(
     total = 0
     found: list[Path] = []
     data_dir = config.paths.data_dir if config is not None else None
-    held: frozenset[Path] = frozenset()
+    held: frozenset[str] = frozenset()
     if not dry_run and isinstance(data_dir, Path):
         # What a cut filing left is told by its record, before any rule that only knows names.
         settle_cut_filings(data_dir)
@@ -602,13 +615,13 @@ def _staged_media_names(staging: Path) -> frozenset[str]:
         staging: The staging root.
 
     Returns:
-        The media folder names, whatever their category; empty when the tree cannot be read.
+        The media folder names, their accents composed, whatever their category; empty when the tree cannot be read.
     """
     names: set[str] = set()
     try:
         for category in staging.iterdir():
             if category.is_dir():
-                names.update(media.name for media in category.iterdir() if media.is_dir())
+                names.update(spelled(media.name) for media in category.iterdir() if media.is_dir())
     except OSError as exc:
         log.warning("orphan_scan_failed", path=str(staging), error=str(exc))
     return frozenset(names)
@@ -622,7 +635,7 @@ def _sweep_media_tree(
     staged: frozenset[str] = frozenset(),
     destruction: DestructionPort | None = None,
     left: list[Path] | None = None,
-    held: frozenset[Path] = frozenset(),
+    held: frozenset[str] = frozenset(),
 ) -> int:
     """Sweep a ``<root>/<category>/<media>`` tree for its media-level artifacts.
 
@@ -660,7 +673,7 @@ def _sweep_media_tree(
         if stage_rule is not None:
             # A dispatch stage beside the categories: removed whole, never walked as a category,
             # unless its medium is still staged (a dispatch will resume the copy).
-            if category in held or stage_medium_name(category.name, stage_rule.marker) in staged:
+            if _is_held(category, held) or stage_medium_name(category.name, stage_rule.marker) in staged:
                 log.info("orphan_kept", path=str(category), kind="tmp_dispatch")
                 continue
             if copy_running(category):
@@ -684,7 +697,7 @@ def _sweep_media_tree(
                         count += _remove_dir(media, root, dry_run=dry_run, kind="tmp_dispatch", destruction=destruction)
                 elif rule.shape is Shape.MEDIA_SUBDIR:
                     subdir = media / rule.marker
-                    if subdir.exists() and media not in held:
+                    if subdir.exists() and not _is_held(media, held):
                         count += _recover_merge_backup(
                             media, subdir, root, dry_run=dry_run, destruction=destruction, left_backups=left
                         )

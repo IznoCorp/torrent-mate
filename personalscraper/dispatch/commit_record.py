@@ -576,19 +576,21 @@ def cut_filing_of(data_dir: Path, source: Path, journey: str) -> Commit | None:
     return None
 
 
-def held_by_commits(data_dir: object) -> frozenset[Path]:
+def held_by_commits(data_dir: object) -> frozenset[str]:
     """The folders of the disks that belong to a commit not over: nothing else may move or remove them.
 
     Args:
         data_dir: The environment's data directory; anything but a path (a test's stand-in) holds none.
 
     Returns:
-        Their library folders, stages and parked films.
+        Their library folders, stages and parked films, their accents composed (:func:`spelled`).
     """
     if not isinstance(data_dir, Path):
         return frozenset()
     waiting = [commit for _record, commit in _records(data_dir) if not commit.settled]
-    return frozenset(path for one in waiting for path in (one.dest, one.stage, one.parked) if path is not None)
+    return frozenset(
+        spelled(str(path)) for one in waiting for path in (one.dest, one.stage, one.parked) if path is not None
+    )
 
 
 def _disk_there(commit: Commit) -> bool:
