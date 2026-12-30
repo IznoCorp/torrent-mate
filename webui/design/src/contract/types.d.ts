@@ -5183,7 +5183,7 @@ export interface components {
              * @enum {string|null}
              */
             outcome: "done" | "kept" | "refused" | "interrupted" | null;
-            /** @description on `kept`, a `LibraryDeletion` reason, or for `delete_quarantined` a `QuarantineKept`, or for `return_quarantined` why some of the files are still kept, the others being back (`not_moved`, else `episode_gone`, else `episode_unsure`, else `names_another`); on `refused`, a refusal code; on `interrupted`, `internal` when it failed on the way; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise */
+            /** @description on `kept`, a `LibraryDeletion` reason, or for `delete_quarantined` a `QuarantineKept`, or for `return_quarantined` why some of the files are still kept, the others being back (`not_moved`, else `episode_gone`, else `episode_unsure`, else `names_another`); on `refused`, a refusal code; on `interrupted`, `internal` when it failed on the way, `library.deletion_cut_short` when the process of a deletion stopped with videos of the medium still there (`videosLeft`), said a week or until the medium is gone or filed again; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise */
             reason: string | null;
             /** @description on `seed_owed`: when the seeding owed is met, Unix-epoch seconds */
             owedUntil: number | null;
@@ -5193,6 +5193,10 @@ export interface components {
             foldersDeleted: number;
             /** @description on `kept`: how many of its folders are still on the disks with part of their files gone, their removal having failed on the way */
             foldersPartlyDeleted: number;
+            /** @description on `library.deletion_cut_short`: how many of the medium's videos are still on the disks; null otherwise */
+            videosLeft: number | null;
+            /** @description on `library.deletion_cut_short`: how many there were before the deletion; null otherwise */
+            videosBefore: number | null;
             /** @description whether folders went that Plex is told of apart, after the act ended: its scan can last as long as a large copy, and the medium leaves Plex once it is over */
             plexFollows: boolean;
             /** @description the library medium it acts on; null for any other act */

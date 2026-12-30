@@ -1342,6 +1342,23 @@ class TestLiftWatch:
 
         assert looks == ["looked"]
 
+    @pytest.mark.parametrize("tunnels", [True, False])
+    def test_the_loop_settles_the_deletions_cut_short(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch, tunnels: bool
+    ) -> None:
+        """A deletion whose process died is looked at each watch cycle, the tunnels on or off."""
+        from personalscraper.app.library.deleting import LibraryDeletion
+
+        looks: list[str] = []
+        with patch.object(LibraryDeletion, "settle_cut_short", lambda _self, actor: looks.append(actor.account_id)):
+            self._boot(
+                cli_runner,
+                self._config(test_config, monkeypatch, tunnels=tunnels),
+                during=lambda supervisor: supervisor.tick_left_asks(),
+            )
+
+        assert len(looks) == 1
+
     def test_the_tunnels_on_tell_the_index_what_it_is_owed(
         self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
     ) -> None:

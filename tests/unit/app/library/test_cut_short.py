@@ -58,8 +58,8 @@ class _Kill:
 
         Args:
             count: Which call ends the process, from one.
-            names: The calls counted, among ``unlink``, ``rmdir``, ``folders`` (one a media folder), ``rows`` (the index rows' removal), ``files`` (a
-                copy's) and ``plex``.
+            names: The calls counted, among ``unlink``, ``rmdir``, ``folders`` (one a media folder), ``rows`` (the
+                index rows' removal), ``files`` (a copy's) and ``plex``.
         """
         done = 0
 

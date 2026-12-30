@@ -120,6 +120,16 @@ export function isOpenAct(act: QueuedAct): boolean {
   return act.state !== "settled";
 }
 
+/**
+ * Whether a deletion stopped half way, with videos still there: it waits for the person to finish it.
+ *
+ * @param act The act.
+ * @returns True while the server says how many remain.
+ */
+export function isCutShort(act: QueuedAct): boolean {
+  return act.reason === "library.deletion_cut_short" && act.videosLeft !== null;
+}
+
 /** The refusals that mean the medium, or the correction, is no longer what was confirmed. */
 const CHANGED: readonly string[] = [
   "library.folders_changed", "media.ambiguous", "library.folder_unreadable", "library.correction_gone",
@@ -188,6 +198,10 @@ export function endWords(act: QueuedAct): string {
     // THESE SAY THEMSELVES THAT NOTHING WAS DONE; the changed one has its own words, which do not.
     const saysIt = CHANGED.includes(String(reason)) && reason !== "library.folders_changed";
     return say(saysIt ? "end.refusedSaid" : "end.refused", { title, reason: refusedBecause(act) });
+  }
+  if (isCutShort(act)) {
+    const which = verb === "keep_folder" ? "keep_folder" : "delete_library";
+    return say(`end.cutShort.${which}`, { title, count: act.videosLeft ?? 0, before: act.videosBefore ?? 0 });
   }
   return say("end.interrupted", { title });
 }

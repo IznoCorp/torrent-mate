@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import threading
 
 import pytest
 from fastapi import FastAPI
 
 from personalscraper.app.composition import build_app_services
+from personalscraper.app.library.deleting import LibraryDeletion
 from personalscraper.app.services import AppServices
 from personalscraper.app.system.components import LeaseWatch
 from personalscraper.conf.models.config import Config
@@ -86,3 +88,22 @@ def test_lifespan_watches_the_supervisors_lease(test_config: Config, monkeypatch
     asyncio.run(enter())
 
     assert (order, closed) == (["start", "stop"], [True])
+
+
+def test_the_start_settles_the_deletions_cut_short(test_config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A web process that died while it deleted looks at it as it starts; a failure stops nothing."""
+    looked = threading.Event()
+
+    def failing(_self: LibraryDeletion, _actor: object) -> int:
+        looked.set()
+        raise OSError("the disk")
+
+    monkeypatch.setattr(LibraryDeletion, "settle_cut_short", failing)
+    v1_app = FastAPI()
+    v1_app.state.services = _recording(build_app_services(test_config, _settings(), event_bus=EventBus()), [])
+
+    async def enter() -> None:
+        async with v1_lifespan(v1_app):
+            assert await asyncio.to_thread(looked.wait, 5)
+
+    asyncio.run(enter())

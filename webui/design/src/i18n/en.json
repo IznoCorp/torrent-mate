@@ -5630,6 +5630,12 @@
       "refusedPlain": "The server refused it when its turn came.",
       "changed": "Its content is no longer what you confirmed: read it again, then decide.",
       "interrupted": "“{{title}}”: request interrupted part-way, with no known end. Look at this medium before trying again.",
+      "cutShort": {
+        "delete_library_one": "“{{title}}”: the deletion was cut short. {{count}} video of {{before}} is still there. Delete this medium again to finish.",
+        "delete_library_other": "“{{title}}”: the deletion was cut short. {{count}} videos of {{before}} are still there. Delete this medium again to finish.",
+        "keep_folder_one": "“{{title}}”: the deletion of the other folders was cut short. {{count}} of their {{before}} videos is still there. Choose the folder to keep again to finish.",
+        "keep_folder_other": "“{{title}}”: the deletion of the other folders was cut short. {{count}} of their {{before}} videos are still there. Choose the folder to keep again to finish."
+      },
       "return_quarantined": "The files of “{{title}}” are back in their folder.",
       "reclassify_staged": "“{{title}}” is filed outside the media: it leaves the acquisitions.",
       "restore_reclassified": "“{{title}}” is back in the acquisitions.",

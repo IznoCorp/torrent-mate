@@ -133,6 +133,13 @@ describe("the end of an act", () => {
     ["a code no words know", ended({ outcome: "refused", reason: "no.such" }),
       () => say("end.refused", { title: "Voyage", reason: say("end.refusedPlain") })],
     ["interrupted", ended({ outcome: "interrupted" }), () => say("end.interrupted", { title: "Voyage" })],
+    ["a deletion cut short, with what remains and how to finish it",
+      ended({ outcome: "interrupted", reason: "library.deletion_cut_short", videosLeft: 5, videosBefore: 8 }),
+      () => i18next.t("acts.end.cutShort.delete_library", { title: "Voyage", count: 5, before: 8 })],
+    // « Supprimez ce média » WOULD DELETE THE FOLDER KEPT: the other folders' act has its own words.
+    ["the other folders' deletion cut short",
+      ended({ verb: "keep_folder", outcome: "interrupted", reason: "library.deletion_cut_short", videosLeft: 1, videosBefore: 1 }),
+      () => i18next.t("acts.end.cutShort.keep_folder", { title: "Voyage", count: 1, before: 1 })],
     ["kept", ended({ outcome: "kept", reason: "disk_unreachable" }),
       () => say("end.kept", { title: "Voyage", reason: i18next.t("verbs.library.delete.keptDiskUnreachable") })],
     ["kept with a folder half gone", ended({ outcome: "kept", reason: "failed", foldersPartlyDeleted: 1 }),
@@ -160,6 +167,12 @@ describe("where an act is shown", () => {
     expect(showsAct(ACT, { verbs: ["discard_staged"] })).toBe(false);
     expect(showsAct(ACT, { of: { tmdb: 7 } })).toBe(true);
     expect(showsAct(ACT, { of: { tmdb: 8, tvdb: 7 } })).toBe(false);
+  });
+
+  it("keeps a deletion cut short beside « Supprimer » for as long as it is listed, where another end leaves after an hour", () => {
+    const old = { outcome: "interrupted" as const, settledAt: Date.now() / 1000 - 5 * 3600 };
+    expect(showsAct(ended(old), { of: { tmdb: 7 } })).toBe(false);
+    expect(showsAct(ended({ ...old, reason: "library.deletion_cut_short", videosLeft: 2, videosBefore: 4 }), { of: { tmdb: 7 } })).toBe(true);
   });
 
   // « Friends (1994) · Gardé » stood in the quarantine 26 minutes after its entry was deleted (dev, 2026-12-29).

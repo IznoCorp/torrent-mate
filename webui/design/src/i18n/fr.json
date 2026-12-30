@@ -5630,6 +5630,12 @@
       "refusedPlain": "Le serveur l'a refusée à son tour.",
       "changed": "Son contenu n'est plus celui que vous aviez confirmé : relisez-le, puis décidez.",
       "interrupted": "« {{title}} » : demande interrompue en cours de route, sans fin connue. Regardez ce média avant de recommencer.",
+      "cutShort": {
+        "delete_library_one": "« {{title}} » : la suppression a été coupée en route. {{count}} vidéo sur {{before}} est toujours là. Supprimez ce média de nouveau pour finir.",
+        "delete_library_other": "« {{title}} » : la suppression a été coupée en route. {{count}} vidéos sur {{before}} sont toujours là. Supprimez ce média de nouveau pour finir.",
+        "keep_folder_one": "« {{title}} » : la suppression des autres dossiers a été coupée en route. {{count}} de leurs vidéos sur {{before}} est toujours là. Choisissez de nouveau le dossier à garder pour finir.",
+        "keep_folder_other": "« {{title}} » : la suppression des autres dossiers a été coupée en route. {{count}} de leurs vidéos sur {{before}} sont toujours là. Choisissez de nouveau le dossier à garder pour finir."
+      },
       "return_quarantined": "Les fichiers de « {{title}} » sont de retour dans leur dossier.",
       "reclassify_staged": "« {{title}} » est rangé hors des médias : il quitte les acquisitions.",
       "restore_reclassified": "« {{title}} » est de retour dans les acquisitions.",

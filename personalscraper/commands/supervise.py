@@ -602,13 +602,13 @@ def supervise(ctx: typer.Context) -> None:
 
         def end_what_was_left() -> None:
             """End what no one answers any more; mend what a deletion or an earlier version left on the journeys."""
+            settle_cut_deletions()  # first: it never raises, so nothing below can keep it from its look
             services.acquisition.follows.end_left_asks()
             with suppress(AppForbidden):  # an instance that writes nothing leaves them as they are
                 services.tunnels.decisions.release_deleted_folders()
                 services.tunnels.decisions.end_left_corrections(services.credentials.system_actor())
                 services.tunnels.tunnels.take_up_stranded_corrections(services.credentials.system_actor())
                 services.tunnels.tunnels.ask_left_behind(services.credentials.system_actor())
-            settle_cut_deletions()
 
         supervisor.attach_left_asks(end_what_was_left)
         journeys = FilmJourneys(config.app_db_path)

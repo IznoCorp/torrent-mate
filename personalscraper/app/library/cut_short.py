@@ -53,7 +53,7 @@ from personalscraper.core.delete_permit import ALLOW
 from personalscraper.core.identity import ItemId
 from personalscraper.core.listed_absent import absence, listed_absent
 from personalscraper.core.path_forms import fold_text
-from personalscraper.indexer.deletion import _publish_deleted, clear_leavings, forget_copy_files, remove_items
+from personalscraper.indexer.deletion import clear_leavings, forget_copy_files, remove_items, tell_gone
 from personalscraper.indexer.destructive_journal import (
     FAILED_PREFIX,
     OP_DELETE,
@@ -298,7 +298,7 @@ class _Settling:
             _Later: It still holds one of them.
         """
         for one in found:
-            _publish_deleted(one.begun.folder, "deletion cut short", self._deletion._index_db)
+            tell_gone(one.begun.folder, self._deletion._index_db)
         self._deletion._drain_outbox()
         if self._still_live(found):
             raise _Later("the index did not retire every file")

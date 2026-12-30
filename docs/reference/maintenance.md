@@ -77,6 +77,18 @@ the per-item `details` and `errors`, and `unread` (the disks and folders the pas
 - refuses, through the sandbox guard, a path outside the environment's own marked roots when the environment is a sandbox;
   that counts as an error, not a deletion.
 
+**A medium's deletion whose process dies half way is settled by what the disks show** (`app/library/cut_short.py`). The
+page's deletion, « garder ce dossier » and `library-keep-best-copy` write a line (`begun_deletion`, `app.db`) with the
+folders and their videos, and what Plex will be owed, before the first unlink; it is forgotten once the index rows are
+gone. The supervisor at each watch cycle, and the web process as it starts, take a line whose folder locks are free:
+
+- a folder with no video of the medium left loses its leavings, listed one by one, and the index row goes with the last;
+- the gone files of a medium with videos left leave the index, Plex is told, and NO VIDEO IS DELETED: an act
+  `interrupted` (`library.deletion_cut_short`) says how many remain, a week or until the medium is gone or filed again;
+- a disk away or a folder that cannot be read settles nothing; a file that came since leaves the folder as it is.
+
+A replacement cut short is the dispatch's own (`dispatch/crash_recovery.py`).
+
 ## `rescraper.py`
 
 Targeted repairs of items already in the library. For each item it detects what is needed, resolves a provider id, fetches
