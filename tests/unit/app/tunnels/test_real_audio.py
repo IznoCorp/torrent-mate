@@ -64,6 +64,9 @@ _ONE, _TWO = "Saison 01/S01E01 - Pilot.mkv", "Saison 01/S01E02 - Two.mkv"
     [
         pytest.param(_BOTH, [], _VF, AudioVerdict.PRESENT, id="french-among-others"),
         pytest.param([Track("fr-CA")], [], _VF, AudioVerdict.PRESENT, id="french-of-a-region"),
+        pytest.param([Track("French")], [], _VF, AudioVerdict.PRESENT, id="french-in-full"),
+        pytest.param([Track("unknown")], [], _VF, AudioVerdict.UNKNOWN, id="a-word-for-nothing"),
+        pytest.param([Track("klingon")], [], _VF, AudioVerdict.ABSENT, id="an-unknown-word-is-never-french"),
         pytest.param([Track("und", "VFF")], [], _VF, AudioVerdict.PRESENT, id="untagged-titled-french"),
         pytest.param(_ENGLISH, [], _VF, AudioVerdict.ABSENT, id="english-alone"),
         pytest.param(_ENGLISH, [Track("fre")], _VF, AudioVerdict.ABSENT, id="subtitles-are-no-french-audio"),

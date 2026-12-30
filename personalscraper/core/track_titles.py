@@ -13,6 +13,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final
 
+from personalscraper.core.languages import LANGUAGE_NAMES
+
 __all__ = ["NOT_SAID", "ORIGINAL", "SaidLanguage", "said_by_title"]
 
 
@@ -35,21 +37,13 @@ ORIGINAL: Final = SaidLanguage(original=True)
 #: French dubs: never the original version.
 _DUBS: Final[frozenset[str]] = frozenset({"vf", "vff", "vfq", "vfi", "vfb", "truefrench"})
 
-#: A language's names, in English and in French, without accents. Its names alone and the codes no title writes for
-#: anything else: « dan », « ita » or « es » (« DTS-ES ») are other words too.
+#: What a title's words say of a language: its names (:data:`~personalscraper.core.languages.LANGUAGE_NAMES`), and those
+#: a title alone is read for, without accents. The codes no title writes for anything else: « dan », « ita » or « es »
+#: (« DTS-ES ») are other words too.
 _NAMES: Final[Mapping[str, str]] = {
-    **dict.fromkeys((*_DUBS, "vof", "french", "francais", "francaise", "quebecois", "fr", "fre", "fra"), "fr"),
-    **dict.fromkeys(("english", "anglais", "anglaise", "british", "eng"), "en"),
-    **dict.fromkeys(("german", "allemand"), "de"),
-    **dict.fromkeys(("spanish", "espagnol"), "es"),
-    **dict.fromkeys(("italian", "italien"), "it"),
-    **dict.fromkeys(("japanese", "japonais"), "ja"),
-    **dict.fromkeys(("korean", "coreen"), "ko"),
-    **dict.fromkeys(("chinese", "chinois"), "zh"),
-    **dict.fromkeys(("portuguese", "portugais"), "pt"),
-    **dict.fromkeys(("dutch", "neerlandais"), "nl"),
-    **dict.fromkeys(("russian", "russe"), "ru"),
-    **dict.fromkeys(("danish", "danois"), "da"),
+    **LANGUAGE_NAMES,
+    **dict.fromkeys((*_DUBS, "vof", "francaise", "quebecois", "fr", "fre", "fra"), "fr"),
+    **dict.fromkeys(("anglaise", "british", "eng"), "en"),
 }
 
 #: « EN » is English in capitals, or as a tag at the head (« en-gb »): in small letters it is a French word.

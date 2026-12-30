@@ -291,6 +291,34 @@ def test_a_body_failing_outside_a_kernel_blocks_its_tunnel(store: AppStore, test
     assert "the torrent client is unreachable" in str(tunnel.block_details["error"])
 
 
+def test_a_store_held_by_another_leaves_the_tunnel_on_its_way(store: AppStore, test_config: Config) -> None:
+    """A lock that outlasts the store's wait is nothing for a person to decide: the supervisor starts it again."""
+    request = _running_tunnel(store)
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    held = test_config.paths.data_dir / "held.db"
+    other, waiting = sqlite3.connect(held), sqlite3.connect(held, timeout=0)
+
+    @contextmanager
+    def busy(config: Config, settings: object) -> Iterator[Mapping[Rung, RungKernel]]:
+        other.execute("BEGIN IMMEDIATE")
+        waiting.execute("BEGIN IMMEDIATE")
+        yield {}  # pragma: no cover — never reached
+
+    code = worker.run_request(
+        request.uid,
+        config=test_config,
+        settings=None,  # type: ignore[arg-type] — the fake opener never reads it
+        store=store,
+        bodies=worker.Bodies(tunnel=worker.tunnel_body(busy)),  # type: ignore[arg-type] — idem
+    )
+    other.close()
+    waiting.close()
+
+    assert code == worker.FAILED_EXIT
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None and (tunnel.state, tunnel.blocks) == (TunnelState.QUEUED, [])
+
+
 def test_a_tunnel_unreadable_before_it_climbs_is_blocked(
     store: AppStore, test_config: Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:

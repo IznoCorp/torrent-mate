@@ -222,7 +222,8 @@ def test_the_newer_language_field_is_read_where_the_older_one_is_left_out(tmp_pa
         + _track(2, 2, "A_AC3", _element(ietf, "en-US"))
         + _track(3, 2, "A_AC3", _element("536E", "Anglais"))
         + _track(4, 17, "S_TEXT/UTF8", _element(ietf, "en"))
-        + _track(5, 2, "A_AC3", _element(language, "en")),
+        + _track(5, 2, "A_AC3", _element(language, "en"))
+        + _track(6, 2, "A_AC3", _element(language, "unknown"), _element(ietf, "fr-FR")),
     )
     seek = _element("53AB", bytes.fromhex("1654AE6B"))
     at = len(_element("114D9B74", _element("4DBB", seek + _element("53AC", 0))))
@@ -238,6 +239,7 @@ def test_the_newer_language_field_is_read_where_the_older_one_is_left_out(tmp_pa
         ("audio", None, "en-US", None),
         ("audio", None, None, "Anglais"),
         ("audio", "en", "en", None),  # written, where MediaInfo makes the same one up
+        ("audio", "unknown", "fr-FR", None),
         ("subtitle", None, "en", None),
     ]
 
