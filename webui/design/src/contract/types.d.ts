@@ -5188,7 +5188,7 @@ export interface components {
              * @enum {string|null}
              */
             outcome: "done" | "kept" | "refused" | "interrupted" | null;
-            /** @description on `kept`, a `LibraryDeletion` reason, or for `delete_quarantined` a `QuarantineKept`, or for `return_quarantined` why some of the files are still kept, the others being back (`not_moved`, else `episode_gone`, else `episode_unsure`, else `names_another`); on `refused`, a refusal code; on `interrupted`, `internal` when it failed on the way; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise */
+            /** @description on `kept`, a `LibraryDeletion` reason, or for `delete_quarantined` a `QuarantineKept`, or for `return_quarantined` why some of the files are still kept, the others being back (`not_moved`, else `episode_gone`, else `episode_unsure`, else `names_another`); on `refused`, a refusal code; on `interrupted`, `internal` when it failed on the way, `library.deletion_cut_short` when the process of a deletion stopped with something of what was to go still there (`videosLeft`, `foldersLeft`), said a week or until it is gone or the medium filed again; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise */
             reason: string | null;
             /** @description on `seed_owed`: when the seeding owed is met, Unix-epoch seconds */
             owedUntil: number | null;
@@ -5198,6 +5198,16 @@ export interface components {
             foldersDeleted: number;
             /** @description on `kept`: how many of its folders are still on the disks with part of their files gone, their removal having failed on the way */
             foldersPartlyDeleted: number;
+            /** @description on `library.deletion_cut_short`: how many of the videos that were to go are still on the disks, 0 when only `foldersLeft` are; null otherwise */
+            videosLeft: number | null;
+            /** @description on `library.deletion_cut_short`: how many there were before the deletion; null otherwise */
+            videosBefore: number | null;
+            /** @description on `library.deletion_cut_short`: the folders that stay with files the application does not delete, each `<disk>:<category>/<media folder>`; empty otherwise */
+            foldersLeft: string[];
+            /** @description on `library.deletion_cut_short`, for a `keep_folder`: the folder kept, named the same; null otherwise */
+            folderKept: string | null;
+            /** @description on `library.deletion_cut_short`: whether files came in those folders since, which deleting them again would take too; false otherwise */
+            filedAgain: boolean;
             /** @description whether folders went that Plex is told of apart, after the act ended: its scan can last as long as a large copy, and the medium leaves Plex once it is over */
             plexFollows: boolean;
             /** @description the library medium it acts on; null for any other act */

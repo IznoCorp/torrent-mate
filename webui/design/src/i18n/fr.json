@@ -5653,6 +5653,17 @@
       "refusedPlain": "Le serveur l'a refusée à son tour.",
       "changed": "Son contenu n'est plus celui que vous aviez confirmé : relisez-le, puis décidez.",
       "interrupted": "« {{title}} » : demande interrompue en cours de route, sans fin connue. Regardez ce média avant de recommencer.",
+      "cutShort": {
+        "delete_library_one": "« {{title}} » : la suppression a été coupée en route. {{count}} vidéo sur {{before}} est toujours là. Supprimez ce média de nouveau pour finir.",
+        "delete_library_other": "« {{title}} » : la suppression a été coupée en route. {{count}} vidéos sur {{before}} sont toujours là. Supprimez ce média de nouveau pour finir.",
+        "keep_folder_one": "« {{title}} » : le dossier « {{folder}} » est gardé, mais la suppression des autres a été coupée en route. {{count}} de leurs vidéos sur {{before}} est toujours là. Pour finir, touchez de nouveau « {{button}} » sur « {{folder}} », dans la Médiathèque.",
+        "keep_folder_other": "« {{title}} » : le dossier « {{folder}} » est gardé, mais la suppression des autres a été coupée en route. {{count}} de leurs vidéos sur {{before}} sont toujours là. Pour finir, touchez de nouveau « {{button}} » sur « {{folder}} », dans la Médiathèque.",
+        "filedAgain_one": "« {{title}} » : la suppression a été coupée en route, et des fichiers sont arrivés depuis. {{count}} des anciennes vidéos sur {{before}} est toujours là. Regardez ce qui est dans le dossier avant de supprimer de nouveau.",
+        "filedAgain_other": "« {{title}} » : la suppression a été coupée en route, et des fichiers sont arrivés depuis. {{count}} des anciennes vidéos sur {{before}} sont toujours là. Regardez ce qui est dans le dossier avant de supprimer de nouveau.",
+        "noVideo": "« {{title}} » : la suppression a été coupée en route.",
+        "folders_one": "Le dossier « {{folders}} » est toujours sur le disque, avec des fichiers que l'application n'a pas supprimés. Regardez-le, puis supprimez-le à la main.",
+        "folders_other": "Ces dossiers sont toujours sur le disque, avec des fichiers que l'application n'a pas supprimés : {{folders}}. Regardez-les, puis supprimez-les à la main."
+      },
       "return_quarantined": "Les fichiers de « {{title}} » sont de retour dans leur dossier.",
       "reclassify_staged": "« {{title}} » est rangé hors des médias : il quitte les acquisitions.",
       "restore_reclassified": "« {{title}} » est de retour dans les acquisitions.",
