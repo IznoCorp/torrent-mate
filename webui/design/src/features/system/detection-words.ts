@@ -83,13 +83,17 @@ function foundWords(found: number, counts: DetectionCounts, say: Say): string | 
 /**
  * The follows a detection ended: fewer follows than the day before, with nothing said of it, read as a loss.
  *
+ * A DRY RUN ENDED NONE: « 9 suivis terminés et retirés » was said of a run that had only looked, over nine follows
+ * still there. It says how many a real one would remove.
+ *
  * @param counts The step's counts.
  * @param say The translator.
+ * @param dryRun Whether the run only previewed.
  * @returns The words; null when it ended none.
  */
-export function endedWords(counts: DetectionCounts | null | undefined, say: Say): string | null {
+export function endedWords(counts: DetectionCounts | null | undefined, say: Say, dryRun = false): string | null {
   const ended = counts?.follows_ended ?? 0;
-  return ended > 0 ? say("screens.system.followsEnded", { count: ended }) : null;
+  return ended > 0 ? say(dryRun ? "screens.system.followsWouldEnd" : "screens.system.followsEnded", { count: ended }) : null;
 }
 
 /**

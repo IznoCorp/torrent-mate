@@ -5406,7 +5406,7 @@
       },
       "LatestError": {
         "additionalProperties": false,
-        "description": "The latest failed run (the contract's ``LatestError``).\n\nAttributes:\n    at: When it started, epoch seconds.\n    run_uid: Its uid.\n    command: A maintenance run's command; ``None`` for a pipeline run.\n    step: The step that failed, by its code.\n    code: The failure's code.",
+        "description": "The latest failed run (the contract's ``LatestError``).\n\nAttributes:\n    at: When it started, epoch seconds.\n    run_uid: Its uid.\n    command: A maintenance run's command; ``None`` for a pipeline run.\n    dry_run: Whether it only previewed.\n    step: The step that failed, by its code.\n    code: The failure's code.",
         "properties": {
           "at": {
             "title": "At",
@@ -5434,6 +5434,10 @@
             ],
             "title": "Command"
           },
+          "dryRun": {
+            "title": "Dryrun",
+            "type": "boolean"
+          },
           "runUid": {
             "title": "Runuid",
             "type": "string"
@@ -5454,6 +5458,7 @@
           "at",
           "runUid",
           "command",
+          "dryRun",
           "step",
           "code"
         ],
@@ -25939,7 +25944,7 @@
             }
           },
           {
-            "description": "the search text",
+            "description": "the search text: accents, case, punctuation and the order of the words do not count, and the best answers come first",
             "in": "query",
             "name": "query",
             "required": false,
@@ -25952,7 +25957,7 @@
                   "type": "null"
                 }
               ],
-              "description": "the search text",
+              "description": "the search text: accents, case, punctuation and the order of the words do not count, and the best answers come first",
               "title": "Query"
             }
           }
@@ -26220,7 +26225,7 @@
             }
           },
           {
-            "description": "the search text",
+            "description": "the search text: accents, case, punctuation and the order of the words do not count, and the best answers come first",
             "in": "query",
             "name": "query",
             "required": false,
@@ -26233,7 +26238,7 @@
                   "type": "null"
                 }
               ],
-              "description": "the search text",
+              "description": "the search text: accents, case, punctuation and the order of the words do not count, and the best answers come first",
               "title": "Query"
             }
           },

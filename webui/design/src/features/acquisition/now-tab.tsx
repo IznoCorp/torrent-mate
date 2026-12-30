@@ -117,7 +117,7 @@ export function NowTab(): ReactElement {
           />
         ) : null}
         {flying.length > 0 ? (
-          <IndexedRows index={nowMarks(flying, nowSortInForce(state))} total={flying.length} head={1}>
+          <IndexedRows index={nowMarks(flying, nowSortInForce(state), String(state[NOW_SEARCH_KEY] ?? ""))} total={flying.length} head={1}>
             <Markup
               tag="section"
               className={sectionClass()}

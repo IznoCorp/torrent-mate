@@ -34,7 +34,9 @@ which covers the majority of a typical library.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Final
 
+from personalscraper.indexer._throttle import ThrottledReader
 from personalscraper.indexer.schema import MediaStreamRow
 from personalscraper.logger import get_logger
 
@@ -74,6 +76,10 @@ _ATMOS_CAPABLE_AUDIO_CODECS = frozenset(
     }
 )
 
+#: The name Matroska gives a video taken from an AVI: the wrapper's, the codec being the FourCC inside, which
+#: enzyme does not read. MediaInfo says both (« V_MS/VFW/FOURCC / XVID »).
+WRAPPED_VIDEO_CODEC: Final = "V_MS/VFW/FOURCC"
+
 _HDR_RESOLUTION_THRESHOLD = 2160  # 4 K and above
 _ATMOS_CHANNEL_THRESHOLD = 8
 
@@ -98,7 +104,8 @@ def needs_pymediainfo_fallback(rows: list[MediaStreamRow]) -> bool:
 
     Returns ``True`` when at least one stream is *plausibly* HDR or Atmos
     based on its codec + dimensions / channel count — pymediainfo is
-    invoked then to populate ``hdr_format`` / ``is_atmos``. Returns
+    invoked then to populate ``hdr_format`` / ``is_atmos`` — or names the
+    wrapper of its codec alone (:data:`WRAPPED_VIDEO_CODEC`). Returns
     ``False`` when no stream looks like a candidate, in which case the
     fast-path output is taken as-is and ``hdr_format`` / ``is_atmos``
     remain ``None`` (correctly representing "not HDR" / "not Atmos").
@@ -111,6 +118,8 @@ def needs_pymediainfo_fallback(rows: list[MediaStreamRow]) -> bool:
     """
     for row in rows:
         if row.kind == "video":
+            if row.codec == WRAPPED_VIDEO_CODEC:
+                return True
             if row.codec in _HDR_CAPABLE_VIDEO_CODECS and (row.height or 0) >= _HDR_RESOLUTION_THRESHOLD:
                 return True
         elif (
@@ -135,15 +144,16 @@ def extract_via_enzyme(path: Path) -> list[MediaStreamRow] | None:
     follow up with pymediainfo).
 
     Returns ``None`` when enzyme is not installed, the file is not a
-    Matroska container, or the parse failed for any reason — the
-    caller should then fall back to the pymediainfo path.
+    Matroska container, the parse failed for any reason, or it found no
+    track at all (enzyme reads some headers as empty) — the caller should
+    then fall back to the pymediainfo path.
 
     Args:
         path: Absolute filesystem path of the media file.
 
     Returns:
         List of :class:`~personalscraper.indexer.schema.MediaStreamRow`
-        instances, or ``None`` on unsupported / failed inputs.
+        instances, never empty, or ``None`` on unsupported / failed inputs.
     """
     if not _ENZYME_AVAILABLE:
         return None
@@ -155,7 +165,7 @@ def extract_via_enzyme(path: Path) -> list[MediaStreamRow] | None:
     # which cannot follow the module-level conditional import.
     assert MKV is not None
     try:
-        with path.open("rb") as fh:
+        with ThrottledReader(path) as fh:
             mkv = MKV(fh)
     except Exception as exc:  # noqa: BLE001 — enzyme raises a wide range of parse errors
         log.debug("indexer.fastpath.enzyme_failed", path=str(path), error=str(exc), error_type=type(exc).__name__)
@@ -240,7 +250,7 @@ def extract_via_enzyme(path: Path) -> list[MediaStreamRow] | None:
         )
         subtitle_idx += 1
 
-    return rows
+    return rows or None
 
 
 def merge_hdr_atmos(
@@ -251,7 +261,7 @@ def merge_hdr_atmos(
 
     The fast path produces the canonical row set (correct ordering, all
     common fields). pymediainfo only contributes the two flags enzyme
-    cannot expose. Match by ``(kind, idx)``; rows present in only one
+    cannot expose, and the codec of a wrapped video. Match by ``(kind, idx)``; rows present in only one
     source are kept as-is.
 
     Args:
@@ -275,7 +285,7 @@ def merge_hdr_atmos(
                 file_id=row.file_id,
                 idx=row.idx,
                 kind=row.kind,
-                codec=row.codec or rich.codec,
+                codec=rich.codec if row.codec == WRAPPED_VIDEO_CODEC and rich.codec else row.codec or rich.codec,
                 lang=row.lang or rich.lang,
                 channels=row.channels if row.channels is not None else rich.channels,
                 width=row.width if row.width is not None else rich.width,

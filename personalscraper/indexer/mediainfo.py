@@ -19,9 +19,10 @@ Key design decisions
 - **General track filtering** — pymediainfo always emits one ``General``
   track that carries container-level metadata, not a discrete A/V/subtitle
   stream.  It is intentionally excluded from the returned list.
-- **No prefetch hint** — libmediainfo opens its own fd internally and reads
-  sequentially, which receives natural kernel readahead; a hint on a separate
-  Python fd would only pollute the UBC.
+- **The file is opened here, never by libmediainfo** — given a path, the library turns it into bytes with
+  the process's ``LC_CTYPE``: in the C locale (``LC_ALL=C``, a bare launchd job) every path holding an
+  accent « could not be opened ». It is handed an open file instead, so no locale is involved, and a disk
+  that refuses its bytes is an :exc:`OSError` of ours, never the library's one error for everything.
 
 Usage example::
 
@@ -33,8 +34,10 @@ Usage example::
 
 from __future__ import annotations
 
+import re
 import threading
 from pathlib import Path
+from typing import Final
 
 from personalscraper.indexer._container_fastpath import (
     extract_via_enzyme as extract_via_enzyme,  # public: the tags as the container writes them
@@ -44,8 +47,11 @@ from personalscraper.indexer._container_fastpath import (
     merge_hdr_atmos,
     needs_pymediainfo_fallback,
 )
-from personalscraper.indexer._throttle import acquire as _acquire_read_tokens
+from personalscraper.indexer._throttle import ThrottledReader
 from personalscraper.indexer.schema import MediaStreamRow, StreamKind
+from personalscraper.logger import get_logger
+
+log = get_logger("indexer.mediainfo")
 
 # libmediainfo (the C library behind pymediainfo) is not safe under concurrent
 # parse() calls — Python segfaults reproducibly when four ThreadPoolExecutor
@@ -109,6 +115,11 @@ _TRACK_TYPE_MAP: dict[str, StreamKind] = {
 }
 
 
+# The report's first « Format » line, and the label printed above it.
+_FORMAT_LINE: Final = re.compile(r"^Format +:", re.MULTILINE)
+_COMPLETE_NAME_LABEL: Final = "Complete name".ljust(41)
+
+
 # ---------------------------------------------------------------------------
 # MediaInfoWrapper
 # ---------------------------------------------------------------------------
@@ -124,8 +135,8 @@ class MediaInfoWrapper:
         min_size_mb: Minimum file size in megabytes required before parsing.
             Files below this threshold return an empty stream list.
         parse_speed: Value in ``[0.0, 1.0]`` passed to ``MediaInfo.parse``
-            as ``parse_speed``.  Lower values skip optional tags and run
-            faster; 1.0 performs a full sequential parse.
+            as ``parse_speed``. 1.0 reads the whole file, for the same
+            tracks: 0.5 reads its headers.
 
     Raises:
         MediaInfoUnavailableError: If ``libmediainfo`` was not found when this
@@ -154,26 +165,13 @@ class MediaInfoWrapper:
             A list of :class:`~personalscraper.indexer.schema.MediaStreamRow`
             instances — one per discrete stream — or ``[]`` if the file is
             below the size threshold or contains no mappable tracks.
+
+        Raises:
+            OSError: The file could not be opened or read.
         """
         # Size gate: avoid parsing small sidecar files.
-        file_size = path.stat().st_size
-        if file_size < self._min_size_bytes:
+        if path.stat().st_size < self._min_size_bytes:
             return []
-
-        # No explicit prefetch hint: libmediainfo opens its own fd internally
-        # and reads sequentially, which receives natural kernel readahead.  The
-        # previous mmap+MADV_SEQUENTIAL hint on a separate Python fd polluted
-        # the UBC without a reliable prefetch benefit — the two fds don't
-        # coordinate, and for Matroska/WebM files the enzyme fastpath reads
-        # only the EBML header, so the prefetched pages are never used by
-        # libmediainfo at all.  See audit/13-ntfs-cache-pressure.md §Cause-3.
-
-        # Throttle: pymediainfo reads container headers and a tail of stream
-        # data — empirically a few MiB even for very large files.  We bound
-        # the throttle cost at the file size since we cannot observe the
-        # exact byte count read by libmediainfo.  In passthrough mode this
-        # is a no-op.
-        _acquire_read_tokens(file_size)
 
         # Container fast path (DESIGN §11.4): for Matroska / WebM files,
         # use the pure-Python enzyme parser to read the EBML header in one
@@ -183,12 +181,23 @@ class MediaInfoWrapper:
         # Bypasses the parse lock entirely for the common SD/HD case.
         if is_fastpath_supported(path):
             fastpath_rows = extract_via_enzyme(path)
-            if fastpath_rows is not None:
+            if fastpath_rows:
                 if not needs_pymediainfo_fallback(fastpath_rows):
                     return fastpath_rows
                 # HDR/Atmos suspected: parse with pymediainfo and overlay
                 # the two flags onto the fast-path result.
-                pymediainfo_rows = self._extract_via_pymediainfo(path)
+                try:
+                    pymediainfo_rows = self._extract_via_pymediainfo(path)
+                except OSError:
+                    raise
+                except Exception as exc:  # noqa: BLE001 — the tracks are known: only the two flags are not
+                    log.warning(
+                        "indexer.mediainfo.flags_unread",
+                        path=str(path),
+                        error=str(exc),
+                        error_type=type(exc).__name__,
+                    )
+                    return fastpath_rows
                 return merge_hdr_atmos(fastpath_rows, pymediainfo_rows)
 
         return self._extract_via_pymediainfo(path)
@@ -204,10 +213,15 @@ class MediaInfoWrapper:
 
         Returns:
             The report.
+
+        Raises:
+            OSError: The file could not be opened or read.
         """
         assert MediaInfo is not None
-        with _MEDIAINFO_PARSE_LOCK:
-            return str(MediaInfo.parse(str(path), output="", full=False))
+        with _MEDIAINFO_PARSE_LOCK, ThrottledReader(path) as handle:
+            report = str(MediaInfo.parse(handle, output="", full=False))
+        # An open file has no name: the line is put back where the command line prints it, before the format.
+        return _FORMAT_LINE.sub(lambda line: f"{_COMPLETE_NAME_LABEL}: {path}\n{line.group(0)}", report, count=1)
 
     def _extract_via_pymediainfo(self, path: Path) -> list[MediaStreamRow]:
         """Extract per-stream metadata using libmediainfo (slow path).
@@ -231,8 +245,8 @@ class MediaInfoWrapper:
         # Letting another thread call ``parse()`` while we are still iterating
         # ``mi.tracks`` and reading attributes corrupts that shared state and
         # segfaults the interpreter.
-        with _MEDIAINFO_PARSE_LOCK:
-            mi = MediaInfo.parse(str(path), parse_speed=self._parse_speed)
+        with _MEDIAINFO_PARSE_LOCK, ThrottledReader(path) as handle:
+            mi = MediaInfo.parse(handle, parse_speed=self._parse_speed)
 
             rows: list[MediaStreamRow] = []
             video_idx = audio_idx = subtitle_idx = 0  # per-kind stream counters

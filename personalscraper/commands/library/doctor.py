@@ -23,6 +23,8 @@ Health checks implemented (SH-8 / BD-Y / CL-M):
   (zero drifted disks).
 - **canonical_provider_populated** — ``canonical_provider`` set on > 50 % of items
   (post Phase 2.6 bootstrap).
+- **videos_without_tracks** — no video in place whose tracks nobody could read
+  (:mod:`personalscraper.indexer.unread_videos`).
 - **phantom_paths** — zero phantom paths (``path`` rows whose resolved absolute path
   is gone from the filesystem, for mounted disks only).
 """
@@ -661,6 +663,39 @@ def _check_nfo_missing(conn: sqlite3.Connection) -> CheckResult:
     )
 
 
+def _check_videos_without_tracks(conn: sqlite3.Connection) -> CheckResult:
+    """Count the videos in place no track of which is known: no quality, no language, no duration on any screen.
+
+    The enrich pass takes each again by itself, up to a bound; the count says the index is not whole.
+
+    Args:
+        conn: Open :class:`sqlite3.Connection` on the indexer DB.
+
+    Returns:
+        :class:`CheckResult` with status ``ok`` when there is none, ``warn`` with their count and some of them with
+        their cause otherwise, ``skip`` when the tables do not exist yet.
+    """
+    from personalscraper.indexer.unread_videos import causes_of, count_unread  # noqa: PLC0415
+
+    name = "videos_without_tracks"
+    try:
+        unread = count_unread(conn)
+        some = causes_of(conn, 10) if unread.total else []
+    except sqlite3.OperationalError as exc:
+        if "no such table" not in str(exc):
+            raise
+        return CheckResult(name=name, status=CheckStatus.SKIP, message=t("cli_library.doctor.tracks.table_missing"))
+    if not unread.total:
+        return CheckResult(name=name, status=CheckStatus.OK, message=t("cli_library.doctor.tracks.none"))
+    return CheckResult(
+        name=name,
+        status=CheckStatus.WARN,
+        message=t("cli_library.doctor.tracks.found", number=unread.total, given_up=unread.given_up),
+        count=unread.total,
+        detail=", ".join(some),
+    )
+
+
 def _check_phantom_paths(conn: sqlite3.Connection) -> CheckResult:
     """Check for phantom paths (path rows whose resolved absolute path is gone).
 
@@ -812,6 +847,7 @@ def run_doctor(
         _check_filings_unindexed(data_dir),
         _check_merkle_drift(conn, fs_type_overrides),
         _check_canonical_provider_populated(conn, threshold_pct=canonical_provider_threshold_pct),
+        _check_videos_without_tracks(conn),
         _check_phantom_paths(conn),
         _check_nfo_missing(conn),
         _check_acquire_quarantine(acquire_db_path),

@@ -15,11 +15,13 @@ from personalscraper.core.completeness import media_completeness as _media_compl
 from personalscraper.core.completeness import nfo_status as _core_nfo_status
 from personalscraper.core.media_types import VIDEO_EXTENSIONS as _VIDEO_EXTENSIONS
 from personalscraper.core.media_types import media_folder_of
+from personalscraper.indexer._container_fastpath import WRAPPED_VIDEO_CODEC
 from personalscraper.indexer.mediainfo import MediaInfoUnavailableError, MediaInfoWrapper
 from personalscraper.indexer.release_linker import link_file_to_release
 from personalscraper.indexer.repos.item_repo import find_id_by_second_folder
 from personalscraper.indexer.scanner._walker import _list_dir_entries
 from personalscraper.indexer.schema import ArtworkInventory, DiskRow, MediaStreamRow
+from personalscraper.indexer.unread_videos import ENRICH_DUE_SQL, MAX_TRIES, forget_unread, record_unread
 from personalscraper.logger import get_logger
 
 log = get_logger("indexer.scan")
@@ -312,7 +314,9 @@ def _enrich_one_file(
        enough, call :meth:`~personalscraper.indexer.mediainfo.MediaInfoWrapper.extract_streams`
        and INSERT the resulting :class:`~personalscraper.indexer.schema.MediaStreamRow` objects
        into ``media_stream``, replacing any existing rows for this ``file_id``. A file
-       nothing can be extracted from keeps no row.
+       nothing can be extracted from keeps no row, is recorded with its cause
+       (:mod:`~personalscraper.indexer.unread_videos`) and is not stamped: the next pass
+       tries it again, up to a bound.
     2. **NFO presence check** — inspect the parent directory for ``.nfo`` files and
        update ``media_item.nfo_status`` when *item_id* is not ``None``.
     3. **Artwork inventory** — scan the parent directory for known artwork filenames
@@ -323,7 +327,8 @@ def _enrich_one_file(
        compute and persist the hash.  Fail-soft: an :exc:`OSError` is logged at
        WARNING and swallowed so ``enriched_at`` is still updated.
 
-    Finally, set ``media_file.enriched_at`` to the current epoch seconds.
+    Finally, set ``media_file.enriched_at`` to the current epoch seconds, or clear it when the
+    video gave no track.
 
     Args:
         conn: Open SQLite connection.  Caller is responsible for committing.
@@ -353,6 +358,7 @@ def _enrich_one_file(
     parent_dir = str(item_root) if item_root is not None else None
 
     # --- Step 1: stream extraction ---
+    unread: str | None = None  # why the video gave no track
     if wrapper is not None:
         try:
             stream_rows: list[MediaStreamRow] = wrapper.extract_streams(file_path)
@@ -360,17 +366,32 @@ def _enrich_one_file(
             # The disk did not answer, which says nothing of the file: the caller logs
             # it and leaves the file pending, its rows untouched, for the next pass.
             raise
-        except Exception:  # noqa: BLE001
-            # Corrupt file — no stream is known, but still update enriched_at so we
-            # do not re-attempt on every future enrich run.
+        except Exception as exc:  # noqa: BLE001 — the parsers raise broadly on a file they do not understand
             stream_rows = []
+            unread = f"{type(exc).__name__}: {exc}"
 
         if not stream_rows:
             from personalscraper.indexer import fingerprint as _fp  # noqa: PLC0415
 
-            # libmediainfo raises the same error for a corrupt file and for bytes the disk
-            # refused: reading the head and the tail tells them apart, by an OSError.
+            # Whatever the parser said, the bytes themselves may be refused by the disk: reading
+            # the head and the tail tells it, by an OSError.
             _fp.oshash(file_path)
+            unread = unread or "no track found"
+            tries = record_unread(conn, file_id, unread)
+            log.warning(
+                "indexer.enrich.tracks_unread",
+                file_id=file_id,
+                path=str(file_path),
+                cause=unread,
+                tries=tries,
+                given_up=tries >= MAX_TRIES,
+            )
+        elif any(row.kind == "video" and row.codec == WRAPPED_VIDEO_CODEC for row in stream_rows):
+            # Its tracks are known and it is stamped: only its codec is asked again, up to the same bound.
+            tries = record_unread(conn, file_id, "codec unknown")
+            log.warning("indexer.enrich.codec_unread", file_id=file_id, path=str(file_path), tries=tries)
+        else:
+            forget_unread(conn, file_id)
 
         # The rows held so far may describe the file this one replaced: they go even
         # when nothing was extracted, so a stamped file never wears another's streams.
@@ -508,10 +529,10 @@ def _enrich_one_file(
                     error_type=type(exc).__name__,
                 )
 
-    # --- Set enriched_at ---
+    # --- Set enriched_at: a video with no track read is not enriched ---
     conn.execute(
         "UPDATE media_file SET enriched_at = ? WHERE id = ?",
-        (now_s, file_id),
+        (now_s if unread is None else None, file_id),
     )
 
 
@@ -522,14 +543,15 @@ def _scan_disk_enrich(
     started_at_monotonic: float,
     budget_exhausted: list[bool],
     scan_run_id: int,
-    quick_enrich: bool = False,
     within: tuple[str, list[object]] | None = None,
 ) -> None:
     """Run the enrich-mode pass for a single disk.
 
     Iterates ``media_file`` rows on this disk where ``enriched_at IS NULL`` or
     ``enriched_at < (mtime_ns / 1_000_000_000)`` (file has been modified since
-    last enrichment), in priority order: files whose owning ``media_item`` was
+    last enrichment), and the videos with no track known whatever their stamp says
+    (:data:`~personalscraper.indexer.unread_videos.ENRICH_DUE_SQL`), in priority
+    order: files whose owning ``media_item`` was
     most recently modified first (``media_item.date_modified DESC``), with
     files that have no release linkage last.
 
@@ -558,8 +580,6 @@ def _scan_disk_enrich(
             is exceeded.  Mutated in-place so the caller can check it after return.
         scan_run_id: PK of the active ``scan_run`` row (used for stats update on
             budget exhaustion).
-        quick_enrich: When ``True``, uses ``parse_speed=0.5`` for pymediainfo
-            (faster but may skip optional tags).  Default ``False`` → ``parse_speed=1.0``.
         within: A condition on the ``path`` row (alias ``p``) and its parameters, to enrich part of the
             disk alone; ``None`` enriches all of it.
     """
@@ -567,14 +587,12 @@ def _scan_disk_enrich(
         log.warning("indexer.enrich.disk_no_mount", disk_id=disk.id, label=disk.label)
         return
 
-    parse_speed: float = 0.5 if quick_enrich else 1.0
-
     # Attempt to create the pymediainfo wrapper; degrade gracefully if unavailable.
     wrapper: MediaInfoWrapper | None
     try:
         from personalscraper.indexer.scanner import _modes as modes_api  # noqa: PLC0415
 
-        wrapper = modes_api.MediaInfoWrapper(min_size_mb=0, parse_speed=parse_speed)
+        wrapper = modes_api.MediaInfoWrapper(min_size_mb=0)
     except MediaInfoUnavailableError:
         log.warning(
             "indexer.enrich.mediainfo_unavailable",
@@ -601,10 +619,7 @@ def _scan_disk_enrich(
          WHERE p.disk_id = ?
            AND {within_sql}
            AND mf.deleted_at IS NULL
-           AND (
-                 mf.enriched_at IS NULL
-              OR mf.enriched_at < (mf.mtime_ns / 1000000000)
-           )
+           AND {ENRICH_DUE_SQL}
          ORDER BY
                CASE WHEN mf.release_id IS NULL THEN 1 ELSE 0 END ASC,
                (
@@ -727,11 +742,13 @@ def _scan_disk_enrich(
                 nfo_artwork_cache=nfo_artwork_cache,
                 media_dir=Path(disk.mount_path) / media_folder_of(Path(rel_path)),
             )
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 — one file never stops the pass
             log.warning(
                 "indexer.enrich.file_error",
                 file_id=file_id,
                 path=str(file_path),
+                error=str(exc),
+                error_type=type(exc).__name__,
             )
             continue
 

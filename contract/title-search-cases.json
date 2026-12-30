@@ -1,0 +1,31 @@
+{
+  "rule": "What a text typed in a search field finds among titles, and in which order: read by the server's tests (personalscraper/core/title_search.py) and by the interface's (webui/design/src/lib/title-search.ts). « finds » lists the answers, the best first; every other title of « titles » is not found.",
+  "cases": [
+    { "typed": "spiderman", "titles": ["Spider-Man : No Way Home", "Superman", "Spider-Man"], "finds": ["Spider-Man", "Spider-Man : No Way Home"] },
+    { "typed": "spider man", "titles": ["Spider-Man", "Spiderman", "The Spiderwick Chronicles"], "finds": ["Spider-Man", "Spiderman"] },
+    { "typed": "spiderm", "titles": ["Spider-Man", "The Spiderwick Chronicles"], "finds": ["Spider-Man"] },
+    { "typed": "mr robot", "titles": ["Mr. Robot", "I, Robot"], "finds": ["Mr. Robot"] },
+    { "typed": "mrrobot", "titles": ["Mr. Robot"], "finds": ["Mr. Robot"] },
+    { "typed": "wall-e", "titles": ["WALL·E", "Le Mur"], "finds": ["WALL·E"] },
+    { "typed": "walle", "titles": ["WALL·E", "Wallace & Gromit"], "finds": ["WALL·E"] },
+    { "typed": "seigneur des anneaux retour", "titles": ["Le Seigneur des anneaux : Le Retour du roi", "Le Seigneur des anneaux : Les Deux Tours"], "finds": ["Le Seigneur des anneaux : Le Retour du roi"] },
+    { "typed": "retour seigneur", "titles": ["Le Seigneur des anneaux : Le Retour du roi"], "finds": ["Le Seigneur des anneaux : Le Retour du roi"] },
+    { "typed": "l’auberge espagnole", "titles": ["L'Auberge espagnole"], "finds": ["L'Auberge espagnole"] },
+    { "typed": "lauberge", "titles": ["L’Auberge espagnole"], "finds": ["L’Auberge espagnole"] },
+    { "typed": "oceans eleven", "titles": ["Ocean's Eleven", "Ocean's Twelve"], "finds": ["Ocean's Eleven"] },
+    { "typed": "ELITE", "titles": ["Élite", "Troupe d'élite", "Satellite"], "finds": ["Élite", "Troupe d'élite"] },
+    { "typed": "oedipe", "titles": ["Œdipe sur la route"], "finds": ["Œdipe sur la route"] },
+    { "typed": "swat", "titles": ["S.W.A.T.", "Swatch"], "finds": ["S.W.A.T.", "Swatch"] },
+    { "typed": "alien 3", "titles": ["Alien³", "Alien"], "finds": ["Alien³"] },
+    { "typed": "them", "titles": ["The Matrix", "Them", "Theme Park"], "finds": ["Them", "Theme Park"] },
+    { "typed": "thematrix", "titles": ["The Matrix"], "finds": ["The Matrix"] },
+    { "typed": "man", "titles": ["Superman", "Iron Man", "Man on Fire", "Batman"], "finds": ["Man on Fire", "Iron Man"] },
+    { "typed": "iron man", "titles": ["The Man in the Iron Mask", "Iron Man 2", "Iron Man", "Marvel's Iron Man & Hulk"], "finds": ["Iron Man", "Iron Man 2", "Marvel's Iron Man & Hulk", "The Man in the Iron Mask"] },
+    { "typed": "é", "titles": ["Élite", "Heat"], "finds": ["Élite"] },
+    { "typed": "1917", "titles": ["1917", "2012"], "finds": ["1917"] },
+    { "typed": "матрица", "titles": ["Матрица"], "finds": ["Матрица"] },
+    { "typed": "heat ronin", "titles": ["Heat", "Ronin"], "finds": [] },
+    { "typed": "  ", "titles": ["Heat", "Ronin"], "finds": ["Heat", "Ronin"] },
+    { "typed": "-", "titles": ["Heat", "Ronin"], "finds": ["Heat", "Ronin"] }
+  ]
+}

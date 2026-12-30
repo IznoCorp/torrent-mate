@@ -18,16 +18,15 @@ from pathlib import Path
 
 import pytest
 
+from personalscraper.core.title_search import best_rank, folded, says_something
 from personalscraper.indexer.library_view import (
     LIBRARY_PAGE_SIZE,
     IndexUnavailable,
     LibraryIndex,
     LibraryReader,
     ListingOrder,
-    fold,
     french_key,
     index_letter,
-    matches,
     parse_ids,
 )
 from tests._doubles.idle_wal import leave_wal_database, refuse_idle_wal_read_only
@@ -63,12 +62,9 @@ def _oracle_rows(conn: sqlite3.Connection) -> list[_Row]:
     ]
 
 
-def _oracle_matches(row: _Row, query: str) -> bool:
-    """The Python search: the folded question in the folded title or original title."""
-    wanted = fold(query.strip())
-    if not wanted:
-        return True
-    return wanted in fold(row[1]) or (row[3] is not None and wanted in fold(row[3]))
+def _oracle_rank(row: _Row, query: str) -> int | None:
+    """How well a row answers a search: its title, then its original title. ``test_title_search.py`` holds the rule."""
+    return best_rank((row[1], row[1], row[3]), query)
 
 
 def _oracle_page(
@@ -85,16 +81,19 @@ def _oracle_page(
     Returns:
         ``(item ids, total, matching, loaded)``.
     """
+    searched = says_something(query)
     selected = [
         row
         for row in rows
-        if (not categories or row[4] in categories) and (query is None or _oracle_matches(row, query))
+        if (not categories or row[4] in categories) and (not searched or _oracle_rank(row, query or "") is not None)
     ]
     if order is ListingOrder.AZ:
         selected.sort(key=lambda row: french_key(row[2]))
     if reversed_:
         selected.reverse()
-    filtered = bool(categories) or bool(query and query.strip())
+    if searched:
+        selected.sort(key=lambda row: _oracle_rank(row, query or "") or 0)
+    filtered = bool(categories) or searched
     cut = selected[page * LIBRARY_PAGE_SIZE : (page + 1) * LIBRARY_PAGE_SIZE]
     return [row[0] for row in cut], len(selected) if filtered else len(rows), len(selected), len(rows)
 
@@ -452,14 +451,47 @@ def test_search_finds_a_displayed_title_by_the_folders_spelling_too(tmp_path: Pa
     }
     shown = found["the rookie : le flic"][0]
     assert shown.title == "The Rookie : Le Flic de Los Angeles"
-    # The Python search follows the SQL one.
-    assert matches(shown, "the rookie le flic") and matches(shown, "the rookie : le flic")
-    assert not matches(shown, "nothing like it")
+
+
+def test_a_search_finds_the_words_typed_and_puts_the_best_answers_first(tmp_path: Path) -> None:
+    """« spiderman », « mr robot » and a typographic apostrophe find what the library holds.
+
+    288 titles of 1,031 typed whole without their punctuation were not found. An original title or a translation is
+    a title too.
+    """
+    index = FixtureIndex(tmp_path / "library.db")
+    held = {}
+    for number, (title, original) in enumerate(
+        [("Spider-Man : No Way Home", None), ("Mr. Robot", None), ("L'Auberge espagnole", None), ("Spider-Man", None)]
+        + [("Sur la route", "On the Road")]
+    ):
+        held[title] = index.item(title, tmdb=str(number + 1), original_title=original, created=1_700_000_000 - number)
+        index.movie_file(held[title], f"films/{number}")
+    index.conn.execute(
+        "INSERT INTO item_attribute(item_id, key, value) VALUES (?, 'other_titles', ?)",
+        (held["Mr. Robot"], "Monsieur Robot\nMr. Robot: Hacker"),
+    )
+    index.conn.commit()
+    index.conn.close()
+
+    def found(query: str, reversed_: bool = False) -> list[str]:
+        with LibraryIndex(index.path).reader() as reader:
+            page = reader.page(
+                categories=frozenset(), query=query, order=ListingOrder.RECENT, reversed_=reversed_, page=0
+            )
+        assert page.matching == len(page.items)
+        return [item.title for item in page.items]
+
+    assert found("spiderman") == found("spiderman", reversed_=True) == ["Spider-Man", "Spider-Man : No Way Home"]
+    assert found("robot mr") == found("hacker") == ["Mr. Robot"]
+    assert found("l’auberge") == found("AUBERGE espagnole") == ["L'Auberge espagnole"]
+    assert found("road") == ["Sur la route"]
+    assert found("superman") == []
 
 
 def test_pinned_expectations_anchor_the_oracle_helpers(tmp_path: Path) -> None:
     """Literal expectations the oracle's helpers cannot move: a ligature, an NFD title, a provider id map."""
-    assert fold("Œdipe") == "oedipe"
+    assert folded("Œdipe") == "oedipe"
     assert parse_ids('{"imdb": {"series_id": "tt9"}, "tmdb": {"series_id": "12"}}') == {"tmdb": 12, "imdb": "tt9"}
 
     index = FixtureIndex(tmp_path / "library.db")

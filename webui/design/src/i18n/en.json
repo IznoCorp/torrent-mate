@@ -1586,6 +1586,8 @@
       "runBlocked_other": "{{count}} blocked",
       "followsEnded_one": "{{count}} completed follow removed",
       "followsEnded_other": "{{count}} completed follows removed",
+      "followsWouldEnd_one": "{{count}} completed follow would be removed",
+      "followsWouldEnd_other": "{{count}} completed follows would be removed",
       "runNothing": "nothing new",
       "runNothingOwned_one": "nothing new, {{count}} already owned",
       "runNothingOwned_other": "nothing new, {{count}} already owned",
@@ -2042,7 +2044,7 @@
       "emptySearchLead": "Nothing matches “{{query}}”",
       "emptySearchInCategory": " in {{category}}",
       "emptySearchDot": ".",
-      "emptySearchBody": "The search ignores case and accents.",
+      "emptySearchBody": "The search ignores case, accents and punctuation.",
       "emptySearchNarrow": " The category filter may be too narrow — try “All”.",
       "emptySearchElsewhereLead": "This title may not be in your library.",
       "emptySearchElsewhereAction": "Search for it to add it",
@@ -2516,8 +2518,8 @@
         "chip": "waiting",
         "door": "See in System"
       },
-      "emptyFilterBody_one": " Your only follow does not have this name. The filter ignores case and accents.",
-      "emptyFilterBody_other": " None of your {{count}} follows has this name. The filter ignores case and accents.",
+      "emptyFilterBody_one": " Your only follow does not have this name. The filter ignores case, accents and punctuation.",
+      "emptyFilterBody_other": " None of your {{count}} follows has this name. The filter ignores case, accents and punctuation.",
       "pickDoor": "Choose a release"
     },
     "accountPage": {
@@ -4536,6 +4538,10 @@
           "canonical_provider_populated": {
             "name": "Reference provider of the entries",
             "found": "entries without a reference provider: {{count}}"
+          },
+          "videos_without_tracks": {
+            "name": "Video tracks",
+            "found": "videos in place with no track read: {{count}}. Their quality and languages are not shown; the weekly reading of the files takes them again by itself"
           },
           "phantom_paths": {
             "name": "Folders of the index present on the disks",

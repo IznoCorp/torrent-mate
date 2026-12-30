@@ -16,6 +16,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 from types import ModuleType
 
@@ -23,6 +24,8 @@ import pytest
 import requests
 
 from personalscraper.conf import ids as CID
+from personalscraper.indexer.db import apply_migrations
+from personalscraper.indexer.migrations import MIGRATIONS_DIR
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -275,6 +278,30 @@ def test_a_complete_production_is_green(
     _no_value(printed)
 
 
+@pytest.mark.parametrize("read", [True, False])
+def test_the_videos_with_no_track_are_counted_and_stop_nothing(
+    production: Production, preflight: ModuleType, capsys: pytest.CaptureFixture[str], read: bool
+) -> None:
+    """Step D7 reads them: the count is said, the day goes on, and nothing is written beside the index."""
+    with closing(sqlite3.connect(production.data / "library.db")) as conn:
+        apply_migrations(conn, MIGRATIONS_DIR)
+        conn.execute("INSERT INTO disk (uuid, label, mount_path, is_mounted) VALUES ('u', 'd', '/d', 1)")
+        conn.execute("INSERT INTO path (disk_id, rel_path) VALUES (1, 'films/A')")
+        conn.execute(
+            "INSERT INTO media_file (path_id, filename, size_bytes, mtime_ns, scan_generation, last_verified_at,"
+            " enriched_at) VALUES (1, 'A.avi', 10, 0, 1, 0, 1)"
+        )
+        if read:
+            conn.execute("INSERT INTO media_stream (file_id, idx, kind) VALUES (1, 0, 'video')")
+        conn.commit()
+    before = sorted(production.data.iterdir())
+    status, _, printed = _run(preflight, production.argv(), capsys)
+    assert status == 0, printed
+    said = "every video of the index has its tracks read" if read else "1 videos of the index have no track read"
+    assert f"✓ {said}" in printed
+    assert sorted(production.data.iterdir()) == before
+
+
 @pytest.mark.parametrize("name", sorted(_SECRETS))
 @pytest.mark.parametrize("empty", [False, True])
 def test_each_missing_name_of_the_secrets_file_is_said(
@@ -372,7 +399,7 @@ def test_nothing_is_written_in_the_data_folder(
 ) -> None:
     """The preflight reads production: its library.db keeps its bytes and gains no file beside it."""
     store = sqlite3.connect(production.data / "library.db")
-    store.execute("CREATE TABLE media_item (id INTEGER PRIMARY KEY, category_id TEXT)")
+    apply_migrations(store, MIGRATIONS_DIR)
     store.commit()
     store.close()
     before = {path.name: path.read_bytes() for path in production.data.iterdir()}

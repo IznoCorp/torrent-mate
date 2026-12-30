@@ -48,7 +48,7 @@ describe("orderNow", () => {
   });
   it("narrows by name, case and accents ignored, under the filter in force", () => {
     expect(titles(orderNow(ALL, "all", "queue", "  AMELIE "))).toEqual([ACCENTED]);
-    expect(titles(orderNow(ALL, "series", "queue", "e"))).toEqual(["Severance"]);
+    expect(titles(orderNow(ALL, "series", "queue", "seve"))).toEqual(["Severance"]);
     expect(titles(orderNow(ALL, "all", "queue", "zzz"))).toEqual([]);
   });
   it("orders by progress (the furthest first) and by title both ways", () => {

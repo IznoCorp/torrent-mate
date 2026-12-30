@@ -1,4 +1,5 @@
 // Which of a lens' rows a category pill keeps — « Incomplets »' and « Récents »'.
+import { searched } from "../../lib/title-search";
 import type { LibraryCategory } from "./types";
 
 /**
@@ -21,8 +22,8 @@ export function rowsIn<Row extends { category: string }>(rows: readonly Row[], c
  *
  * THE FIELD THE PAGE DRAWS ACTS ON EVERY LENS (B-688). The lens drew the search
  * field and never read it, so a title typed there left every incomplete series
- * on screen. It matches the way the listing's read does — the query anywhere in
- * the title, whatever the case — and the pill and its panel count the same rows.
+ * on screen. It answers by the rule the listing's read does (`lib/title-search.ts`),
+ * the best answers first, and the pill and its panel count the same rows.
  *
  * @param rows The incomplete series, as the lens reads them.
  * @param category The category pill, or undefined when none is known.
@@ -32,8 +33,7 @@ export function rowsIn<Row extends { category: string }>(rows: readonly Row[], c
 export function incompleteShown<Row extends { title: string; category: string }>(
   rows: readonly Row[], category: LibraryCategory | undefined, query: string,
 ): Row[] {
-  const wanted = query.toLowerCase();
-  return rowsIn(rows, category).filter((row) => row.title.toLowerCase().includes(wanted));
+  return searched(rowsIn(rows, category), (row) => [row.title], query);
 }
 
 /**

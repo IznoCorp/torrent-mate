@@ -165,6 +165,11 @@
     "command_help": "Run health checks on the library indexer database.\n\nExecutes a suite of targeted checks covering database integrity, schema\ncoherence, scan-run lifecycle, outbox lag, Merkle drift, canonical-provider\ncoverage, and phantom paths.  Output format respects the global\n``--format`` flag (``personalscraper --format json library-doctor``).\n\nExit code is 0 when all checks pass (status ok or skip), non-zero when any\ncheck is WARN or FAIL.\n\nExamples:\n    personalscraper library-doctor\n    personalscraper --format json library-doctor\n    personalscraper library-doctor --repair-queue-threshold 50\n    personalscraper library-doctor --outbox-lag-threshold-s 7200",
     "config_help": "Path to config.json5 or config dir",
     "db_path_not_configured": "indexer.db_path is not configured",
+    "tracks": {
+      "table_missing": "media_stream or unread_video table missing (pre-migration database)",
+      "none": "Every video in place has its tracks read",
+      "found": "{{number}} video(s) in place with no track read, so with no quality nor language shown; {{given_up}} of them are no longer tried until their file changes, the others are taken again by the next reading (library-index --mode enrich)"
+    },
     "filings": {
       "skip": "No data directory: the filings that wait were not counted",
       "ok": "No filing has waited for the library for more than a day",

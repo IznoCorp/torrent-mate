@@ -11,7 +11,7 @@ import type { QueueCard } from "../../lib/engine-queue";
 import { leftByTheTriage, type LostSeed, type TrackerOutage } from "../../lib/arrival-slots";
 import type { TriggerHold } from "./trigger-wait";
 import { monthMarks, NO_MARKS, type ScrollMarks } from "../../lib/scroll-marks";
-import { titleMatches } from "./title-search";
+import { saysSomething, searched } from "../../lib/title-search";
 
 /** The filter's choices, in the order its panel offers them. */
 export const TODO_FILTERS = ["all", "resolve", "plex", "step", "disks", "ratio", "unreachable", "closed"] as const;
@@ -186,16 +186,14 @@ function stoppedAtItem(item: TodoItem): number | null {
 }
 
 /**
- * Whether an item holds what was typed: a card or a lost seed by its title, an outage by its tracker's name; the
- * hold names no title, and is kept only while nothing is typed.
+ * What an item is searched by: a card or a lost seed by its title, an outage by its tracker's name; the hold names no
+ * title, and is kept only while nothing is typed.
  *
  * @param item The item.
- * @param search What was typed.
- * @returns True when it holds it.
+ * @returns The one text.
  */
-function itemMatches(item: TodoItem, search: string): boolean {
-  if (item.card) return titleMatches(item.card.title, search);
-  return titleMatches(item.lost?.title ?? item.outage?.tracker ?? "", search);
+function namesOf(item: TodoItem): [string | undefined] {
+  return [item.card?.title ?? item.lost?.title ?? item.outage?.tracker];
 }
 
 /**
@@ -216,7 +214,7 @@ function itemsOf(cards: QueueCard[], outages: TrackerOutage[], holds: TriggerHol
 
 /**
  * The items « À traiter » draws — its cards and its outages, ONE card per
- * tracker that does not answer — filtered and ordered as one list.
+ * tracker that does not answer — filtered and ordered as one list, the best answers to a search first.
  *
  * @param cards Every card of the list (`todoCards`).
  * @param outages Every outage the queue serves (`outageCards`).
@@ -232,15 +230,16 @@ export function orderTodoItems(
   holds: TriggerHold[] = [], lost: LostSeed[] = [],
 ): TodoItem[] {
   const items = itemsOf(cards, outages, holds, lost);
-  const kept = items.filter((item) => (filter === "all" || causeOfItem(item) === filter) && itemMatches(item, search));
+  const kept = items.filter((item) => filter === "all" || causeOfItem(item) === filter);
   const time = stoppedAtItem;
-  if (sort === "newest") return kept.sort((left, right) => newestFirst(time(left), time(right)));
-  if (sort === "oldest") return kept.sort((left, right) => {
+  if (sort === "newest") kept.sort((left, right) => newestFirst(time(left), time(right)));
+  else if (sort === "oldest") kept.sort((left, right) => {
     const [one, other] = [time(left), time(right)];
     if (one === null || other === null) return newestFirst(one, other);
     return one - other;
   });
-  return kept.sort((left, right) => groupOf(left) - groupOf(right) || newestFirst(time(left), time(right)));
+  else kept.sort((left, right) => groupOf(left) - groupOf(right) || newestFirst(time(left), time(right)));
+  return searched(kept, namesOf, search);
 }
 
 /**
@@ -259,7 +258,7 @@ export function todoCounts(
 ): Record<TodoFilter, number> {
   const counts = Object.fromEntries(TODO_FILTERS.map((filter) => [filter, 0])) as Record<TodoFilter, number>;
   const items = itemsOf(cards, outages, holds, lost);
-  const found = items.filter((item) => itemMatches(item, search));
+  const found = searched(items, namesOf, search);
   counts.all = found.length;
   for (const item of found) {
     const cause = causeOfItem(item);
@@ -273,8 +272,9 @@ export function todoCounts(
  *
  * @param ordered The items, in the order drawn.
  * @param sort The sort in force.
- * @returns The months an item stopped in; none for « Urgence », ordered by cause.
+ * @param search The search typed, or empty.
+ * @returns The months an item stopped in; none for « Urgence », ordered by cause, nor under a search.
  */
-export function todoMarks(ordered: readonly TodoItem[], sort: TodoSort): ScrollMarks {
-  return sort === "urgency" ? NO_MARKS : monthMarks(ordered.map(stoppedAtItem));
+export function todoMarks(ordered: readonly TodoItem[], sort: TodoSort, search = ""): ScrollMarks {
+  return sort === "urgency" || saysSomething(search) ? NO_MARKS : monthMarks(ordered.map(stoppedAtItem));
 }

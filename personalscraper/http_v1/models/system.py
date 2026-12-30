@@ -133,6 +133,7 @@ class LatestError(ContractModel):
         at: When it started, epoch seconds.
         run_uid: Its uid.
         command: A maintenance run's command; ``None`` for a pipeline run.
+        dry_run: Whether it only previewed.
         step: The step that failed, by its code.
         code: The failure's code.
     """
@@ -140,6 +141,7 @@ class LatestError(ContractModel):
     at: float
     run_uid: str
     command: str | None
+    dry_run: bool
     step: str | None
     code: str | None
 
@@ -174,6 +176,11 @@ class CodeErrors(ContractModel):
             latest=None
             if latest is None
             else LatestError(
-                at=latest.at, run_uid=latest.run_uid, command=latest.command, step=latest.step, code=latest.code
+                at=latest.at,
+                run_uid=latest.run_uid,
+                command=latest.command,
+                dry_run=latest.dry_run,
+                step=latest.step,
+                code=latest.code,
             ),
         )

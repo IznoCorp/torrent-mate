@@ -45,6 +45,7 @@ from personalscraper.core.media_types import (
 )
 from personalscraper.core.path_forms import fold_text
 from personalscraper.core.sqlite import connect_read_only
+from personalscraper.core.title_search import best_rank, folded, says_something
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy, find_provider_id_duplicates, item_copies
 from personalscraper.indexer.episode_files import EpisodeFile, UnplacedFile, episode_files, unplaced_files
 from personalscraper.indexer.merkle import BULK_CHANGE_FROZEN_EVENT
@@ -67,12 +68,10 @@ __all__ = [
     "ListingPage",
     "ScanRecord",
     "folder_holders",
-    "fold",
     "french_key",
     "index_letter",
     "live_episode_pairs",
     "live_folders",
-    "matches",
     "mounted_media_folders",
     "parse_ids",
     "read_holders",
@@ -96,9 +95,6 @@ _PLACEHOLDER_IDS: Final[frozenset[str]] = frozenset({"", "0", "none"})
 # IMDb last — the order the wire's ``ids`` object is read in.
 _ID_PROVIDERS: Final[tuple[str, ...]] = ("tvdb", "tmdb", "imdb")
 
-# Ligatures French titles carry that Unicode decomposition does not split.
-_LIGATURES: Final[Mapping[str, str]] = {"œ": "oe", "æ": "ae"}
-
 # Whether a row has a live file: a movie through its release, a show through
 # season → episode → release (the paths ``indexer/ownership.py`` reads).
 _LIVE_SQL: Final[str] = (
@@ -118,11 +114,12 @@ _UNIDENTIFIED_SQL: Final[str] = f"{_LIVE_SQL} AND NOT tm_has_ids(m.external_ids_
 # The title every screen says: the folder's, as the NFO spells it (the folder cannot hold a colon, row 413).
 _TITLE_SQL: Final[str] = item_repo.shown_title_sql("m")
 
-# Whether another title of the sheet (the original one, a translation) holds the text searched: « The Wire »
-# finds « Sur écoute », whose card says the title of its folder.
-_OTHER_TITLES_SQL: Final[str] = (
-    "EXISTS (SELECT 1 FROM item_attribute o"
-    f" WHERE o.item_id = m.id AND o.key = '{item_repo._ATTR_OTHER_TITLES}' AND instr(tm_fold(o.value), ?) > 0)"
+# Every title a row is known by, the shown one first: the folder's spelling, the original one, and the other titles of
+# the sheet (its translations), one a line: « The Wire » finds « Sur écoute », whose card says the title of its folder.
+_TITLES_SQL: Final[str] = (
+    f"SELECT m.id, {_TITLE_SQL}, m.title, m.original_title,"
+    " (SELECT o.value FROM item_attribute o"
+    f" WHERE o.item_id = m.id AND o.key = '{item_repo._ATTR_OTHER_TITLES}') FROM media_item m"
 )
 
 _COLUMNS: Final[str] = (
@@ -250,8 +247,8 @@ class IndexItem:
         has_local_poster: Whether the artwork inventory saw a poster file in the folder.
         date_created: When the medium's folder entered the library, epoch seconds.
         date_provider_read: When the provider data was last read (the NFO's mtime), or ``None``.
-        stored_title: The stored title (the folder's spelling, without what the filesystem refuses),
-            which the search matches beside ``title``; ``None`` when the caller built no row from the index.
+        stored_title: The stored title (the folder's spelling, without what the filesystem refuses);
+            ``None`` when the caller built no row from the index.
         reidentified_at: When a correction made the folder this medium's, epoch seconds; ``None`` when none did.
     """
 
@@ -624,20 +621,6 @@ def live_episode_pairs(conn: sqlite3.Connection) -> dict[ItemId, set[tuple[int, 
     return pairs
 
 
-def fold(text: str) -> str:
-    """Fold a title for comparison: accents and case dropped, ligatures spelt out.
-
-    Args:
-        text: Any title, NFC or NFD.
-
-    Returns:
-        The folded text (« Élite » → « elite », « Œdipe » → « oedipe »).
-    """
-    decomposed = unicodedata.normalize("NFD", text)
-    bare = "".join(char for char in decomposed if not unicodedata.combining(char)).casefold()
-    return "".join(_LIGATURES.get(char, char) for char in bare)
-
-
 # A French article opening a title, folded: « Le Kid » is filed under K, as a library's shelf is.
 # What follows must be a word: « Un + une » keeps its first one.
 _LEADING_ARTICLE: Final[re.Pattern[str]] = re.compile(
@@ -658,7 +641,7 @@ def french_key(title: str) -> tuple[str, str]:
     Returns:
         ``(folded without its article, NFC casefolded)``.
     """
-    return _LEADING_ARTICLE.sub("", fold(title), count=1), unicodedata.normalize("NFC", title).casefold()
+    return _LEADING_ARTICLE.sub("", folded(title), count=1), unicodedata.normalize("NFC", title).casefold()
 
 
 def index_letter(title: str) -> str:
@@ -674,36 +657,6 @@ def index_letter(title: str) -> str:
     """
     first = french_key(title)[0][:1].upper()
     return first if "A" <= first <= "Z" else "#"
-
-
-def matches(item: IndexItem, query: str) -> bool:
-    """Whether an item's title, stored title or original title contains the question, ignoring accents and case.
-
-    Args:
-        item: The item.
-        query: The search text; blank matches every item.
-
-    Returns:
-        Whether it matches.
-    """
-    wanted = fold(query.strip())
-    if not wanted:
-        return True
-    return any(
-        text is not None and wanted in fold(text) for text in (item.title, item.stored_title, item.original_title)
-    )
-
-
-def _tm_fold(text: str | None) -> str | None:
-    """SQL ``tm_fold(text)``: :func:`fold`, ``NULL`` kept.
-
-    Args:
-        text: The column value.
-
-    Returns:
-        The folded text, or ``None`` for ``NULL``.
-    """
-    return fold(text) if text is not None else None
 
 
 def _tm_has_ids(external_ids_json: str | None) -> int:
@@ -770,7 +723,9 @@ class LibraryReader:
             b = keys.get(right) or keys.setdefault(right, french_key(right))
             return (a > b) - (a < b)
 
-        conn.create_function("tm_fold", 1, _tm_fold, deterministic=True)
+        # How well each row answers the text searched, by its id: set by each read that searches.
+        self._answers: dict[int, int] = {}
+        conn.create_function("tm_answers", 1, lambda item_id: self._answers.get(item_id))
         conn.create_function("tm_arrived", 3, arrived, deterministic=True)
         conn.create_function("tm_has_ids", 1, _tm_has_ids, deterministic=True)
         conn.create_collation("tm_french", collate)
@@ -795,13 +750,28 @@ class LibraryReader:
         """
         self._conn.close()
 
-    @staticmethod
-    def _selection(categories: frozenset[str], query: str | None) -> tuple[str, list[str]]:
-        """The SQL condition a listing's question puts on a row.
+    def answers(self, query: str) -> dict[int, int]:
+        """Rank every row a search finds, by the one rule of every list (:mod:`~personalscraper.core.title_search`).
+
+        Args:
+            query: The text searched.
+
+        Returns:
+            ``{item_id: rank}``, the best the lowest; the rows it does not find are absent.
+        """
+        found: dict[int, int] = {}
+        for item_id, shown, stored, original, others in self._conn.execute(_TITLES_SQL):
+            rank = best_rank((shown, stored, original, *(others or "").split("\n")), query)
+            if rank is not None:
+                found[int(item_id)] = rank
+        return found
+
+    def _selection(self, categories: frozenset[str], query: str | None) -> tuple[str, list[str]]:
+        """The SQL condition a listing's question puts on a row, the answers to its search read.
 
         Args:
             categories: The leaf categories to keep; empty keeps every one.
-            query: The search text; ``None`` or blank matches every row.
+            query: The search text; ``None``, blank or bare punctuation matches every row.
 
         Returns:
             The condition and its parameters.
@@ -811,50 +781,45 @@ class LibraryReader:
         if categories:
             clauses.append(f"m.category_id IN ({', '.join('?' for _ in categories)})")
             params.extend(sorted(categories))
-        wanted = fold(query.strip()) if query is not None else ""
-        if wanted:
-            clauses.append(
-                f"(instr(tm_fold({_TITLE_SQL}), ?) > 0 OR instr(tm_fold(m.title), ?) > 0"
-                " OR (m.original_title IS NOT NULL AND instr(tm_fold(m.original_title), ?) > 0)"
-                f" OR {_OTHER_TITLES_SQL})"
-            )
-            params.extend((wanted, wanted, wanted, wanted))
+        if query is not None and says_something(query):
+            self._answers = self.answers(query)
+            clauses.append("tm_answers(m.id) IS NOT NULL")
         return " AND ".join(clauses) or "1", params
 
     @staticmethod
-    def _order_keys(order: ListingOrder, reversed_: bool) -> str:
+    def _order_keys(order: ListingOrder, reversed_: bool, searched: bool = False) -> str:
         """The ``ORDER BY`` of a listing.
 
         Args:
             order: The order.
             reversed_: Whether to read it the other way round: every key's direction flips.
+            searched: Whether a text is searched: the best answers then come first, whichever the direction, and
+                the order asked ranks those that answer as well.
 
         Returns:
             The keys.
         """
         down, up = ("ASC", "DESC") if reversed_ else ("DESC", "ASC")
         recent = f"{_ARRIVED_SQL} {down}, m.id {down}"
-        return recent if order is ListingOrder.RECENT else f"{_SORT_TITLE_SQL} COLLATE tm_french {up}, {recent}"
+        keys = recent if order is ListingOrder.RECENT else f"{_SORT_TITLE_SQL} COLLATE tm_french {up}, {recent}"
+        return f"tm_answers(m.id), {keys}" if searched else keys
 
-    def index(
-        self, *, categories: frozenset[str], query: str | None, order: ListingOrder, reversed_: bool
-    ) -> ListingIndex:
+    def index(self, *, categories: frozenset[str], order: ListingOrder, reversed_: bool) -> ListingIndex:
         """Where each letter, or each month, starts in the listing :meth:`page` cuts into pages.
 
         The same rows in the same order, so a position is the rank of a row in the pages. ``AZ``
         gives the letters of its sort titles; ``RECENT`` the months rows last received a video
-        in, by the machine's own calendar.
+        in, by the machine's own calendar. A search has none: its best answers come first, not a letter's.
 
         Args:
             categories: The leaf categories to keep; empty keeps every one.
-            query: The search text; ``None`` or blank matches every row.
             order: The order.
             reversed_: Whether to read it the other way round.
 
         Returns:
             The marks and the count of rows.
         """
-        selected, params = self._selection(categories, query)
+        selected, params = self._selection(categories, None)
         mark = f"strftime('%Y-%m', {_ARRIVED_SQL}, 'unixepoch', 'localtime')"
         value = mark if order is ListingOrder.RECENT else _SORT_TITLE_SQL
         rows = self._conn.execute(
@@ -887,8 +852,8 @@ class LibraryReader:
 
         Args:
             categories: The leaf categories to keep; empty keeps every one.
-            query: The search text, matched in the displayed title, the stored (folder) title and the
-                original title ignoring accents and case; ``None`` or blank matches every row.
+            query: The search text (:meth:`answers`), the best answers first; ``None``, blank or bare
+                punctuation matches every row.
             order: The order.
             reversed_: Whether to read it the other way round.
             page: The page, zero based; a page past the end is empty.
@@ -902,12 +867,13 @@ class LibraryReader:
         """
         if page < 0 or size < 1:
             raise ValueError(f"page {page} of size {size} names no page")
-        selected, params = self._selection(categories, query)
-        keys = self._order_keys(order, reversed_)
+        searched = says_something(query)
+        keys = self._order_keys(order, reversed_, searched)
         # One read transaction: the counts and the page see the same snapshot even if a
         # writer commits between the two statements.
         self._conn.execute("BEGIN")
         try:
+            selected, params = self._selection(categories, query)
             loaded, matching = self._conn.execute(
                 f"SELECT COUNT(*), COALESCE(SUM({selected}), 0) FROM media_item m WHERE {_LISTED_SQL}", params
             ).fetchone()
@@ -925,7 +891,7 @@ class LibraryReader:
         finally:
             if self._conn.in_transaction:
                 self._conn.execute("COMMIT")
-        filtered = bool(categories) or bool(query and query.strip())
+        filtered = bool(categories) or searched
         return ListingPage(
             items=tuple(_to_item(row) for row in rows),
             total=matching if filtered else loaded,

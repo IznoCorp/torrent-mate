@@ -16,10 +16,12 @@ from __future__ import annotations
 
 import sqlite3
 import time
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from structlog.testing import capture_logs
 
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.scanner._modes import (
@@ -27,7 +29,8 @@ from personalscraper.indexer.scanner._modes import (
     _scan_disk_enrich,
     _scan_disk_enrich_backfill,
 )
-from personalscraper.indexer.schema import DiskRow, MediaStreamRow
+from personalscraper.indexer.schema import DiskRow, MediaStreamRow, StreamKind
+from personalscraper.indexer.unread_videos import MAX_TRIES, UnreadVideos, count_unread
 
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations"
 
@@ -219,8 +222,8 @@ def test_enrich_caches_nfo_artwork_per_directory(conn: sqlite3.Connection, tmp_p
 @pytest.mark.parametrize(
     ("outcome", "mode", "widths", "stamped"),
     [
-        pytest.param([], 0o644, [], True, id="nothing-extracted"),
-        pytest.param(RuntimeError("corrupt"), 0o644, [], True, id="corrupt-file"),
+        pytest.param([], 0o644, [], False, id="nothing-extracted"),
+        pytest.param(RuntimeError("corrupt"), 0o644, [], False, id="corrupt-file"),
         pytest.param(OSError("disk gone"), 0o644, [3840], False, id="disk-error-stays-pending"),
         pytest.param(RuntimeError("not opened"), 0o000, [3840], False, id="refused-read-stays-pending"),
     ],
@@ -263,6 +266,129 @@ def test_enrich_never_stamps_a_file_wearing_old_streams(
     enriched_at = conn.execute("SELECT enriched_at FROM media_file WHERE id = ?", (file_id,)).fetchone()[0]
     assert [row[0] for row in rows] == widths
     assert (enriched_at is not None) == stamped
+
+
+def _stream(kind: StreamKind) -> MediaStreamRow:
+    """One track, of which only the kind matters."""
+    return MediaStreamRow(
+        id=0,
+        file_id=0,
+        idx=0,
+        kind=kind,
+        codec="h264",
+        lang=None,
+        channels=None,
+        width=None,
+        height=None,
+        duration_ms=None,
+        bitrate=None,
+    )
+
+
+class _Tries:
+    """A reader that fails until told otherwise, and counts its reads."""
+
+    def __init__(self) -> None:
+        """Read nothing yet."""
+        self.reads = 0
+        self.rows: list[MediaStreamRow] = []
+
+    def extract_streams(self, path: Path) -> list[MediaStreamRow]:
+        """Answer the rows set, or fail."""
+        self.reads += 1
+        if not self.rows:
+            raise RuntimeError("could not be opened")
+        return self.rows
+
+
+def _pass(conn: sqlite3.Connection, disk: DiskRow, reader: object) -> None:
+    """Run one enrich pass of a disk with a reader."""
+    with patch("personalscraper.indexer.scanner._modes.MediaInfoWrapper", return_value=reader):
+        _scan_disk_enrich(
+            conn,
+            disk,
+            budget_seconds=None,
+            started_at_monotonic=time.monotonic(),
+            budget_exhausted=[False],
+            scan_run_id=0,
+        )
+
+
+@pytest.fixture
+def stamped_unread(conn: sqlite3.Connection, tmp_path: Path) -> tuple[DiskRow, int]:
+    """A video an older pass stamped as enriched with no track read, as production's index holds 3,399."""
+    mount = tmp_path / "TestDisk"
+    mount.mkdir()
+    (mount / "\u00c9pisode.avi").write_bytes(b"X" * 200)
+    disk = _seed_disk(conn, str(mount))
+    file_id = _seed_file(conn, disk_id=disk.id, rel_path=".", filename="\u00c9pisode.avi", size=200)
+    conn.execute("UPDATE media_file SET enriched_at = ? WHERE id = ?", (int(time.time()) + 60, file_id))
+    return disk, file_id
+
+
+def test_a_video_stamped_with_no_track_is_read_by_the_next_pass_by_itself(
+    conn: sqlite3.Connection, stamped_unread: tuple[DiskRow, int]
+) -> None:
+    """The stamp said « enriched » and no pass took the file again: the day's step repaired nothing."""
+    disk, file_id = stamped_unread
+    reader = _Tries()
+    reader.rows = [_stream("video")]
+
+    _pass(conn, disk, reader)
+    _pass(conn, disk, reader)
+
+    assert conn.execute("SELECT COUNT(*) FROM media_stream WHERE file_id = ?", (file_id,)).fetchone()[0] == 1
+    assert reader.reads == 1, "once read, it is left alone"
+    assert count_unread(conn) == UnreadVideos(0, 0)
+
+
+def test_a_video_whose_codec_is_the_name_of_its_wrapper_is_read_again(
+    conn: sqlite3.Connection, stamped_unread: tuple[DiskRow, int]
+) -> None:
+    """348 stored rows say « V_MS/VFW/FOURCC »: the next pass asks their codec, and stops asking after a bound."""
+    disk, file_id = stamped_unread
+    conn.execute(
+        "INSERT INTO media_stream (file_id, idx, kind, codec) VALUES (?, 0, 'video', 'V_MS/VFW/FOURCC')", (file_id,)
+    )
+    reader = _Tries()
+    reader.rows = [replace(_stream("video"), codec="V_MS/VFW/FOURCC")]
+    for _ in range(MAX_TRIES + 1):
+        _pass(conn, disk, reader)
+    assert reader.reads == MAX_TRIES
+    assert conn.execute("SELECT enriched_at FROM media_file WHERE id = ?", (file_id,)).fetchone()[0] is not None
+
+    conn.execute("DELETE FROM unread_video")
+    reader.rows = [replace(_stream("video"), codec="V_MS/VFW/FOURCC / XVID")]
+    _pass(conn, disk, reader)
+    _pass(conn, disk, reader)
+    assert reader.reads == MAX_TRIES + 1
+    assert conn.execute("SELECT codec FROM media_stream").fetchall() == [("V_MS/VFW/FOURCC / XVID",)]
+
+
+def test_a_video_no_reader_opens_is_said_and_tried_again_up_to_a_bound(
+    conn: sqlite3.Connection, stamped_unread: tuple[DiskRow, int]
+) -> None:
+    """Never stamped, its cause logged at each try, left alone after the last one until its content changes."""
+    disk, file_id = stamped_unread
+    reader = _Tries()
+
+    with capture_logs() as said:
+        for _ in range(MAX_TRIES + 2):
+            _pass(conn, disk, reader)
+
+    told = [line for line in said if line["event"] == "indexer.enrich.tracks_unread"]
+    assert reader.reads == len(told) == MAX_TRIES
+    assert {line["cause"] for line in told} == {"RuntimeError: could not be opened"}
+    assert [line["given_up"] for line in told] == [False] * (MAX_TRIES - 1) + [True]
+    assert conn.execute("SELECT enriched_at FROM media_file WHERE id = ?", (file_id,)).fetchone()[0] is None
+    assert count_unread(conn) == UnreadVideos(1, 1)
+
+    conn.execute("UPDATE media_file SET size_bytes = 201 WHERE id = ?", (file_id,))
+    assert count_unread(conn) == UnreadVideos(1, 0)
+    reader.rows = [_stream("video")]
+    _pass(conn, disk, reader)
+    assert count_unread(conn) == UnreadVideos(0, 0)
+    assert conn.execute("SELECT COUNT(*) FROM unread_video").fetchone()[0] == 0
 
 
 # ---------------------------------------------------------------------------

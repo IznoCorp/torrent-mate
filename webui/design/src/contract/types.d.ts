@@ -5360,6 +5360,8 @@ export interface components {
             runUid: string;
             /** @description the command of a maintenance run; null for a pipeline run */
             command: string | null;
+            /** @description whether the run only previewed */
+            dryRun: boolean;
             /** @description the step that failed, by its code */
             step: string | null;
             /** @description the failure's stable code, e.g. `step_error`; the raw message stays on the run's page */
@@ -6360,7 +6362,7 @@ export interface operations {
                 sort?: "az" | "missing";
                 /** @description whether the sort runs the other way — present and « 1 », or absent. Declared `boolean` at first, while both ends spoke the string « 1 »: a query parameter is a string on the wire, and a contract that says otherwise describes an encoding nobody implements. */
                 reversed?: "1";
-                /** @description the search text */
+                /** @description the search text: accents, case, punctuation and the order of the words do not count, and the best answers come first */
                 query?: string;
                 /** @description the page, zero based */
                 page?: number;
@@ -6454,7 +6456,7 @@ export interface operations {
                 sort?: "az" | "missing";
                 /** @description whether the sort runs the other way — present and « 1 », or absent. Declared `boolean` at first, while both ends spoke the string « 1 »: a query parameter is a string on the wire, and a contract that says otherwise describes an encoding nobody implements. */
                 reversed?: "1";
-                /** @description the search text */
+                /** @description the search text: accents, case, punctuation and the order of the words do not count, and the best answers come first */
                 query?: string;
             };
             header?: never;

@@ -508,6 +508,7 @@ export function errorRows(errors: Schemas["CodeErrors"]): FactRow[] {
     latest.command === null
       ? null
       : i18next.t("screens.system.runCommand", { command: commandName(latest.command) }),
+    latest.dryRun ? i18next.t("screens.run.dryRun") : null,
     // A COMMAND'S STEP IS ITS OWN ARGUMENT LINE: with no word for it, no step is named, as in the history.
     step === "" ? null : i18next.t("screens.system.errorStep", { step }),
     // THE FAILURE'S OWN CAUSE, in short words; a code with none is no word to print — a failed step then says it
