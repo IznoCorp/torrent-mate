@@ -62,7 +62,7 @@ from personalscraper.app.supervisor.model import (
     TunnelJob,
 )
 from personalscraper.app.supervisor.service import ANSWERS, RequesterLookup, RunAsked
-from personalscraper.app.tunnels.blocks import is_folder_lost, is_no_medium
+from personalscraper.app.tunnels.blocks import is_folder_lost, is_no_medium, stopped_on_archives
 from personalscraper.app.tunnels.closures import held_folder
 from personalscraper.app.tunnels.events import (
     TunnelBlocked,
@@ -1629,6 +1629,8 @@ class TunnelService:
     def _relaunch(self, actor: Actor, tunnel_id: TunnelId, action: TunnelAction, trigger: RunTrigger) -> RunAsked:
         """Lift the tunnel's block, if it is blocked, and ask its run; join it when it is on its way.
 
+        One its verification refused for archives starts again from its clean, which extracts them.
+
         Args:
             actor: Who asks.
             tunnel_id: The tunnel.
@@ -1651,8 +1653,10 @@ class TunnelService:
             if action is TunnelAction.RESCRAPE and tunnel.filed:
                 raise JourneyFiled(f"rescrape of tunnel {tunnel_id} refused: its medium is filed")
             if tunnel.state not in _ON_ITS_WAY:
-                lifted = tunnel.block_reason
-                tunnel.resume(int(self._clock()))
+                lifted, on_archives, now = tunnel.block_reason, stopped_on_archives(tunnel), int(self._clock())
+                tunnel.resume(now)
+                if on_archives:  # verified again alone, they would stop it again
+                    tunnel.climb_back_to(Rung.CLEAN, now)
                 self._store.tunnels.save(tunnel)
             answer = self._ask(actor, tunnel_id, action, trigger)
         if lifted is not None:

@@ -33,6 +33,9 @@ const DETAILS_FAILED = "step.scrape.details_failed";
 /** The codes of a medium's files that could not be written, or removed, whose `cause` words what to do. */
 const UNWRITTEN: readonly string[] = ["step.scrape.nfo_failed", "step.scrape.former_left"];
 
+/** The code of an archive not extracted, whose `cause` words what to do. */
+const NOT_EXTRACTED = "step.clean.extract_failed";
+
 /** The codes of one image not in place, or taken from the video: its `part` and its `cause` are worded. */
 const IMAGES: readonly string[] = ["step.scrape.image_missing", "step.scrape.image_stand_in", "step.scrape.image_unread"];
 
@@ -116,6 +119,11 @@ export function reasonInWords(reason: StepReason): string {
   if (UNWRITTEN.includes(reason.code)) {
     const own = `reasons.sheetCause.${String(reason.params.cause)}`;
     values.causeSaid = i18next.t(i18next.exists(own) ? own : "reasons.sheetCause.unknown");
+  }
+  // AN ARCHIVE NOT EXTRACTED says what kept it from being.
+  if (reason.code === NOT_EXTRACTED) {
+    const own = `reasons.archiveCause.${String(reason.params.cause)}`;
+    values.causeSaid = i18next.t(i18next.exists(own) ? own : "reasons.archiveCause.unknown");
   }
   // AN IMAGE NOT IN PLACE says which one, and what kept it from being.
   if (IMAGES.includes(reason.code)) {
@@ -262,6 +270,16 @@ const FOLDER_TAKEN = "step.scrape.library_folder_taken";
  */
 export function namesFolderTaken(reason: StepReason): boolean {
   return reason.code === FOLDER_TAKEN;
+}
+
+/**
+ * Whether a clean was refused for the archives it left: its sentence names them.
+ *
+ * @param reason The step's own reason.
+ * @returns True for one.
+ */
+export function namesArchives(reason: StepReason): boolean {
+  return /^step\.clean\.(extract_|archives_left)/.test(reason.code);
 }
 
 /** The checks the year typed answers: the film's sheet, and the folder its year names. */

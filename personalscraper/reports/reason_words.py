@@ -23,6 +23,7 @@ _CATEGORY_PARAMS = frozenset({"category"})
 
 #: The codes whose sentence ends on their cause, and the group that words it.
 _CAUSE_GROUPS = {
+    StepReasonCode.CLEAN_EXTRACT_FAILED: "archiveCause",
     StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED: "identityCause",
     StepReasonCode.SCRAPE_NFO_FAILED: "sheetCause",
     StepReasonCode.SCRAPE_FORMER_LEFT: "sheetCause",

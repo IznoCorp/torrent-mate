@@ -306,6 +306,7 @@ class _Chain:
             raise RungBlocked(BlockReason.LIBRARY_FULL, {}, "held")
 
         rungs = {
+            Rung.CLEAN: kernels.clean,
             Rung.SCRAPE: kernels.scrape,
             Rung.CLEANUP: kernels.cleanup,
             Rung.ENFORCE: kernels.enforce,

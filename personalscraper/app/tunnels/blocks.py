@@ -49,6 +49,7 @@ __all__ = [
     "step_reason_from_json",
     "step_reason_json",
     "step_reason_kept",
+    "stopped_on_archives",
     "volume_of",
 ]
 
@@ -63,6 +64,9 @@ DETAIL_STEP_REASON: Final = "step_reason"
 #: The one key of a run row's stored ``error_params`` that holds the step's own reason, as the same JSON text the block
 #: keeps: no step fact is named so, and the reads lift it out into the run's typed ``failed_reason``.
 PARAM_STEP_REASON: Final = "_step_reason"
+
+#: The check a medium that still holds archives fails (``verify/checks/structure.py``).
+ARCHIVES_CHECK: Final = "no_archive_files"
 
 #: Where macOS mounts every volume but the system disk.
 _VOLUMES: Final = "/Volumes"
@@ -362,6 +366,22 @@ def step_reason_kept(details: Mapping[str, object]) -> StepReason | None:
         The reason, or ``None`` when the block kept none that reads: the step alone is then worded.
     """
     return step_reason_from_json(details.get(DETAIL_STEP_REASON))
+
+
+def stopped_on_archives(tunnel: Tunnel) -> bool:
+    """Whether a verification refused a tunnel's medium for archives: only its clean extracts them.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        Whether it is blocked there.
+    """
+    if tunnel.state is not TunnelState.BLOCKED or tunnel.filed:
+        return False
+    reason = step_reason_kept(tunnel.block_details)
+    checks = None if reason is None else reason.params.get("checks")
+    return isinstance(checks, list) and ARCHIVES_CHECK in checks
 
 
 def lift_step_reason(

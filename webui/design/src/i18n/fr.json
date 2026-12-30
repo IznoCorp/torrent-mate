@@ -6260,6 +6260,14 @@
       "failed": "Son téléchargement a échoué.",
       "unknown": "La cause n'a pas été enregistrée."
     },
+    "archiveCause": {
+      "extractor": "Aucun outil d'extraction n'est installé sur le serveur (unrar) : installez-le, puis relancez.",
+      "password": "Elle est protégée par un mot de passe : cherchez une autre version.",
+      "taken": "Un autre fichier porte déjà le nom de ce qu'elle contient : retirez-le, puis relancez.",
+      "disk": "Le disque est plein ou refuse l'écriture : libérez de la place, puis relancez.",
+      "damaged": "Elle n'a pas pu être lue en entier, abîmée ou incomplète : cherchez une autre version.",
+      "unknown": "Sa cause n'est pas connue : relancez."
+    },
     "imageCause": {
       "none": "Aucun fournisseur n'en propose.",
       "failed": "Son téléchargement a échoué.",
@@ -6330,11 +6338,12 @@
       "clean": {
         "extracted": "{{name}} : archive extraite",
         "would_extract": "{{name}} : l'archive serait extraite",
-        "extract_failed": "{{name}} : extraction échouée ({{errorClass}})",
+        "extract_failed": "{{name}} : archive non extraite. {{causeSaid}}",
         "extract_no_video": "{{name}} : l'archive ne contient aucune vidéo",
         "extract_incomplete": "{{name}} : extraction incomplète ({{files}}), archive conservée",
         "extract_renamed": "{{name}} : déjà extraite sous le nom {{file}}, archive conservée",
         "extract_partly": "{{name}} : {{out}} extrait, {{file}} y était déjà sous un autre nom, archive conservée",
+        "archives_left": "{{name}} : l'application n'extrait pas ces archives. Extrayez-les, ou retirez-les du dossier, puis relancez.",
         "sample_stripped": "Échantillon retiré : {{path}}",
         "would_strip_sample": "Échantillon qui serait retiré : {{path}}",
         "sample_strip_failed": "L'échantillon {{path}} n'a pas pu être retiré ({{errorClass}})",

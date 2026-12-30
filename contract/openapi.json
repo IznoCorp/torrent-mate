@@ -20677,6 +20677,7 @@
           "step.clean.extract_incomplete",
           "step.clean.extract_renamed",
           "step.clean.extract_partly",
+          "step.clean.archives_left",
           "step.clean.sample_stripped",
           "step.clean.would_strip_sample",
           "step.clean.sample_strip_failed",

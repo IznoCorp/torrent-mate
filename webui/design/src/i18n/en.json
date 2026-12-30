@@ -6260,6 +6260,14 @@
       "failed": "Its download failed.",
       "unknown": "The cause was not recorded."
     },
+    "archiveCause": {
+      "extractor": "No extraction tool is installed on the server (unrar): install it, then relaunch.",
+      "password": "It is protected by a password: look for another release.",
+      "taken": "Another file already bears the name of what it holds: remove it, then relaunch.",
+      "disk": "The disk is full or refuses to be written: free some room, then relaunch.",
+      "damaged": "It could not be read whole, damaged or incomplete: look for another release.",
+      "unknown": "Its cause is not known: relaunch."
+    },
     "imageCause": {
       "none": "No provider has one.",
       "failed": "Its download failed.",
@@ -6330,11 +6338,12 @@
       "clean": {
         "extracted": "{{name}}: archive extracted",
         "would_extract": "{{name}}: the archive would be extracted",
-        "extract_failed": "{{name}}: extraction failed ({{errorClass}})",
+        "extract_failed": "{{name}}: archive not extracted. {{causeSaid}}",
         "extract_no_video": "{{name}}: the archive holds no video",
         "extract_incomplete": "{{name}}: incomplete extraction ({{files}}), archive kept",
         "extract_renamed": "{{name}}: already extracted under the name {{file}}, archive kept",
         "extract_partly": "{{name}}: {{out}} extracted, {{file}} was already there under another name, archive kept",
+        "archives_left": "{{name}}: the application does not extract these archives. Extract them or remove them from the folder, then relaunch.",
         "sample_stripped": "Sample removed: {{path}}",
         "would_strip_sample": "Sample that would be removed: {{path}}",
         "sample_strip_failed": "The sample {{path}} could not be removed ({{errorClass}})",

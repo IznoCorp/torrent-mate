@@ -79,11 +79,12 @@ class StepReasonCode(StrEnum):
 
     CLEAN_EXTRACTED = "step.clean.extracted"  # name
     CLEAN_WOULD_EXTRACT = "step.clean.would_extract"  # name
-    CLEAN_EXTRACT_FAILED = "step.clean.extract_failed"  # name, errorClass
+    CLEAN_EXTRACT_FAILED = "step.clean.extract_failed"  # name, errorClass, cause: extractor, password, taken…
     CLEAN_EXTRACT_NO_VIDEO = "step.clean.extract_no_video"  # name
     CLEAN_EXTRACT_INCOMPLETE = "step.clean.extract_incomplete"  # name, files: listed, missing or cut short
     CLEAN_EXTRACT_RENAMED = "step.clean.extract_renamed"  # name, file: its videos under their new names
     CLEAN_EXTRACT_PARTLY = "step.clean.extract_partly"  # name, out: brought out, file: its videos named otherwise
+    CLEAN_ARCHIVES_LEFT = "step.clean.archives_left"  # name: the archives nothing extracts
     CLEAN_SAMPLE_STRIPPED = "step.clean.sample_stripped"  # path
     CLEAN_WOULD_STRIP_SAMPLE = "step.clean.would_strip_sample"  # path
     CLEAN_SAMPLE_STRIP_FAILED = "step.clean.sample_strip_failed"  # path, errorClass
@@ -261,6 +262,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.CLEAN_EXTRACT_INCOMPLETE,
         StepReasonCode.CLEAN_EXTRACT_RENAMED,
         StepReasonCode.CLEAN_EXTRACT_PARTLY,
+        StepReasonCode.CLEAN_ARCHIVES_LEFT,
         StepReasonCode.CLEAN_SAMPLE_STRIP_FAILED,
         StepReasonCode.CLEAN_SAMPLE_DIR_KEPT,
         StepReasonCode.CLEAN_SAMPLE_KEPT,

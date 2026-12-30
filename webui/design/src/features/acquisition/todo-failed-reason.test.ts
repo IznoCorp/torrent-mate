@@ -154,6 +154,28 @@ describe("a card whose correction another library folder's name refused", () => 
   });
 });
 
+// ARCHIVES LEFT: the card said « aucune archive restante » at the verification, with neither their names nor why.
+describe("a card whose clean left archives", () => {
+  const damaged = { name: "film.rar", errorClass: "BadRarFile", cause: "damaged" };
+
+  it.each([
+    ["extract_failed", damaged, i18next.t("reasons.archiveCause.damaged", { lng: "fr" })],
+    ["extract_failed", { ...damaged, cause: "from_a_newer_server" }, i18next.t("reasons.archiveCause.unknown", { lng: "fr" })],
+    ["extract_incomplete", { name: "film.rar", files: "Film.mkv" }, "Film.mkv"],
+    ["extract_renamed", { name: "film.rar", file: "Film (1995).mkv" }, "Film (1995).mkv"],
+    ["extract_partly", { name: "film.rar", out: "E03.mkv", file: "E02.mkv" }, "E02.mkv"],
+    ["extract_no_video", { name: "film.rar" }, ""],
+    ["archives_left", { name: "film.rar" }, ""],
+  ])("names them and says why, on the card and on the panels: %s", async (code, params, why) => {
+    const reason = { code: `step.clean.${code}`, params } as never;
+    const text = textOf(await drawn({ ...card(reason, "tunnel-1"), failedStep: "clean" } as QueueCard));
+    expect(text).toContain("film.rar");
+    expect(text).toContain(textOf(why));
+    expect(text).not.toContain("{{");
+    expect(textOf(failureInWords("clean", reason))).toContain("film.rar");
+  });
+});
+
 describe("the feet of a card stopped on a dispatch that said why", () => {
   it.each(["old_style_nfo", "no_id", "unreadable", "staged_no_id", "no_common_provider"])(
     "are « Relancer » and « Abandonner » only, for the cause %s: « Re-scraper ce passage » is the panel's", async (cause) => {
