@@ -127,7 +127,10 @@ def _in_2026(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_name_gives_its_medium_or_a_question(
     name: str, outcome: str, medium: list[Any], tmp_path: Path, test_config: Config
 ) -> None:
-    """The medium expected stands first, taken alone or asked as expected."""
+    """The medium expected stands first, taken alone or asked as expected.
+
+    Design: docs/reference/scraping.md#what-a-match-must-be-to-need-no-question
+    """
     trigger, match, _ = _identify(name, _Recorded(), tmp_path, test_config)
 
     assert [match.source, str(match.api_id)] == medium[:2]
@@ -160,7 +163,10 @@ _NAMESAKES = {
 def test_a_medium_the_provider_does_not_hold_is_asked_never_replaced_by_one_near_it(
     name: str, tmp_path: Path, test_config: Config
 ) -> None:
-    """With the right medium out of the answers, a person is asked, unless another bears the very same title."""
+    """With the right medium out of the answers, a person is asked, unless another bears the very same title.
+
+    Design: docs/reference/scraping.md#what-a-match-must-be-to-need-no-question
+    """
     medium = next(c[2] for c in _PANEL["cases"] if c[0] == name)
 
     trigger, _, _ = _identify(name, _Recorded(left_out=medium[1]), tmp_path, test_config)
