@@ -235,6 +235,10 @@
       "broken": "abîmée en cours de route",
       "no_video": "ce n'est pas une vidéo lisible",
       "short_film": "bien plus courte que le film",
+      "outlasted": "l'image s'arrête bien avant le son ou les sous-titres : regardez la fin",
+      "seconds": "ne dure que {{seconds}} s",
+      "seconds_of": "ne dure que {{seconds}} s sur {{minutes}} min environ",
+      "beside": "{{said}} ; une vidéo entière du même épisode est à côté, {{file}} : celle-ci est un reste",
       "away": "{{disks}} : disque non branché, ses vidéos n'ont pas été lues."
     },
     "repair_queue": {

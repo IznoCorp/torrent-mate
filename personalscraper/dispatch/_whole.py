@@ -24,7 +24,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path, is_trailer_path
-from personalscraper.core.video_length import LIBRARY_BLOCKS, empty_part, played_minutes, video_minutes
+from personalscraper.core.video_length import (
+    LIBRARY_BLOCKS,
+    Damage,
+    damage_of_arrival,
+    empty_part,
+    played_minutes,
+    video_minutes,
+)
 from personalscraper.core.whole_work import Doubt, doubt_of, is_named_part, part_suffix, same_parts
 from personalscraper.dispatch._types import GuardVeto
 from personalscraper.logger import get_logger
@@ -101,6 +108,8 @@ def _veto(staged: Path, doubt: Doubt, arriving: Path, held: Path, new: float | N
     if doubt is not Doubt.SHORTER or not new or not old:
         # Our failure to read is worth another try; an arrival that is cut is not.
         cause = "held" if new else "arrival" if new == 0 else "arrival_unmeasured"
+        if cause == "arrival" and damage_of_arrival(arriving) is Damage.OUTLASTED:
+            cause = "arrival_outlasted"
         unread = held if new else arriving
         return GuardVeto(
             f"Not filed: {unread.name} cannot be read to its end, nothing is replaced ({cause})",

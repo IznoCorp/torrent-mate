@@ -7,7 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.core.video_length import Damage, damage_of, empty_part, played_minutes, video_minutes
+from personalscraper.core.video_length import (
+    Damage,
+    _outlasted_as_whole,
+    damage_of,
+    damage_of_arrival,
+    empty_part,
+    played_minutes,
+    video_minutes,
+)
 
 pytestmark = pytest.mark.real_lengths
 
@@ -92,15 +100,92 @@ def test_subtitles_that_go_on_long_after_the_pictures_and_the_sound_make_no_whol
     assert played_minutes(_subtitled(film, seconds, "00:02:00,000")) == 0
 
 
-def test_a_film_long_enough_is_cut_by_what_90_seconds_miss(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """The share alone would let the last seven minutes of a two-hour film be missing."""
-    film = tmp_path / "film.mkv"
-    film.write_bytes(b"x")
-    said = {"format=duration": "7200", "packet=pts_time,dts_time": "6800,6800"}
-    said["packet=codec_type,pts_time,duration_time"] = "video,6800,0.04\naudio,6800,0.03\nsubtitle,7190,10"
-    monkeypatch.setattr("personalscraper.core.video_length._ask", lambda _video, *asked: said[asked[-1]])
+def _sounded(film: Path, name: str, pictures: float, *sounds: float) -> Path:
+    """Give a film several sounds, each of its own length.
 
-    assert played_minutes(film) == 0
+    Args:
+        film: A film of two minutes.
+        name: The file to make.
+        pictures: Where its pictures stop, in seconds.
+        sounds: Where each sound does.
+
+    Returns:
+        A whole file, no byte of which is missing.
+    """
+    made = film.with_name(name)
+    sources = ["-t", str(pictures), "-i", str(film)]
+    for one in sounds:
+        sources += ["-f", "lavfi", "-t", str(one), "-i", "sine=frequency=440"]
+    maps = [word for number in range(len(sounds) + 1) for word in ("-map", str(number))]
+    subprocess.run(["ffmpeg", "-v", "error", *sources, *maps, "-c:v", "copy", "-c:a", "aac", str(made)], check=True)
+    return made
+
+
+@pytest.mark.parametrize("name", ["dubbed.mkv", "dubbed.mp4"])
+def test_the_credits_of_a_dubbing_past_the_last_picture_cut_no_film(film: Path, name: str) -> None:
+    """Ten whole videos of the library were called cut: the length announced is that of the longest sound."""
+    made = _sounded(film, name, 110, 120, 110)
+
+    assert (damage_of_arrival(made), damage_of(made, thorough=True)) == (None, None)
+    assert played_minutes(made) == pytest.approx(2, abs=0.02)
+
+
+@pytest.mark.parametrize("name", ["dubbed.mkv", "dubbed.mp4"])
+@pytest.mark.parametrize("share", [0.5, 0.9, 0.97])
+def test_the_same_file_with_bytes_missing_is_cut(film: Path, name: str, share: float) -> None:
+    """Its credits lie at its very end: what a copy that stopped lacks first."""
+    made, cut = _sounded(film, name, 110, 120, 110), film.with_name(f"cut-{name}")
+    if made.suffix == ".mp4":  # its table before its pictures, as a file to stream has it
+        led = made.with_name("led.mp4")
+        lead = ["-c", "copy", "-map", "0", "-movflags", "+faststart"]
+        subprocess.run(["ffmpeg", "-v", "error", "-i", str(made), *lead, str(led)], check=True)
+        made = led
+    data = made.read_bytes()
+    cut.write_bytes(data[: int(len(data) * share)])
+
+    assert played_minutes(cut) == 0
+    assert damage_of(cut) is Damage.CUT
+
+
+def test_a_picture_that_stops_long_before_the_sound_asks_a_person(film: Path) -> None:
+    """Nothing says whether the end of the pictures was ever there: it is not cut, nor known to be whole."""
+    long, all_on = _sounded(film, "long.mp4", 100, 120), _sounded(film, "all.mkv", 110, 120, 120)
+
+    assert (damage_of(long), damage_of(all_on)) == (Damage.OUTLASTED, Damage.OUTLASTED)
+    assert (played_minutes(long), played_minutes(all_on)) == (0, 0)
+
+
+def test_pictures_that_stop_before_their_own_end_are_cut(
+    film: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file says of its pictures alone that they go on: no other track excuses them."""
+    made = _sounded(film, "dubbed.mkv", 110, 120, 110)
+    said = {"video": [120.0], "audio": [120.0, 110.0]}
+    monkeypatch.setattr("personalscraper.core.video_length._track_ends", lambda _video: said)
+
+    assert damage_of(made) is Damage.CUT
+
+
+@pytest.mark.parametrize(
+    ("last", "seconds", "tracks", "whole"),
+    [
+        # The figures read on the library's own files.
+        (2118, 2230, {"audio": [2230, 2230], "subtitle": [2096]}, True),
+        (3295, 3557, {"audio": [3295, 3296], "subtitle": [3536, 3157]}, True),
+        (1235, 1371, {"audio": [1371, 1236], "subtitle": [1347]}, True),
+        (1311, 1574, {"audio": [1574]}, False),
+        # One subtitle alone goes on: a film cut, given its subtitles again.
+        (3295, 3557, {"audio": [3295], "subtitle": [3557]}, False),
+        # The share alone would let the last minutes of a two-hour film be missing.
+        (6800, 7200, {"audio": [7200, 6800]}, False),
+        (7000, 7200, {"audio": [7200]}, False),
+    ],
+)
+def test_by_how_much_a_track_may_outlast_the_pictures(
+    last: float, seconds: float, tracks: dict[str, list[float]], whole: bool
+) -> None:
+    """The bounds are those of the whole files met, no wider."""
+    assert _outlasted_as_whole(last, seconds, tracks) is whole
 
 
 def test_what_is_wrong_with_a_library_file_is_named(film: Path) -> None:

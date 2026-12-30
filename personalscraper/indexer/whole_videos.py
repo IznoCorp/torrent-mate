@@ -4,6 +4,8 @@ What the filing refuses now (:mod:`personalscraper.dispatch._whole`) may be in t
 the file bears the work's name, and often its weight. THE INDEX ONLY POINTS AT A FILE, THE FILE ALONE PROVES: a length
 the index holds may be its reader's, stopped at the damage, and a season of sketches has episodes of any length. So an
 episode is never said for being short, only for being damaged; a film is, against the runtime of its sheet.
+ONE EXCEPTION, what is left of an episode: a file of a few seconds, good to its own end, that Plex shows and nothing
+searches again (:data:`~personalscraper.core.video_length.NO_WORK_SECONDS`), a special apart.
 
 Three things point at a file: a Matroska whose tracks have different lengths in the index, which its reader measured
 by going through it, when few of its season have that length and the file announces more; an episode far lighter than
@@ -30,11 +32,11 @@ from statistics import median
 from typing import Final
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_extras_path, is_sample_path, is_trailer_path
-from personalscraper.core.video_length import Damage, damage_of, each_length_read_once, video_minutes
+from personalscraper.core.video_length import NO_WORK_SECONDS, Damage, damage_of, each_length_read_once, video_minutes
 from personalscraper.core.whole_work import same_parts
 from personalscraper.nfo_utils import film_runtime
 
-__all__ = ["Fault", "NotWhole", "videos_not_whole"]
+__all__ = ["Fault", "Left", "NotWhole", "videos_not_whole"]
 
 #: Under this share of its sheet's runtime a film is no whole film: none of the operator's library is under 0.71.
 _FILM_SHARE: Final = 0.6
@@ -44,6 +46,12 @@ _FILM_BYTES: Final = 3_000_000
 #: when one weighs under this share of another.
 _EPISODE_WEIGHT: Final = 0.3
 _SEASON_LEAST: Final = 3
+#: Under this weight an episode's length is read: twenty seconds of video weigh less.
+_LEFT_BYTES: Final = 5_000_000
+#: A season whose episodes last under so many times those few seconds is one of clips: none of it is a leftover.
+_LEFT_TIMES: Final = 6
+#: So many of its season's files are read for their length, the heaviest, where the index says none.
+_LEFT_READ: Final = 5
 #: Under this share of what the file announces, the length of the index is that of a reader stopped on its way.
 _STOPPED_SHARE: Final = 0.97
 #: So many episodes of about its length, itself counted, and this share of its season, and an episode's own was
@@ -58,13 +66,14 @@ _FILES: Final = """
 SELECT d.mount_path, p.rel_path, f.filename, f.size_bytes,
        (SELECT MAX(s.duration_ms) FROM media_stream s WHERE s.file_id = f.id),
        (SELECT COUNT(DISTINCT s.duration_ms) FROM media_stream s WHERE s.file_id = f.id),
-       EXISTS (SELECT 1 FROM media_stream s WHERE s.file_id = f.id), i.id, e.season_id, d.label
+       EXISTS (SELECT 1 FROM media_stream s WHERE s.file_id = f.id), i.id, e.season_id, d.label, e.id, n.number
   FROM media_file f
   JOIN path p ON p.id = f.path_id
   JOIN disk d ON d.id = p.disk_id
   LEFT JOIN media_release r ON r.id = f.release_id
   LEFT JOIN media_item i ON i.id = r.item_id AND i.kind = 'movie'
   LEFT JOIN episode e ON e.id = r.episode_id
+  LEFT JOIN season n ON n.id = e.season_id
  WHERE f.deleted_at IS NULL AND d.mount_path IS NOT NULL
  ORDER BY d.mount_path, p.rel_path, f.filename
 """
@@ -78,6 +87,24 @@ class Fault(StrEnum):
     BROKEN = "broken"
     NO_VIDEO = "no_video"
     SHORT_FILM = "short_film"
+    OUTLASTED = "outlasted"
+    #: A few seconds of an episode: :class:`Left` says of what.
+    SECONDS = "seconds"
+
+
+@dataclass(frozen=True)
+class Left:
+    """What is left of an episode.
+
+    Attributes:
+        seconds: How long it lasts.
+        minutes: How long its season's episodes do, ``None`` when nothing says it.
+        beside: Another video of the same episode, whole as far as read lightly; ``None`` when there is none.
+    """
+
+    seconds: float
+    minutes: float | None = None
+    beside: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -88,11 +115,13 @@ class NotWhole:
         faults: The videos that are not whole, each once, with what is wrong with it, in the order of the library.
         unread: How many of the videos to read could not be.
         away: The disks that are not there, by name.
+        left: What is known of each :attr:`Fault.SECONDS`.
     """
 
     faults: dict[Path, Fault] = field(default_factory=dict)
     unread: int = 0
     away: tuple[str, ...] = ()
+    left: dict[Path, Left] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -109,6 +138,7 @@ class _Held:
         season: Its season, ``None`` for any other video.
         disk: The name of its disk.
         mount: Where that disk is.
+        episode: Its episode, ``None`` for any other video, and for one of the specials.
     """
 
     path: Path
@@ -120,6 +150,7 @@ class _Held:
     season: int | None
     disk: str
     mount: str
+    episode: int | None
 
 
 def videos_not_whole(conn: sqlite3.Connection, *, every: bool = False) -> NotWhole:
@@ -134,9 +165,11 @@ def videos_not_whole(conn: sqlite3.Connection, *, every: bool = False) -> NotWho
     """
     held = _held(conn)
     pointed = _light_episodes(held) | {one.path for one in held if not one.tracks}
+    pointed |= {one.path for one in held if one.episode is not None and one.size < _LEFT_BYTES}
     alone = _alone_in_length(held)
     films = _films_to_read(held, every)
     faults: dict[Path, Fault] = {}
+    left: dict[Path, Left] = {}
     unread = 0
     for folder, group in groupby(held, key=lambda one: one.path.parent):
         files = list(group)
@@ -154,13 +187,57 @@ def videos_not_whole(conn: sqlite3.Connection, *, every: bool = False) -> NotWho
                     unread += 1
                 elif damage is not None:
                     faults[one.path] = Fault(damage.value)
+                elif (remains := _left_of(one, held)) is not None:
+                    faults[one.path], left[one.path] = Fault.SECONDS, remains
                 if every and there:
                     time.sleep(_REST_SECONDS)
             short = _short_film(files, films[folder]) if folder in films else None
         if short is not None:
             faults.setdefault(short, Fault.SHORT_FILM)
     away = sorted({one.disk for one in held if not os.path.isdir(one.mount)})
-    return NotWhole(faults, unread, tuple(away))
+    return NotWhole(faults, unread, tuple(away), left)
+
+
+def _left_of(one: _Held, held: list[_Held]) -> Left | None:
+    """Tell whether a video that reads well is but a few seconds of its episode.
+
+    Args:
+        one: The video.
+        held: The library's videos.
+
+    Returns:
+        What is known of it; ``None`` when it is none, a special and a season of clips included.
+    """
+    if one.episode is None or one.size >= _LEFT_BYTES:
+        return None
+    seconds = (video_minutes(one.path) or NO_WORK_SECONDS) * 60
+    if seconds >= NO_WORK_SECONDS:
+        return None
+    others = [other for other in held if other.season == one.season and other.path != one.path]
+    lengths = [other.minutes for other in others if other.minutes]
+    if len(lengths) < _SEASON_LEAST:
+        heaviest = sorted(others, key=lambda other: -other.size)[:_LEFT_READ]
+        lengths = [length for other in heaviest if (length := video_minutes(other.path))]
+    minutes = median(lengths) if lengths else None
+    if minutes is not None and minutes * 60 < _LEFT_TIMES * NO_WORK_SECONDS:
+        return None
+    same = [other for other in others if other.episode == one.episode]
+    beside = next((other.path for other in same if _is_whole(other, minutes)), None)
+    return Left(seconds, minutes, beside)
+
+
+def _is_whole(one: _Held, minutes: float | None) -> bool:
+    """Whether another video of an episode is a whole one.
+
+    Args:
+        one: It.
+        minutes: How long the season's episodes last, ``None`` when nothing says it.
+
+    Returns:
+        Whether nothing is wrong with it and it lasts at least half of that; ``False`` when it could not be read.
+    """
+    length = video_minutes(one.path)
+    return bool(length) and (length or 0) >= (minutes or 0) / 2 and damage_of(one.path) is None
 
 
 def _is_there(one: _Held) -> bool | None:
@@ -192,7 +269,7 @@ def _held(conn: sqlite3.Connection) -> list[_Held]:
         Them, in the order of the disks.
     """
     held = []
-    for mount, below, name, size, length, lengths, tracks, film, season, disk in conn.execute(_FILES):
+    for mount, below, name, size, length, lengths, tracks, film, season, disk, episode, number in conn.execute(_FILES):
         folder = Path(mount) / below
         video = folder / name
         if video.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS:
@@ -203,7 +280,9 @@ def _held(conn: sqlite3.Connection) -> list[_Held]:
         # A header gives one length to every track.
         measured = bool(length) and lengths > 1 and video.suffix.lower() == ".mkv"
         minutes = length / 60_000 if length else None
-        held.append(_Held(video, size, minutes, measured, bool(tracks), film, season, disk, mount))
+        held.append(
+            _Held(video, size, minutes, measured, bool(tracks), film, season, disk, mount, episode if number else None)
+        )
     return held
 
 

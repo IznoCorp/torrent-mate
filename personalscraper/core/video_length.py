@@ -5,25 +5,33 @@ another's place is also read near the end it announces (:func:`played_minutes`):
 on some 1,100 whole files of the library, the last picture lies at 0.975 of the announced length or later, in 0.1 to
 0.7 second each; the same files cut at 10, 50, 80 % end at the cut, or show nothing there. The other containers need
 no second read: the length ffprobe gives of an AVI, an MPEG or a TS is already that of what the file holds.
+
+THE LENGTH ANNOUNCED IS THAT OF THE LONGEST TRACK, and a dubbed sound may carry credits of its own past the last
+picture. Of a file whose pictures stop before that end, two things are asked: whether bytes are missing, and what the
+file says of its pictures alone (:func:`_ends_early`).
 """
 
 from __future__ import annotations
 
+import json
+import re
 import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from enum import StrEnum
 from pathlib import Path
-from typing import BinaryIO, Final
+from typing import Any, BinaryIO, Final
 
 from personalscraper.logger import get_logger
 
 __all__ = [
     "ARRIVAL_BLOCKS",
     "LIBRARY_BLOCKS",
+    "NO_WORK_SECONDS",
     "Damage",
     "damage_of",
+    "damage_of_arrival",
     "each_length_read_once",
     "empty_part",
     "played_minutes",
@@ -51,10 +59,22 @@ LIBRARY_BLOCKS: Final = 200
 _HOLE_BYTES: Final = 512 * 1024
 _ZERO_SHARE: Final = 0.01
 
-#: By how much the last subtitle may outlast the pictures of a whole file, both at once: 85 seconds and 0.945 of the
-#: length, 2 seconds and 0.942, on the two whole files met. Beyond it, a file is cut: a doubt only asks a person.
-_OUTLASTED_SECONDS: Final = 90
-_OUTLASTED_SHARE: Final = 0.94
+#: Under this many seconds a file is no episode and no film. Of 20,900 videos of the library read whole, 29 were: what
+#: is left of an episode, 0.2 to 9.8 seconds. The shortest sketch lasts 23. A special may be a jingle: not judged by it.
+NO_WORK_SECONDS: Final = 20
+
+#: By how much another track may outlast the pictures of a whole file, in seconds and in share of the length, both at
+#: once. Read on the twelve such files of the library, none missing a byte: 112 seconds and 0.949 at most where every
+#: sound does; 260 seconds and 0.900 where one sound of several ends with the pictures.
+_OUTLASTED: Final = (120, 0.94)
+_OUTLASTED_BY_ONE: Final = (300, 0.89)
+#: Two tracks that end within this many seconds end together.
+_TOGETHER_SECONDS: Final = 5
+#: What a Matroska says of one of its tracks (« 00:22:52.038000000 »), written by its muxer.
+_CLOCK_RE: Final = re.compile(r"^(\d+):(\d\d):(\d\d(?:\.\d+)?)$")
+#: The identifiers that open a Matroska and its only segment.
+_EBML_ID: Final = 0x1A45DFA3
+_SEGMENT_ID: Final = 0x18538067
 
 #: How long a Matroska may take to be gone through from end to end, and what its reader says where the file is damaged.
 _THROUGH_SECONDS: Final = 900
@@ -75,6 +95,9 @@ class Damage(StrEnum):
     NO_VIDEO = "no_video"
     EMPTY_PART = "empty_part"
     CUT = "cut"
+    #: No byte is missing and its pictures go to their own end, but a sound or a subtitle goes on long after: a person
+    #: looks whether the end of the pictures was ever there.
+    OUTLASTED = "outlasted"
     BROKEN = "broken"
     UNREAD = "unread"
 
@@ -128,7 +151,7 @@ def _ask(video: Path, *question: str) -> str | None:
 
     Args:
         video: The file.
-        question: What is asked.
+        question: What is asked, in lines unless it says another form (« -of json »).
 
     Returns:
         Its answer, empty for a file that is no readable video; ``None`` when nothing could tell: no ffprobe, too
@@ -136,7 +159,7 @@ def _ask(video: Path, *question: str) -> str | None:
     """
     try:
         done = subprocess.run(
-            ["ffprobe", "-v", "error", *question, "-of", "csv=p=0", str(video)],
+            ["ffprobe", "-v", "error", "-of", "csv=p=0", *question, str(video)],
             capture_output=True,
             text=True,
             errors="replace",
@@ -252,11 +275,25 @@ def played_minutes(video: Path) -> float | None:
     Returns:
         As :func:`video_minutes`; 0 too when it stops before its end, or a part of it is empty.
     """
-    minutes = video_minutes(video)
-    if minutes and empty_part(video):
+    damage = damage_of_arrival(video)
+    if damage is not None and damage is not Damage.UNREAD:
         return 0.0
-    whole = _reaches_its_end(video, minutes) if minutes else True
-    return None if whole is None else minutes if whole else 0.0
+    return None if damage is Damage.UNREAD else video_minutes(video)
+
+
+def damage_of_arrival(video: Path) -> Damage | None:
+    """Say what is wrong with a video that arrives, read as closely as its own disk allows.
+
+    Args:
+        video: The file.
+
+    Returns:
+        It; ``None`` when nothing is. A part whose emptiness nothing could tell is not held against it.
+    """
+    minutes = video_minutes(video)
+    if not minutes:
+        return Damage.UNREAD if minutes is None else Damage.NO_VIDEO
+    return Damage.EMPTY_PART if empty_part(video) else _ends_early(video, minutes)
 
 
 def damage_of(video: Path, *, thorough: bool = False) -> Damage | None:
@@ -275,11 +312,9 @@ def damage_of(video: Path, *, thorough: bool = False) -> Damage | None:
     empty = empty_part(video, blocks=LIBRARY_BLOCKS)
     if empty:  # said first: the end of such a file may take a minute to find
         return Damage.EMPTY_PART
-    whole = _reaches_its_end(video, minutes) if minutes else None
-    if whole is False:
-        return Damage.CUT
-    if empty is None or whole is None:
-        return Damage.UNREAD
+    damage = _ends_early(video, minutes) if minutes else Damage.UNREAD
+    if damage is not None or empty is None:
+        return damage or Damage.UNREAD
     broken = thorough and video.suffix.lower() in (".mkv", ".webm") and _breaks_on_its_way(video)
     return Damage.UNREAD if broken is None else Damage.BROKEN if broken else None
 
@@ -310,53 +345,202 @@ def _breaks_on_its_way(video: Path) -> bool | None:
     return False if done.returncode == 0 else None
 
 
-def _reaches_its_end(video: Path, minutes: float) -> bool | None:
-    """Tell whether a video's last picture lies at the end it announces.
+def _ends_early(video: Path, minutes: float) -> Damage | None:
+    """Tell what a video lacks when its last picture does not lie at the end it announces.
+
+    THE LONGEST TRACK MAKES THAT LENGTH, so a picture that stops before it proves nothing alone. The file is cut when
+    bytes are missing, when it holds nothing at its end, or when its pictures stop before the end it gives THEM. Else
+    another track outlasts them: by little it is whole (:func:`_outlasted_as_whole`), by more a person looks.
 
     Args:
         video: The file.
         minutes: The length it announces.
 
     Returns:
-        Whether it does, always for a container that announces what it holds; ``None`` when nothing could tell.
+        The damage; ``None`` when it goes to its end, always for a container that announces what it holds.
     """
     if video.suffix.lower() not in _PROMISING:
-        return True
+        return None
     seconds = minutes * 60
     tail = ("-read_intervals", f"{max(0.0, seconds - _TAIL_SECONDS):.0f}%")
-    answer = _answer(video, "-select_streams", "v:0", *tail, "-show_entries", "packet=pts_time,dts_time")
-    if answer is None:
-        return None
-    last = max(_numbers(answer), default=0.0)
+    pictures = _answer(video, "-select_streams", "v:0", *tail, "-show_entries", "packet=pts_time,dts_time")
+    if pictures is None:
+        return Damage.UNREAD
+    last = max(_numbers(pictures), default=0.0)
     if last >= _WHOLE_SHARE * seconds:
-        return True
-    if last < max(_OUTLASTED_SHARE * seconds, seconds - _OUTLASTED_SECONDS):
-        return _said_cut(video, seconds, last)
-    # A subtitle shown past the last picture makes the length announced longer than the film. It is still there, at
-    # that end, and a cut file holds nothing there; the sound must stop with the pictures.
-    others = _answer(video, *tail, "-show_entries", "packet=codec_type,pts_time,duration_time")
-    if others is None:
         return None
-    ends = {"audio": 0.0, "subtitle": 0.0}
-    for line in others.splitlines():
-        kind, _, times = line.partition(",")
-        if kind in ends:
-            ends[kind] = max(ends[kind], sum(_numbers(times)))
-    if ends["subtitle"] >= _WHOLE_SHARE * seconds and ends["audio"] <= last + (1 - _WHOLE_SHARE) * seconds:
-        return True
-    return _said_cut(video, seconds, last)
+    tracks = _track_ends(video)
+    anything = _answer(video, *tail, "-show_entries", "packet=pts_time,duration_time")  # a subtitle's: it is shown on
+    if tracks is None or anything is None:
+        return Damage.UNREAD
+    damage: Damage | None = Damage.CUT
+    pictured = max(tracks.get("video", ()), default=0.0)
+    if (
+        pictured
+        and last >= _WHOLE_SHARE * pictured
+        and max((sum(_numbers(one)) for one in anything.splitlines()), default=0.0) >= _WHOLE_SHARE * seconds
+        and _lacks_bytes(video) is False
+    ):
+        damage = None if _outlasted_as_whole(last, seconds, tracks) else Damage.OUTLASTED
+    if damage is not None:
+        log.warning(
+            "video_cut_off",
+            path=str(video),
+            minutes=round(minutes, 1),
+            ends_at=round(last / 60, 1),
+            damage=damage.value,
+        )
+    return damage
 
 
-def _said_cut(video: Path, seconds: float, last: float) -> bool:
-    """Log a video that stops before its end.
+def _outlasted_as_whole(last: float, seconds: float, tracks: dict[str, list[float]]) -> bool:
+    """Whether the pictures of a file no byte of which is missing are outlasted as those of a whole one are.
+
+    The credits of a dubbing last a minute or four, on one sound, the other ending with the pictures. ONE SUBTITLE ALONE
+    THAT GOES ON is no such sign: a film cut, given all its subtitles again, has it too.
+
+    Args:
+        last: Where the pictures stop.
+        seconds: The length announced.
+        tracks: Where each track ends.
+
+    Returns:
+        Whether they are.
+    """
+    sounds, subtitles = tracks.get("audio", []), tracks.get("subtitle", [])
+    beyond = last + _TOGETHER_SECONDS
+    told_by_one = any(abs(one - last) <= _TOGETHER_SECONDS for one in sounds) and (
+        any(one > beyond for one in sounds) or any(_OUTLASTED_BY_ONE[1] * last <= one <= beyond for one in subtitles)
+    )
+    most, least = _OUTLASTED_BY_ONE if told_by_one else _OUTLASTED
+    return seconds - last <= most and last >= least * seconds
+
+
+def _track_ends(video: Path) -> dict[str, list[float]] | None:
+    """Read where a file says each of its tracks ends.
 
     Args:
         video: The file.
-        seconds: The length it announces.
-        last: Where its pictures stop.
 
     Returns:
-        ``False``: it does not reach its end.
+        The seconds, by kind of track, one that is not said left out; ``None`` when nothing could tell.
     """
-    log.warning("video_cut_off", path=str(video), minutes=round(seconds / 60, 1), ends_at=round(last / 60, 1))
-    return False
+    asked = "stream=codec_type,duration:stream_tags:stream_disposition=attached_pic"
+    answer = _answer(video, "-of", "json", "-show_entries", asked)
+    if answer is None:
+        return None
+    ends: dict[str, list[float]] = {}
+    streams: list[dict[str, Any]] = json.loads(answer or "{}").get("streams", [])
+    for one in streams:
+        if one.get("disposition", {}).get("attached_pic"):
+            continue
+        # The muxer's own count first: a Matroska's « duration » may be the whole file's.
+        tags = [value for name, value in one.get("tags", {}).items() if name.upper().split("-")[0] == "DURATION"]
+        clocks = [found for value in tags if (found := _CLOCK_RE.match(value))]
+        said = [
+            int(hours) * 3600 + int(minutes) * 60 + float(rest) for hours, minutes, rest in map(re.Match.groups, clocks)
+        ]
+        if end := max(said or _numbers(str(one.get("duration", ""))), default=0.0):
+            ends.setdefault(str(one.get("codec_type")), []).append(end)
+    return ends
+
+
+def _lacks_bytes(video: Path) -> bool | None:
+    """Whether a file is shorter than what its container says it holds: a copy or a download that stopped.
+
+    Args:
+        video: The file, a Matroska or an MP4.
+
+    Returns:
+        Whether it is; ``None`` when nothing could tell, a container that does not say its size included.
+    """
+    try:
+        size = video.stat().st_size
+        with video.open("rb") as read:
+            end = _segment_end(read) if video.suffix.lower() in (".mkv", ".webm") else _boxes_end(read, size)
+    except (OSError, ValueError) as exc:
+        log.warning("video_size_unread", path=str(video), error=str(exc))
+        return None
+    return None if end is None else end > size
+
+
+def _segment_end(read: BinaryIO) -> int | None:
+    """Read where the segment of a Matroska ends.
+
+    Args:
+        read: The file, open.
+
+    Returns:
+        The place; ``None`` when it does not say it.
+
+    Raises:
+        OSError: It could not be read.
+        ValueError: It is no Matroska.
+    """
+    if _ebml_number(read, marked=True) != _EBML_ID:
+        raise ValueError("no EBML header")
+    header = _ebml_number(read)
+    if header is None:
+        raise ValueError("no size of the EBML header")
+    read.seek(header, 1)
+    if _ebml_number(read, marked=True) != _SEGMENT_ID:
+        raise ValueError("no segment after the EBML header")
+    length = _ebml_number(read)
+    return None if length is None else read.tell() + length
+
+
+def _ebml_number(read: BinaryIO, *, marked: bool = False) -> int | None:
+    """Read one number of variable length.
+
+    Args:
+        read: The file, at its first byte.
+        marked: Keep the bits that say its length: it is an identifier.
+
+    Returns:
+        It; ``None`` for the one that means « not known ».
+
+    Raises:
+        OSError: It could not be read.
+        ValueError: There is none.
+    """
+    first = read.read(1)
+    if not first or not first[0]:
+        raise ValueError("no EBML number")
+    length = 9 - first[0].bit_length()
+    whole = first + read.read(length - 1)
+    if len(whole) < length:
+        raise ValueError("half an EBML number")
+    number = int.from_bytes(whole, "big")
+    if marked:
+        return number
+    most = (1 << (7 * length)) - 1
+    return None if number & most == most else number & most
+
+
+def _boxes_end(read: BinaryIO, size: int) -> int:
+    """Read where the last box of an MP4 ends.
+
+    Args:
+        read: The file, open.
+        size: Its size.
+
+    Returns:
+        The place: past the size when a box is not there whole.
+
+    Raises:
+        OSError: It could not be read.
+        ValueError: It is no MP4.
+    """
+    at = 0
+    while at < size:
+        read.seek(at)
+        head = read.read(16)
+        length = int.from_bytes(head[:4], "big")
+        if length == 0:  # it goes to the end of the file, whatever that is
+            return size
+        if length == 1:
+            length = int.from_bytes(head[8:16], "big")
+        if length < 8:
+            raise ValueError("no box")
+        at += length
+    return at

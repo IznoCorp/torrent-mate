@@ -9,8 +9,9 @@ tracks of each video are read before the filing, and judged against the audio th
 - unknown: a track that names no language, a file nothing reads, a subtitled version whose subtitles may be burned in.
   UNKNOWN IS NEVER WRONG: it is said, and holds nothing back.
 
-A video that is empty, unreadable or cut short asks the same choice, first and whoever added it: it is no film to keep
-under its title (:func:`~personalscraper.core.video_length.played_minutes`). Nothing could tell: it goes on.
+A video that is empty, unreadable, cut short or a few seconds long asks the same choice, first and whoever added it: it
+is no film to keep under its title (:func:`~personalscraper.core.video_length.damage_of_arrival`). Nothing could tell:
+it goes on.
 
 The answer is kept in the block it lifts, as a typed year is (:mod:`~personalscraper.app.tunnels.typed_year`).
 """
@@ -33,7 +34,7 @@ from personalscraper.app.tunnels.staged_contents import journeys_on, units_of
 from personalscraper.app.tunnels.video_owners import bringers
 from personalscraper.core.languages import language_code
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
-from personalscraper.core.video_length import empty_part, played_minutes
+from personalscraper.core.video_length import NO_WORK_SECONDS, Damage, damage_of_arrival, video_minutes
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 
@@ -126,8 +127,10 @@ DETAIL_SEARCH_REFUSED: Final = "audio_search_refused"
 #: The fact of the reason that says why no other release can be looked for (:class:`NoOther`); absent when one can.
 PARAM_REQUEST: Final = "request"
 
-#: Why a video is broken, when its size and its length are right and a part of it is zeros.
-CAUSE_EMPTY_PART: Final = "empty_part"
+#: Why a video is broken, where the question has words of its own for it.
+_CAUSES: Final = {Damage.EMPTY_PART: "empty_part", Damage.OUTLASTED: "outlasted"}
+#: It reads well, and lasts a few seconds: what is left of an episode, or a file that is none.
+_CAUSE_SECONDS: Final = "seconds"
 
 #: How many whole episodes of a pack an answer files without its broken ones; absent when none does.
 PARAM_OTHERS: Final = "others"
@@ -170,9 +173,9 @@ class VideoRead:
         languages: The languages its audio tracks name, in their order.
         width: Its frame's width; ``None`` when not read.
         height: Its frame's height; ``None`` when not read.
-        broken: It is empty, no readable video, stops before its end or has a part that never came; ``False`` when
-            nothing could tell.
-        empty_part: It is broken for that last cause.
+        broken: It is empty, no readable video, stops before its end, has a part that never came, or lasts a few
+            seconds; ``False`` when nothing could tell.
+        cause: Which of those, where the question has words of its own for it; ``None`` else.
     """
 
     below: Path
@@ -181,7 +184,7 @@ class VideoRead:
     width: int | None
     height: int | None
     broken: bool = False
-    empty_part: bool = False
+    cause: str | None = None
 
     def asked_by(self, question: StepReasonCode) -> bool:
         """Whether the video is one a question is about.
@@ -275,7 +278,7 @@ def read_videos(
         rows = reader(folder / below)
         picture = next((row for row in rows if row.kind == "video"), None)
         languages = [language_code(row.lang) for row in rows if row.kind == "audio"]
-        broken = played_minutes(folder / below) == 0
+        broken, cause = _broken(folder / below)
         read.append(
             VideoRead(
                 below=below,
@@ -284,10 +287,33 @@ def read_videos(
                 width=None if picture is None else picture.width,
                 height=None if picture is None else picture.height,
                 broken=broken,
-                empty_part=broken and empty_part(folder / below) is True,
+                cause=cause,
             )
         )
     return tuple(read)
+
+
+def _broken(video: Path) -> tuple[bool, str | None]:
+    """Whether a video is no whole one, and why.
+
+    Args:
+        video: The file.
+
+    Returns:
+        Whether it is broken, ``False`` when nothing could tell, and its cause where the question has words for it.
+    """
+    from personalscraper.scraper.episode_manager import episode_name_span  # noqa: PLC0415 — the engine, lazily
+
+    damage = damage_of_arrival(video)
+    if damage is Damage.UNREAD:
+        return False, None
+    if damage is not None:
+        return True, _CAUSES.get(damage)
+    span = episode_name_span(video.name)
+    special = span is not None and span[0] == 0  # one may be a jingle
+    if not special and (video_minutes(video) or NO_WORK_SECONDS) * 60 < NO_WORK_SECONDS:
+        return True, _CAUSE_SECONDS
+    return False, None
 
 
 def _subtitled_beside(video: Path) -> bool:
@@ -407,8 +433,8 @@ def question_asked(
     if question is StepReasonCode.VERIFY_AUDIO_MISSING:
         assert tunnel.tracks_read is not None  # a wrong video was read
         facts |= {"accepted": list(tunnel.tracks_read.accepted), "found": list(tunnel.tracks_read.found)}
-    elif all(one.empty_part for one in wrong):
-        facts["cause"] = CAUSE_EMPTY_PART
+    elif len(causes := {one.cause for one in wrong}) == 1 and (cause := causes.pop()) is not None:
+        facts["cause"] = cause
     facts["episodes"] = list(units_of([str(one.below) for one in wrong])) if is_show(folder) else []
     if no_other is not None:
         facts[PARAM_REQUEST] = no_other.value
