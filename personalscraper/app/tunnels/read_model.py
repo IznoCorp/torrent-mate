@@ -47,6 +47,7 @@ from os import PathLike
 from pathlib import Path, PurePath, PurePosixPath
 from typing import TYPE_CHECKING, Final, Protocol
 
+from personalscraper.acquire.cadence import OUTAGE_OUTCOMES
 from personalscraper.acquire.domain import held_pick_of, was_searched
 from personalscraper.acquire.refusals import SearchRefusals
 from personalscraper.app.accounts.actor import Actor
@@ -1507,10 +1508,6 @@ _CHOSEN_OUTCOMES: Final = frozenset({"available", _GRABBED})
 #: trackers' settings do. Its row is blocked, and its card says why ([888]).
 _KEY_REFUSED_OUTCOME: Final = "tracker_auth"
 
-#: The verdicts of a search its trackers did not answer: an outage, never a statement about what they
-#: hold. Such a row stays in flight; the outage of the tracker that holds it is ONE card (ruling A).
-_OUTAGE_OUTCOMES: Final = frozenset({"trackers_unavailable", "circuit_open", "trackers_degraded"})
-
 #: The block detail naming the tracker an outage is of (``BlockDetails``).
 _TRACKER: Final = "tracker"
 #: How the trackers of an outage are named together on a row more than one holds.
@@ -1596,9 +1593,9 @@ def _held_by(acquisition: Acquisition, down: Sequence[TrackerDown]) -> tuple[Tra
         down: The trackers that do not answer.
 
     Returns:
-        Those that hold it; none when its last verdict is no outage.
+        Those that hold it; none when its last verdict is none the search pass tries again as an outage.
     """
-    if acquisition.last_search_outcome not in _OUTAGE_OUTCOMES:
+    if acquisition.last_search_outcome not in OUTAGE_OUTCOMES:
         return ()
     searched_at = acquisition.last_search_at
     return tuple(
