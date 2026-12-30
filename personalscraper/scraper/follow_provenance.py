@@ -15,7 +15,8 @@ id is asserted ONLY when a single followed series:
 2. its **title matches** the folder (rapidfuzz token-set guard), and
 3. its **year agrees** with the folder's year when the folder carries one (so a
    different-year remake — ``Doctor Who (1963)`` vs a followed ``Doctor Who``
-   2005 — cannot force).
+   2005 — cannot force), and so do the releases in it (``Doctor.Who.2005.S01E01``
+   vs a followed ``Doctor Who`` of 2023).
 
 Any ambiguity (two follows qualify), partial coverage, title/year mismatch, or
 error yields ``None`` — the caller then free-matches, never blocked. Pure (folder
@@ -29,7 +30,9 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.logger import get_logger
+from personalscraper.namesakes import of_another_show
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -70,6 +73,11 @@ def _folder_episodes(show_dir: Path) -> set[tuple[int, int]]:
         for ep in _EP_RE.findall(match.group(2)):
             found.add((season, int(ep)))
     return found
+
+
+def _videos(show_dir: Path) -> list[Path]:
+    """Return the video files of a folder, at any depth."""
+    return [one for one in show_dir.rglob("*") if one.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS]
 
 
 def _folder_year(folder_name: str) -> int | None:
@@ -158,6 +166,8 @@ def resolve_followed_tvdb(
             follow_year = years.get(item.followed_id)
             if folder_year is not None and follow_year is not None and folder_year != follow_year:
                 continue  # different-year remake — not this show
+            if any(of_another_show(show_dir, _videos(show_dir), follow_year, {}, doubts=False)):
+                continue  # a release in it states another show's year
             by_tvdb.setdefault(tvdb, set()).add((item.season, item.episode))
 
         # A follow QUALIFIES only if it covers EVERY episode in the folder — a

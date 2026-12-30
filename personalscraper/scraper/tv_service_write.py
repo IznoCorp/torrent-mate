@@ -23,10 +23,12 @@ from personalscraper.conf.classifier import _read_nfo_category
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_trailers_folder, is_sample_path
 from personalscraper.logger import get_logger
+from personalscraper.namesakes import aired_years, of_another_show
 from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._drift_persistence import DriftIssueStore
 from personalscraper.scraper._loose_subtitles import attach_episode_subtitles
+from personalscraper.scraper._other_works import say_names_another
 from personalscraper.scraper._shared import ScrapeResult, refuse_unwritten_sheet
 from personalscraper.scraper._tvdb_convert import fetch_show_data
 from personalscraper.scraper._writeback import (
@@ -129,6 +131,7 @@ class TvServiceWriteMixin:
         *,
         drift_rescrape_episode_nfo: bool,
         episodes: dict[tuple[int, int], dict[str, Any]] | None = None,
+        told: bool = False,
     ) -> ScrapeResult:
         """Apply a confirmed TV-show match to the folder (rename + NFO + episodes + artwork).
 
@@ -155,6 +158,8 @@ class TvServiceWriteMixin:
                 in ``Saison NN/`` so per-episode NFOs are regenerated (a forced
                 resolve always passes True; ``rename_episodes`` is idempotent).
             episodes: The show's episodes, when they were read before anything was touched; ``None`` reads them here.
+            told: Whether a person or a grab said which show the folder holds: a year every file of it states then
+                contradicts nothing.
 
         Returns:
             The populated :class:`ScrapeResult` (``action="scraped"`` on success).
@@ -349,6 +354,15 @@ class TvServiceWriteMixin:
                 if episodes is None
                 else episodes
             )
+
+            # A file that states another show's year keeps its name: named as this show's episode, the filing would
+            # put it over the real one (« Doctor Who » of 2023 over that of 2005).
+            foreign = set(of_another_show(show_dir, video_files, api_year, aired_years(api_episodes)))
+            if told and foreign.issuperset(video_files):
+                foreign = set()
+            if foreign:
+                say_names_another(show_dir, foreign, result.reasons)
+                video_files = [one for one in video_files if one not in foreign]
 
             # Sequential xref enrichment (phase 5) — backfill the IDs of
             # the non-canonical provider into ``api_episodes`` so the
@@ -652,4 +666,5 @@ class TvServiceWriteMixin:
             result,
             drift_rescrape_episode_nfo=True,
             episodes=episodes,
+            told=True,
         )

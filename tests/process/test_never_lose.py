@@ -36,8 +36,8 @@ from tests._destruction_journal import RecordingJournal
 from tests._provider_ids import same_identity, write_id_nfo
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
-_PART_1 = "Harry Potter and the Deathly Hallows Part 1 (2010)"
-_PART_2 = "Harry Potter and the Deathly Hallows Part 2 (2011)"
+_ONE = "Kill the Messenger (2014)"
+_OTHER = "Kill the Messengers (2014)"
 
 
 def _staged_film(category: Path, name: str, video: str) -> Path:
@@ -59,10 +59,10 @@ def _staged_film(category: Path, name: str, video: str) -> Path:
 
 @pytest.mark.parametrize("ids", ["different", "none"])
 def test_dedup_never_merges_two_films_whose_identity_is_not_proven(tmp_path: Path, ids: str) -> None:
-    """N-1: two parts of a film score above the fuzzy threshold; without equal ids both stay apart."""
+    """N-1: two names score above the fuzzy threshold; without equal ids both stay apart."""
     movies = tmp_path / "001-MOVIES"
-    part_1 = _staged_film(movies, _PART_1, "part1.mkv")
-    part_2 = _staged_film(movies, _PART_2, "part2.mkv")
+    part_1 = _staged_film(movies, _ONE, "part1.mkv")
+    part_2 = _staged_film(movies, _OTHER, "part2.mkv")
     if ids == "different":
         write_id_nfo(part_1, "movie", "12444")
         write_id_nfo(part_2, "movie", "12445")
@@ -72,7 +72,7 @@ def test_dedup_never_merges_two_films_whose_identity_is_not_proven(tmp_path: Pat
 
     assert merged == 0
     assert reasons == [
-        StepReason(StepReasonCode.CLEAN_MERGE_IDENTITY_UNVERIFIED, {"name": _PART_1, "newName": _PART_2})
+        StepReason(StepReasonCode.CLEAN_MERGE_IDENTITY_UNVERIFIED, {"name": _ONE, "newName": _OTHER})
     ]
     assert (part_1 / "part1.mkv").is_file()
     assert (part_2 / "part2.mkv").is_file()

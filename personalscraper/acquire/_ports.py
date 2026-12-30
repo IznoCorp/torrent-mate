@@ -1426,6 +1426,10 @@ class ProvenanceSubStore(Protocol):
         """Return the grab kinds of the OPEN rows at or under *folder* (fail-soft: empty)."""
         ...
 
+    def refs_under(self, folder: str) -> frozenset[MediaRef]:
+        """Return the works the OPEN rows at or under *folder* are known to be (fail-soft: empty)."""
+        ...
+
     def move_path(self, old_path: str, new_path: str) -> None:
         """Re-point the tracked SUBTREE at old_path onto new_path (a directory move)."""
         ...

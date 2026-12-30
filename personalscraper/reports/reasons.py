@@ -149,6 +149,7 @@ class StepReasonCode(StrEnum):
     SCRAPE_EPISODES_NOT_RENAMED = "step.scrape.episodes_not_renamed"  # name, count
     SCRAPE_EPISODES_UNMATCHED = "step.scrape.episodes_unmatched"  # name, files: list
     SCRAPE_EPISODE_COVERAGE_UNKNOWN = "step.scrape.episode_coverage_unknown"  # name, files: list, kept as named
+    SCRAPE_NAMES_ANOTHER = "step.scrape.names_another"  # name, files: list, whose names say another work, kept as named
     SCRAPE_MEDIUM_GONE = "step.scrape.medium_gone"  # name: deleted from the library meanwhile. Nothing failed.
     SCRAPE_FOLDER_UNREADABLE = "step.scrape.folder_unreadable"  # name: in the library, its folder not on the disks
 
@@ -304,6 +305,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.SCRAPE_EPISODES_NOT_RENAMED,
         StepReasonCode.SCRAPE_EPISODES_UNMATCHED,
         StepReasonCode.SCRAPE_EPISODE_COVERAGE_UNKNOWN,
+        StepReasonCode.SCRAPE_NAMES_ANOTHER,
         StepReasonCode.SCRAPE_FOLDER_UNREADABLE,
         StepReasonCode.SCRAPE_FOLDER_REMOVED,
         StepReasonCode.SCRAPE_ROW_REPLACED,

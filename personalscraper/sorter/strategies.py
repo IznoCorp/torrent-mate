@@ -12,12 +12,14 @@ from __future__ import annotations
 
 import re
 from abc import ABC, abstractmethod
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import find_by_file_type, staging_path
 from personalscraper.core.media_types import FileType
 from personalscraper.logger import get_logger
+from personalscraper.namesakes import YEAR_TOLERANCE, stated_show_year, years_of_folder, years_part
 from personalscraper.sorter.cleaner import NameCleaner
 from personalscraper.sorter.matcher import find_matching_directory
 
@@ -26,6 +28,46 @@ _log = get_logger("sorter.strategies")
 
 #: The country a show's folder states, as the providers write it.
 _COUNTRY = re.compile(r"\([A-Z]{2}\)")
+
+#: Tells of a staged folder whether it holds another work than the item sorted, by the ids both were grabbed for:
+#: the mark that names the item's own folder then, or ``None`` when nothing says so.
+type OtherWork = Callable[[Path], str | None]
+
+
+def _by_ids(candidates: Iterable[Path], other_work: OtherWork | None) -> tuple[list[Path], str | None]:
+    """Leave out the staged folders known to hold another work.
+
+    Args:
+        candidates: The staged folders of the category.
+        other_work: What tells it; ``None`` when no grab is recorded.
+
+    Returns:
+        The others, and the item's own mark when one was left out.
+    """
+    kept: list[Path] = []
+    mark: str | None = None
+    for candidate in candidates:
+        said = None if other_work is None else other_work(candidate)
+        if said is None:
+            kept.append(candidate)
+        else:
+            mark = said
+    return kept, mark
+
+
+def _own_folder(category: Path, name: str, mark: str | None) -> Path:
+    """The folder of a work no staged folder holds.
+
+    Args:
+        category: The category's folder.
+        name: The name it bears.
+        mark: What names it when that name is another work's (« tvdb-76156 »); ``None`` when it is free.
+
+    Returns:
+        The folder.
+    """
+    folder = category / name
+    return category / f"{name} [{mark}]" if mark is not None and folder.exists() else folder
 
 
 class SortingStrategy(ABC):
@@ -36,7 +78,15 @@ class SortingStrategy(ABC):
     """
 
     @abstractmethod
-    def get_destination(self, name: str, staging_dir: Path, cleaner: NameCleaner, config: Config) -> Path:
+    def get_destination(
+        self,
+        name: str,
+        staging_dir: Path,
+        cleaner: NameCleaner,
+        config: Config,
+        *,
+        other_work: OtherWork | None = None,
+    ) -> Path:
         """Compute the destination path for a media item.
 
         Args:
@@ -44,6 +94,7 @@ class SortingStrategy(ABC):
             staging_dir: Root staging directory (staging/).
             cleaner: NameCleaner for title/year extraction.
             config: Loaded Config instance for staging_dirs lookup.
+            other_work: Tells the staged folders another grabbed work holds.
 
         Returns:
             The destination Path where the item should be moved.
@@ -56,9 +107,19 @@ class MovieStrategy(SortingStrategy):
     Uses fuzzy matching to find existing movie folders and prevent
     duplicates. If a match is found, returns the existing folder.
     Otherwise creates a new folder named 'Title (Year)' or 'Title'.
+    Another part of the film's saga is no match, however alike the names
+    (:mod:`personalscraper.namesakes`).
     """
 
-    def get_destination(self, name: str, staging_dir: Path, cleaner: NameCleaner, config: Config) -> Path:
+    def get_destination(
+        self,
+        name: str,
+        staging_dir: Path,
+        cleaner: NameCleaner,
+        config: Config,
+        *,
+        other_work: OtherWork | None = None,
+    ) -> Path:
         """Return {dirname}/Title (Year)/ or existing matching folder.
 
         Args:
@@ -66,6 +127,7 @@ class MovieStrategy(SortingStrategy):
             staging_dir: Root staging directory.
             cleaner: NameCleaner for title/year extraction.
             config: Loaded Config instance for staging_dirs lookup.
+            other_work: Tells the staged folders another grabbed work holds.
 
         Returns:
             Destination path inside the movies staging directory.
@@ -73,17 +135,20 @@ class MovieStrategy(SortingStrategy):
         entry = find_by_file_type(config, FileType.MOVIE)
         movies_dir = staging_path(config, entry)
         clean_name = cleaner.clean_for_folder(name)
+        mark: str | None = None
 
         # Check for existing matching folder
         if movies_dir.is_dir():
             # A hidden folder is a parked or staged copy (``.tmp_sort_old_*``, ``.ingest_tmp_*``), never a film
             # to sort onto; a cleaned folder name never starts with a dot, so no film is lost from the match.
-            candidates = [d for d in movies_dir.iterdir() if d.is_dir() and not d.name.startswith(".")]
+            candidates, mark = _by_ids(
+                (d for d in movies_dir.iterdir() if d.is_dir() and not d.name.startswith(".")), other_work
+            )
             match = find_matching_directory(clean_name, candidates, respect_year=True, fuzzy_config=config.fuzzy_match)
             if match is not None:
                 return match
 
-        return movies_dir / clean_name
+        return _own_folder(movies_dir, clean_name, mark)
 
 
 class TVShowStrategy(SortingStrategy):
@@ -92,9 +157,21 @@ class TVShowStrategy(SortingStrategy):
     Sort creates folders WITHOUT year (e.g. 'Shrinking/', not 'Shrinking (2023)/');
     year is added after API matching in the scraping step. Uses fuzzy matching
     to merge new episodes into existing show folders.
+
+    Two shows of one title never share a folder: a release that states another
+    year than the staged folder of its title goes into 'Show Name (Year)/', and
+    one that states none, met by the folders of several, into 'Show Name/'.
     """
 
-    def get_destination(self, name: str, staging_dir: Path, cleaner: NameCleaner, config: Config) -> Path:
+    def get_destination(
+        self,
+        name: str,
+        staging_dir: Path,
+        cleaner: NameCleaner,
+        config: Config,
+        *,
+        other_work: OtherWork | None = None,
+    ) -> Path:
         """Return {dirname}/Show Name/ or existing matching folder.
 
         Args:
@@ -102,6 +179,7 @@ class TVShowStrategy(SortingStrategy):
             staging_dir: Root staging directory.
             cleaner: NameCleaner for title extraction.
             config: Loaded Config instance for staging_dirs lookup.
+            other_work: Tells the staged folders another grabbed work holds.
 
         Returns:
             Destination path inside the TV shows staging directory.
@@ -127,21 +205,50 @@ class TVShowStrategy(SortingStrategy):
         if country is not None and not show_name.endswith(")"):
             show_name = f"{show_name} {country}"
 
-        # Check for existing matching folder (no year check for TV shows)
-        if tvshows_dir.is_dir():
-            # A folder that states another country, or none, holds another show or one nobody told yet: the scrape
-            # names both by their provider's title and joins them when their ids are the same.
-            stated = _COUNTRY.search(show_name)
-            candidates = [
-                d
-                for d in tvshows_dir.iterdir()
-                if d.is_dir() and ((said := _COUNTRY.search(d.name)) and said[0]) == (stated and stated[0])
-            ]
-            match = find_matching_directory(show_name, candidates, respect_year=False, fuzzy_config=config.fuzzy_match)
-            if match is not None:
-                return match
+        year = stated_show_year(name)
+        if year is not None and str(year) in show_name:
+            year = None  # a word of the title, whatever else it looks like
+        if not tvshows_dir.is_dir():
+            return tvshows_dir / show_name
 
-        return tvshows_dir / show_name
+        # A folder that states another country, or none, holds another show or one nobody told yet: the scrape
+        # names both by their provider's title and joins them when their ids are the same.
+        stated = _COUNTRY.search(show_name)
+        alike = [
+            d
+            for d in tvshows_dir.iterdir()
+            if d.is_dir()
+            and ((said := _COUNTRY.search(d.name)) and said[0]) == (stated and stated[0])
+            and find_matching_directory(show_name, [d], respect_year=False, fuzzy_config=config.fuzzy_match)
+        ]
+        candidates, mark = _by_ids(alike, other_work)
+        years = {d: years_of_folder(d) for d in candidates}
+        parted = False
+        if year is not None:
+            same = [d for d in candidates if any(not years_part(year, one) for one in years[d])]
+            silent = [d for d in candidates if not years[d]]
+            parted = len(same) + len(silent) < len(candidates)
+            candidates = same or silent
+        elif _hold_several_shows(years.values()):
+            # Which of them the release means is not said: it goes under the bare name, and the scrape says.
+            candidates = [d for d in candidates if not years[d]]
+        match = find_matching_directory(show_name, candidates, respect_year=False, fuzzy_config=config.fuzzy_match)
+        if match is not None:
+            return match
+        return _own_folder(tvshows_dir, f"{show_name} ({year})" if parted else show_name, mark)
+
+
+def _hold_several_shows(years: Iterable[frozenset[int]]) -> bool:
+    """Whether the staged folders of one title state the years of several shows.
+
+    Args:
+        years: What each states (:func:`~personalscraper.namesakes.years_of_folder`).
+
+    Returns:
+        ``True`` when two of those years are too far apart to be one show's.
+    """
+    stated = frozenset[int]().union(*years)
+    return bool(stated) and max(stated) - min(stated) > YEAR_TOLERANCE
 
 
 class DefaultStrategy(SortingStrategy):
@@ -158,7 +265,15 @@ class DefaultStrategy(SortingStrategy):
         """
         self.file_type = file_type
 
-    def get_destination(self, name: str, staging_dir: Path, cleaner: NameCleaner, config: Config) -> Path:
+    def get_destination(
+        self,
+        name: str,
+        staging_dir: Path,
+        cleaner: NameCleaner,
+        config: Config,
+        *,
+        other_work: OtherWork | None = None,
+    ) -> Path:
         """Return the type-specific directory path.
 
         Args:
@@ -166,6 +281,7 @@ class DefaultStrategy(SortingStrategy):
             staging_dir: Root staging directory.
             cleaner: NameCleaner (unused for default strategy).
             config: Loaded Config instance for staging_dirs lookup.
+            other_work: Tells the staged folders another grabbed work holds.
 
         Returns:
             The type-specific directory path.

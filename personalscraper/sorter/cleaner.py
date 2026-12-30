@@ -480,6 +480,25 @@ def _guess_cached(name: str) -> dict[str, Any]:
     return result
 
 
+def _part_left_out(title: str, parsed: dict[str, Any]) -> str:
+    """The part's number guessit took out of an undated film's title (« Kill.Bill.Vol.2.MULTi »), to put back behind it.
+
+    Without it, the folder of the second film bears the first one's name, and is searched and joined as such.
+
+    Args:
+        title: The title found.
+        parsed: guessit's plain result for the name.
+
+    Returns:
+        `` Volume 2``, `` Part 2``, or nothing when the name says none or its title says it already.
+    """
+    for key, word in (("volume", "Volume"), ("part", "Part")):
+        number = parsed.get(key)
+        if isinstance(number, int) and not re.search(rf"(?<!\d){number}(?!\d)", title):
+            return f" {word} {number}"
+    return ""
+
+
 class NameCleaner:
     """Media filename cleaner powered by guessit.
 
@@ -604,7 +623,7 @@ class NameCleaner:
         # A title of dots alone keeps the raw name's own characters, so the item is still sorted and seen.
         title = str(r.get("title", name)).lstrip(". ") or name.lstrip(". ") or name
         year = r.get("year")
-        return f"{title} ({year})" if year else title
+        return f"{title} ({year})" if year else f"{title}{_part_left_out(title, r)}"
 
     def get_media_type(self, name: str) -> str | None:
         """Return guessit media type: 'movie' or 'episode', or None.
