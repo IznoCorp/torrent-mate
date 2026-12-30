@@ -27,7 +27,13 @@ from personalscraper.api._contracts import ApiError, CircuitOpenError
 from personalscraper.api.metadata._base import original_language_of
 from personalscraper.logger import get_logger
 from personalscraper.trailers.discovery.trailers_cache import TrailersCache
-from personalscraper.trailers.discovery.upload_judge import other_than_the_trailer, same_title, trailers_among
+from personalscraper.trailers.discovery.upload_judge import (
+    bears_a_title,
+    medium_named,
+    other_than_the_trailer,
+    same_title,
+    trailers_among,
+)
 
 if TYPE_CHECKING:
     from personalscraper.api.metadata._base import Video
@@ -164,8 +170,9 @@ class TrailerFinder:
 
         TMDB files under « trailer » critics' reviews, prize speeches, whole films and memes: 13 of the 96 media
         measured on 2026-12-30 had one first, that would have been filed. One the search answered was judged by
-        its own, stricter rule. One the medium's title alone would refuse is judged again with every title TMDB knows
-        the medium by.
+        its own, stricter rule. One the medium's title alone would refuse, or that does not bear it, is judged again
+        with every title TMDB knows the medium by. One that bears none of them is refused when it names another film
+        or show (« Blue Planet II » listed under « Planet Earth II »).
 
         Args:
             url: The address, as :meth:`candidates` yielded it.
@@ -181,9 +188,37 @@ class TrailerFinder:
         if (listed := self._listed.get(url)) is None:
             return None
         tmdb_id, media_type, own = listed
-        if other_than_the_trailer(title, duration_s, [own]) is None:
+        if other_than_the_trailer(title, duration_s, [own]) is None and bears_a_title(title, [own]):
             return None
-        return other_than_the_trailer(title, duration_s, [own, *self._titles_of(tmdb_id, media_type)])
+        titles = [own, *self._titles_of(tmdb_id, media_type)]
+        why = other_than_the_trailer(title, duration_s, titles)
+        if why is not None or bears_a_title(title, titles):
+            return why
+        return self._names_another(title, tmdb_id)
+
+    def _names_another(self, title: str, tmdb_id: int) -> str | None:
+        """Say which other film or show a video names, when TMDB knows one by exactly that name.
+
+        Args:
+            title: The video's title, which bears none of the medium's.
+            tmdb_id: The medium's TMDB id.
+
+        Returns:
+            The reason, or ``None`` when no other medium bears that name.
+
+        Raises:
+            Exception: TMDB did not answer.
+        """
+        if (named := medium_named(title)) is None:
+            return None
+        client = cast("TMDBClient", self._registry.get("tmdb"))
+        for search in (client.search_tv, client.search_movie):
+            for found in search(named, max_pages=1):
+                if found.provider_id != str(tmdb_id) and any(
+                    same_title(named, name) for name in (found.title, found.original_title) if name
+                ):
+                    return f"it is the trailer of « {found.title} »"
+        return None
 
     def _titles_of(self, tmdb_id: int, media_type: str) -> tuple[str, ...]:
         """Every title TMDB knows a medium by, asked once by this finder.

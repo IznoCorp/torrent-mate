@@ -33,6 +33,7 @@ from personalscraper.dispatch.commit_record import (
 )
 from personalscraper.dispatch.copy_hold import holding_copy
 from personalscraper.dispatch.crash_recovery import merge_tmp_dir
+from personalscraper.dispatch.doubles import Singles, singles_met
 from personalscraper.dispatch.filing_signal import announce_filed
 from personalscraper.dispatch.real_images import (
     holds_images_alone,
@@ -223,6 +224,7 @@ def merge(
     dest: Path,
     capability: FilesystemCapability = NTFS_MACFUSE,
     leave: frozenset[Path] = frozenset(),
+    singles: Singles | None = None,
 ) -> bool:
     """Merge a staged show into its library folder, which holds at every instant whole files alone.
 
@@ -251,6 +253,7 @@ def merge(
             Defaults to ``NTFS_MACFUSE`` (NTFS-safe).
         leave: What stays in the staging, by path below *source*: the merge neither copies nor removes it, and
             moves no library file away for it.
+        singles: What the staged doubles replace, as the filing decided it; read here when ``None``.
 
     Returns:
         True if successful.
@@ -276,7 +279,7 @@ def merge(
         try:
             copied = _transfer.rsync(source, stage, resume=resume, capability=capability, leave=leave)
             if copied and _transfer.verify_transfer(source, stage, leave):
-                commit = _commit_of(source, dest, stage, origin, leave, stay)
+                commit = _commit_of(source, dest, stage, origin, leave, stay, singles)
                 if not _commit(commit):
                     return False
             else:
@@ -313,6 +316,7 @@ def _commit_of(
     origin: dict[str, list[int]],
     leave: frozenset[Path],
     stay: frozenset[Path],
+    singles: Singles | None,
 ) -> Commit:
     """Say what the commit of a copied show will rename, renaming nothing.
 
@@ -323,6 +327,7 @@ def _commit_of(
         origin: What its files were when the copy began.
         leave: What stays in the staging, by path below *source*.
         stay: The library's images nothing takes the place of.
+        singles: What the staged doubles replace, as :func:`merge`'s: written down here, never read again after a cut.
 
     Returns:
         The commit.
@@ -333,7 +338,7 @@ def _commit_of(
     copied = files_below(stage)
     files = {str(path.relative_to(stage)): path.lstat().st_size for path in copied.values()}
     giving_way: list[Path] = []
-    purge_episode_conflicts(source, dest, dest / MERGE_BACKUP_NAME, leave, stay, giving_way)
+    purge_episode_conflicts(source, dest, dest / MERGE_BACKUP_NAME, leave, stay, singles, giving_way)
     olds = {str(old.relative_to(dest)): old.lstat().st_size for old in giving_way}
     known = {spelled(rel).casefold() for rel in olds}  # the disk may take two spellings for one file
     for rel in files:
@@ -560,6 +565,7 @@ def purge_episode_conflicts(
     backup_dir: Path,
     leave: frozenset[Path] = frozenset(),
     stay: frozenset[Path] = frozenset(),
+    singles: Singles | None = None,
     giving_way: list[Path] | None = None,
 ) -> None:
     """Move dest files that conflict with source on (season, episode) key.
@@ -581,6 +587,8 @@ def purge_episode_conflicts(
     A destination file is moved only when the source files of its season cover EVERY episode it
     covers (row 645): a double episode ``S01E01E02`` or a season pack ``S02E01-E10`` met by a
     single ``S01E01`` stays, or its other episodes would be in no copy once the backup is cleared.
+    The other way round, a staged double long enough to hold them all takes every single it names, else it takes none
+    (:mod:`personalscraper.dispatch.doubles`).
 
     For season 0 the number is not the key: a special is moved only when a staged one that is filed says the same words
     (:mod:`personalscraper.dispatch.specials`), and what lies beside it only with it.
@@ -595,6 +603,7 @@ def purge_episode_conflicts(
             relocated to. Created on demand.
         leave: What stays in the staging, by path below *source*: no library file goes for it.
         stay: Library files left where they are: images nothing could read, so nothing replaces them.
+        singles: What the staged doubles replace, as the filing decided it; read here when ``None``.
         giving_way: When given, receives the files instead of their being moved: the merge writes them down first.
     """
     # Lazy-import to avoid circular module load between dispatcher
@@ -622,6 +631,8 @@ def purge_episode_conflicts(
 
     if not source_keys:
         return
+    if singles is None:
+        singles = singles_met(source, dest, leave)
 
     # Build the inverse lookup: for each season, which (season,
     # episode) keys does the source provide? Reduces per-file work
@@ -662,7 +673,7 @@ def purge_episode_conflicts(
             s, e = _extract_season_episode(f.name)
             if s is None or e is None:
                 continue
-            if (s, e) not in keys:
+            if ((s, e) not in keys and not singles.go(f)) or f in singles.apart:
                 continue
             if f in stay:
                 log.warning("dispatch.merge_unread_image_kept", path=str(f))

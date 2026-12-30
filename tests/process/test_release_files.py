@@ -57,6 +57,7 @@ JUNK = {
     "Screens/deep/02.PNG": b"two",
     "Featurettes/folder.jpg": b"three",
     "film.sfv": b"film.mkv 00000000",
+    "Fonts/arial.ttf": b"a font of its subtitles",
 }
 
 
@@ -504,7 +505,7 @@ def test_no_kind_a_medium_is_made_of_is_ever_left_out(config: Config) -> None:
 def test_the_list_of_what_may_go_is_closed() -> None:
     """A kind enters the list by a decision: it holds no media, no archive, no disc, and nothing but these."""
     assert LEFT_OUT_EXTENSIONS == frozenset(
-        "txt url website html htm lnk desktop md5 sfv diz jpg jpeg png gif bmp webp nfo".split()
+        "txt url website html htm lnk desktop md5 sfv diz jpg jpeg png gif bmp webp nfo ttf otf ttc woff woff2".split()
     )
 
 

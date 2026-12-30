@@ -41,7 +41,13 @@ machine that has such a disk, and for a filesystem it does not recognise.
 - **Movies** (category ids `movies`, `movies_animation`, `movies_documentary`, `standup`, `theater`): when a folder
   for the same title already exists on a disk, **replace it** with the staged version.
 - **TV shows** (`tv_shows`, `tv_shows_animation`, `tv_shows_documentary`, `anime`, `tv_programs`): when a folder
-  already exists, **merge** the new episode files into it, replacing the episodes that exist.
+  already exists, **merge** the new episode files into it, replacing the episodes that exist. A double episode
+  (`S01E05-E06`) replaces the single ones it names when it lasts long enough to hold them all, added up; otherwise, a
+  length nobody could read included, it replaces none (`dispatch/doubles.py`).
+- **A release's bonus videos** (`Featurettes/`, `Bonus/`…) are filed directly under the medium's folder, a show's named
+  after their season when they do not say it (`process/bonuses.py`). None takes the place of another: one whose name is
+  taken by a different file is numbered, in the staging and before a show is merged (`dispatch/bonuses.py`). A disc's
+  structure moves whole. A release's fonts are left out like its other extra files.
 - **The last arrival is the one kept**, for both, even when its quality is lower or it has fewer tracks: wanted by the
   operator, not a defect ([ruling of 2026-12-29](rulings/last-arrival-kept-2026-12-29.md)). It is said of the videos: a
   real image the library holds stays, the staged one gives way (`scraping.md`, « Images: where they come from »).
