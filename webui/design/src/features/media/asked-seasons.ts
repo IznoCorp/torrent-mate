@@ -82,6 +82,9 @@ export function askedSeasons(
     const ladder = card.ladder ?? [];
     const foundNothing = card.foundNothing === true;
     const at = ladder.length > 0 ? ladder[currentRung(ladder, { foundNothing })] : { rung: REQUESTED, state: "done" };
+    // ITS TORRENT WAS REMOVED FROM THE CLIENT: nothing brings the season any more, and its row offers it again, as the
+    // server's figures count it missing (`on_its_way.py`, the same reading).
+    if ("download" in at && at.download?.state === "removed") continue;
     const standing = at.rung;
     const asked = !ladder.some((rung) => rung.rung === REQUESTED && rung.state === SKIPPED);
     seasons.set(card.season, {

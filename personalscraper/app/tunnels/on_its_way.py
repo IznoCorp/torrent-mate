@@ -7,8 +7,9 @@ Two facts say an episode is on its way, read together:
 
 - a JOURNEY not ended carries it, from its arrival to its Plex check included, stopped for a person or not. Sorted, its
   release names its episodes and those alone are on their way; before, the season or the episode it was taken for;
-- a RELEASE TAKEN for it is downloading, its journey not opened yet. Once a journey stands for that torrent the
-  journey alone speaks: ended with an episode left out, that episode is missing again.
+- a RELEASE TAKEN for it is downloading, its journey not opened yet, and the torrent client still holds it. Once a
+  journey stands for that torrent the journey alone speaks: ended with an episode left out, that episode is missing
+  again.
 
 A FILM is on its way by the same two facts. THE ENGINE READS THIS TOO, before it asks, searches or takes a release
 (:mod:`personalscraper.acquire.arriving`): a torrent added by hand holds back a second one.
@@ -291,7 +292,11 @@ class OnItsWay:
             ).fetchall()
         with closing(connect_read_only(self._acquire_db)) as conn:
             taken = conn.execute(
-                "SELECT lower(grabbed_hash), media_ref_json, season, episode FROM wanted WHERE status = 'grabbed'"
+                "SELECT lower(grabbed_hash), media_ref_json, season, episode FROM wanted"
+                " WHERE status = 'grabbed'"
+                # REMOVED FROM THE CLIENT, as the watcher read it: it brings nothing, and its season may be asked again.
+                " AND NOT EXISTS (SELECT 1 FROM download_reading AS read WHERE read.removed_at IS NOT NULL"
+                " AND read.info_hash = lower(wanted.grabbed_hash))"
             ).fetchall()
             follows = {
                 row_id: (kind == "movie", show_keys(json.loads(ref)))

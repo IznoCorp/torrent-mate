@@ -1560,6 +1560,7 @@ def _build_acquisition_services(
     )
     from personalscraper.app.acquisition.rejection_repository import AccountRejections  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.releases import ReleaseOffers  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.removed_downloads import RemovedDownloads  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.search import (  # noqa: PLC0415 — idem
         ProviderSearch,
         scoped_provider_clients,
@@ -1693,6 +1694,16 @@ def _build_acquisition_services(
         else None,
     )
     follows.subscribe(event_bus)
+    removed = (
+        RemovedDownloads(
+            open_store=open_store,
+            listed=SharedTorrentClient(config.torrent).listed,
+            journeyed=lambda info_hash: app_store.tunnels.by_hash(info_hash) is not None,
+            bus=event_bus,
+        )
+        if config.torrent.active and not config.torrent.active_client_disabled()
+        else None
+    )
 
     def show_seasons_out(ref: MediaRef, title: str, today: date) -> int | None:
         """Count the seasons a show's follow would ask for on a day; ``None`` when they cannot be read."""
@@ -1710,6 +1721,7 @@ def _build_acquisition_services(
             owner=owner,
             bus=event_bus,
             on_its_way=on_its_way.taken_now,
+            removed=removed,
         ),
         completeness=FollowCompleteness(
             open_store=open_store,
@@ -1756,6 +1768,7 @@ def _build_acquisition_services(
             owner=owner,
             schedules=schedules,
             failure_of=partial(_failure_of_run, config.app_db_path),
+            removed=removed,
         ),
         rules=FollowRules(
             open_store=open_store,
