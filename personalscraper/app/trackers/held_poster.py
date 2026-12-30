@@ -1,15 +1,19 @@
-"""What the library holds to draw a medium with, read for a torrent card whose follow holds no poster.
+"""What the library holds of a torrent's medium: what to draw it with, and which one its filed folder is.
 
 The library's tile draws a medium from three sources, in one order (``poster_of_medium``): the poster a
 follow of it holds, its folder's poster file, the provider URL its NFO names. A torrent card draws its
 follow's poster; without one it reads the same three here, so the card and the tile of one medium draw
 one poster.
 
+A torrent no acquisition and no journey names (filed before they were kept) is named by the folder its seeding
+record says it was filed in.
+
 Fail-soft: an index that cannot be read answers nothing, and the card draws no poster.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -21,9 +25,9 @@ from personalscraper.app.trackers.downloads import HeldPoster
 
 if TYPE_CHECKING:
     from personalscraper.core.identity import MediaRef
-    from personalscraper.indexer.library_view import LibraryIndex
+    from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 
-__all__ = ["held_poster_of"]
+__all__ = ["held_poster_of", "media_in"]
 
 
 def held_poster_of(
@@ -57,3 +61,21 @@ def held_poster_of(
         provider_url=https_url(row.poster_url),
         language_poster_url=poster_for(read_follow_posters(acquire_db), row.kind, row.ids),
     )
+
+
+def media_in(index: LibraryIndex, folders: Iterable[str]) -> dict[str, IndexItem]:
+    """Read which medium each library folder holds.
+
+    Args:
+        index: ``library.db``, read-only.
+        folders: The folders' absolute paths.
+
+    Returns:
+        The medium by folder, for the folders exactly one medium has live files in; empty when the library cannot
+        be read.
+    """
+    try:
+        with open_reader(index) as reader:
+            return reader.items_of_paths(folders)
+    except AppUnavailable:
+        return {}

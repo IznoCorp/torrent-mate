@@ -12,7 +12,7 @@ no id is repaired upstream, never served unidentified).
 A page is filtered, ordered, counted and cut in SQL. The French collation and the
 accent-insensitive search are derived keys SQLite cannot compute, so the reader registers
 them on its connection: ``tm_fold(text)`` (:func:`fold`), ``tm_has_ids(json)`` (the
-« identified » rule, :func:`parse_ids`) and the collation ``tm_french``
+« identified » rule, :func:`parse_ids`), ``tm_arrived`` (:data:`Arrived`) and the collation ``tm_french``
 (:func:`french_key`). The « missing » order crosses ``acquire.db``: it stays in the
 application, over :meth:`LibraryReader.live_items`.
 
@@ -27,7 +27,7 @@ import json
 import re
 import sqlite3
 import unicodedata
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -121,6 +121,16 @@ _COLUMNS: Final[str] = (
     f" {item_repo.shown_year_sql('m')} AS year,"
     " m.category_id, m.overview, m.external_ids_json, m.canonical_provider, m.poster_url, m.artwork_json,"
     " m.date_created, m.date_provider_read"
+)
+
+#: When a title last received a video, epoch seconds, by its kind, its media folder and its
+#: ``external_ids_json``; 0 when nothing says. ``library.db`` does not know it: who composes the index gives it.
+Arrived = Callable[[str, str | None, str | None], float]
+
+# The instant « recent » follows: the last video filed, never before the row entered the index.
+_ARRIVED_SQL: Final[str] = (
+    "MAX(m.date_created, CAST(tm_arrived(m.kind, (SELECT a.value FROM item_attribute a"
+    " WHERE a.item_id = m.id AND a.key = 'dispatch_path'), m.external_ids_json) AS INTEGER))"
 )
 
 # The journal's path for a row removed from the index, whose id the digits after it are.
@@ -709,13 +719,34 @@ class LibraryReader:
     A context manager: leaving it closes the connection.
     """
 
-    def __init__(self, conn: sqlite3.Connection) -> None:
+    def __init__(self, conn: sqlite3.Connection, arrivals: Callable[[], Arrived] | None = None) -> None:
         """Take an open read-only connection and register the listing's functions on it.
 
         Args:
             conn: The connection, ``sqlite3.Row`` as its row factory.
+            arrivals: Reads what was filed, called once, by the first order that asks it; without it a title
+                arrived when it entered the index.
         """
         self._conn = conn
+        known: list[Arrived] = []
+
+        def arrived(kind: str, folder: str | None, external_ids_json: str | None) -> float:
+            """SQL function ``tm_arrived``: when the title last received a video.
+
+            Args:
+                kind: The row's kind.
+                folder: Its media folder, if known.
+                external_ids_json: Its ids.
+
+            Returns:
+                The instant, 0 when nothing says.
+            """
+            if arrivals is None:
+                return 0.0
+            if not known:
+                known.append(arrivals())
+            return known[0](kind, folder, external_ids_json)
+
         # The collation is called O(n log n) times on a page in ``AZ``: each title's key is
         # computed once per reader.
         keys: dict[str, tuple[str, str]] = {}
@@ -735,6 +766,7 @@ class LibraryReader:
             return (a > b) - (a < b)
 
         conn.create_function("tm_fold", 1, _tm_fold, deterministic=True)
+        conn.create_function("tm_arrived", 3, arrived, deterministic=True)
         conn.create_function("tm_has_ids", 1, _tm_has_ids, deterministic=True)
         conn.create_collation("tm_french", collate)
 
@@ -796,7 +828,7 @@ class LibraryReader:
             The keys.
         """
         down, up = ("ASC", "DESC") if reversed_ else ("DESC", "ASC")
-        recent = f"m.date_created {down}, m.id {down}"
+        recent = f"{_ARRIVED_SQL} {down}, m.id {down}"
         return recent if order is ListingOrder.RECENT else f"{_SORT_TITLE_SQL} COLLATE tm_french {up}, {recent}"
 
     def index(
@@ -805,8 +837,8 @@ class LibraryReader:
         """Where each letter, or each month, starts in the listing :meth:`page` cuts into pages.
 
         The same rows in the same order, so a position is the rank of a row in the pages. ``AZ``
-        gives the letters of its sort titles; ``RECENT`` the months rows were added in, by the
-        machine's own calendar.
+        gives the letters of its sort titles; ``RECENT`` the months rows last received a video
+        in, by the machine's own calendar.
 
         Args:
             categories: The leaf categories to keep; empty keeps every one.
@@ -818,7 +850,7 @@ class LibraryReader:
             The marks and the count of rows.
         """
         selected, params = self._selection(categories, query)
-        mark = "strftime('%Y-%m', m.date_created, 'unixepoch', 'localtime')"
+        mark = f"strftime('%Y-%m', {_ARRIVED_SQL}, 'unixepoch', 'localtime')"
         value = mark if order is ListingOrder.RECENT else _SORT_TITLE_SQL
         rows = self._conn.execute(
             f"SELECT {value} FROM media_item m WHERE {_LISTED_SQL} AND {selected}"
@@ -844,8 +876,8 @@ class LibraryReader:
     ) -> ListingPage:
         """Read one page of the live, identified rows, filtered, ordered and counted in SQL.
 
-        ``RECENT`` is the most recently added first (``date_created``, then ``id``,
-        descending); ``AZ`` is the French collation of the sort title, ties in the recent
+        ``RECENT`` is the last to have received a video first (the row's entry when nothing
+        was filed since, then ``id``, descending); ``AZ`` is the French collation of the sort title, ties in the recent
         order. Reversing flips every key's direction: the whole order read backwards.
 
         Args:
@@ -903,10 +935,10 @@ class LibraryReader:
         the whole library this way; a page is :meth:`page`.
 
         Returns:
-            The rows ordered by ``date_created`` descending, then ``id`` descending.
+            The rows ordered by arrival descending, then ``id`` descending.
         """
         rows = self._conn.execute(
-            f"SELECT {_COLUMNS} FROM media_item m WHERE {_LISTED_SQL} ORDER BY m.date_created DESC, m.id DESC"
+            f"SELECT {_COLUMNS} FROM media_item m WHERE {_LISTED_SQL} ORDER BY {_ARRIVED_SQL} DESC, m.id DESC"
         ).fetchall()
         return [_to_item(row) for row in rows]
 
@@ -994,7 +1026,7 @@ class LibraryReader:
             At most ``limit`` rows, newest first.
         """
         rows = self._conn.execute(
-            f"SELECT {_COLUMNS} FROM media_item m WHERE {_LISTED_SQL} ORDER BY m.date_created DESC, m.id DESC LIMIT ?",
+            f"SELECT {_COLUMNS} FROM media_item m WHERE {_LISTED_SQL} ORDER BY {_ARRIVED_SQL} DESC, m.id DESC LIMIT ?",
             (limit,),
         ).fetchall()
         return [_to_item(row) for row in rows]
@@ -1401,13 +1433,16 @@ class LibraryReader:
 class LibraryIndex:
     """``library.db``, opened read-only for each read (a WAL read takes no lock)."""
 
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, arrivals: Callable[[], Arrived] | None = None) -> None:
         """Name the index; nothing is opened yet.
 
         Args:
             db_path: Path of ``library.db``.
+            arrivals: Reads what was filed, for the « recent » order; without it a title arrived when it
+                entered the index.
         """
         self._db_path = db_path
+        self._arrivals = arrivals
 
     def reader(self) -> ContextManager[LibraryReader]:
         """Open a reader, at once, to be used as a context manager that closes it.
@@ -1443,4 +1478,4 @@ class LibraryIndex:
             conn.close()
             raise IndexUnavailable(str(exc)) from exc
         conn.row_factory = sqlite3.Row
-        return LibraryReader(conn)
+        return LibraryReader(conn, self._arrivals)

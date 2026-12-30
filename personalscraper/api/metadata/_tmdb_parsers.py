@@ -368,6 +368,7 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
     # Creator: TV only → created_by[0]["name"] (operator arbitration
     # 2026-08-04: series show « Créateur », not « Réalisateur »).
     creator: str | None = None
+    directors: list[str] = []
     if is_tv:
         created_by = raw.get("created_by") or []
         if created_by and isinstance(created_by[0], dict):
@@ -376,10 +377,9 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
             creator = name
     else:
         crew = (raw.get("credits") or {}).get("crew") or []
-        for person in crew:
-            if isinstance(person, dict) and person.get("job") == "Director":
-                director = person.get("name") or None
-                break
+        named = [one.get("name") for one in crew if isinstance(one, dict) and one.get("job") == "Director"]
+        directors = list(dict.fromkeys(name for name in named if isinstance(name, str) and name))
+        director = directors[0] if directors else None
 
     # Series status: TV only; movie stays None.
     series_status: str | None = None
@@ -440,6 +440,7 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
         production_countries=production_countries,
         primary_backdrop_url=primary_backdrop_url,
         director=director,
+        directors=directors,
         series_status=series_status,
         episode_count=episode_count,
         trailer_url=trailer_url,
