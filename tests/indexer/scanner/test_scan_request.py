@@ -55,7 +55,6 @@ def _distinctive_scan_kwargs() -> dict[str, Any]:
         "disk_breaker": MagicMock(spec=DiskCircuitBreaker),
         "confirm_bulk_change": True,
         "merkle_delta_freeze_threshold": 0.33,
-        "quick_enrich": True,
         "backfill_streams": True,
         "max_workers": 9,
         "read_rate_mb_per_sec": 4.5,

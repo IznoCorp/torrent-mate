@@ -16,7 +16,7 @@ const ROWS = [
 const CATEGORY_PILL = { id: "anim", label: "Animation", count: 2, includes: ["tv_shows_animation"] } as unknown as LibraryCategory;
 
 describe("the rows « Incomplets » shows", () => {
-  it("keeps the titles the search names, the listing's way: anywhere in the title, whatever the case", () => {
+  it("keeps the titles the search names, the listing's way: at the start of a word, whatever the case", () => {
     expect(incompleteShown(ROWS, undefined, "FRI").map((row) => row.title)).toEqual(["Friends"]);
     expect(incompleteShown(ROWS, undefined, "show").map((row) => row.title)).toEqual(["Regular Show"]);
   });
@@ -26,7 +26,8 @@ describe("the rows « Incomplets » shows", () => {
   });
 
   it("combines the search with the category", () => {
-    expect(incompleteShown(ROWS, CATEGORY_PILL, "a").map((row) => row.title)).toEqual(["Les Animaniacs", "Regular Show"]);
+    expect(incompleteShown(ROWS, CATEGORY_PILL, "ani").map((row) => row.title)).toEqual(["Les Animaniacs"]);
+    expect(incompleteShown(ROWS, CATEGORY_PILL, "show").map((row) => row.title)).toEqual(["Regular Show"]);
     expect(incompleteShown(ROWS, CATEGORY_PILL, "friends")).toEqual([]);
   });
 });

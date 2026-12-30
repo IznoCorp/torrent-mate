@@ -491,6 +491,9 @@ def fuzzy_match_score(
 ) -> float | None:
     """Score a fuzzy match with anti-false-positive guards.
 
+    Two names that state two works never score, however alike they are (« Kill Bill Volume 1 » and « Kill Bill
+    Volume 2 »): :func:`personalscraper.namesakes.names_contradict`.
+
     Applies three guards before returning a score:
     1. Year: if both years are present, abs(diff) must be <= 1
     2. Length ratio: len(shorter)/len(longer) must be >= ``min_length_ratio``
@@ -509,7 +512,7 @@ def fuzzy_match_score(
             defaults on the model (67% length ratio, ≤10 chars → 95, else 90).
 
     Returns:
-        WRatio score (0-100) if all guards pass, None if rejected.
+        WRatio score (0-100) if all guards pass, None if rejected or if the names state two works.
     """
     from rapidfuzz import fuzz
 
@@ -553,9 +556,11 @@ def fuzzy_match_score(
     effective_len = len(stripped_query) if stripped_query else len(processed_query)
     threshold = short_title_threshold if effective_len <= short_title_length else long_title_threshold
 
+    from personalscraper.namesakes import names_contradict
+
     score = fuzz.WRatio(query, candidate, processor=media_processor)
     if score >= threshold:
-        return score
+        return None if names_contradict(query, candidate, query_year, candidate_year) else score
 
     # If only ONE side has a year suffix, re-score without it.
     # Handles "Shrinking" vs "Shrinking (2023)" where WRatio drops to 90.
@@ -566,7 +571,7 @@ def fuzzy_match_score(
     c_had_year = stripped_c_raw != candidate
     if q_had_year != c_had_year:  # exactly one side has a year
         score = fuzz.WRatio(stripped_q_raw, stripped_c_raw, processor=media_processor)
-        if score >= threshold:
+        if score >= threshold and not names_contradict(query, candidate, query_year, candidate_year):
             return score
 
     return None

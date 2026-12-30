@@ -50,6 +50,7 @@ from personalscraper.app.library.sheets import MediaSheets
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.media_types import is_extras_path
 from personalscraper.core.sqlite import is_mounted
+from personalscraper.core.title_search import says_something
 from personalscraper.indexer.library_view import (
     LIBRARY_PAGE_SIZE,
     IndexItem,
@@ -57,7 +58,6 @@ from personalscraper.indexer.library_view import (
     ListingIndex,
     ListingOrder,
     UnidentifiedItem,
-    matches,
 )
 
 __all__ = [
@@ -347,8 +347,9 @@ class LibraryReads:
             category: The engine leaf categories to keep; ``None`` or empty keeps every one.
             sort: The order.
             reversed_: Whether to read it the other way round.
-            query: The search text, matched in the title and the original title ignoring
-                accents and case; ``None`` or blank matches every entry.
+            query: The search text, looked for in every title of a medium by the one rule of every
+                list (:mod:`~personalscraper.core.title_search`), the best answers first; ``None``, blank or bare
+                punctuation matches every entry.
             page: The page, zero based.
 
         Returns:
@@ -384,10 +385,13 @@ class LibraryReads:
         with open_reader(self._index) as reader:
             rows = reader.live_items()
             measured = self._view.library_completeness(reader, rows, today)
+            answers = reader.answers(query) if query is not None and says_something(query) else None
         selected = [
-            row for row in rows if (not wanted or row.category_id in wanted) and (query is None or matches(row, query))
+            row
+            for row in rows
+            if (not wanted or row.category_id in wanted) and (answers is None or row.item_id in answers)
         ]
-        filtered = bool(wanted) or bool(query and query.strip())
+        filtered = bool(wanted) or answers is not None
 
         def missing_of(row: IndexItem) -> int | None:
             """The aired episodes a row lacks, or ``None`` when nothing says."""
@@ -395,6 +399,8 @@ class LibraryReads:
             return counts.missing if counts is not None else None
 
         result = ordered_by_missing(selected, reversed_, missing_of)
+        if answers is not None:
+            result = sorted(result, key=lambda row: answers[row.item_id])
         shown = page_of(result, page)
         synopses = self._language_synopses(_named(shown))
         return LibraryPage(
@@ -424,20 +430,17 @@ class LibraryReads:
             query: The search text; ``None`` or blank matches every entry.
 
         Returns:
-            The marks, or ``None`` for the « missing » order: a count of episodes is no landmark
-            a reader looks a title up by.
+            The marks, or ``None`` for the « missing » order and for a search: neither a count of episodes nor
+            the best answers first is a landmark a reader looks a title up by.
 
         Raises:
             AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
         """
-        if sort is LibrarySort.MISSING:
+        if sort is LibrarySort.MISSING or says_something(query):
             return None
         with open_reader(self._index) as reader:
             return reader.index(
-                categories=frozenset(category or ()),
-                query=query,
-                order=ListingOrder(sort.value),
-                reversed_=reversed_,
+                categories=frozenset(category or ()), order=ListingOrder(sort.value), reversed_=reversed_
             )
 
     @requires("readLibraryCategories")

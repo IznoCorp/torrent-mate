@@ -64,6 +64,7 @@ from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.nfo_utils import extract_nfo_metadata
 from personalscraper.owed import note_unread_titles
 from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
+from personalscraper.scraper._other_works import left_for_another_show
 from personalscraper.scraper.episode_manager import (
     LEFT_BY_A_RENAME,
     _extract_season_episode,
@@ -184,7 +185,9 @@ class ExistingValidatorMixin:
         if config is not None and not self.dry_run:
             note_unread_titles(config.app_db_path, tvdb_id, episodes, show_dir)
 
-    def _repair_season_dir(self, show_dir: Path) -> tuple[set[tuple[int, int]], bool]:
+    def _repair_season_dir(
+        self, show_dir: Path, reasons: list[StepReason] | None = None
+    ) -> tuple[set[tuple[int, int]], bool]:
         """Collect organised episodes and replace them when a new root duplicate exists.
 
         Iterates ``Saison XX/`` directories to build the ``organized`` mapping of
@@ -205,8 +208,12 @@ class ExistingValidatorMixin:
         the opposite semantics (root duplicate deleted) which silently lost the
         newer copy.
 
+        « The latest » is the latest of the same show: a root file whose name states another show's year
+        (:func:`~personalscraper.scraper._other_works.left_for_another_show`) replaces nothing.
+
         Args:
             show_dir: Path to the TV show directory.
+            reasons: When given, receives the files left for naming another show.
 
         Returns:
             Tuple of ``(organized_set, repaired_flag)``. The set contains the
@@ -244,6 +251,8 @@ class ExistingValidatorMixin:
                 key = (int(m.group(1)), int(m.group(2)))
                 if key in organized_files:
                     root_copies.setdefault(key, []).append(f)
+            foreign = left_for_another_show(show_dir, [f for one in root_copies.values() for f in one], None, reasons)
+            root_copies = {key: [f for f in one if f not in foreign] for key, one in root_copies.items()}
             for key, copies in root_copies.items():
                 for filed in organized_files[key] if key[0] == 0 else organized_files[key][-1:]:
                     # A special of other words is another one: it is filed beside, never in its place.
@@ -365,6 +374,12 @@ class ExistingValidatorMixin:
 
             # Not known to be missing at the provider: no name is made up for an episode it may list.
             root_new = {key: files for key, files in root_new.items() if key[0] not in failed}
+            foreign = left_for_another_show(
+                show_dir, [f for files in root_new.values() for f in files], root_api_episodes, reasons
+            )
+            root_new = {
+                key: kept for key, files in root_new.items() if (kept := [f for f in files if f not in foreign])
+            }
             _say_unread(failed, reasons)
 
             _cfg = getattr(self, "config", None)
@@ -496,6 +511,8 @@ class ExistingValidatorMixin:
 
             _say_unread(failed, reasons)
             unorganized = [f for f in unorganized if _extract_season_episode(f.name)[0] not in failed]
+            foreign = left_for_another_show(show_dir, unorganized, api_episodes, reasons)
+            unorganized = [f for f in unorganized if f not in foreign]
             if not api_episodes:
                 return False
 
@@ -713,7 +730,7 @@ class ExistingValidatorMixin:
                 repaired = self._remove_residual_sheet(nfo) or repaired
 
         # 2 + 3. Collect organised episodes from season dirs + remove root duplicates
-        organized, season_repaired = self._repair_season_dir(show_dir)
+        organized, season_repaired = self._repair_season_dir(show_dir, reasons)
         if season_repaired:
             repaired = True
 

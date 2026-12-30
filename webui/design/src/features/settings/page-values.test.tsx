@@ -79,16 +79,14 @@ describe("a setting's row", () => {
   // « sec » is a unit word for a key that ends on it (a socket timeout), and it gave a read RATE the unit
   // « secondes »: « 50 secondes » under a note that says the figure is in Mo/s. A rate says its own unit.
   it("says a rate in its own unit, never the last word of its key", async () => {
-    const html = await searched("e");
-    expect(valueOf(html, "indexer:indexer.scan.read_rate_mb_per_sec")).toBe("50 Mo/s"); // french-ok: the row's value with its unit
-    expect(valueOf(html, "trailers:trailers.ytdlp.socket_timeout_sec")).toBe("30 secondes"); // french-ok: the row's value with its unit
+    expect(valueOf(await searched("read_rate"), "indexer:indexer.scan.read_rate_mb_per_sec")).toBe("50 Mo/s"); // french-ok: the row's value with its unit
+    expect(valueOf(await searched("socket"), "trailers:trailers.ytdlp.socket_timeout_sec")).toBe("30 secondes"); // french-ok: the row's value with its unit
     expect(found(await searched("50 secondes"))).toEqual([]); // french-ok: the unit the row no longer says
   });
 
   it("adds no unit to a figure that has none, nor the word « ratio » to a ratio", async () => {
-    const html = await searched("o");
-    expect(valueOf(html, "web:web.port")).toBe("8710");
-    expect(valueOf(html, "tracker:tracker.providers.c411.economy.min_ratio")).toBe("1,0");
+    expect(valueOf(await searched("web.port"), "web:web.port")).toBe("8710");
+    expect(valueOf(await searched("min_ratio"), "tracker:tracker.providers.c411.economy.min_ratio")).toBe("1,0");
   });
 });
 

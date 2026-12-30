@@ -34,9 +34,17 @@ class StagingProvenanceWriter(Protocol):
     def kinds_under(self, folder: str) -> frozenset[str]:
         """Return the grab ``kind`` of every open tracked item at or under *folder*.
 
-        The one READ this port carries: the sort files a follow-driven grab by the kind
+        The sort files a follow-driven grab by the kind
         its grab recorded (``movie`` / ``episode`` / ``season``) instead of guessing it
         from the release name. Empty for an untracked item; fail-soft (never raises).
+        """
+        ...
+
+    def refs_under(self, folder: str) -> frozenset[MediaRef]:
+        """Return the works the open tracked items at or under *folder* are known to be.
+
+        The sort reads it so that two works of one title, told apart by no name, never share a staged folder. Empty
+        when none is known; fail-soft (never raises).
         """
         ...
 

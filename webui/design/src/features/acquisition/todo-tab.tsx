@@ -216,7 +216,7 @@ export function TodoTab(): ReactElement {
             html={emptyNoteMarkup(t("screens.acquisition.todoFilterEmpty"), "")}
           />
         ) : (
-          <IndexedRows index={todoMarks(drawn, todoSortInForce(state))} total={drawn.length}>
+          <IndexedRows index={todoMarks(drawn, todoSortInForce(state), String(state[TODO_SEARCH_KEY] ?? ""))} total={drawn.length}>
             <Markup
               tag="section"
               className={sectionClass()}

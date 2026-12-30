@@ -1591,6 +1591,8 @@
       "runBlocked_other": "{{count}} bloqués",
       "followsEnded_one": "{{count}} suivi terminé et retiré",
       "followsEnded_other": "{{count}} suivis terminés et retirés",
+      "followsWouldEnd_one": "{{count}} suivi terminé serait retiré",
+      "followsWouldEnd_other": "{{count}} suivis terminés seraient retirés",
       "runNothing": "rien de nouveau",
       "runNothingOwned_one": "rien de nouveau, {{count}} déjà possédé",
       "runNothingOwned_other": "rien de nouveau, {{count}} déjà possédés",
@@ -2047,7 +2049,7 @@
       "emptySearchLead": "Rien ne correspond à « {{query}} »",
       "emptySearchInCategory": " dans {{category}}",
       "emptySearchDot": ".",
-      "emptySearchBody": "La recherche ignore la casse et les accents.",
+      "emptySearchBody": "La recherche ignore la casse, les accents et la ponctuation.",
       "emptySearchNarrow": " Le filtre de catégorie est peut-être trop étroit — essayez « Tout ».",
       "emptySearchElsewhereLead": "Ce titre n'est peut-être pas chez vous.",
       "emptySearchElsewhereAction": "Le chercher pour l'ajouter",
@@ -2554,8 +2556,8 @@
         "chip": "en attente",
         "door": "Voir dans Système"
       },
-      "emptyFilterBody_one": " Votre seul suivi ne porte pas ce nom. Le filtre ignore la casse et les accents.",
-      "emptyFilterBody_other": " Aucun de vos {{count}} suivis ne porte ce nom. Le filtre ignore la casse et les accents.",
+      "emptyFilterBody_one": " Votre seul suivi ne porte pas ce nom. Le filtre ignore la casse, les accents et la ponctuation.",
+      "emptyFilterBody_other": " Aucun de vos {{count}} suivis ne porte ce nom. Le filtre ignore la casse, les accents et la ponctuation.",
       "pickDoor": "Choisir une release",
       "answeredBy": "Le fichier reçu pour ce film était « {{other}} ». Ce film n'est ni dans la médiathèque ni recherché.",
       "askAgainFoot": "Chercher à nouveau « {{title}} »"
@@ -3804,6 +3806,9 @@
     "card": {
       "subtitlesAccepted": "VOSTFR acceptée",
       "takenInstead": "Téléchargé : {{taken}}. Ce n'est pas le film demandé.",
+      "wholeSeason": "Saison entière demandée pour {{episodes}}, faute d'autre release.",
+      "wholeSeasonSized": "Saison entière prise pour {{episodes}}, faute d'autre release : {{size}}.",
+      "wholeSeasonHeld": "Déjà là : {{held}} des {{aired}} épisodes.",
       "remarks": "À savoir : {{said}}.",
       "folderHolds": "Son dossier contient : {{held}}. Un acte sur ce dossier les concerne toutes.",
       "tracks": {
@@ -4589,6 +4594,10 @@
           "canonical_provider_populated": {
             "name": "Fournisseur de référence des fiches",
             "found": "fiches sans fournisseur de référence : {{count}}"
+          },
+          "videos_without_tracks": {
+            "name": "Pistes des vidéos",
+            "found": "vidéos en place dont aucune piste n'a pu être lue : {{count}}. Leur qualité et leurs langues ne s'affichent pas ; la lecture hebdomadaire des fichiers les reprend toute seule"
           },
           "phantom_paths": {
             "name": "Dossiers de l'index présents sur les disques",
@@ -6513,6 +6522,7 @@
         "episodes_not_renamed_other": "{{name}} : {{count}} épisodes non renommés",
         "episodes_unmatched": "{{name}} : épisodes non reconnus — {{filesSaid}}",
         "episode_coverage_unknown": "{{name}} : fichier(s) gardé(s) sous leur nom — les épisodes qu'ils contiennent n'ont pas pu être lus dans ce nom : {{filesSaid}}",
+        "names_another": "{{name}} : fichier(s) gardé(s) sous leur nom — il dit une autre œuvre de ce titre (une autre année ou une autre partie) : {{filesSaid}}",
         "medium_gone": "{{name}} : supprimé de la médiathèque entre-temps, il n'y avait plus rien à re-scraper",
         "folder_unreadable": "{{name}} : son dossier n'a pas pu être lu sur les disques (disque absent, ou dossier manquant). Rien n'a été modifié.",
         "folder_removed": "{{name}} : son dossier n'est plus sur les disques, et la médiathèque l'a donc retiré de sa liste. Rien n'a été modifié.",

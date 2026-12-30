@@ -65,6 +65,7 @@ from personalscraper.acquire.domain import (
     ReleasedBy,
     SatisfiedBy,
     SearchClaim,
+    SeasonReason,
     SeedObligation,
     SeedRuleName,
     SetAsideMark,
@@ -527,17 +528,24 @@ class WantedSubStore(Protocol):
         """
         ...
 
-    def reopen_season(self, season_wanted_id: int, tried: Collection[str], now: int) -> bool:
+    def reopen_season(
+        self, season_wanted_id: int, tried: Collection[str], now: int, reason: SeasonReason | None = None
+    ) -> bool:
         """Re-open a season split into its episodes, the packs it took remembered, its clock restarted.
 
         Args:
             season_wanted_id: Rowid of the season ``wanted`` row.
             tried: The info-hashes of every pack the season took, added to the row's own.
             now: Unix epoch seconds, the row's fresh ``enqueued_at``.
+            reason: Why it is asked whole again, in place of the one it was first asked for.
 
         Returns:
             ``True`` iff the row transitioned (was ``fallback_episodes``).
         """
+        ...
+
+    def clear_season_reason(self, wanted_id: int) -> None:
+        """Forget why the engine asked a season whole: a person asks it now."""
         ...
 
 
@@ -1428,6 +1436,10 @@ class ProvenanceSubStore(Protocol):
 
     def kinds_under(self, folder: str) -> frozenset[str]:
         """Return the grab kinds of the OPEN rows at or under *folder* (fail-soft: empty)."""
+        ...
+
+    def refs_under(self, folder: str) -> frozenset[MediaRef]:
+        """Return the works the OPEN rows at or under *folder* are known to be (fail-soft: empty)."""
         ...
 
     def move_path(self, old_path: str, new_path: str) -> None:

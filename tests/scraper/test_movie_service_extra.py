@@ -724,11 +724,11 @@ class TestOrphanLoopRobustness:
         assert orphan.exists()
 
     def test_nested_canonical_skips_root_cleanup(self, scraper: Scraper, tmp_path: Path, movie_data: dict) -> None:
-        """C: a nested canonical (newest in Extras/) skips the root cleanup.
+        """C: a nested canonical (newest in Remux/) skips the root cleanup.
 
         Deviation from a pure "different-named nested canonical" setup: the nested
         canonical is given the already-clean name (``The Matrix.mkv``) so the video
-        rename branch is a no-op and the canonical STAYS in ``Extras/``. Were it
+        rename branch is a no-op and the canonical STAYS in ``Remux/``. Were it
         renamed to ``movie_dir / clean_video_name`` (the normal flat case), its
         parent would become the root and the guard would no longer skip — which is
         correct, but would not exercise the nested-skip path. Keeping the canonical
@@ -745,8 +745,8 @@ class TestOrphanLoopRobustness:
         root_feature.write_text("root-feature-payload")
         # Nested canonical with the clean name + NEWEST mtime → selected by
         # `_find_video_file` (rglob); the rename branch is a no-op (name matches),
-        # so it stays under Extras/ and the C guard skips the root cleanup.
-        extras = movie_dir / "Extras"
+        # so it stays under Remux/ and the C guard skips the root cleanup.
+        extras = movie_dir / "Remux"
         extras.mkdir()
         nested_canonical = extras / "The Matrix.mkv"
         nested_canonical.write_text("nested-newest-payload")
@@ -764,7 +764,7 @@ class TestOrphanLoopRobustness:
         assert result.action == "scraped"
         # Root cleanup was skipped (canonical is nested), so the root video lives.
         assert root_feature.exists()
-        # The nested canonical was never moved out of Extras/.
+        # The nested canonical was never moved out of Remux/.
         assert nested_canonical.exists()
 
 
