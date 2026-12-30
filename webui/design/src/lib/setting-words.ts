@@ -29,6 +29,7 @@
 // stop at the component boundary: « no UI string lives in the code ».
 import i18next from "i18next";
 import fr from "../i18n/fr.json";
+import { dayInMonth } from "./clock";
 
 /** How many members of a list are named before the rest are counted. */
 const NAMED_MEMBERS = 3;
@@ -206,7 +207,7 @@ function daysInWords(dayOfMonth: string, month: string, weekday: string): string
   const parts: string[] = [];
   if (dayOfMonth !== "*") {
     const days = [...cronValues(dayOfMonth, ...CRON_BOUNDS[2])].sort((one, other) => one - other);
-    parts.push(say(days.length === 1 ? "onMonthDay" : "onMonthDays", { days: enumerated(days.map((day) => (day === 1 ? say("firstOfMonth") : String(day)))) }));
+    parts.push(say(days.length === 1 ? "onMonthDay" : "onMonthDays", { days: enumerated(days.map(dayInMonth)) }));
   }
   if (weekday !== "*") {
     // SUNDAY IS 0 AND 7, and the week is read from Monday.
