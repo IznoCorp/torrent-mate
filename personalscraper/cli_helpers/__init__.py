@@ -15,6 +15,7 @@ from personalscraper.cli_state import AppCtx, state
 from personalscraper.conf.staging import ensure_staging_tree as _ensure_staging_tree
 from personalscraper.config import get_settings
 from personalscraper.core.app_context import AppContext
+from personalscraper.core.closing import close_each
 from personalscraper.core.event_bus import current_correlation_id
 from personalscraper.i18n import t
 from personalscraper.ingest.ingest import run_ingest
@@ -26,6 +27,7 @@ log = get_logger("cli_helpers")
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
+    from personalscraper.subscribers.redis_stream import RedisEventPublisher
 
 
 @contextmanager
@@ -42,7 +44,8 @@ def per_step_boundary(
 
     Builds an :class:`AppContext`, binds ``current_correlation_id`` for the
     duration of the block, and yields the context. On exit the ContextVar
-    is reset whether the body succeeded or raised. Used by the per-step
+    is reset and every resource closed, whether the body or one of the
+    closings raised or not. Used by the per-step
     Typer subcommands (``ingest``, ``sort``, ``scrape``, ``verify``,
     ``enforce``, ``dispatch``, ``process``) so every event emitted during
     a standalone subcommand carries a correlation_id and lands on a bus
@@ -90,6 +93,22 @@ def per_step_boundary(
             config, settings, app_context.event_bus, torrent_client=getattr(app_context, "torrent_client", None)
         )
     )
+    redis_publisher: RedisEventPublisher | None = None
+
+    def close_publisher() -> None:
+        """Stop the live feed; its failure never masks the step's outcome."""
+        if redis_publisher is None:
+            return
+        try:
+            redis_publisher.close()
+        except Exception:
+            log.warning("per_step_boundary_publisher_close_failed", exc_info=True)
+
+    def close_acquire() -> None:
+        """Close the acquisition store, when the context holds one."""
+        if app_context.acquire is not None:
+            app_context.acquire.close()
+
     token = current_correlation_id.set(str(uuid4()))
     # Stream step events to the web UI live feed exactly like a full
     # ``personalscraper run`` (universal run journal, 2026-07-08). Opt-in:
@@ -99,20 +118,19 @@ def per_step_boundary(
     # fail-soft warnings would pollute it when Redis is absent). The builder
     # is gated on ``web.enabled`` and fail-soft — Redis down never blocks a
     # step command.
-    redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="cli") if stream_events else None
     try:
+        if stream_events:
+            redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="cli")
         yield app_context
     finally:
-        push_relay.close()
-        if redis_publisher is not None:
-            try:
-                redis_publisher.close()
-            except Exception:  # teardown must never mask the step outcome
-                log.warning("per_step_boundary_publisher_close_failed", exc_info=True)
-        current_correlation_id.reset(token)
-        app_context.provider_registry.close()
-        if app_context.acquire is not None:
-            app_context.acquire.close()
+        # The pushes first: they are sent while everything they may read is still open.
+        close_each(
+            push_relay.close,
+            close_publisher,
+            lambda: current_correlation_id.reset(token),
+            app_context.provider_registry.close,
+            close_acquire,
+        )
 
 
 def _format_validation(exc: ValidationError) -> str:

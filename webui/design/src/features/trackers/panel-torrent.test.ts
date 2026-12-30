@@ -17,7 +17,7 @@ import type { Download } from "./queries";
 const entries = DOWNLOADS as unknown as Download[];
 
 describe("a torrent's facts", () => {
-  it("never repeat their label in their value (« Ajouté le · Ajouté le 1 octobre »)", () => {
+  it("never repeat their label in their value (« Ajouté le · Ajouté le 1er octobre »)", () => {
     // THE SEED DATES NO ENTRY; a published one is dated at its publication (L23), so one is dated here.
     const [entry] = entries;
     for (const one of [{ ...entry, addedAt: 1790812800 }, { ...entry, addedAt: null }]) {

@@ -489,7 +489,7 @@ class TunnelService:
             lifted = tunnel.block_reason
             tunnel.resume(int(self._clock()))
             self._store.tunnels.save(tunnel)
-            answer = self._ask(actor, seen.id, TunnelAction.RESUME, RunTrigger.SYSTEM)
+            answer = self._ask(actor, seen.id, TunnelAction.RESUME, RunTrigger.SYSTEM, behind_running=True)
         assert lifted is not None  # the block compared equal to the one seen, a cause of its own
         self._bus.emit(TunnelResumed(**identity_of(tunnel), reason=lifted))
         return answer
@@ -600,7 +600,7 @@ class TunnelService:
             tunnel.block_details = {**tunnel.block_details, **answer_details(answer, str(actor.account_id))}
             tunnel.resume(int(self._clock()))
             self._store.tunnels.save(tunnel)
-            asked = self._ask(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB)
+            asked = self._ask(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB, behind_running=True)
         self._bus.emit(TunnelResumed(**identity_of(tunnel), reason=BlockReason.STEP_ERROR))
         return asked
 
@@ -671,7 +671,7 @@ class TunnelService:
             tunnel.block_details = {**tunnel.block_details, **year_details(tunnel, year)}
             tunnel.resume(int(self._clock()))
             self._store.tunnels.save(tunnel)
-            answer = self._ask(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB)
+            answer = self._ask(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB, behind_running=True)
         self._bus.emit(TunnelResumed(**identity_of(tunnel), reason=BlockReason.STEP_ERROR))
         return answer
 
@@ -1033,7 +1033,7 @@ class TunnelService:
             tunnel.plex_first_match = None
             tunnel.resume(int(self._clock()))
             self._store.tunnels.save(tunnel)
-            answer = self._ask(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB)
+            answer = self._ask(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB, behind_running=True)
         self._bus.emit(TunnelResumed(**identity_of(tunnel), reason=BlockReason.PLEX_MATCH))
         return answer
 
@@ -1084,7 +1084,8 @@ class TunnelService:
             scraping = tunnel.state is TunnelState.RUNNING and at == _SCRAPE_AT
             again = not tunnel.filed and (scraping or _past_scrape(tunnel))
             action = TunnelAction.RESCRAPE if again else TunnelAction.RESUME
-            answer = self._ask(actor, tunnel_id, action, RunTrigger.WEB, behind_running=again)
+            behind = again or lifted is not None
+            answer = self._ask(actor, tunnel_id, action, RunTrigger.WEB, behind_running=behind)
         if lifted is not None:
             self._bus.emit(TunnelResumed(**identity_of(tunnel), reason=lifted))
         return answer
@@ -1210,7 +1211,7 @@ class TunnelService:
             if tunnel.filed_path is None and tunnel.media_key is not None:
                 tunnel.pass_identity(int(now))
                 self._store.tunnels.save(tunnel)
-                answer = self._ask(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB)
+                answer = self._ask(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB, behind_running=True)
             else:
                 for request in self._store.runs.open_for_tunnel(tunnel_id):
                     request.abandon(now)
@@ -1232,7 +1233,7 @@ class TunnelService:
                     filing.recheck_plex(int(now))
                     self._store.tunnels.save(filing)
                     rechecked = filing
-                    answer = self._ask(actor, filing.id, TunnelAction.RESUME, RunTrigger.WEB)
+                    answer = self._ask(actor, filing.id, TunnelAction.RESUME, RunTrigger.WEB, behind_running=True)
         log.info(
             "app.tunnels.identity_kept",
             tunnel_id=tunnel_id,
@@ -1684,6 +1685,7 @@ class TunnelService:
             JourneyFiled: A rescrape of a tunnel that filed its medium (Plex's block is kept).
         """
         lifted: BlockReason | None = None
+        stopped = False
         with self._store.immediate():
             tunnel = self._read(tunnel_id)
             if tunnel.state in _ENDED:
@@ -1691,12 +1693,13 @@ class TunnelService:
             if action is TunnelAction.RESCRAPE and tunnel.filed:
                 raise JourneyFiled(f"rescrape of tunnel {tunnel_id} refused: its medium is filed")
             if tunnel.state not in _ON_ITS_WAY:
+                stopped = True
                 lifted, on_archives, now = tunnel.block_reason, stopped_on_archives(tunnel), int(self._clock())
                 tunnel.resume(now)
                 if on_archives:  # verified again alone, they would stop it again
                     tunnel.climb_back_to(Rung.CLEAN, now)
                 self._store.tunnels.save(tunnel)
-            answer = self._ask(actor, tunnel_id, action, trigger)
+            answer = self._ask(actor, tunnel_id, action, trigger, behind_running=stopped)
         if lifted is not None:
             self._bus.emit(TunnelResumed(**identity_of(tunnel), reason=lifted))
         return answer
@@ -1722,22 +1725,18 @@ class TunnelService:
             action: What the request asks.
             trigger: What the ask comes from.
             behind_running: Never join a running request, not even the same ask: what it runs was read
-                before this ask (an identity resolved since).
+                before this ask (an identity resolved since), or its worker already stopped the tunnel this
+                ask sends on again, and only closes: joined, the ask would settle with it and nothing would run.
 
         Returns:
             The answer.
         """
         asked = RunRequest.ask(RunKind.TUNNEL, trigger, TunnelJob(action, tunnel_id), actor.account_id, self._clock())
         opened = self._store.runs.open_for_tunnel(tunnel_id)
-        joinable = next(
-            (
-                request
-                for request in opened
-                if asked.joins(request) and not (behind_running and request.state is RequestState.RUNNING)
-            ),
-            None,
-        )
         queued = next((request for request in opened if request.state is RequestState.QUEUED), None)
+        running = () if behind_running else (one for one in opened if one.state is RequestState.RUNNING)
+        # The one still to run first: the running one may be a worker that only closes.
+        joinable = next((one for one in (queued, *running) if one is not None and asked.joins(one)), None)
         event = "app.tunnels.asked"
         if joinable is not None:
             answer = RunAsked(uid=joinable.uid, state=ANSWERS[joinable.state], joined=True)

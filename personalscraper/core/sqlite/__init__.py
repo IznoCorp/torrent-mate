@@ -9,6 +9,7 @@ Public API:
   apply_migrations(conn, dir_) — apply *.sql migration scripts
   refuse_newer_schema(conn, dir_) — refuse a store migrated past the code (raw writers)
   safe_rollback(conn)          — best-effort ROLLBACK, no error when no transaction
+  is_busy(error)               — whether another connection only held the store
   probe_mount(path)            — filesystem-type probe
   is_mounted(path)             — whether a path's volume is mounted
   names_a_volume(path)         — whether a path is on a volume that can be unmounted
@@ -35,6 +36,7 @@ from personalscraper.core.sqlite.errors import (
     SqliteLockError,
     SqliteMigrationError,
     SqliteSchemaNewerError,
+    is_busy,
 )
 
 __all__ = [
@@ -51,6 +53,7 @@ __all__ = [
     "apply_pragmas",
     "connect_read_only",
     "db_lock",
+    "is_busy",
     "is_mounted",
     "names_a_volume",
     "open_db",

@@ -263,3 +263,23 @@ def test_trailers_download_passes_event_bus_to_orchestrator() -> None:
     # Sub-phase 3.1: the registry must also be threaded from the AppContext.
     assert "registry" in orchestrator_kwargs
     assert orchestrator_kwargs["registry"] is captured[0].provider_registry
+
+
+def test_a_stop_while_the_pushes_are_sent_resets_the_id(test_config) -> None:
+    """The process's next work would else carry the id of a trailers command that is over."""
+    from personalscraper.trailers.cli import _trailers_boundary
+
+    relay = MagicMock()
+    relay.close.side_effect = KeyboardInterrupt
+    try:
+        with (
+            patch("personalscraper.trailers.cli.build_app_context"),
+            patch("personalscraper.trailers.cli.attach_push_relay", return_value=relay),
+            pytest.raises(KeyboardInterrupt),
+            _trailers_boundary(test_config),
+        ):
+            pass
+
+        assert current_correlation_id.get() is None
+    finally:
+        current_correlation_id.set(None)

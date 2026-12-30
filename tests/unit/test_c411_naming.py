@@ -70,6 +70,7 @@ def test_each_fault_is_read_as_c411_reads_the_tokens(name: str, faults: tuple[st
         ((_track("fra", "Canadian French"),), "VFQ"),
         ((_track("fr", "VFI"),), "VFI"),
         ((_track("fr", "TrueFrench"),), "VFF"),
+        ((_track("Français", "VFQ"),), "VFQ"),
     ],
 )
 def test_the_french_tag_is_read_from_the_tag_s_region_then_the_title(tracks: tuple[AudioTrack, ...], tag: str) -> None:

@@ -1,7 +1,7 @@
 // WHY A MEDIUM STAYS IN THE LIBRARY, in the interface's words: said by the deletion that kept it, by the folders
 // held twice, and by a deletion that waited its turn and kept it then.
 import i18next from "i18next";
-import { pageNow, timeOfDay } from "./clock";
+import { dayOf, pageNow, timeOfDay } from "./clock";
 import type { Schemas } from "./contract-schemas";
 
 /** One sentence of the deletion's own words. */
@@ -40,9 +40,7 @@ export function keptReason(medium: Pick<Schemas["LibraryDeletion"], "reason" | "
     // THE DATE HAS PASSED AND THE DEBT STILL STANDS: the server closes it at its next reading, and a date already
     // behind is no date to wait for.
     if (medium.owedUntil * 1000 <= pageNow().getTime()) return said("keptSeedReached");
-    const until = new Date(medium.owedUntil * 1000);
-    const day = new Intl.DateTimeFormat(i18next.language, { day: "numeric", month: "long" }).format(until);
-    return said("keptSeedOwed", { day, time: timeOfDay(medium.owedUntil) });
+    return said("keptSeedOwed", { day: dayOf(medium.owedUntil), time: timeOfDay(medium.owedUntil) });
   }
   return said("keptFailed");
 }

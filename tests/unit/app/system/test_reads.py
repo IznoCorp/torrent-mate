@@ -593,6 +593,8 @@ def test_the_files_filed_without_a_french_track_are_counted(config: Config, stor
         ("undetermined.mkv", film, None, ("eng", "und")),
         ("french-too.mkv", film, None, ("eng", "fr-CA")),
         ("french.mkv", film, None, ("fre",)),
+        ("french-in-full.avi", film, None, ("Français",)),
+        ("nothing-in-full.avi", film, None, ("inconnu",)),
         ("gone.mkv", film, 100, ("eng",)),
         ("titled-english.mkv", film, None, ("jpn", "=Anglais VO")),
         ("titled-french.mkv", film, None, ("jpn", "=Français")),
@@ -616,7 +618,7 @@ def test_the_files_filed_without_a_french_track_are_counted(config: Config, stor
 
     [fact] = [one for one in _reads(config, store, clock).index_health() if one.id == "without_french"]
 
-    assert (fact.count, fact.state, fact.parts) == (4, None, {"unnamed": 4})
+    assert (fact.count, fact.state, fact.parts) == (4, None, {"unnamed": 5})
 
 
 def test_no_french_is_counted_where_another_audio_is_accepted(config: Config, store: AppStore, clock: _Clock) -> None:
