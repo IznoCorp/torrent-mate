@@ -36,10 +36,6 @@ def ends_a_deletion(request: RunRequest | None) -> bool:
     """
     return request is not None and request.kind is RunKind.ACT and request.hand_act.verb in _DELETIONS
 
-#: Why a deletion ended interrupted with videos of its medium still there: its process stopped half way. Its facts are
-#: ``videosLeft`` and ``videosBefore``.
-CUT_SHORT: Final = "library.deletion_cut_short"
-
 
 class ActResult(StrEnum):
     """Where an act stands, as its worker says it."""
