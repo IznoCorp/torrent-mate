@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Hashable
 from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from personalscraper.api.metadata.registry._errors import UnknownProviderError
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
@@ -35,7 +35,10 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.core.destruction_port import DestructionPort
 
-__all__ = ["ProvidersAsked", "repair_missing_image"]
+__all__ = ["TITLE_UNREAD", "ProvidersAsked", "repair_missing_image"]
+
+#: The class a reason bears when a special may be the one listed, but its title was not read in the reader's language.
+TITLE_UNREAD: Final = "TitleUnread"
 
 log = get_logger("scraper.missing_images")
 
@@ -255,11 +258,11 @@ def _repair_episode(
     if video is None:
         return [_still_missing(MissingPart.EPISODE_IMAGE, season, episode, "gone")]
     listed, answered, unanswered = asked.once(("season", season), lambda: _listing(folder, season, registry))
-    named = listed.get((season, episode), {})
+    named, unread = listed.get((season, episode), {}), False
     if season == 0 and not _same_special(video, named):
         # Another special under that number: nobody has an image of this one. One whose title was not read in the
         # reader's language may be it: that is no answer, and it is asked for again.
-        unanswered = unanswered or bool(named.get("title_unread"))
+        unread = bool(named.get("title_unread"))
         named = {}
     address = named.get("still_path", "")
     dest = video.with_name(f"{video.stem}-thumb.jpg")
@@ -270,7 +273,7 @@ def _repair_episode(
         season,
         episode,
         answered=answered,
-        unanswered=("ConnectionError",) if unanswered else (),
+        unanswered=(TITLE_UNREAD,) if unread else ("ConnectionError",) if unanswered else (),
     )[1]
 
 
