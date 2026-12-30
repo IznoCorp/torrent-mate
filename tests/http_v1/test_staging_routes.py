@@ -1356,6 +1356,7 @@ class TestTheAnswerAJourneyWaitsFor:
         assert self._request(test_config, wanted) == ("grabbed", _HASH, (_HASH,), 1)
         [card] = [one for one in client.get("/acquisition/to-handle").json()["arrivals"] if one["mediaId"] == media_id]
         assert card["journeyId"] == "tunnel-1"
+        assert client.get("/decisions").json()["pending"] == [], "left as it is, it asks nothing until it is taken up"
         resumed = client.post(f"/staging/media/{media_id}/continue", json={})
         assert resumed.status_code == 200, resumed.text
         [asked] = client.get("/decisions").json()["pending"]
