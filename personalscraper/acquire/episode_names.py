@@ -24,8 +24,8 @@ def episodes_listed(release_name: str, *, bare_numbers: bool) -> tuple[int, ...]
 
     Args:
         release_name: The release's name.
-        bare_numbers: Whether a number written without its ``E`` counts: the ``-06`` of ``S01E05-06``. When not, the list
-            stops before it.
+        bare_numbers: Whether a number written without its ``E`` counts: the ``-06`` of ``S01E05-06``. When not, the
+            list stops before it.
 
     Returns:
         Their numbers, each once, in the order of the name; empty for a name that lists none, a whole season's.
