@@ -9,10 +9,10 @@ from pathlib import Path
 
 from personalscraper.core.artwork_naming import artwork_status
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_trailers_folder, is_sample_path
+from personalscraper.episode_names import first_episode
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, season_number_from_dir
 from personalscraper.scraper.classifier import _parse_folder_name
-from personalscraper.scraper.episode_manager import _extract_season_episode
 from personalscraper.text_utils import media_processor
 
 log = get_logger("scraper")
@@ -28,7 +28,7 @@ _EPISODE_FALLBACK_RE = re.compile(r"^S(?:\d{2}|\d{4})E0*(\d+) - Episode 0*\1\.\w
 _ACTORS = ".actors"
 
 # A frame size in a release name (``1920x1080``, ``1280x720``, ``3840x2160``, ``720x480``). The
-# ``NxM`` episode marker of ``_extract_season_episode`` would read its tail as a season and an
+# ``NxM`` episode marker of ``first_episode`` would read its tail as a season and an
 # episode (``20x108``); real ``NxM`` markers have one or two digits before the ``x``.
 _RESOLUTION_TOKEN_RE = re.compile(r"(?<!\d)\d{3,4}x\d{3,4}(?!\d)", re.IGNORECASE)
 
@@ -60,7 +60,7 @@ def _local_show_seasons(show_dir: Path) -> set[int]:
         aside = is_sample_path(show_dir, f) or in_trailers_folder(show_dir, f)
         if aside or _ACTORS in f.relative_to(show_dir).parts:
             continue
-        season, _ = _extract_season_episode(_RESOLUTION_TOKEN_RE.sub(" ", f.name))
+        season, _ = first_episode(_RESOLUTION_TOKEN_RE.sub(" ", f.name))
         if season is not None:
             seasons.add(season)
     return seasons

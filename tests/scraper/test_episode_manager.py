@@ -12,10 +12,10 @@ from pathlib import Path
 
 import pytest
 
+from personalscraper.episode_names import first_episode
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.scraper.episode_manager import (
     _destination_taken,
-    _extract_season_episode,
     create_season_dirs,
     match_episode_files,
     may_hold_episodes,
@@ -38,35 +38,35 @@ def patterns() -> NamingPatterns:
 
 
 class TestExtractSeasonEpisode:
-    """Tests for _extract_season_episode regex parsing."""
+    """Tests for first_episode regex parsing."""
 
     def test_standard_format(self) -> None:
         """Should parse S01E04."""
-        assert _extract_season_episode("Show.S01E04.720p.mkv") == (1, 4)
+        assert first_episode("Show.S01E04.720p.mkv") == (1, 4)
 
     def test_lowercase(self) -> None:
         """Should parse s03e12."""
-        assert _extract_season_episode("show.s03e12.hdtv.avi") == (3, 12)
+        assert first_episode("show.s03e12.hdtv.avi") == (3, 12)
 
     def test_x_format(self) -> None:
         """Should parse 2x05."""
-        assert _extract_season_episode("Show.2x05.avi") == (2, 5)
+        assert first_episode("Show.2x05.avi") == (2, 5)
 
     def test_double_episode(self) -> None:
         """Should return first episode from S02E01E02."""
-        assert _extract_season_episode("Show.S02E01E02.mkv") == (2, 1)
+        assert first_episode("Show.S02E01E02.mkv") == (2, 1)
 
     def test_no_match(self) -> None:
         """Should return (None, None) for non-episodic names."""
-        assert _extract_season_episode("Movie.2024.1080p.mkv") == (None, None)
+        assert first_episode("Movie.2024.1080p.mkv") == (None, None)
 
     def test_high_episode_number(self) -> None:
         """Should handle high episode numbers."""
-        assert _extract_season_episode("Show.S01E100.mkv") == (1, 100)
+        assert first_episode("Show.S01E100.mkv") == (1, 100)
 
     def test_already_renamed(self) -> None:
         """Should parse already-renamed format: S01E01 - Title."""
-        assert _extract_season_episode("S01E01 - La Fin.mkv") == (1, 1)
+        assert first_episode("S01E01 - La Fin.mkv") == (1, 1)
 
     def test_spelled_out_season_episode(self) -> None:
         """Should parse spelled-out French and English season/episode names.
@@ -75,13 +75,13 @@ class TestExtractSeasonEpisode:
         matched no pattern, so the scrape never laid out Saison 01/ and verify blocked it.
         """
         # \u00c9 / \u00e9 are the accented E of the French word for "episode".
-        assert _extract_season_episode("Show - Saison 1 \u00c9pisode 1.mkv") == (1, 1)
-        assert _extract_season_episode("SHOW - SAISON 1 \u00c9PISODE 4.mkv") == (1, 4)
-        assert _extract_season_episode("Show.Saison.02.\u00e9pisode.12.mkv") == (2, 12)
-        assert _extract_season_episode("Show - Saison 1 Episode 4.mkv") == (1, 4)
-        assert _extract_season_episode("Show - Season 3 Episode 7.mkv") == (3, 7)
+        assert first_episode("Show - Saison 1 \u00c9pisode 1.mkv") == (1, 1)
+        assert first_episode("SHOW - SAISON 1 \u00c9PISODE 4.mkv") == (1, 4)
+        assert first_episode("Show.Saison.02.\u00e9pisode.12.mkv") == (2, 12)
+        assert first_episode("Show - Saison 1 Episode 4.mkv") == (1, 4)
+        assert first_episode("Show - Season 3 Episode 7.mkv") == (3, 7)
         # The same word with a decomposed accent (E + combining acute), as some filesystems return it.
-        assert _extract_season_episode("Show - Saison 1 E\u0301pisode 2.mkv") == (1, 2)
+        assert first_episode("Show - Saison 1 E\u0301pisode 2.mkv") == (1, 2)
 
 
 # ---------------------------------------------------------------------------

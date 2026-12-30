@@ -16,6 +16,7 @@ from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
 from personalscraper.enforce._items import media_folders
+from personalscraper.episode_names import first_episode
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE, is_merge_landing, season_number_from_dir
 from personalscraper.nfo_utils import is_nfo_complete
@@ -343,7 +344,6 @@ _NFO_UNREADABLE = "extra NFO {name} could not be read, kept"
 #: The warning of an orphan episode left at the root because its name is taken in its season folder.
 _EPISODE_COLLISION = "orphan episode {name} not moved: {folder}/{name} is taken"
 
-_EPISODE_SEASON_RE = re.compile(r"S(\d{1,2}|\d{4})E\d+", re.IGNORECASE)
 _VIDEO_SUFFIXES = {".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".ts"}
 
 
@@ -389,13 +389,12 @@ def _move_orphan_episodes_to_seasons(show_dir: Path, result: StructureResult, dr
     for f in list(show_dir.iterdir()):
         if not f.is_file() or f.suffix.lower() not in _VIDEO_SUFFIXES:
             continue
-        match = _EPISODE_SEASON_RE.search(f.name)
-        if not match:
+        season_num, _ = first_episode(f.name)
+        if season_num is None:
             # No season number extractable — leave the file alone, but emit
             # an info event so operators know about extras/specials at the root.
             log.info("enforce.orphan_episode_no_season", path=str(f))
             continue
-        season_num = int(match.group(1))
         season_dir = show_dir / f"Saison {season_num:02d}"
         dst = season_dir / f.name
         taken = _place_taken(dst)

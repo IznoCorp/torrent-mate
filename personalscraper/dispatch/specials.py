@@ -18,13 +18,12 @@ from pathlib import Path
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filename
 from personalscraper.core.path_forms import fold_text
-from personalscraper.dispatch._item import _covered_episodes
+from personalscraper.episode_names import covered_episodes, episode_span
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.scraper.episode_manager import (
     SheetUnread,
     episode_file_stem,
-    episode_name_span,
     is_one_release,
     is_untitled_special,
     may_be_another_special,
@@ -91,9 +90,9 @@ def replaced_by(filed: str, staged: Collection[str]) -> bool:
         ``True`` when one says the same words and covers each of its episodes, or bears its very name: a folder holds
         one file of a name.
     """
-    covered = _covered_episodes(filed)
+    covered = covered_episodes(filed)
     return bool(covered) and any(
-        set(covered or ()) <= set(_covered_episodes(one) or ()) and not may_be_another_special(filed, one)
+        set(covered or ()) <= set(covered_episodes(one) or ()) and not may_be_another_special(filed, one)
         for one in staged
     )
 
@@ -127,10 +126,10 @@ def another_beside(special: str, filed: Collection[str]) -> tuple[str, ...]:
     Returns:
         Them, in order.
     """
-    covered = set(_covered_episodes(special) or ())
+    covered = set(covered_episodes(special) or ())
     return tuple(
         sorted(
-            one for one in filed if covered & set(_covered_episodes(one) or ()) and may_be_another_special(special, one)
+            one for one in filed if covered & set(covered_episodes(one) or ()) and may_be_another_special(special, one)
         )
     )
 
@@ -243,7 +242,7 @@ def part_doubtful_specials(source: Path, dest: Path, leave: frozenset[Path], pat
         for name in videos_of(sorted(place.iterdir())):
             video = place / name
             copies = [one for one in filed if _is_copy(name, one.name)]
-            span = episode_name_span(name)
+            span = episode_span(name)
             if not copies or span is None or is_unplaced(video.relative_to(source), leave):
                 continue
             released: str | None = None
@@ -293,7 +292,7 @@ def _own_name(
             Them, without end.
         """
         for one in filed:
-            if episode_name_span(one.name) == span and _is_known_same(one.name, released, one):
+            if episode_span(one.name) == span and _is_known_same(one.name, released, one):
                 yield one.stem
         if words:
             yield episode_file_stem(patterns, 0, first, words, last)

@@ -32,7 +32,7 @@ from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.core.dispatch_marks import MERGE_BACKUP_NAME
-from personalscraper.dispatch import covered_episodes
+from personalscraper.episode_names import covered_episodes
 from tests._provider_ids import write_id_nfo
 
 pytestmark = pytest.mark.skipif(shutil.which("rsync") is None, reason="needs the rsync binary")

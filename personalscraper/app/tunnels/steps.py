@@ -100,6 +100,7 @@ from personalscraper.dispatch.filing_signal import (
     listening_for_complete_filing,
     stoppable_before_the_copy,
 )
+from personalscraper.episode_names import covered_episodes
 from personalscraper.lock import (
     FolderBusy,
     acquire_tunnel_lock,
@@ -833,8 +834,6 @@ def _held_by_sibling_filing(tunnel: Tunnel, ctx: TunnelRunContext) -> str | None
         The release line in place for the lowest episode the tunnel's release carries, when a tunnel
         on its folder filed it and a later choice holds every such episode; ``None`` otherwise.
     """
-    from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — the engine is reached lazily
-
     if tunnel.filed or tunnel.staging_path is None or tunnel.chosen_at is None:
         return None
     if not isinstance(ctx.tunnels, FiledRecords):

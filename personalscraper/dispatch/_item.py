@@ -38,7 +38,6 @@ that later rewiring cannot form an import cycle.
 from __future__ import annotations
 
 import math
-import re
 import unicodedata
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, suppress
@@ -85,6 +84,7 @@ from personalscraper.dispatch.filing_signal import (
     stop_if_asked,
 )
 from personalscraper.dispatch.media_index import IndexEntry
+from personalscraper.episode_names import covered_episodes, first_episode
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.destructive_journal import (
     FAILED_PREFIX,
@@ -98,7 +98,7 @@ from personalscraper.indexer.destructive_journal import (
 )
 from personalscraper.lock import dispatch_disk_lock, library_folder_lock
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import MAX_BARE_SPAN, PATTERNS, is_frame_size
+from personalscraper.naming_patterns import PATTERNS
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 from personalscraper.verify.unplaced import is_unplaced, releases_left, unplaced_entries
 
@@ -400,7 +400,7 @@ def _what_arrives(
         # A special kept beside another of its number is another episode, though that number is in place.
         others = [one for one, _others in specials_beside(source, dest, leave) if not holds_copy(dest, one)]
         added = staged - set(_episodes_of(dest))
-        added |= {key for one in others for key in _covered_episodes(one) or ()}
+        added |= {key for one in others for key in covered_episodes(one) or ()}
         return bool(added or others), tuple(sorted(added))
     except Exception as exc:
         # Any fault, not only an unreadable folder: the library folder may hold names nothing parses,
@@ -433,7 +433,7 @@ def _merge_impact(
 ) -> tuple[list[Path], frozenset[RewrittenKind]]:
     """Walk what merging ``source`` into ``dest`` touches: the library files it destroys, and the sidecars.
 
-    Reuses the same ``_extract_season_episode`` key parser the purge step uses,
+    Reuses the same ``first_episode`` key parser the purge step uses,
     so the two stay in lock-step, and :func:`_is_library_content` to decide what
     counts as collected media rather than a re-downloadable asset.
 
@@ -450,10 +450,7 @@ def _merge_impact(
     """
     # Lazy-import mirrors purge_episode_conflicts (avoids a package-init cycle
     # between dispatcher and scraper).
-    from personalscraper.scraper.episode_manager import (  # noqa: PLC0415
-        _extract_season_episode,
-        may_be_another_special,
-    )
+    from personalscraper.scraper.episode_manager import may_be_another_special
 
     if not dest.is_dir():
         return [], frozenset()
@@ -481,7 +478,7 @@ def _merge_impact(
             continue
         # (2) Same (season, episode) key under a different filename in the same
         # season subdir → the purge step destroys the on-disk episode.
-        season, episode = _extract_season_episode(src_file.name)
+        season, episode = first_episode(src_file.name)
         if season is None or episode is None:
             continue
         dest_season = dest / rel.parent
@@ -490,7 +487,7 @@ def _merge_impact(
         for dest_file in dest_season.iterdir():
             if not dest_file.is_file() or not _is_library_content(dest_file.relative_to(dest)):
                 continue
-            d_season, d_episode = _extract_season_episode(dest_file.name)
+            d_season, d_episode = first_episode(dest_file.name)
             if (d_season, d_episode) == (season, episode) and not may_be_another_special(src_file.name, dest_file.name):
                 destroyed[dest_file] = None
     singles = _singles_met(source, dest, leave) if singles is None else singles
@@ -545,120 +542,6 @@ _ASIDE_JOURNAL_DETAIL = "kept-newer aside removed after filing"
 #: The journal's detail for the removal of an aside folder emptied back into its show, followed by the show's name.
 _PUT_BACK_JOURNAL_DETAIL = "kept-newer aside removed once put back"
 
-#: An ``SxxEyy`` marker with its chained episodes (``S01E01E02``) and an optional span suffix that follows
-#: the last one at once: ``-Ezz`` (the scraper's ``S02E01-E151`` season-pack name) or ``-zz``
-#: (``S09E23-24``). A spaced `` - `` separates the marker from the title, never a span. The season has one
-#: or two digits, or four for a show its provider numbers by year (``S1946E14``), as verify accepts.
-#: Each number has four digits at most and is read whole: the first three of ``E1015`` name another episode, whose
-#: place in the library the file would take. A bare end that a ``p`` or an ``i`` follows is a resolution.
-_COVERED_RE = re.compile(
-    r"[Ss](\d{1,2}|\d{4})((?:[Ee]\d{1,4}(?!\d))+)(?:[-–](?:[Ee](\d{1,4})(?!\d)|(\d{1,4})(?![\dpiPI])))?"
-)
-_EPISODE_NUMBER_RE = re.compile(r"[Ee](\d{1,4})")
-
-#: Another episode marker after the ones read, whatever joins them (``-S01E02``, ``.E02``, `` & E02``,
-#: ``+E02``, ``,E02``, ``-1x02``): coverage the name holds but no parser here reads (v0's purge rule).
-#: ``[Ee]\d+`` also finds a full ``SxxEyy``. An ``E`` that ends a word (a release group, ``-FLEE2``,
-#: ``-ZONE7``) is no marker: a letter before it refuses it. The ``NxM`` arm starts at the head of its
-#: number, so a search resumed inside one (``19|20x1080``) reads no tail of it.
-# A letter-glued ``E`` with two digits or more (``S01E01andE02``) stays a marker: reading a double
-# episode as its first half would let a merge send the second half to the backup. Only a single digit
-# after a word (``-FLEE2``, ``-ZONE7``) is taken for a release group; a false unknown is the safe side.
-_FURTHER_MARKER_RE = re.compile(r"(?<![A-Za-z])[Ee]\d+|[Ee]\d{2,}|(?<!\d)\d+x\d+")
-#: The bare ``NxM`` marker the scraper's fallback reads (``1x04``), a frame size included: each match is
-#: asked :func:`personalscraper.naming_patterns.is_frame_size` before it counts.
-_BARE_MARKER_RE = re.compile(r"(?<!\d)\d+x\d+")
-
-
-def _bare_marker(name: str) -> re.Match[str] | None:
-    """The first bare ``NxM`` marker of a name, a resolution not counted.
-
-    Args:
-        name: The file's name.
-
-    Returns:
-        The marker's match (``1x04`` in ``Show [1920x1080] 1x04``), or ``None`` when the name holds none.
-    """
-    for marker in _BARE_MARKER_RE.finditer(name):
-        if not is_frame_size(marker.group(0)):
-            return marker
-    return None
-
-
-def _further_marker(name: str, start: int) -> bool:
-    """Tell whether another episode marker follows *start* in *name*, a resolution not counted.
-
-    Args:
-        name: The file's name.
-        start: Where the episodes already read end.
-
-    Returns:
-        True when a further marker is found; a resolution is skipped and the search goes on after it
-        (``S01E04.1920x1080.E05`` still holds one).
-    """
-    position = start
-    while (marker := _FURTHER_MARKER_RE.search(name, position)) is not None:
-        if not is_frame_size(marker.group(0)):
-            return True
-        position = marker.end()
-    return False
-
-
-def _covered_episodes(name: str, *, marked_only: bool = False) -> tuple[EpisodeKey, ...] | None:
-    """Every episode one file covers, read from its name.
-
-    A single episode (``S01E04``, ``1x04``) covers one; a double (``S01E01E02``) both; a span
-    (``S02E01-E151``, ``S09E23-24``) each episode of it. The first one is the key
-    :func:`personalscraper.scraper.episode_manager._extract_season_episode` reads.
-
-    Args:
-        name: The file's name.
-        marked_only: Read only the ``SxxExx`` marker, never the scraper's bare ``NxM`` fallback.
-
-    Returns:
-        The episodes, in order; empty when the name carries no episode; ``None`` when what it covers is
-        unknown, and no step may take it as covered by the episodes read: only the spelled-out pattern
-        reads it (« Saison 1 Episode 1 & Episode 2 », which names its first episode only), or a further
-        episode marker follows the ones read (``S01E01 & E02``, ``S01E01.E02``, ``S01E01-S01E02``,
-        ``1x01-1x02``), or the span is reversed or equal (``S01E10-05``), as v0's purge reads it. A
-        resolution is no marker wherever it stands: after an ``SxxEyy`` (``S01E04.1920x1080``) it is no
-        further one, and alone (``Show - 04 [1920x1080]``) the name carries no episode. With
-        ``marked_only`` the answer is never ``None``.
-    """
-    from personalscraper.scraper.episode_manager import (  # noqa: PLC0415 — as the purge
-        _SPELLED_SE_RE,
-        _extract_season_episode,
-    )
-
-    match = _COVERED_RE.search(name)
-    if match is None:
-        if marked_only:
-            return ()
-        if _SPELLED_SE_RE.search(name) is not None:
-            return None
-        season, episode = _extract_season_episode(name)
-        if season is None or episode is None:
-            return ()
-        bare = _bare_marker(name)
-        if bare is not None and _further_marker(name, bare.end()):
-            return None
-        return ((season, episode),)
-    if not marked_only and _further_marker(name, match.end()):
-        return None
-    season = int(match.group(1))
-    numbers = [int(number) for number in _EPISODE_NUMBER_RE.findall(match.group(2))]
-    last = numbers[-1]
-    span_end = match.group(3) or match.group(4)
-    if not marked_only and span_end is not None and int(span_end) <= last:
-        # A reversed or equal span (``S01E10-05``, ``S01E05-E05``) is no span any parser reads: what the
-        # file covers is unknown, as v0's purge reads it.
-        return None
-    if match.group(3) is not None and int(match.group(3)) > last:
-        numbers += range(last + 1, int(match.group(3)) + 1)
-    elif match.group(4) is not None and last < int(match.group(4)) <= last + MAX_BARE_SPAN:
-        numbers += range(last + 1, int(match.group(4)) + 1)
-    return tuple((season, episode) for episode in sorted(set(numbers)))
-
 
 def _episode_files(
     show: Path, leave: frozenset[Path] = frozenset()
@@ -682,7 +565,7 @@ def _episode_files(
         for file in sorted(season_dir.iterdir()):
             if not file.is_file() or is_unplaced(file.relative_to(show), leave):
                 continue
-            covered = _covered_episodes(file.name)
+            covered = covered_episodes(file.name)
             if covered is None or covered:
                 yield covered, file
 
@@ -696,12 +579,7 @@ def _first_episode(name: str) -> tuple[EpisodeKey, ...]:
     Returns:
         That episode, or nothing when none reads.
     """
-    from personalscraper.scraper.episode_manager import _extract_season_episode  # noqa: PLC0415 — as the purge
-
-    marked = _covered_episodes(name, marked_only=True)
-    if marked:
-        return marked[:1]
-    season, episode = _extract_season_episode(name)
+    season, episode = first_episode(name)
     return () if season is None or episode is None else ((season, episode),)
 
 

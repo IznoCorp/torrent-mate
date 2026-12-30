@@ -39,6 +39,7 @@ from personalscraper.core.media_types import (
 )
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.core.unread import Unread, UnreadReason
+from personalscraper.episode_names import first_episode
 from personalscraper.i18n import t
 from personalscraper.indexer.destructive_journal import (
     FAILED_PREFIX,
@@ -1229,8 +1230,6 @@ def _episodes_needing_nfo(show_dir: Path) -> list[Path]:
     Returns:
         Sorted video paths needing an NFO written next to them.
     """
-    from personalscraper.scraper.episode_manager import _extract_season_episode  # noqa: PLC0415
-
     return sorted(
         f
         for f in show_dir.rglob("*")
@@ -1240,7 +1239,7 @@ def _episodes_needing_nfo(show_dir: Path) -> list[Path]:
         and re.search(r"S\d+E\d+", f.name, re.IGNORECASE)
         # Specials (season 0) are not fetched by _rescrape_episode_nfos, so listing them
         # would only warn on every run without ever repairing them.
-        and (_extract_season_episode(f.name)[0] or 0) > 0
+        and (first_episode(f.name)[0] or 0) > 0
         and _episode_nfo_to_write(f.with_suffix(".nfo"))
     )
 
@@ -1303,15 +1302,11 @@ def _rescrape_episode_nfos(
         failures: When given, receives the reason of each file whose generation failed.
     """
     from personalscraper.scraper._movie_convert import _coerce_to_show_data  # noqa: PLC0415
-    from personalscraper.scraper.episode_manager import (  # noqa: PLC0415
-        _extract_season_episode,
-        kept_filed_title,
-        match_episode_files,
-    )
+    from personalscraper.scraper.episode_manager import kept_filed_title, match_episode_files
     from personalscraper.scraper.mediainfo import extract_stream_info  # noqa: PLC0415
     from personalscraper.scraper.tv_service import _provider_season_numbers  # noqa: PLC0415
 
-    season_nums = sorted({s for v in videos if (s := _extract_season_episode(v.name)[0]) is not None and s > 0})
+    season_nums = sorted({s for v in videos if (s := first_episode(v.name)[0]) is not None and s > 0})
     all_episodes = _fetch_episodes(show_dir, source, api_id, registry, season_nums, unread) if season_nums else {}
     show_dict = _coerce_to_show_data(show_data)
     # allow_synthetic_rename=False: a file with no provider record is left out, never given a made-up title.

@@ -18,9 +18,9 @@ import pytest
 from personalscraper.app.tunnels.model import FilingUnit
 from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
-from personalscraper.dispatch import covered_episodes
-from personalscraper.dispatch._item import _covered_episodes, _episodes_of
+from personalscraper.dispatch._item import _episodes_of
 from personalscraper.dispatch._tv import purge_episode_conflicts
+from personalscraper.episode_names import covered_episodes
 from tests.dispatch.test_filing_precedence import (  # noqa: F401 — fixtures
     _SEASON,
     _SHOW,
@@ -55,7 +55,7 @@ _NEWER_E1 = _in_place(FilingUnit(_SHOW, 1, 1), "Silo.S01E01.2160p", chosen_at=20
 )
 def test_a_further_episode_marker_makes_the_coverage_unknown(name: str) -> None:
     """Before: each name read as ``((1, 1),)``, a known single episode."""
-    assert _covered_episodes(name) is None
+    assert covered_episodes(name) is None
     assert covered_episodes(name, marked_only=True) == (((1, 1),) if "S01E01" in name else ())
 
 
@@ -71,7 +71,7 @@ def test_a_further_episode_marker_makes_the_coverage_unknown(name: str) -> None:
 )
 def test_the_markers_read_keep_their_coverage(name: str, covered: tuple[tuple[int, int], ...]) -> None:
     """The control: a chained or spanned marker, and a single one, are read as before."""
-    assert _covered_episodes(name) == covered
+    assert covered_episodes(name) == covered
 
 
 def test_the_merge_purge_keeps_a_library_double_with_a_further_marker(tmp_path: Path) -> None:

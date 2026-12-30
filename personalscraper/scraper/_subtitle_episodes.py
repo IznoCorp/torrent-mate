@@ -11,6 +11,7 @@ import unicodedata
 from collections.abc import Collection
 from typing import Final
 
+from personalscraper.episode_names import covered_episodes
 from personalscraper.naming_patterns import SEASON_DIR_RE, season_number_from_dir
 
 __all__ = ["after_episode", "episodes_of_name", "same_episodes", "said_episodes", "seasons_allowed"]
@@ -48,8 +49,6 @@ def episodes_of_name(name: str) -> _Said | None:
     Returns:
         Them, none when it says none; ``None`` when it says more than can be read.
     """
-    from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — dispatch imports this package
-
     name = unicodedata.normalize("NFC", name)
     marked = _SEASON_AND_EPISODE.search(name)
     if marked is not None and _AND_ANOTHER.match(name, marked.end()):

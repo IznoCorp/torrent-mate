@@ -39,8 +39,8 @@ from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
-from personalscraper.dispatch import covered_episodes
 from personalscraper.enforce.structure_validator import validate_structure
+from personalscraper.episode_names import covered_episodes
 from personalscraper.naming_patterns import release_key
 from personalscraper.verify.unplaced import releases_left, unplaced_entries
 from tests._destruction_journal import RecordingJournal

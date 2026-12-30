@@ -35,6 +35,7 @@ from personalscraper.app.library.listing import on_a_mounted_volume
 from personalscraper.core.filing_port import FiledRecords
 from personalscraper.core.media_types import SIDE_FILE_EXTENSIONS, SUBTITLE_EXTENSIONS, VIDEO_EXTENSIONS
 from personalscraper.core.path_forms import fold_text
+from personalscraper.episode_names import episode_span
 from personalscraper.indexer.destructive_journal import (
     FAILED_PREFIX,
     INTENT_PREFIX,
@@ -46,7 +47,7 @@ from personalscraper.indexer.episode_files import FileMove, RowTaken
 from personalscraper.io_utils import atomic_write_text
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import read_nfo_roots
-from personalscraper.scraper.episode_manager import episode_name_span, may_hold_episodes, title_after_episode
+from personalscraper.scraper.episode_manager import may_hold_episodes, title_after_episode
 from personalscraper.scraper.nfo_generator import NFOGenerator, render_nfo
 
 __all__ = [
@@ -425,7 +426,7 @@ def strays_of(video: Path, companions: Collection[str]) -> tuple[dict[str, str],
     Raises:
         OSError: The directory cannot be read.
     """
-    span = episode_name_span(video.name)
+    span = episode_span(video.name)
     stem = fold_text(video.stem)
     known = {fold_text(name) for name in (video.name, *companions)}
     files = [name for name in _files_in(video.parent) if fold_text(name) not in known]
@@ -449,7 +450,7 @@ def strays_of(video: Path, companions: Collection[str]) -> tuple[dict[str, str],
             rivals
             or tail is None
             or not _is_companion(name)
-            or episode_name_span(name) != span
+            or episode_span(name) != span
             or not _same_title(name[: tail.start()], video.stem)
         ):
             left.append(name)

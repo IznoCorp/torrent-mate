@@ -109,6 +109,7 @@ from personalscraper.core.folder_renames import following_renames, rename_folder
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import is_mounted
+from personalscraper.episode_names import covered_episodes
 from personalscraper.former_files import FormerAside, FormerOrder
 from personalscraper.ingest.outcome import DeferralReason, OutcomeKind
 from personalscraper.logger import get_logger
@@ -2335,8 +2336,6 @@ class EngineKernels:
             Each episode a name covers with its owner, and the owner of every other episode; the
             filing tunnel's own when the records cannot say who shares the folder.
         """
-        from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — the engine is reached lazily
-
         assert tunnel.chosen_at is not None  # a precedence is only bound for a dated tunnel
         own = EpisodeOwner(tunnel, tunnel.chosen_at)
         if not isinstance(self.filings, FolderTunnels) or tunnel.staging_path is None:
@@ -2512,8 +2511,6 @@ def _carried_by(medium: Path) -> tuple[tuple[int, int], ...]:
     Returns:
         The ``(season, episode)`` pairs, sorted; none for a film, or a medium that cannot be read.
     """
-    from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — the engine is reached lazily
-
     try:
         names = [medium.name] if medium.is_file() else [path.name for path in medium.rglob("*") if path.is_file()]
     except OSError:

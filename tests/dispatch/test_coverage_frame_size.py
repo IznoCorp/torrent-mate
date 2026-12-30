@@ -1,6 +1,6 @@
 """A resolution after an ``SxxEyy`` marker is no further episode marker (row 795, the auditor's ruling).
 
-``_covered_episodes`` reads a name whose ``SxxEyy`` is followed by another marker as of unknown coverage
+``covered_episodes`` reads a name whose ``SxxEyy`` is followed by another marker as of unknown coverage
 (v0's purge rule). Its search took a frame size (``S01E04.1920x1080``) for a ``1x02`` marker, so an
 ordinary single episode read unknown: the scraper kept it under its raw name, and every destroying reader
 kept it where a same-named copy would have gone. A ``WxH`` token is a resolution when its height has three
@@ -16,10 +16,10 @@ from pathlib import Path
 import pytest
 
 from personalscraper.dispatch import _tv
-from personalscraper.dispatch._item import _covered_episodes, _merge_impact
+from personalscraper.dispatch._item import _merge_impact
+from personalscraper.episode_names import covered_episodes, first_episode
 from personalscraper.indexer.release_linker import parse_episode_span
 from personalscraper.naming_patterns import NamingPatterns
-from personalscraper.scraper.episode_manager import _extract_season_episode
 from personalscraper.scraper.existing_validator import _replace_organised_episode
 from personalscraper.scraper.existing_validator_repair import _dedup_and_move_root_episode
 from tests._destruction_journal import RecordingJournal
@@ -37,7 +37,7 @@ from tests._destruction_journal import RecordingJournal
 )
 def test_a_resolution_after_the_marker_leaves_the_coverage_known(name: str, covered: tuple) -> None:
     """Before: ``None``, the frame size read as a further ``NxM`` marker."""
-    assert _covered_episodes(name) == covered
+    assert covered_episodes(name) == covered
 
 
 @pytest.mark.parametrize(
@@ -51,7 +51,7 @@ def test_a_resolution_after_the_marker_leaves_the_coverage_known(name: str, cove
 )
 def test_a_real_further_marker_still_leaves_the_coverage_unknown(name: str) -> None:
     """A ``1x05`` marker, an ``E05`` after a resolution, a ``2024x250`` season-by-episode: still unknown."""
-    assert _covered_episodes(name) is None
+    assert covered_episodes(name) is None
 
 
 @pytest.mark.parametrize(
@@ -66,7 +66,7 @@ def test_a_real_further_marker_still_leaves_the_coverage_unknown(name: str) -> N
 )
 def test_each_bound_of_the_frame_size(token: str, resolution: bool) -> None:
     """Each bound of the predicate, at its edge: known when a resolution, unknown when a marker."""
-    covered = _covered_episodes(f"Show.S01E04.{token}.mkv")
+    covered = covered_episodes(f"Show.S01E04.{token}.mkv")
 
     assert covered == (((1, 4),) if resolution else None)
 
@@ -87,8 +87,8 @@ def test_a_frame_size_alone_is_no_episode(name: str) -> None:
     Before: ``1920x1080`` held a ``20x108`` and ``720x576`` a ``20x576``, read as a season and an episode
     by the scraper's fallback, the dispatch's coverage and the index's episode span.
     """
-    assert _extract_season_episode(name) == (None, None)
-    assert _covered_episodes(name) == ()
+    assert first_episode(name) == (None, None)
+    assert covered_episodes(name) == ()
     assert parse_episode_span(name) is None
 
 
@@ -103,21 +103,21 @@ def test_a_frame_size_alone_is_no_episode(name: str) -> None:
 )
 def test_a_real_bare_marker_is_still_read_beside_a_frame_size(name: str, key: tuple[int, int]) -> None:
     """The ``NxM`` marker reads as before, before or after a frame size, which is no further marker."""
-    assert _extract_season_episode(name) == key
-    assert _covered_episodes(name) == (key,)
+    assert first_episode(name) == key
+    assert covered_episodes(name) == (key,)
     assert parse_episode_span(name) == (key[1], key[1])
 
 
 def test_two_bare_markers_still_leave_the_coverage_unknown() -> None:
     """``1x01-1x02`` names two episodes no parser here reads together: unknown, as before."""
-    assert _covered_episodes("Show.1x01-1x02.mkv") is None
-    assert _covered_episodes("Show.1x01.1920x1080.E02.mkv") is None
+    assert covered_episodes("Show.1x01-1x02.mkv") is None
+    assert covered_episodes("Show.1x01.1920x1080.E02.mkv") is None
 
 
 @pytest.mark.parametrize("name", ["Show.S01E04.1080p.x264-FLEE2.mkv", "Show.S01E04.MULTi.x265-ZONE7.mkv"])
 def test_a_release_group_ending_in_e_and_digits_is_no_further_marker(name: str) -> None:
     """Before: ``E2`` of ``FLEE2`` read as a further episode, the coverage of a plain single unknown."""
-    assert _covered_episodes(name) == ((1, 4),)
+    assert covered_episodes(name) == ((1, 4),)
 
 
 def test_the_merge_keeps_a_library_episode_whose_frame_size_matches_the_staged_ones(tmp_path: Path) -> None:
@@ -241,4 +241,4 @@ def test_the_root_duplicate_removal_reads_a_resolution_as_no_marker(tmp_path: Pa
 @pytest.mark.parametrize("name", ["Show.S01E01andE02.mkv", "Show.S01E01etE02.mkv"])
 def test_a_double_episode_glued_to_a_word_stays_unknown(name: str) -> None:
     """Read as its first episode alone, a merge would send the second one to the backup."""
-    assert _covered_episodes(name) is None
+    assert covered_episodes(name) is None

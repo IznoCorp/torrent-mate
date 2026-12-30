@@ -35,6 +35,7 @@ from personalscraper.app.tunnels.video_owners import bringers
 from personalscraper.core.languages import language_code
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.video_length import NO_WORK_SECONDS, Damage, damage_of_arrival, video_minutes
+from personalscraper.episode_names import episode_span
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 
@@ -302,14 +303,12 @@ def _broken(video: Path) -> tuple[bool, str | None]:
     Returns:
         Whether it is broken, ``False`` when nothing could tell, and its cause where the question has words for it.
     """
-    from personalscraper.scraper.episode_manager import episode_name_span  # noqa: PLC0415 — the engine, lazily
-
     damage = damage_of_arrival(video, through=True)
     if damage is Damage.UNREAD:
         return False, None
     if damage is not None:
         return True, _CAUSES.get(damage)
-    span = episode_name_span(video.name)
+    span = episode_span(video.name)
     special = span is not None and span[0] == 0  # one may be a jingle
     if not special and (video_minutes(video) or NO_WORK_SECONDS) * 60 < NO_WORK_SECONDS:
         return True, _CAUSE_SECONDS
