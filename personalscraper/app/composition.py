@@ -42,6 +42,7 @@ from personalscraper.app.services import (
     TunnelServices,
 )
 from personalscraper.app.store.store import build_app_store
+from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import Lane
 from personalscraper.app.supervisor.requesters import AcquireRequesters
 from personalscraper.app.supervisor.service import RunService
@@ -54,6 +55,7 @@ from personalscraper.config import env_file_path
 from personalscraper.core.app_context import AppContext
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.ownership import UnconfiguredOwnershipChecker
+from personalscraper.core.run_history_port import RunErrorCode, RunHistoryUnavailable
 from personalscraper.core.sqlite import SqliteSchemaNewerError
 from personalscraper.logger import get_logger
 from personalscraper.verify.config_home import check_config_home

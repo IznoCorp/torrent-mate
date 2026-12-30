@@ -47,7 +47,7 @@
     "outside_sandbox": "Refresh refused: this media's folders are outside this environment's folders; nothing was asked."
   },
   "acquisition": {
-    "not_found": "This acquisition is unknown: nothing is followed or requested under this identifier, and the library does not hold it.",
+    "not_found": "This acquisition is unknown: no follow and no request you can see bears this identifier.",
     "not_requester": "This acquisition is not yours: only those who asked for it set it.",
     "follow_shared": "Other accounts follow this title too: each one pauses it for itself.",
     "release_unavailable": "This release cannot be grabbed now: it is still being searched or grabbed, or already done.",

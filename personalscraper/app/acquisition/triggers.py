@@ -35,8 +35,8 @@ from personalscraper.app.acquisition.model import FollowId
 from personalscraper.app.acquisition.refusals import (
     refuse_ambiguous,
     refuse_not_found,
-    refuse_not_released,
     refuse_not_own,
+    refuse_not_released,
     refuse_nothing_sought,
     refuse_paused,
     refuse_release_chosen,
@@ -58,8 +58,8 @@ if TYPE_CHECKING:
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
     from personalscraper.app.acquisition.model import AcquisitionKey, Follow
-    from personalscraper.core.run_history_port import RunErrorCode
     from personalscraper.app.supervisor.service import RunService
+    from personalscraper.core.run_history_port import RunErrorCode
 
 log = get_logger("app.acquisition.triggers")
 

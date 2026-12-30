@@ -2022,7 +2022,7 @@
         "follow_not_active": "Ce suivi n'existe plus ou n'est plus actif : rien n'a été cherché pour lui.",
         "release_gone": "La release choisie n'est plus proposée par son tracker : rien n'a été ajouté, et aucune autre n'a été prise à sa place.",
         "release_not_taken": "La release choisie n'a pas été prise : rien n'a été ajouté, et aucune autre n'a été prise à sa place.",
-        "release_already_chosen": "Une autre release vient d'être choisie pour ce même titre : celle-ci n'a pas été prise, rien d'autre n'est téléchargé.",
+        "release_already_chosen": "Une autre release vient d'être choisie pour ce même titre : celle-ci n'a pas été prise, rien d'autre n'est téléchargé.",
         "torrent_category_missing": "La catégorie « {{category}} » n'existe pas dans le client torrent : rien n'a été téléchargé. Créez-la dans le client, puis relancez.",
         "torrent_category_misplaced": "La catégorie « {{category}} » range ses téléchargements hors du dossier de cet environnement : rien n'a été téléchargé. Corrigez son emplacement dans le client torrent, puis relancez.",
         "torrent_client_unread": "Le client torrent n'a pas répondu : rien n'a été téléchargé. Relancez quand il répond.",
@@ -5331,7 +5331,8 @@
       "restored": "« {{title}} » est de nouveau proposé."
     },
     "releases": {
-      "taken": "« {{quality}} » retenue pour « {{title}} » — à suivre dans l'onglet « En cours »."
+      "taken": "« {{quality}} » retenue pour « {{title}} » — à suivre dans l'onglet « En cours ».",
+      "notTaken": "« {{title}} » — {{why}}"
     },
     "secret": {
       "replaceDone": "Clé remplacée.",
@@ -5954,11 +5955,11 @@
       "correction_refused": "Ce fichier ne peut pas être renommé ainsi : rien n'a changé."
     },
     "acquisition": {
-      "not_found": "Cette acquisition est inconnue : rien n'est suivi ni demandé sous cet identifiant, et la médiathèque ne le possède pas.",
+      "not_found": "Cette acquisition est inconnue : aucun suivi ni aucune demande que vous pouvez voir ne porte cet identifiant.",
       "not_requester": "Ce n'est pas votre acquisition : seuls ceux qui l'ont demandée la règlent.",
       "follow_shared": "D'autres comptes suivent aussi ce titre : chacun le met en pause pour lui-même.",
       "release_unavailable": "Cette release ne peut pas être récupérée maintenant : sa recherche ou sa récupération est en cours, ou terminée.",
-      "release_chosen": "Une release vient d'être choisie pour « {{title}} » : sa récupération est en cours. La vôtre n'a pas été demandée.",
+      "release_chosen": "Une release vient d'être choisie pour « {{title}} » : sa récupération est en cours. La vôtre n'a pas été demandée.",
       "season_unknown": "La liste des épisodes de cette série n'est pas encore connue. Sa saison ne peut pas être demandée pour l'instant.",
       "nothing_sought": "Rien n'attend une recherche pour ce titre : aucune recherche n'a été lancée.",
       "client_silent": "qBittorrent ne répond pas : impossible de savoir si son téléchargement est encore attendu. Rien n'a changé, réessayez dans un instant.",
