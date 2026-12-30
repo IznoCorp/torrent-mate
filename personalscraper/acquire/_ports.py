@@ -32,7 +32,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
-from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
@@ -41,13 +40,13 @@ if TYPE_CHECKING:
     from personalscraper.acquire._provenance_store import ProvenanceRow
     from personalscraper.acquire._rule_store import _RuleSubStore
     from personalscraper.acquire._stall_watch import ReplacementWithheld, StallMark
+    from personalscraper.acquire.catalogue import CatalogueStore
     from personalscraper.acquire.desired import ProfileOverride
     from personalscraper.acquire.download_readings import DownloadReading
     from personalscraper.acquire.ratio_cost import GrabCost, TorrentUpload, UploadPoint, UploadReading
     from personalscraper.acquire.refusals import SearchRefusals
 
 from personalscraper.acquire.domain import (
-    AiredEpisodeRow,
     CrossSeedOutcome,
     CrossSeedPair,
     CrossSeedPublication,
@@ -92,6 +91,10 @@ class FollowSubStore(Protocol):
 
     def add(self, series: FollowedSeries) -> int:
         """Persist a follow on its medium's row of its kind (learned ids merged), else insert it; return the rowid."""
+        ...
+
+    def learn_ids(self, followed_id: int, ref: MediaRef) -> None:
+        """Add to a row the provider ids it lacks, unless another row already names exactly the widened set."""
         ...
 
     def get(self, followed_id: int) -> FollowedSeries | None:
@@ -160,10 +163,6 @@ class FollowSubStore(Protocol):
 
     def end_replacements_of(self, hashes: Sequence[str]) -> list[int]:
         """Lower the authorisation of the follows whose want holds one of *hashes*; their ids."""
-        ...
-
-    def set_series_status(self, followed_id: int, series_status: str) -> None:
-        """Record the provider's production status ('Ended', 'Continuing', …)."""
         ...
 
     def card(self, followed_id: int) -> FollowCard | None:
@@ -1348,8 +1347,8 @@ class AcquireStore(Protocol):
         ...
 
     @property
-    def aired(self) -> AiredSubStore:
-        """``aired_episode`` catalog-cache sub-store (opens on access)."""
+    def catalogue(self) -> CatalogueStore:
+        """The one aired catalogue (opens on access)."""
         ...
 
     @property
@@ -1556,34 +1555,6 @@ class ProvenanceSubStore(Protocol):
 
 
 @runtime_checkable
-class AiredSubStore(Protocol):
-    """Writer + reader for the ``aired_episode`` catalog cache (P0-B.1)."""
-
-    def replace_for_followed(
-        self,
-        followed_id: int,
-        episodes: Sequence[tuple[int, int, str | None, str]],
-        *,
-        now: int,
-        undated_seasons: Sequence[int] = (),
-    ) -> int:
-        """Replace one series' cached catalog with ``(season, episode, title, air_date)`` rows."""
-        ...
-
-    def undated_seasons(self, followed_id: int) -> frozenset[int]:
-        """Return the seasons of a follow the provider lists an undated episode of (row 706)."""
-        ...
-
-    def list_for_followed(self, followed_id: int) -> list[AiredEpisodeRow]:
-        """Return the cached aired catalog of one followed series (may be empty)."""
-        ...
-
-    def list_from_catalogue(self, followed_id: int, media_ref: MediaRef, today: date) -> list[AiredEpisodeRow]:
-        """Return a followed show's aired catalog read from ``catalogue_episode`` (the empty cache's fallback)."""
-        ...
-
-
-@runtime_checkable
 class DownloadMarksSubStore(Protocol):
     """Reader + writer for the ``download_marks`` advisory table (O4/D7).
 
@@ -1632,7 +1603,6 @@ class DownloadMarksSubStore(Protocol):
 
 __all__ = [
     "AcquireStore",
-    "AiredSubStore",
     "CandidateSubStore",
     "CrossSeedPairSubStore",
     "CrossSeedSubStore",

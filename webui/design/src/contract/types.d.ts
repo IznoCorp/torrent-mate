@@ -4648,10 +4648,10 @@ export interface components {
             kind: string;
             seasons: components["schemas"]["SeasonCompleteness"][];
             /**
-             * @description which table answered: `cache` the follow's aired cache, `catalogue` the library catalogue while that cache is empty; `unknown` when neither holds the show: the seasons are then empty, never a fabricated all-missing grid
+             * @description `catalogue` when the aired catalogue holds the show's episodes; `unknown` when it does not: the seasons are then empty, never a fabricated all-missing grid
              * @enum {string}
              */
-            source: "cache" | "catalogue" | "unknown";
+            source: "catalogue" | "unknown";
             providerCatalogEmpty: boolean;
             /** @description epoch seconds */
             catalogRefreshedAt?: number | null;
@@ -7519,7 +7519,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
-            /** @description refused: `acquisition.season_unknown` on a one-off request of a show whose episode list is not known yet — neither the library's aired catalogue nor an aired cache lists it, so nothing is asked for and `absorbedCount` is never answered 0, an open season included; `acquisition.still_arriving` when the season's torrent was read as removed from the client and is there again; or `follow.ambiguous` */
+            /** @description refused: `acquisition.season_unknown` on a one-off request of a show whose episode list is not known yet — the aired catalogue has never read it, so nothing is asked for and `absorbedCount` is never answered 0, an open season included; `acquisition.still_arriving` when the season's torrent was read as removed from the client and is there again; or `follow.ambiguous` */
             409: {
                 headers: {
                     [name: string]: unknown;

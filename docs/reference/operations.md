@@ -432,6 +432,22 @@ the application, while it is kept.
   are archived then removed, `~/.pm2/dump.pm2.before-switchover` is deleted, the `seed-pure` mark leaves the torrents, and
   the reprise, `--back` and the one-off code are deleted from the repository.
 
+## The way back from one aired catalogue
+
+`acquire.db` 062 folds the follows' own episode lists (`aired_episode`, `aired_season_undated`,
+`followed_series.series_status`) into `catalogue_show` / `catalogue_episode` and drops them. What differed between the two
+lists is kept in the store:
+
+```bash
+sqlite3 <data dir>/acquire-<env>.db 'SELECT difference, COUNT(*) FROM catalogue_union_difference GROUP BY difference'
+```
+
+The code before 062 refuses a store at 062. To go back to it, the two apps stopped, put back the snapshot the migration
+wrote beside the store (`<acquire store>.pre-migration-62.bak`), remove the store's `-wal` and `-shm` files, then start the
+previous code. What the pipeline wrote in `acquire.db` after the migration is lost with it (the asks, the grabs, the seeding
+obligations): go back the same day or repair forward. A torrent grabbed in between stays in the
+client with no obligation the restored store knows: list the client against the store before anything is deleted.
+
 ## The backups
 
 | What | When | Where, under `~/.torrentmate/backups/` | Kept |

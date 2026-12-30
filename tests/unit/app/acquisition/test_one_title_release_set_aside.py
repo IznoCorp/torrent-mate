@@ -421,9 +421,7 @@ class TestEpisodeSetAside:
 
         fid = self._show(world)
         world.follows.set_episode_aside(actor(ALICE), SHOW, 2, 5)
-        world.shows.shows["tvdb:990072"] = HeldShow(
-            title="Invented Show", year=2020, ref=SHOW.ref(), aired=frozenset({(2, 5)}), owned=frozenset()
-        )
+        world.shows.shows["tvdb:990072"] = HeldShow(title="Invented Show", year=2020, ref=SHOW.ref(), owned=frozenset())
 
         world.seasons.ask(actor(ALICE), SHOW, 2)
 

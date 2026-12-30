@@ -239,7 +239,7 @@ def season_ownership(
     if row.season is None:
         return SeasonOwnership(aired=0, missing=None)
     try:
-        aired = store.aired.list_for_followed(row.followed_id)
+        aired = store.catalogue.followed(row.followed_id).episodes
     except Exception as exc:  # noqa: BLE001 — fail-soft: no catalog is no answer
         log.warning("acquire.reconcile.season_catalog_error", wanted_id=row.id, error=str(exc))
         return SeasonOwnership(aired=0, missing=None)

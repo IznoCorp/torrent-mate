@@ -17,11 +17,14 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
 from enum import IntEnum
-from typing import Final, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 from personalscraper.acquire.ratio_cost import RatioCost
 from personalscraper.acquire.refusals import SearchRefusals, WantedKind
 from personalscraper.core.identity import MediaRef
+
+if TYPE_CHECKING:
+    from personalscraper.acquire.catalogue import CatalogueEpisode
 
 #: Hex digits of a release's digest kept in its handle: 64 bits, far past a collision among the few
 #: dozen candidates one row holds.
@@ -452,7 +455,7 @@ class AiredEpisode:
         Returns:
             ``True`` too without a date: the poll keeps such an episode of a show that is over alone.
         """
-        return self.air_date is None or self.air_date <= today
+        return self.air_date is None or has_aired(self.air_date, today)
 
     @property
     def said_date(self) -> str | None:
@@ -484,6 +487,7 @@ class SeriesCatalog:
             detect withholds a partial catalogue from the cache, the enqueue and the season mint.
         undated_seasons: The seasons the provider lists an episode of with no air date, or no episode: which
             of them are not finished, :func:`seasons_on_a_break` says (row 706).
+        listed: Every episode the poll read, those with no date included: what the catalogue keeps.
     """
 
     followed_id: int | None
@@ -492,6 +496,12 @@ class SeriesCatalog:
     episodes: list[AiredEpisode]
     unread_seasons: tuple[int, ...] = ()
     undated_seasons: tuple[int, ...] = ()
+    listed: tuple[AiredEpisode, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Keep ``listed`` a superset of ``episodes``: a poll that said nothing more listed exactly those."""
+        if not self.listed:
+            object.__setattr__(self, "listed", tuple(self.episodes))
 
     @property
     def complete(self) -> bool:
@@ -893,38 +903,12 @@ class RatioState:
     updated_at: int
 
 
-@dataclass(frozen=True)
-class AiredEpisodeRow:
-    """One cached aired episode of a followed series (``aired_episode`` table).
+def follow_admits(season: int, air_date: date | None, aired_by: date | None, today: date) -> bool:
+    """Whether an episode of the catalogue is listed by a follow of its show.
 
-    Attributes:
-        followed_id: FK to the ``followed_series`` row.
-        season: Season number (>= 1; specials are excluded upstream).
-        episode: Episode number within the season.
-        title: Episode title from the provider, or ``None``.
-        air_date: ISO-8601 air date (``YYYY-MM-DD``); empty for an episode of a show that is over whose date no
-            provider gives: it has aired, and orders as text before every day.
-        updated_at: Unix epoch seconds of the detect pass that wrote the row.
-    """
-
-    followed_id: int
-    season: int
-    episode: int
-    title: str | None
-    air_date: str
-    updated_at: int
-
-
-def aired_cache_admits(season: int, air_date: date | None, aired_by: date | None, today: date) -> bool:
-    """Whether a provider's episode belongs to a follow's aired catalogue.
-
-    The one admission rule of « which episodes a follow has aired »: specials (season 0) never
-    count and an episode with no known air date is left out (nothing to announce, nothing to
-    search) unless its show is over (:func:`undated_aired_by`). Detect's poll writes ``aired_episode``
-    under it (``acquire.airing.poll_catalog``) and
-    the completeness reads ``catalogue_episode`` through it when that cache is empty, so the two
-    tables cannot answer differently about one show; aired or announced is then decided by the
-    air date against today, in ``derive_episode_state``.
+    The one admission rule: specials (season 0) never count and an episode with no known air date is left out
+    (nothing to announce, nothing to search) unless its show is over (:func:`undated_aired_by`). Aired or
+    announced is then said by :func:`has_aired`.
 
     Args:
         season: The episode's season number.
@@ -933,29 +917,44 @@ def aired_cache_admits(season: int, air_date: date | None, aired_by: date | None
         today: The reference date.
 
     Returns:
-        True when the episode is part of the aired catalogue (aired or announced).
+        True when the follow lists it (aired or announced).
     """
-    return season >= 1 and (air_date is not None or (aired_by is not None and aired_by <= today))
+    return season >= 1 and (air_date is not None or has_aired(aired_by, today))
 
 
-def aired_of_season(rows: Iterable[AiredEpisodeRow], season: int, today: date | None = None) -> list[AiredEpisodeRow]:
-    """Return the episodes of *season* that have AIRED, from a follow's cached catalogue (row 706).
-
-    The cache holds the announced episodes beside the aired ones (the completeness shows them). The one
-    rule of « the aired episodes of a season », for every reader that counts them, covers a pack by them
-    or queues them: the air date is on or before today. A date that does not parse orders as text and is
-    left out when it sorts after today's.
+def has_aired(day: date | None, today: date) -> bool:
+    """THE ONE COMPARISON of « aired »: whether a day has come.
 
     Args:
-        rows: The follow's cached catalogue (every season).
+        day: The episode's air date, or the day its show's undated episodes had aired by; ``None`` when nothing
+            says when it airs.
+        today: The reference date; an episode airing today has aired.
+
+    Returns:
+        Whether it has; ``False`` when nothing says so.
+    """
+    return day is not None and day <= today
+
+
+def aired_of_season(
+    episodes: Iterable[CatalogueEpisode], season: int, today: date | None = None
+) -> list[CatalogueEpisode]:
+    """Return the episodes of *season* that have AIRED, from a follow's catalogue (row 706).
+
+    The catalogue holds the announced episodes beside the aired ones (the completeness shows them). The one
+    rule of « the aired episodes of a season », for every reader that counts them, covers a pack by them
+    or queues them.
+
+    Args:
+        episodes: The follow's catalogue (every season).
         season: The season.
         today: The day « aired » is judged against; the machine's day when ``None``.
 
     Returns:
-        The aired rows of the season, in the order given.
+        The aired episodes of the season, in the order given.
     """
-    day = (today or date.today()).isoformat()  # ISO dates order as text
-    return [row for row in rows if row.season == season and str(row.air_date) <= day]
+    day = today or date.today()
+    return [one for one in episodes if one.season == season and one.aired(day)]
 
 
 @dataclass(frozen=True)
@@ -1382,7 +1381,6 @@ __all__ = [
     "TRACKER_FAILURE_AUTH",
     "TRACKER_STATS_REFUSAL_SCOPE",
     "AiredEpisode",
-    "AiredEpisodeRow",
     "CrossSeedOutcome",
     "CrossSeedPair",
     "CrossSeedPairState",

@@ -27,6 +27,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from tests._aired import listed, seed_aired, seed_status
 from tests.acquire.test_airing_whole_or_nothing import TODAY, _detect, _Provider, _registry
 
 _REF = MediaRef(tvdb_id=990706)
@@ -51,7 +52,7 @@ def _follow(store: ConcreteAcquireStore, *, undated: tuple[int, ...] = (), annou
     rows = [(2, 1, "One", _AIRED), (2, 2, "Two", _AIRED)]
     if announced:
         rows.append((2, 3, "Three", _ANNOUNCED))
-    store.aired.replace_for_followed(fid, rows, now=1, undated_seasons=undated)
+    seed_aired(store, fid, rows, now=1, undated_seasons=undated)
     return fid
 
 
@@ -68,7 +69,7 @@ def _season_row(store: ConcreteAcquireStore, fid: int) -> WantedItem:
 def test_the_aired_episodes_of_a_season_are_those_dated_by_today(store: ConcreteAcquireStore) -> None:
     """The announced episode of the cache is not an aired one."""
     fid = _follow(store)
-    rows = store.aired.list_for_followed(fid)
+    rows = listed(store, fid)
     assert [row.episode for row in aired_of_season(rows, 2, date(2023, 11, 14))] == [1, 2]
     assert [row.episode for row in aired_of_season(rows, 2, date(2099, 1, 1))] == [1, 2, 3]
 
@@ -126,7 +127,7 @@ def test_detect_mints_no_season_for_a_season_on_a_break(store: ConcreteAcquireSt
         "episode",
     ]
     assert store.wanted.list_for_followed(fid, kind="season") == []
-    assert store.aired.undated_seasons(fid) == frozenset({1})
+    assert store.catalogue.followed(fid).undated_seasons == frozenset({1})
 
 
 @pytest.mark.parametrize(
@@ -144,7 +145,7 @@ def test_an_undated_episode_of_an_ended_show_is_no_break(
 
     rows = [row for kind in ("season", "episode") for row in store.wanted.list_for_followed(fid, kind=kind)]
     assert [row.kind for row in rows if row.status == "pending"] == asked
-    assert store.aired.undated_seasons(fid) == frozenset({1}), "the catalogue keeps what the provider said"
+    assert store.catalogue.followed(fid).undated_seasons == frozenset({1}), "the catalogue keeps what the provider said"
 
 
 def test_the_undated_episode_of_an_ended_show_is_missing_until_held(store: ConcreteAcquireStore) -> None:
@@ -190,23 +191,23 @@ def test_a_show_that_runs_again_loses_its_undated_episodes_at_once(store: Concre
     fid = store.follow.add(FollowedSeries(media_ref=_REF, title="Show", added_at=1))
     seasons = {1: [(1, "2002-01-01"), (2, "")]}
     _detect(store, _registry(_Provider("tvdb", seasons, status="Ended")))
-    assert [row.episode for row in store.aired.list_for_followed(fid)] == [1, 2]
+    assert [row.episode for row in listed(store, fid)] == [1, 2]
 
     _detect(store, _registry(_Provider("tvdb", seasons, status="Continuing")))
 
-    assert [row.episode for row in store.aired.list_for_followed(fid)] == [1]
+    assert [row.episode for row in listed(store, fid)] == [1]
 
 
 def test_detect_still_mints_the_season_once_every_episode_is_dated(store: ConcreteAcquireStore) -> None:
     """The control: the same season with no undated episode is minted, and the store forgets the break."""
     fid = store.follow.add(FollowedSeries(media_ref=_REF, title="Show", added_at=1))
-    store.aired.replace_for_followed(fid, [(1, 1, "One", "2026-01-01")], now=1, undated_seasons=(1,))
+    seed_aired(store, fid, [(1, 1, "One", "2026-01-01")], now=1, undated_seasons=(1,))
     whole = _Provider("tvdb", {1: [(1, "2026-01-01"), (2, "2026-01-08")]})
 
     _detect(store, _registry(whole))
 
     assert [row.season for row in store.wanted.list_for_followed(fid, kind="season")] == [1]
-    assert store.aired.undated_seasons(fid) == frozenset()
+    assert store.catalogue.followed(fid).undated_seasons == frozenset()
 
 
 def test_the_search_pass_escalates_no_season_on_a_break(store: ConcreteAcquireStore) -> None:
@@ -217,11 +218,11 @@ def test_the_search_pass_escalates_no_season_on_a_break(store: ConcreteAcquireSt
     fid = _follow(store, undated=(2,), announced=False)
 
     assert service._season_fully_aired(fid, 2, date(2023, 11, 14)) is False
-    store.follow.set_series_status(fid, "Ended")
+    seed_status(store, fid, "Ended")
     assert service._season_fully_aired(fid, 2, date(2023, 11, 14)) is True, "over: nothing more of it airs"
-    store.follow.set_series_status(fid, "Continuing")
+    seed_status(store, fid, "Continuing")
 
-    store.aired.replace_for_followed(fid, [(2, 1, "One", _AIRED), (2, 2, "Two", _AIRED)], now=2)
+    seed_aired(store, fid, [(2, 1, "One", _AIRED), (2, 2, "Two", _AIRED)], now=2)
     assert service._season_fully_aired(fid, 2, date(2023, 11, 14)) is True
 
 

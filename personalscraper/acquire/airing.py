@@ -1,7 +1,7 @@
 """Air-date set-poll service for the acquire lobe (RP9).
 
 :func:`poll_known` returns every episode with a known air date, future INCLUDED
-(the ``aired_episode`` cache stores these so the matrix can show ``announced``).
+(the catalogue stores these so the matrix can show ``announced``).
 The detection drops the futures itself: they are not searchable on trackers and
 must never become a ``wanted`` row (episode-states D1).
 
@@ -27,7 +27,7 @@ from personalscraper.acquire.domain import (
     AiredEpisode,
     FollowedSeries,
     SeriesCatalog,
-    aired_cache_admits,
+    follow_admits,
     undated_aired_by,
 )
 from personalscraper.api._contracts import ApiError, CircuitOpenError
@@ -142,7 +142,7 @@ def poll_catalog(
     status, so a provider outage never overwrites a known status with ignorance.
 
     The future episodes are kept (``air_date > today``), which the
-    ``aired_episode`` cache needs so the completeness matrix can show them as
+    catalogue needs so the completeness matrix can show them as
     ``announced``. Episodes with NO parseable air date (TBA / malformed) are
     dropped — without a date there is nothing to announce and nothing to
     schedule — unless the show is over: they have aired then
@@ -286,7 +286,7 @@ def poll_catalog(
         # detection's, applied to this result. The admission is the one the completeness applies to the library
         # catalogue; it reads the whole show, which alone says whether it is over.
         aired_by = undated_aired_by(details.series_status, (one.air_date for one in found.values()))
-        result = [one for one in found.values() if aired_cache_admits(one.season, one.air_date, aired_by, today)]
+        result = [one for one in found.values() if follow_admits(one.season, one.air_date, aired_by, today)]
         catalogs.append(
             SeriesCatalog(
                 followed_id=fs.id,
@@ -295,6 +295,7 @@ def poll_catalog(
                 episodes=result,
                 unread_seasons=tuple(unread_seasons),
                 undated_seasons=tuple(undated_seasons),
+                listed=tuple(found.values()),
             )
         )
         if unread_seasons:

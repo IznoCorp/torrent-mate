@@ -62,9 +62,8 @@ from collections.abc import Collection, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
-from personalscraper.acquire._aired_store import _AiredSubStore
 from personalscraper.acquire._candidate_store import _CandidateSubStore
 from personalscraper.acquire._cross_seed_pair_store import _CrossSeedPairSubStore
 from personalscraper.acquire._cross_seed_store import _CrossSeedSubStore
@@ -125,6 +124,9 @@ from personalscraper.core.path_forms import is_same_or_under, path_key, rebased
 from personalscraper.core.sqlite import apply_migrations, connect_read_only, db_lock, open_db
 from personalscraper.core.sqlite._open import OpenDbErrorFactories
 from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.acquire.catalogue import CatalogueStore
 
 log = get_logger("acquire.store")
 
@@ -520,6 +522,24 @@ class _FollowSubStore:
         )
         return target.id
 
+    def learn_ids(self, followed_id: int, ref: MediaRef) -> None:
+        """Add to a row the provider ids it lacks, unless another row already names exactly the widened set.
+
+        Args:
+            followed_id: Rowid of the ``followed_series`` row.
+            ref: Ids of the same medium.
+        """
+        row = self.get(followed_id)
+        widened = None if row is None else _widened_ref(row.media_ref, ref, [])
+        if widened is None:
+            return
+        with _write_tx(self._conn):
+            self._conn.execute(
+                "UPDATE followed_series SET media_ref_json = ? WHERE id = ? AND NOT EXISTS "
+                "(SELECT 1 FROM followed_series WHERE media_ref_json = ? AND id != ?)",
+                (_media_ref_to_json(widened), followed_id, _media_ref_to_json(widened), followed_id),
+            )
+
     def get(self, followed_id: int) -> FollowedSeries | None:
         """Return the :class:`FollowedSeries` for *followed_id*, or ``None``.
 
@@ -712,7 +732,7 @@ class _FollowSubStore:
         """Return the standing one-off request rows, ordered by id.
 
         A request is a ``scope = 'request'`` row that is active and not removed. Detect
-        reads it to keep its aired cache and series status fresh, and enqueues nothing for
+        reads it to keep its catalogue fresh, and enqueues nothing for
         it: the request's season wanted row is its whole work.
 
         Returns:
@@ -833,29 +853,6 @@ class _FollowSubStore:
             self._conn.execute(
                 "UPDATE followed_series SET active = ? WHERE id = ?",
                 (1 if active else 0, followed_id),
-            )
-
-    def set_series_status(self, followed_id: int, series_status: str) -> None:
-        """Record the provider's production status for a followed series.
-
-        Written by the detect pass from the catalogue poll it already performs,
-        so the card can say « Terminé » on a positive fact rather than on the
-        absence of announced episodes — an absence that, on 2026-08-09, would
-        have declared « House of the Dragon » finished while it aired that day.
-
-        Only ever called with a NAMED status: the caller skips a silent provider
-        rather than blanking a stored value, because ``NULL`` reads as « not
-        known to have ended » and would silently demote « Terminé ».
-
-        Args:
-            followed_id: Rowid of the ``followed_series`` row.
-            series_status: The provider's raw status string (« Ended »,
-                « Continuing », « Returning Series », …).
-        """
-        with _write_tx(self._conn):
-            self._conn.execute(
-                "UPDATE followed_series SET series_status = ? WHERE id = ?",
-                (series_status, followed_id),
             )
 
     def set_replace_owned(self, followed_id: int) -> None:
@@ -997,18 +994,19 @@ class _FollowSubStore:
             The facts, or ``None`` when the row does not exist.
         """
         row = self._conn.execute(
-            "SELECT poster_url, series_status, release_date, release_unreleased, release_read_at "
-            "FROM followed_series WHERE id = ?",
+            "SELECT poster_url, release_date, release_unreleased, release_read_at FROM followed_series WHERE id = ?",
             (followed_id,),
         ).fetchone()
         if row is None:
             return None
+        from personalscraper.acquire.catalogue import CatalogueStore  # noqa: PLC0415 — it imports this module
+
         return FollowCard(
             poster_url=row[0],
-            series_status=row[1],
-            release_date=row[2],
-            unreleased=bool(row[3]),
-            release_read_at=row[4],
+            series_status=CatalogueStore.over(self._conn).followed(followed_id).status,
+            release_date=row[1],
+            unreleased=bool(row[2]),
+            release_read_at=row[3],
         )
 
     def set_release(self, followed_id: int, *, release_date: str | None, unreleased: bool, read_at: int) -> None:
@@ -2178,7 +2176,7 @@ class ConcreteAcquireStore:
         self._closed = False
         self._follow: _FollowSubStore | None = None
         self._wanted: _WantedSubStore | None = None
-        self._aired: _AiredSubStore | None = None
+        self._catalogue: CatalogueStore | None = None
         self._seed: _SeedSubStore | None = None
         self._ratio: _RatioSubStore | None = None
         self._cross_seed: _CrossSeedSubStore | None = None
@@ -2280,11 +2278,13 @@ class ConcreteAcquireStore:
         return self._wanted
 
     @property
-    def aired(self) -> _AiredSubStore:
-        """``aired_episode`` catalog-cache sub-store (ensures the store is open)."""
-        if self._aired is None:
-            self._aired = _AiredSubStore(self._ensure_open(), _write_tx)
-        return self._aired
+    def catalogue(self) -> CatalogueStore:
+        """The aired catalogue, on this store's connection (ensures the store is open)."""
+        from personalscraper.acquire.catalogue import CatalogueStore  # noqa: PLC0415 — it imports this module
+
+        if self._catalogue is None:
+            self._catalogue = CatalogueStore.over(self._ensure_open(), db_path=self._db_path)
+        return self._catalogue
 
     @property
     def seed(self) -> _SeedSubStore:
