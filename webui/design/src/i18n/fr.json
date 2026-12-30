@@ -3895,6 +3895,7 @@
         }
       },
       "sheetOf": "Fiche de {{title}}",
+      "journeyOf": "Voir le parcours de {{named}} : {{where}}",
       "folderActions": "Actions pour le dossier {{title}}",
       "folder": "Dossier",
       "freshTag": "Nouveau",
@@ -4807,7 +4808,13 @@
         }
       }
     },
+    "journeys": {
+      "meta": "Parcours en cours",
+      "stopped": "Arrêté : {{state}}",
+      "none": "Plus aucun parcours en cours."
+    },
     "journey": {
+      "plexFine": "Tout va bien, le fichier est dans votre médiathèque. {{check}}",
       "metaBefore": "Parcours de l'acquisition · release ",
       "metaAlone": "Parcours de l'acquisition",
       "yearLabel": "Année de sortie du film",
@@ -4877,6 +4884,8 @@
       "searchNow": "Chercher maintenant",
       "seeSheet": "Voir la fiche",
       "seeJourney": "Voir le parcours",
+      "seeJourneys": "Voir les parcours ({{total}})",
+      "ofItem": "{{item}} : {{said}}",
       "nextEpisode": "Prochain épisode le {{date}}.",
       "noSeasonData": "Aucune donnée de saison connue pour cette série.",
       "catalogueAiredUnknown": "Catalogue connu : {{catalogue}}. Le nombre d'épisodes diffusés n'est pas connu.",

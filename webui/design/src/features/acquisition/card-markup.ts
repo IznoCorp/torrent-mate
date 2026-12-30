@@ -10,7 +10,7 @@
 // `data-mediasheet` and `data-panel` on the button tapped, which is
 // why every attribute below is one the delegation reads.
 import { mediumNamed, numberSaid, sameTitle } from "../../lib/medium-named";
-import { TRIAGE_WAITS, awaitsRelease, plexCheckOwed, seasonCode, type LostSeed, type TrackerOutage } from "../../lib/arrival-slots";
+import { TRIAGE_WAITS, awaitsRelease, ladderIdOf, plexCheckOwed, seasonCode, type LostSeed, type TrackerOutage } from "../../lib/arrival-slots";
 import { grabFailedSentence, heldPickSentence, nothingToTakeWord, refusalVerdict } from "../../lib/follow-outcome";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
@@ -36,7 +36,7 @@ import { wholeSeasonSaid } from "../../lib/whole-season";
 import { tracksSaid } from "../../lib/real-tracks";
 import { withheldSince } from "../../lib/replacement-withheld";
 import type { Right, Rights } from "../../lib/rights";
-import { CLOSED_TONE, closureMarkup } from "./closure-markup";
+import { CLOSED_TONE, closureMarkup, closureWords } from "./closure-markup";
 import type { Schemas } from "../../lib/contract-schemas";
 import { lacksSentences } from "../../lib/lacks";
 import { asksAudio, isStop, namesArchives, namesFolderTaken, reasonInWords, shortReasonInWords, stopInWords } from "../../lib/reasons";
@@ -549,14 +549,17 @@ export function requesterName(one: { name: string; removed?: boolean }): string 
  * never worded as a request.
  *
  * @param medium The card's row.
+ * @param ofShow Whether the line is the show's, over several of its seasons: it names none of them.
  * @returns The line, or undefined where the card draws none.
  */
 export function originLine(
   medium: Pick<MediumCard, "requester" | "requesters" | "ladder" | "droppedByHand" | "season">,
+  ofShow = false,
 ): string | undefined {
   // A request of a known season says which; every other wording is the same line for every row.
   const worded = (via: string, name: string | undefined) =>
-    via === "request" && medium.season != null
+    via === "request" && ofShow ? i18next.t("surfaces.card.requester.asked", { name })
+      : via === "request" && medium.season != null
       ? i18next.t("surfaces.card.requester.requestOfSeason", { name, season: medium.season })
       : i18next.t(`surfaces.card.requester.${via}`, { name });
   const names = (list: readonly { name: string; removed?: boolean }[]) =>
@@ -674,7 +677,7 @@ function plexSaid(match: NonNullable<MediumCard["plexMatch"]>, title: string): s
  * @param check The check, where the card serves one.
  * @returns The sentence.
  */
-function plexCheckSaid(check: Schemas["PlexCheck"] | undefined): string {
+export function plexCheckSaid(check: Schemas["PlexCheck"] | undefined): string {
   if (check === undefined) return i18next.t("surfaces.card.plexChecking");
   const since = timeOfDay(check.since);
   return check.until === undefined
@@ -746,6 +749,113 @@ function withRemarks(medium: MediumCard, reason: string | undefined): string | u
 }
 
 /**
+ * A card's ladder, drawn, or null for a card that has none.
+ *
+ * @param medium The medium.
+ * @returns What the card draws of it.
+ */
+function ladderDrawn(medium: MediumCard) {
+  return medium.ladder ? ladderMarkup(medium.ladder, medium.plexMatch,
+    medium.foundNothing === true ? nothingToTakeWord(medium, i18next.t) : null) : null;
+}
+
+/**
+ * What a card says of where it stands, in plain words.
+ *
+ * @param medium The medium.
+ * @param onLadder Its ladder, drawn.
+ * @returns The sentence, or undefined for a card that has nothing to say beside its step.
+ */
+function sentenceOf(medium: MediumCard, onLadder: ReturnType<typeof ladderDrawn>): string | undefined {
+  if (medium.closure) return closureWords(medium.closure);
+  if (medium.plexMatch) return plexSaid(medium.plexMatch, medium.title);
+  // ANOTHER FILM WAS TAKEN: « Téléchargé » under the asked title said it was that one.
+  if (medium.takenInstead) return i18next.t("surfaces.card.takenInstead", { taken: medium.takenInstead });
+  if (onLadder?.setAside) return onLadder.setAside;
+  // A STEP THAT FAILED says which step (B-671): a card of « À traiter » always
+  // says its cause, never nothing — and the step outranks the bare token
+  // `step_error` its rung carries (K4b-G8).
+  // STOPPED ON PURPOSE IS NO FAILURE: it says so, and by whom.
+  if (medium.failedReason != null && isStop(medium.failedReason)) return stopInWords(medium.failedReason, medium.failedStep);
+  if (medium.failedStep) return failedStepSaid(medium.failedStep, medium.failedReason);
+  // THE RELEASE HE PICKED WAS NOT TAKEN, AND WHY: the limit, on the card, never in the log alone.
+  if (medium.pickHeld) return heldPickSentence(medium.pickHeld, i18next.t) ?? "";
+  if (onLadder?.reason) return onLadder.reason;
+  // FILED, AND PLEX HAS NOT AGREED YET: the card stays on « En cours » and says what it waits on.
+  if (medium.ladder && plexCheckOwed(medium)) return plexCheckSaid(medium.plexCheck);
+  // A REFUSED IDENTIFIER IS THE BLOCK'S CAUSE ([888]): the card stood in « À traiter » with no word.
+  if (medium.trackerKeyRefused === true) return i18next.t("surfaces.card.trackerKeyRefused");
+  // FOUND AND NOT TAKEN, or taken and lost: what stopped it, until a search says its own verdict.
+  if (medium.grabFailed) return grabFailedSentence(medium.grabFailed, i18next.t) ?? "";
+  // A FILM THAT IS NOT OUT YET (row 813): the date and that no search runs before it, never « rien trouvé »
+  // for a film no tracker can hold.
+  if (medium.releaseDate)
+    return i18next.t("surfaces.card.awaitedRelease", { date: dateLabel(medium.releaseDate) ?? medium.releaseDate });
+  if (medium.releaseUndated && !medium.foundNothing) return awaitedUndatedSentence(medium);
+  // NO NEXT SEARCH IS PROMISED WHERE NONE IS SCHEDULED: the row's due date is only when the pass
+  // would take it, and « à la prochaine passe » beside « Recherche automatique : arrêtée » was a lie.
+  return medium.foundNothing
+    ? searchVerdict(medium.searchStopped === true ? null : medium.nextSearchAt, medium.allFiltered === true, medium.searchRefusals)
+    : undefined;
+}
+
+/**
+ * The state chip a card wears.
+ *
+ * A FILM NOT RELEASED YET HAS NOT STARTED: « recherche sur les trackers · 2 sur 8 » said a search under way over a
+ * film no tracker can hold. Its chip says it is not out, its sentence the date, and no ladder is drawn.
+ *
+ * @param medium The medium.
+ * @param onLadder Its ladder, drawn.
+ * @returns The chip, or null for a card in no state.
+ */
+function chipOf(medium: MediumCard, onLadder: ReturnType<typeof ladderDrawn>): { tone: string; label: string } | null {
+  // « CLOS », in the neutral tone: nothing runs, nothing waits on him.
+  if (medium.closure) return { tone: CLOSED_TONE, label: i18next.t("surfaces.ladder.closed") };
+  if (awaitsRelease(medium)) return { tone: UPCOMING_TONE, label: i18next.t("surfaces.ladder.notReleased") };
+  if (onLadder) return onLadder.chip;
+  return medium.chip ? { tone: medium.chip.tone, label: medium.chip.text } : null;
+}
+
+/** Where an acquisition stands, in its card's own words. */
+export type CardStanding = { state: string | null; figure: string | undefined; sentence: string | undefined };
+
+/**
+ * Where a card stands, for a surface that lists it without drawing it: the very words its card says.
+ *
+ * @param medium The medium.
+ * @returns Its chip's words, its figure where its ladder still counts, and its sentence.
+ */
+export function cardStanding(medium: MediumCard): CardStanding {
+  const onLadder = ladderDrawn(medium);
+  return {
+    state: chipOf(medium, onLadder)?.label ?? null,
+    figure: medium.closure || awaitsRelease(medium) ? undefined : onLadder?.fraction,
+    sentence: sentenceOf(medium, onLadder),
+  };
+}
+
+/**
+ * What a card's strip leads to: the journey of the very acquisition it draws, never another season's.
+ *
+ * @param medium The medium.
+ * @param item The season, the episode or the folder the card is named by.
+ * @param step What its chip says.
+ * @param figure Its step's figure.
+ * @returns The act, or undefined for a card no journey is served for yet.
+ */
+function stripAct(medium: MediumCard, item: string | undefined, step: string | undefined, figure: string | undefined) {
+  const journey = ladderIdOf({ journeyId: medium.journeyId ?? null, acquisitionId: medium.acquisitionId ?? null });
+  if (journey === null) return undefined;
+  const named = [medium.title, item].filter(Boolean).join(" ");
+  return {
+    label: i18next.t("surfaces.card.journeyOf", { named, where: [step, figure].filter(Boolean).join(", ") }),
+    icon: icons.right,
+    attributes: { "data-journey": journey },
+  };
+}
+
+/**
  * One medium's card.
  *
  * TWO DIFFERENT ABSENCES, never merged: `withoutPoster` says there is no artwork, a
@@ -764,10 +874,9 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
   const artworkMarkup = medium.withoutPoster
     ? `<span class="${posterFallback()}" data-part="card/poster-fallback"><b>${escapeMarkup(initials(title))}</b></span>`
     : posterArtworkMarkup(posterArtwork(icons, medium.poster, title, medium.k));
-  const onLadder = medium.ladder ? ladderMarkup(medium.ladder, medium.plexMatch,
-    medium.foundNothing === true ? nothingToTakeWord(medium, i18next.t) : null) : null;
-  // A FILM NOT RELEASED YET HAS NOT STARTED: « recherche sur les trackers · 2 sur 8 » said a search under way over a
-  // film no tracker can hold. Its chip says it is not out, its sentence the date, and no ladder is drawn.
+  const onLadder = ladderDrawn(medium);
+  const chip = chipOf(medium, onLadder);
+  const sentence = sentenceOf(medium, onLadder);
   const awaited = awaitsRelease(medium);
   const footOptions = foot === undefined ? [] : Array.isArray(foot) ? foot : [foot];
   // THE SEASON NAMES THE CARD where no line is served: v1 sends the season and the episode, never
@@ -813,48 +922,15 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     // said when it was still running.
     reason: beforeLacks(medium, withRemarks(medium, afterNotAsked(medium, medium.closure
       ? closureMarkup(medium.closure)
-      : medium.plexMatch
-      ? escapeMarkup(plexSaid(medium.plexMatch, title))
-      // ANOTHER FILM WAS TAKEN: « Téléchargé » under the asked title said it was that one.
-      : medium.takenInstead
-      ? escapeMarkup(i18next.t("surfaces.card.takenInstead", { taken: medium.takenInstead }))
-      : onLadder?.setAside
-      ? escapeMarkup(onLadder.setAside)
-      : medium.reason
+      // THE LINE ITS TAB WROTE, over everything but a stop only a person answers.
+      : medium.reason && !medium.plexMatch && !medium.takenInstead && !onLadder?.setAside
       ? richTextMarkup(medium.reason)
-      // A STEP THAT FAILED says which step (B-671): a card of « À traiter » always
-      // says its cause, never nothing — and the step outranks the bare token
-      // `step_error` its rung carries (K4b-G8).
-      // STOPPED ON PURPOSE IS NO FAILURE: it says so, and by whom.
-      : medium.failedReason != null && isStop(medium.failedReason) ? escapeMarkup(stopInWords(medium.failedReason, medium.failedStep))
-      : medium.failedStep ? escapeMarkup(failedStepSaid(medium.failedStep, medium.failedReason))
-      // THE RELEASE HE PICKED WAS NOT TAKEN, AND WHY: the limit, on the card, never in the log alone.
-      : medium.pickHeld ? escapeMarkup(heldPickSentence(medium.pickHeld, i18next.t) ?? "")
-      : onLadder?.reason ? escapeMarkup(onLadder.reason)
-      // FILED, AND PLEX HAS NOT AGREED YET: the card stays on « En cours » and says what it waits on.
-      : medium.ladder && plexCheckOwed(medium) ? escapeMarkup(plexCheckSaid(medium.plexCheck))
-      // A REFUSED IDENTIFIER IS THE BLOCK'S CAUSE ([888]): the card stood in « À traiter » with no word.
-      : medium.trackerKeyRefused === true ? escapeMarkup(i18next.t("surfaces.card.trackerKeyRefused"))
-      // FOUND AND NOT TAKEN, or taken and lost: what stopped it, until a search says its own verdict.
-      : medium.grabFailed ? escapeMarkup(grabFailedSentence(medium.grabFailed, i18next.t) ?? "")
-      // NO NEXT SEARCH IS PROMISED WHERE NONE IS SCHEDULED: the row's due date is only when the pass
-      // would take it, and « à la prochaine passe » beside « Recherche automatique : arrêtée » was a lie.
-      // A FILM THAT IS NOT OUT YET (row 813): the date and that no search runs before it, never « rien trouvé »
-      // for a film no tracker can hold.
-      : medium.releaseDate
-      ? escapeMarkup(i18next.t("surfaces.card.awaitedRelease", { date: dateLabel(medium.releaseDate) ?? medium.releaseDate }))
-      : medium.releaseUndated && !medium.foundNothing ? escapeMarkup(awaitedUndatedSentence(medium))
-      : medium.foundNothing
-      ? escapeMarkup(searchVerdict(medium.searchStopped === true ? null : medium.nextSearchAt, medium.allFiltered === true, medium.searchRefusals))
-      : undefined))),
+      : sentence === undefined ? undefined : escapeMarkup(sentence)))),
     overview: medium.overview,
     // A CLOSED TUNNEL DRAWS NO LADDER POSITION (row 869): « 5 sur 8 » and a red stopped cell beside « clos » read
     // as a failure still running. It reads « clos » and its closure's sentence; the ladder stays in its journey.
     fraction: medium.closure || awaited ? undefined : onLadder ? onLadder.fraction : medium.f,
-    // « CLOS », in the neutral tone: nothing runs, nothing waits on him.
-    chip: medium.closure ? { tone: CLOSED_TONE, label: i18next.t("surfaces.ladder.closed") }
-      : awaited ? { tone: UPCOMING_TONE, label: i18next.t("surfaces.ladder.notReleased") }
-      : onLadder ? onLadder.chip : medium.chip ? { tone: medium.chip.tone, label: medium.chip.text } : null,
+    chip,
     rating: medium.note != null ? String(medium.note) : undefined,
     // THE VOSTFR EXCEPTION IS SAID ON ITS CARD: every other acquisition is French only.
     caption: [medium.caption, medium.subtitlesAccepted === true ? i18next.t("surfaces.card.subtitlesAccepted") : null]
@@ -865,6 +941,8 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     requester: originLine(medium),
     // THE LADDER IS THE ONE STRIP: the card carries no five positions of its own (K4b-G2).
     strip: medium.closure || awaited ? undefined : onLadder?.strip,
+    // THE STRIP OPENS ITS OWN CARD'S JOURNEY (operator, 2026-12-30): one card a season, one journey a card.
+    stripAct: medium.closure || awaited || !onLadder ? undefined : stripAct(medium, line, chip?.label, onLadder.fraction),
     // HOW MUCH OF THE COPY IS DONE, under the sentence that says it.
     progress: medium.closure || awaited ? undefined : onLadder?.progress,
     foot: footOptions.length === 0

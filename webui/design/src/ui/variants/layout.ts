@@ -378,6 +378,9 @@ export const comingSoon = cva(
 /** The words of an action whose mention stands at its far end: they take what the mention leaves, from the left. */
 export const mentionedAction = cva("flex-1 min-w-0 text-left");
 
+/** What an action leads to, under its words: the quieter line of the two. */
+export const actionDetail = cva("block mt-1 text-2 font-normal leading-[1.4] text-muted-foreground");
+
 /** The sheet's actions. `secondary` separates what is not the main path. */
 export const sheetActions = cva("sheetacts flex flex-col gap-3 mt-2 mx-0", {
   variants: {
