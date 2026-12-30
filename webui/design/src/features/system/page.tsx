@@ -35,7 +35,8 @@ import { guidance } from "../../ui/variants/layout";
 import { FactRows, type FactRow } from "../../ui/fact-rows";
 import { QueuedActs } from "../../ui/queued-acts";
 import { TopicRow } from "../../ui/topic-row";
-import { dependencyRows, diskRow, errorRows, indexRow, schedulerRow, serviceRow, sourceRow } from "./compose";
+import { dependencyRows, diskRow, errorRows, indexRow, schedulerRow, serviceRow, sourceRow, unavailableRow } from "./compose";
+import { AttentionBlock } from "./attention";
 import { useRecommendationSources } from "../../lib/recommendation-sources";
 
 /**
@@ -142,19 +143,16 @@ export const SystemPage = memo(function SystemPage(): ReactElement | null {
     if (read.data === undefined && !read.isError) return <Reading />;
     return facts(
       read.isError
-        ? [{
-            label: t("screens.system.unavailableLabel"),
-            tone: "alert",
-            value: t("screens.system.unavailable"),
-            secondaryLine: t(`screens.system.unavailableLine.${section}`),
-          }]
+        ? [unavailableRow(section)]
         : rows,
     );
   }
 
   return (
     <>
-      <h2 className={sectionHeading()} data-part="heading">{t("screens.system.services")}</h2>
+      <AttentionBlock />
+
+      <h2 className={sectionHeading()} data-part="heading" data-section="services" tabIndex={-1}>{t("screens.system.services")}</h2>
       {state.fault && services.data ? facts(servicesDown(SERVICES).map(serviceRow)) : factsOf(services, "services", lines.services)}
 
       <h2 className={sectionHeading()} data-part="heading">{t("screens.system.schedulers")}</h2>
@@ -176,7 +174,7 @@ export const SystemPage = memo(function SystemPage(): ReactElement | null {
       <h2 className={sectionHeading()} data-part="heading" data-section="disks" tabIndex={-1}>{t("screens.system.disks")}</h2>
       {factsOf(disks, "disks", lines.disks)}
 
-      <h2 className={sectionHeading()} data-part="heading">{t("screens.system.index")}</h2>
+      <h2 className={sectionHeading()} data-part="heading" data-section="index" tabIndex={-1}>{t("screens.system.index")}</h2>
       {factsOf(index, "index", lines.index)}
       <button className={crossReference()} data-part="cross-reference" data-page="maint">
         {t("screens.system.toMaintenance")}

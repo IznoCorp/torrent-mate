@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 
 import pytest
@@ -21,6 +21,7 @@ from personalscraper.app.trackers.downloads import (
     DownloadsRead,
     DownloadState,
 )
+from personalscraper.app.trackers.held_poster import media_in
 from personalscraper.app.trackers.media import composed_title, wanted_by_hash
 from personalscraper.app.trackers.pairs import CrossSeedPairView, PairsRead, TorrentCrossSeed
 from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind
@@ -38,9 +39,11 @@ from personalscraper.conf.staging import find_ingest_dir, staging_path
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite import apply_migrations, open_db
 from personalscraper.core.tags import SEED_ONLY, SEED_PURE
+from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 from tests._store_chains import ACQUIRE_CHAIN, chain_upto
 from tests.fixtures.acquire_rows import file_journey, place_journey
 from tests.fixtures.torrent_scope import SCOPE, SCOPED_TORRENT_CONFIG
+from tests.unit.app.library.world import FixtureIndex
 from tests.unit.app.trackers.read_fixtures import (
     FLOOR_S,
     HASH_A,
@@ -109,7 +112,13 @@ def config(test_config: Config) -> Config:
     return built
 
 
-def _read(config: Config, stores: Stores, tunnels: TunnelRepository, client: FakeClient | None) -> Downloads:
+def _read(
+    config: Config,
+    stores: Stores,
+    tunnels: TunnelRepository,
+    client: FakeClient | None,
+    media_in: Callable[[Iterable[str]], Mapping[str, IndexItem]] | None = None,
+) -> Downloads:
     """Read the downloads at the tests' clock.
 
     Args:
@@ -117,6 +126,7 @@ def _read(config: Config, stores: Stores, tunnels: TunnelRepository, client: Fak
         stores: The stores.
         tunnels: The tunnels.
         client: The download client, ``None`` for none configured.
+        media_in: Reads the medium of each library folder.
 
     Returns:
         The read.
@@ -129,6 +139,7 @@ def _read(config: Config, stores: Stores, tunnels: TunnelRepository, client: Fak
         pairs=PairsRead(tunnels, lambda: ()),
         switches=lambda: config,
         clock=lambda: float(NOW),
+        media_in=media_in,
     )
     return read.read()
 
@@ -420,6 +431,78 @@ def test_else_the_torrents_name(config: Config, stores: Stores, tunnels: TunnelR
     assert rows[0].ids is None
     assert rows[0].poster is None
     assert rows[0].folder is None
+
+
+def _library(tmp_path: Path) -> Callable[[Iterable[str]], Mapping[str, IndexItem]]:
+    """Build a library holding a show, a film, and a folder two titles share.
+
+    Args:
+        tmp_path: Pytest's temporary directory.
+
+    Returns:
+        The application's read of which medium a folder holds.
+    """
+    index = FixtureIndex(tmp_path / "library.db")
+    index.mount(1, Path("/Volumes/Disk/medias"))
+    index.episodes(index.item("Harbour", kind="show", tvdb="101"), 1, [1], folder="series/Harbour (2020)/Saison 01")
+    index.movie_file(index.item("Heat", tmdb="949"), "films/Heat (1995)")
+    for number in ("1", "2"):
+        index.movie_file(index.item("Twice", tmdb=number), "films/Twice (2001)")
+    index.conn.commit()
+    return lambda folders: media_in(LibraryIndex(index.path), folders)
+
+
+def test_else_the_library_folder_it_was_filed_in(
+    config: Config, stores: Stores, tunnels: TunnelRepository, tmp_path: Path
+) -> None:
+    """A torrent filed before the journeys were kept is the medium of the folder its seeding record names."""
+    held = {
+        "a" * 40: ("Harbour.S01E02.1080p.WEB", "series/Harbour (2020)"),
+        "b" * 40: ("Harbour.INTEGRALE.1080p.WEB", "series/Harbour (2020)"),
+        "c" * 40: ("Heat.1995.1080p", "films/Heat (1995)"),
+    }
+    for info_hash, (_name, folder) in held.items():
+        stores.obligation(info_hash, dispatched_path=f"/Volumes/Disk/medias/{folder}")
+    client = FakeClient([entry(info_hash, name=name) for info_hash, (name, _folder) in held.items()])
+
+    rows = _read(config, stores, tunnels, client, _library(tmp_path)).downloads
+
+    show, film = MediaRef(tvdb_id=101), MediaRef(tmdb_id=949)
+    assert [(row.name, row.title, row.kind, row.season, row.episode, row.ids) for row in rows] == [
+        ("Harbour.S01E02.1080p.WEB", "Harbour", "episode", 1, 2, show),
+        ("Harbour.INTEGRALE.1080p.WEB", "Harbour", "season", None, None, show),
+        ("Heat.1995.1080p", "Heat", "movie", None, None, film),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "folders"),
+    [
+        ("Harbour.S01.1080p.WEB", ()),  # no record
+        ("Harbour.S01.1080p.WEB", (None,)),  # a record that names no folder
+        ("Harbour.S01.1080p.WEB", ("series/Harbour (2020)", None)),  # half of it is known by nothing
+        ("Pack.2024.1080p", ("films/Heat (1995)", "series/Harbour (2020)")),  # filed as several media
+        ("Twice.2001.1080p", ("films/Twice (2001)",)),  # a folder two titles hold
+        ("Gone.2001.1080p", ("films/Gone (2001)",)),  # a folder the library holds no more
+        ("Heat.S01.1080p", ("films/Heat (1995)",)),  # a season is no film
+    ],
+)
+def test_on_a_doubt_the_folder_names_nothing(
+    config: Config,
+    stores: Stores,
+    tunnels: TunnelRepository,
+    tmp_path: Path,
+    name: str,
+    folders: tuple[str | None, ...],
+) -> None:
+    """The torrent keeps its own name and no medium: a wrong poster is worse than none."""
+    for tracker, folder in zip(("c411", "other"), folders, strict=False):
+        path = None if folder is None else f"/Volumes/Disk/medias/{folder}"
+        stores.obligation(HASH_A, tracker=tracker, dispatched_path=path)
+
+    (row,) = _read(config, stores, tunnels, FakeClient([entry(HASH_A, name=name)]), _library(tmp_path)).downloads
+
+    assert (row.title, row.ids) == (name, None)
 
 
 def test_a_pack_of_several_seasons_is_a_season_pack_numbering_none(

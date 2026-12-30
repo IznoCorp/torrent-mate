@@ -48,6 +48,7 @@ const screen = vi.hoisted(() => ({ phase: "error" }));
 vi.mock("../../lib/store-access", () => ({
   useUiState: () => ({ phase: screen.phase, scen: "" }),
   useStoreContent: () => 0,
+  store: { read: () => ({ state: {} }) },
 }));
 
 /** The visible text of an element, whitespace folded. */

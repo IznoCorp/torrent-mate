@@ -13,6 +13,7 @@ import { useUiState } from "../../lib/store-access";
 import { emptyNote, section } from "../../ui/variants";
 import { alertOf, bindsEntry, useDownloads, useObligations, useTrackers } from "./queries";
 import { codesOf, legendOf, owedBy, torrentItemMarkup } from "./torrent-card";
+import { torrentFilters, torrentsInView } from "./torrents-in-view";
 import { Legend } from "../../ui/legend";
 
 /**
@@ -58,11 +59,13 @@ export function TorrentsTab(): ReactElement {
     return <Markup className={emptyNote()} data-part="client-unavailable" html={emptyNoteMarkup(title, body)} />;
   }
   const alert = alertOf(trackers ?? [], downloads.downloads, obligations.items);
-  const tracker = typeof state.trackersFilter === "string" ? state.trackersFilter : "";
-  const entries = tracker === "" ? downloads.downloads : downloads.downloads.filter((entry) => entry.tracker === tracker);
+  const filters = torrentFilters(state);
+  const entries = torrentsInView(downloads.downloads, filters);
   if (entries.length === 0) {
-    // TWO SENTENCES, never one: nothing anywhere is not nothing on this tracker.
-    const [title, body] = tracker === ""
+    // A SENTENCE EACH, never one: nothing anywhere is not nothing on this tracker, nor none whose obligation is over.
+    const [title, body] = filters.obligation !== "" && downloads.downloads.length > 0
+      ? [t("screens.torrents.obligationFilter.empty"), t("screens.torrents.obligationFilter.emptyBody")]
+      : filters.tracker === ""
       ? [t("screens.torrents.empty"), t("screens.torrents.emptyBody")]
       : [t("screens.torrents.emptyFiltered"), t("screens.torrents.emptyFilteredBody")];
     return (

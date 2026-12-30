@@ -377,8 +377,8 @@
         "line": "Les disques, les dossiers, et la catégorie dans laquelle chaque média atterrit."
       },
       "nommage": {
-        "title": "Qualité des fichiers et dossiers de tri",
-        "line": "Les codecs, la résolution, les tailles et les pistes voulus dans la médiathèque, et les sous-dossiers de la zone de tri."
+        "title": "Recommandations d'encodage et dossiers de tri",
+        "line": "Ce qui fait conseiller de réencoder un fichier, et les sous-dossiers de la zone de tri. Ce qui est téléchargé suit le profil de qualité et le classement des releases."
       },
       "acquisition": {
         "title": "Ce qu'on va chercher",
@@ -941,6 +941,15 @@
       "selectorCountOff": "{{count}} · {{state}}",
       "legendBreached": "En infraction",
       "selectorMeta": "Chaque tracker avec le nombre de ses torrents dans le client.",
+      "obligationFilter": {
+        "title": "Afficher les torrents selon leur obligation",
+        "meta": "Le nombre de torrents et la place qu'ils occupent.",
+        "all": "Toutes les obligations",
+        "done": "Obligation terminée",
+        "open": "Obligation non terminée",
+        "empty": "Aucun torrent dans ce cas.",
+        "emptyBody": "« Toutes les obligations » lève le filtre."
+      },
       "crossSeedOf": "cross-seed de {{title}}",
       "crossSeedActive_one": "cross-seed actif sur {{count}} tracker",
       "crossSeedActive_other": "cross-seed actif sur {{count}} trackers",
@@ -1421,6 +1430,7 @@
     },
     "system": {
       "errorSubject": "l'état de la machine",
+      "attention": "À regarder",
       "services": "Services",
       "schedulers": "Planificateurs",
       "schedulerLead": "Un planificateur entre deux passages n'est pas arrêté.",
@@ -1471,6 +1481,7 @@
       "lockStaleLine": "Le processus qui l'a pris ne tourne plus ; le superviseur le constate à son prochain passage.",
       "pauseSentinel": "Pause",
       "tmpOrphans": "Entrées temporaires",
+      "orphansCounting": "comptage en cours",
       "orphansNone": "aucune",
       "orphansFound_one": "une entrée est restée",
       "orphansFound_other": "{{count}} entrées sont restées",
@@ -1858,7 +1869,13 @@
         "asked": "demandés",
         "rc": "code de sortie",
         "skipped_covered": "couverts par une saison demandée",
-        "unverified": "recherches non abouties (tracker injoignable)",
+        "unverified": "recherches non abouties",
+        "unverified_no_seeders": "recherches sans aucune source pour les releases trouvées",
+        "unverified_key_refused": "recherches refusées, clé du tracker à remplacer",
+        "unverified_not_asked": "recherches sans aucun tracker à interroger",
+        "unverified_silent": "recherches restées sans réponse des trackers",
+        "unverified_partly": "recherches avec une partie des trackers sans réponse",
+        "unverified_failed": "recherches interrompues par une autre erreur",
         "abandoned": "saisons reprises épisode par épisode",
         "skipped": "laissés tels quels",
         "absorbed": "épisodes couverts par une saison demandée",
@@ -2295,6 +2312,7 @@
       "askNotSearched_one": "pas encore cherchée",
       "askNotSearched_other": "pas encore cherchées",
       "followedSince": "suivi depuis le ",
+      "nextEpisodeOn": "prochain épisode le {{date}}",
       "paused": "en pause",
       "emptyNoFollows": "Aucun suivi.",
       "emptyNoFollowsBodyBefore": "Le ",
@@ -4663,6 +4681,7 @@
       "searchNow": "Chercher maintenant",
       "seeSheet": "Voir la fiche",
       "seeJourney": "Voir le parcours",
+      "nextEpisode": "Prochain épisode le {{date}}.",
       "noSeasonData": "Aucune donnée de saison connue pour cette série.",
       "catalogueAiredUnknown": "Catalogue connu : {{catalogue}}. Le nombre d'épisodes diffusés n'est pas connu.",
       "otherRelease": "Chercher une autre release",
