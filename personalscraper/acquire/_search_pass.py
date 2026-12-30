@@ -16,11 +16,13 @@ moved bodies keep resolving ``self._store`` / ``self._orchestrator`` /
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from datetime import date
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire._pass_gates import MOST_PROFILE_MOVES, PassGatesMixin
 from personalscraper.acquire._search_record import SearchRecordMixin, refusals_of, set_aside_of
+from personalscraper.acquire.arriving import read_arriving
 from personalscraper.acquire.cadence import is_past_cutoff
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_GONE,
@@ -179,6 +181,9 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         # cadence would hold back is absorbed now rather than at its next turn.
         if SeasonRecovery(self._store).absorb_if_covered(item, event_bus=self._event_bus, door="search"):
             return "absorbed"
+
+        if self._comes_already(item, door="search"):
+            return "skipped"
 
         gate = self._apply_cadence_gates(item, now, cadence=cadence, at_once=at_once)
         if gate != "proceed":
@@ -340,6 +345,11 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
                 season=item.season,
                 reason="library_unread" if held is None else "mostly_held",
             )
+            return False
+        coming = read_arriving(self._store, self._on_its_way)
+        if any(coming.holds_back(replace(item, id=None, episode=one)) for one in held.missing or ()):
+            # Its pack would bring again what comes already: the season is judged anew once that is filed.
+            log.info("acquire.service.season_escalation_refused", season=item.season, reason="already_coming")
             return False
         season_probed.add(key)
         return self._probe_season_pack(item, profile, self._tried_by(ended))

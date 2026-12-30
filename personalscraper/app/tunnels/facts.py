@@ -31,6 +31,7 @@ from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
+from personalscraper.acquire.arriving import read_arriving
 from personalscraper.acquire.cadence import Cadence
 from personalscraper.acquire.desired import accepts_subtitles, cadence_from_json, effective_cadence
 from personalscraper.acquire.domain import HOLD_REASONS, OPEN_WANTED_STATUSES, FollowCard, WantedItem, grab_failure_of
@@ -61,6 +62,7 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire._stall_watch import ReplacementWithheld
+    from personalscraper.acquire.arriving import ReadsArriving
     from personalscraper.acquire.domain import FollowedSeries
     from personalscraper.acquire.ratio_cost import RatioCost
     from personalscraper.api.torrent._base import TorrentItem
@@ -189,6 +191,7 @@ class AcquireFacts:
         searches: Callable[[], Mapping[int, float]] | None = None,
         titles: OneTitle | None = None,
         today: Callable[[], date] = date.today,
+        on_its_way: ReadsArriving | None = None,
     ) -> None:
         """Bind the facts to the stores they read.
 
@@ -212,7 +215,9 @@ class AcquireFacts:
             titles: The titles the library says (row 811): a card whose medium the library holds reads the
                 library's title. Without it every card reads its follow's.
             today: Today's date, which a film's release date is read against (row 813).
+            on_its_way: Reads what comes already: the request it answers has no card of its own. Without it, each has.
         """
+        self._on_its_way = on_its_way
         self._titles = titles
         self._today = today
         self._open_store = open_store
@@ -275,6 +280,11 @@ class AcquireFacts:
                 ),
                 store.wanted.ids_with_grab_reason(HOLD_REASONS),
             )
+            # WHAT A TORRENT ADDED BY HAND BRINGS is that journey's card, alone: no pass searches its request. Unread,
+            # the request's card stays.
+            coming = read_arriving(store, self._on_its_way)
+            if not coming.unread:
+                kept = [item for item in kept if item.grabbed_hash is not None or not coming.holds_back(item)]
             owned = self._owned(store, kept)
             queued, searches = self._queued(), self._searched()
             return [replace(self._of(store, item, queued, searches), owned=item.id in owned) for item in kept]

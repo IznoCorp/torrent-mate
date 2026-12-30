@@ -567,6 +567,7 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
                 config=config,
                 journeys=FilmJourneys(config.app_db_path),
                 ended_shows=EndedShows.for_environment(config, settings),
+                on_its_way=acquire.on_its_way,
             )
             if job.kind in (JobKind.DETECT, JobKind.PRIME, JobKind.CHECK)
             else None

@@ -22,6 +22,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire._season_fallback import fall_back_to_episodes
+from personalscraper.acquire.arriving import read_arriving
 from personalscraper.acquire.cadence import is_due_by_cadence, is_past_cutoff
 from personalscraper.acquire.cost_limits import cost_limits_of
 from personalscraper.acquire.desired import (
@@ -38,6 +39,7 @@ from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.arriving import ReadsArriving
     from personalscraper.acquire.cadence import Cadence
     from personalscraper.acquire.service import _GateVerdict
     from personalscraper.conf.models.config import Config
@@ -72,6 +74,30 @@ class PassGatesMixin:
     _config: Config
     #: What the library holds; ``None`` when the caller has no reader of it.
     _ownership: OwnershipChecker | None
+    #: What comes already; ``None`` when the caller knows no journey.
+    _on_its_way: ReadsArriving | None
+
+    def _comes_already(self, item: WantedItem, *, door: str) -> bool:
+        """Say whether what a request asks comes already, so that no pass searches it nor takes a release for it.
+
+        Asked just before the row is claimed: a torrent added by hand arrives while a pass runs. The row is left as
+        it is; the sweep closes it once the library holds its medium, and a later pass takes it should the journey
+        end without filing it. A row holding a torrent is the reconciliation's.
+
+        Args:
+            item: The queued row.
+            door: The pass that asks (``"search"`` or ``"grab"``), logged.
+
+        Returns:
+            Whether it does; ``True`` too when what comes could not be read.
+        """
+        if self._on_its_way is None or item.grabbed_hash is not None:
+            return False
+        lacking = self._missing_of(item) if item.kind == "season" else None
+        if not read_arriving(self._store, self._on_its_way).holds_back(item, lacking=lacking):
+            return False
+        log.info("acquire.service.already_coming", door=door, wanted_id=item.id, kind=item.kind, season=item.season)
+        return True
 
     def _apply_cutoff_gate(self, item: WantedItem, now: int, *, cadence: Cadence) -> _GateVerdict:
         """Recover a stale claim, then fall a season past the cutoff back (BOTH passes).

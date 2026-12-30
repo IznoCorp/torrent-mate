@@ -38,6 +38,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import TYPE_CHECKING, Literal, Protocol
 
+from personalscraper.acquire.arriving import ArrivingRead
 from personalscraper.acquire.desired import (
     ProfileOverride,
     accepts_subtitles,
@@ -2170,7 +2171,7 @@ class FollowService:
             next_air_date=next_air,
             searches=self._searches(store, row, added_at),
             # NO SEARCH IS PROMISED BEFORE THE RELEASE: the pass leaves the film alone until its date.
-            next_search_at=None if awaited is not None else self._next_search_at(store, row, card),
+            next_search_at=None if awaited is not None else self._next_search_at(store, row, card, coming),
             all_filtered=self._all_filtered(store, row),
             search_inconclusive=self._search_inconclusive(store, row),
             ask_counts=asks,
@@ -2601,7 +2602,9 @@ class FollowService:
             ),
         )
 
-    def _next_search_at(self, store: AcquireStore, row: FollowedSeries, card: FollowCard | None) -> int | None:
+    def _next_search_at(
+        self, store: AcquireStore, row: FollowedSeries, card: FollowCard | None, coming: Coming = NOTHING_COMING
+    ) -> int | None:
         """When the search pass takes the follow's waiting rows again: the first pass that finds one due.
 
         The pass gates EVERY row by its own tier (the follow's override first), so the scheduler's next fire
@@ -2614,14 +2617,19 @@ class FollowService:
             store: The open acquire store.
             row: The follow's row.
             card: Its card facts: a film's release, which it is searched every day after.
+            coming: What is on its way to the library: no pass searches it again.
 
         Returns:
             The instant, epoch seconds; ``None`` as described on :attr:`FollowView.next_search_at`.
         """
         if self._cadence is None or not row.active:
             return None
+        arriving = ArrivingRead(store, coming)
         waiting = [
-            item for kind in _ROW_KINDS for item in self._rows(store, row, kind) if item.status == _WAITING_ON_SEARCH
+            item
+            for kind in _ROW_KINDS
+            for item in self._rows(store, row, kind)
+            if item.status == _WAITING_ON_SEARCH and not arriving.holds_back(item)
         ]
         if not waiting or not all(item.searched for item in waiting):
             return None
@@ -2662,6 +2670,8 @@ class FollowService:
             status, outcome, found = select_wanted_facts(
                 (item.id or 0, item.status, item.last_search_outcome, item.last_search_found) for item in films
             )
+            if ArrivingRead(store, coming).holds_back(_film_want(row, films)):
+                status = "grabbed"  # added by hand, its journey not ended: it comes, as a release taken does
             return (
                 derive_movie_status(
                     active=row.active,
