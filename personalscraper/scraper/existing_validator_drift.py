@@ -198,7 +198,7 @@ def verify_tvshow_scrape_drift(
        from the current policy (e.g. "Top Chef (France) (2010)" vs the
        TVDB canonical "Top Chef (2010)").
     3. Every video file under ``Saison XX/`` matches
-       ``S\d{2}E\d{2} - .+\.ext`` — a title segment is required. A bare
+       ``S\d{2}E\d{2,4} - .+\.ext`` (a year-numbered season has four digits) — a title segment is required. A bare
        ``SxxExx.ext`` indicates a legacy title-less fallback that must be
        upgraded to the synthetic-title form.
     4. Every episode video has a sibling ``.nfo`` with the same stem, the specials apart: one kept under its own

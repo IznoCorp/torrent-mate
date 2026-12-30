@@ -3222,7 +3222,7 @@
           "stopped": "Une correction de ce fichier s'est arrêtée en cours de route : dans « Corrections récentes », annulez-la, ou fermez-la si elle ne peut plus l'être.",
           "other_medium": "La fiche (NFO) du dossier de cette série désigne une autre série : rien n'y est écrit.",
           "name_too_long": "Le nouveau nom est trop long pour un disque.",
-          "number_unreadable": "Un numéro à partir de 1000 n'est pas relu dans un nom de fichier."
+          "number_unreadable": "Un numéro à partir de 10000 n'est pas relu dans un nom de fichier."
         },
         "left_one": "Reste sous son nom, car rien ne dit qu'il va avec cette vidéo : {{names}}.",
         "left_other": "Restent sous leur nom, car rien ne dit qu'ils vont avec cette vidéo : {{names}}.",
