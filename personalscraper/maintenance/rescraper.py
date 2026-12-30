@@ -976,13 +976,8 @@ def _rescrape_item(
                         downloaded += _repair_episode_images(media_dir, repair_episode, lacking)
                 failures.extend(StepReason(one.code, {"name": title, **one.params}) for one in lacking)
             # An image that exists nowhere is said among the reasons and fails nothing; one that may exist and is not
-            # there does. The specials are listed nowhere: nobody can be asked for theirs.
-            refused = [
-                one
-                for one in lacking
-                if one.params.get("cause") != "none"
-                and not (one.params.get("cause") == "unasked" and one.params.get("season") == 0)
-            ]
+            # there does.
+            refused = [one for one in lacking if one.params.get("cause") != "none"]
             if dry_run or downloaded:
                 actions.append(ACTION_ARTWORK_DOWNLOADED)
                 log.info("library_rescrape_artwork", title=title, dry_run=dry_run, files=downloaded)

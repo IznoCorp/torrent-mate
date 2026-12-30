@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, cast
 from personalscraper.api.metadata.registry._errors import UnknownProviderError
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.core.image_file import ImageState
+from personalscraper.core.path_forms import fold_text
 from personalscraper.lock import FolderBusy
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import PATTERNS
@@ -23,6 +24,7 @@ from personalscraper.reports.reasons import MissingPart, ReasonParam, StepReason
 from personalscraper.scraper._shared import unwritten_cause
 from personalscraper.scraper._writeback import canonical_details
 from personalscraper.scraper.artwork import ArtworkDownloader
+from personalscraper.scraper.episode_manager import episode_file_stem
 from personalscraper.scraper.existing_validator_repair import _fetch_season_episodes, _fetch_season_episodes_tvdb
 from personalscraper.scraper.held_images import episode_file, held_state
 from personalscraper.written_files import WrittenFiles
@@ -254,7 +256,10 @@ def _repair_episode(
     if video is None:
         return [_still_missing(MissingPart.EPISODE_IMAGE, season, episode, "gone")]
     listed, answered, unanswered = asked.once(("season", season), lambda: _listing(folder, season, registry))
-    address = listed.get((season, episode), {}).get("still_path", "")
+    named = listed.get((season, episode), {})
+    if season == 0 and not _same_special(video, episode, named):
+        named = {}  # Another special under that number, or none: nobody has an image of this one.
+    address = named.get("still_path", "")
     dest = video.with_name(f"{video.stem}-thumb.jpg")
     return artwork.download_episode_image(
         address,
@@ -265,6 +270,22 @@ def _repair_episode(
         answered=answered,
         unanswered=("ConnectionError",) if unanswered else (),
     )[1]
+
+
+def _same_special(video: Path, episode: int, named: dict[str, Any]) -> bool:
+    """Whether the special a provider lists under a number is the one filed under it.
+
+    The specials of a library may be numbered as another provider numbers them: the title tells, a number does not.
+
+    Args:
+        video: The special's file.
+        episode: Its number.
+        named: What the provider lists there; empty when it lists none.
+
+    Returns:
+        Whether the file bears its title.
+    """
+    return bool(named) and fold_text(episode_file_stem(PATTERNS, 0, episode, named["title"])) == fold_text(video.stem)
 
 
 def _listing(
@@ -283,8 +304,7 @@ def _listing(
     named = extract_nfo_metadata(folder / PATTERNS.tvshow_nfo)
     listed: dict[tuple[int, int], dict[str, Any]] = {}
     unanswered: list[int] = []
-    # The specials are listed nowhere (``_fetch_season_episodes``): nobody is asked for theirs.
-    asked = season != 0 and bool(named["tvdb_id"] or named["tmdb_id"])
+    asked = bool(named["tvdb_id"] or named["tmdb_id"])
     try:
         if asked and named["tvdb_id"]:
             tvdb = cast("TVDBClient", registry.get("tvdb"))
