@@ -15,6 +15,7 @@ import { refusalKey, refusalWords, type RefusalCode } from "./refusal";
 import { toast } from "./shell-doors";
 import { neverHeldWords } from "./unsent-words";
 import { registerVerb } from "./verbs";
+import { QUARANTINE_KEY } from "./query-keys";
 
 /** One act that waited its turn. */
 export type QueuedAct = Schemas["QueuedAct"];
@@ -305,7 +306,7 @@ async function cancel(client: QueryClient, uid: string, control: Element): Promi
     toast?.show({ message: neverHeldWords(failure, "acts.cancelRefused") });
   } finally {
     // ITS SUBJECT CAN BE CHOSEN AGAIN: the quarantine marks an entry whose deletion waits.
-    if (act.verb === "delete_quarantined" || act.verb === "return_quarantined") void client.invalidateQueries({ queryKey: ["/api/v1/staging/quarantine"] });
+    if (act.verb === "delete_quarantined" || act.verb === "return_quarantined") void client.invalidateQueries({ queryKey: QUARANTINE_KEY });
     await client.invalidateQueries({ queryKey: queuedActsQuery.queryKey });
     end();
   }

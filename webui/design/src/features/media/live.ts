@@ -6,23 +6,12 @@
 // A key one element short (`["/api/v1/media"]`) would refresh every sheet the
 // cache holds: it compiles, its types agree, and only a measurement against the
 // cache tells the difference.
+//
+// `SHEETS_KEY` IS KEPT THAT WIDE, a stated cost: `FilmAcquired` carries its
+// `media_ref`, so a narrow key could be built for it, but `ItemDispatched`, which
+// shares its rule, carries a source folder's name alone.
 import { LIBRARY_EVERY_MS, type LiveRule } from "../../lib/live-rule";
-
-/**
- * The sheets. THE PREFIX IS THE ADDRESS, and the reason first written here was
- * WRONG: it said the events carry no identity this table can read.
- * `FilmAcquired` carries `media_ref: MediaRef` — `tvdb_id | tmdb_id | imdb_id`,
- * encoded as a nested object by `event_to_dict` — so a narrow key IS
- * constructible for it today. `ItemDispatched` genuinely carries only a source
- * folder name, and it is the one event that justifies the widening.
- *
- * IT IS KEPT WIDE FOR NOW, and that is a stated cost rather than a discovery:
- * the two events share one rule, and splitting them so `FilmAcquired` keys on
- * its `media_ref` is a change to what this lot MEASURES, not to what it
- * refuses. The demand register is corrected to ask for an identity on
- * `ItemDispatched` alone.
- */
-const SHEETS_KEY = ["/api/v1/media"];
+import { SHEETS_KEY } from "../../lib/query-keys";
 
 /** What a server event refreshes on a media sheet. */
 export const mediaLiveRules: readonly LiveRule[] = [

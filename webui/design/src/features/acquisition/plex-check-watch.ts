@@ -15,9 +15,7 @@ import { followRelaunch } from "./relaunch-watch";
 import { followReplacement } from "./replace-watch";
 import { followSearch } from "../../lib/search-outcome";
 import { stoppedAt, stoppedRung } from "./todo-order";
-
-/** The queue the card is served from. */
-const QUEUE = ["/api/v1/acquisition/to-handle"];
+import { QUEUE_KEY } from "../../lib/query-keys";
 
 /**
  * Watches one Plex check until its outcome, and says it: Plex agreed, or where the card stands and why.
@@ -66,7 +64,7 @@ function follow(client: QueryClient, journeyId: string, { after, title }: AskedC
     after,
     lookNow: arrived,
     reread: async () => {
-      await client.refetchQueries({ queryKey: QUEUE });
+      await client.refetchQueries({ queryKey: QUEUE_KEY });
       card = await servedCardOfJourney(journeyId);
       return card === undefined || card.closure != null ? null : stoppedAt(card);
     },

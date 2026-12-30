@@ -109,7 +109,8 @@ def media_processor(s: str) -> str:  # french-ok: the docstring quotes a French 
     Returns:
         Normalized string (lowercase, no punctuation, no accents).
     """
-    s = utils.default_process(s.translate(SPELT))
+    # Composed first: a name read from a macOS disk holds its accents apart, and default_process makes a space of each.
+    s = utils.default_process(unicodedata.normalize("NFC", s).translate(SPELT))
     # NFD decomposition splits accented chars (é → e + combining accent)
     # then we strip the combining marks (category 'Mn')
     return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")

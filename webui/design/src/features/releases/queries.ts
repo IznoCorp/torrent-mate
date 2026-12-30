@@ -11,11 +11,12 @@ import { followKeyOfTitle } from "../../lib/follow-key";
 import { baseTitle } from "../../lib/titles";
 import type { Release } from "./types";
 import type { WantedItem } from "./open-items";
+import { RELEASES_KEY } from "../../lib/query-keys";
 
 /** The cache key of one title's releases, the items asked last when there are any; the empty title is every release. */
 export const releasesKey = (title: string, items = "", followKey = "") =>
-  followKey !== "" ? ["/api/v1/acquisition/releases", title, items, followKey]
-    : items === "" ? ["/api/v1/acquisition/releases", title] : ["/api/v1/acquisition/releases", title, items];
+  followKey !== "" ? [...RELEASES_KEY, title, items, followKey]
+    : items === "" ? [...RELEASES_KEY, title] : [...RELEASES_KEY, title, items];
 
 /** The items, written as one key: `season:episode`, comma-separated. */
 const itemsKey = (items: readonly WantedItem[]) => items.map((item) => `${item.season}:${item.episode ?? ""}`).join(",");

@@ -4,32 +4,16 @@
 // remains » has to be thought about rather than applied. Most of its events are
 // state changes; one of them is a TICK.
 import { FIGURES_EVERY_MS, type LiveExemptions, type LiveRule } from "../../lib/live-rule";
+import { ACQUISITION_STATUS_KEY, DECISIONS_KEY, FOLLOWS_KEY, JOURNEYS_KEY, QUEUE_KEY, STAGING_KEY, SUGGESTIONS_KEY } from "../../lib/query-keys";
 
-/** What is proposed. */
-const SUGGESTIONS_KEY = ["/api/v1/acquisition/suggestions"];
 /** The follow rules and what they propose: a rule's titles follow in the key. */
 const RULES_KEY = ["/api/v1/acquisition/rules"];
-/** What is followed. */
-const FOLLOWED_KEY = ["/api/v1/acquisition/followed"];
-/** What is waiting to be handled. Its scenario follows in the key. */
-const QUEUE_KEY = ["/api/v1/acquisition/to-handle"];
-/** One acquisition's journey. The medium follows in the key. */
-const JOURNEY_KEY = ["/api/v1/acquisition/journeys"];
-/** The address of what is sitting in staging. Its scenario is the second
-    element, so THE PREFIX IS DELIBERATELY THE ADDRESS ALONE: an item moving
-    changes the staging of whichever dataset is being read, and a key naming one
-    scenario would leave the other stale until the process ended. */
-const STAGING_KEY = ["/api/v1/staging/media"];
-/** The search's cadence and its next pass. */
-const STATUS_KEY = ["/api/v1/acquisition/status"];
-/** The address of the decisions the scrape could not make alone. */
-const DECISIONS_KEY = ["/api/v1/decisions/"];
 
 /** What a server event refreshes on acquisition. */
 export const acquisitionLiveRules: readonly LiveRule[] = [
   {
     types: ["AccountRightsChanged"],
-    keys: [QUEUE_KEY, STAGING_KEY, DECISIONS_KEY, JOURNEY_KEY, FOLLOWED_KEY, SUGGESTIONS_KEY, RULES_KEY],
+    keys: [QUEUE_KEY, STAGING_KEY, DECISIONS_KEY, JOURNEYS_KEY, FOLLOWS_KEY, SUGGESTIONS_KEY, RULES_KEY],
     forgets: true,
     because:
       "each of these answers what the reader's rights let it see: given « see everyone's », the others' cards were "
@@ -37,12 +21,12 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["ConfigurationChanged"],
-    keys: [STATUS_KEY],
+    keys: [ACQUISITION_STATUS_KEY],
     because: "the search's hours are a setting: « Suivis » says the next one, and kept the former hour after a save",
   },
   {
     types: ["RunSettled"],
-    keys: [STATUS_KEY],
+    keys: [ACQUISITION_STATUS_KEY],
     when: (data) => data.kind === "acquisition",
     sample: { kind: "acquisition" },
     because: "the pass that ended was the next one: the hour said is the one after it",
@@ -63,7 +47,7 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
     // per step.
     types: ["GrabSucceeded", "DownloadCompleted", "ItemProgressed",
             "ItemDispatched"],
-    keys: [JOURNEY_KEY],
+    keys: [JOURNEYS_KEY],
     because:
       "each is a stage of the journey the sheet draws, in the order it draws "
       + "them. A tunnel that stands still while the pipeline moves is what §20 "
@@ -76,7 +60,7 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
     // 2026-12-30). Nor `ItemProgressed`, one per item and step, which asked the same list ten times in one second.
     types: ["GrabSucceeded", "GrabFailed", "GrabReswitched", "TorrentRemoved", "TunnelQueued", "TunnelProgressed",
             "TunnelClosed", "TunnelDone", "LibraryScanCompleted"],
-    keys: [FOLLOWED_KEY],
+    keys: [FOLLOWS_KEY],
     everyMs: FIGURES_EVERY_MS,
     because:
       "a release taken or a journey opened puts episodes on their way, its sort says which, its end or a torrent "
@@ -101,7 +85,7 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["SeriesFollowed", "SeriesUnfollowed"],
-    keys: [FOLLOWED_KEY, SUGGESTIONS_KEY, QUEUE_KEY, RULES_KEY],
+    keys: [FOLLOWS_KEY, SUGGESTIONS_KEY, QUEUE_KEY, RULES_KEY],
     because:
       "following a series removes it from what is proposed and adds it to what "
       + "is followed — one event, two lists, and a rule naming only the first "
@@ -111,12 +95,12 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["LibraryEpisodesCorrected"],
-    keys: [FOLLOWED_KEY],
+    keys: [FOLLOWS_KEY],
     because: "a follow counts the episodes the library holds, « n sur m »: a file renamed as another episode moves it",
   },
   {
     types: ["RunSettled"],
-    keys: [FOLLOWED_KEY, QUEUE_KEY],
+    keys: [FOLLOWS_KEY, QUEUE_KEY],
     // A FOLLOW'S FIRST DETECTION IS ASKED AT ITS CREATION AND ENDS LATER: the follow is read again when the write
     // answers, while that run is still queued, and it reads « verifying ». A detection that finds nothing to want
     // emits no other event, so its settlement is the only moment the status is known to have moved.
@@ -139,7 +123,7 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["AcquisitionChanged"],
-    keys: [FOLLOWED_KEY, QUEUE_KEY],
+    keys: [FOLLOWS_KEY, QUEUE_KEY],
     because:
       "a pause, a floor or a requester moved: the follow says it, and so does "
       + "the card of the queue that names who asked",
@@ -191,7 +175,7 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   {
     types: ["TunnelQueued", "TunnelAdmitted", "TunnelProgressed", "TunnelBlocked",
             "TunnelResumed", "TunnelClosed", "TunnelClosureSeen", "TunnelDone"],
-    keys: [QUEUE_KEY, STAGING_KEY, JOURNEY_KEY],
+    keys: [QUEUE_KEY, STAGING_KEY, JOURNEYS_KEY],
     because:
       "each is a move of one tunnel: its card changes list or rung, wherever the "
       + "queue or the staging read holds it, and its journey gains the line. A "
@@ -201,14 +185,14 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["DownloadsMoved"],
-    keys: [QUEUE_KEY, JOURNEY_KEY],
+    keys: [QUEUE_KEY, JOURNEYS_KEY],
     because:
       "a download gained a percent, was paused, stands still or was removed from the torrent client: the card and "
       + "the journey say it on « téléchargement ». The supervisor sends it at most every ten seconds",
   },
   {
     types: ["FilingProgressed"],
-    keys: [QUEUE_KEY, STAGING_KEY, JOURNEY_KEY],
+    keys: [QUEUE_KEY, STAGING_KEY, JOURNEYS_KEY],
     because:
       "a copy onto a disk moved on, stalled or ended: the card and the journey "
       + "say its bytes and its time left on « rangé ». The engine sends it at most "
@@ -216,7 +200,7 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["FilmAcquired"],
-    keys: [FOLLOWED_KEY, QUEUE_KEY],
+    keys: [FOLLOWS_KEY, QUEUE_KEY],
     because:
       "acquiring a film DELETES its follow row and closes its wanted row — "
       + "`detect.py` and `dispatch_reconcile.py` both do exactly that before "
@@ -238,14 +222,14 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["LibraryItemsDeleted"],
-    keys: [FOLLOWED_KEY],
+    keys: [FOLLOWS_KEY],
     because:
       "a follow's « n sur m » and its status are read from what the library "
       + "owns, which a deletion has just taken from it",
   },
   {
     types: ["PipelineStateChanged"],
-    keys: [QUEUE_KEY, STAGING_KEY, JOURNEY_KEY],
+    keys: [QUEUE_KEY, STAGING_KEY, JOURNEYS_KEY],
     because:
       "a pause holds every tunnel waiting for its turn, and a resume lets it go: no tunnel moves at that moment, so "
       + "no tunnel event says it, and an open journey went on reading « en attente » under a pause",

@@ -8,6 +8,7 @@
 import i18next from "i18next";
 import { mediaReadPath, type MediaKind } from "./held-identity";
 import { read } from "./query-client";
+import { SHEETS_KEY } from "./query-keys";
 
 /** One sheet, as the layer composes it. */
 export type MediaSheetAnswer = Record<string, unknown>;
@@ -22,7 +23,7 @@ export type MediaSheetAnswer = Record<string, unknown>;
  */
 export function mediaSheetQuery(provider: string, identifier: string, kind?: MediaKind | null) {
   return {
-    queryKey: ["/api/v1/media", provider, identifier, kind ?? null] as const,
+    queryKey: [...SHEETS_KEY, provider, identifier, kind ?? null] as const,
     queryFn: async (): Promise<MediaSheetAnswer | null> =>
       read<MediaSheetAnswer | null>(mediaReadPath({ provider, id: identifier, ...(kind ? { kind } : {}) })),
   };

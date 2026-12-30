@@ -16,6 +16,7 @@ import { libraryCategoriesQuery, libraryIncompleteQuery, type LibraryPage } from
 import { lensesOf, type LeafCategory } from "./lenses";
 import { listingOrder } from "./sorting";
 import type { IncompleteShow } from "./types";
+import { LIBRARY_ITEMS_KEY } from "../../lib/query-keys";
 
 /**
  * Builds the filter panel's descriptor.
@@ -33,7 +34,7 @@ function filterPanel(_subject: string, cache: PanelCache): PanelDescriptor | nul
   const incomplete = cache.held<IncompleteShow[]>(libraryIncompleteQuery.queryKey);
   // « Récents »' rows: the listing that lens draws, under the key it reads.
   const recent = cache.held<{ pages: LibraryPage[] }>(
-    ["/api/v1/library/items", String(q ?? ""), "", order.sort, order.reversed],
+    [...LIBRARY_ITEMS_KEY, String(q ?? ""), "", order.sort, order.reversed],
   )?.pages.flatMap((page) => page.items);
   // NO COUNT OF A LENS THAT IS NOT READ, as on its pill. A SEARCH ON « Médias » is counted by the server for the
   // category in force alone: the others' own counts, the search ignored, are not what a choice would show.

@@ -6,7 +6,7 @@ scraper/scraper.py to enable cross-module access.
 
 Also hosts the three NFO helper functions extracted from
 ``library/scanner.py`` (Phase 1 of the lib-fold refactor):
-``parse_title_year``, ``extract_nfo_ids``, and ``extract_nfo_metadata``.
+``parse_title_year`` and ``extract_nfo_metadata``.
 """
 
 import codecs
@@ -26,7 +26,9 @@ log = get_logger("nfo_utils")
 # Values that appear in <uniqueid> text but do not identify a real record.
 # These come from legacy NFOs written before a53a44f, when missing TMDB/TVDB
 # ids were still emitted as "0" or the literal string "None" (from str(None)).
-INVALID_UNIQUEID_VALUES = frozenset({"0", "none"})
+# Every reader of an id refuses them, the index included: a match on one would join
+# every row carrying the same placeholder, and merge or replace another medium.
+INVALID_UNIQUEID_VALUES = frozenset({"", "0", "none"})
 
 # Title (Year) pattern — same as _parse_folder_name in scraper
 _TITLE_YEAR_RE = re.compile(r"^(.+?)\s*\((\d{4})\)\s*$")
@@ -103,7 +105,7 @@ def is_nfo_complete(nfo_path: Path) -> bool:
 
     A complete NFO must:
     1. Exist on disk
-    2. Be parsable as XML
+    2. Be readable by :func:`read_nfo_roots`, the one reader of a sheet
     3. Contain at least one <uniqueid> element with a non-empty,
        non-placeholder text value (``"0"`` and ``"None"`` are rejected —
        they indicate a provider miss that should trigger a re-scrape).
@@ -120,13 +122,12 @@ def is_nfo_complete(nfo_path: Path) -> bool:
     if not nfo_path.exists():
         return False
     try:
-        tree = ET.parse(nfo_path)
-        root = tree.getroot()
-        for uid in root.findall("uniqueid"):
-            if uid.text and uid.text.strip().lower() not in INVALID_UNIQUEID_VALUES and uid.text.strip():
-                return True
-        return False
-    except (ET.ParseError, ValueError, LookupError):  # the last two: an encoding the parser does not read
+        return any(
+            (uid.text or "").strip().lower() not in INVALID_UNIQUEID_VALUES
+            for root in read_nfo_roots(nfo_path)
+            for uid in root.findall("uniqueid")
+        )
+    except ET.ParseError:
         log.debug("nfo_not_parsable", file=nfo_path.name)
         return False
     except OSError as exc:
@@ -168,7 +169,7 @@ def extract_legacy_movie_ids(nfo_path: Path) -> tuple[dict[str, str], bool]:
         xml.etree.ElementTree.ParseError: The file is truncated or is not XML (same reason).
     """
     try:
-        root = ET.parse(nfo_path).getroot()  # a user-provided NFO: read, never trusted past its ids
+        root = read_nfo_root(nfo_path)  # a user-provided NFO: read, never trusted past its ids
     except FileNotFoundError:
         return {}, False
     if root.tag != "movie":
@@ -306,6 +307,57 @@ def read_nfo_roots(nfo_path: Path) -> list[ET.Element]:
     return list(ET.fromstring(f"<nfo>{body}</nfo>"))
 
 
+def read_nfo_root(nfo_path: Path) -> ET.Element:
+    """Read an NFO that describes one medium: the first of :func:`read_nfo_roots`.
+
+    Args:
+        nfo_path: Path to the ``.nfo``.
+
+    Returns:
+        Its root.
+
+    Raises:
+        ET.ParseError: The content is not XML in any of the shapes read, or holds nothing.
+        OSError: The file cannot be read.
+    """
+    roots = read_nfo_roots(nfo_path)
+    if not roots:
+        raise ET.ParseError("no element found")
+    return roots[0]
+
+
+def provider_ids(root: ET.Element) -> dict[str, str]:
+    """Read the ids a sheet names its medium by, a provider miss (``0``, ``None``) being no id.
+
+    Args:
+        root: The sheet's root.
+
+    Returns:
+        The ids, by provider in lower case.
+    """
+    return {
+        family: text
+        for uid in root.findall("uniqueid")
+        if (family := (uid.get("type") or "").strip().lower())
+        and (text := (uid.text or "").strip()).lower() not in INVALID_UNIQUEID_VALUES
+    }
+
+
+def canonical_family(root: ET.Element) -> str | None:
+    """Return the provider a show's sheet is numbered by: the ``type`` of its ``<uniqueid default="true">``.
+
+    Args:
+        root: The sheet's root.
+
+    Returns:
+        The provider, in lower case; the first ``<uniqueid>``'s when none is the default (the older sheets), ``None``
+        when there is none.
+    """
+    uids = root.findall("uniqueid")
+    named = next((uid for uid in uids if uid.get("default") == "true"), uids[0] if uids else None)
+    return None if named is None else (named.get("type") or "").strip().lower() or None
+
+
 #: Anything that names a provider or one of its ids, in whatever form a sheet or a release's text writes it.
 _PROVIDER_RE = re.compile(
     r"(?<![a-z0-9])tt\d{5,}|uniqueid|<\s*id\b"
@@ -386,30 +438,12 @@ def parse_title_year(dirname: str) -> tuple[str, int | None]:
     return dirname, None
 
 
-def extract_nfo_ids(nfo_path: Path) -> tuple[str | None, str | None]:
-    """Extract TMDB and IMDB IDs from a valid NFO file.
-
-    Thin compatibility wrapper around :func:`extract_nfo_metadata`. Kept
-    for callers (``trailers/scanner.py``, ``library/rescraper.py``,
-    test fixtures) that only need the legacy two-tuple.
-
-    Args:
-        nfo_path: Path to .nfo file (must exist and be valid XML).
-
-    Returns:
-        Tuple of (tmdb_id, imdb_id). Either can be None.
-    """
-    meta = extract_nfo_metadata(nfo_path)
-    return meta["tmdb_id"], meta["imdb_id"]
-
-
 def extract_nfo_metadata(nfo_path: Path) -> dict[str, Any]:
     """Extract provider IDs + canonical default + ratings from an NFO.
 
     Implements the indexer side of the provider-ids contract (DESIGN
-    §3 + ACCEPTANCE #4). The legacy ``extract_nfo_ids`` only read
-    ``tmdb`` / ``imdb`` uniqueids ; this richer extractor also reads
-    ``tvdb``, the ``<uniqueid default="true">`` flag, and the entire
+    §3 + ACCEPTANCE #4). It reads the ``tmdb``, ``imdb``
+    and ``tvdb`` uniqueids, the ``<uniqueid default="true">`` flag, and the entire
     ``<ratings>`` block so the indexer can populate
     ``media_item.external_ids_json``, ``canonical_provider``, and
     ``ratings_json`` from a single NFO parse.
@@ -433,8 +467,8 @@ def extract_nfo_metadata(nfo_path: Path) -> dict[str, Any]:
         "ratings": [],
     }
     try:
-        root = ET.parse(nfo_path).getroot()  # trusted NFO we wrote
-    except (ET.ParseError, OSError, ValueError, LookupError) as exc:
+        root = read_nfo_root(nfo_path)
+    except (ET.ParseError, OSError) as exc:
         log.debug("library_scan_nfo_ids_parse_error", nfo=str(nfo_path), exc_info=True, error=str(exc))
         return blank
     return nfo_metadata_from_root(root)
@@ -452,22 +486,11 @@ def nfo_metadata_from_root(root: ET.Element) -> dict[str, Any]:
     Returns:
         The dict :func:`extract_nfo_metadata` returns.
     """
-    tmdb_id: str | None = None
-    imdb_id: str | None = None
-    tvdb_id: str | None = None
     canonical_provider: str | None = None
-    for uid in root.iter("uniqueid"):
+    ids = provider_ids(root)
+    for uid in root.findall("uniqueid"):
         uid_type = (uid.get("type") or "").lower().strip()
-        text = (uid.text or "").strip()
-        if not text:
-            continue
-        if uid_type == "tmdb":
-            tmdb_id = text
-        elif uid_type == "imdb":
-            imdb_id = text
-        elif uid_type == "tvdb":
-            tvdb_id = text
-        if uid.get("default") == "true" and uid_type in ("tvdb", "tmdb"):
+        if uid.get("default") == "true" and uid_type in ("tvdb", "tmdb") and uid_type in ids:
             canonical_provider = uid_type
 
     ratings: list[dict[str, Any]] = []
@@ -482,9 +505,9 @@ def nfo_metadata_from_root(root: ET.Element) -> dict[str, Any]:
         ratings.append({"source": source, "score": value, "votes": votes})
 
     return {
-        "tmdb_id": tmdb_id,
-        "imdb_id": imdb_id,
-        "tvdb_id": tvdb_id,
+        "tmdb_id": ids.get("tmdb"),
+        "imdb_id": ids.get("imdb"),
+        "tvdb_id": ids.get("tvdb"),
         "canonical_provider": canonical_provider,
         "ratings": ratings,
     }
@@ -503,9 +526,8 @@ def film_runtime(movie_dir: Path) -> float | None:
         names = [one for one in os.listdir(movie_dir) if one.lower().endswith(".nfo") and not one.startswith(".")]
         for name in own_sheet_first(movie_dir, names):
             try:
-                said = (ET.parse(movie_dir / name).getroot().findtext("runtime") or "").strip()
-            except (ET.ParseError, LookupError, ValueError) as exc:
-                # An encoding the parser does not know raises one of the last two: that sheet says nothing.
+                said = (read_nfo_root(movie_dir / name).findtext("runtime") or "").strip()
+            except ET.ParseError as exc:
                 log.warning("nfo_runtime_unread", folder=str(movie_dir), sheet=name, error=str(exc))
                 continue
             if said.isdecimal() and int(said) > 0:

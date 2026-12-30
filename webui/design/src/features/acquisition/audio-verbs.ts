@@ -19,6 +19,7 @@ import { stoppedAt } from "./todo-order";
 import { stopOf, watchRelaunch } from "./relaunch-watch";
 import { followReplacement } from "./replace-watch";
 import { keepAsked } from "../../lib/asked-outcomes";
+import { JOURNEYS_KEY, QUEUE_KEY } from "../../lib/query-keys";
 
 /** What a person answers. */
 type Answer = "keep" | "replace" | "leave";
@@ -48,7 +49,7 @@ async function sendAnswer(
     if (answer !== "replace") {
       watchRelaunch(client, journeyId, before === undefined ? asked : (stoppedAt(before) ?? asked), before?.title ?? subject, before);
       const ladderId = before === undefined ? journeyId : (ladderIdOf(before) ?? journeyId);
-      await client.refetchQueries({ queryKey: ["/api/v1/acquisition/journeys", ladderId] });
+      await client.refetchQueries({ queryKey: [...JOURNEYS_KEY, ladderId] });
       panel?.redraw();
       return;
     }
@@ -58,7 +59,7 @@ async function sendAnswer(
     const owed = { kind: "replace" as const, after, title: before?.title ?? subject, was: stopOf(before) };
     keepAsked(journeyId, owed);
     followReplacement(client, journeyId, owed, false);
-    await client.refetchQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
+    await client.refetchQueries({ queryKey: QUEUE_KEY });
     closePanelOf(tappedIn);
   } catch (failure) {
     // SAID AS A REFUSAL, in the server's own cause where it gives one.

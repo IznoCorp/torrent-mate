@@ -11,10 +11,11 @@ import { read } from "../../lib/query-client";
 import { store } from "../../lib/store-access";
 import { CHOICES_STAND, registerProducer, type Choice, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { choicesDescriptor } from "../../ui/pill-select";
-import { downloadsKey, trackersKey, type Tracker } from "./queries";
+import { type Tracker } from "./queries";
 import { trackerName } from "../../lib/tracker-name";
 import { sizeOf } from "../../lib/byte-size";
 import { OBLIGATION_FILTERS, roomOf, torrentFilters, torrentsInView, weightOf } from "./torrents-in-view";
+import { DOWNLOADS_KEY, TRACKERS_KEY } from "../../lib/query-keys";
 
 /**
  * Builds the selector's descriptor.
@@ -24,8 +25,8 @@ import { OBLIGATION_FILTERS, roomOf, torrentFilters, torrentsInView, weightOf } 
  * @returns The descriptor, or null while the roster or the entries have not landed.
  */
 function selectorPanel(_subject: string, cache: PanelCache): PanelDescriptor | null {
-  const trackers = cache.held<Tracker[]>(trackersKey);
-  const downloads = cache.held<Schemas["Downloads"]>(downloadsKey)?.downloads;
+  const trackers = cache.held<Tracker[]>(TRACKERS_KEY);
+  const downloads = cache.held<Schemas["Downloads"]>(DOWNLOADS_KEY)?.downloads;
   if (trackers === undefined || downloads === undefined) return null;
   const say = (key: string, values: Record<string, string | number> = {}) =>
     i18next.t(`screens.torrents.${key}`, values);
@@ -79,7 +80,7 @@ export function offWord(tracker: Tracker): string | null {
  * @returns The descriptor, or null while the entries have not landed.
  */
 function obligationPanel(_subject: string, cache: PanelCache): PanelDescriptor | null {
-  const downloads = cache.held<Schemas["Downloads"]>(downloadsKey)?.downloads;
+  const downloads = cache.held<Schemas["Downloads"]>(DOWNLOADS_KEY)?.downloads;
   if (downloads === undefined) return null;
   const { tracker, obligation: current } = torrentFilters(store.read().state);
   return choicesDescriptor(
@@ -106,14 +107,14 @@ function obligationPanel(_subject: string, cache: PanelCache): PanelDescriptor |
 registerProducer("obligation-selector", {
   followsEvents: false, because: CHOICES_STAND,
   produce: obligationPanel,
-  needs: () => [{ queryKey: downloadsKey, queryFn: async () => read<Schemas["Downloads"]>(downloadsKey[0]) }],
+  needs: () => [{ queryKey: DOWNLOADS_KEY, queryFn: async () => read<Schemas["Downloads"]>(DOWNLOADS_KEY[0]) }],
 });
 
 registerProducer("trackers-selector", {
   followsEvents: false, because: CHOICES_STAND,
   produce: selectorPanel,
   needs: () => [
-    { queryKey: trackersKey, queryFn: async () => read<Tracker[]>(trackersKey[0]) },
-    { queryKey: downloadsKey, queryFn: async () => read<Schemas["Downloads"]>(downloadsKey[0]) },
+    { queryKey: TRACKERS_KEY, queryFn: async () => read<Tracker[]>(TRACKERS_KEY[0]) },
+    { queryKey: DOWNLOADS_KEY, queryFn: async () => read<Schemas["Downloads"]>(DOWNLOADS_KEY[0]) },
   ],
 });

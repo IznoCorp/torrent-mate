@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import NewType, Protocol
+from typing import Final, NewType, Protocol
 
 from personalscraper.reports.reasons import StepReason
 
@@ -84,6 +84,14 @@ class TunnelState(StrEnum):
     DONE = "done"
 
 
+#: The states of a journey still on its way: it holds its place, its folder and what it brings.
+OPEN_STATES: Final = frozenset({TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED})
+#: Those of the open ones that nothing holds back.
+MOVING_STATES: Final = frozenset({TunnelState.QUEUED, TunnelState.RUNNING})
+#: The states a journey never leaves by itself: its medium filed, or its release gone.
+ENDED_STATES: Final = frozenset({TunnelState.DONE, TunnelState.CLOSED})
+
+
 class TunnelKind(StrEnum):
     """What a release carries, as the wanted row names it."""
 
@@ -144,10 +152,6 @@ class ClosureReason(StrEnum):
     SUPERSEDED = "superseded"
     KEPT_FOR_SEEDING = "kept_for_seeding"
     NOT_OWN = "not_own"
-
-
-#: The states of a tunnel still on its rungs: neither closed nor done.
-_ON_ITS_RUNGS = frozenset({TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED})
 
 
 class RungState(StrEnum):
@@ -385,7 +389,7 @@ class Tunnel:
         Returns:
             Whether it is: filed, on its way and at its scrape, where no other filed tunnel stands.
         """
-        return self.state in _ON_ITS_RUNGS and self.filed_path is not None and self.rung is Rung.SCRAPE
+        return self.state in OPEN_STATES and self.filed_path is not None and self.rung is Rung.SCRAPE
 
     @property
     def corrected_in_place(self) -> bool:
@@ -405,7 +409,7 @@ class Tunnel:
         Returns:
             Whether it does.
         """
-        return self.state in _ON_ITS_RUNGS and not self.filed
+        return self.state in OPEN_STATES and not self.filed
 
     @property
     def set_aside(self) -> bool:

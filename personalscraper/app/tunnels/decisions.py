@@ -47,7 +47,7 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.service import RunAsked
 from personalscraper.app.tunnels.events import DecisionsChanged
 from personalscraper.app.tunnels.folder_mark import find_marked
-from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.model import ENDED_STATES, Rung, Tunnel, TunnelId
 from personalscraper.app.tunnels.service import MediumFiling, TunnelService, climbs, is_filing, runs, scrape_begun
 from personalscraper.core.decision_port import ReleasedFolder
 from personalscraper.core.event_bus import EventBus
@@ -113,8 +113,6 @@ _COLUMNS: Final = (
     "resolution_json, created_at, updated_at, resolved_at, settled_by"
 )
 
-#: The states a tunnel never leaves.
-_ENDED: Final = frozenset({TunnelState.DONE, TunnelState.CLOSED})
 
 #: The read of every decision column.
 _SELECT: Final = f"SELECT {_COLUMNS} FROM scrape_decision"  # noqa: S608 — fixed names
@@ -1056,7 +1054,7 @@ class DecisionService:
         if staged_here:
             held = carriers
         else:
-            held = [tunnel for tunnel in tunnels if tunnel.state not in _ENDED] if filed is None else []
+            held = [tunnel for tunnel in tunnels if tunnel.state not in ENDED_STATES] if filed is None else []
         filing = [] if filed is None else self._filing_into(filed)
         self._refuse_running(row, held, filing)
         if filed is None and not held and not self._staged(row):
@@ -1469,7 +1467,9 @@ class DecisionService:
         """
         found = [*self._store.tunnels.filed_into(str(folder)), *self._tunnels_of(_nfc(folder))]
         return any(
-            runs(tunnel, self._store.runs.open_for_tunnel(tunnel.id)) for tunnel in found if tunnel.state not in _ENDED
+            runs(tunnel, self._store.runs.open_for_tunnel(tunnel.id))
+            for tunnel in found
+            if tunnel.state not in ENDED_STATES
         )
 
     @requires("correctFolderIdentity")
@@ -1677,7 +1677,7 @@ class DecisionService:
         Returns:
             The tunnels, newest first.
         """
-        return [tunnel for tunnel in self._tunnels_of(folder) if tunnel.state not in _ENDED]
+        return [tunnel for tunnel in self._tunnels_of(folder) if tunnel.state not in ENDED_STATES]
 
     def _filing_into(self, filed: Tunnel) -> list[Tunnel]:
         """The tunnels on their way that filed into the library folder *filed* filed into, *filed* first.
@@ -1692,7 +1692,7 @@ class DecisionService:
         others = [
             tunnel
             for tunnel in self._store.tunnels.filed_into(filed.filed_path)
-            if tunnel.id != filed.id and tunnel.state not in _ENDED
+            if tunnel.id != filed.id and tunnel.state not in ENDED_STATES
         ]
         return [filed, *others]
 

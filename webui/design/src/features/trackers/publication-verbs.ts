@@ -28,7 +28,7 @@ import type { Schemas } from "../../lib/contract-schemas";
 import { watchCrossSeed } from "./cross-seed-end";
 import { answeredBy, gesture, originOf, refusedWords, say } from "./cross-seed-gesture";
 import { isDraft, issueSentence, type CrossSeedPair } from "./cross-seed-state";
-import { downloadsKey } from "./queries";
+import { DOWNLOADS_KEY } from "../../lib/query-keys";
 
 /** What a publication's request asks: publish, or keep it on the tracker as a draft. */
 type UploadAct = "publication" | "draft";
@@ -167,7 +167,7 @@ export function openUploadConfirm(infoHash: string, tracker: string): void {
   reading.add(subject);
   const slow = setTimeout(() => toast?.show({ message: say("sheetLoading") }), SAID_AFTER_MILLISECONDS);
   const downloads = sharedQueryClient?.ensureQueryData({
-    queryKey: downloadsKey, queryFn: async () => read<Schemas["Downloads"]>(downloadsKey[0]),
+    queryKey: DOWNLOADS_KEY, queryFn: async () => read<Schemas["Downloads"]>(DOWNLOADS_KEY[0]),
   }) as Promise<Schemas["Downloads"]>;
   void Promise.all([downloads, read<Schemas["PublicationSheet"]>(publicationPath(infoHash, tracker))])
     .then(([held, sheet]) => {

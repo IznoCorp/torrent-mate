@@ -15,14 +15,7 @@ from dataclasses import dataclass
 from typing import Literal, TypeVar
 
 from personalscraper.api._contracts import ApiError
-
-#: HTTP statuses that mean « this credential is broken », as opposed to « this
-#: service is having a bad day ». The distinction is what separates a PERMANENT
-#: failure an operator must fix from a transient one worth retrying, so it is
-#: defined ONCE and shared by every place that makes the call: the torrent
-#: download (``_fetch.fetch_torrent_source``) and the tracker searches
-#: (``torznab.TorznabClient``).
-AUTH_HTTP_STATUSES: frozenset[int] = frozenset({401, 403})
+from personalscraper.core._contracts import AUTH_HTTP_STATUSES
 
 
 class TrackerAuthError(ApiError):

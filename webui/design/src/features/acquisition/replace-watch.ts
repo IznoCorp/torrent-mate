@@ -16,6 +16,7 @@ import { baseTitle } from "../../lib/titles";
 import { watchForReblock } from "./journey-reblock";
 import { stoppedAgain } from "./relaunch-watch";
 import { stoppedAt } from "./todo-order";
+import { QUEUE_KEY } from "../../lib/query-keys";
 
 type SearchAsked = Schemas["SearchAsked"];
 
@@ -89,7 +90,7 @@ export function followReplacement(client: QueryClient, journeyId: string, asked:
     // A SEASON PACK GOES ON with its other episodes: its search is asked long before its filing ends.
     alsoAt: ["TunnelProgressed"],
     reread: async () => {
-      await client.refetchQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
+      await client.refetchQueries({ queryKey: QUEUE_KEY });
       card = await servedCardOfJourney(journeyId);
       // AFTER THE CARD: once it is gone, what the journey says is final.
       search = await searchOf(journeyId);

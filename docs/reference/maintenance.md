@@ -124,7 +124,7 @@ LibraryRescrapeResult`.
    episodes' images), the episodes (a show's video with no
    `SxxExx` marker). `only` (`nfo`, `artwork`, `episodes`) narrows it to one.
 2. Nothing needed: the item is reported skipped as `already_conforming`.
-3. Resolve the provider id: from the existing NFO first (`extract_nfo_ids`, no confidence gate), else by matching again
+3. Resolve the provider id: from the existing NFO first (`extract_nfo_metadata`, no confidence gate), else by matching again
    through the registry's clients. A match under `HIGH_CONFIDENCE` is refused (`low_confidence_match`) unless
    `interactive` is set, where the operator is asked; no match at all is `no_match`.
 4. Apply the fixes independently: regenerate the NFO (and the episodes' NFOs), download the missing artwork, rename the

@@ -36,6 +36,7 @@ import { folderTitle } from "../../lib/titles";
 import { queuedAct } from "./verb-outcome";
 import type { Decisions } from "./decision-queries";
 import type { Correction } from "./pending-decision";
+import { DECISIONS_KEY } from "../../lib/query-keys";
 
 /** The refusal of a medium its journey is copying to the library. */
 const FILING = "decision.filing";
@@ -101,7 +102,7 @@ export function sheetTarget(value: string): IdentityTarget {
  */
 async function correct(client: QueryClient, decisionId: string, control?: Element | null): Promise<void> {
   const decision = client
-    .getQueryData<Decisions>(["/api/v1/decisions/"])
+    .getQueryData<Decisions>(DECISIONS_KEY)
     ?.settled.find((settled) => settled.id === decisionId);
   if (decision === undefined) return;
   if (decision.mediaId === null) return openCorrection(client, { decisionId: decision.id }, control);
@@ -119,7 +120,7 @@ async function correct(client: QueryClient, decisionId: string, control?: Elemen
     if (queued !== null) return sayQueued("enqueue_staged", folderTitle(decision.folder), queued);
     // THE PENDING DECISION IS IN THE CACHE BEFORE THE SCREEN READS IT, so the
     // screen opens on its candidates rather than on « no medium identified ».
-    await client.refetchQueries({ queryKey: ["/api/v1/decisions/"] });
+    await client.refetchQueries({ queryKey: DECISIONS_KEY });
     // ON THE FOLDER THE SERVER ANSWERED: one filed since the screen was read moved to its library folder.
     const { folder } = answered as { folder?: unknown };
     screens.resolution(typeof folder === "string" ? folder : decision.folder);

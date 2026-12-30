@@ -14,7 +14,7 @@ from typing import Final
 
 from personalscraper.core.letters import without_accents
 
-__all__ = ["LANGUAGE_ALIASES", "LANGUAGE_NAMES", "language_code"]
+__all__ = ["FRENCH_SUBTITLE_WORDS", "LANGUAGE_ALIASES", "LANGUAGE_NAMES", "file_words", "language_code"]
 
 #: Two and three letter codes of a language, folded onto its two letter one.
 LANGUAGE_ALIASES: Final[Mapping[str, str]] = {
@@ -50,6 +50,12 @@ LANGUAGE_NAMES: Final[Mapping[str, str]] = {
     **dict.fromkeys(("danish", "danois"), "da"),
 }
 
+#: What the name of a SUBTITLE FILE writes for French, small and without accents. « VOSTFR » says French subtitles over
+#: another language: beside a video it is read here, and never as French sound.
+FRENCH_SUBTITLE_WORDS: Final[frozenset[str]] = frozenset(
+    {"fr", "fre", "fra", "french", "francais", "vf", "vff", "vfq", "vostfr", "subfrench", "truefrench"}
+)
+
 #: Tags that name no language: ISO 639's special codes, and what some muxers write instead, without accents.
 _NO_LANGUAGE: Final[frozenset[str]] = frozenset(
     {"", "und", "unk", "mis", "mul", "zxx"}
@@ -61,6 +67,18 @@ _NO_LANGUAGE: Final[frozenset[str]] = frozenset(
 #: ISO 639-2's range reserved for private use.
 _PRIVATE_USE: Final[re.Pattern[str]] = re.compile(r"q[a-t][a-z]")
 _REGION: Final[re.Pattern[str]] = re.compile(r"[-_]")
+
+
+def file_words(text: str) -> list[str]:
+    """Split a file's name into the words it is read by: small, without accents nor punctuation.
+
+    Args:
+        text: The name, or the end of it.
+
+    Returns:
+        Its words, in their order.
+    """
+    return re.findall(r"[^\W_]+", without_accents(text).casefold())
 
 
 def language_code(raw: str | None) -> str | None:

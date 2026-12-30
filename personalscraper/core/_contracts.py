@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+from typing import Final
 
 
 class MediaType(str, Enum):  # noqa: UP042 — StrEnum would change str()/format() of every member
@@ -69,6 +70,12 @@ class MediaType(str, Enum):  # noqa: UP042 — StrEnum would change str()/format
         raise ValueError(f"Unknown media_type {value!r} — expected one of: 'movie', 'tv', 'tvshow', 'tvshows'.")
 
 
+#: HTTP statuses that mean « this credential is broken », as opposed to « this service is having a bad day ». The
+#: distinction is what separates a PERMANENT failure a person must fix from a transient one worth retrying, so it is
+#: defined ONCE and shared by every place that makes the call, a tracker's or a metadata provider's.
+AUTH_HTTP_STATUSES: Final = frozenset({401, 403})
+
+
 @dataclass
 class ApiError(Exception):
     """Unified API error raised by every provider on transport or response failure.
@@ -117,3 +124,21 @@ class CircuitOpenError(Exception):
         self.provider = provider
         self.remaining_seconds = remaining_seconds
         super().__init__(f"Circuit breaker OPEN for {provider} ({remaining_seconds:.0f}s remaining)")
+
+
+def refuses_key(failure: BaseException | None) -> bool:
+    """Tell whether a failure, or one of its causes, is a provider refusing the key.
+
+    Args:
+        failure: What a call raised.
+
+    Returns:
+        ``True`` when the failure or a cause carries an ``http_status`` of 401 or 403.
+    """
+    seen: set[int] = set()
+    while failure is not None and id(failure) not in seen:
+        seen.add(id(failure))
+        if getattr(failure, "http_status", None) in AUTH_HTTP_STATUSES:
+            return True
+        failure = failure.__cause__ or failure.__context__
+    return False

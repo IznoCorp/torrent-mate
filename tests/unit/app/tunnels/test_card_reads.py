@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.acquire._stall_watch import ReplacementWithheld
+from personalscraper.acquire.cadence import OUTAGE_OUTCOMES
 from personalscraper.acquire.domain import SeasonReason
 from personalscraper.acquire.download_readings import DownloadStanding
 from personalscraper.acquire.ratio_cost import RatioCost
@@ -3569,13 +3570,13 @@ def test_a_tracker_outage_is_one_card_naming_its_waiting_searches(
     The Rookie's searches, each left inconclusive by c411's outage, made a card each; the outage is one
     card naming the tracker, since when it does not answer and how many searches wait on it.
     """
-    for wanted_id, outcome in enumerate(("trackers_unavailable", "circuit_open", "trackers_degraded"), start=1):
+    for wanted_id, outcome in enumerate(sorted(OUTAGE_OUTCOMES), start=1):
         acquisitions.add(_searched_in_outage(wanted_id, ALICE, outcome))
     reads = _outage_reads(repository, acquisitions, FakeTrackers([TrackerDown("c411", since=500)]))
 
     queue = reads.queue(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS))
 
-    assert queue.outages == (TrackerOutage(tracker="c411", since=500, waiting=3),)
+    assert queue.outages == (TrackerOutage(tracker="c411", since=500, waiting=4),)
     assert queue.blocked == ()
 
 

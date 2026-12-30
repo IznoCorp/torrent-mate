@@ -37,9 +37,10 @@ import type { QueueCard } from "./engine-queue";
 import type { Schemas } from "./contract-schemas";
 import { store } from "./store-access";
 import { IDENTITY_ADDRESS, partlyCorrected, waitsItsTurn } from "./library-identity";
-import { aimOf, DECISIONS_KEY, decisionHeldWaits, NotAssociable, subjectName, type Aim, type Delivered, type Identity, type Subject } from "./decision-resolution";
+import { aimOf, decisionHeldWaits, NotAssociable, subjectName, type Aim, type Delivered, type Identity, type Subject } from "./decision-resolution";
 import { isSetAside, setAsideInQueue } from "./set-aside";
 import { acquisitionKey } from "./arrival-slots";
+import { DECISIONS_KEY } from "./query-keys";
 
 /** The staging queue, as Arrivées and the deck both read it. */
 export type Staging = {
@@ -284,20 +285,6 @@ export async function heldRead<Result>(query: {
   // THE BOOT'S CACHE TOO, before the queue's actions are installed (`servedCardWhere`).
   const client = heldClient ?? sharedQueryClient ?? null;
   return client === null ? undefined : client.ensureQueryData(query);
-}
-
-/**
- * The card a journey's key names, among the cards given.
- *
- * BY THE KEY, NEVER BY THE TITLE: two cards share a title — two episodes of one show, a closed tunnel
- * beside the fresh one a medium back opened — and only the tunnel's own key tells them apart.
- *
- * @param cards The cards the answers hold.
- * @param journeyId The journey's key, as the card served it.
- * @returns Its card, or undefined when none carries it.
- */
-export function cardOfJourney<Card extends QueueCard>(cards: readonly Card[], journeyId: string): Card | undefined {
-  return cards.find((card) => card.journeyId === journeyId);
 }
 
 /**

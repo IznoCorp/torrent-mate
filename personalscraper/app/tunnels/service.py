@@ -75,6 +75,8 @@ from personalscraper.app.tunnels.events import (
     identity_of,
 )
 from personalscraper.app.tunnels.model import (
+    ENDED_STATES,
+    MOVING_STATES,
     BlockReason,
     ClosureReason,
     IllegalMove,
@@ -145,18 +147,12 @@ __all__ = [
 
 log = get_logger("app.tunnels.service")
 
-#: The states a resume, a requeue or a rescrape answers with a join: the tunnel is already on its way.
-_ON_ITS_WAY: Final = frozenset({TunnelState.QUEUED, TunnelState.RUNNING})
-
 
 #: The rungs in the order a tunnel climbs them.
 _LADDER: Final = tuple(Rung)
 
 #: The scrape's place on the ladder: the rung a decision settles.
 _SCRAPE_AT: Final = _LADDER.index(Rung.SCRAPE)
-
-#: The states a tunnel never leaves.
-_ENDED: Final = frozenset({TunnelState.DONE, TunnelState.CLOSED})
 
 
 def _resumed_untouched(tunnel: Tunnel) -> bool:
@@ -437,7 +433,7 @@ class TunnelService:
             if stored is None:
                 self._store.tunnels.save(tunnel)
                 stored = tunnel
-            if stored.state not in _ON_ITS_WAY:
+            if stored.state not in MOVING_STATES:
                 raise IllegalMove(f"start of tunnel {tunnel.id} refused: it is {stored.state}")
             answer = self._ask(actor, stored.id, TunnelAction.START, trigger)
         if opened:
@@ -602,7 +598,7 @@ class TunnelService:
         self._authorise_target(actor, tunnel_id)
         with self._store.immediate():
             tunnel = self._read(tunnel_id)
-            if tunnel.state in _ENDED:
+            if tunnel.state in ENDED_STATES:
                 raise JourneyEnded(f"audio of tunnel {tunnel_id} refused: it is {tunnel.state}")
             offered = {
                 AudioAnswer.KEEP: may_keep,
@@ -678,7 +674,7 @@ class TunnelService:
         """
         with self._store.immediate():
             tunnel = self._read(tunnel_id)
-            if tunnel.state in _ENDED:
+            if tunnel.state in ENDED_STATES:
                 raise JourneyEnded(f"year of tunnel {tunnel_id} refused: it is {tunnel.state}")
             if not awaits_year(tunnel):
                 raise YearNotAwaited(f"year of tunnel {tunnel_id} refused: it waits on none")
@@ -882,7 +878,7 @@ class TunnelService:
         now = self._clock()
         with self._store.immediate():
             tunnel = self._read(tunnel_id)
-            if filed_only and tunnel.state in _ENDED:
+            if filed_only and tunnel.state in ENDED_STATES:
                 raise JourneyEnded(f"abandon of tunnel {tunnel_id} refused: it is {tunnel.state}")
             requests = self._store.runs.open_for_tunnel(tunnel_id)
             # A request admitted is a worker on its way to the tunnel, even before its first rung moves it.
@@ -1093,7 +1089,11 @@ class TunnelService:
             at = None if tunnel.rung is None else _LADDER.index(tunnel.rung)
             past = at is not None and at > _SCRAPE_AT
             before = at is not None and at < _SCRAPE_AT
-            if tunnel.state in _ENDED or (past and tunnel.filed) or (tunnel.state is TunnelState.BLOCKED and before):
+            if (
+                tunnel.state in ENDED_STATES
+                or (past and tunnel.filed)
+                or (tunnel.state is TunnelState.BLOCKED and before)
+            ):
                 log.info("app.tunnels.identity_not_moved", tunnel_id=tunnel_id, state=tunnel.state, rung=tunnel.rung)
                 return None
             if tunnel.state is TunnelState.BLOCKED:
@@ -1180,7 +1180,7 @@ class TunnelService:
             if climbs(tunnel, requests):
                 return False
             on_scrape = tunnel.rung is Rung.SCRAPE and tunnel.state is not TunnelState.BLOCKED
-            rewound = tunnel.state not in _ENDED and not tunnel.filed and (on_scrape or _past_scrape(tunnel))
+            rewound = tunnel.state not in ENDED_STATES and not tunnel.filed and (on_scrape or _past_scrape(tunnel))
             if rewound:
                 for request in requests:
                     request.abandon(now)
@@ -1310,7 +1310,7 @@ class TunnelService:
             open_requests = {tunnel.id: self._store.runs.open_for_tunnel(tunnel.id) for tunnel in filing}
             if any(climbs(tunnel, open_requests[tunnel.id]) for tunnel in filing):
                 return None
-            ended = [tunnel for tunnel in filing if tunnel.state not in _ENDED]
+            ended = [tunnel for tunnel in filing if tunnel.state not in ENDED_STATES]
             for tunnel in ended:
                 for request in open_requests[tunnel.id]:
                     request.abandon(now)
@@ -1379,7 +1379,7 @@ class TunnelService:
         with self._store.immediate():
             found = {one.id: one for one in self._store.tunnels.filed_into(folder)}
             found |= {one.id: one for one in self._store.tunnels.on_staging_path(folder)}
-            open_ones = [one for one in found.values() if one.state not in _ENDED]
+            open_ones = [one for one in found.values() if one.state not in ENDED_STATES]
             open_requests = {one.id: self._store.runs.open_for_tunnel(one.id) for one in open_ones}
             if any(runs(one, open_requests[one.id]) for one in open_ones):
                 return None
@@ -1681,7 +1681,7 @@ class TunnelService:
             NotAtPlexMatch: It is not blocked on a Plex match.
         """
         tunnel = self._read(tunnel_id)
-        if tunnel.state in _ENDED:
+        if tunnel.state in ENDED_STATES:
             raise JourneyEnded(f"Plex answer to tunnel {tunnel_id} refused: it is {tunnel.state}")
         if tunnel.state is not TunnelState.BLOCKED or tunnel.block_reason is not BlockReason.PLEX_MATCH:
             raise NotAtPlexMatch(f"Plex answer to tunnel {tunnel_id} refused: it waits on no Plex match")
@@ -1710,11 +1710,11 @@ class TunnelService:
         stopped = False
         with self._store.immediate():
             tunnel = self._read(tunnel_id)
-            if tunnel.state in _ENDED:
+            if tunnel.state in ENDED_STATES:
                 raise JourneyEnded(f"{action} of tunnel {tunnel_id} refused: it is {tunnel.state}")
             if action is TunnelAction.RESCRAPE and tunnel.filed:
                 raise JourneyFiled(f"rescrape of tunnel {tunnel_id} refused: its medium is filed")
-            if tunnel.state not in _ON_ITS_WAY:
+            if tunnel.state not in MOVING_STATES:
                 stopped = True
                 lifted, on_archives, now = tunnel.block_reason, stopped_on_archives(tunnel), int(self._clock())
                 tunnel.resume(now)

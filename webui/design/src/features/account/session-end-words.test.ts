@@ -35,7 +35,8 @@ vi.mock("../../lib/query-client", async (importOriginal) => {
   };
 });
 
-const { openEndConfirm, SESSIONS_KEY, WORDS } = await import("./session-end");
+const { openEndConfirm, WORDS } = await import("./session-end");
+const { SESSIONS_KEY } = await import("../../lib/query-keys");
 
 /** The sessions the list drew: the current one, one named device, one the server does not name. */
 function seed(): void {

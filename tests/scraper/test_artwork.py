@@ -5,6 +5,7 @@ skip-existing behavior, dry-run mode, and movie/tvshow artwork methods.
 """
 
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -14,9 +15,16 @@ from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.scraper.artwork import (
     ArtworkDownloader,
     build_lang_priority,
-    select_best_image,
 )
+from personalscraper.scraper.image_sources import order_images
 from tests._images import jpeg
+
+
+def _best(images: list[dict[str, Any]], priority: dict[str | None, int] | None = None) -> str | None:
+    """The address of the image tried first, ``None`` when there is none."""
+    ordered = order_images(images, priority or build_lang_priority("en"))
+    return str(ordered[0]["file_path"]) if ordered else None
+
 
 # ---------------------------------------------------------------------------
 # Language priority tests
@@ -41,14 +49,14 @@ class TestBuildLangPriority:
         result = build_lang_priority("de")
         assert result == {"de": 0, "en": 1, "fr": 2}
 
-    def test_integration_with_select_best_image(self) -> None:
-        """build_lang_priority result should work with select_best_image."""
+    def test_the_configured_language_comes_first(self) -> None:
+        """The map built for French puts a French image before a better voted English one."""
         images = [
             {"file_path": "/en.jpg", "iso_639_1": "en", "vote_average": 8.0},
             {"file_path": "/fr.jpg", "iso_639_1": "fr", "vote_average": 5.0},
         ]
         priority = build_lang_priority("fr")
-        assert select_best_image(images, priority) == "/fr.jpg"
+        assert _best(images, priority) == "/fr.jpg"
 
 
 # ---------------------------------------------------------------------------
@@ -56,17 +64,17 @@ class TestBuildLangPriority:
 # ---------------------------------------------------------------------------
 
 
-class TestSelectBestImage:
-    """Tests for select_best_image language priority logic."""
+class TestTheOrderOfImages:
+    """The language first, then the vote."""
 
     def test_empty_list(self) -> None:
         """Should return None for empty list."""
-        assert select_best_image([]) is None
+        assert _best([]) is None
 
     def test_single_image(self) -> None:
         """Should return the only image."""
         images = [{"file_path": "/poster.jpg", "iso_639_1": "en", "vote_average": 5.0}]
-        assert select_best_image(images) == "/poster.jpg"
+        assert _best(images) == "/poster.jpg"
 
     def test_english_preferred_over_french_by_default(self) -> None:
         """Default artwork_language=en prefers English over French."""
@@ -74,7 +82,7 @@ class TestSelectBestImage:
             {"file_path": "/fr.jpg", "iso_639_1": "fr", "vote_average": 8.0},
             {"file_path": "/en.jpg", "iso_639_1": "en", "vote_average": 5.0},
         ]
-        assert select_best_image(images) == "/en.jpg"
+        assert _best(images) == "/en.jpg"
 
     def test_french_preferred_with_fr_priority(self) -> None:
         """French priority map prefers French over English."""
@@ -82,7 +90,7 @@ class TestSelectBestImage:
             {"file_path": "/en.jpg", "iso_639_1": "en", "vote_average": 8.0},
             {"file_path": "/fr.jpg", "iso_639_1": "fr", "vote_average": 5.0},
         ]
-        assert select_best_image(images, {"fr": 0, "en": 1}) == "/fr.jpg"
+        assert _best(images, {"fr": 0, "en": 1}) == "/fr.jpg"
 
     def test_english_preferred_over_null(self) -> None:
         """English image should be selected over null/textless."""
@@ -90,7 +98,7 @@ class TestSelectBestImage:
             {"file_path": "/null.jpg", "iso_639_1": None, "vote_average": 9.0},
             {"file_path": "/en.jpg", "iso_639_1": "en", "vote_average": 3.0},
         ]
-        assert select_best_image(images) == "/en.jpg"
+        assert _best(images) == "/en.jpg"
 
     def test_higher_vote_wins_same_language(self) -> None:
         """Higher vote_average should win within same language."""
@@ -98,14 +106,14 @@ class TestSelectBestImage:
             {"file_path": "/low.jpg", "iso_639_1": "fr", "vote_average": 3.0},
             {"file_path": "/high.jpg", "iso_639_1": "fr", "vote_average": 8.0},
         ]
-        assert select_best_image(images) == "/high.jpg"
+        assert _best(images) == "/high.jpg"
 
     def test_null_language_accepted(self) -> None:
         """Null/textless images should be usable."""
         images = [
             {"file_path": "/null.jpg", "iso_639_1": None, "vote_average": 5.0},
         ]
-        assert select_best_image(images) == "/null.jpg"
+        assert _best(images) == "/null.jpg"
 
 
 # ---------------------------------------------------------------------------

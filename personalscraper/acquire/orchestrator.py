@@ -89,6 +89,7 @@ from personalscraper.acquire._filters import (
 )
 from personalscraper.acquire._query import build_glued_search_query, build_search_query, search_spellings
 from personalscraper.acquire._resolve_walk import resolve_first_available
+from personalscraper.acquire.cadence import KEY_REFUSED_OUTCOME, OUTAGE_OUTCOMES
 from personalscraper.acquire.cost_limits import NO_ASK_LIMITS, NO_COST_LIMITS, AskLimits, CostLimits
 from personalscraper.acquire.desired import ProfileOverride, held_copy_of
 from personalscraper.acquire.domain import (
@@ -170,16 +171,7 @@ SEARCH_OUTCOMES: frozenset[str] = frozenset(
 #: or every tracker refusing its credential (the row stays queued since
 #: 2026-12-12, so its searches must not count as concluded ones).
 #: Reporting these as « En attente » would claim knowledge we do not have.
-INCONCLUSIVE_OUTCOMES: frozenset[str] = frozenset(
-    {
-        "trackers_unavailable",
-        "trackers_degraded",
-        "circuit_open",
-        "search_api_error",
-        "no_seeders",
-        "tracker_auth",
-    }
-)
+INCONCLUSIVE_OUTCOMES: frozenset[str] = OUTAGE_OUTCOMES | {"no_seeders", KEY_REFUSED_OUTCOME}
 
 
 UnreadCause = Literal["no_seeders", "key_refused", "not_asked", "silent", "partly", "failed"]

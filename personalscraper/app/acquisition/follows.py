@@ -38,6 +38,14 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import TYPE_CHECKING, Literal, Protocol
 
+from personalscraper.acquire.cadence import (
+    ALL_FILTERED,
+    CONCLUDED_OUTCOMES,
+    KEPT_OUTCOMES,
+    KEY_REFUSED_OUTCOME,
+    NOT_FOUND_OUTCOMES,
+    REFUSAL_OUTCOMES,
+)
 from personalscraper.acquire.desired import (
     ProfileOverride,
     accepts_subtitles,
@@ -177,17 +185,6 @@ _WAITING_ON_SEARCH = "pending"
 #: The status of a row while a pass searches it.
 _BEING_SEARCHED = "searching"
 
-#: The verdict of a search that found releases and whose quality profile rejected every one of them.
-_ALL_FILTERED = "all_filtered"
-
-#: The verdict of a search every tracker refused for the identifier it gave: the trackers' settings repair it.
-_KEY_REFUSED = "tracker_auth"
-
-#: The verdicts of a search that CONCLUDED: nothing found, or releases found and all rejected. Any other verdict
-#: (an outage, a broken key, an API error) says nothing about what the trackers hold. Kept equal to the queue
-#: card's own reading (``read_model._NOT_FOUND_OUTCOMES`` and ``_FILTERED_OUTCOME``), which a test pins.
-_CONCLUDED_OUTCOMES = frozenset({"no_candidates", "no_matching_episode", "no_matching_season", _ALL_FILTERED})
-
 #: Those said of releases that came back, none of the season or the episode asked.
 _MET_OTHERS = frozenset({"no_matching_episode", "no_matching_season"})
 
@@ -206,13 +203,8 @@ _UNVERIFIED_STATUS = "unverified"
 #: The card status of a film that is not out yet (row 813), as of a show whose first episode is ahead.
 _ANNOUNCED_STATUS = "announced"
 
-#: The outcomes of a search that stores what refused its releases (row 857): the concluded ones, and a dead swarm,
-#: which concludes nothing about what can be taken yet read and counted the releases the seeders minimum dropped.
-_REFUSAL_OUTCOMES = _CONCLUDED_OUTCOMES | {"no_seeders"}
-
-#: The verdict of a search that kept a release, and the statuses of a row whose release is offered or taken and
-#: not yet filed: what such a search refused beside its release is said while the release is on its way.
-_KEPT_OUTCOMES = frozenset({"available", "grabbed"})
+#: The statuses of a row whose release is offered or taken and not yet filed: what its search refused beside that
+#: release is said while the release is on its way.
 _RELEASE_KEPT = frozenset({"available", "grabbed", "fallback_episodes"})
 
 #: The episode states the card counts as « in motion » (an absorbed episode's season carries it).
@@ -2457,7 +2449,7 @@ class FollowService:
             True when one waiting row's last search concluded ``all_filtered``.
         """
         return any(
-            item.status == _WAITING_ON_SEARCH and item.last_search_outcome == _ALL_FILTERED
+            item.status == _WAITING_ON_SEARCH and item.last_search_outcome == ALL_FILTERED
             for kind in _ROW_KINDS
             for item in self._rows(store, row, kind)
         )
@@ -2466,7 +2458,7 @@ class FollowService:
         """Whether a row waiting on a search was searched and the search concluded nothing.
 
         Only a row still waiting counts, and only one the pass already visited: a row never searched is « not
-        searched yet », and a verdict outside :data:`_CONCLUDED_OUTCOMES` (or none recorded) is no statement
+        searched yet », and a verdict outside :data:`CONCLUDED_OUTCOMES` (or none recorded) is no statement
         about what the trackers hold.
 
         Args:
@@ -2477,7 +2469,7 @@ class FollowService:
             True when one waiting, searched row's last verdict is not a conclusion.
         """
         return any(
-            item.status == _WAITING_ON_SEARCH and item.searched and item.last_search_outcome not in _CONCLUDED_OUTCOMES
+            item.status == _WAITING_ON_SEARCH and item.searched and item.last_search_outcome not in CONCLUDED_OUTCOMES
             for kind in _ROW_KINDS
             for item in self._rows(store, row, kind)
         )
@@ -2493,7 +2485,7 @@ class FollowService:
             True when one waiting, searched row's last verdict is ``tracker_auth``.
         """
         return any(
-            item.status == _WAITING_ON_SEARCH and item.last_search_outcome == _KEY_REFUSED
+            item.status == _WAITING_ON_SEARCH and item.last_search_outcome == KEY_REFUSED_OUTCOME
             for kind in _ROW_KINDS
             for item in self._rows(store, row, kind)
         )
@@ -2520,7 +2512,7 @@ class FollowService:
             for item in self._rows(store, row, kind)
             if item.status == _WAITING_ON_SEARCH
             and item.last_search_refusals is not None
-            and (item.last_search_outcome in _REFUSAL_OUTCOMES or item.last_search_refusals.leaves_a_pick)
+            and (item.last_search_outcome in REFUSAL_OUTCOMES or item.last_search_refusals.leaves_a_pick)
         ]
         latest = max(stored, key=lambda item: (item.last_search_at or 0, item.id or 0), default=None)
         if latest is None or latest.last_search_refusals is None:
@@ -2551,7 +2543,7 @@ class FollowService:
             for kind in _ROW_KINDS
             for item in self._rows(store, row, kind)
             if item.status in _RELEASE_KEPT
-            and item.last_search_outcome in _KEPT_OUTCOMES
+            and item.last_search_outcome in KEPT_OUTCOMES
             and item.last_search_refusals is not None
             and (item.last_search_refusals.causes or item.last_search_refusals.unanswered_trackers)
         ]
@@ -2571,7 +2563,7 @@ class FollowService:
         Read from the rows themselves, never from the catalogue: a follow whose catalogue is unknown still says
         what its asks found. A row waiting on a search, or being searched, is counted once, under the outcome of
         its last search; a row no search ended is « not searched », and a verdict outside
-        :data:`_CONCLUDED_OUTCOMES` is « inconclusive » (the same reading as :meth:`_search_inconclusive`).
+        :data:`CONCLUDED_OUTCOMES` is « inconclusive » (the same reading as :meth:`_search_inconclusive`).
 
         Args:
             store: The open acquire store.
@@ -2597,8 +2589,8 @@ class FollowService:
             if not item.searched or (item.status == _BEING_SEARCHED and item.last_search_outcome is None)
         ]
         searched = [item for item in waiting if item not in never]
-        filtered = [item for item in searched if item.last_search_outcome == _ALL_FILTERED]
-        nothing = [item for item in searched if item.last_search_outcome in _CONCLUDED_OUTCOMES - {_ALL_FILTERED}]
+        filtered = [item for item in searched if item.last_search_outcome == ALL_FILTERED]
+        nothing = [item for item in searched if item.last_search_outcome in NOT_FOUND_OUTCOMES]
         return AskCounts(
             found_nothing=len(nothing),
             all_filtered=len(filtered),

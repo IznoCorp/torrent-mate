@@ -12,6 +12,7 @@ from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_trailers_folde
 from personalscraper.episode_names import first_episode
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, season_number_from_dir
+from personalscraper.nfo_utils import canonical_family, provider_ids, read_nfo_root, read_nfo_roots
 from personalscraper.scraper.classifier import _parse_folder_name
 from personalscraper.text_utils import media_processor
 
@@ -120,62 +121,25 @@ def _infer_year_from_child_names(show_dir: Path, title: str) -> int | None:
     return None
 
 
-def _read_canonical_provider(tvshow_nfo_root: ET.Element) -> str | None:
-    """Return the canonical provider family declared on a parsed ``tvshow.nfo``.
-
-    The canonical family is the ``type`` attribute of the
-    ``<uniqueid default="true">`` element. When no default is set,
-    falls back to the first ``<uniqueid>`` element's ``type`` (legacy
-    NFOs from before the ``provider-ids`` feature did not always mark
-    a default).
-
-    Args:
-        tvshow_nfo_root: Parsed root element of ``tvshow.nfo``.
-
-    Returns:
-        Provider name (``"tvdb"`` / ``"tmdb"`` / …) or ``None`` when
-        the NFO has no ``<uniqueid>`` at all.
-    """
-    default_unique = next(
-        (u for u in tvshow_nfo_root.findall("uniqueid") if u.get("default") == "true"),
-        None,
-    )
-    if default_unique is not None:
-        kind = (default_unique.get("type") or "").strip()
-        return kind or None
-    first = tvshow_nfo_root.find("uniqueid")
-    if first is not None:
-        kind = (first.get("type") or "").strip()
-        return kind or None
-    return None
-
-
-def _episode_nfo_has_canonical_uniqueid(nfo_path: Path, canonical_family: str) -> bool:
+def _episode_nfo_has_canonical_uniqueid(nfo_path: Path, family: str) -> bool:
     """Check whether an episode NFO carries a non-empty canonical ``<uniqueid>``.
 
-    Returns ``True`` only when the NFO parses, contains at least one
-    ``<uniqueid type=canonical_family>`` tag (case-insensitive match),
-    and the tag's text is non-empty after stripping.
+    Every episode of a sheet that describes several must carry one: a
+    ``<uniqueid type=family>`` that names an episode, not a provider miss.
 
     Args:
         nfo_path: Path to the sibling ``.nfo`` file.
-        canonical_family: Family that the show's ``tvshow.nfo``
+        family: Family that the show's ``tvshow.nfo``
             declared canonical (``"tvdb"`` / ``"tmdb"``).
 
     Returns:
         ``True`` iff the canonical uniqueid is present and populated.
     """
     try:
-        root = ET.parse(nfo_path).getroot()  # trusted NFO we just wrote
+        roots = read_nfo_roots(nfo_path)
     except (ET.ParseError, OSError):
         return False
-    expected = canonical_family.lower()
-    for unique in root.findall("uniqueid"):
-        kind = (unique.get("type") or "").strip().lower()
-        text = (unique.text or "").strip()
-        if kind == expected and text:
-            return True
-    return False
+    return bool(roots) and all(family.lower() in provider_ids(root) for root in roots)
 
 
 def verify_tvshow_scrape_drift(
@@ -219,7 +183,7 @@ def verify_tvshow_scrape_drift(
         for a log field; ``"ok"`` on success.
     """
     try:
-        root = ET.parse(nfo_path).getroot()  # trusted NFO we just wrote
+        root = read_nfo_root(nfo_path)  # trusted NFO we just wrote
     except (ET.ParseError, OSError) as exc:
         return False, f"nfo_parse_failed:{exc}"
 
@@ -239,7 +203,7 @@ def verify_tvshow_scrape_drift(
     # uniqueid without the default attribute (or without a type) trip
     # this branch and get re-scraped, which is intentional under the
     # provider-ids feature (no retro-compat before 1.x).
-    # ``_read_canonical_provider`` keeps its tolerant first-uniqueid
+    # ``canonical_family`` keeps its tolerant first-uniqueid
     # fallback for downstream consumers that have already passed
     # this gate.
     has_default_uniqueid = any(
@@ -248,8 +212,8 @@ def verify_tvshow_scrape_drift(
     )
     if not has_default_uniqueid:
         return False, "nfo_missing_canonical_uniqueid"
-    canonical_family = _read_canonical_provider(root)
-    if canonical_family is None:
+    family = canonical_family(root)
+    if family is None:
         # Defensive: with the strict ``type`` requirement above the
         # tolerant reader cannot return None on the happy path. Kept
         # as a safety net should the reader be hardened later.
@@ -314,7 +278,7 @@ def verify_tvshow_scrape_drift(
             # the show's ``tvshow.nfo`` default. Without this, layer-5
             # drift (NFOs without ``<uniqueid>``) would slip through and
             # ``scrape_fast_skip`` would perpetuate the broken state.
-            if not _episode_nfo_has_canonical_uniqueid(sibling_nfo, canonical_family):
+            if not _episode_nfo_has_canonical_uniqueid(sibling_nfo, family):
                 return False, f"episode_nfo_missing_canonical_uniqueid:{sibling_nfo.name}"
 
     return True, "ok"

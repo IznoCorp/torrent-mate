@@ -15,12 +15,13 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 from personalscraper.acquire.film_release import other_film_taken
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.media_types import VIDEO_EXTENSIONS
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
@@ -68,10 +69,6 @@ def say_library_titles(titles: OneTitle | None) -> None:
     """
     global _library_titles
     _library_titles = titles
-
-
-#: The extensions dropped from a filed file's name when it stands for the title.
-_VIDEO_EXTENSIONS: Final = frozenset({".mkv", ".mp4", ".avi"})
 
 
 def wanted_by_hash(store: AcquireStore, hashes: Iterable[str]) -> dict[str, WantedItem]:
@@ -248,7 +245,7 @@ def composed_title(
     if not dispatched_path:
         return None
     path = PurePosixPath(dispatched_path)
-    return (path.stem if path.suffix.lower() in _VIDEO_EXTENSIONS else path.name) or None
+    return (path.stem if path.suffix.lower().lstrip(".") in VIDEO_EXTENSIONS else path.name) or None
 
 
 def ids_of(media_key: str | None) -> MediaRef | None:

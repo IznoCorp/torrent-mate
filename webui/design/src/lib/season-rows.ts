@@ -9,6 +9,7 @@ import { mediaReadPath, type MediaKind } from "./held-identity";
 import { read } from "./query-client";
 import { followKeyOfTitle, followSegment } from "./follow-key";
 import type { components } from "../contract/types";
+import { FOLLOWS_KEY, SHEETS_KEY } from "./query-keys";
 
 /** What the completeness read answers for one follow. */
 export type FollowCompleteness = components["schemas"]["FollowCompleteness"];
@@ -68,7 +69,7 @@ export function heldOverTotal(held: number, total: number | null | undefined): s
  */
 export function seasonsQuery(provider: string, identifier: string, kind?: MediaKind | null) {
   return {
-    queryKey: ["/api/v1/media", provider, identifier, kind ?? null, "seasons"] as const,
+    queryKey: [...SHEETS_KEY, provider, identifier, kind ?? null, "seasons"] as const,
     queryFn: async (): Promise<SeasonsAnswer> => {
       const answered = await read<Record<string, unknown>>(
         mediaReadPath({ provider, id: identifier, ...(kind ? { kind } : {}) }, "seasons"));
@@ -264,7 +265,7 @@ export function offCatalogueBySeason(held: SeasonsAnswer | undefined): Record<st
  */
 export function completenessQuery(title: string, followKey: string | null = null) {
   return {
-    queryKey: ["/api/v1/acquisition/followed", title, "completeness", ...(followKey === null ? [] : [followKey])] as const,
+    queryKey: [...FOLLOWS_KEY, title, "completeness", ...(followKey === null ? [] : [followKey])] as const,
     queryFn: async (): Promise<FollowCompleteness> => {
       const key = followKey ?? await followKeyOfTitle(title);
       if (key === null) throw new Error(`no provider identity names ${title}`);
