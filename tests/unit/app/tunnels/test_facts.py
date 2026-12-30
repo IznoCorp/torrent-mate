@@ -977,8 +977,7 @@ class TestAcquisition:
         assert whole() is None
         reader.broken = False
         with _store(test_config) as store:
-            store._conn.execute("UPDATE staging_provenance SET dispatched_at = 40")
-            store._conn.commit()
+            file_journey(store, "a" * 40, dispatch_path="/library/Breaking Bad (2008)", dispatched_at=40)
         assert whole() is None
 
     def test_an_unreadable_library_reads_nothing_owned_and_keeps_every_row(

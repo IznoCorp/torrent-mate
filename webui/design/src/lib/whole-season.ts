@@ -16,11 +16,9 @@ type QueueCard = components["schemas"]["QueueCard"];
 export function wholeSeasonSaid(card: Pick<QueueCard, "season" | "wholeSeason"> | null | undefined): string | null {
   const whole = card?.wholeSeason;
   if (card == null || whole === undefined) return null;
-  const facts = {
-    missing: whole.missing.map((episode) => seasonCode({ season: card.season, episode })).join(", "),
-    held: whole.aired - whole.missing.length,
-    aired: whole.aired,
-  };
-  return whole.sizeBytes === undefined ? i18next.t("surfaces.card.wholeSeason", facts)
-    : i18next.t("surfaces.card.wholeSeasonSized", { ...facts, size: sizeOf(whole.sizeBytes) });
+  const missing = whole.missing.map((episode) => seasonCode({ season: card.season, episode })).join(", ");
+  const { aired } = whole;
+  const held = aired - whole.missing.length;
+  return whole.sizeBytes === undefined ? i18next.t("surfaces.card.wholeSeason", { missing, held, aired })
+    : i18next.t("surfaces.card.wholeSeasonSized", { missing, held, aired, size: sizeOf(whole.sizeBytes) });
 }
