@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
-from contextlib import closing
+from contextlib import closing, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -26,6 +26,7 @@ from personalscraper.app.tunnels.filed_index import (
     owing_filings,
     settle_filing,
     settle_owed,
+    tell_at_once,
 )
 from personalscraper.app.tunnels.kernels import EngineKernels
 from personalscraper.app.tunnels.model import Tunnel, TunnelId
@@ -293,6 +294,28 @@ def test_a_folder_owed_again_is_owed_whole_or_what_it_already_was(config: Config
     (heat,) = [one for one in _records(config) if one["folder"] != str(folder)]
     assert heat["parts"] == ["quality"]
     assert float(str(heat["next_at"])) <= time.time()
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_a_tunnel_resumed_past_its_filing_tells_the_index_at_once(config: Config, held: bool) -> None:
+    """Its arrival was announced, and its sheet said « not in the library » until the supervisor's next cycle."""
+    folder = _film(config)
+    with pytest.raises(KeyboardInterrupt), owing_filings(config):
+        announce_filing_begins(config.disks[0].id, folder)
+        raise KeyboardInterrupt
+
+    with indexer_lock(Path(config.indexer.db_path)) if held else nullcontext():
+        tell_at_once(config, EventBus(), folder)
+
+    with closing(sqlite3.connect(config.indexer.db_path)) as conn:
+        files = conn.execute("SELECT filename FROM media_file WHERE filename LIKE '%.mkv'").fetchall()
+    (record,) = _records(config)
+    if held:
+        assert (files, record["parts"]) == ([], list(filed_index.PARTS)), "owed as before"
+    else:
+        assert files == [("Amélie (2001).mkv",)]
+        assert record["parts"] == [part for part in filed_index.PARTS if part != "index"]
+    assert float(str(record["next_at"])) <= time.time()
 
 
 def test_files_put_in_a_filed_folder_owe_the_index_alone(config: Config, parts: dict[str, MagicMock]) -> None:
