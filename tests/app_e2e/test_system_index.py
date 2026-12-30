@@ -1,4 +1,4 @@
-"""Système is an index on a phone: one line a section, each a page of its own, Retour giving the index back."""
+"""Système is an index on a phone: one line a section, each a page of its own, Back giving the index again."""
 
 from __future__ import annotations
 
@@ -17,10 +17,10 @@ pytestmark = pytest.mark.app_e2e
 _DEPTH = "() => document.querySelector('#port').scrollTop"
 
 
-def test_a_section_is_a_page_of_its_own_and_retour_gives_the_index_back(
+def test_a_section_is_a_page_of_its_own_and_back_gives_the_index_again(
     app_server: AppServer, signed_in_page: Page
 ) -> None:
-    """A line opens its section at its address; Retour is the index at the same depth; the address alone opens it."""
+    """A line opens its section at its address; Back is the index at the same depth; the address alone opens it."""
     page = signed_in_page
     page.set_viewport_size({"width": 390, "height": 500})
     page.goto(app_server.origin + "/system")
