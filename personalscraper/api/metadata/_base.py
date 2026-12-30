@@ -62,6 +62,8 @@ class SearchResult:
             ``translations``); empty when it holds neither, and ``title`` is shown.
             No scrape matcher reads it: it stays on ``title``, ``original_title`` and ``aliases``. The
             interactive search does, what is read on the screen being what is typed.
+        released: The day it came out or first aired, ISO; empty when the provider gives none. Two entries of one
+            show at one provider are told by it.
     """
 
     provider: str
@@ -78,6 +80,7 @@ class SearchResult:
     # Mapping is mutable, so a default_factory is required on a frozen dataclass.
     external_ids: dict[str, str] = field(default_factory=dict)
     display_title: str = ""
+    released: str = ""
 
 
 @dataclass(frozen=True)

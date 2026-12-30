@@ -6,6 +6,7 @@ providers' answers, the queries sent, the reads of the queue, the choice said wh
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -14,6 +15,7 @@ import pytest
 
 from personalscraper.acquire._catalogue_titles import CACHE_SECONDS, FAILURE_SECONDS
 from personalscraper.acquire._dedup import SearchOutcome
+from personalscraper.acquire._factory import build_orchestrator_resolvers
 from personalscraper.acquire._filters import (
     _parse_release_identity,
     _read_as_a_film,
@@ -197,6 +199,54 @@ def test_a_longer_title_another_film_bears_is_that_films() -> None:
         other_film=lambda title: films.names_another(ref, title),
     )
     assert [one.title for one in kept] == names[1:]
+
+
+@pytest.mark.parametrize(
+    ("others", "taken"),
+    [
+        ([], []),
+        (["L.Odyssee.2026.VFF.1080p.WEB.H264-B"], ["L.Odyssee.2026.VFF.1080p.WEB.H264-B"]),
+        (["L.Odyssee.VFF.1080p.WEB.H264-B"], ["L.Odyssee.VFF.1080p.WEB.H264-B"]),
+    ],
+)
+def test_a_longer_title_is_not_sure_while_the_catalogue_is_silent(
+    tmp_path: Path, others: list[str], taken: list[str]
+) -> None:
+    """« L'Odyssée de Céleste » stood as a sure « L'Odyssée » when TMDB did not answer: it waits, or goes last."""
+    longer = "L.Odyssee.de.Celeste.2026.VFF.1080p.WEB.H264-A"
+    ref = MediaRef(tmdb_id=1368337)
+    store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    followed = store.follow.add(
+        FollowedSeries(
+            media_ref=ref, title="L'Odyssée", original_title="The Odyssey", added_at=1, kind="movie", year=2026
+        )
+    )
+    item = WantedItem(media_ref=ref, kind="movie", status="searching", enqueued_at=1, followed_id=followed)
+    trackers = MagicMock()
+    trackers.search_candidates.return_value = SearchOutcome(
+        results=[replace(_release(longer), seeders=900), *(replace(_release(one), seeders=5) for one in others)],
+        trackers_queried=1,
+        trackers_errored=0,
+    )
+    trackers.transports.return_value = {"c411": MagicMock()}
+    orchestrator = GrabOrchestrator(
+        torrent_client=MagicMock(),
+        tracker_registry=trackers,
+        event_bus=EventBus(),
+        ranking=RankingConfig(min_seeders=0),
+        bandwidth=BandwidthConfig(),
+        **build_orchestrator_resolvers(
+            store, {}, other_film=lambda *_: False, other_film_named=lambda _ref, _title: None
+        ),
+    )
+    try:
+        result = orchestrator._search_chain(item, QualityProfile())
+    finally:
+        store.close()
+
+    assert result.exit_path == ("available" if taken else "search_api_error")
+    assert [one.title for one, _ in result.ranked[: result.sure]] == taken
+    assert [one.title for one, _ in result.ranked[result.sure :]] == ([longer] if taken else [])
 
 
 def test_a_show_that_bears_the_films_title_is_no_film() -> None:

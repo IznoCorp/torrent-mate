@@ -6,12 +6,13 @@ import type { Follow } from "./types";
 import { isSameMedium, type NamedMedium } from "../../lib/adds-out";
 
 /**
- * The follow a medium already has, if it has one.
+ * The follow a medium already has, if it has one that seeks it: a request another film came for seeks nothing, and
+ * is asked again.
  *
  * @param follows The follows held.
  * @param medium The medium offered; one that says no kind is compared without it.
  * @returns Its follow, or undefined.
  */
 export function followedAlready(follows: readonly Follow[], medium: NamedMedium): Follow | undefined {
-  return follows.find((follow) => isSameMedium(follow, medium));
+  return follows.find((follow) => follow.answeredBy === undefined && isSameMedium(follow, medium));
 }
