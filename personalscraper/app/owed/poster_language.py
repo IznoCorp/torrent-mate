@@ -63,7 +63,8 @@ def _obtain(context: OwedContext, medium: OwedMedium) -> Attempt:
     except Exception as exc:  # noqa: BLE001 — a provider raises many classes: each says it did not answer
         return replace(failed, detail=type(exc).__name__)
     if still:
-        return replace(failed, detail=f"not given: {', '.join(still)}", progress=json.dumps(still), came=bool(given))
+        said = f"not given: {', '.join(still)}"
+        return Attempt(Outcome.FAILED, said, progress=json.dumps(still), came=bool(given))
     return Attempt(Outcome.OBTAINED, came=bool(given))
 
 
