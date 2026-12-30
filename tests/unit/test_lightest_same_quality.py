@@ -274,11 +274,21 @@ def test_a_stereo_is_taken_when_nothing_else_is_there() -> None:
     assert _order(_release("MULTi.VFF.1080p.WEB.AAC2.0.x265", 1)) == ["1GB/20"]
 
 
+def test_the_lightest_wins_when_its_sound_is_an_opus() -> None:
+    """The coherence reading of 2026-12-30: an Opus 5.1 of 2 GB lost to an AC3 5.1 of 4 GB, its sound unread."""
+    heavy = _release("MULTi.VFF.1080p.BluRay.HDLight.AC3.5.1.x265", 4.0, 90)
+    light = _release("MULTi.VFF.1080p.BluRay.HDLight.Opus.5.1.x265", 2.0, 5)
+
+    assert _order(heavy, light) == ["2.0GB/5", "4.0GB/90"]
+
+
 @pytest.mark.parametrize(
     ("name", "channels"),
     [
         ("Film.2021.MULTi.1080p.WEB.DDP5.1.x265-G", 6),
         ("Film 2021 MULTi 1080p WEB EAC3 5 1 x265-G", 6),
+        ("Film.2021.MULTi.1080p.WEB.DDP51.x265-G", 6),
+        ("Film.2021.MULTi.1080p.WEB.DDP.x265.51-G", None),
         ("Film.2021.1080p.BluRay.TrueHD.7.1.Atmos.x265-G", 8),
         ("Film.2021.1080p.WEB.AAC2.0.H.264-G", 2),
         ("Film.2021.1080p.WEB.AAC.2.1.x264-G", 3),
