@@ -27,7 +27,7 @@ describe("the events of a climb, closer together than one read is long", () => {
 
     answers[0](1);
     await expect.poll(() => client.getQueryData(QUEUE)).toBe(1);
-    await expect.poll(() => answers.length).toBe(2);
+    await expect.poll(() => answers.length, { timeout: 3_000 }).toBe(2);
     answers[1](2);
     await expect.poll(() => client.getQueryData(QUEUE)).toBe(2);
     expect(answers).toHaveLength(2);

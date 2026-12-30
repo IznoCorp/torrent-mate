@@ -8,6 +8,8 @@ import type { Schemas } from "../../lib/contract-schemas";
 import { FOLLOW_KEY, carriedId, idOffered } from "../../lib/act-ids";
 import { followKeyOf } from "../../lib/follow-key";
 import type { Rights } from "../../lib/rights";
+import { heldRights } from "../../lib/account";
+import { followsIt, othersOf, type Named } from "../../lib/co-followers";
 import { icons } from "../../lib/shell-doors";
 import type { Action } from "../../ui/panel/contract";
 import { pauseOffer } from "./acquisition-settings";
@@ -34,17 +36,19 @@ const FOR_ALL = "ForAll";
 export type PausableFollow = Pick<Schemas["Follow"], "title"> & Partial<Pick<Schemas["Follow"], "kind" | "ownPaused" | "paused">> & {
   ids?: Record<string, string | number> | null;
   status?: string;
-  requesters?: readonly { id: string }[];
+  requesters?: readonly Named[];
+  keptGoingBy?: readonly Named[];
 };
 
 /**
  * The suffix that makes the generic pause say it acts for every requester.
  *
  * @param follow The follow, with its requesters when the server serves them.
- * @returns « ForAll » when more than one account asked for it, else nothing.
+ * @param rights What the account may do.
+ * @returns « ForAll » when anybody else asked for it, else nothing.
  */
-function forAll(follow: { requesters?: readonly unknown[] }): string {
-  return (follow.requesters?.length ?? 0) > 1 ? FOR_ALL : "";
+function forAll(follow: { requesters?: readonly Named[] }, rights: Rights): string {
+  return (follow.requesters?.length ?? 0) > 1 || othersOf(follow, rights).length > 0 ? FOR_ALL : "";
 }
 
 /**
@@ -70,15 +74,17 @@ function soleRequester(follow: { requesters?: readonly { id: string }[] }, right
  * @param follow The follow.
  * @param followKey Its key.
  * @param isFilm Whether it is a film's.
+ * @param rights What the account may do.
  * @returns The act.
  */
 export function pauseAct(
-  follow: { title: string; status?: string; requesters?: readonly unknown[] }, followKey: string | null, isFilm: boolean,
+  follow: { title: string; status?: string; requesters?: readonly Named[] }, followKey: string | null, isFilm: boolean,
+  rights: Rights = heldRights(),
 ): Action {
   const paused = follow.status === PAUSED;
   const words = paused ? (isFilm ? "resumeSearchingFilm" : "resumeSeries") : isFilm ? "stopSearchingFilm" : "pauseSeries";
   return {
-    text: i18next.t(`panels.follow.${words}${forAll(follow)}`), icone: paused ? icons.play : icons.pause,
+    text: i18next.t(`panels.follow.${words}${forAll(follow, rights)}`), icone: paused ? icons.play : icons.pause,
     target: { pause: follow.title, [FOLLOW_KEY]: carriedId(followKey) },
   };
 }
@@ -96,12 +102,16 @@ export function pauseAct(
  * @returns The act, or none.
  */
 export function ownPauses(follow: PausableFollow, rights: Rights): Action[] {
+  if (!followsIt(follow, rights)) return [];
   if ((follow.requesters === undefined || soleRequester(follow, rights)) && actOffered("pause", follow, rights)) return [];
   return offeredActs([pauseOffer(follow, rights).act], follow, rights);
 }
 
 /**
  * The pauses an account is offered on a follow, away from its panel.
+ *
+ * ITS OWN FIRST, WHERE OTHERS FOLLOW IT TOO (operator, 2026-12-30): it stops nothing for them. The one that stops the
+ * follow for everybody comes second, and says so.
  *
  * @param follow The follow.
  * @param rights What the account may do.
@@ -110,5 +120,5 @@ export function ownPauses(follow: PausableFollow, rights: Rights): Action[] {
 export function offeredPauses(follow: PausableFollow, rights: Rights): Action[] {
   const key = followKeyOf(follow);
   if (!idOffered(key)) return [];
-  return [...offeredActs([pauseAct(follow, key, follow.kind === "movie")], follow, rights), ...ownPauses(follow, rights)];
+  return [...ownPauses(follow, rights), ...offeredActs([pauseAct(follow, key, follow.kind === "movie", rights)], follow, rights)];
 }

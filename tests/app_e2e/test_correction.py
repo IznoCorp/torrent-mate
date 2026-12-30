@@ -791,7 +791,8 @@ def test_correct_is_never_offered_then_taken_away_while_the_sheet_loads(
     page.wait_for_timeout(_TAP_HEARD_AFTER_MS)
     link.click()
     page.wait_for_url(f"**/media/tmdb/{_MAGNOLIA}*")
-    page.locator('[data-part="decision/correct-awaited"]').wait_for()
+    # Laid out with the sheet, not before it: the act awaited is in the page, not yet in view.
+    page.locator('[data-part="decision/correct-awaited"]').wait_for(state="attached")
     page.locator('[data-part="decision/correct-awaited"]').wait_for(state="detached")
     page.locator('[data-part="decision"]').wait_for()
 

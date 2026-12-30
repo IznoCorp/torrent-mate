@@ -224,8 +224,8 @@ class SuggestedMedium:
         cursor: The ``after`` that continues the deck past this card.
         ids: The ids the library and the follows know the title by (:func:`media_ref_of`), or
             ``None`` when it has none.
-        standing: For a title of the reader's watchlist, that the library holds it, a follow the
-            reader reads holds it, or a request for the film is out; ``None`` when none.
+        standing: For a title of the reader's watchlist, that the library holds it, a follow of the
+            reader's own holds it, or its own request for the film is out; ``None`` when none.
     """
 
     provider: str
@@ -587,7 +587,7 @@ class Suggestions:
         follow is what brings its episodes. A film asked once is a request, no follow.
 
         Args:
-            actor: The reader: another account's follow it may not read says nothing.
+            actor: The reader: another account's follow or request is not said, the title stays to be taken too.
             store: The acquire store.
             ownership: The library's ownership.
             row: The title.
@@ -603,7 +603,7 @@ class Suggestions:
         ref = media_ref_of(row.provider, row.provider_id, row.external_ids)
         if row.kind == "movie" and ref is not None:
             asked = store.follow.find_all_by_ref(ref, kind=row.kind)
-            if any(f.removed_at is None and self._reads(actor, store, f) for f in asked):
+            if any(f.removed_at is None and self._asks(actor, store, f) for f in asked):
                 return "requested"
         return "held" if owned else None
 
@@ -744,11 +744,12 @@ class Suggestions:
         return titles
 
     def _follows(self, actor: Actor, store: AcquireStore, row: SuggestionRow) -> bool:
-        """Whether a standing follow the reader reads holds the title's provider id.
+        """Whether a standing follow of the reader's own holds the title's provider id.
 
         The lookup is within the title's kind (TMDB numbers films and shows apart). A row stands when its
         scope is ``follow`` and it is not removed; a paused follow stands. Another account's follow hides
-        nothing: a title missing from a reader's deck told it what its neighbour follows.
+        nothing: a title missing from a reader's deck told it what its neighbour follows, and one the reader may
+        see is offered to be followed too (operator, 2026-12-30).
 
         Args:
             actor: The reader.
@@ -761,9 +762,21 @@ class Suggestions:
         ref = media_ref_of(row.provider, row.provider_id, row.external_ids)
         if ref is None:
             return False
-        return any(
-            _stands(f) and self._reads(actor, store, f) for f in store.follow.find_all_by_ref(ref, kind=row.kind)
-        )
+        return any(_stands(f) and self._asks(actor, store, f) for f in store.follow.find_all_by_ref(ref, kind=row.kind))
+
+    def _asks(self, actor: Actor, store: AcquireStore, row: FollowedSeries) -> bool:
+        """Whether the reader is one of a follow's own requesters.
+
+        Args:
+            actor: Who reads.
+            store: The acquire store (the follow's requesters).
+            row: The follow's row.
+
+        Returns:
+            ``True`` for a requester of the follow, whatever else its role reads.
+        """
+        follow = None if row.id is None else FollowRepository(store).get_by_id(FollowId(row.id))
+        return follow is not None and follow.ask_of(actor.account_id, owner=self._owner()) is not None
 
     def _reads(self, actor: Actor, store: AcquireStore, row: FollowedSeries) -> bool:
         """Whether the reader may read a follow, and so be told its title (DESIGN § 2.3).

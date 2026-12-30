@@ -1,4 +1,4 @@
--- 052: each account's Plex watchlist, as it was last read.
+-- 054: each account's Plex watchlist, as it was last read.
 --
 -- The rows of one account are replaced whole at each reading that succeeds, and are read by that account's suggestions
 -- alone. A reading only: nothing is written back to Plex. A row holds a title as the suggestions' deck does, so that
@@ -20,6 +20,6 @@ CREATE TABLE plex_watchlist (
     PRIMARY KEY (account_id, kind, provider, provider_id)
 );
 
-PRAGMA user_version = 52;
+PRAGMA user_version = 54;
 
 COMMIT;

@@ -149,7 +149,7 @@ documentation of it: its applications and python-plexapi read it. Paged by `X-Pl
 preprod, 2026-12-31: every entry carried the three). The answer bears an `ETag` and no rate header; no limit is published.
 
 The hourly `plex-watchlist-refresh` job (`app/acquisition/plex_watchlist.py`) reads it for every account with a kept
-token into `app.db` (`plex_watchlist`, migration 052), and the account's suggestions offer it: a title the library holds or
+token into `app.db` (`plex_watchlist`, migration 054), and the account's suggestions offer it: a title the library holds or
 a follow asks for is said so. Nothing is written to Plex, followed nor downloaded. A 401 or a forgotten token empties the
 list; no answer keeps the last one. An environment with no `PLEX_TOKEN_KEYS` keeps no token and reads none.
 

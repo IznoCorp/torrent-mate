@@ -128,6 +128,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readMediaSeasons",
             "readMediaFiles",
         ),
+        "TunnelClosureSeen": ("readAcquisitionQueue", "readStaging", "readJourney"),
         "TunnelDone": (
             "readAcquisitionQueue",
             "readStaging",
@@ -288,6 +289,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "SeasonAbsorbedEpisodes": ("readAcquisitionQueue",),
         "SeasonEscalatedAfterEpisodeFailures": ("readAcquisitionQueue",),
         "SeasonFellBackToEpisodes": ("readAcquisitionQueue",),
+        "DownloadsMoved": ("readAcquisitionQueue", "readJourney"),
         "GrabSucceeded": (
             "readJourney",
             "readAcquisitionQueue",

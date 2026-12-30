@@ -387,7 +387,7 @@ def dismiss_closure(
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
 ) -> Acknowledged:
-    """Mark one closed journey seen, for the signed-in account (BK5).
+    """Mark one closed journey seen, for everybody (BK5; the operator, 2026-12-30).
 
     Args:
         journey_id: The journey.
@@ -400,12 +400,16 @@ def dismiss_closure(
     Raises:
         AppBadRequest: ``request.invalid`` naming ``journeyId``, for a journey whose card the actor does not
             read too: the answer tells nothing of it.
+        AppForbidden: ``right.missing``, for an account that neither asked for the medium nor pilots everything.
         AppConflict: ``journey.not_closed``.
     """
     with journey_answers():
-        if app_services.tunnels.cards().journey(signed_in, TunnelId(journey_id)) is None:
+        cards = app_services.tunnels.cards()
+        if cards.journey(signed_in, TunnelId(journey_id)) is None:
             raise TunnelNotFound(f"no tunnel {journey_id} the account reads")
-        app_services.tunnels.tunnels.dismiss_closure(signed_in, TunnelId(journey_id))
+        app_services.tunnels.tunnels.dismiss_closure(
+            signed_in, TunnelId(journey_id), cards.asked_by(TunnelId(journey_id))
+        )
     return Acknowledged(ok=True)
 
 

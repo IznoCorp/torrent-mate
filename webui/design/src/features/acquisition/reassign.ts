@@ -25,7 +25,7 @@ import type { Schemas } from "../../lib/contract-schemas";
 import { rightsOf } from "../../lib/rights";
 import { accountQuery, accountsQuery, heldRights, roleLabel } from "../../lib/account";
 import { heldAcquisition } from "./act-rights";
-import { requesterName } from "./card-markup";
+import { requesterName } from "../../lib/co-followers";
 import { followsQuery } from "./queries";
 import type { Follow } from "./types";
 

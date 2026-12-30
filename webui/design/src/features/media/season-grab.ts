@@ -18,7 +18,7 @@ import { forgetUnknownSeason, markSeasonUnknown } from "./season-unknown";
 import { refusalCode } from "../../lib/refusal";
 import i18next from "i18next";
 import { HELD, isRequestFailure, send } from "../../lib/query-client";
-import { IN_FLIGHT, fly, useFlights } from "../../lib/acts-in-flight";
+import { IN_FLIGHT, fly } from "../../lib/acts-in-flight";
 import { followedTitles, panel, toast } from "../../lib/shell-doors";
 import { followSegment } from "../../lib/follow-key";
 import { keepAsked } from "../../lib/asked-outcomes";
@@ -58,8 +58,7 @@ type SeasonGrab = {
  *         addresses it by whether or not it is followed (K3-G1) — the one the
  *         tapped act carried (served-state P1), null where it carried none: the
  *         ask is then refused, never found again by the title.
- *     onUnknown: Called when the ask is refused because the show's episode list
- *         is not known, for the surface that words it on the season's row.
+ *     hooks: What the surface does of its answer.
  *
  * Returns:
  *     Whether the ask is WAITING on the pipeline rather than under way. The
@@ -101,22 +100,18 @@ export async function askForSeason(
   const asked = await fly(seasonAskKey(key, season), "", () => {
     // THE ROW'S REFUSAL IS THE LAST ASK'S: a new ask takes it down before it answers.
     forgetUnknownSeason(client, title, season);
-    return grabSeason(title, season, key, () => markSeasonUnknown(client, title, season));
+    return grabSeason(title, season, key, {
+      onUnknown: () => markSeasonUnknown(client, title, season),
+      // STILL IN FLIGHT UNTIL THE QUEUE IS READ: the row goes from « Demandée » by its tap to « Demandée » by its card.
+      onTaken: () => client.invalidateQueries({ queryKey: ["/api/v1/acquisition/to-handle"] }),
+    });
   });
   if (asked === IN_FLIGHT) return;
-  // THE WAIT IS SAID BY THE SEASON'S SERVED CARD (`searchQueued`), read again here: the browser keeps
-  // no mark of its own, which a reload lost while the ask was still waiting.
+  // THE WAIT IS SAID BY THE SEASON'S SERVED CARD (`searchQueued`): the browser keeps no mark of its own, which a reload
+  // lost while the ask was still waiting. A season of a series nobody follows has a card too, a one-off's.
   await client.refetchQueries({ queryKey: ["/api/v1/acquisition/followed"] });
-  // AND THE QUEUE: a season of a series nobody follows is queued as a one-off
-  // card, and the season's row says « demandée » from that card.
-  await client.invalidateQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
   panel?.redraw();
 }
-
-/* THE ASKS IN FLIGHT are the application's own (`lib/acts-in-flight.ts`): the same season is reachable from two
-   surfaces, both draw their act as TAKEN while its ask is out, and the second tap of one gesture asks nothing, even
-   when the answer came between the two. */
-export const useAskedInFlight = useFlights;
 
 // The status a refusal by the account's rights answers with (§ 17).
 const FORBIDDEN = 403;
@@ -127,14 +122,15 @@ const FORBIDDEN = 403;
  * @param title The medium, for the words said of it.
  * @param season The season number, 1-based.
  * @param key The medium's key, as the act carried it.
- * @param onUnknown Called when the ask is refused because the show's episode list is not known.
+ * @param hooks.onUnknown Called when the ask is refused because the show's episode list is not known.
+ * @param hooks.onTaken Awaited once the ask is answered, before this ends: the reads that say it on the row.
  * @returns Whether the ask waits on the pipeline.
  */
 export async function grabSeason(
   title: string,
   season: number,
   key: string | null,
-  onUnknown?: () => void,
+  { onUnknown, onTaken }: { onUnknown?: () => void; onTaken?: () => Promise<unknown> } = {},
 ): Promise<boolean> {
   const say = (key: string, values?: Record<string, unknown>) =>
     i18next.t(`verbs.media.${key}`, values ?? {});
@@ -196,6 +192,7 @@ export async function grabSeason(
       keepAsked(grab.runUid, { kind: "search", title });
       void followSearch(grab.runUid, title);
     }
+    await onTaken?.();
     return grab?.queued === true;
   } catch (failure) {
     // THE REFUSAL IS SAID, and it is said as a refusal. Swallowing it would

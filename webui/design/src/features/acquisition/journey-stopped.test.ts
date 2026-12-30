@@ -76,13 +76,21 @@ beforeEach(async () => {
   await i18next.changeLanguage("fr");
 });
 
+describe("what its card says on one line", () => {
+  it("names the trackers that do not answer, which its card counts", () => {
+    const silent = { rung: "searched", state: "waiting", at: null, reason: "tracker_unreachable", resumes: "auto", tracker: "alpha, beta" };
+
+    expect(wordsOver({ ladder: [silent] })).toContain("alpha et beta ne répondent pas"); // french-ok: rendered
+  });
+});
+
 describe("a medium that copies, or waits for its disk", () => {
   it.each(["waiting", "copying", "stalled"])("can be abandoned from its journey while it is %s", (state) => {
     const ladder = [LADDER[0], { ...LADDER[1], filing: { ...FILING, state } }];
 
     const abandon = actsOver({ ladder }).filter((act) => act.target?.["journey-abandon"] !== undefined);
 
-    expect(abandon.map((act) => act.target)).toEqual([{ "journey-abandon": TITLE, "staged-medium": "medium-41" }]);
+    expect(abandon.map((act) => act.target)).toEqual([{ "journey-abandon": TITLE, "staged-medium": "medium-41", "journey-id": "journey-41" }]);
   });
 
   it("says the act that waits and takes it back, in place of asking a second one", () => {
@@ -91,6 +99,13 @@ describe("a medium that copies, or waits for its disk", () => {
     expect(acts.some((act) => act.target?.["journey-abandon"] !== undefined)).toBe(false);
     expect(acts.filter((act) => act.target?.["queued-act-cancel"] !== undefined).map((act) => act.target)).toEqual([{ "queued-act-cancel": "act-1" }]);
     expect(wordsOver({}, [WAITING])).toContain("En file — Mise en quarantaine");
+  });
+
+  it("keeps its own act while its neighbour's waits on the folder they share", () => {
+    const acts = actsOver({ mediaId: null, removalMediaId: "medium-41" }, [{ ...WAITING, journeyId: "journey-42" }]);
+
+    expect(acts.filter((act) => act.target?.["journey-abandon"] !== undefined).map((act) => act.target))
+      .toEqual([{ "journey-abandon": TITLE, "staged-medium": "medium-41", "journey-id": "journey-41" }]);
   });
 
   it("offers neither once the act runs, nor once the medium left the staging", () => {
@@ -104,7 +119,7 @@ describe("a medium that copies, or waits for its disk", () => {
   });
 
   it("offers it on its card too, there alone", () => {
-    expect(filingAbandonFoot(CARD)?.attributes).toEqual({ "data-journey-abandon": TITLE, "data-staged-medium": "medium-41" });
+    expect(filingAbandonFoot(CARD)?.attributes).toEqual({ "data-journey-abandon": TITLE, "data-staged-medium": "medium-41", "data-journey-id": "journey-41" });
     expect(filingAbandonFoot({ ...CARD, ladder: [LADDER[0]] } as unknown as QueueCard)).toBeUndefined();
     expect(filingAbandonFoot({ ...CARD, mediaId: null })).toBeUndefined();
   });

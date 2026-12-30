@@ -15,7 +15,7 @@ import { completenessQuery } from "../../lib/season-rows";
 import { holdFiledSeason, releaseSeason, settlingSeasons } from "./season-settling";
 
 vi.mock("./season-unknown", () => ({ SeasonUnknown: () => null }));
-vi.mock("./season-grab", () => ({ useAskedInFlight: () => new Set(), askForSeason: vi.fn() }));
+vi.mock("./season-grab", () => ({ askForSeason: vi.fn() }));
 vi.mock("../../lib/account", () => ({ useRights: () => ({ holds: () => true, holdsAny: () => true }) }));
 vi.mock("../../lib/store-access", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/store-access")>()),
