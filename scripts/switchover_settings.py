@@ -5,6 +5,7 @@ Run with v1's venv (docs/reference/operations.md, « The day », step D3b)::
     ~/deploy/torrentmate-app-venv/bin/python scripts/switchover_settings.py
     … scripts/switchover_settings.py --take tracker.providers.c411.cross_seed --leave acquire.max_release_size_gb
     … scripts/switchover_settings.py --apply --day 2026-12-30
+    … scripts/switchover_settings.py --verify --leave tracker.providers.c411.cross_seed
 
 Without ``--apply`` it reads and writes nothing. Each key whose value differs between the two overlays is one of:
 
@@ -17,10 +18,16 @@ Without ``--apply`` it reads and writes nothing. Each key whose value differs be
 secrets file by name: what the resulting settings need, present or missing. No value of it is ever printed.
 
 ``--apply`` writes production's overlay and adds the missing names it can take from the preprod's secrets file (a
-tracker account is the same in every environment); it never replaces a name production already holds. It is refused
+tracker account is the same in every environment). It replaces a name production already holds in one case alone: a key
+the preprod had renewed since production's file was copied from v0's (``TRAKT_CLIENT_ID``, which Trakt refuses in its
+former value). v0 reads its own secrets file and is not touched. It is refused
 unless ``--day`` is today in Paris, v0's apps are out of PM2 with no run in progress, and v1's are not running. The
 result is validated as production loads it BEFORE anything is written; the files replaced are kept in
 ``<config-prod>/.backups/switchover-<stamp>/`` and ``<secrets file>.bak-<stamp>``, and the overlay is committed.
+
+``--verify``, once applied and with the same ``--take`` and ``--leave``, reads back every key that was to be carried:
+the list is made anew from the files kept in ``.backups/``, never taken from what ``--apply`` said. One line a key, and
+one for c411's ``account_min_ratio`` as production will load it.
 
 Exit status 0, or 1 when something is missing or refused.
 """
@@ -75,6 +82,9 @@ _PREPROD_MARKS: Final = ("tm-preprod", "-staging", "tm-dev")
 #: The names v1's production needs whatever its settings (scripts/release_preflight.py holds the first five).
 _ALWAYS: Final = ("FCM_SERVICE_ACCOUNT_FILE", "PLEX_TOKEN_KEYS", "PLEX_URL", "PLEX_TOKEN")
 
+#: The keys renewed on the preprod since production's file was copied: its value there is the one that works.
+_RENEWED: Final = ("TRAKT_CLIENT_ID",)
+
 _V1_APPS: Final = ("torrentmate-app", "torrentmate-supervisor")
 
 
@@ -119,11 +129,12 @@ def leaves(value: Any, prefix: str = "") -> Iterator[tuple[str, Any]]:
         yield prefix, value
 
 
-def read_overlay(config_dir: Path) -> tuple[dict[str, Any], dict[str, str]]:
+def read_overlay(config_dir: Path, former: Path | None = None) -> tuple[dict[str, Any], dict[str, str]]:
     """Read an overlay's files as they are written, without loading them as an environment.
 
     Args:
         config_dir: The overlay.
+        former: A folder whose files are read in place of the overlay's of the same name.
 
     Returns:
         Each value by its dotted path, and the file each top-level key is in.
@@ -135,8 +146,14 @@ def read_overlay(config_dir: Path) -> tuple[dict[str, Any], dict[str, str]]:
         raise Refused(f"{config_dir}/local.json5 wins over the other files: fold it into them first")
     files: dict[str, str] = {}
     held: dict[str, Any] = {}
-    for name in ["config.json5", *load_json5_file(config_dir / "config.json5").get("overlays", [])]:
-        for key, value in load_json5_file(config_dir / name).items():
+
+    def load(name: str) -> dict[str, Any]:
+        """Load one file, the former one when it was kept."""
+        kept = former is not None and (former / name).is_file()
+        return load_json5_file((former if kept and former else config_dir) / name)
+
+    for name in ["config.json5", *load("config.json5").get("overlays", [])]:
+        for key, value in load(name).items():
             if key != "overlays":
                 held[key], files[key] = value, name
     return dict(leaves(held)), files
@@ -206,18 +223,19 @@ def kind_of(key: str, staging: Any) -> str:
     return "asked" if parts[-1] in _ASKED and staging is True else "carried"
 
 
-def differences(staging_dir: Path, prod_dir: Path) -> list[Difference]:
+def differences(staging_dir: Path, prod_dir: Path, former: Path | None = None) -> list[Difference]:
     """Compare the two overlays.
 
     Args:
         staging_dir: The preprod's.
         prod_dir: Production's.
+        former: The files of production's kept before the day's write, to compare it as it was.
 
     Returns:
         One entry per key that differs, sorted.
     """
     staging, staging_files = read_overlay(staging_dir)
-    prod, prod_files = read_overlay(prod_dir)
+    prod, prod_files = read_overlay(prod_dir, former)
     by_hand = set_by_hand(staging_dir)
     found = []
     for key in sorted(staging.keys() | prod.keys()):
@@ -326,7 +344,7 @@ def write(prod_dir: Path, env_file: Path, files: Mapping[str, dict[str, Any]], n
         prod_dir: Production's overlay.
         env_file: Its secrets file.
         files: Each overlay file that changes, whole.
-        names: The names to add to the secrets file, with their values.
+        names: The names to add to the secrets file, or to replace there, with their values.
 
     Returns:
         The copies made.
@@ -359,6 +377,90 @@ def write(prod_dir: Path, env_file: Path, files: Mapping[str, dict[str, Any]], n
     return kept
 
 
+def chosen_of(found: Sequence[Difference], take: Sequence[str], leave: Sequence[str]) -> list[Difference]:
+    """Say what is carried of what differs.
+
+    Args:
+        found: What differs.
+        take: The ``--take`` keys.
+        leave: The ``--leave`` keys.
+
+    Returns:
+        What is carried.
+
+    Raises:
+        Refused: A key named takes or leaves nothing.
+    """
+    for key in [*take, *leave]:
+        if not any(_under(one.key, key) for one in found):
+            raise Refused(f"{key} names no key that differs")
+    return [
+        one
+        for one in found
+        if not any(_under(one.key, key) for key in leave)
+        and (one.kind == "carried" or (one.kind == "asked" and any(_under(one.key, key) for key in take)))
+    ]
+
+
+def renewed(prod_env: Mapping[str, str | None], staging_env: Mapping[str, str | None]) -> dict[str, str]:
+    """The renewed keys production's secrets file does not hold as the preprod's does.
+
+    Args:
+        prod_env: Production's secrets file.
+        staging_env: The preprod's.
+
+    Returns:
+        Each name and the preprod's value; none the preprod's file lacks.
+    """
+    return {key: value for key in _RENEWED if (value := staging_env.get(key)) and value != prod_env.get(key)}
+
+
+def verify(args: argparse.Namespace) -> int:
+    """Read back, in production's files, each key the day was to carry.
+
+    Args:
+        args: The command line.
+
+    Returns:
+        0 when every one is there, else 1.
+
+    Raises:
+        Refused: No write of the day was kept, or the overlay does not load.
+    """
+    kept = sorted((args.prod / ".backups").glob("switchover-*"))
+    if not kept:
+        raise Refused(f"{args.prod}/.backups keeps no file of the day: --apply was not run")
+    # The oldest of the day: a second --apply keeps files the first had already written.
+    of_the_day = [one for one in kept if one.name[:19] == kept[-1].name[:19]]
+    carried = chosen_of(differences(args.staging, args.prod, of_the_day[0]), args.take, args.leave)
+    now, _ = read_overlay(args.prod)
+    wrong = 0
+    for one in carried:
+        read = now.get(one.key, ABSENT)
+        ok = read == one.staging
+        wrong += not ok
+        wanted = "" if ok else f", expected {_shown(one.staging, read)}"
+        print(f"{'✓' if ok else '✗'} {one.key}: {_shown(read, one.staging)}{wanted}")
+    print(f"{len(carried) - wrong} of {len(carried)} keys carried are in {args.prod}")
+
+    config, _ = validate_candidate(args.prod, {})
+    c411 = config.tracker.providers.get("c411")
+    floor = c411.economy.account_min_ratio if c411 is not None and c411.economy is not None else None
+    ok = floor is not None
+    wrong += not ok
+    lost = " — nothing says when the account nears the ratio at which c411 closes downloads"
+    print(f"{'✓' if ok else '✗'} production loads c411's account_min_ratio: {floor}{'' if ok else lost}")
+
+    prod_env = dotenv_values(args.prod_env)
+    missing, _ = secret_state(config, prod_env)
+    missing += [f"{key} (not the renewed one)" for key in renewed(prod_env, dotenv_values(args.staging_env))]
+    for key in missing:
+        print(f"✗ secrets file: {key}")
+    if not missing:
+        print("✓ the secrets file holds every name these settings need, the renewed ones included")
+    return 1 if wrong or missing else 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Print the differences and the secrets file's state, and carry them with ``--apply``.
 
@@ -378,20 +480,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--take", action="append", default=[], metavar="KEY", help="carry a key that is asked")
     parser.add_argument("--leave", action="append", default=[], metavar="KEY", help="keep production's value")
     parser.add_argument("--apply", action="store_true", help="write; refused outside the day")
+    parser.add_argument("--verify", action="store_true", help="read back what the day carried")
     parser.add_argument("--day", help="the day of the switchover, YYYY-MM-DD: today's date")
     args = parser.parse_args(argv)
     os.environ[ENV_VAR] = Environment.PROD.value
     try:
+        if args.verify:
+            if args.apply:
+                raise Refused("--verify reads what --apply wrote: run it after, alone")
+            return verify(args)
         found = differences(args.staging, args.prod)
-        for key in [*args.take, *args.leave]:
-            if not any(_under(one.key, key) for one in found):
-                raise Refused(f"{key} names no key that differs")
-        chosen = [
-            one
-            for one in found
-            if not any(_under(one.key, key) for key in args.leave)
-            and (one.kind == "carried" or (one.kind == "asked" and any(_under(one.key, key) for key in args.take)))
-        ]
+        chosen = chosen_of(found, args.take, args.leave)
         for one in found:
             mark = "→" if one in chosen else " "
             hand = ", set in the interface" if one.by_hand else ""
@@ -409,6 +508,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             key for table in (PROVIDER_CREDS, PROVIDER_OPTIONAL_SECRETS) for keys in table.values() for key in keys
         }
         added = {key: staging_env[key] or "" for key in [*missing, *closed] if key in shared and staging_env.get(key)}
+        changed = {key: value for key, value in renewed(prod_env, staging_env).items() if key not in missing}
+        for key in changed:
+            print(f"→ secrets file: {key} is not the preprod's, renewed since — --apply replaces it")
         for key in missing:
             where = "the preprod's file holds it, --apply adds it" if key in added else "the operator gives it"
             print(f"✗ secrets file: {key} is missing — {where}")
@@ -428,9 +530,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         check_day(args.day, args.v0_data)
         if left := [name for name in missing if name not in added]:
             raise Refused(f"missing, and not in the preprod's file: {', '.join(left)}")
-        for path in write(args.prod, args.prod_env, files, added):
+        for path in write(args.prod, args.prod_env, files, {**added, **changed}):
             print(f"kept: {path}")
-        print(f"Written: {len(files)} files of {args.prod}, {len(added)} names added to {args.prod_env}.")
+        print(
+            f"Written: {len(files)} files of {args.prod}, {len(added)} names added to {args.prod_env}, "
+            f"{len(changed)} replaced."
+        )
     except (Refused, OSError, ValueError, Json5EditRefused) as refused:
         print(f"REFUSED: {refused}", file=sys.stderr)
         return 1

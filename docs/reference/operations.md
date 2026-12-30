@@ -269,8 +269,11 @@ Each line is done, and read, before a date is set. None of them stops v0.
    ([The backups](#the-backups)). The unversioned snapshot script they replace fails on a store whose last process closed it,
    which is the state of every store at step D3.
 5. **The settings were read**: `scripts/switchover_settings.py`, key by key. His ruling of 2026-12-26: every key is carried,
-   the three new trackers included, but c411's cross-seed and publication, which stay off on the day.
-6. **The preflight is green**, `--live` included.
+   the three new trackers included, but c411's cross-seed and publication, which stay off on the day. It also names the
+   secrets D3b adds, and Trakt's key, renewed on the preprod since production's file was copied: D3b replaces it. v0 is not
+   touched by it: it reads its own `~/.torrentmate/.env`, and its Trakt provider is off.
+6. **The preflight is green**, `--live` included: Plex, Firebase and each metadata provider's key are asked once, no tracker
+   ever is. One red is expected until D3b, the former Trakt key (`Trakt refuses TRAKT_CLIENT_ID`).
 7. The day is neither a Sunday nor a Monday: the long index jobs run then, and the machine restarts on Monday at 05:00.
 
 ### The day
@@ -287,10 +290,10 @@ italics are estimates; the others were measured by the rehearsal of 2026-12-16.
 
 | Step | What | Its check | Duration | Way back |
 | --- | --- | --- | --- | --- |
-| D1 | `<python> scripts/release_preflight.py --live` | every line green | seconds | nothing done |
+| D1 | `<python> scripts/release_preflight.py --live` | every line green but the former Trakt key, which D3b replaces | seconds | nothing done |
 | D2 | v0 stops, **the poller first**: left running, it would deploy `prod` within a minute of D4. `install -m 600 ~/.pm2/dump.pm2 ~/.pm2/dump.pm2.before-switchover` (that list holds tokens: never a copy under `~/.torrentmate/backups/`, [The secrets](#the-secrets)); `pm2 delete torrentmate-autodeploy`; `pm2 delete` of the eight crons, of `personalscraper-watch` and of `torrentmate-web`; `pm2 save` | `pm2 list` shows none of the eleven; the preflight says « no v0 run in progress »; nothing listens on 8710 | *2 min* | [v0 starts again](#starting-the-previous-version-again) |
 | D3 | `~/.local/bin/tm-data-snapshot.sh --label before-switchover --secrets`, then `python3 ~/.local/bin/tm_snapshot_check.py <the labeled archive> --covers ~/.torrentmate/data`; the dry run of `personalscraper torrents adopt`, which lists the client's torrents, is kept beside them | the check is green for v0's and v1's stores; `secrets/` holds an archive of the day | *2 min* | nothing done |
-| D3b | The settings: `<python> scripts/switchover_settings.py`, read once more; the same with `--apply --day <today> --leave tracker.providers.c411.cross_seed --leave tracker.providers.c411.accepts_uploads` (his ruling of 2026-12-26); then D1 again | a second reading names those two keys alone; the preflight is still green | *3 min* | the files kept in `config-prod/.backups/switchover-<stamp>/`, and `.env-prod.bak-<stamp>`, go back |
+| D3b | The settings: `<python> scripts/switchover_settings.py`, read once more; the same with `--apply --day <today> --leave tracker.providers.c411.cross_seed --leave tracker.providers.c411.accepts_uploads` (his ruling of 2026-12-26); then the same two `--leave` with `--verify` in place of `--apply --day <today>`, which reads back each key in production's files; then D1 again | `--verify`: one ✓ a key, « 24 of 24 keys carried » (the count D3b's reading gave), c411's `account_min_ratio` loaded, the secrets file complete; the preflight is green, Trakt included | *3 min* | the files kept in `config-prod/.backups/switchover-<stamp>/`, and `.env-prod.bak-<stamp>`, go back |
 | D4 | `scripts/promote.sh prod`, which tags; then `git fetch origin && git checkout -B prod origin/prod` | the tag exists; the commit is the one `staging` serves | *2 min* | none for the branch, which only moves forward; v0's clone has not moved |
 | D5 | v1's web, with **no supervisor**: `scripts/deploy.sh --first-run`. The stores migrate at this boot | the script ends green: `GET /api/v1/health` answers the commit; the public address shows v1's sign-in page | *3 min* | `pm2 delete torrentmate-app`, then v0 starts again |
 | D6 | **The operator signs in with Plex**: he owns the Plex server, so he becomes the first Admin | the interface opens on his account, an Admin | *2 min* | as D5 |
@@ -298,7 +301,7 @@ italics are estimates; the others were measured by the rehearsal of 2026-12-16.
 | D8 | The data take-over: `personalscraper reprise --from <v0 data>`, its report read; the same with `--apply`, twice; then with `--verify` ([The data take-over](#the-data-take-over)) | the counts add up; **no obligation is left aside**; the second `--apply` carries 0; `--verify` breaks no rule | 3 s, 4 s, 3 s | stop the web, `personalscraper reprise --from <v0 data> --undo <the first reprise-before-… folder>`, start again at D5; v0's are untouched |
 | D9 | The tags of the torrents v0 left: `personalscraper torrents adopt`, read, then with `--apply`. It adds tags and nothing else: no torrent is paused, moved or removed | run again, it says 0 to mark; the client shows the torrents, categories and states of D3's list | *2 min* | none needed: v0 reads the `seed-pure` tag alone |
 | D10 | The first sweep of the obligations: `personalscraper seed sweep --silent`; again **at least 30 minutes later** | no obligation « breached »; each one closed is explained; the second report's `released` is read | 30 min, of waiting | as D8 |
-| D11 | `personalscraper follow detect --dry-run`: what v1 would ask for at that hour (an episode aired since is asked too). The real one is `personalscraper follow detect`, which the supervisor runs at its hour (`follow-detect`, 3 h): it ends the follow of each finished show and film the library holds whole, names them on its run and sends one notice for all of them. The search that follows (3 h 10) takes every request carried from v0 once, whatever v0's last search date, a film not out yet excepted | nothing that v0's last detection did not ask, save what aired since | 37 s | as D8. **The last step after which going back loses nothing** |
+| D11 | `personalscraper follow detect --dry-run`: what v1 would ask for at that hour (an episode aired since is asked too). The real one is `personalscraper follow detect`, which the supervisor runs at its hour (`follow-detect`, 3 h): it ends the follow of each finished show and film the library holds whole, names them on its run and sends one notice for all of them. The search that follows (3 h 10) takes every request carried from v0 once, whatever v0's last search date, a film not out yet excepted | nothing that v0's last detection did not ask, save what aired since; its last line says how many follows the real one would end and names them, **and the operator reads that list** | 37 s | as D8. **The last step after which going back loses nothing** |
 | D12 | The supervisor, with the tunnels and the schedules: `pm2 start ecosystem.config.js --only torrentmate-supervisor`, then `pm2 save` | it holds its lease; Système is green; its first tick opens a tunnel for what v0 left in flight and nothing else | *5 min* | [The way back](#the-way-back): from here it loses what v1 did |
 | D13 | Nothing to switch on: cross-seed and publication stay off in production on the day (his ruling of 2026-12-26). The cross-seed engine is tried on the preprod with one small torrent right after the switchover, then proposed to him | c411's page shows both off | *1 min* | — |
 | D14 | The operator's phone: the application opened, sign-in, notifications allowed, a test one received | on his phone | *5 min* | — |
@@ -310,7 +313,7 @@ never stops: torrents go on downloading and seeding. Between D2 and D15 no push 
 ### Starting the previous version again
 
 Before D12 once v1's web is stopped (`pm2 delete torrentmate-app`), and after D12 as the last gesture of
-[The way back](#the-way-back). In **v0's** clone, `~/deploy/torrentmate`: `pm2 start ecosystem.config.js --only <app>` for
+[The way back](#the-way-back), **never before its steps 1 to 5**. In **v0's** clone, `~/deploy/torrentmate`: `pm2 start ecosystem.config.js --only <app>` for
 `torrentmate-web`, `personalscraper-watch` and each of the eight crons, then `pm2 save`. **Never `torrentmate-autodeploy`**, nor
 `pm2 resurrect` from the list kept at D2, which holds it: once `prod` is v1, that poller would deploy v1 over v0's clone.
 
@@ -377,11 +380,29 @@ the application, while it is kept.
 - Until the way back is given up, the previous version's clone, virtual environment, two configuration files and data folder
   stay where they were. Production's v1 lives beside it, in its own folders, so going back is stopping two apps and starting
   the previous version's: no store is migrated in place, and the previous version refuses a store newer than itself.
-- The gesture: stop v1's two apps and its autodeploy poller; add to the previous version's ingest tracker the hashes v1
-  ingested since the switchover (`personalscraper reprise --back --since <date>`, which writes that file after making a
-  copy and nothing else); start the previous version's web, watcher and crons. Without that step the previous version
-  would ingest again what v1 filed. The previous version's own poller is **never** started again: it would deploy `prod`,
-  now v1, over its clone.
+- The gesture, in this order. Steps 3 to 5 come before any cron of the previous version: its requests stayed open while v1
+  answered them, and its index is the one of the day it stopped. Started at once, it would search for each medium v1 filed
+  and download it a second time, on the account's ratio.
+  1. Stop v1: `pm2 delete` of `torrentmate-autodeploy`, `torrentmate-supervisor` and `torrentmate-app`.
+  2. `personalscraper reprise --back --since <date>`, in v1's environment: it adds to the previous version's ingest tracker
+     the hashes v1 ingested since the switchover, after making a copy, and writes nothing else. Without it the previous
+     version would ingest again what v1 filed.
+  3. The previous version's full index, in a shell that names nothing of v1's:
+
+     ```bash
+     cd ~/deploy/torrentmate
+     env -u PERSONALSCRAPER_ENV -u PERSONALSCRAPER_ENV_FILE PERSONALSCRAPER_CONFIG=~/.torrentmate/config \
+       ~/deploy/torrentmate-venv/bin/personalscraper library-index --mode full --no-budget
+     ```
+
+     5 to 7 minutes (391 to 397 seconds, its last five weekly ones). Its own cron runs on Mondays only.
+  4. **The check**: `~/deploy/torrentmate-app-venv/bin/python ~/deploy/torrentmate-app/scripts/way_back_check.py --v0-data
+     <v0 data>`. It reads the stores and writes nothing. Green, it says how many films and episodes it compared. Red, it names
+     each medium the previous version would ask for again: an index that has not run, or a release v1 took and has not filed.
+  5. A release still on its way has no request and no file the previous version could know: start v1's two apps again, let it
+     be filed, and take the steps again from 1. **While the check is red, no cron of the previous version starts.**
+  6. [Start the previous version again](#starting-the-previous-version-again). Its own poller is **never** started again: it
+     would deploy `prod`, now v1, over its clone.
 - **What is lost, and what is never lost.** Everything v1 knows that the previous version does not: the follows, the
   accounts and settings, the notifications, the journeys and the history since the switchover. Never lost: the media (they
   are on the disks, and the next scan sees them) and the torrents; no obligation is broken, because the previous version

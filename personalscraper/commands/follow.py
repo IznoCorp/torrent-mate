@@ -27,6 +27,7 @@ from datetime import date
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from personalscraper import cli_helpers
@@ -355,6 +356,15 @@ def follow_detect(
             )
             dry_suffix = " [dim]" + t("cli_acquisition.follow.dry_run_tag") + "[/dim]" if dry_run else ""
             console.print(counts + dry_suffix)
+            if dry_run:
+                leaving = [one.title for one in follows_left(result)]
+                names = ", ".join(escape(title) for title in leaving)
+                said = (
+                    t("cli_acquisition.follow.detect.would_leave", total=len(leaving), names=names)
+                    if leaving
+                    else t("cli_acquisition.follow.detect.none_would_leave")
+                )
+                console.print(said, soft_wrap=True)
             if s.ownership_unknown:
                 unknown = t(
                     "cli_acquisition.follow.detect.ownership_unknown",
@@ -365,7 +375,9 @@ def follow_detect(
             # §5 « résultat chiffré »: persist the run's numbers on its
             # pipeline_run row so the web surface shows a real result, never
             # a bare success badge.
-            run_rec.record_counts(detect_counts(result), wanted_ids=s.opened, reasons=ended_follows(result))
+            # A preview ended no follow: its row says none.
+            reasons = () if dry_run else ended_follows(result)
+            run_rec.record_counts(detect_counts(result), wanted_ids=s.opened, reasons=reasons)
             if not dry_run and (left := follows_left(result)):
                 push_follows_ended(config, settings, run_rec.run_uid, left)
         finally:
@@ -386,6 +398,8 @@ def _detect_action_cell(action: DetectAction, *, dry_run: bool) -> str:
         the pre-extraction inline labels.
     """
     outcome = action.outcome
+    if dry_run and outcome in (DetectOutcome.FILM_ACQUIRED, DetectOutcome.SHOW_ENDED):
+        return "[dim]" + t("cli_acquisition.follow.detect.cell_would_leave") + "[/dim]"
     if outcome is DetectOutcome.FILM_ACQUIRED:
         return "[green]" + t("cli_acquisition.follow.detect.cell_film_acquired") + "[/green]"
     if outcome is DetectOutcome.SHOW_ENDED:
