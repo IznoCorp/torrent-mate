@@ -7,7 +7,9 @@ staged release and on a filed medium.
 
 from __future__ import annotations
 
+import os
 import sqlite3
+import time
 from pathlib import Path, PurePath
 from types import SimpleNamespace
 from typing import Any
@@ -20,6 +22,7 @@ from personalscraper.api.metadata._base import EpisodeInfo, SeasonDetails
 from personalscraper.app.tunnels.video_owners import videos_brought
 from personalscraper.core.completeness import _main_video
 from personalscraper.core.media_types import (
+    SAMPLE_MAX_BYTES,
     find_trailer_in_media_dir,
     in_trailers_folder,
     is_extras_path,
@@ -27,17 +30,28 @@ from personalscraper.core.media_types import (
     is_trailer_path,
 )
 from personalscraper.indexer import episode_files
-from personalscraper.indexer.scanner._modes import _resolve_item_root_dir
-from personalscraper.process.extract import _find_rar_entrypoints, _has_real_video, strip_sample_artifacts
+from personalscraper.indexer.db import apply_migrations
+from personalscraper.indexer.scanner._modes import _resolve_item_root_dir, _scan_disk_enrich
+from personalscraper.process.extract import (
+    _find_rar_entrypoints,
+    _has_real_video,
+    extract_release_archives,
+    strip_sample_artifacts,
+)
 from personalscraper.scraper._loose_subtitles import _read_tree
+from personalscraper.scraper._root_videos import root_feature_videos
 from personalscraper.scraper._shared import _find_video_file
 from personalscraper.scraper.existing_validator_drift import _local_show_seasons
 from personalscraper.scraper.orchestrator import Scraper
+from personalscraper.scraper.rename_service import _cleanup_empty_release_dirs
 from personalscraper.scraper.tv_service import _recover_title_from_episodes
 from personalscraper.sorter.file_type import FileType, detect_dir_type
+from personalscraper.verify.checks.structure import _media_videos
 from personalscraper.verify.unplaced import episode_videos
-from personalscraper.written_files import _medium_folder
+from personalscraper.written_files import WrittenFiles, _medium_folder
 from tests._destruction_journal import RecordingJournal
+from tests._media_files import write_placeholder_media
+from tests.indexer.test_enrich_optimizations import MIGRATIONS_DIR, _seed_disk, _seed_file
 from tests.scraper.test_existing_validator_extra import _make_validator, _write_show_nfo
 from tests.scraper.test_tv_service_write_collisions import _scrape, scraper  # noqa: F401 — a fixture
 
@@ -45,11 +59,15 @@ from tests.scraper.test_tv_service_write_collisions import _scrape, scraper  # n
 SHOWS = ["Extras", "Extras (2005)", "Proof", "Sample", "Samples (2012)", "Trailers", "Proof/Show"]
 
 
-def _put(folder: Path, name: str) -> Path:
-    """Write a small file, its folders with it."""
+#: The film « Sample »: a release's « sample.mkv » bears its very name.
+SAMPLE_FILM = "Sample (2019)"
+_FILM_SIZE = SAMPLE_MAX_BYTES
+
+
+def _put(folder: Path, name: str, size: int = 64) -> Path:
+    """Write a file of a size, small by default, its folders with it."""
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / name).write_bytes(b"\x00" * 64)
-    return folder / name
+    return write_placeholder_media(folder / name, size)
 
 
 def _season_one() -> SeasonDetails:
@@ -137,11 +155,108 @@ def test_a_film_is_found(tmp_path: Path, folder: str) -> None:
     assert _find_rar_entrypoints(film, holds_media=False) == [archive]
 
 
-@pytest.mark.parametrize("name", ["Sample", "The Long-trailer"])
-def test_a_film_named_as_its_folder_is_no_clip(tmp_path: Path, name: str) -> None:
-    """« Sample (2019)/Sample.mkv » is the film."""
-    film = _put(tmp_path / f"{name} (2019)", f"{name}.mkv")
+@pytest.mark.parametrize(
+    ("folder", "name"), [(SAMPLE_FILM, "Sample.mkv"), ("The Long-trailer (1954)", "The Long-trailer.mkv")]
+)
+def test_a_film_named_as_a_clip_is_found_alone(tmp_path: Path, folder: str, name: str) -> None:
+    """« Sample.mkv », alone and of a film's size, is the film; beside an archive, nothing says so."""
+    film = _put(tmp_path / folder, name, _FILM_SIZE)
     assert _find_video_file(film.parent) == film
+    assert _media_videos([film], film.parent) == [film]
+
+    _put(film.parent, "film.rar")
+    assert _find_video_file(film.parent) is None
+
+
+def test_the_sample_of_the_film_sample_is_never_the_film(tmp_path: Path) -> None:
+    """A more recent « sample.mkv » beside the film is its clip; alone and small, it proves no film."""
+    folder = tmp_path / SAMPLE_FILM
+    clip = _put(folder, "sample.mkv")
+    assert _find_video_file(folder) is None
+    assert root_feature_videos(folder) == []
+
+    film = _put(folder, "Film.2019.1080p.mkv")
+    os.utime(film, (1, 1))
+    assert _find_video_file(folder) == film
+    assert root_feature_videos(folder) == [film]
+    assert clip.exists()
+
+
+@pytest.mark.parametrize(
+    ("loose", "came_out", "removed"),
+    [
+        (64, {}, False),  # an extraction that ends well and brings nothing
+        (_FILM_SIZE, {}, False),  # a heavy sample that stood there before it proves nothing either
+        (None, {"sample.mkv": 64}, False),
+        (None, {"Sample.mkv": _FILM_SIZE}, True),
+        (64, {"Film.mkv": 64}, True),
+    ],
+)
+def test_the_archives_of_the_film_sample_go_only_once_it_is_out(
+    tmp_path: Path, loose: int | None, came_out: dict[str, int], removed: bool
+) -> None:
+    """The archives may be the only copy: « sample.mkv » beside them never proves that the film is out."""
+    folder = tmp_path / "001-MOVIES" / SAMPLE_FILM
+    archive = _put(folder, "film.rar")
+    if loose is not None:
+        _put(folder, "sample.mkv", loose)
+
+    class _Set:
+        """A set that holds what the test says."""
+
+        def __init__(self, _path: str) -> None:
+            """Open it."""
+
+        def __enter__(self) -> _Set:
+            """Itself."""
+            return self
+
+        def __exit__(self, *_raised: object) -> None:
+            """Close it."""
+
+        def infolist(self) -> list[Any]:
+            """No link among its members."""
+            return []
+
+        def volumelist(self) -> list[str]:
+            """Its one volume."""
+            return [str(archive)]
+
+        def extractall(self, path: str) -> None:
+            """Write its members."""
+            for name, size in came_out.items():
+                _put(Path(path), name, size)
+
+    with patch("rarfile.RarFile", _Set):
+        extract_release_archives(folder.parent, journal=RecordingJournal())
+
+    assert archive.exists() is not removed
+
+
+@pytest.mark.parametrize("beside", [True, False])
+def test_the_staging_cleaning_takes_the_sample_of_the_film_sample(tmp_path: Path, beside: bool) -> None:
+    """Beside the film, « sample.mkv » goes; alone, it stays."""
+    movies = tmp_path / "001-MOVIES"
+    clip = _put(movies / SAMPLE_FILM, "sample.mkv")
+    if beside:
+        _put(movies / SAMPLE_FILM, "Film.mkv")
+
+    strip_sample_artifacts(movies, journal=RecordingJournal())
+
+    assert clip.exists() is not beside
+
+
+@pytest.mark.parametrize("beside", [True, False])
+def test_a_release_folder_of_the_show_sample_goes_with_its_sample_alone(tmp_path: Path, beside: bool) -> None:
+    """Once the episode is filed the sample left behind goes with its folder; with no episode anywhere it stays."""
+    show = tmp_path / "Sample (2019)"
+    clip = _put(show / "Sample.S01E01-GRP", "sample.mkv")
+    if beside:
+        _put(show / "Saison 01", "S01E01 - Pilot.mkv")
+
+    _cleanup_empty_release_dirs(show, staging_dir=tmp_path, journal=RecordingJournal(), written=WrittenFiles(None))
+
+    assert clip.exists() is not beside
 
 
 def test_the_trailer_park_has_its_video(tmp_path: Path) -> None:
@@ -189,6 +304,34 @@ def test_the_index_reads_the_sheet_of_the_medium_s_own_folder(tmp_path: Path, ti
     assert _resolve_item_root_dir(media / "tvshow.nfo", media) == media
     assert _resolve_item_root_dir(media / "Saison 01" / "S01E01.mkv", media) == media
     assert _resolve_item_root_dir(media / "Extras" / "bonus.mkv", media) is None
+
+
+def test_a_scan_of_the_show_extras_reads_its_sheet_and_its_images(tmp_path: Path) -> None:
+    """The enrichment of the disk gives each file its medium's folder: the show has its sheet and its poster."""
+    show = tmp_path / "series" / "Extras"
+    _put(show, "poster.jpg")
+    (show / "tvshow.nfo").write_text(
+        "<tvshow><title>Extras</title><uniqueid type='tvdb' default='true'>79084</uniqueid></tvshow>", encoding="utf-8"
+    )
+    conn = sqlite3.connect(":memory:", isolation_level=None)
+    apply_migrations(conn, MIGRATIONS_DIR)
+    disk = _seed_disk(conn, str(tmp_path))
+    item = conn.execute(
+        "INSERT INTO media_item (kind, title, title_sort, category_id, date_created, date_modified)"
+        " VALUES ('show', 'Extras', 'extras', 'tv_shows', 1, 1)"
+    ).lastrowid
+    release = conn.execute("INSERT INTO media_release (item_id) VALUES (?)", (item,)).lastrowid
+    for name in ("tvshow.nfo", "poster.jpg"):
+        file = _seed_file(conn, disk_id=disk.id, rel_path="series/Extras", filename=name)
+        conn.execute("UPDATE media_file SET release_id = ?, enriched_at = NULL WHERE id = ?", (release, file))
+
+    _scan_disk_enrich(
+        conn, disk, budget_seconds=None, started_at_monotonic=time.monotonic(), budget_exhausted=[False], scan_run_id=0
+    )
+
+    status, images = conn.execute("SELECT nfo_status, artwork_json FROM media_item WHERE id = ?", (item,)).fetchone()
+    assert status == "valid"
+    assert '"poster":true' in (images or "")
 
 
 def test_what_is_written_for_the_medium_trailers_is_its_own(tmp_path: Path) -> None:

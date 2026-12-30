@@ -241,12 +241,6 @@ def _folders_below(folder: PurePath, path: PurePath) -> frozenset[str]:
     return frozenset(part.casefold().strip() for part in path.relative_to(folder).parts[:-1])
 
 
-def _bears_the_name_of(folder: PurePath, path: PurePath) -> bool:
-    """Whether a file bears its medium's own name, year aside: the film « Sample » is ``Sample (2019)/Sample.mkv``."""
-    own = fold_text(folder.name)
-    return fold_text(PurePath(path.name).stem) in {own, own.rpartition(" (")[0]} - {""}
-
-
 def in_trailers_folder(folder: PurePath, path: PurePath) -> bool:
     """Whether a medium's file lies under one of its ``Trailers/`` folders, whatever the case.
 
@@ -263,43 +257,58 @@ def in_trailers_folder(folder: PurePath, path: PurePath) -> bool:
     return TV_TRAILER_SUBFOLDER.casefold() in _folders_below(folder, path)
 
 
-def is_trailer_path(folder: PurePath, path: PurePath) -> bool:
-    """Whether a medium's file is a trailer: in a ``Trailers/`` folder of it, or named ``…-trailer``.
+def in_clips_folder(folder: PurePath, path: PurePath) -> bool:
+    """Whether a medium's file lies in one of its ``Trailers/``, ``Sample/`` or ``Proof/`` folders.
 
     Args:
         folder: The medium's folder.
         path: The file, under that folder.
 
     Returns:
-        Whether it is; the film that bears its folder's own name is none.
+        Whether it does.
 
     Raises:
         ValueError: The file is not under that folder.
     """
-    if in_trailers_folder(folder, path):
-        return True
-    return is_trailer_filename(path.name) and not _bears_the_name_of(folder, path)
+    return not (SAMPLE_DIR_NAMES | {TV_TRAILER_SUBFOLDER.casefold()}).isdisjoint(_folders_below(folder, path))
+
+
+def is_trailer_path(folder: PurePath, path: PurePath) -> bool:
+    """Whether a medium's file is placed or named as a trailer: in a ``Trailers/`` folder of it, or ``…-trailer``.
+
+    What a name says, no proof: what the folder's other videos say of it is ``core.clips``'s to tell.
+
+    Args:
+        folder: The medium's folder.
+        path: The file, under that folder.
+
+    Returns:
+        Whether it is.
+
+    Raises:
+        ValueError: The file is not under that folder.
+    """
+    return in_trailers_folder(folder, path) or is_trailer_filename(path.name)
 
 
 def is_sample_path(folder: PurePath, path: PurePath) -> bool:
-    """Whether a medium's file is a scene release's sample: in a ``Sample/`` or ``Proof/`` folder of it, or named so.
+    """Whether a medium's file is placed or named as a sample: in a ``Sample/`` or ``Proof/`` folder of it, or named so.
 
     The single predicate every video discovery keeps sample clips out with. It takes the medium's folder, so that no
-    caller judges a file by the medium's own title nor by where the disk is mounted.
+    caller judges a file by the medium's own title nor by where the disk is mounted. What a name says, no proof: whether
+    the film itself is so named is ``core.clips``'s to tell.
 
     Args:
         folder: The medium's folder.
         path: The file, under that folder.
 
     Returns:
-        Whether it is; the film that bears its folder's own name is none.
+        Whether it is.
 
     Raises:
         ValueError: The file is not under that folder.
     """
-    if not SAMPLE_DIR_NAMES.isdisjoint(_folders_below(folder, path)):
-        return True
-    return is_sample_filename(path.name) and not _bears_the_name_of(folder, path)
+    return not SAMPLE_DIR_NAMES.isdisjoint(_folders_below(folder, path)) or is_sample_filename(path.name)
 
 
 # Lowercased names of subdirectory types that contain bonus/extra content

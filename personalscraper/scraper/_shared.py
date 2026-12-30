@@ -8,7 +8,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path, is_trailer_path
+from personalscraper.core.clips import films_among
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_clips_folder, is_archive_filename
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper.confidence import MatchResult
@@ -167,7 +168,8 @@ def _find_video_file(directory: Path) -> Path | None:
     never win on mtime and be mistaken for the canonical feature video.
     Scene-release sample clips (``Sample/`` subdirs and ``*-sample.*`` files)
     are likewise excluded so a 30-50 MB preview clip is never picked as the
-    feature (DEV #1).
+    feature (DEV #1). A video so named that is alone, and of a film's size, is the film
+    (:func:`~personalscraper.core.clips.films_among`).
 
     Args:
         directory: Root directory to search.
@@ -176,16 +178,18 @@ def _find_video_file(directory: Path) -> Path | None:
         Path to the most recently modified video file (size as tie-breaker),
         or None if no video found.
     """
-    candidates = [
-        f
-        for f in directory.rglob("*")
-        if f.is_file()
-        and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
-        and not f.name.startswith(".")
-        and ".actors" not in f.relative_to(directory).parts
-        and not is_trailer_path(directory, f)
-        and not is_sample_path(directory, f)
-    ]
+    files = [f for f in directory.rglob("*") if f.is_file() and not f.name.startswith(".")]
+    candidates = films_among(
+        directory,
+        [
+            f
+            for f in files
+            if f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
+            and ".actors" not in f.relative_to(directory).parts
+            and not in_clips_folder(directory, f)
+        ],
+        film_beside=any(is_archive_filename(f.name) for f in files),
+    )
     if not candidates:
         return None
     try:

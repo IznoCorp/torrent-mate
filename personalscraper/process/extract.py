@@ -29,10 +29,11 @@ import filecmp
 import os
 import re
 import shutil
+from collections.abc import Collection
 from pathlib import Path
 
 from personalscraper.brought_files import BroughtFiles
-from personalscraper.core.clips import read_videos
+from personalscraper.core.clips import films_among, read_videos
 from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.media_types import (
     SAMPLE_DIR_NAMES,
@@ -223,20 +224,24 @@ def _archive_set_base(name: str) -> str:
     return Path(name).stem
 
 
-def _has_real_video(directory: Path) -> bool:
+def _has_real_video(directory: Path, members: Collection[Path] = ()) -> bool:
     """Check whether a directory holds a non-sample video file (non-recursive).
 
     Args:
         directory: Release directory to inspect — the extracted video lands
             directly next to the archives.
+        members: What came out of the archives.
 
     Returns:
-        ``True`` if a non-sample video file exists directly in ``directory``.
+        ``True`` if a non-sample video file exists directly in ``directory``, or if one of a film's size came out alone
+        under a sample's name (the film « Sample »).
     """
-    for f in directory.iterdir():
-        if f.is_file() and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and not is_sample_path(directory, f):
-            return True
-    return False
+    videos = [f for f in directory.iterdir() if f.is_file() and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS]
+    # The archives stand beside: only what came out of them may be the film under a sample's name.
+    if any(not is_sample_path(directory, f) for f in videos):
+        return True
+    came_out = {member.name for member in members}
+    return any(f.name in came_out for f in films_among(directory, videos))
 
 
 def _holds_subtitles_only(members: list[Path]) -> bool:
@@ -391,7 +396,7 @@ def extract_release_archives(
             continue
 
         # Only delete the archives once a real video, or the release's subtitles, are verified present.
-        if not _has_real_video(release_dir) and not _holds_subtitles_only(members):
+        if not _has_real_video(release_dir, members) and not _holds_subtitles_only(members):
             log.warning("process_extract_no_video", archive=entry.name, directory=release_dir.name)
             report.error_count += 1
             report.reasons.append(StepReason(StepReasonCode.CLEAN_EXTRACT_NO_VIDEO, {"name": entry.name}))
