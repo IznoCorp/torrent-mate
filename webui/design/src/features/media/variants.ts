@@ -387,3 +387,11 @@ export const synopsisText = cva("m-0 text-3 leading-[1.55] text-muted-foreground
 
 /** Who rates, beside the rating: quieter than the figure. */
 export const ratingSource = cva("font-normal text-muted-foreground");
+
+/**
+ * A part of the sheet laid out once what stands above it has its size: its children are the body's own, or take no room.
+ */
+export const sheetPart = cva("", { variants: { waits: { true: "hidden", false: "contents" } }, defaultVariants: { waits: false } });
+
+/** The lines standing for a part of the sheet still being read. */
+export const sheetWaits = cva("flex flex-col gap-4");

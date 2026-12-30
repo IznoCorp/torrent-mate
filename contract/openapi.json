@@ -1828,7 +1828,7 @@
                           "type": "integer"
                         }
                       },
-                      "description": "of `missing`, the numbers a release taken or a journey not ended brings, keyed by season number: on their way, never said missing. A season with none is absent."
+                      "description": "of `missing`, the numbers a release taken or a journey not ended brings, or of a season asked whole whose card stands in the queue, keyed by season number: on their way, never said missing. A season with none is absent."
                     }
                   },
                   "required": [
@@ -12811,7 +12811,7 @@
           },
           "onItsWay": {
             "type": "integer",
-            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings: neither held nor missing. The figure the follow's own row prints for the same show"
+            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose card stands in the queue: neither held nor missing. The figure the follow's own row prints for the same show"
           }
         },
         "required": [
@@ -13076,7 +13076,7 @@
           },
           "onItsWay": {
             "type": "integer",
-            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings: neither held nor missing. Shows only; left out when none"
+            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose card stands in the queue: neither held nor missing. Shows only; left out when none"
           }
         },
         "required": [
@@ -18094,7 +18094,7 @@
           },
           "onItsWay": {
             "type": "integer",
-            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings: neither held nor missing. Left out when none"
+            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose card stands in the queue: neither held nor missing. Left out when none"
           }
         },
         "required": [

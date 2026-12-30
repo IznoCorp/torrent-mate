@@ -67,7 +67,9 @@ export function othersOf(follow: Shared, rights: Rights): readonly Named[] {
  * @returns Their names in one phrase, or null where nobody follows it or the account does.
  */
 export function followedByOthers(follow: Shared | undefined, rights: Rights): string | null {
-  return follow === undefined || followsIt(follow, rights) ? null : namesOf(othersOf(follow, rights));
+  if (follow === undefined || followsIt(follow, rights)) return null;
+  const others = othersOf(follow, rights);
+  return others.length === 0 ? null : namesOf(others);
 }
 
 /**

@@ -43,6 +43,20 @@ function progressOf(card: QueueCard): number {
   return (card.ladder ?? []).filter((rung) => rung.state === "done").length;
 }
 
+/**
+ * The place of a card in the queue's own order: when it was asked, one added by hand after them.
+ *
+ * NOT THE LIST THAT HOLDS IT: a download that arrives leaves the queue's rows for the arrivals, and its card jumped
+ * under the others at the moment a finger came down on it.
+ *
+ * @param card The card.
+ * @returns Its rank; the same for two cards nobody asked, which keep the order they are served in.
+ */
+function askedRank(card: QueueCard): number {
+  const asked = Number(card.acquisitionId ?? NaN);
+  return Number.isNaN(asked) ? Number.MAX_SAFE_INTEGER : asked;
+}
+
 const byTitle = (left: QueueCard, right: QueueCard) => compareTitles(left.title, right.title);
 
 /**
@@ -56,6 +70,7 @@ const byTitle = (left: QueueCard, right: QueueCard) => compareTitles(left.title,
  */
 export function orderNow(cards: readonly QueueCard[], filter: NowFilter, sort: NowSort, search: string): QueueCard[] {
   const found = cards.filter((card) => kept(card, filter));
+  if (sort === "queue") found.sort((left, right) => askedRank(left) - askedRank(right));
   if (sort === "progress") found.sort((left, right) => progressOf(right) - progressOf(left) || byTitle(left, right));
   if (sort === "az") found.sort(byTitle);
   if (sort === "za") found.sort((left, right) => byTitle(right, left));

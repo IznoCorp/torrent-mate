@@ -15,7 +15,7 @@ import { mediumCardMarkup, type MediumCardFoot } from "./card-markup";
 import { swipeRowMarkup } from "../../ui/rows";
 import { tileMarkup } from "../../ui/tile";
 import { tileBadgeOf } from "./tile-badge";
-import { cadence } from "./variants";
+import { cadence, followRows } from "./variants";
 import { escapeHtml, svgIcon } from "../../lib/markup-text";
 import { dayOf } from "../../lib/clock";
 import { useRights } from "../../lib/account";
@@ -369,7 +369,7 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
           return (
             <Markup tag="section"
               key={group.label}
-              className={sectionClass()} data-part="section"
+              className={`${sectionClass()} ${followRows()}`} data-part="section"
               html={sectionInnerMarkup(group.tone, group.label, String(items.length),
                 items.map((item) => rowOf(item, showStatus)).join(""))}
             />
@@ -381,7 +381,7 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
     content = (
       <IndexedRows index={marks} total={visible.length}>
         <Markup
-          className={sectionClass()} data-part="section"
+          className={`${sectionClass()} ${followRows()}`} data-part="section"
           html={visible.map((follow) => rowOf(follow, true)).join("")}
         />
       </IndexedRows>
