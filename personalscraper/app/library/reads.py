@@ -16,7 +16,7 @@ import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePath, PurePosixPath
 from types import MappingProxyType
 from typing import Final, Literal
 
@@ -48,6 +48,7 @@ from personalscraper.app.library.listing import (
 )
 from personalscraper.app.library.sheets import MediaSheets
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.media_types import is_extras_path
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.indexer.library_view import (
     LIBRARY_PAGE_SIZE,
@@ -599,7 +600,11 @@ class LibraryReads:
                 no_episode += [
                     PurePosixPath(one.name).name
                     for one in copy.files
-                    if kind == "show" and one.episode is None and one.name in content.videos
+                    if kind == "show"
+                    and one.episode is None
+                    and one.name in content.videos
+                    # A bonus is no episode misnamed: Maintenance leaves it out of the same count.
+                    and not is_extras_path(PurePath(), PurePath(one.name))
                 ]
         return measure_folders(
             found.values(),

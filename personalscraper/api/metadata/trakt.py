@@ -114,6 +114,7 @@ class TraktClient(
             retry=_DEFAULT_RETRY,
             circuit=_DEFAULT_CIRCUIT,
             rate_limit=_DEFAULT_RATE,
+            visible_text=True,
         )
 
     def __init__(self, transport: HttpTransport, *, language: str = "fr-FR") -> None:

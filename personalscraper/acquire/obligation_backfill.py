@@ -14,6 +14,10 @@ torrent its row:
   ``unknown`` row already marked absent, which the sweep releases once the torrent stays gone for its
   confirmation window: the folder it was filed into stops being held for a torrent nobody seeds.
 
+A torrent added by hand and filed before the ingest recorded such a torrent has no provenance, and names no folder: its
+files say it (:func:`_place_by_files`). Nothing renames nor cuts a video's content between the client and the library,
+so the library's video of exactly the same size is its own, whatever both are called.
+
 A torrent whose tracker cannot be resolved or whose client states no ``added_on`` gets no row: one
 warning per hash and process says why, and the deletion authority still keeps its folder through the
 provenance (:meth:`~personalscraper.acquire.store._SeedSubStore.unrecorded_under`).
@@ -21,13 +25,15 @@ provenance (:meth:`~personalscraper.acquire.store._SeedSubStore.unrecorded_under
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Protocol
 
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.obligations import written_rule
 from personalscraper.api.torrent._base import lookup_scoped, scoped
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -53,6 +59,10 @@ class BackfillClient(Protocol):
 
     def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
         """Return the torrents matching *hashes* (any state)."""
+        ...
+
+    def list_files(self, info_hash: str) -> list[tuple[str, int]]:
+        """Return the ``(relative path, size)`` of each file of a torrent."""
         ...
 
 
@@ -197,6 +207,7 @@ def backfill_obligations(
     scope: ClientScope | None,
     tracker_of: Callable[[TorrentItem], str | None],
     economies: Mapping[str, TrackerEconomyConfig],
+    folders_holding: Callable[[Collection[int]], Mapping[int, Collection[Path]]] | None = None,
 ) -> BackfillReport:
     """Write the obligation rows no writer recorded, for the held torrents and the gone filed ones.
 
@@ -211,6 +222,8 @@ def backfill_obligations(
         scope: What this instance owns in a shared client, or ``None`` (the whole client).
         tracker_of: The tracker resolver (:meth:`EntryTracker.of`).
         economies: Each tracker's economy now.
+        folders_holding: The media folders of the library that hold a video of each of these exact sizes; ``None``
+            places no torrent by its files.
 
     Returns:
         The pass's counts.
@@ -264,4 +277,60 @@ def backfill_obligations(
                     continue
                 written_absent += 1
                 log.info("acquire.obligation_backfill.absent", info_hash=info_hash, dispatched_path=path)
+    if folders_holding is not None:
+        _place_by_files(store, client, completed or (), folders_holding)
     return BackfillReport(backfilled, written_absent, skipped, failed)
+
+
+def _is_video(file: PurePosixPath) -> bool:
+    """Whether a torrent's file is a video its filing puts in the library.
+
+    Args:
+        file: Its path in the torrent.
+
+    Returns:
+        ``False`` for a sample, which the staging throws away.
+    """
+    return file.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and not is_sample_path(PurePosixPath(), file)
+
+
+def _place_by_files(
+    store: AcquireStore,
+    client: BackfillClient,
+    held: Iterable[TorrentItem],
+    folders_holding: Callable[[Collection[int]], Mapping[int, Collection[Path]]],
+) -> None:
+    """Find by its files the library folder of each held torrent nothing recorded says was filed.
+
+    Every video in one folder: its obligation takes it. Otherwise, or with no obligation to give it to, each folder is
+    held for it, and the next pass asks again: the index may not know the others yet. None: no folder of the library
+    has a file of its (a game, a pack not filed yet). Fail-soft, torrent by torrent: one whose files or whose library
+    cannot be read is asked again as well.
+
+    Args:
+        store: The acquire store.
+        client: The torrent client.
+        held: The completed torrents of this instance.
+        folders_holding: Names the media folders holding a video of each of these exact sizes.
+    """
+    pathless = {row.info_hash.lower() for row in store.seed.untraced()}
+    for item in held:
+        info_hash = item.hash.lower()
+        rowed = info_hash in pathless
+        try:
+            if not rowed and (_recorded(store, item) or store.provenance.knows(info_hash)):
+                continue
+            videos = {size for name, size in client.list_files(item.hash) if _is_video(PurePosixPath(name))}
+            found = folders_holding(videos) if videos else {}
+            folders = sorted({folder for one in found.values() for folder in one})
+            whole = len(folders) == 1 and videos == set(found)
+            if rowed and whole:
+                store.seed.set_dispatched_path(info_hash, str(folders[0]))
+        except Exception as exc:  # noqa: BLE001 — fail-soft: nothing is known of this one yet, the others go on
+            log.warning("acquire.obligation_backfill.files_unread", info_hash=info_hash, error=str(exc))
+            continue
+        if not (rowed and whole):
+            for folder in folders:
+                store.provenance.file_loosely([info_hash], str(folder))
+        if folders:
+            log.info("acquire.obligation_backfill.placed", info_hash=info_hash, folders=[str(one) for one in folders])
