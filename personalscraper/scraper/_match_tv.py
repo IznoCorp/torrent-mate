@@ -228,7 +228,7 @@ def _told_apart_by_seasons(
     Of several shows of one title, those that have the season come first (« Bluey » S03 is the one of 2018, not the
     one-season one of 1976); the others stay in sight, for a follow may name one. A person is asked when the year
     points to one and the seasons to another, and when TVDB does not say the seasons of one of them, unless one
-    began the very year the name states.
+    began the very year the name states and the folder holds its first season.
 
     Args:
         tvdb_client: TVDBClient instance.
@@ -253,6 +253,8 @@ def _told_apart_by_seasons(
     unread = any(has[one] is None for one in namesakes)
     told_apart = not unread and any(has[one] for one in namesakes)
     top, first = looked[0]
+    # A first season is of the year its show began; a later one's year says nothing of it (« Vikings 2015 S03 »).
+    begun_then = first.api_year == year and max(local_seasons, default=0) <= 1
     agree = any(score == top and has[cand.api_id] for score, cand in looked)
     left: list[tuple[float, MatchResult]] = []
     for score, cand in looked:
@@ -268,7 +270,7 @@ def _told_apart_by_seasons(
                 continue
         elif told_apart and agree and not has[cand.api_id]:
             kept = max(HIGH_CONFIDENCE, round(score - _LACKS_THE_SEASON, 2))
-        elif (told_apart and not agree and has[cand.api_id]) or (unread and first.api_year != year):
+        elif (told_apart and not agree and has[cand.api_id]) or (unread and not begun_then):
             kept = top
         left.append((kept, replace(cand, confidence=kept)))
     left.sort(key=lambda one: one[0], reverse=True)

@@ -296,7 +296,7 @@ local title (« Rome » in « Les Secrets de Rome ») is not certain for that.
   The votes never name a show of another year than the stated one, nor one that lacks the season. A person is asked
   too when the year points to one show and the seasons to another.
 - **A provider that does not answer** proves nothing: with the seasons of one namesake unread, a person is asked, unless
-  a show began the very year the name states. TVDB failing the second question is told as its first failure is
+  a show began the very year the name states and the folder holds its first season. TVDB failing the second question is told as its first failure is
   (`ProviderFallbackTriggered`), and TMDB's match stands.
 - **What a person follows** is never dropped: a film or a show set aside by its year or its namesake's votes
   (`SET_ASIDE`) is the one meant when it is followed; one set aside by its seasons is offered beside the match

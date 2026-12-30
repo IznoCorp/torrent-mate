@@ -361,7 +361,8 @@ def _score_results(
     comes out a year later elsewhere). The exact year decides when that film has at least as many votes; otherwise
     both stand level and a person is asked. Two films of that very year stand level too, unless one is unknown
     beside the other (:func:`outvotes`). TVDB gives no votes: there, the exact year decides over the namesake TVDB
-    itself tells apart in its title (« Caméra Café » of 2001 over « Caméra café (CA) » of 2002).
+    itself tells apart in its title (« Caméra Café » of 2001 over « Caméra café (CA) » of 2002). A show begun the
+    year after stands level with an older namesake: « Family Business 2021 » may be a season of the one of 2019.
 
     Without a year, no film is taken on its title when a better known one's holds it: « Le Temple du Soleil »
     may be « Tintin et le Temple du Soleil » as well as the lesser known film that bears it alone. The two are
@@ -401,6 +402,9 @@ def _score_results(
             for score, r in scored
         ]
     exact = [r for score, r in scored if score == 1.0 and r.year == year]
+    if not exact and any(score == 1.0 and r.year == year + 1 and r.media_type == MediaType.TV for score, r in scored):
+        # A show begun the year after was not released in the stated one; its older namesake may have been.
+        scored = [(1.0 if score == _BEGAN_BEFORE_SCORE else score, r) for score, r in scored]
     votes = max((r.vote_count or 0 for r in exact), default=0)
 
     def borne(r: SearchResult) -> list[str]:

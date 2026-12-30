@@ -401,6 +401,37 @@ def test_a_show_is_judged_by_the_folder_s_title_not_by_what_was_searched(local: 
     assert candidates[0].score == match.confidence
 
 
+def test_the_year_of_a_season_does_not_vouch_for_a_namesake_while_a_catalogue_is_unread() -> None:
+    """« Vikings 2015 S03 »: the third season of the show of 2013, not the unknown show begun in 2015."""
+    older, newer = _namesakes(15)[12], _namesakes(15)[14]
+    client = _Shows([newer, older], {15: [1]})  # The show of 2013 is not answered.
+
+    def _seasons(series_id: int) -> SimpleNamespace:
+        if series_id == 13:
+            raise ConnectionError("no answer")
+        return SimpleNamespace(seasons=[SimpleNamespace(season_number=1)])
+
+    client.get_series = _seasons  # type: ignore[method-assign]
+
+    match, candidates = match_tvshow_detailed(client, client, "Harbour", 2015, local_seasons={3})  # type: ignore[arg-type]
+
+    assert classify_decision_trigger(match, candidates) == "ambiguous"
+    assert {c.provider_id for c in candidates} == {13, 15}
+
+
+def test_a_show_begun_after_the_stated_year_does_not_beat_an_older_namesake() -> None:
+    """« Family Business 2021 S03 », TVDB down: a show of 2022 was not released in 2021, the one of 2019 was."""
+    known = [
+        SearchResult(provider="tmdb", provider_id=pid, title="Harbour", year=began, media_type="tv", vote_count=50)
+        for pid, began in (("1", 2022), ("2", 2019))
+    ]
+    client = _Shows([], {}, known)
+
+    match, candidates = match_tvshow_detailed(client, client, "Harbour", 2021, local_seasons={3})  # type: ignore[arg-type]
+
+    assert classify_decision_trigger(match, candidates) == "ambiguous"
+
+
 def test_the_year_and_the_seasons_that_disagree_are_a_question() -> None:
     """The show of the stated year has one season, an older one has the season: neither is certain."""
     shows = [_namesakes(4)[3], _namesakes(20)[-1]]
