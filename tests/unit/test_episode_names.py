@@ -26,6 +26,17 @@ _NAMES = [
     ("S09E23 - 24 heures.mkv", 9, (23,), True),  # french-ok: a title
     ("S01E05-1080p.mkv", 1, (5,), True),
     ("S01E05-10bit.mkv", 1, (5,), True),
+    ("S01E05-8bits.mkv", 1, (5,), True),
+    ("S01E05-10-bit.mkv", 1, (5,), True),
+    ("S01E05-24fps.mkv", 1, (5,), True),
+    ("S01E05-1920x1080.mkv", 1, (5,), True),
+    ("S01E05-1080pWEB.mkv", 1, (5,), True),
+    # What a release writes against its last number leaves the span whole.
+    ("Show.S01E05-06v2.mkv", 1, (5, 6), True),
+    ("Show.S01E05-06FRENCH.mkv", 1, (5, 6), True),  # french-ok: a release's own word
+    ("Show.S01E05-06PROPER.mkv", 1, (5, 6), True),
+    ("Show.S01E05-06x264.mkv", 1, (5, 6), True),
+    ("Show.S01E05-10.1080p.mkv", 1, (5, 6, 7, 8, 9, 10), True),
     ("S01E150-2023 - Invented.mkv", 1, (150,), True),
     ("Show.1920x1080.1x04.mkv", 1, (4,), True),
     ("S01E04.1920x1080.mkv", 1, (4,), True),
@@ -34,6 +45,9 @@ _NAMES = [
     ("S01E01-S01E02.mkv", 1, (1,), False),
     ("S01E01 & E02.mkv", 1, (1,), False),
     ("S01E10-05.mkv", 1, (10,), False),
+    ("Show.S01E05-06a.mkv", 1, (5, 6), False),
+    ("Show.S01E05-06th.Invented.mkv", 1, (5, 6), False),
+    ("Show.S01E05-7.1.TrueHD.mkv", 1, (5, 6, 7), False),
     ("S01E01-E2023.mkv", 1, (1,), False),
     ("Show.1x01-1x02.mkv", 1, (1,), False),
     ("Show.Saison 1 Episode 4.mkv", 1, (4,), False),  # french-ok: a release's own words

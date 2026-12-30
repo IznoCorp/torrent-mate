@@ -183,6 +183,16 @@ def test_a_placed_part_is_told_from_a_title() -> None:
         ("Film.2019.Part.II", {2}),
         ("Film.2019.Partie.2", {2}),  # french-ok: a release's own word
         ("Film.2019.2of2", {2}),
+        # What touches the number hides no part: each of these was read before, and its file kept.
+        ("Film.2010.CD1of2", {1}),
+        ("Film.part1of2", {1}),
+        ("Film.2010.CD1a", {1}),
+        ("Film.cd1x264", {1}),
+        ("Film.part21", {21}),
+        ("Film.2010CD1", {1}),
+        ("Film.CD-_2", {2}),
+        ("Film.2010.CD.II", {2}),
+        ("Film.2010.Disc.Two", {2}),
         ("Film.2019.MULTi.1080p", set()),
         ("Participant.2019", set()),
         ("Film.2019.DVD9", set()),

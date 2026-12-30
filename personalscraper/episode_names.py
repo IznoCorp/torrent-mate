@@ -19,14 +19,27 @@ from personalscraper.naming_patterns import MAX_BARE_SPAN, is_frame_size
 
 __all__ = ["EpisodesRead", "covered_episodes", "episode_span", "episodes_read", "episodes_said", "first_episode"]
 
+#: What a number after a dash is when it is no episode: a depth, a resolution, a frame size, a rate, channels.
+_TECHNICAL: Final = (
+    r"(?:(?:8|10|12)[ ._-]?bits?|(?:240|360|480|540|576|720|1080|1440|2160|4320)[pi]|\d{3,4}[pi](?![a-z])"
+    r"|\d{3,4}x\d{3,4}|\d{1,3}(?:fps|k?hz|k|ch|[kmg]bps)(?![a-z]))"
+)
+#: What a release writes against its last number and that says nothing of it: a version, a language, a source, a codec.
+_GLUED: Final = re.compile(
+    r"(?:v\d{1,2}|(?:sub|true)?french|vf[fqi]?|vost(?:fr|a)?|vo|multi|fr|eng?|final|fin|proper|repack|internal"
+    r"|[hx]26[45]|hevc|web(?:rip|dl)?|hdtv|bluray|[bd]drip|dvdrip|mkv|mp4|avi)(?![^\W_])",
+    re.IGNORECASE,
+)
+#: Channels, told from an episode's number by nothing: « S01E05-7.1 ».
+_CHANNELS: Final = re.compile(r"(?<=-[2567])\.[01](?!\d)")
 #: « S01E04 », « S01E01E02 », « S02E01-E151 » (the scraper's own range), « S09E23-24 »; a season and its episode may
 #: be set apart by one mark (« S01.E05 », « S01 E05 »). A spaced « - » separates the episodes from the title, never a
 #: span. The season has one or two digits, or four for a show its provider numbers by year (« S1946E14 »). Each number
-#: has four digits at most and is read whole: the first three of « E1015 » name another episode. A bare end that a
-#: letter follows is a resolution or a codec (« -1080p », « -10bit »).
+#: has four digits at most and is read whole: the first three of « E1015 » name another episode. A resolution or a codec
+#: after the dash (:data:`_TECHNICAL`) ends no span; any other number does, whatever letters touch it.
 _MARKED: Final = re.compile(
     r"S(?P<season>\d{1,2}|\d{4})[ ._-]?(?P<chain>(?:E\d{1,4}(?!\d))+)"
-    r"(?:[-–](?:E(?P<to>\d{1,4})(?!\d)|(?P<bare>\d{1,4})(?![^\W_])))?",
+    r"(?:[-–](?:E(?P<to>\d{1,4})(?!\d)|(?!" + _TECHNICAL + r")(?P<bare>\d{1,4})(?!\d)))?",
     re.IGNORECASE,
 )
 #: « 1x04 », each number whole: the tail of a frame size (« 1920x1080 ») is none, and a whole one never fits.
@@ -65,6 +78,12 @@ class EpisodesRead:
     bare_from: int | None = None
 
 
+def _doubtful(name: str, end: int) -> bool:
+    """Whether what touches a span's bare end leaves it in doubt: « -06a » may be half an episode, « -10th » a title."""
+    touched = name[end : end + 1].isalnum()
+    return (touched and _GLUED.match(name, end) is None) or _CHANNELS.match(name, end) is not None
+
+
 def _further(name: str, start: int) -> bool:
     """Whether another episode follows, a resolution not counted (« S01E04.1920x1080 » says one)."""
     return any(not is_frame_size(found.group()) for found in _FURTHER.finditer(name, start))
@@ -78,7 +97,8 @@ def episodes_read(name: str) -> EpisodesRead | None:
 
     Returns:
         Them; ``None`` when it says none. Not ``certain``: a spelled-out name, one that goes on with another episode, a
-        reversed or equal span (« S01E10-05 »), and one whose end is a year (« S01E01-E2023 »).
+        reversed or equal span (« S01E10-05 »), one whose end is a year (« S01E01-E2023 »), and one whose bare end is
+        touched by letters nothing explains (« S01E05-06a »): its episodes are said, and none is replaced on them.
     """
     found = _MARKED.search(name)
     if found is not None:
@@ -92,6 +112,7 @@ def episodes_read(name: str) -> EpisodesRead | None:
                 certain = False
             elif not far or found["to"] is not None:
                 numbers.update(range(last + 1, to + 1))
+                certain = certain and not (found["bare"] and _doubtful(name, found.end()))
         bare_from = last if found["bare"] else None
         return EpisodesRead(int(found["season"]), tuple(sorted(numbers)), certain, True, found.end(), bare_from)
     crossed, spelled = _CROSSED.search(name), _SPELLED.search(name)

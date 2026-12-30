@@ -1748,9 +1748,10 @@ def _dispatch_item_holding(
         # The disk an attempt that was cut had begun to copy it onto comes first: what is there is not copied again.
         begun = begun_on(dispatcher.config, src, category_id, free_space_by_id, pick_threshold)
         copied_gb = 0.0 if begun is None else begun[1]
+        goes_on = begun is not None and free_space_by_id.get(begun[0].id, 0.0) + copied_gb >= pick_threshold
         target_disk = (
             begun[0]
-            if begun is not None
+            if begun is not None and goes_on
             else resolver.pick_disk_for(
                 dispatcher.config,
                 category_id,
@@ -1765,8 +1766,12 @@ def _dispatch_item_holding(
             result.step_reason = StepReason(
                 StepReasonCode.DISPATCH_NO_DISK_WITH_ROOM, {"name": src.name, "category": category_id}
             )
-            _lacks_room(result, item_size_gb, pick_threshold, None)
+            # What was begun stays there: the wait names its disk, and ends once that one has the rest of the room.
+            result.disk = None if begun is None else begun[0].id
+            _lacks_room(result, item_size_gb, pick_threshold, None, copied_gb)
             return result
+        if not goes_on:
+            copied_gb = 0.0  # what another disk holds of it is no room on this one
 
         dest = resolver.folder_for(dispatcher.config, target_disk, category_id) / src.name
         result.disk = target_disk.id

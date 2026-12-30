@@ -60,20 +60,21 @@ def videos_of(files: Mapping[str, list[int]]) -> frozenset[str]:
 def begun_on(
     config: Config, src: Path, category_id: str, free_gb: Mapping[str, float], needed_gb: float
 ) -> tuple[DiskConfig, float] | None:
-    """Find the disk an earlier attempt had begun to copy a new medium onto, when it can still take it.
+    """Find the disk an earlier attempt had begun to copy a new medium onto.
 
     Args:
         config: The configuration.
         src: The staged medium.
         category_id: Its category.
         free_gb: The free space of each disk by its id, ``0.0`` for one that is not mounted.
-        needed_gb: The free space a disk needs to be picked.
+        needed_gb: The free space a disk needs to be picked, what is copied there counted in.
 
     Returns:
         The disk and what is copied there already, in GB, which is room this medium has; the one that holds the most of
-        it when there are several. ``None`` when no disk with room holds a copy proven to be made from these files.
+        it when there are several, one that has the room before any other. ``None`` when no disk holds a copy proven to
+        be made from these files. The disk may lack the room: the caller asks, and tells its wait what is there.
     """
-    found: list[tuple[float, DiskConfig]] = []
+    found: list[tuple[bool, float, DiskConfig]] = []
     for disk in config.disks_accepting(category_id):
         stage = dispatch_tmp_dir(resolver.folder_for(config, disk, category_id) / src.name)
         if not free_gb.get(disk.id) or not stage.is_dir():
@@ -82,11 +83,10 @@ def begun_on(
             if files is None or not videos_of(files) or not videos_of(files) <= videos_of(files_copied(src)):
                 continue
         copied = dir_size_gb(stage)
-        if free_gb[disk.id] + copied >= needed_gb:
-            found.append((copied, disk))
+        found.append((free_gb[disk.id] + copied >= needed_gb, copied, disk))
     if not found:
         return None
-    copied, disk = max(found, key=lambda one: one[0])
+    _, copied, disk = max(found, key=lambda one: one[:2])
     log.info("dispatch.copy_begun_here", item=src.name, disk=disk.id, copied_gb=round(copied, 2))
     return disk, copied
 

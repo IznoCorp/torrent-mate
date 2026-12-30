@@ -140,6 +140,10 @@ _PART_RE: Final = re.compile(
     rf"|({_NUMBER}) (?:part|partie)\b"  # french-ok: release titles
     r"|(\d) ?of ?(\d)\b)"
 )
+#: A part as a file's name writes it, whatever digits or words touch it: « cd1of2 », « CD1a », « cd1x264 », « 2010CD1 ».
+_GLUED_PART_RE: Final = re.compile(r"(?<![a-z])(?:cd|dis[ck]|partie|part|pt)[ ._-]*(\d{1,2})(?!\d)")  # french-ok: idem
+#: A disc numbered by a word or in Roman: « Disc Two », « CD II ».
+_DISC_WORD_RE: Final = re.compile(rf"\b(?:cd|dis[ck]) ?({_NUMBER})\b")
 _LAST_NUMBER_RE: Final = re.compile(rf"\b({_NUMBER})$")
 #: What a provider calls an episode it has no title for: its number says nothing of a part.
 _NO_TITLE_RE: Final = re.compile(r"ep(?:isode)? ?\d+")
@@ -315,6 +319,9 @@ def doubt_of(
 def parts_said(name: str) -> frozenset[int]:
     """The parts of a work a name says, wherever it says them: « CD1 », « Part.II », « Partie 2 », « 1of2 ».
 
+    A digit or a word that touches it hides none (« CD1a », « cd1x264 », « part1of2 »):
+    one missed is a part removed.
+
     For a caller that must not take one part for the whole, nor for another part. A title may say one itself (« Dune
     Part Two »): :func:`said_by` tells it from the file's.
 
@@ -325,12 +332,17 @@ def parts_said(name: str) -> frozenset[int]:
         Their numbers; none when it says none.
     """
     words = _plain(name)
-    discs = {int(found[1]) for found in _DISC_RE.finditer(words)}
+    glued = {
+        int(found[1])
+        for text in (name.casefold(), without_accents(name).casefold())
+        for found in _GLUED_PART_RE.finditer(text)
+    }
+    discs = {_NUMBERS[found[1]] for found in _DISC_WORD_RE.finditer(words)}
     parts = {
         _NUMBERS[found[1] or found[3]] if (found[1] or found[3]) else int(found[4])
         for found in _PART_RE.finditer(words)
     }
-    return frozenset(discs | parts)
+    return frozenset(glued | discs | parts)
 
 
 def is_named_part(stem: str) -> bool:
