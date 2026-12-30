@@ -268,6 +268,21 @@ def _is_same_file(stream: TextIO, path: str) -> bool:
     return (path_stat.st_dev, path_stat.st_ino) == (stream_stat.st_dev, stream_stat.st_ino)
 
 
+def _is_no_retry(record: logging.LogRecord) -> bool:
+    """Leave out ``urllib3``'s line on each connection it tries again.
+
+    The caller says how the call ended. A client that is down is asked several times a minute, and each call is
+    tried again: those lines alone made megabytes a day.
+
+    Args:
+        record: A record about to be written.
+
+    Returns:
+        ``False`` for that line, ``True`` for every other.
+    """
+    return not (record.name == "urllib3.connectionpool" and str(record.msg).startswith("Retrying ("))
+
+
 def configure_logging(verbose: bool = False, quiet: bool = False) -> None:
     """Configure structlog + stdlib logging for dual output.
 
@@ -288,6 +303,7 @@ def configure_logging(verbose: bool = False, quiet: bool = False) -> None:
     else:
         log_level = "INFO"
     trial = bool(os.environ.get(TRIAL_ENV))
+    unwritten = [] if verbose else ["no_retry"]
 
     shared_processors: list[Processor] = [
         structlog.contextvars.merge_contextvars,
@@ -343,11 +359,13 @@ def configure_logging(verbose: bool = False, quiet: bool = False) -> None:
                     "foreign_pre_chain": [*shared_processors, redact_secrets],
                 },
             },
+            "filters": {"no_retry": {"()": lambda: _is_no_retry}},
             "handlers": {
                 "console": {
                     "class": "logging.StreamHandler",
                     "formatter": "colored",
                     "level": "ERROR" if trial else log_level,
+                    "filters": unwritten,
                 },
                 "file": {
                     # A factory, not the stdlib class: see _FollowingTimedRotatingFileHandler.
@@ -357,6 +375,7 @@ def configure_logging(verbose: bool = False, quiet: bool = False) -> None:
                     "backupCount": 30,
                     "formatter": "json",
                     "level": "DEBUG",
+                    "filters": unwritten,
                 },
             },
             "loggers": {

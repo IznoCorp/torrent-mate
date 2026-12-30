@@ -17,7 +17,15 @@ from typing import TYPE_CHECKING
 
 from personalscraper.acquire.events import DownloadRate
 from personalscraper.acquire.watcher import WatcherInput
-from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, in_sandbox, scoped, scoped_hashes, triage_skip_reason
+from personalscraper.api.torrent import (
+    TORRENT_LISTING_ERRORS,
+    client_name,
+    in_sandbox,
+    scoped,
+    scoped_hashes,
+    triage_skip_reason,
+)
+from personalscraper.core.outages import OUTAGES
 from personalscraper.indexer.events import DiskFullWarning
 from personalscraper.ingest.deferral import REASON_INSUFFICIENT_SPACE, classify_deferrals, deferral_probe_dirs
 from personalscraper.ingest.tracker import IngestTracker
@@ -146,10 +154,13 @@ def _poll_completed(torrent_client: TorrentLister, scope: ClientScope | None = N
         recoverable listing error — meaning the caller must skip this cycle.
     """
     try:
-        return scoped(torrent_client.get_completed(), scope)
-    except TORRENT_LISTING_ERRORS:
-        log.warning("watcher_poll_error", exc_info=True)
+        completed = torrent_client.get_completed()
+    except TORRENT_LISTING_ERRORS as exc:
+        if not OUTAGES.silent(client_name(torrent_client), exc):
+            log.warning("watcher_poll_error", exc_info=True, error=str(exc))
         return None
+    OUTAGES.answered(client_name(torrent_client))
+    return scoped(completed, scope)
 
 
 #: Torrent states that mean « this will NOT progress on its own »: paused, stopped,
@@ -220,8 +231,9 @@ def _poll_pending(
         if not pending:
             return []
         return scoped(torrent_client.get_by_hashes(pending), scope)
-    except TORRENT_LISTING_ERRORS:
-        log.warning("watcher_active_downloads_poll_error", exc_info=True)
+    except TORRENT_LISTING_ERRORS as exc:
+        if not OUTAGES.silent(client_name(torrent_client), exc):
+            log.warning("watcher_active_downloads_poll_error", exc_info=True, error=str(exc))
         return None
 
 

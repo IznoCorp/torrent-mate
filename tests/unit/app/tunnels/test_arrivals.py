@@ -96,6 +96,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.staging import ensure_staging_tree
 from personalscraper.config import Settings
+from personalscraper.core import ApiError
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
@@ -119,6 +120,7 @@ from personalscraper.scraper.scraper import ScrapeResult
 from personalscraper.verify.verifier import VerifyResult
 from tests._destruction_journal import RecordingJournal
 from tests._follows import follow_of
+from tests.conftest import LoggedEvents
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 _ADMIN = Actor.system(
@@ -980,6 +982,27 @@ def test_an_unreachable_client_skips_the_torrents_never_the_tick(store: AppStore
 
     assert client.reads == 2
     assert _asked(store) == [(None, TunnelAction.START)]
+
+
+def test_an_unreachable_client_is_said_once_then_when_it_answers(world: _World, logged_events: LoggedEvents) -> None:
+    """The ticks of one outage write its start and its end; a refused request keeps its traceback at each."""
+    with logged_events() as lines:
+        world.watch.tick(_DownClient(), 2000)
+        world.watch.tick(_DownClient(), 2060)
+    assert [line["event"] for line in lines if line["log_level"] == "warning"] == ["service_outage_started"]
+
+    with logged_events() as lines:
+        # The fake names no client of its own: the outage is that of a client that declares none.
+        world.watch.tick(_Client(), 2120)
+    assert [line["event"] for line in lines if line["log_level"] == "warning"] == ["service_outage_ended"]
+
+    refused = MagicMock()
+    refused.get_completed.side_effect = ApiError(provider="qbittorrent", http_status=400, message="bad request")
+    with logged_events() as lines:
+        world.watch.tick(refused, 2180)
+    (fault,) = [line for line in lines if line["event"] == "tunnel.arrivals_client_unreadable"]
+    assert "bad request" in fault["error"]
+    assert fault["exc_info"] is True
 
 
 def test_a_folder_still_coming_in_waits_until_it_is_still(store: AppStore, world: _World) -> None:
