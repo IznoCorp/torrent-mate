@@ -61,11 +61,13 @@ def replaced_by(filed: str, staged: Collection[str]) -> bool:
         staged: The names of the staged ones.
 
     Returns:
-        ``True`` when one says the same words and covers each of its episodes.
+        ``True`` when one says the same words and covers each of its episodes, or bears its very name: a folder holds
+        one file of a name.
     """
     covered = _covered_episodes(filed)
     return bool(covered) and any(
-        set(covered or ()) <= set(_covered_episodes(one) or ()) and not may_be_another_special(filed, one)
+        set(covered or ()) <= set(_covered_episodes(one) or ())
+        and (fold_text(filed) == fold_text(one) or not may_be_another_special(filed, one))
         for one in staged
     )
 
@@ -78,12 +80,15 @@ def holds_copy(show: Path, special: str) -> bool:
         special: The staged video's name.
 
     Returns:
-        ``True`` when one of its videos says the same words and covers each of its episodes.
+        ``True`` when one of its videos says the same words and covers each of its episodes; ``False`` for a folder
+        that is not there.
 
     Raises:
         OSError: A folder could not be listed.
     """
-    return any(replaced_by(special, [one]) for place in season_folders(show, 0) for one in videos_of(place.iterdir()))
+    return show.is_dir() and any(
+        replaced_by(special, [one]) for place in season_folders(show, 0) for one in videos_of(place.iterdir())
+    )
 
 
 def another_beside(special: str, filed: Collection[str]) -> tuple[str, ...]:
@@ -101,7 +106,9 @@ def another_beside(special: str, filed: Collection[str]) -> tuple[str, ...]:
         sorted(
             one
             for one in filed
-            if covered & set(_covered_episodes(one) or ()) and one != special and may_be_another_special(special, one)
+            if covered & set(_covered_episodes(one) or ())
+            and fold_text(one) != fold_text(special)
+            and may_be_another_special(special, one)
         )
     )
 

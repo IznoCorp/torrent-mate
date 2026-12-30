@@ -441,7 +441,9 @@ def _merge_impact(
             if not dest_file.is_file() or not _is_library_content(dest_file.relative_to(dest)):
                 continue
             d_season, d_episode = _extract_season_episode(dest_file.name)
-            if (d_season, d_episode) == (season, episode) and not may_be_another_special(src_file.name, dest_file.name):
+            if (d_season, d_episode) == (season, episode) and (
+                src_file.name == dest_file.name or not may_be_another_special(src_file.name, dest_file.name)
+            ):
                 destroyed[dest_file] = None
     return list(destroyed), frozenset(rewritten)
 

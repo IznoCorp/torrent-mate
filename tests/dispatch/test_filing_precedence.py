@@ -1265,3 +1265,34 @@ def test_a_special_of_other_words_is_news_for_the_library(config: Config, disk: 
 
     assert _item._adds_media(spec, _folder(tmp_path / "a", "Silo", {f"{_SPECIALS}/{_OPENING}.mkv": b""}), in_place)
     assert not _item._adds_media(spec, _folder(tmp_path / "b", "Silo", names), in_place)
+
+
+@pytest.mark.parametrize(("chosen_at", "after"), [(100, b"newer"), (300, b"staged")])
+def test_a_special_without_a_title_is_the_one_of_its_very_name(
+    config: Config, disk: Path, tmp_path: Path, chosen_at: int, after: bytes
+) -> None:
+    """A folder holds one file of a name: the later choice in place is not written over by an older one."""
+    name = f"{_SPECIALS}/S00E02.mkv"
+    in_place = _on_disk(config, disk, CID.TV_SHOWS, "Silo (2023)", {"tvshow.nfo": b"<tvshow/>", name: b"newer"})
+    source = _folder(tmp_path / "staging", "Silo (2023)", {name: b"staged"})
+    newer = _in_place(FilingUnit(_SHOW, 0, 2), "Silo.S00E02.2160p", chosen_at=200)
+
+    result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, chosen_at, newer))
+
+    assert _specials_in(in_place) == {"S00E02.mkv": after}
+    assert result.action == ("superseded" if after == b"newer" else "merged")
+    assert result.remarks() == []
+
+
+def test_a_special_is_filed_where_its_show_s_folder_is_gone(config: Config, disk: Path, tmp_path: Path) -> None:
+    """A later choice held its number in a folder nobody finds any more: the staged one is the only copy."""
+    source = _folder(tmp_path / "staging", "Silo (2023)", {f"{_SPECIALS}/{_OPENING}.mkv": b"opening"})
+    in_place = _on_disk(config, disk, CID.TV_SHOWS, "Silo (2023)", {f"{_SPECIALS}/{_BRIDE}.mkv": b"bride"})
+    shutil.rmtree(in_place)
+    newer = _in_place(FilingUnit(_SHOW, 0, 2), "Silo.S00E02.2160p", chosen_at=200)
+
+    result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100, newer))
+
+    assert result.action in ("moved", "merged"), result.reason
+    assert result.destination is not None
+    assert _specials_in(result.destination) == {f"{_OPENING}.mkv": b"opening"}
