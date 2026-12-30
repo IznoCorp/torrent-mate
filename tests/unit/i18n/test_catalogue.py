@@ -21,6 +21,7 @@ from personalscraper.commands.library.audit import ReconcileSample
 from personalscraper.core.unread import UnreadReason
 from personalscraper.i18n import Language, _catalogue
 from personalscraper.indexer.failures import IndexerFailure
+from personalscraper.indexer.whole_videos import Fault
 from personalscraper.insights.reporter import AudioProfile, RecommendationPriority, ScanIssue, ValidationFinding
 from personalscraper.maintenance.subtitle_names import NotNamed
 from personalscraper.pipeline_step_codes import StepCode
@@ -37,6 +38,7 @@ CODE_SETS: dict[str, type[StrEnum]] = {
     "cli_refusals": RefusalCode,
     "cli_failures": IndexerFailure,
     "cli_core.step": StepCode,
+    "cli_library.doctor.whole_videos": Fault,
     "cli_library.issue": ScanIssue,
     "cli_library.validation": ValidationFinding,
     "cli_library.reporter.audio": AudioProfile,

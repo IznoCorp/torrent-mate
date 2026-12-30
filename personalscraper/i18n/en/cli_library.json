@@ -223,17 +223,19 @@
       "found_detail": "path ids (first 10): {{ids}}",
       "unverified": "{{disks}}: disk not verified, its paths were not checked"
     },
-    "empty_parts": {
+    "whole_videos": {
       "table_missing": "Index tables missing (database older than the migrations)",
-      "not_asked": "Video files not read: add --read-videos to look for those with an empty part (several hours)",
-      "none": "No video with an empty part.",
-      "found": "{{number}} video(s) with an empty part: a download copied before its end. Ask for them again.",
-      "unread": "{{number}} video(s) could not be read."
-    },
-    "short_works": {
-      "table_missing": "Index tables missing (database older than the migrations)",
-      "none": "No video far shorter than its work",
-      "found": "{{number}} video(s) far shorter than their work: a bonus, a part alone or a cut-off copy"
+      "none": "No cut, damaged or too short video among those read.",
+      "found": "{{number}} incomplete video(s). Look at them, then ask for them again.",
+      "unread": "{{number}} video(s) could not be read for now.",
+      "not_all": "Only the files the index points at were read: add --read-videos to read them all (several hours).",
+      "one": "{{path}}: {{fault}}",
+      "empty_part": "a part of it is empty",
+      "cut": "stops before its end",
+      "broken": "damaged on its way",
+      "no_video": "no readable video",
+      "short_film": "far shorter than the film",
+      "away": "{{disks}}: disk not plugged in, its videos were not read."
     },
     "repair_queue": {
       "table_missing": "repair_queue table missing (pre-migration DB)",
@@ -259,7 +261,7 @@
       "found": "{{number}} scan_run row(s) stuck in 'running' > {{threshold}}s",
       "found_detail": "sample (id, mode, started_at): {{sample}}"
     },
-    "read_videos_help": "Also read every video of the library, to find those with an empty part. Several hours.",
+    "read_videos_help": "Read every video of the library, to find those that stop before their end or have a large part empty. A small damage in the middle of a file may go unseen. Several hours.",
     "stuck_scan_threshold_help": "Seconds after which a running scan_run is considered stuck.",
     "table_title": "Library Doctor Report"
   },

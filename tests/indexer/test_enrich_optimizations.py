@@ -341,6 +341,26 @@ def test_a_video_stamped_with_no_track_is_read_by_the_next_pass_by_itself(
     assert count_unread(conn) == UnreadVideos(0, 0)
 
 
+def test_the_length_of_a_damaged_video_goes_with_it_when_a_whole_one_takes_its_place(
+    conn: sqlite3.Connection, stamped_unread: tuple[DiskRow, int]
+) -> None:
+    """Its reader had stopped at the damage; while the file stays, no pass reads it again."""
+    disk, file_id = stamped_unread
+    conn.execute("INSERT INTO media_stream (file_id, idx, kind, duration_ms) VALUES (?, 0, 'video', 18120)", (file_id,))
+    conn.execute("UPDATE media_stream SET codec = 'h264' WHERE file_id = ?", (file_id,))
+    reader = _Tries()
+    reader.rows = [replace(_stream("video"), duration_ms=1_227_904)]
+    _pass(conn, disk, reader)
+    assert reader.reads == 0
+
+    later = int(time.time()) + 3600
+    conn.execute("UPDATE media_file SET size_bytes = 400, mtime_ns = ? WHERE id = ?", (later * 10**9, file_id))
+    _pass(conn, disk, reader)
+
+    lengths = conn.execute("SELECT duration_ms FROM media_stream WHERE file_id = ?", (file_id,)).fetchall()
+    assert lengths == [(1_227_904,)]
+
+
 def test_a_video_whose_codec_is_the_name_of_its_wrapper_is_read_again(
     conn: sqlite3.Connection, stamped_unread: tuple[DiskRow, int]
 ) -> None:
