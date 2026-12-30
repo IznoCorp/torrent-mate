@@ -1946,7 +1946,11 @@ class EngineKernels:
         Args:
             filed: The files this filing took out of the staging, as they were there.
         """
-        from personalscraper.dispatch.begun_copies import drop_filed_copies, videos_of  # noqa: PLC0415 — idem
+        from personalscraper.dispatch.begun_copies import (  # noqa: PLC0415 — idem
+            drop_ended_records,
+            drop_filed_copies,
+            videos_of,
+        )
 
         gone = videos_of(filed)
 
@@ -1961,6 +1965,7 @@ class EngineKernels:
 
         try:
             drop_filed_copies(self.config, all_filed, self.destruction)
+            drop_ended_records(self.config)
         except Exception as exc:
             log.warning("tunnel.cut_copies_unread", error=str(exc), exc_info=True)
 
