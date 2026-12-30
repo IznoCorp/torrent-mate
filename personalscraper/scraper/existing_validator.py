@@ -83,7 +83,6 @@ from personalscraper.scraper.existing_validator_drift import (
     _episode_nfo_has_canonical_uniqueid,
     _infer_year_from_child_names,
     _local_show_seasons,
-    _read_canonical_provider,
     _seasons_to_request,
     verify_tvshow_scrape_drift,
 )
@@ -142,7 +141,6 @@ __all__ = [
     "_fetch_season_episodes_tvdb",
     "_infer_year_from_child_names",
     "_local_show_seasons",
-    "_read_canonical_provider",
     "verify_tvshow_scrape_drift",
 ]
 

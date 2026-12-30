@@ -1,7 +1,7 @@
 """Per-episode NFO provider-ids checks (DISPATCH stage, TV-only).
 
 The three provider-ids checks derive ``canonical_family`` from the
-``tvshow.nfo`` root (``_canonical_family_from_nfo``); when the show NFO is
+``tvshow.nfo`` root (``nfo_utils.canonical_family``); when the show NFO is
 absent or unparseable, ``canonical_family`` is None and the canonical /
 secondary checks are no-ops (``passed=True``).
 """
@@ -15,7 +15,9 @@ from personalscraper._fs_utils import name_key
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.i18n import t
 from personalscraper.logger import get_logger
+from personalscraper.nfo_utils import canonical_family, provider_ids
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
+from personalscraper.verify.checks.nfo import nfo_root_of, nfo_roots_of
 from personalscraper.verify.checks.registry import register_check
 from personalscraper.verify.episode_names import episode_nfo_paths
 
@@ -111,13 +113,12 @@ class EpisodeCanonicalUniqueidPresent:
             ]
         missing: list[str] = []
         for nfo_path in episode_nfos:
-            root = _parse_nfo(nfo_path)
-            if root is None:
+            roots = nfo_roots_of(nfo_path)
+            if not roots:
                 # Unparseable NFO ≡ missing canonical uniqueid for dispatch readiness.
                 missing.append(f"{nfo_path.name} (unparseable)")
                 continue
-            ids = _extract_ids(root)
-            if not ids.get(canonical_family):
+            if not _all_name(roots, canonical_family):
                 missing.append(nfo_path.name)
         return [
             CheckResult(
@@ -181,11 +182,10 @@ class EpisodeXrefSecondaryIdPresent:
             ]
         missing: list[str] = []
         for nfo_path in episode_nfos:
-            root = _parse_nfo(nfo_path)
-            if root is None:
+            roots = nfo_roots_of(nfo_path)
+            if not roots:
                 continue
-            ids = _extract_ids(root)
-            if not ids.get(secondary):
+            if not _all_name(roots, secondary):
                 missing.append(nfo_path.name)
         return [
             CheckResult(
@@ -239,11 +239,10 @@ class EpisodeXrefImdbIdPresent:
             ]
         missing: list[str] = []
         for nfo_path in episode_nfos:
-            root = _parse_nfo(nfo_path)
-            if root is None:
+            roots = nfo_roots_of(nfo_path)
+            if not roots:
                 continue
-            ids = _extract_ids(root)
-            if not ids.get("imdb"):
+            if not _all_name(roots, "imdb"):
                 missing.append(nfo_path.name)
         return [
             CheckResult(
@@ -276,31 +275,8 @@ def _canonical_family(show_dir: Path, ctx: CheckContext) -> str | None:
         Canonical family string (e.g. ``"tvdb"``), or None.
     """
     nfo_path = show_dir / ctx.patterns.tvshow_nfo
-    nfo_root = _parse_nfo(nfo_path) if nfo_path.exists() else None
-    return _canonical_family_from_nfo(nfo_root) if nfo_root is not None else None
-
-
-def _canonical_family_from_nfo(root: ET.Element) -> str | None:
-    """Return the ``type`` of the ``<uniqueid default="true">`` row.
-
-    Falls back to the first ``<uniqueid>`` ``type`` when no default flag is
-    set (legacy NFOs). None only when the NFO has no ``<uniqueid>`` at all.
-
-    Args:
-        root: Parsed show NFO root element.
-
-    Returns:
-        Canonical family string, or None.
-    """
-    default = next((u for u in root.findall("uniqueid") if u.get("default") == "true"), None)
-    if default is not None:
-        kind = (default.get("type") or "").strip().lower()
-        return kind or None
-    first = root.find("uniqueid")
-    if first is not None:
-        kind = (first.get("type") or "").strip().lower()
-        return kind or None
-    return None
+    nfo_root = nfo_root_of(nfo_path) if nfo_path.exists() else None
+    return canonical_family(nfo_root) if nfo_root is not None else None
 
 
 def _episode_nfo_paths(show_dir: Path) -> list[Path]:
@@ -313,6 +289,19 @@ def _episode_nfo_paths(show_dir: Path) -> list[Path]:
         List of episode NFO paths, sorted by path for deterministic order.
     """
     return episode_nfo_paths(show_dir)
+
+
+def _all_name(roots: list[ET.Element], family: str) -> bool:
+    """Whether every episode of a sheet names itself at a provider.
+
+    Args:
+        roots: The sheet's episodes, one or several.
+        family: The provider.
+
+    Returns:
+        It.
+    """
+    return all(family in provider_ids(root) for root in roots)
 
 
 def _has_its_video(nfo_path: Path) -> bool:
@@ -329,38 +318,3 @@ def _has_its_video(nfo_path: Path) -> bool:
         name_key(one.stem) == stem and one.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
         for one in nfo_path.parent.iterdir()
     )
-
-
-def _parse_nfo(nfo_path: Path) -> ET.Element | None:
-    """Parse an NFO XML file.
-
-    Args:
-        nfo_path: Path to the NFO file.
-
-    Returns:
-        Root Element, or None if parse fails.
-    """
-    try:
-        tree = ET.parse(nfo_path)
-        return tree.getroot()
-    except (ET.ParseError, OSError) as exc:
-        log.warning("verify_nfo_parse_failed", nfo=nfo_path.name, exc_info=True, error=str(exc))
-        return None
-
-
-def _extract_ids(root: ET.Element) -> dict[str, str]:
-    """Extract uniqueid values by type from NFO root.
-
-    Args:
-        root: Parsed NFO root element.
-
-    Returns:
-        Dict mapping type to id value.
-    """
-    ids: dict[str, str] = {}
-    for uid in root.findall("uniqueid"):
-        uid_type = uid.get("type", "")
-        uid_text = uid.text or ""
-        if uid_type and uid_text:
-            ids[uid_type] = uid_text
-    return ids

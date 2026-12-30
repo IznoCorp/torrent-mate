@@ -67,6 +67,7 @@ from personalscraper.nfo_utils import (
     is_nfo_complete,
     parse_title_year,
     read_episode_nfo_roots,
+    read_nfo_root,
 )
 from personalscraper.text_utils import JUNK_FILE_NAMES as _JUNK_FILES
 from personalscraper.text_utils import names_one_title
@@ -751,7 +752,7 @@ def _nfo_facts(nfo_path: Path) -> dict[str, Any]:
     """
     facts: dict[str, Any] = {"overview": None, "poster_url": None, "date_provider_read": None}
     try:
-        root = ET.parse(nfo_path).getroot()  # trusted NFO we wrote
+        root = read_nfo_root(nfo_path)  # trusted NFO we wrote
         # Read after the parse: an unreadable NFO carries no provider-read date.
         mtime = nfo_path.stat().st_mtime
     except (ET.ParseError, OSError) as exc:
@@ -823,7 +824,7 @@ def _nfo_identity(
         candidates = _movie_nfo_candidates(media_dir, folder_title)
         nfo_path = next((path for path in candidates if is_nfo_complete(path)), candidates[0])
     try:
-        root = ET.parse(nfo_path).getroot()  # trusted NFO we wrote
+        root = read_nfo_root(nfo_path)  # trusted NFO we wrote
     except (ET.ParseError, OSError) as exc:
         log.debug("indexer.item_stage.nfo_title_unreadable", nfo=str(nfo_path), error=str(exc))
         return added

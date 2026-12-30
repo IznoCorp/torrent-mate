@@ -52,6 +52,7 @@ from personalscraper.api.plex import PlexClient, PlexItem
 from personalscraper.conf.sandbox_guard import under_own_root
 from personalscraper.indexer.external_ids import ExternalIds, ProviderIds
 from personalscraper.logger import get_logger
+from personalscraper.nfo_utils import INVALID_UNIQUEID_VALUES
 
 log = get_logger("maintenance.plex_guard")
 
@@ -62,10 +63,6 @@ log = get_logger("maintenance.plex_guard")
 #: ``{provider}-{id}`` match hint.
 _PROVIDERS_BY_KIND: dict[str, tuple[str, str]] = {"movie": ("tmdb", "tvdb"), "show": ("tvdb", "tmdb")}
 
-#: Placeholder series ids the indexer refuses to treat as identity — the same
-#: values as ``item_repo._PLACEHOLDER_PROVIDER_IDS``, applied the same way
-#: (stripped and lowercased before the comparison).
-_PLACEHOLDER_IDS = frozenset({"", "0", "none"})
 
 #: Post-match verification: how many re-reads, how far apart. The live server
 #: proved the match is eventual-consistent: the first re-read still showed the
@@ -523,7 +520,7 @@ def _canonical_ids(target: _Target) -> tuple[str, str] | None:
         return None
     for provider in providers:
         raw_id = getattr(ids, provider).series_id
-        if isinstance(raw_id, str) and raw_id.strip().lower() not in _PLACEHOLDER_IDS:
+        if isinstance(raw_id, str) and raw_id.strip().lower() not in INVALID_UNIQUEID_VALUES:
             return provider, raw_id.strip()
     return None
 
@@ -837,7 +834,9 @@ def show_tvdb_id(folder: Path) -> str | None:
     if not nfo.is_file():
         return None
     tvdb_id = extract_nfo_metadata(nfo)["tvdb_id"]
-    return tvdb_id if isinstance(tvdb_id, str) and tvdb_id.isdigit() and tvdb_id not in _PLACEHOLDER_IDS else None
+    return (
+        tvdb_id if isinstance(tvdb_id, str) and tvdb_id.isdigit() and tvdb_id not in INVALID_UNIQUEID_VALUES else None
+    )
 
 
 def align_dispatched_show(

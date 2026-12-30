@@ -22,6 +22,7 @@ from personalscraper.core.listed_absent import listed_absent
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.indexer.schema import ItemAttributeRow, MediaItemRow
 from personalscraper.logger import get_logger
+from personalscraper.nfo_utils import INVALID_UNIQUEID_VALUES
 
 log = get_logger("indexer.item")
 
@@ -41,14 +42,6 @@ _EXTERNAL_ID_JSON_PATHS: dict[str, str] = {
     "tmdb": "$.tmdb.series_id",
     "imdb": "$.imdb.series_id",
 }
-
-# Placeholder / non-identifying values that historical scrapes leaked into NFO
-# ``<uniqueid>`` elements (a literal ``0`` or ``None``). They are stored verbatim
-# in ``external_ids_json`` (``"0".isdigit()`` is true; imdb is stored unfiltered),
-# so an id match on one of them would join *every* row carrying the same
-# placeholder and trigger a false merge/replace. :func:`find_by_external_id`
-# refuses to match on them.
-_PLACEHOLDER_PROVIDER_IDS = frozenset({"", "0", "none"})
 
 
 def _canonical_title(title: str) -> str:
@@ -93,7 +86,7 @@ def holds_provider_id(external_ids_json: str | None) -> bool:
         values = [str((ids.get(provider) or {}).get("series_id") or "") for provider in _EXTERNAL_ID_JSON_PATHS]
     except (json.JSONDecodeError, AttributeError):
         return False
-    return any(value.strip().lower() not in _PLACEHOLDER_PROVIDER_IDS for value in values)
+    return any(value.strip().lower() not in INVALID_UNIQUEID_VALUES for value in values)
 
 
 def _set_row_factory(conn: sqlite3.Connection) -> None:
@@ -270,7 +263,7 @@ def find_by_external_id(
         return None
     # Never match on a placeholder id (``0``/``None``): it would join every
     # unrelated row carrying the same leaked value and cause a false dispatch.
-    if series_id.strip().lower() in _PLACEHOLDER_PROVIDER_IDS:
+    if series_id.strip().lower() in INVALID_UNIQUEID_VALUES:
         return None
     _set_row_factory(conn)
     # Fetch up to two rows to detect (and surface) an ambiguous id — two on-disk
@@ -335,7 +328,7 @@ def _canonical_series_id(row: MediaItemRow) -> tuple[str, str] | None:
     if series_id is None:
         return None
     text = str(series_id).strip()
-    if text.lower() in _PLACEHOLDER_PROVIDER_IDS:
+    if text.lower() in INVALID_UNIQUEID_VALUES:
         return None
     return provider, text
 

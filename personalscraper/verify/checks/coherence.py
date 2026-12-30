@@ -8,7 +8,7 @@ from pathlib import Path
 from personalscraper.conf import ids as CID
 from personalscraper.conf.classifier import classify_from_nfo
 from personalscraper.logger import get_logger
-from personalscraper.nfo_utils import glob_nfo_candidates
+from personalscraper.nfo_utils import glob_nfo_candidates, provider_ids, read_nfo_root
 from personalscraper.verify.checks.base import CheckContext, CheckResult, CheckStage, Severity
 from personalscraper.verify.checks.registry import register_check
 
@@ -84,12 +84,10 @@ class NfoIdsCoherence:
         if nfo_path is None:
             return []  # nothing to inspect → name absent from CoherenceResult.checks (matches legacy)
         try:
-            root = ET.parse(nfo_path).getroot()
+            root = read_nfo_root(nfo_path)
         except (ET.ParseError, OSError):
             return [CheckResult("nfo_ids", False, Severity.WARNING, f"Cannot parse NFO: {nfo_path.name}")]
-        has_tmdb = any(u.get("type") == "tmdb" and (u.text or "").strip() for u in root.findall("uniqueid"))
-        has_imdb = any(u.get("type") == "imdb" and (u.text or "").strip() for u in root.findall("uniqueid"))
-        ok = has_tmdb or has_imdb
+        ok = not {"tmdb", "imdb"}.isdisjoint(provider_ids(root))
         msg = "" if ok else f"Missing IDs: no TMDB or IMDB in {nfo_path.name}"
         return [CheckResult("nfo_ids", ok, Severity.WARNING, msg)]
 
