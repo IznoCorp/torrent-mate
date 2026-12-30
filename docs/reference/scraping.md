@@ -59,8 +59,8 @@ written is not recorded. The sheets an episode correction writes are recorded to
 
 **A medium nothing was recorded of** (filed by an earlier version, or put there by hand) is corrected too
 (`app/library/folder_identity.py`): from its sheet by its provider id, every folder that holds it, or from the list of
-the folders no id names. `readFolderIdentity` names the files whose name is one the application gives and that nothing
-proves it wrote (`personalscraper/former_files.py`); `correctFolderIdentity` gives back the state it showed (`seen`) and
+the folders no id names. `readFolderIdentity` names the files whose name is one the application gives, and every
+trailer whatever its name, that nothing proves it wrote (`personalscraper/former_files.py`); `correctFolderIdentity` gives back the state it showed (`seen`) and
 is refused when a file changed since. Those files are neither deleted nor left to pass for the new medium's: once the
 new identity is read whole from its provider, and right before the first file is written, each is renamed on its own disk
 into `<disk>/.torrentmate-kept/<key>-<folder>/`, journaled first. A sheet that cannot be written gives them back, the
