@@ -174,6 +174,17 @@ function removedLine(own: QueueCard | undefined, stages: readonly Stage[]): stri
 }
 
 /**
+ * The key of a block's cause in a few words: a disk's own state where the server names it.
+ *
+ * @param reason The block's reason.
+ * @param diskState What is, or was, wrong with the disk waited on.
+ * @returns The catalogue's key.
+ */
+function shortCauseKey(reason: string, diskState: Stage["diskState"]): string {
+  return diskState == null ? `surfaces.ladder.causeShort.${reason}` : `surfaces.ladder.diskShort.${diskState}`;
+}
+
+/**
  * What the merged metadata line says when a part of it failed: which one, and why where the part says.
  *
  * @param step The merged line's stage, carrying the first failed part's reason.
@@ -185,7 +196,7 @@ function failedWords(step: Stage, failed: Stage["rung"][]): string {
   const parts = names.length === 1 ? names[0] : i18next.t("surfaces.ladder.partsJoin", { first: names[0], second: names[1] });
   return step.reason === undefined
     ? i18next.t("surfaces.ladder.partFailed", { parts })
-    : i18next.t("surfaces.ladder.partFailedCause", { parts, cause: i18next.t(`surfaces.ladder.causeShort.${step.reason}`) });
+    : i18next.t("surfaces.ladder.partFailedCause", { parts, cause: i18next.t(shortCauseKey(step.reason, step.diskState)) });
 }
 
 /** A decision, pending or settled, as the journey sheet reads it: its folder, title and journey. */
@@ -532,7 +543,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           // maquette-blocked § 1.4): « bloqué — <cause> » and « repris », timed.
           ...(stage.blocks ?? []).flatMap((block) => [
             { c: block.stopped === true ? translate("surfaces.ladder.stoppedLine")
-                : translate("surfaces.ladder.blockedLine", { cause: translate(`surfaces.ladder.causeShort.${block.reason}`) }),
+                : translate("surfaces.ladder.blockedLine", { cause: translate(shortCauseKey(block.reason, block.diskState)) }),
               v: momentOf(block.since), pip: STAGE_PIP.waiting, terne: false },
             { c: translate("surfaces.ladder.resumedLine"), v: momentOf(block.resumedAt), pip: STAGE_PIP.now, terne: false },
           ]),

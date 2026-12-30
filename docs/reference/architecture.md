@@ -393,11 +393,13 @@ service they need, never the whole bundle (`tests/architecture/test_app_context_
 
 ### Boot Sequence
 
-`build_app_context(config, settings, *, build_torrent_client=False)` resolves the client after the registry:
+`build_app_context(config, settings, *, build_torrent_client=False, torrent_client_awaited=False)` resolves the client after the registry:
 
 1. With `build_torrent_client` true and `config.torrent.active` set, it builds the client
    (`api/torrent/_factory.py`: a live connect and login) and requires it to compose `TorrentAdder`, else
    `RegistryConfigError` (`protocol_mismatch`, section `torrent`).
+   With `torrent_client_awaited` (the supervisor, a journey's execution, an acquisition pass) the client is built without
+   being reached: each call raises a `TorrentClientError` while it does not answer, and works once it does.
 2. Otherwise `torrent_client` stays `None`: no boot error, no contact with the daemon.
 
 Only the commands that read the client set the flag (`run`, `grab` unless `--dry-run`, `seed`, `cross-seed`, `torrents`,
@@ -528,7 +530,8 @@ the freeleech-only trackers (`not_freeleech`). Last, over what is left: a film f
 now, no sharper, no remux, of the same source when there is one, so a short film is kept and one is always left). A film's
 release with no other to compare it with is judged by the film's length, read from TMDB only when the release is small
 enough to be doubted (`undersized`, `film_length.py`): under 600 kb/s in 1080p, 400 in 720p and 1 800 in 2160p, a quarter
-more when the name states H.264, a quarter less for AV1 and VP9. The engine takes none of those, and keeps them for a
+more when the name states H.264, a quarter less for AV1 and VP9, and half more when it states no codec, which no real
+film release was seen to do. The engine takes none of those, and keeps them for a
 person's pick, as it does the names that state no year (`PICK_CAUSES`). A film's release whose title is
 longer than the film's goes after every other one while TMDB does not say whether it is another film's, and alone it waits
 for the next search (`may_be_another`). A release is counted under the first filter that refuses it. Before
@@ -536,6 +539,13 @@ them all, a season's or an episode's search keeps what is named so: when nothing
 `not_the_season` or `not_the_episode`, and named in the log (`acquire.search.none_of_the_wanted`). Every pick
 goes through the same chain (`rank_candidates`): the search pass, the grab's own choice, a release a person names and
 the `grab --dry-run` preview, which prints the count per cause.
+
+**A show whose title carries its year** (`Doctor Who (2005)`) is searched without it first, which finds the names with and
+without the year, then with it when nothing could be taken. A name that states the year of another show of the title is
+dropped; one that states the show's own, or its season's, is taken; one that states none is taken only when TVDB or TMDB
+says that no other show of the title has that season, else it waits for a person's pick (`namesake_shows.py`). A
+provider that does not answer refuses the pass, which is tried again. A show whose title carries no year is searched as
+its title is written.
 
 **One acquisition's own changes to the profile** (`desired.py` `ProfileOverride`, `profile_override.py`). Stored in the
 follow's own `quality_profile_json` under `override`, absent when nothing is changed, so every reader of

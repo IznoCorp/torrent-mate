@@ -338,7 +338,7 @@ def test_health_check_with_a_dead_daemon_gives_1(test_config: Config, tmp_path: 
             test_config, None, event_bus=EventBus(), row=None, no_alert=True, on_report=reports.append
         )
     assert (result.code, result.counts) == (1, {"anomalies": 1})
-    assert "not registered in PM2" in reports[0][0]
+    assert "not known to the service manager" in reports[0][0]
 
 
 def _sweep_context(tmp_path: Path, client: object) -> SimpleNamespace:
@@ -496,7 +496,7 @@ def test_a_health_check_that_found_something_says_what(test_config: Config, tmp_
     assert result.error_code == "health_anomalies"
     assert result.error_params == {"count": 2, "services": "torrentmate-supervisor", "log_errors": 3}
     assert result.error is not None
-    assert "torrentmate-supervisor: not registered in PM2" in result.error
+    assert "torrentmate-supervisor: not known to the service manager" in result.error
     assert "3 error log line(s)" in result.error
 
 

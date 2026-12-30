@@ -6,8 +6,9 @@ nothing is asked and nothing written. A job's last boundary is kept in ``app.db`
 nor loses it. :class:`LiveSchedules` reads the ``schedules`` file again when it changes, so a cadence
 saved in the settings needs no restart.
 
-A job whose data a first deployment lacks (``first_fills``) is asked once soon after the process starts, through the
-same queue, instead of leaving the screens without it until its next boundary.
+A job whose data a first deployment lacks (``first_fills``) is asked soon after the process starts, through the same
+queue, instead of leaving the screens without it until its next boundary; a run bounds its provider calls, so the job is
+asked once more a few minutes later when some is still missing.
 """
 
 from __future__ import annotations
@@ -51,6 +52,13 @@ CATCH_UP_S: Final = 86_400.0
 
 #: A job's first fill is looked at this long after the first tick, once the start is over.
 FIRST_FILL_AFTER_S: Final = 60.0
+
+#: Asked for its first fill, a job is looked at again this long after, for what its bounded run left.
+FIRST_FILL_AGAIN_S: Final = 600.0
+
+#: The most a process asks one first fill: the second run ends what the first one's bound left (806 synopses of 1,034 on
+#: 2026-12-30). What a provider still refuses then waits for the job's own boundary.
+FIRST_FILL_ASKS: Final = 2
 
 #: The configuration key the scheduler reads.
 _KEY: Final = "schedules"
@@ -173,8 +181,9 @@ class Scheduler:
             system_actor: The actor the asks are made as.
             schedules: The ``schedules`` configuration.
             environment: The environment whose default cadences apply.
-            first_fills: By job, whether what it fills is still missing: asked once per process, and the job with it
-                when it answers so.
+            first_fills: By job, whether what it fills is still missing: asked soon after the start, and the job with
+                it when it answers so, then again :data:`FIRST_FILL_AGAIN_S` later while some is missing, the job
+                being asked :data:`FIRST_FILL_ASKS` times at most.
         """
         self._store = store
         self._runs = runs
@@ -183,8 +192,9 @@ class Scheduler:
         self._environment = environment
         #: The cron each job was fired on at the last tick, ``None`` for a job off; empty before it.
         self._crons: dict[JobId, str | None] = {}
-        #: The first fills not looked at yet in this process.
+        #: The first fills this process may still ask, and how many times each was asked.
         self._first_fills = dict(first_fills or {})
+        self._fill_asks = dict.fromkeys(self._first_fills, 0)
         self._started_at: float | None = None
 
     def tick(self, now: float) -> None:
@@ -214,9 +224,10 @@ class Scheduler:
         self._fill_first(crons, now)
 
     def _fill_first(self, crons: Mapping[JobId, str | None], now: float) -> None:
-        """Ask, once per process, each job whose data is still missing; a job that is off is left alone.
+        """Ask each job whose data is still missing; a job that is off is left alone.
 
-        A job asked at its own boundary since the start is filling it already. The ask joins an equal one waiting.
+        A job asked less than :data:`FIRST_FILL_AGAIN_S` ago, here or at its own boundary, is filling it already. The
+        ask joins an equal one waiting.
 
         Args:
             crons: The cron each job is fired on, ``None`` for a job off.
@@ -227,13 +238,18 @@ class Scheduler:
         if now - self._started_at < FIRST_FILL_AFTER_S:
             return
         for job in [one for one in self._first_fills if crons[one] is not None]:
-            lacks = self._first_fills.pop(job)
             state = self._store.schedules.get(job) or ScheduleState(job.value, now)
-            if state.last_asked_at is not None and state.last_asked_at >= self._started_at:
+            asked = state.last_asked_at
+            if asked is not None and asked >= self._started_at and now - asked < FIRST_FILL_AGAIN_S:
                 continue
+            # Out of the list whatever stops it below: only what is asked, and may be again, is put back.
+            lacks = self._first_fills.pop(job)
             try:
                 if lacks():
                     self._ask(job, partial(self._remember, state, now))
+                    self._fill_asks[job] += 1
+                    if self._fill_asks[job] < FIRST_FILL_ASKS:
+                        self._first_fills[job] = lacks
             except AppForbidden as exc:
                 log.warning("scheduler.ask_refused", job=job, code=exc.code)
             except Exception as exc:  # noqa: BLE001 — nothing is known of what is missing: the job's boundary stands

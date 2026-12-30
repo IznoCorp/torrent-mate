@@ -45,7 +45,7 @@ vi.mock("./queries", async (importOriginal) => ({
 async function screenOver(providerRefusal: string): Promise<{ html: string; text: string }> {
   held.sheet = {
     title: "Invented Film", kind: "movie", year: 2031, owned: true, ids: { tmdb: 9101 }, genres: [], cast: [],
-    overview: null, director: null, creator: null, rating: null, runtime: null, status: null, trailer: null, providerRefusal,
+    overview: null, directors: [], creators: [], rating: null, runtime: null, status: null, trailer: null, providerRefusal,
   };
   const { MediaScreen } = await import("./media-screen");
   const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() },

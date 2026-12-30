@@ -53,6 +53,7 @@ from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.app.tunnels.closures import VanishedTunnels, library_owns
 from personalscraper.app.tunnels.corrected_index import OwedIndex
 from personalscraper.app.tunnels.film_ending import FilmJourneys
+from personalscraper.app.tunnels.first_folder import sheet_settled
 from personalscraper.app.tunnels.lifts import LiftWatch
 from personalscraper.app.tunnels.probes import EngineLiftProbes
 from personalscraper.cli_app import command_with_telemetry
@@ -64,6 +65,7 @@ from personalscraper.conf.plex_scope import library_settings
 from personalscraper.core.sqlite import SqliteCorruptError, SqliteInvalidPathError, SqliteMigrationError
 from personalscraper.i18n import t
 from personalscraper.indexer.db import ensure_library_schema
+from personalscraper.lock import tunnel_locks_dir_for
 from personalscraper.logger import get_logger
 from personalscraper.push.dispatch import build_push_channel
 from personalscraper.scraper.decision_writer import DecisionWriter
@@ -518,9 +520,15 @@ def supervise(ctx: typer.Context) -> None:
 
     # The torrent client serves only the watcher, and with the tunnels on the arrivals (the watch's
     # ticks and the sweep a run asked is) and the lift probes: tunnels off, a disabled watcher never
-    # contacts it.
+    # contacts it. It may come up after this process (a reboot): it is taken up once it answers, and what needs none
+    # goes on meanwhile.
     tunnels_on = config.pipeline.tunnels.enabled
-    app_context = build_app_context(config, settings, build_torrent_client=config.watch.enabled or tunnels_on)
+    app_context = build_app_context(
+        config,
+        settings,
+        build_torrent_client=config.watch.enabled or tunnels_on,
+        torrent_client_awaited=True,
+    )
     # The trackers' breakers on this bus come from real calls: the tracker health hears them (K5).
     attach_tracker_health(app_context.tracker_health, app_context.event_bus)
     services = build_app_services(config, settings, event_bus=app_context.event_bus)
@@ -566,6 +574,9 @@ def supervise(ctx: typer.Context) -> None:
             vanish=lambda tunnel: vanished.torrent_removed(str(tunnel.info_hash), owned=library_owns(acquire, tunnel)),
             gone=vanished.folder_gone,
             sweep=DecisionWriter(config.app_db_path).mark_superseded_orphans,
+            sheet_settled=lambda tunnel: sheet_settled(
+                tunnel, services.app_store.tunnels, tunnel_locks_dir_for(config.paths.data_dir)
+            ),
         )
         probes = EngineLiftProbes(
             config,

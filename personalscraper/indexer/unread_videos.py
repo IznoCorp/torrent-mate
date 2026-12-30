@@ -2,6 +2,8 @@
 
 A video with no ``media_stream`` row has no quality, no language and no duration on any screen. The enrich pass takes
 it again by itself, whatever ``enriched_at`` says, until :data:`MAX_TRIES` passes failed on the same content.
+
+It takes too the Matroska files read before the titles of their tracks were kept, when one of those names no language.
 """
 
 from __future__ import annotations
@@ -30,6 +32,15 @@ _CODEC_UNKNOWN_SQL: Final[str] = (
     f" AND rtrim(ms.codec, char(0)) = '{WRAPPED_VIDEO_CODEC}')"
 )
 
+# Whether a Matroska file of ``mf`` holds a track that names no language and whose title nobody looked for. « en » is
+# there what a reader fills in for a language left out (``library_view.audio_language``). An AVI's or an MP4's titles
+# name no language (122 of them read on 2026-12-30, none did): those files are not read again for it.
+_TITLE_UNREAD_SQL: Final[str] = (
+    "((mf.filename LIKE '%.mkv' OR mf.filename LIKE '%.webm') AND EXISTS (SELECT 1 FROM media_stream ms"
+    " WHERE ms.file_id = mf.id AND ms.kind IN ('audio', 'subtitle') AND ms.title IS NULL"
+    " AND (COALESCE(ms.lang, '') IN ('', 'en', 'und', 'unk', 'mis', 'mul', 'zxx') OR ms.lang GLOB 'q[a-t][a-z]')))"
+)
+
 #: Whether a pass already tried the content ``mf`` holds, and read less than it should.
 TRIED_SQL: Final[str] = (
     "EXISTS (SELECT 1 FROM unread_video uv WHERE uv.file_id = mf.id AND uv.size_bytes = mf.size_bytes"
@@ -43,10 +54,10 @@ GIVEN_UP_SQL: Final[str] = (
 )
 
 #: Whether an enrich pass takes the ``media_file`` row ``mf``: never read, changed since, or a video with no track or
-#: whose codec is not known.
+#: whose codec is not known, or with an unnamed track whose title was never looked for.
 ENRICH_DUE_SQL: Final[str] = (
     f"((mf.enriched_at IS NULL OR mf.enriched_at < (mf.mtime_ns / 1000000000) OR {NO_TRACK_SQL}"
-    f" OR {_CODEC_UNKNOWN_SQL})"
+    f" OR {_CODEC_UNKNOWN_SQL} OR {_TITLE_UNREAD_SQL})"
     f" AND NOT {GIVEN_UP_SQL})"
 )
 

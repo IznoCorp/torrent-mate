@@ -355,12 +355,12 @@ class TestBuildClient:
     def test_returns_authenticated_client(self, mock_client_cls: MagicMock, mock_get: MagicMock) -> None:
         """Pre-check passes, valid creds → authenticated QBitClient."""
         mock_get.return_value.status_code = 200
-        mock_client = mock_client_cls.return_value
+        log_in = mock_client_cls.return_value.auth_log_in
 
         result = build_client("qbittorrent", self._entry(), self._env())
 
         assert isinstance(result, QBitClient)
-        mock_client.auth_log_in.assert_called_once()
+        log_in.assert_called_once()
 
     @patch("personalscraper.api.torrent.qbittorrent.requests.get")
     @patch("personalscraper.api.torrent.qbittorrent.qbittorrentapi.Client")

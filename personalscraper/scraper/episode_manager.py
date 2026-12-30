@@ -23,7 +23,7 @@ from personalscraper.api.metadata._tmdb_parsers import is_placeholder_episode_ti
 from personalscraper.core.media_types import SUBTITLE_EXTENSIONS
 from personalscraper.core.path_forms import fold_text
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import NamingPatterns, is_merge_landing
+from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, is_merge_landing
 from personalscraper.nfo_utils import read_episode_nfo_roots
 from personalscraper.scraper._pieces import episode_pieces
 from personalscraper.scraper._subtitle_episodes import same_episodes
@@ -529,14 +529,20 @@ def released_as(video: Path) -> str | None:
 def _release_to_keep(video: Path) -> str | None:
     """The name a special's new sheet keeps, which the filing reads (:func:`released_as`).
 
+    ONE THAT ARRIVES UNDER A TITLE, with no sheet, was released under that very name. One already in a season's folder
+    may bear the title the application gave it there, its sheet never written: nothing is kept, and the doubt stays.
+
     Args:
-        video: The special.
+        video: The special, where it is before the scrape places it.
 
     Returns:
-        It; the number alone when its former sheet cannot be read, so that the doubt outlives the sheet written anew.
+        It; the number alone when its former sheet cannot be read, so that the doubt outlives the sheet written anew;
+        ``None`` when nothing says it.
     """
     try:
-        return released_as(video)
+        said = released_as(video)
+        placed = SEASON_DIR_RE.match(video.parent.name) is not None
+        return video.name if said is None and not placed and not video.with_suffix(".nfo").exists() else said
     except SheetUnread as exc:
         log.warning("special_release_unread", filename=video.name, error=str(exc))
         _, episode = _extract_season_episode(video.name)
@@ -544,7 +550,7 @@ def _release_to_keep(video: Path) -> str | None:
 
 
 def words_of_release(name: str) -> str | None:
-    """The title a release gives its special (``Show.S00E03.The.Making.Of.1080p…``).
+    """The title a release gives its special (``Show.S00E03.The.Making.Of.1080p…``, or ``S00E03 - The Making Of``).
 
     Args:
         name: The release's name.
@@ -557,7 +563,7 @@ def words_of_release(name: str) -> str | None:
     _, episode = _extract_season_episode(name)
     said = guessit(name, {"type": "episode", "excludes": ["date", "country"]}).get("episode_title")
     if not isinstance(said, str):
-        return None
+        return _words_of_special(name, episode or 0)
     title = _RELEASE_TAGS_RE.split(said, maxsplit=1)[0].strip(" -_.")
     return _words_of_special(f"S00E{episode or 0:02d} - {title}", episode or 0) if title else None
 

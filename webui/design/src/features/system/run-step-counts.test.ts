@@ -17,7 +17,7 @@ import { StepRow } from "./run-screen";
 const RECORDED = {
   detect: ["detected", "enqueued", "skipped_owned", "skipped_dup", "skipped_covered", "resurrected", "closed_owned",
     "ownership_unknown", "skipped_partial", "skipped_set_aside", "follows_ended"],
-  search: ["available", "waiting", "unverified", "abandoned", "skipped", "absorbed", "closed_owned", "fell_back_to_episodes",
+  search: ["available", "waiting", "waiting_tried", "unverified", "abandoned", "skipped", "absorbed", "closed_owned", "fell_back_to_episodes",
     "unverified_no_seeders", "unverified_key_refused", "unverified_not_asked", "unverified_silent", "unverified_partly",
     "unverified_failed"],
   grab: ["grabbed", "retried", "abandoned", "skipped", "absorbed", "closed_owned", "requeued_missing", "confirmed_grabbed",

@@ -26,6 +26,7 @@ from personalscraper.scraper.episode_manager import (
     episode_file_stem,
     episode_name_span,
     is_one_release,
+    is_untitled_special,
     may_be_another_special,
     released_as,
     special_is_proved,
@@ -220,8 +221,8 @@ def part_doubtful_specials(source: Path, dest: Path, leave: frozenset[Path], pat
     It keeps its name, and replaces the one in place, only when both are known to be the same (:func:`_is_known_same`).
     Otherwise it takes the name of the one in place it is known to be, else the words its release gave it, else its
     title with the next free number: the special it was named after is then another one for every step that follows,
-    and stays. One whose sheet, readable, does not say what it was released as is left as it is: scraped before that
-    name was kept, or kept under words of its own.
+    and stays. One with no sheet is left as it is: the scrape writes none for a special kept under words of its own.
+    A sheet that does not say what it was released as was written before that name was kept: a doubt like the others.
 
     Args:
         source: The staged show.
@@ -251,7 +252,9 @@ def part_doubtful_specials(source: Path, dest: Path, leave: frozenset[Path], pat
             except SheetUnread as exc:
                 log.warning("special_release_unread", filename=name, error=str(exc))
             else:
-                if released is None or released == name:
+                # A name with no title is its release's: the merge judges it. One that says a title is judged below.
+                untitled = released == name and is_untitled_special(name)
+                if untitled or (released is None and not video.with_suffix(".nfo").is_file()):
                     continue
             if all(_is_known_same(name, released, one) for one in copies):
                 continue

@@ -62,6 +62,35 @@ _LATIN = re.compile(r"[A-Za-z\u00c0-\u024f]")
 _WHITESPACE_RUN = re.compile(r"\s+")
 
 
+#: The year a provider adds to a show's title that other shows bear: « Doctor Who (2005) ».
+_SHOW_YEAR = re.compile(r"(?<=\S)\s*\(((?:19|20)\d{2})\)\s*$")
+
+
+def show_year_of(titles: Sequence[str | None]) -> int | None:
+    """Read the year a show's title carries to tell it from the other shows of that title.
+
+    Args:
+        titles: The show's known titles, empty entries ignored.
+
+    Returns:
+        The first one's; ``None`` for most shows, a year that is the title or part of it (« 1923 ») included.
+    """
+    found = (_SHOW_YEAR.search(one) for one in titles if one)
+    return next((int(one[1]) for one in found if one is not None), None)
+
+
+def undated_title(title: str) -> str:
+    """Write a show's title without the year it carries (:func:`show_year_of`).
+
+    Args:
+        title: « Doctor Who (2005) ».
+
+    Returns:
+        « Doctor Who »; the title itself when it carries none.
+    """
+    return _SHOW_YEAR.sub("", title)
+
+
 def _plain_letters(title: str) -> str:
     """Write a title's Latin letters without accent nor ligature; any other script is left as it is.
 
@@ -196,6 +225,11 @@ def search_spellings(
 ) -> list[tuple[str, str]]:
     """List, in order, the queries a search may send a tracker: at most two spellings of two titles.
 
+    A SHOW'S TITLE THAT CARRIES ITS YEAR (« Doctor Who (2005) ») is asked without it first: that query is answered by
+    the releases that state the year and by those that leave it out, where the year asked for hides the latter. The
+    titles as they are come after, for a tracker whose answer was cut short by the other shows of the title. Any other
+    title costs no query more.
+
     A tracker is sent the next one only while it answered nothing to take. The original title
     comes second because some trackers only match what the release NAME carries (#435). One in another script
     than the Latin is on no release's name (« ワンピース S23E25 » was asked of four trackers for nothing): the
@@ -211,14 +245,20 @@ def search_spellings(
 
     Returns:
         ``(kind, query)`` pairs without repeat, ``kind`` one of ``first``,
-        ``original_title`` and ``glued``.
+        ``original_title``, ``dated`` and ``glued``.
     """
+    with_years = (title, original_title) if item.kind in ("episode", "season") else ()
+    dated = [("dated", build_search_query(item, one, year)) for one in with_years if one and show_year_of([one])]
+    if dated:
+        title = undated_title(title) if title else title
+        original_title = undated_title(original_title) if original_title else original_title
     spellings = [("first", build_search_query(item, title, year))]
     if original_title and title and _in_another_script(original_title):
         known = other_titles() if other_titles is not None else ()
         original_title = next((one for one in known if _LATIN.search(one)), None)
     if original_title:
         spellings.append(("original_title", build_search_query(item, original_title, year)))
+    spellings += dated
     for one in (title, original_title):
         glued = build_glued_search_query(item, one, year)
         if glued is not None:
@@ -230,4 +270,11 @@ def search_spellings(
     return kept
 
 
-__all__ = ["DOLLAR_AS_S", "build_glued_search_query", "build_search_query", "search_spellings"]
+__all__ = [
+    "DOLLAR_AS_S",
+    "build_glued_search_query",
+    "build_search_query",
+    "search_spellings",
+    "show_year_of",
+    "undated_title",
+]

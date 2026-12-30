@@ -52,7 +52,7 @@ from functools import lru_cache
 from statistics import median
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
-from personalscraper.acquire._query import DOLLAR_AS_S
+from personalscraper.acquire._query import DOLLAR_AS_S, show_year_of
 from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits
 from personalscraper.acquire.desired import QualityProfile, Resolution
 from personalscraper.acquire.domain import unhashable_token
@@ -310,6 +310,19 @@ _SUSPECT_BYTES: Final = {
 _TIMES_HEAVIER: Final = 6
 
 
+def was_tried(release: TrackerResult, exclude_hashes: frozenset[str]) -> bool:
+    """Tell whether a former grab of an item took a release.
+
+    Args:
+        release: The release.
+        exclude_hashes: What those grabs took: hashes, and the tokens of the releases with none, lower-case.
+
+    Returns:
+        Whether one did.
+    """
+    return (release.info_hash or unhashable_token(release.provider, release.tracker_id)).lower() in exclude_hashes
+
+
 def takeable_films(
     media_kind: str | None, min_seeders: int, exclude_hashes: frozenset[str] = frozenset()
 ) -> Callable[[TrackerResult], bool] | None:
@@ -326,10 +339,7 @@ def takeable_films(
     if media_kind != "movie":
         return None
     asked = max(min_seeders, 1)
-    return lambda one: (
-        one.seeders >= asked
-        and (one.info_hash or unhashable_token(one.provider, one.tracker_id)).lower() not in exclude_hashes
-    )
+    return lambda one: one.seeders >= asked and not was_tried(one, exclude_hashes)
 
 
 def _is_a_remux(release: TrackerResult) -> bool:
@@ -378,11 +388,15 @@ def _too_small(releases: Sequence[TrackerResult], takeable: Callable[[TrackerRes
 #: Half of the lightest film of a library of 461 (1 300 in 1080p, 1 172 in 720p, 3 257 in 2160p, read 2026-12-30), and
 #: under the lightest of its 9 771 episodes, animation and short formats included.
 _FLOOR_KBPS: Final = {Resolution.R720P: 400, Resolution.R1080P: 600, Resolution.R2160P: 1_800}
-#: What a codec weighs against HEVC, or a codec the name does not state: H.264 needs more, AV1 and VP9 less.
+#: What a codec weighs against HEVC: H.264 needs more, AV1 and VP9 less. A NAME THAT STATES NONE is a doubt by itself
+#: (none of the 62 films in 1080p the trackers offered, read 2026-12-30), and a fake of 600 MB of an hour and a half
+#: passed as HEVC: it needs the most, still a third under the lightest film of that library.
+_HEVC_RE: Final = re.compile(r"\b(?:[xh][-. ]?265|HEVC)\b", re.IGNORECASE)
 _H264_RE: Final = re.compile(r"\b(?:[xh][-. ]?264|AVC)\b", re.IGNORECASE)
 _LIGHT_CODEC_RE: Final = re.compile(r"\b(?:AV1|VP9)\b", re.IGNORECASE)
 _H264_WEIGHT: Final = 1.25
 _LIGHT_CODEC_WEIGHT: Final = 0.75
+_UNSTATED_WEIGHT: Final = 1.5
 #: The longest film: a release that weighs enough for it is never doubted, and its film's length never asked.
 _LONGEST_MINUTES: Final = 240
 
@@ -398,8 +412,10 @@ def _least_bytes(release: TrackerResult, minutes: int) -> int:
         The bytes; 0 for a resolution that is not judged, or that the name does not state.
     """
     floor = _FLOOR_KBPS.get(_parse_resolution(release.resolution) or Resolution.UNKNOWN, 0)
-    tags = after_title(release.title)
-    weight = _LIGHT_CODEC_WEIGHT if _LIGHT_CODEC_RE.search(tags) else _H264_WEIGHT if _H264_RE.search(tags) else 1.0
+    # A tracker may state on its row the codec the name leaves out.
+    tags = f"{after_title(release.title)} {release.codec or ''}"
+    stated = ((_LIGHT_CODEC_RE, _LIGHT_CODEC_WEIGHT), (_H264_RE, _H264_WEIGHT), (_HEVC_RE, 1.0))
+    weight = next((weight for codec, weight in stated if codec.search(tags)), _UNSTATED_WEIGHT)
     return int(floor * weight * 1000 / 8 * 60 * minutes)
 
 
@@ -2261,7 +2277,9 @@ def _year_outside_window(
     One year of tolerance either side absorbs the broadcast-vs-release drift.
     A release with no parseable year, or no window, is never refuted; nor is a
     year that is a word of a known title (« 1923 »: guessit reads the show's
-    name as its year).
+    name as its year). Where the season's years are not known, a title that
+    carries the show's own (« Doctor Who (2005) ») refutes any other: which of
+    a season or of a namesake it is, nothing tells.
 
     Args:
         parsed_year: The release's year, as guessit parsed it.
@@ -2271,10 +2289,13 @@ def _year_outside_window(
     Returns:
         ``True`` when the release names a year outside the window.
     """
-    if parsed_year is None or year_window is None:
+    if parsed_year is None or any(str(parsed_year) in re.findall(r"\d+", t) for t in known_titles):
         return False
-    if any(str(parsed_year) in re.findall(r"\d+", t) for t in known_titles):
-        return False
+    if year_window is None:
+        own = show_year_of(known_titles)
+        if own is None:
+            return False
+        year_window = own, own
     first, last = year_window
     return not (first - 1 <= parsed_year <= last + 1)
 
@@ -2427,6 +2448,18 @@ def _parse_release_identity(release_title: str, *, film: bool = False) -> tuple[
         return release_title, None
 
 
+def release_year(release_name: str) -> int | None:
+    """Read the year a show's release states.
+
+    Args:
+        release_name: The release's whole name.
+
+    Returns:
+        Its year, ``None`` when the name states none.
+    """
+    return _parse_release_identity(release_name)[1]
+
+
 __all__ = [
     "DEFAULT_ACCEPTED_AUDIO",
     "RefusalCause",
@@ -2439,6 +2472,7 @@ __all__ = [
     "former_title_named",
     "other_film_named",
     "refusal_of",
+    "release_year",
     "screen",
     "season_year_window",
     "states_a_year",

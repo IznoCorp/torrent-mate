@@ -23,6 +23,22 @@ import { posterFallback } from "./variants";
 /** What a poster shows: a picture if there is one, otherwise an icon and a label. */
 export type Artwork = { source: string | undefined; icon: string; label: string };
 
+/** The longest word a poster writes at its own size, and the longest at the size under it, in letters. */
+const SHORT_WORD = 8;
+const LONG_WORD = 12;
+
+/**
+ * How large a fallback writes its label, for its longest word to hold in the poster.
+ *
+ * @param label The label: initials, or a name.
+ * @returns The class's variant.
+ */
+function wordOf(label: string): "short" | "long" | "longest" {
+  // A line may end at a space, or after a hyphen.
+  const letters = Math.max(...label.split(/\s+|(?<=-)/).map((word) => word.length));
+  return letters <= SHORT_WORD ? "short" : letters <= LONG_WORD ? "long" : "longest";
+}
+
 /**
  * A poster's artwork, as an element.
  *
@@ -36,7 +52,7 @@ export function PosterArtwork({ artwork }: { artwork: Artwork }): ReactElement {
     return <img src={source} alt="" loading="lazy" data-poster-owner="react" onError={() => setFailed(source)} />;
   }
   return (
-    <span className={posterFallback()} data-part="card/poster-fallback">
+    <span className={posterFallback({ word: wordOf(artwork.label) })} data-part="card/poster-fallback">
       <Icon paths={artwork.icon} strokeWidth={1.25} />
       <b>{artwork.label}</b>
     </span>
@@ -66,7 +82,7 @@ export function posterArtworkMarkup(artwork: Artwork): string {
  */
 function fallbackMarkup(artwork: Artwork): string {
   return (
-    `<span class="${posterFallback()}" data-part="card/poster-fallback">` +
+    `<span class="${posterFallback({ word: wordOf(artwork.label) })}" data-part="card/poster-fallback">` +
     `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${artwork.icon}</svg>` +
     `<b>${escapeMarkup(artwork.label)}</b></span>`
   );

@@ -437,6 +437,20 @@ def _language_written_as_not_known(shelf: Shelf) -> None:
     shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD, audio=(("A_AC3", "unk"),))
 
 
+def _language_written_as_unknown_in_full(shelf: Shelf) -> None:
+    """« unknown » on both copies is no language they share: either may be the French one."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "unknown"),))
+    shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD, audio=(("A_AC3", "Unknown"),))
+
+
+def _lesser_copy_in_a_language_nobody_knows(shelf: Shelf) -> None:
+    """A word that is no language's name is not taken for the French of the better copy."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "fre"),))
+    shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD, audio=(("A_AC3", "klingon"),))
+
+
 def _french_track_that_names_no_language(shelf: Shelf) -> None:
     """The lesser copy's only track is French and names no language: MediaInfo gives it « en », no « eng »."""
     release = shelf.movie()
@@ -509,6 +523,8 @@ def _corrected_by_hand(shelf: Shelf) -> None:
         (_wrapper_naming_no_codec, "facts_missing"),
         (_private_language_code, "facts_missing"),
         (_language_written_as_not_known, "facts_missing"),
+        (_language_written_as_unknown_in_full, "facts_missing"),
+        (_lesser_copy_in_a_language_nobody_knows, "audio_language_lost"),
         (_french_track_that_names_no_language, "facts_missing"),
         (_replaced_since_enrichment, "facts_missing"),
         (_replaced_by_an_older_file, "facts_missing"),
@@ -822,3 +838,31 @@ def test_a_track_that_names_no_language_is_said_so_and_never_without_french(shel
     assert (named["language"], named["audio_languages"], named["audio_unnamed"]) == ("VO", ["en"], False)
     assert (unnamed["language"], unnamed["audio_languages"], unnamed["audio_unnamed"]) == (None, [], True)
     assert group["detail"].endswith("audio language not named")
+
+
+def test_a_french_written_in_full_is_the_french_of_the_other_copy(shelf: Shelf) -> None:
+    """The better copy names its audio « Français »: it is French, and the copy kept, never the one to go."""
+    release = shelf.movie()
+    best = shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "Français"),))
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD, audio=_FRENCH_AC3)
+
+    done = shelf.payload("--apply")
+
+    assert (done["deleted"], best.is_file(), lesser.exists()) == (1, True, False)
+
+
+@pytest.mark.parametrize(("title", "ietf"), [("Anglais VO", None), ("", "en"), ("Français", None)])
+def test_what_a_title_says_of_a_track_deletes_no_copy(shelf: Shelf, title: str, ietf: str | None) -> None:
+    """The sheet names the track by its title; the choice between two copies still takes it for unnamed.
+
+    Killed by: reading ``shown_language`` where a copy is chosen, which would let the lesser one go.
+    """
+    _, lesser = _two_copies_to_settle(shelf)
+    shelf.conn.execute(
+        "UPDATE media_stream SET lang = NULL, title = ?, lang_ietf = ? WHERE kind = 'audio'", (title, ietf)
+    )
+
+    done = shelf.payload("--apply")
+
+    assert (done["deleted"], lesser.is_file()) == (0, True)
+    assert done["groups"][0]["detail"].endswith("audio language not named")

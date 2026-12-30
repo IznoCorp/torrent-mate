@@ -15,12 +15,13 @@ const LAYOUTS: Record<number, string> = { 1: "1.0", 2: "2.0", 3: "2.1", 6: "5.1"
 /**
  * Names a language in the interface's own.
  *
- * @param code Its code, null when the file names none.
+ * @param track Whose: its code, null when the file names none, and whether it is said to be the original version.
  * @param t The translator.
  * @returns Its name; the code itself when nothing names it.
  */
-function languageName(code: string | null, t: TFunction): string {
-  if (code === null) return t("screens.media.tracks.noLanguage");
+function languageName(track: { language: string | null; original: boolean }, t: TFunction): string {
+  const code = track.language;
+  if (code === null) return t(track.original ? "screens.media.tracks.originalVersion" : "screens.media.tracks.noLanguage");
   try {
     return new Intl.DisplayNames(i18next.language, { type: "language" }).of(code) ?? code;
   } catch {
@@ -44,7 +45,7 @@ function audioOf(tracks: Tracks, t: TFunction, whole: boolean): string[] {
   return tracks.audio.map((one) => {
     const how = [one.codec, one.atmos ? "Atmos" : null, one.channels === null ? null : LAYOUTS[one.channels] ?? String(one.channels)];
     const said = how.filter((part) => part !== null).join(" ");
-    return languageName(one.language, t) + (whole && said !== "" ? ` (${said})` : "");
+    return languageName(one, t) + (whole && said !== "" ? ` (${said})` : "");
   });
 }
 
@@ -63,7 +64,7 @@ function subtitlesOf(subtitles: Tracks["subtitles"], t: TFunction, unplaced = fa
       ...(one.external ? [t("screens.media.tracks.external")] : []),
       ...(unplaced ? [t("screens.media.tracks.episodeUnknown")] : []),
     ];
-    return languageName(one.language, t) + (marks.length > 0 ? ` (${marks.join(", ")})` : "");
+    return languageName(one, t) + (marks.length > 0 ? ` (${marks.join(", ")})` : "");
   });
 }
 

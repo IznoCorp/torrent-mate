@@ -1,5 +1,5 @@
-// The people of a media sheet: the director or the creator, then the cast
-// strip — or the sentence that says the cast is unknown.
+// The people of a media sheet: the directors or the creators, then the
+// cast strip — or the sentence that says the cast is unknown.
 import { useTranslation } from "react-i18next";
 import { NoInfo } from "./no-info";
 import { SkeletonLine } from "../../ui/state-surfaces";
@@ -8,6 +8,7 @@ import type { MediaSheetFields } from "./sheet-fields";
 import { factsPanel, keyValueRow, sectionHeading } from "../../ui/variants";
 import { castCaption, castFigure, castList, castPortrait, noInfo, sheetHeadingPlace, sheetPanelPlace } from "./variants";
 import { initials } from "../../lib/titles";
+import { roleWords } from "./role-words";
 
 export function MediaCast({
   sheet,
@@ -26,6 +27,9 @@ export function MediaCast({
   const { t } = useTranslation();
   // The served sheet's own portraits, keyed by the name each belongs to.
   const portraits = (sheet?.castPortraits ?? {}) as Record<string, string>;
+  const credited = isFilm === false ? sheet?.creators : isFilm || sheet?.directors?.length ? sheet?.directors : sheet?.creators;
+  // Nobody known is « Réalisateur : inconnu », in the singular whatever the language makes of a count of zero.
+  const count = credited?.length || 1;
   return (
     <div>
       <h2 className={`${sectionHeading()} ${sheetHeadingPlace()}`} data-part="heading">
@@ -57,13 +61,13 @@ export function MediaCast({
                 ? <SkeletonLine width="short" />
                 : t(failed ? "screens.media.creditUnread" : "screens.media.unknown")
             ) : isFilm ? (
-              t("screens.media.director")
+              t("screens.media.directors", { count })
             ) : (
-              t("screens.media.creator")
+              t("screens.media.creators", { count })
             )}
           </span>
           <span>
-            {(isFilm === false ? sheet?.creator : isFilm ? sheet?.director : (sheet?.director ?? sheet?.creator)) ??
+            {credited?.join(", ") ||
               (inFlight
               ? <SkeletonLine width="short" />
               : t(failed ? "screens.media.unread" : "screens.media.unknown"))}
@@ -99,7 +103,7 @@ export function MediaCast({
               </span>
               <figcaption className={castCaption()}>
                 <b>{cast.name}</b>
-                <span>{cast.role || t("screens.media.roleUnknown")}</span>
+                <span>{cast.role ? roleWords(cast.role, t) : t("screens.media.roleUnknown")}</span>
               </figcaption>
             </figure>
           ))}

@@ -74,3 +74,16 @@ def test_the_factory_still_refuses_a_disabled_client_for_a_direct_caller() -> No
     """Only the composition treats disabled as no client; the factory keeps its refusal."""
     with pytest.raises(ValueError, match="is disabled"):
         build_active_torrent_client(_config(enabled=False).torrent)
+
+
+def test_an_awaited_client_is_built_without_being_reached(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The supervisor starts while its client is down: nothing is contacted, and the client is there to be asked."""
+    monkeypatch.setenv("QBIT_USERNAME", "someone")
+    monkeypatch.setenv("QBIT_PASSWORD", "invented")
+    with patch("personalscraper.api.metadata.registry.ProviderRegistry"), patch("requests.Session.request") as sent:
+        ctx = build_app_context(
+            _config(enabled=True), MagicMock(), build_torrent_client=True, torrent_client_awaited=True
+        )
+
+    assert ctx.torrent_client is not None
+    sent.assert_not_called()

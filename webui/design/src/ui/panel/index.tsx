@@ -39,6 +39,7 @@ import {
   type PanelDescriptor,
   type RichTextValue,
 } from "./contract";
+import { marksUnbroken } from "../../lib/unbroken";
 
 function RichText({ value }: { value: RichTextValue | null | undefined }) {
   if (value == null) return null;
@@ -249,7 +250,7 @@ export function PanelContent({
   const identity = (
     <>
       <h2 className={sheetTitle()} data-part="sheet/title">
-        <Breakable text={descriptor.title} at={RELEASE_SEPARATORS} />
+        <Breakable text={marksUnbroken(descriptor.title)} at={RELEASE_SEPARATORS} />
       </h2>
       {descriptor.subtitle ? (
         <span className="sheetsub">{descriptor.subtitle}</span>

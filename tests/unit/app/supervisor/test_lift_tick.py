@@ -206,6 +206,18 @@ class _BrokenProbes:
         self._broken()
         return False
 
+    def receives(self, disk: str) -> bool:
+        """Raise.
+
+        Args:
+            disk: Ignored.
+
+        Returns:
+            Never.
+        """
+        self._broken()
+        return False
+
     def space(self) -> SpaceReading:
         """Raise.
 

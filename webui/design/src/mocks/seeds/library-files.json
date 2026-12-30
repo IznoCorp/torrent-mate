@@ -14,25 +14,29 @@
           "language": "fr",
           "codec": "DDP",
           "channels": 6,
-          "atmos": false
+          "atmos": false,
+          "original": false
         },
         {
           "language": "en",
           "codec": "DTS",
           "channels": 6,
-          "atmos": false
+          "atmos": false,
+          "original": false
         }
       ],
       "subtitles": [
         {
           "language": "fr",
           "forced": true,
-          "external": false
+          "external": false,
+          "original": false
         },
         {
           "language": "en",
           "forced": false,
-          "external": true
+          "external": true,
+          "original": false
         }
       ]
     }
@@ -52,14 +56,16 @@
           "language": "fr",
           "codec": "AAC",
           "channels": 2,
-          "atmos": false
+          "atmos": false,
+          "original": false
         }
       ],
       "subtitles": [
         {
           "language": "fr",
           "forced": false,
-          "external": false
+          "external": false,
+          "original": false
         }
       ]
     }
