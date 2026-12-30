@@ -2717,6 +2717,8 @@
         "emptyElsewhere": "Rien d'autre n'a été mis de côté.",
         "returnWaiting": "Sa remise au dossier est en file : elle se fera à son tour.",
         "formerRight": "Ces fichiers sont ceux d'un dossier de la médiathèque : votre compte peut les rendre, pas les supprimer.",
+        "episodeGone_one": "{{count}} fichier reste gardé : son épisode n'est plus dans le dossier.",
+        "episodeGone_other": "{{count}} fichiers restent gardés : leurs épisodes ne sont plus dans le dossier.",
         "notMoved_one": "{{count}} fichier n'a pas pu être déplacé : il est toujours gardé. Vérifiez son disque, puis rendez-le à nouveau.",
         "notMoved_other": "{{count}} fichiers n'ont pas pu être déplacés : ils sont toujours gardés. Vérifiez leur disque, puis rendez-les à nouveau."
       },
@@ -2764,6 +2766,24 @@
         "exchanged": "« {{file}} » mis de côté : le fichier rendu au dossier a pris sa place",
         "exchanged-deleted": "« {{file}} » supprimé : le fichier rendu au dossier a pris sa place",
         "discarded": "fichiers mis de côté lors d'une correction, supprimés définitivement"
+      },
+      "act": {
+        "kept-apart_one": "{{count}} fichier mis de côté : son dossier est devenu celui d'un autre média",
+        "kept-apart_other": "{{count}} fichiers mis de côté : leur dossier est devenu celui d'un autre média",
+        "put-back_one": "{{count}} fichier remis à sa place : la correction n'a pas abouti",
+        "put-back_other": "{{count}} fichiers remis à leur place : la correction n'a pas abouti",
+        "given-back_one": "{{count}} fichier rendu à son dossier",
+        "given-back_other": "{{count}} fichiers rendus à leur dossier",
+        "exchanged-deleted_one": "dont {{count}} à la place de celui que l'application avait mis",
+        "exchanged-deleted_other": "dont {{count}} à la place de ceux que l'application avait mis",
+        "exchanged_one": "{{count}} fichier à vous mis de côté en échange",
+        "exchanged_other": "{{count}} fichiers à vous mis de côté en échange",
+        "renamed_one": "{{count}} fichier renommé",
+        "renamed_other": "{{count}} fichiers renommés",
+        "more": "{{sentence}} (la suite n'est pas encore lue)",
+        "open": "Voir le détail",
+        "rest_one": "Voir {{count}} de plus",
+        "rest_other": "Voir {{count}} de plus"
       },
       "renamed": "renommé : « {{before}} » devient « {{after}} »",
       "rewritten": {
@@ -5400,6 +5420,7 @@
       "return_quarantined": "Les fichiers de « {{title}} » sont de retour dans leur dossier.",
       "returnKept": {
         "names_another": "« {{title}} » : les fichiers qui nomment l'ancien média restent gardés. Tout le reste est de retour dans le dossier.",
+        "episode_gone": "« {{title}} » : des images d'épisodes qui ne sont plus dans le dossier restent gardées. Tout ce qui pouvait revenir est de retour dans le dossier.",
         "not_moved": "« {{title}} » : tous les fichiers n'ont pas pu être déplacés. La quarantaine montre ceux qu'elle garde encore ; vérifiez leur disque, puis rendez-les à nouveau."
       }
     },

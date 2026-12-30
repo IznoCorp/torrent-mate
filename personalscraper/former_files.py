@@ -38,7 +38,7 @@ import os
 import re
 import time
 import uuid
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from enum import StrEnum
@@ -134,6 +134,8 @@ class LeftKept(StrEnum):
 
     #: It names a medium the folder is not, or none: back in the folder, it would undo the correction.
     NAMES_ANOTHER = "names_another"
+    #: It is an episode's, and the folder holds no video of that episode any more: beside none, nothing would read it.
+    EPISODE_GONE = "episode_gone"
     #: The disk refused its move, or the journal its line: it is where it was.
     NOT_MOVED = "not_moved"
 
@@ -879,18 +881,14 @@ class KeptAside:
             return GivenBack((), tuple((name, LeftKept.NOT_MOVED) for name in names))
         same = bool(self.named & media_named_by(folder))
         back: list[str] = []
-        kept: list[tuple[str, LeftKept]] = []
-        going: list[str] = []
-        for name in names:
-            if _part_of(name, kind) in _NAMING and not same:
-                kept.append((name, LeftKept.NAMES_ANOTHER))
-            else:
-                going.append(name)
         try:
-            groups = _places_today(going, kind, folder)
+            videos = _episode_videos(folder) if kind == "tvshow" else ()
         except OSError as exc:
             log.error("former_files.folder_unread", folder=str(folder), error=str(exc))
-            return GivenBack((), (*kept, *((name, LeftKept.NOT_MOVED) for name in going)))
+            return GivenBack((), tuple((name, LeftKept.NOT_MOVED) for name in names))
+        kept = _held_back(names, kind, videos, same=same)
+        staying = {name for name, _ in kept}
+        groups = _places_today((name for name in names if name not in staying), kind, folder, videos)
         for group in groups:
             waits = False
             for name, today in group:
@@ -1040,24 +1038,44 @@ def _part_of(name: str, kind: str) -> FormerPart | None:
     return FormerPart.SHEET if len(path.parts) == 1 else FormerPart.EPISODE_SHEET
 
 
-def _places_today(names: Iterable[str], kind: str, folder: Path) -> list[list[tuple[str, str]]]:
+def _held_back(names: Iterable[str], kind: str, videos: Sequence[Path], *, same: bool) -> list[tuple[str, LeftKept]]:
+    """The kept files that do not go back, before any is moved.
+
+    Args:
+        names: The names they had.
+        kind: ``movie`` or ``tvshow``.
+        videos: The show's episodes now; none for a film.
+        same: Whether the folder is the medium they are of again.
+
+    Returns:
+        Each with its reason.
+    """
+    held: list[tuple[str, LeftKept]] = []
+    for name in names:
+        if _part_of(name, kind) in _NAMING and not same:
+            held.append((name, LeftKept.NAMES_ANOTHER))
+        elif kind == "tvshow" and _episode_gone(name, videos):
+            log.warning("former_files.episode_gone", file=name)
+            held.append((name, LeftKept.EPISODE_GONE))
+    return held
+
+
+def _places_today(names: Iterable[str], kind: str, folder: Path, videos: Sequence[Path]) -> list[list[tuple[str, str]]]:
     """Where each kept file goes in its folder today, no two at one place.
 
     Args:
         names: The names they had.
         kind: ``movie`` or ``tvshow``.
         folder: The media folder now.
+        videos: The show's episodes now; none for a film.
 
     Returns:
         Each with its place, those that would bear one name together, the one that takes it last.
-
-    Raises:
-        OSError: The folder cannot be read.
     """
     bare = PATTERNS.accented_movie_poster
     alike: dict[str, list[tuple[str, str]]] = {}
     for name in names:
-        today = _name_today(name, kind, folder)
+        today = _name_today(name, kind, folder, videos)
         alike.setdefault(fold_text(today), []).append((name, today))
     taken = set(alike)
     places: list[list[tuple[str, str]]] = []
@@ -1104,13 +1122,14 @@ def _other_places(name: str, today: str, kind: str, folder: Path) -> Iterator[st
         yield str(path.with_name(f"{path.stem.removesuffix(ending)} ({number}){ending}{path.suffix}"))
 
 
-def _name_today(name: str, kind: str, folder: Path) -> str:
+def _name_today(name: str, kind: str, folder: Path, videos: Sequence[Path]) -> str:
     """The name a kept file has in its folder today: its medium's, or its episode's, renamed since.
 
     Args:
         name: The name it had.
         kind: ``movie`` or ``tvshow``.
         folder: The media folder now.
+        videos: The show's episodes now; none for a film.
 
     Returns:
         The name; the one it had where nothing says another.
@@ -1131,18 +1150,88 @@ def _name_today(name: str, kind: str, folder: Path) -> str:
     if len(path.parts) > 1 and _is_trailers(path.parts[-2]):
         season = "" if len(path.parts) == 2 else f" - {path.parts[0]}"
         return str(path.with_name(f"{folder.name}{season}{path.suffix}"))
-    episode = _EPISODE.match(path.name)
-    if episode is None or len(path.parts) != 2 or not (folder / path.parts[0]).is_dir():
+    video = _video_today(path, videos) if len(path.parts) == 2 else None
+    if video is None:
         return name
-    today = [
-        one.stem
-        for one in sorted((folder / path.parts[0]).iterdir())
-        if one.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
-        and (held := _EPISODE.match(one.name)) is not None
-        and held[1].upper() == episode[1].upper()
-    ]
+    return (video.relative_to(folder).parent / f"{video.stem}{_beside_video(path)[1]}").as_posix()
+
+
+def _episode_gone(name: str, videos: Sequence[Path]) -> bool:
+    """Whether a kept file is an episode's whose video the show's folder does not hold any more.
+
+    Args:
+        name: The name it had.
+        videos: The show's episodes now.
+
+    Returns:
+        True when it is.
+    """
+    path = PurePosixPath(name)
+    return len(path.parts) == 2 and not _is_trailers(path.parts[0]) and _video_today(path, videos) is None
+
+
+def _beside_video(path: PurePosixPath) -> tuple[str, str]:
+    """Tell the video an episode's file was beside, from its name.
+
+    Args:
+        path: The file.
+
+    Returns:
+        The video's name without its extension, and what the file's own adds to it.
+    """
     ending = "-thumb.jpg" if path.name.lower().endswith("-thumb.jpg") else path.suffix
-    return str(path.with_name(f"{today[0]}{ending}")) if len(today) == 1 else name
+    return path.name[: len(path.name) - len(ending)], ending
+
+
+def _episode_numbers(name: str) -> tuple[int, ...] | None:
+    """The season and the episodes a file's name begins with, however they are written: « S01E001 » is « S01E01 ».
+
+    Args:
+        name: The name.
+
+    Returns:
+        The season, then each episode; ``None`` for a name that begins with none.
+    """
+    found = _EPISODE.match(name)
+    return None if found is None else tuple(int(one) for one in re.findall(r"\d+", found[1]))
+
+
+def _episode_videos(folder: Path) -> tuple[Path, ...]:
+    """The episodes a show's folder holds.
+
+    Args:
+        folder: The folder.
+
+    Returns:
+        The videos of its seasons' folders, trailers left out.
+
+    Raises:
+        OSError: The folder cannot be read.
+    """
+    return tuple(
+        one
+        for season in sorted(folder.iterdir())
+        if season.is_dir() and not _is_trailers(season.name)
+        for one in sorted(season.iterdir())
+        if one.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and not is_trailer_filename(one.name)
+    )
+
+
+def _video_today(path: PurePosixPath, videos: Sequence[Path]) -> Path | None:
+    """The video an episode's kept file goes beside today.
+
+    Args:
+        path: The name the file had, below a season's folder.
+        videos: The show's episodes now.
+
+    Returns:
+        The one it was beside when it is still there, else the one of its episode; ``None`` when there is none.
+    """
+    stem, _ending = _beside_video(path)
+    numbers = _episode_numbers(path.name)
+    same = [one for one in videos if one.parent.name == path.parts[0] and fold_text(one.stem) == fold_text(stem)]
+    alike = [one for one in videos if numbers is not None and _episode_numbers(one.name) == numbers]
+    return next(iter([*same, *alike]), None)
 
 
 def may_be_kept(name: str) -> bool:

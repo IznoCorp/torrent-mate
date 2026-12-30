@@ -3317,6 +3317,8 @@ export interface components {
              * @enum {string|null}
              */
             kept?: "kept-apart" | "put-back" | "given-back" | "exchanged" | "discarded" | null;
+            /** @description what the rows of one act on one medium share, opaque: a correction writes a row for each file it keeps apart, their return one for each file given back or exchanged, a renumbering one for each file renamed. Rows that follow each other within moments and share it are one act; the same act done again another day bears the same value. Null for a row that stands alone */
+            act?: string | null;
         };
         DeletionJournal: {
             total: number;
@@ -5123,7 +5125,7 @@ export interface components {
              * @enum {string|null}
              */
             outcome: "done" | "kept" | "refused" | "interrupted" | null;
-            /** @description on `kept`, a `LibraryDeletion` reason, or for `delete_quarantined` a `QuarantineKept`, or for `return_quarantined` why some of the files are still kept, the others being back (`not_moved`, else `names_another`); on `refused`, a refusal code; on `interrupted`, `internal` when it failed on the way; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise */
+            /** @description on `kept`, a `LibraryDeletion` reason, or for `delete_quarantined` a `QuarantineKept`, or for `return_quarantined` why some of the files are still kept, the others being back (`not_moved`, else `episode_gone`, else `names_another`); on `refused`, a refusal code; on `interrupted`, `internal` when it failed on the way; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise */
             reason: string | null;
             /** @description on `seed_owed`: when the seeding owed is met, Unix-epoch seconds */
             owedUntil: number | null;
@@ -9548,10 +9550,10 @@ export interface operations {
                         kept: {
                             name: string;
                             /**
-                             * @description `names_another`: it names a medium the folder is not; `not_moved`: the disk refused its move, or the journal its line
+                             * @description `names_another`: it names a medium the folder is not; `episode_gone`: it is an episode's whose video the folder does not hold any more; `not_moved`: the disk refused its move, or the journal its line
                              * @enum {string}
                              */
-                            reason: "names_another" | "not_moved";
+                            reason: "names_another" | "episode_gone" | "not_moved";
                         }[];
                         /** @description the act that waits its turn, as `readQueuedActs` lists it, nothing having moved yet; null when it was done */
                         act: string | null;

@@ -837,6 +837,58 @@ class TestTheWayBack:
         assert medium.quarantine.read(_SYSTEM) == ()
         assert not (medium.disk / KEPT_DIR).exists()
 
+    def test_an_episode_s_image_returns_under_its_number_s_new_spelling(
+        self, filed: Callable[[str], _Unrecorded]
+    ) -> None:
+        """« S01E001 » is « S01E01 »: 52 images came back as strays beside the renamed episodes (2026-12-30).
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = filed("tvshow")
+        season = medium.folder / "Saison 01"
+        mine = jpeg(size=(90, 60), comment=b"mine")
+        for one in list(season.iterdir()):
+            one.rename(one.with_name(one.name.replace("S01E01 - Arrivals", "S01E001")))
+        (season / "S01E001-thumb.jpg").write_bytes(mine)
+        medium.index(medium.folder)
+        medium.correct()
+        assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+        [video] = (medium.now / "Saison 01").glob("*.mkv")
+        assert not video.name.startswith("S01E001"), "the episode bears its new number"
+
+        done = medium.give_back()
+
+        assert f"Saison 01/{video.stem}-thumb.jpg" in done.back
+        assert video.with_name(f"{video.stem}-thumb.jpg").read_bytes() == mine
+        assert not list((medium.now / "Saison 01").glob("S01E001*"))
+
+    @pytest.mark.parametrize("folder_too", [False, True])
+    def test_the_image_of_an_episode_gone_since_stays_kept_and_is_said(
+        self, filed: Callable[[str], _Unrecorded], folder_too: bool
+    ) -> None:
+        """Beside no video, it would be a stray nothing reads: it stays where it is, and the person is told.
+
+        Args:
+            filed: What files a medium.
+            folder_too: Whether its season's folder went as well.
+        """
+        medium = filed("tvshow")
+        medium.correct()
+        assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+        season = medium.now / "Saison 01"
+        for one in list(season.iterdir()):
+            one.unlink()
+        if folder_too:
+            season.rmdir()
+
+        done = medium.give_back()
+
+        assert dict(done.kept)["Saison 01/S01E01 - Arrivals-thumb.jpg"] == LeftKept.EPISODE_GONE
+        assert "poster.jpg" in done.back
+        assert not list(medium.now.glob("Saison 01/*"))
+        assert "Saison 01/S01E01 - Arrivals-thumb.jpg" in medium.kept()
+
     def test_what_a_person_put_since_is_kept_in_exchange(self, filed: Callable[[str], _Unrecorded]) -> None:
         """A name a person's own file bears by now: the two change places, and neither is lost.
 

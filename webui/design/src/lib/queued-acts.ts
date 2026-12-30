@@ -168,7 +168,7 @@ export function endWords(act: QueuedAct): string {
   if (state === "kept" && verb === "delete_quarantined") return say("end.kept", { title, reason: quarantineKeptWords(reason) });
   // BACK IN PART: what went back is no failure, and what stays says why.
   if (state === "kept" && verb === "return_quarantined") {
-    return say(`end.returnKept.${reason === "names_another" ? "names_another" : "not_moved"}`, { title });
+    return say(`end.returnKept.${reason === "names_another" || reason === "episode_gone" ? reason : "not_moved"}`, { title });
   }
   if (state === "kept") {
     const kept = keptReason({

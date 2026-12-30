@@ -59,6 +59,7 @@ from personalscraper.dispatch.crash_recovery import (
 from personalscraper.dispatch.disk_scanner import get_disk_status
 from personalscraper.indexer.destructive_journal import (
     OP_DELETE,
+    OP_MOVE,
     JournalEntry,
     KeptAct,
     RewrittenKind,
@@ -434,6 +435,26 @@ def _removed_thing(entry: JournalEntry, disks: Sequence[Path]) -> RemovedThing |
     return "library-file" if is_file else "library-folder"
 
 
+def _act_key(entry: JournalEntry, disks: Sequence[Path]) -> str | None:
+    """The key that lines of one act on one medium share: one correction writes a line for each of its files.
+
+    Args:
+        entry: The line.
+        disks: The library's disks.
+
+    Returns:
+        The key of a correction, of a return of its files, or of the renames of a medium's files; ``None`` for a line
+        that stands alone.
+    """
+    if entry.kept is not None or entry.op != OP_MOVE:
+        return entry.kept_act
+    path = Path(entry.path)
+    disk = next((one for one in disks if path.is_relative_to(one)), None)
+    # BELOW A MEDIUM'S FOLDER ALONE, <category>/<medium>/…: the renames of two media are two acts.
+    below = () if disk is None else path.relative_to(disk).parts
+    return f"{OP_MOVE}:{disk}/{below[0]}/{below[1]}" if len(below) > 2 else None
+
+
 @dataclass(frozen=True)
 class JournalRow:
     """One entry of the journal of deletions.
@@ -453,6 +474,7 @@ class JournalRow:
             or its process stopped in the middle of it), or its call raised after it was made.
         renamed_to: The name a move gave; ``None`` for another operation, or when its row does not say.
         kept: What a correction did to a file of the folder it corrected, as a code; ``None`` for another act.
+        act: What the lines of one act on one medium share, opaque; ``None`` for a line that stands alone.
     """
 
     at: float
@@ -468,6 +490,7 @@ class JournalRow:
     unconfirmed: bool = False
     renamed_to: str | None = None
     kept: KeptAct | None = None
+    act: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1231,6 +1254,7 @@ class SystemReads:
                 unconfirmed=entry.unconfirmed,
                 renamed_to=None if entry.kept else entry.renamed_to,
                 kept=entry.kept[0] if entry.kept else None,
+                act=_act_key(entry, disks),
             )
             for entry in entries
         )

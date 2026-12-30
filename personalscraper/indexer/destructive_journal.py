@@ -229,6 +229,30 @@ def kept_of(op: str, path: str, detail: str | None) -> tuple[KeptAct, str | None
     return "exchanged", said.partition(EXCHANGED_DELETED_DETAIL)[2] or medium
 
 
+def kept_act_key(op: str, path: str, detail: str | None) -> str | None:
+    """The key the lines of one correction, or of one return of its files, share.
+
+    Args:
+        op: The row's operation.
+        path: What it was done to.
+        detail: Its stored sentence.
+
+    Returns:
+        What was done and the kept place it reached; ``None`` for a row of neither, and for a place deleted whole,
+        which is one line.
+    """
+    said = kept_of(op, path, detail)
+    if said is None or said[0] == "discarded":
+        return None
+    parts = PurePath(path).parts
+    if KEPT_DIR not in parts:
+        parts = PurePath((detail or "").rpartition(" -> ")[2]).parts
+    at = parts.index(KEPT_DIR) + 1 if KEPT_DIR in parts else len(parts)
+    # A FILE GIVEN BACK AND THE ONE IT TOOK THE PLACE OF are one return.
+    act = "given-back" if said[0] == "exchanged" else said[0]
+    return f"{act}:{parts[at]}" if at < len(parts) else None
+
+
 def _folder_of(path: str, kept_at: str) -> str | None:
     """Name the media folder a file was taken from, a season's folder below it left out.
 
@@ -605,6 +629,7 @@ class JournalEntry:
             or its process stopped in the middle of it), or its call raised after it was made.
         renamed_to: The name a move gave (:func:`renamed_to`).
         kept: What a correction did to a file of its folder, and the medium it is of (:func:`kept_of`).
+        kept_act: What the lines of that correction share (:func:`kept_act_key`).
     """
 
     ts: float
@@ -618,6 +643,7 @@ class JournalEntry:
     unconfirmed: bool = False
     renamed_to: str | None = None
     kept: tuple[KeptAct, str | None] | None = None
+    kept_act: str | None = None
 
 
 #: The rows :func:`read_page` serves: neither the closing row of an act that destroyed nothing (failed,
@@ -693,6 +719,7 @@ def read_page(db_path: Path, *, limit: int, offset: int) -> tuple[int, tuple[Jou
             (detail or "").startswith((INTENT_PREFIX, UNKNOWN_PREFIX)),
             renamed_to(op, path, detail),
             kept_of(op, path, detail),
+            kept_act_key(op, path, detail),
         )
         for ts, op, path, actor, run_uid, detail in rows
     )
