@@ -8,7 +8,7 @@
 import i18next from "i18next";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "./unit-words";
-import { dayStampOf, freezeClock, momentOf, runningSince, timeOfDay, today } from "./clock";
+import { dateLabel, dayOf, dayStampOf, freezeClock, momentOf, runningSince, timeOfDay, today } from "./clock";
 
 describe("today", () => {
   it("answers the real date until the boot freezes it, then the frozen day", () => {
@@ -31,6 +31,17 @@ describe("momentOf", () => {
   it("says the day, then the time, before it — never a bare hour a past day shares (M4)", () => {
     // french-ok: the rendered moment the test asserts, from fr.json's words
     expect(momentOf(WEEKS_AGO, NOW)).toBe("le 12 septembre à 02 h 00");
+  });
+});
+
+describe("the first of a month", () => {
+  afterEach(() => i18next.changeLanguage("fr"));
+
+  it("is « 1er » in French, its month long or short, and a number in English", async () => {
+    const first = new Date(2027, 0, 1, 9).getTime() / 1000;
+    expect([dayOf(first), dateLabel("2027-01-01"), dateLabel("2027-01-21")]).toEqual(["1er janvier", "1er janv. 2027", "21 janv. 2027"]); // french-ok: the rendered dates
+    await i18next.changeLanguage("en");
+    expect([dayOf(first), dateLabel("2027-01-01")]).toEqual(["January 1", "1 Jan 2027"]);
   });
 });
 
