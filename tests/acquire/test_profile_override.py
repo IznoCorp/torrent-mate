@@ -37,7 +37,7 @@ from personalscraper.acquire.profile_override import ranking_for
 from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._quality import parse_title_quality
-from personalscraper.api.tracker._ranking import RankingConfig, RankingCriterion, rank
+from personalscraper.api.tracker._ranking import RankingConfig, RankingCriterion, categorical_points, rank
 from personalscraper.core.units import ByteSize
 from tests.acquire.test_held_copy_floor import _orchestrator, _want
 
@@ -377,6 +377,19 @@ class TestTheEnginesOtherReaders:
         )
 
         assert (outcome.disposition, held_pick_of(outcome.reason)) == ("retryable", "off_profile")
+
+
+@pytest.mark.parametrize(
+    ("values", "points"),
+    [
+        ({"vff": 18, "french": 10}, 18),
+        ({"vof": 7, "vff": 18}, 7),
+        ({"french": 10}, 10),
+    ],
+)
+def test_the_mark_of_a_french_film_weighs_what_the_dubbing_of_france_does(values: dict[str, int], points: int) -> None:
+    """« Anatomie d'une chute » in VOF ranked 16 points under a VFF: a map that names no VOF reads it as its VFF."""
+    assert categorical_points("language", "vof", values) == points
 
 
 @pytest.mark.parametrize("mark", ["VOF", "VF2"])

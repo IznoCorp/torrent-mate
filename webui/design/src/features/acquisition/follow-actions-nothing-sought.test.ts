@@ -53,6 +53,15 @@ describe("the follow panel of a follow that is not searched", () => {
     expect(verbs(secondaryActions(paused)).filter((verb) => verb === "pause")).toEqual([]);
   });
 
+  it("offers a film another one came for no search that would open nothing", () => {
+    const strayed = facts("unverified", { isFilm: true });
+    strayed.follow = { ...strayed.follow, kind: "movie", answeredBy: "Quiet Quay (2019)" };
+    const offered = verbs([primaryAction(strayed), ...secondaryActions(strayed)]);
+    expect(offered).not.toContain("sheetprim");
+    expect(offered).not.toContain("releases");
+    expect(offered).toContain("mediasheet");
+  });
+
   it.each(["up_to_date", "ended"])("leads a follow that is %s to its sheet, never to a search", (status) => {
     const lead = primaryAction(facts(status));
     expect(lead?.text).toBe(WORDS.seeSheet);

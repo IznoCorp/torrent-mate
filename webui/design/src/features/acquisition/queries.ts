@@ -518,7 +518,8 @@ export function installFollowActions(queryClient: QueryClient): void {
     // a refusal.
     add: (follow, profile) => {
       const before = held();
-      write([follow as Follow, ...before]);
+      // ASKED AGAIN, a film another one came for is drawn once: its former row leaves with the ask.
+      write([follow as Follow, ...before.filter((one) => !isSameMedium(one, follow))]);
       // THE IDENTITY IS SENT when the act carried one: the layer joins the
       // title against what it serves otherwise, and refuses a create it can
       // identify from neither (B-366). A provider identifier the contract can

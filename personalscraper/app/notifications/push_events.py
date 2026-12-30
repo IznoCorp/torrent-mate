@@ -29,7 +29,8 @@
   one outage: whichever is pushed first silences the other.
 
 An acquisition entering « À traiter » has no event either: :class:`~.to_handle.ToHandleWatch` hands what waits for a
-person to :meth:`PushRelay.push_to_handle`, as ``acquisition.to_handle``, or ``.several`` for more than one.
+person to :meth:`PushRelay.push_to_handle`, as ``acquisition.to_handle``, or ``.several`` for more than one, or
+``.refused_<demand>`` for a request whose every release its profile or a cost limit refused.
 
 The health check has no event: it hands what it found to :meth:`PushRelay.push_health_finding`, as
 ``system.service_down`` or one of its variants, pushed once until what is found changes or a healthy pass.
@@ -128,6 +129,7 @@ _ARRIVED: Final = "acquisition.arrived"
 _FOLLOWS_ENDED: Final = "acquisition.arrived.follows_ended"
 _TO_HANDLE: Final = "acquisition.to_handle"
 _TO_HANDLE_SEVERAL: Final = "acquisition.to_handle.several"
+_TO_HANDLE_REFUSED: Final = "acquisition.to_handle.refused_"
 
 #: The types whose pushes are kept as in-app notices, by prefix: what the machine says of itself.
 _KEPT_PREFIX: Final = "system."
@@ -707,7 +709,8 @@ class PushRelay:
     def push_to_handle(self, account_id: str, items: Sequence[WaitingItem], settled: Callable[[bool], None]) -> None:
         """Push one account what waits for it in « À traiter »: the item by its name, or how many there are.
 
-        One item's tap opens its journey over the list; several open the list.
+        One item's tap opens its journey over the list; several open the list. A request whose every release was
+        refused says by which demand (``acquisition.to_handle.refused_<demand>``).
 
         Args:
             account_id: The account; told nothing when it lost the right or switched the type off.
@@ -717,10 +720,11 @@ class PushRelay:
         several = len(items) > 1
         first = items[0]
         params: dict[str, str | float] = {"count": len(items)} if several else {"title": first.title}
+        code = _TO_HANDLE if first.refused is None else f"{_TO_HANDLE_REFUSED}{first.refused}"
         panel = "" if several or first.journey_id is None else f"&panel=journey:{quote(first.journey_id, safe='')}"
         self._relay(
             _TO_HANDLE,
-            _TO_HANDLE_SEVERAL if several else _TO_HANDLE,
+            _TO_HANDLE_SEVERAL if several else code,
             lambda: params,
             f"{_TO_HANDLE_LINK}{panel}",
             object_key=None if several else first.key,
