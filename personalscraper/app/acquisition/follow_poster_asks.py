@@ -21,7 +21,7 @@ from contextvars import copy_context
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire.events import AcquisitionChanged
-from personalscraper.acquire.metadata_enrich import FollowMetadata, enrich_follow_metadata
+from personalscraper.acquire.metadata_enrich import FollowMetadata, PosterChoice, enrich_follow_metadata
 from personalscraper.app.owed.model import DAY_S, HOUR_S, Cause, medium_keys
 from personalscraper.app.store.owed_repository import OwedRow
 from personalscraper.logger import get_logger
@@ -98,6 +98,7 @@ class FollowPosterAsks:
         app_store: AppStore,
         bus: EventBus,
         clock: Callable[[], float],
+        poster_of: PosterChoice | None = None,
     ) -> None:
         """Hold what an ask uses; no thread is started yet.
 
@@ -107,7 +108,9 @@ class FollowPosterAsks:
             app_store: ``app.db``: what did not come.
             bus: Where a poster that came is told.
             clock: The epoch clock.
+            poster_of: Chooses the poster as the scrape files it; ``None`` takes the first one a provider names.
         """
+        self._poster_of = poster_of
         self._clients = clients
         self._open_store = open_store
         self._app_store = app_store
@@ -234,6 +237,7 @@ class FollowPosterAsks:
                     tvdb_client=tvdb_client,
                     existing=FollowMetadata(title=row.title, year=row.year),
                     unanswered=unanswered,
+                    poster_of=self._poster_of,
                 )
         except Exception as exc:  # the poster is a nicety: the follow stands whatever the provider does
             log.warning("app.follows.poster_unresolved", followed_id=row.id, exc_info=True)

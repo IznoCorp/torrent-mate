@@ -20,6 +20,7 @@ from personalscraper.app.acts.service import QueuedAct, QueuedDeletion
 from personalscraper.app.library.deletion import DeletionPreview, KeptReason, MediaDeletion, PlexOutcome
 from personalscraper.app.library.folder_identity import FolderStanding, FormerPart, IdentityShown
 from personalscraper.app.library.identity import Provider, ref_key
+from personalscraper.app.library.poster import poster_of_medium
 from personalscraper.app.library.reads import (
     CategoryCount,
     IncompleteEntry,
@@ -34,7 +35,7 @@ from personalscraper.app.library.same_id import FolderBlock, SameIdMedium
 from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.decisions import DecisionCandidateModel, HeldIdentityModel
-from personalscraper.http_v1.models.media import ProviderIdValue, poster_of_medium
+from personalscraper.http_v1.models.media import ProviderIdValue
 
 #: The contract's ``LibraryIds``: its ``ProviderIds`` (a map of ids, each an integer or a
 #: string) with at least one id, written as the contract writes it, a one-member ``allOf``.
@@ -56,7 +57,7 @@ def _poster(entry: LibraryEntry) -> str | None:
         entry: The service's entry.
 
     Returns:
-        The poster a follow of it holds; else the folder's through ``readMediaPoster`` when it holds one;
+        The folder's through ``readMediaPoster`` when it holds one; else the poster a follow of it holds;
         else the provider URL, or ``None``.
     """
     return poster_of_medium(entry.kind, entry.ids, entry.local_poster, entry.poster_url, entry.language_poster_url)

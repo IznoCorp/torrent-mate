@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import time
 from datetime import date
+from functools import partial
 
 import typer
 from rich.console import Console
@@ -516,6 +517,7 @@ def follow_backfill_metadata(
     from personalscraper.acquire.metadata_enrich import FollowMetadata, enrich_follow_metadata
     from personalscraper.acquire.store import build_acquire_store
     from personalscraper.core.sqlite._pragmas import apply_pragmas
+    from personalscraper.scraper.artwork import poster_to_file
 
     config = ctx.obj.config
     assert config is not None  # set by the CLI root callback
@@ -580,6 +582,7 @@ def follow_backfill_metadata(
                     tmdb_client=tmdb_client,
                     tvdb_client=tvdb_client,
                     existing=existing,
+                    poster_of=partial(poster_to_file, artwork_language=config.scraper.artwork_language),
                 )
                 if resolved == existing:
                     skipped += 1

@@ -267,9 +267,8 @@ class MediaSheetFacts:
         held_ids: The ids of the library row holding the medium, as the library's listing names it
             (empty when the library does not hold it): the identity the folder's poster is asked at,
             so the sheet and the tile ask the same address. ``ids`` also carries what the provider filled.
-        language_poster_url: The poster a follow of the held medium holds, resolved in the metadata language:
-            the one the library's tile and the torrent card draw, shown before the folder's file; ``None``
-            when the library does not hold the medium or no follow holds a poster for it.
+        language_poster_url: The poster a follow of the medium holds, which every screen draws while no folder holds
+            its file; ``None`` when no follow holds one.
         provider_refusal: Why the provider gave nothing of a medium the library holds, whose own facts are then
             all the sheet has; ``None`` when it answered.
         owed: What the filed medium still misses, and when each thing is tried again.
