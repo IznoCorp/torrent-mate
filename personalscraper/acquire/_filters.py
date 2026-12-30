@@ -66,6 +66,7 @@ from personalscraper.api.tracker._language import (
     tier_of,
 )
 from personalscraper.api.tracker._quality import after_title, parse_title_quality
+from personalscraper.core.whole_work import EXTRAS_WORDS, MAKING_OF_WORDS, WITH_EXTRAS_RE
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -205,15 +206,11 @@ _DISC_RE: Final = re.compile(
 _COMPLETE_DISC_RE: Final = re.compile(r"\bCOMPLETE[-_. ](?:UHD[-_. ])?BLU[-_. ]?RAY\b", re.IGNORECASE)
 _ENCODED_RE: Final = re.compile(r"\b(?:[xh][-. ]?26[45]|AV1|REMUX|\w*RIP)\b", re.IGNORECASE)
 
-#: A release of the medium's extras, not of the medium: a bonus disc, a sample.
-_EXTRAS_RE: Final = re.compile(r"\b(?:BONUS|EXTRAS|FEATURETTES?|SAMPLE)\b", re.IGNORECASE)
+#: A release of the medium's extras, not of the medium: a bonus disc, a sample. The filing reads the same words.
+_EXTRAS_RE: Final = re.compile(rf"\b(?:{EXTRAS_WORDS})\b", re.IGNORECASE)
 #: A season or an episode, as release names write them.
 _SEASON_MARK_RE: Final = re.compile(r"\bS\d{2}(?:E\d{2,3})?\b", re.IGNORECASE)
-_MAKING_OF_RE: Final = re.compile(r"\bmaking[-_. ]of\b", re.IGNORECASE)
-#: What says the extras come WITH the medium (« + Bonus », ``AVEC.BONUS``).
-_WITH_EXTRAS_RE: Final = re.compile(
-    r"(?:[+&]|\b(?:AVEC|INCL|INCLUS|WITH|ET|PLUS)[-_. ]+)[-_. ]*(?:BONUS|EXTRAS)\b", re.IGNORECASE
-)
+_MAKING_OF_RE: Final = re.compile(rf"\b{MAKING_OF_WORDS}\b", re.IGNORECASE)
 
 
 def _is_a_disc(name: str) -> bool:
@@ -246,7 +243,7 @@ def _is_only_extras(name: str) -> bool:
     tags = after_title(name)
     # With nothing that ends the title, the whole name comes back: its first word is the title's (« Extras.INTEGRALE »).
     said = any(found.start() > 0 or tags != name for found in _EXTRAS_RE.finditer(tags))
-    if not said or _WITH_EXTRAS_RE.search(name):
+    if not said or WITH_EXTRAS_RE.search(name):
         return False
     return "MULTI" not in language_marks(name)
 

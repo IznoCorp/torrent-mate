@@ -15,6 +15,7 @@ from personalscraper.api.metadata._contracts import MovieDetailsProvider
 from personalscraper.api.metadata.registry import AttemptOutcome, RegistryProviderName
 from personalscraper.api.metadata.registry._errors import ProviderExhausted
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
+from personalscraper.core.whole_work import Piece
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
 from personalscraper.reports.reasons import StepReason, StepReasonCode
@@ -23,7 +24,8 @@ from personalscraper.scraper._film_subtitles import NamesGiven, name_film_subtit
 from personalscraper.scraper._loose_subtitles import attach_film_subtitles
 from personalscraper.scraper._match import run_chain
 from personalscraper.scraper._movie_convert import _coerce_to_movie_data
-from personalscraper.scraper._root_videos import rename_video, settle_root_videos
+from personalscraper.scraper._pieces import FilmVideos, film_videos, name_parts
+from personalscraper.scraper._root_videos import rename_video, root_feature_videos, settle_root_videos
 from personalscraper.scraper._shared import ScrapeResult, _find_video_file, refuse_unwritten_sheet
 from personalscraper.scraper._writeback import (
     keep_former_apart,
@@ -44,7 +46,7 @@ from personalscraper.text_utils import canonical_name
 from personalscraper.written_files import WrittenFiles
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.api.metadata.tmdb import TMDBClient
@@ -79,6 +81,35 @@ def _original_title(movie_data: MediaDetails | dict[str, Any]) -> str | None:
     if isinstance(movie_data, dict):
         return movie_data.get("original_title")
     return movie_data.original_title
+
+
+def _runtime(movie_data: MediaDetails | dict[str, Any]) -> float | None:
+    """How long a film runs, by its provider.
+
+    Args:
+        movie_data: The provider's details.
+
+    Returns:
+        Its minutes; ``None`` when they say none.
+    """
+    minutes = movie_data.get("runtime") if isinstance(movie_data, dict) else movie_data.runtime_minutes
+    return float(minutes) if isinstance(minutes, (int, float)) and minutes > 0 else None
+
+
+def _held(result: ScrapeResult, reason: StepReason) -> ScrapeResult:
+    """End a film's scrape on a video that is not the whole film.
+
+    Args:
+        result: The scrape's result.
+        reason: What the video is.
+
+    Returns:
+        The result, refused.
+    """
+    result.action = "error"
+    result.error = f"Not the whole film: {reason.params['file']} ({reason.params['cause']})"
+    result.refusal = reason
+    return result
 
 
 def _is_tmdb(provider: object) -> bool:
@@ -596,6 +627,15 @@ class MovieServiceMixin:
             else canonical_name(resolved_title)
         )
 
+        # WHOLE, OR LEFT AS IT CAME: renamed, a bonus or one disc of two would bear the film's name and take the
+        # place of the film the library holds. Only a staged folder is asked: a filed film is what it is.
+        # A part joins its folder first: the others may be waiting there.
+        told = (title, resolved_title, match.api_title, _original_title(movie_data))
+        read_videos = partial(film_videos, titles=told, years=(match.api_year, year), runtime=_runtime(movie_data))
+        videos = read_videos(movie_dir) if self._is_staged(movie_dir) else FilmVideos()
+        if videos.held is not None and videos.held.params["cause"] != Piece.PART:
+            return _held(result, videos.held)
+
         # Rename the folder to its canonical name via the shared rename block
         # (rename_service — NFC-aware, case-safe, merge-on-collision). Save the
         # old title first so stale artwork/NFO from before the rename can be
@@ -625,9 +665,13 @@ class MovieServiceMixin:
             if staged:
                 self._clean_stale(movie_dir, old_title, title)
 
+        if videos.held is not None and (videos := read_videos(movie_dir)).held is not None:
+            return _held(result, videos.held)
+
         # R-1: a second root video goes only after this pass's proven merge, never a part file; with
         # several left, none is renamed (which one is « the film » is not known).
-        single_root_video = settle_root_videos(
+        in_parts = self._named_in_parts(movie_dir, title, videos.parts, result)
+        single_root_video = not in_parts and settle_root_videos(
             movie_dir,
             result,
             staged=staged,
@@ -668,7 +712,7 @@ class MovieServiceMixin:
                     given.note(found, video_file)
             if single_root_video and staged:
                 naming(video=new_video if self.dry_run else video_file)
-            if staged:
+            if staged and not in_parts:
                 attach_film_subtitles(movie_dir, new_video if self.dry_run else video_file, **known)
 
             from personalscraper.scraper import scraper as scraper_api  # noqa: PLC0415
@@ -768,6 +812,24 @@ class MovieServiceMixin:
 
         result.action = "scraped"
         return result
+
+    def _named_in_parts(self, movie_dir: Path, title: str, parts: Sequence[Path], result: ScrapeResult) -> bool:
+        """Name the parts of a film in several files, when the folder holds them and nothing else.
+
+        Args:
+            movie_dir: The film's folder, renamed.
+            title: The film's title.
+            parts: Its parts in order, as they were before that rename; none for a film in one file.
+            result: The scrape's result, given what could not be renamed.
+
+        Returns:
+            Whether the film is in parts: its folder holds several videos, and rightly so.
+        """
+        there = [movie_dir / part.name for part in parts] if not self.dry_run else list(parts)
+        if not there or {one.name for one in root_feature_videos(movie_dir)} != {one.name for one in there}:
+            return False
+        name_parts(there, self.patterns.format("movie_video", Title=title), result, dry_run=self.dry_run)
+        return True
 
     def _apply_movie_external_ids(
         self,

@@ -205,10 +205,10 @@ def _codes(result: ScrapeResult) -> set[StepReasonCode]:
 @pytest.mark.parametrize(
     ("older", "newer"),
     [
-        ("Kill.Bill.CD1.avi", "Kill.Bill.CD2.avi"),
+        ("Kill.Bill.CD1.avi", "Kill.Bill.CD3.avi"),
         ("Kill.Bill.1080p.mkv", "Kill.Bill.720p.mkv"),
     ],
-    ids=["two-part-release", "two-releases-no-merge"],
+    ids=["a-part-missing", "two-releases-no-merge"],
 )
 def test_two_root_videos_with_no_merge_both_stay_with_a_reason(
     tmp_path: Path, mock_registry: MagicMock, test_config: Config, older: str, newer: str
@@ -226,7 +226,8 @@ def test_two_root_videos_with_no_merge_both_stay_with_a_reason(
 
     assert {p.name for p in folder.iterdir() if p.suffix in {".mkv", ".avi"}} == {older, newer}
     assert _root_payloads(folder) == {b"OLDER", b"NEWER"}
-    assert StepReasonCode.SCRAPE_ROOT_VIDEOS_KEPT in _codes(result)
+    said = result.refusal.code if result.refusal is not None else None
+    assert {StepReasonCode.SCRAPE_ROOT_VIDEOS_KEPT, StepReasonCode.SCRAPE_PIECE_HELD} & {*_codes(result), said}
     assert [row for row in journal.rows if row["op"] == "delete"] == []
 
 
@@ -321,7 +322,9 @@ def test_a_proven_merge_never_removes_a_part_file(
     result = _forced(_scraper(mock_registry, test_config, RecordingJournal()), source, "Origines", 2018)
 
     assert _root_payloads(target) == {b"PART1", b"PART2"}
-    assert StepReasonCode.SCRAPE_ROOT_VIDEOS_KEPT in _codes(result)
+    # All its parts are there: one film, named as Plex joins them.
+    assert {(target / f"Origines - cd{n}.mkv").read_bytes() for n in (1, 2)} == {b"PART1", b"PART2"}
+    assert result.error is None
 
 
 # --- R-2 / R-10: a merge needs both ids read and equal ---------------------------------------------------------

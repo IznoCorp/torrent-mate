@@ -39,6 +39,9 @@ const NOT_EXTRACTED = "step.clean.extract_failed";
 /** The codes of one image not in place, or taken from the video: its `part` and its `cause` are worded. */
 const IMAGES: readonly string[] = ["step.scrape.image_missing", "step.scrape.image_stand_in", "step.scrape.image_unread"];
 
+/** The codes that say how long a file is, beside the work it was taken for. */
+const LENGTHS: readonly string[] = ["step.scrape.piece_held", "step.dispatch.shorter_kept"];
+
 /** The code of a trailer that did not come: its `cause` and its next try are worded. */
 const TRAILER_MISSING = "step.trailers.missing";
 
@@ -124,6 +127,14 @@ export function reasonInWords(reason: StepReason): string {
   if (reason.code === NOT_EXTRACTED) {
     const own = `reasons.archiveCause.${String(reason.params.cause)}`;
     values.causeSaid = i18next.t(i18next.exists(own) ? own : "reasons.archiveCause.unknown");
+  }
+  // A PIECE, OR A COPY MUCH SHORTER, says both lengths, or which one nothing gives.
+  if (LENGTHS.includes(reason.code)) {
+    const own = `reasons.pieceCause.${String(reason.params.cause)}`;
+    if (i18next.exists(own)) values.causeSaid = i18next.t(own);
+    const known = [reason.params.minutes, reason.params.expected].map((one) => typeof one === "number");
+    const which = known[0] ? (known[1] ? "both" : "minutes") : known[1] ? "expected" : "none";
+    values.lengthsSaid = i18next.t(`reasons.lengths.${which}`, reason.params);
   }
   // AN IMAGE NOT IN PLACE says which one, and what kept it from being.
   if (IMAGES.includes(reason.code)) {

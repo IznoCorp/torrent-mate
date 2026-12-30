@@ -59,11 +59,13 @@ if TYPE_CHECKING:
 # SCRAPER-11) so the movie/TV scrape entry points call ``recover_artwork``
 # directly, dropping two ``Callable`` cross-mixin contracts.
 
-from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_trailers_folder, is_sample_path
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_trailers_folder, is_extras_path, is_sample_path
 from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.nfo_utils import extract_nfo_metadata
 from personalscraper.owed import note_unread_titles
 from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
+from personalscraper.scraper._extras import lift_extras
+from personalscraper.scraper._pieces import episode_pieces, whole_copies
 from personalscraper.scraper.episode_manager import (
     LEFT_BY_A_RENAME,
     _extract_season_episode,
@@ -72,6 +74,7 @@ from personalscraper.scraper.episode_manager import (
     match_episode_files,
     may_be_another_special,
     rename_episodes,
+    title_after_episode,
 )
 from personalscraper.scraper.existing_validator_drift import (
     _episode_nfo_has_canonical_uniqueid,
@@ -247,6 +250,11 @@ class ExistingValidatorMixin:
                     alike = [one for one in copies if not _another_special(filed, one)]
                     # Only the newest root copy replaces the organised one, once (R-3): the listing order is no
                     # date, and a second replace would set aside the copy just filed. The others stay at the root.
+                    # Nor one that is no whole episode: a bonus, a part, a copy much shorter than the one filed.
+                    named = {key: {"title": title_after_episode(filed.stem)}}
+                    pieces = episode_pieces(alike, named)
+                    alike = [one for one in alike if one not in pieces.held and one not in pieces.parts]
+                    alike = whole_copies(alike, filed)
                     newest = _newest_root_copy(alike) if alike else None
                     if newest is not None and _replace_organised_episode(
                         filed, newest, show_dir, self._journal, dry_run=self.dry_run
@@ -369,8 +377,20 @@ class ExistingValidatorMixin:
                 _cfg is None or _cfg.metadata.episode_scraping_policy.allow_synthetic_rename_on_unmatched
             )
             root_moved: dict[Path, dict[str, Any]] = {}
+            # A PIECE IS NO COPY: taken for one, a bonus took the episode's place, and of two parts the older went.
+            pieces = episode_pieces([one for files in root_new.values() for one in files], root_api_episodes)
+            if reasons is not None:
+                reasons.extend(pieces.held.values())
+            if pieces.parts:
+                root_moved = self._file_parts(show_dir, list(pieces.parts), root_api_episodes)
+                repaired = bool(root_moved)
+            aside = {*pieces.held, *pieces.parts}
+            root_new = {key: [one for one in files if one not in aside] for key, files in root_new.items()}
             for (s_num, e_num), candidates in (
-                (key, group) for key, files in root_new.items() for group in group_by_words(files)
+                (key, whole_copies(group))
+                for key, files in root_new.items()
+                if files
+                for group in group_by_words(files)
             ):
                 # Built before the move: it reads which root copy is filed, and under what name.
                 sheets = _build_root_moved_map({(s_num, e_num): candidates}, root_api_episodes, show_dir, self.patterns)
@@ -395,6 +415,26 @@ class ExistingValidatorMixin:
             log.warning("repair_root_episodes_failed", show=show_dir.name, exc_info=True, error=str(e))
 
         return repaired
+
+    def _file_parts(
+        self, show_dir: Path, parts: list[Path], episodes: dict[tuple[int, int], dict[str, Any]]
+    ) -> dict[Path, dict[str, Any]]:
+        """File the parts of whole episodes from the show's root into their seasons.
+
+        Args:
+            show_dir: The show's folder.
+            parts: Them.
+            episodes: The provider's episodes.
+
+        Returns:
+            What :meth:`_generate_episode_nfos` takes for them; empty when none is an episode it lists.
+        """
+        matched = match_episode_files(parts, episodes, allow_synthetic_rename=False)
+        if matched:
+            seasons = [{"season_number": one, "episode_number": 0} for one in {m["season"] for m in matched.values()}]
+            create_season_dirs(show_dir, seasons, self.patterns, self.dry_run)
+            rename_episodes(matched, show_dir, self.patterns, self.dry_run)
+        return matched
 
     def _repair_artwork(self, show_dir: Path, reasons: list[StepReason] | None = None) -> bool:
         """Organise unstructured episodes from non-season subdirectories.
@@ -422,6 +462,7 @@ class ExistingValidatorMixin:
             and ".actors" not in f.relative_to(show_dir).parts
             and not in_trailers_folder(show_dir, f)
             and not is_sample_path(show_dir, f)
+            and not is_extras_path(show_dir, f)
         )
 
         if not unorganized:
@@ -504,12 +545,16 @@ class ExistingValidatorMixin:
             allow_synthetic_rename = (
                 _cfg is None or _cfg.metadata.episode_scraping_policy.allow_synthetic_rename_on_unmatched
             )
+            held: dict[Path, StepReason] = {}
             matched = match_episode_files(
                 unorganized,
                 api_episodes,
                 allow_synthetic_rename=allow_synthetic_rename,
                 provider_seasons=_provider_season_numbers(show_data),
+                pieces=held,
             )
+            if reasons is not None:
+                reasons.extend(held.values())
             if not matched:
                 return False
 
@@ -525,6 +570,8 @@ class ExistingValidatorMixin:
             )
             if count > 0:
                 log.info("repair_episodes_organized", count=count, show=show_dir.name)
+            if not self.dry_run and self._is_staged(show_dir):
+                lift_extras(show_dir)
             self._generate_episode_nfos(matched, show_dir, show_data, reasons=reasons)
             return count > 0
         except (OSError, ConnectionError, TimeoutError, ValueError, KeyError) as e:

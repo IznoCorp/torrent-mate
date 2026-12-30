@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import episode_nfo_usable_or_unreadable, read_episode_nfo_roots
 from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
-from personalscraper.scraper.episode_manager import episode_file_stem
+from personalscraper.scraper.episode_manager import episode_file_stem, titled_with_part
 from personalscraper.scraper.nfo_generator import NFOGenerator
 from personalscraper.written_files import WrittenFiles
 
@@ -180,13 +180,13 @@ class TvServiceNfoMixin:
                 continue
 
             season_dir_name = self.patterns.format("season_dir", Season=season)
-            new_stem = episode_file_stem(self.patterns, season, episode, api_title)
+            new_stem = episode_file_stem(self.patterns, season, episode, titled_with_part(info))
             nfo_path = show_dir / season_dir_name / f"{new_stem}.nfo"
             thumb_name = self.patterns.format(
                 "episode_thumb",
                 Season=season,
                 Episode=episode,
-                EpisodeTitle=api_title,
+                EpisodeTitle=titled_with_part(info),
             )
             thumb_path = show_dir / season_dir_name / thumb_name
 
@@ -299,7 +299,7 @@ class TvServiceNfoMixin:
         ep_end = info["episode_end"]
         api_title = info["api_title"]
         season_dir_name = self.patterns.format("season_dir", Season=season)
-        new_stem = episode_file_stem(self.patterns, season, ep_start, api_title, ep_end)
+        new_stem = episode_file_stem(self.patterns, season, ep_start, titled_with_part(info), ep_end)
         nfo_path = show_dir / season_dir_name / f"{new_stem}.nfo"
         if _existing_nfo_verdict(nfo_path, season, ep_start, reasons) is not False:
             return warnings

@@ -25,6 +25,7 @@ _CATEGORY_PARAMS = frozenset({"category"})
 _CAUSE_GROUPS = {
     StepReasonCode.CLEAN_EXTRACT_FAILED: "archiveCause",
     StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED: "identityCause",
+    StepReasonCode.SCRAPE_PIECE_HELD: "pieceCause",
     StepReasonCode.SCRAPE_NFO_FAILED: "sheetCause",
     StepReasonCode.SCRAPE_FORMER_LEFT: "sheetCause",
     StepReasonCode.SCRAPE_IMAGE_MISSING: "imageCause",
@@ -36,6 +37,9 @@ _CAUSE_GROUPS = {
 _IMAGE_CODES = frozenset(
     {StepReasonCode.SCRAPE_IMAGE_MISSING, StepReasonCode.SCRAPE_IMAGE_STAND_IN, StepReasonCode.SCRAPE_IMAGE_UNREAD}
 )
+
+#: The codes whose sentence gives two lengths, each one or the other possibly unknown.
+_LENGTH_CODES = frozenset({StepReasonCode.SCRAPE_PIECE_HELD, StepReasonCode.DISPATCH_SHORTER_KEPT})
 
 #: Check names are the ids ``--check`` takes, so the command line says them as they come.
 _CHECK_PARAMS = frozenset({"check", "checks"})
@@ -123,6 +127,23 @@ def _params_in_words(params: dict[str, ReasonParam]) -> dict[str, Any]:
     return values
 
 
+def _lengths_in_words(params: dict[str, ReasonParam]) -> str:
+    """Say how long a file is beside what it was compared to.
+
+    Args:
+        params: The reason's: ``minutes``, ``expected``, each absent when nothing says it.
+
+    Returns:
+        Both lengths, the one known, or that none is.
+    """
+    known = (
+        "both"
+        if {"minutes", "expected"} <= params.keys()
+        else next((k for k in ("minutes", "expected") if k in params), "none")
+    )
+    return t(f"{NAMESPACE}.lengths.{known}", minutes=str(params.get("minutes")), expected=str(params.get("expected")))
+
+
 def _trailer_in_words(reason: StepReason, values: dict[str, Any]) -> str:
     """Say why a trailer did not come, and when it is asked for again.
 
@@ -153,6 +174,8 @@ def reason_in_words(reason: StepReason) -> str:
     values = _params_in_words(reason.params)
     if (group := _CAUSE_GROUPS.get(reason.code)) is not None:
         values["causeSaid"] = _cause_in_words(group, reason.params.get("cause"))
+    if reason.code in _LENGTH_CODES:
+        values["lengthsSaid"] = _lengths_in_words(reason.params)
     if reason.code in _IMAGE_CODES:
         values["partSaid"] = t(f"{NAMESPACE}.part.{reason.params.get('part')}", **values)
     if reason.code is StepReasonCode.SCRAPE_DETAILS_FAILED:

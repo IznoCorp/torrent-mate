@@ -218,6 +218,11 @@
       "found_detail": "path ids (first 10): {{ids}}",
       "unverified": "{{disks}}: disk not verified, its paths were not checked"
     },
+    "short_works": {
+      "table_missing": "Index tables missing (database older than the migrations)",
+      "none": "No video far shorter than its work",
+      "found": "{{number}} video(s) far shorter than their work: a bonus, a part alone or a cut-off copy"
+    },
     "repair_queue": {
       "table_missing": "repair_queue table missing (pre-migration DB)",
       "ok": "repair_queue pending = {{number}} ({{limit}})",

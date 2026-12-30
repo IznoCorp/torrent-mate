@@ -122,6 +122,7 @@
       "episodes_not_renamed_other": "{{name}}: {{count}} episodes not renamed",
       "episodes_unmatched": "{{name}}: episodes not recognised — {{filesSaid}}",
       "episode_coverage_unknown": "{{name}}: file(s) kept under their name — the episodes they hold could not be read from that name: {{filesSaid}}",
+      "piece_held": "{{name}}: not filed, {{file}} {{causeSaid}} ({{lengthsSaid}}). Nothing was replaced.",
       "medium_gone": "{{name}}: deleted from the library in the meantime, there was nothing left to rescrape",
       "folder_unreadable": "{{name}}: its folder could not be read on the disks (a disk is absent, or the folder is missing). Nothing was changed.",
       "folder_removed": "{{name}}: its folder is no longer on the disks, so the library took it off its list. Nothing was changed.",
@@ -191,6 +192,7 @@
       "replace_identity_conflict": "{{name}}: not replaced, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
       "merge_identity_conflict": "{{name}}: not merged, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
       "identity_unverified": "{{name}}: not filed, {{causeSaid}}",
+      "shorter_kept": "{{name}}: not filed, what arrived is much shorter than {{file}}, already in the library ({{lengthsSaid}}). Both are kept. To take the arrival, delete the other from its page, then relaunch.",
       "merge_landing_kept": "{{name}}: not filed, {{path}} holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
       "folder_unlisted": "{{name}}: not filed, {{path}} could not be read whole: what it holds is unknown",
       "existing_copy_unknown": "{{name}}: not filed, disk {{disk}} could not be read and an existing copy may live there",
@@ -232,6 +234,18 @@
     "no_common_provider": "the folder to file and the one already in place have no provider id in common, so nothing proves they are the same title. Nothing was touched.",
     "unknown": "the identity of the folder in place could not be verified"
   },
+  "pieceCause": {
+    "bonus": "is a bonus, not the work itself",
+    "part": "is only a part of the work; it will be filed once all its parts are there",
+    "short": "is far too short to be the whole work",
+    "unknown": "is far too short to be the whole work"
+  },
+  "lengths": {
+    "both": "{{minutes}} min, against {{expected}} min expected",
+    "minutes": "{{minutes}} min, expected length unknown",
+    "expected": "length unreadable, against {{expected}} min expected",
+    "none": "lengths unknown"
+  },
   "short": {
     "step": {
       "folder_lost": {
@@ -264,6 +278,9 @@
           "staged_no_id": "folder to file with no readable id",
           "no_common_provider": "no id in common with the folder in place",
           "unknown": "identity of the folder in place not verified"
+        },
+        "shorter_kept": {
+          "unknown": "much shorter than the copy already in place"
         }
       },
       "scrape": {
@@ -317,6 +334,12 @@
         },
         "library_folder_taken": {
           "unknown": "another folder already bears this name; settle it first, or change the identity"
+        },
+        "piece_held": {
+          "bonus": "a bonus, not the work itself",
+          "part": "a part alone, the others are missing",
+          "short": "far too short to be the whole work",
+          "unknown": "this file is not the whole work"
         }
       }
     }
