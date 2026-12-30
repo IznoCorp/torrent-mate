@@ -124,16 +124,27 @@ export function nextEpisodeDay(follow: FollowSubject): string | null {
 }
 
 /**
- * What a film that is not out yet says: « Sortie prévue le 12 mars 2027 », or « Annoncé, date inconnue ».
+ * What a film that is not out yet says: « Sortie prévue le 12 mars 2027 », « Annoncé, date inconnue », or that its date
+ * was not read yet: « inconnue » would say the provider was asked and names none.
  *
  * @param subject The follow, or the queue's card: what the server serves of the release.
  * @returns The words.
  */
-export function awaitedReleaseLabel(subject: { releaseDate?: string | null }): string {
+export function awaitedReleaseLabel(subject: { releaseDate?: string | null; releaseUnread?: boolean }): string {
   const date = dateLabel(subject.releaseDate);
   return date === null
-    ? i18next.t("screens.acquisition.releaseUndated")
+    ? i18next.t(subject.releaseUnread === true ? "screens.acquisition.releaseUnread" : "screens.acquisition.releaseUndated")
     : i18next.t("screens.acquisition.releaseOn", { date });
+}
+
+/**
+ * The same of a film no date is known for, as a sentence of its card.
+ *
+ * @param subject The follow, or the queue's card.
+ * @returns The sentence: the provider names no date, or nobody asked it yet.
+ */
+export function awaitedUndatedSentence(subject: { releaseUnread?: boolean }): string {
+  return i18next.t(subject.releaseUnread === true ? "surfaces.card.awaitedUnread" : "surfaces.card.awaitedUndated");
 }
 
 /**
@@ -321,7 +332,7 @@ export function askLine(counts: NonNullable<Follow["askCounts"]>, refusals?: Fol
  * @returns The sentence, or null while the schedule is unread.
  */
 export function nextSearchSentence(
-  follow: Pick<Follow, "nextSearchAt" | "releaseDate"> & { status?: string; releaseUndated?: boolean },
+  follow: Pick<Follow, "nextSearchAt" | "releaseDate"> & { status?: string; releaseUndated?: boolean; releaseUnread?: boolean },
   fire: string | null | undefined,
 ): string | null {
   // NO PASS TAKES A PAUSED FOLLOW: an hour promised there was never kept. A film not out yet says its date, paused or
@@ -330,7 +341,7 @@ export function nextSearchSentence(
     if (follow.releaseDate != null)
       return i18next.t("surfaces.card.awaitedRelease", { date: dateLabel(follow.releaseDate) ?? follow.releaseDate });
     const paused = i18next.t("screens.acquisition.noSearchWhilePaused");
-    return follow.releaseUndated === true ? `${i18next.t("surfaces.card.awaitedUndated")} ${paused}` : paused;
+    return follow.releaseUndated === true ? `${awaitedUndatedSentence(follow)} ${paused}` : paused;
   }
   // A FILM WHOSE RELEASE IS AHEAD IS NOT SEARCHED BEFORE IT (row 813): no hour is promised, the wait is said.
   // ONE ANNOUNCED WITH NO DATE NEITHER: the pass leaves it alone until its provider dates it or says it is out.
@@ -354,7 +365,7 @@ export function nextSearchSentence(
  */
 export function askSentence(
   follow: Pick<Follow, "askCounts" | "nextSearchAt" | "releaseDate">
-    & Partial<Pick<Follow, "searchRefusals">> & { status?: string; releaseUndated?: boolean },
+    & Partial<Pick<Follow, "searchRefusals">> & { status?: string; releaseUndated?: boolean; releaseUnread?: boolean },
   fire: string | null | undefined,
 ): string | null {
   const line = follow.askCounts === undefined ? null : askLine(follow.askCounts, follow.searchRefusals);

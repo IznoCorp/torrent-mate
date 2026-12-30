@@ -45,6 +45,7 @@ from personalscraper.core.media_types import (
 )
 from personalscraper.core.path_forms import fold_text
 from personalscraper.core.sqlite import connect_read_only
+from personalscraper.core.visible_text import visible
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy, find_provider_id_duplicates, item_copies
 from personalscraper.indexer.episode_files import EpisodeFile, UnplacedFile, episode_files, unplaced_files
 from personalscraper.indexer.merkle import BULK_CHANGE_FROZEN_EVENT
@@ -658,6 +659,8 @@ def french_key(title: str) -> tuple[str, str]:
     Returns:
         ``(folded without its article, NFC casefolded)``.
     """
+    # A folder filed before the providers' texts were cleaned may open on a character nobody sees.
+    title = visible(title)
     return _LEADING_ARTICLE.sub("", fold(title), count=1), unicodedata.normalize("NFC", title).casefold()
 
 

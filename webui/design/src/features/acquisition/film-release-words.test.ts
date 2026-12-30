@@ -22,6 +22,14 @@ describe("a film whose release is ahead", () => {
     expect(awaitedReleaseLabel({})).toBe("Annoncé, date inconnue"); // french-ok: the catalogue's own words, asserted
   });
 
+  // The four films carried from v0 (2026-12-30): « date inconnue » was said of dates nobody had asked for.
+  it("says a date nobody read yet is not read, never unknown", () => {
+    const unread = { releaseUndated: true, releaseUnread: true };
+    expect(followStatusLabel(film(unread))).toBe("Annoncé, date pas encore lue"); // french-ok: the catalogue's own words, asserted
+    expect(awaitedReleaseLabel(unread)).toBe("Annoncé, date pas encore lue"); // french-ok: the catalogue's own words, asserted
+    expect(nextSearchSentence({ status: "disabled", ...unread }, null)).toMatch(/^Annoncé, date pas encore lue/); // french-ok: the catalogue's own words, asserted
+  });
+
   it("promises no search before the release, whatever the scheduler's next fire", () => {
     const fire = "2026-12-26T15:40:00Z";
     expect(nextSearchSentence({ releaseDate: "2027-03-12" }, fire)).toBe("Pas de recherche automatique avant la sortie."); // french-ok: the catalogue's own words, asserted

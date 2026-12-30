@@ -82,12 +82,12 @@ function pastGrab(card: { ladder?: readonly { rung: string; state: string }[] | 
  * @returns The sentence, or null where a search has concluded or nothing says otherwise.
  */
 export function unsearchedSentence(
-  awaited: { releaseDate?: string; releaseUndated?: boolean } | null, searches: number | undefined, t: TFunction,
+  awaited: { releaseDate?: string; releaseUndated?: boolean; releaseUnread?: boolean } | null, searches: number | undefined, t: TFunction,
   unconcluded: string | null = null,
 ): string | null {
   if (awaited !== null && awaitsRelease(awaited)) {
     return awaited.releaseDate === undefined
-      ? t("screens.releases.notReleasedUndated")
+      ? t(awaited.releaseUnread === true ? "screens.releases.notReleasedUnread" : "screens.releases.notReleasedUndated")
       : t("screens.releases.notReleased", { date: dateLabel(awaited.releaseDate) ?? awaited.releaseDate });
   }
   if (unconcluded !== null) return unconcluded;

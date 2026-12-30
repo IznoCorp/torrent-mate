@@ -2816,6 +2816,8 @@ export interface components {
             releaseDate?: string;
             /** @description the film is announced with no release date, and the request waits on a search. Left out otherwise (row 813) */
             releaseUndated?: boolean;
+            /** @description beside `releaseUndated`: the provider was not asked for the film's date yet, so the card says it is not read rather than unknown. Left out otherwise */
+            releaseUnread?: boolean;
             /** @description every episode or video its staged folder holds (`S01E01`, `S01E03-E05`, a file's name), when the folder holds more than this card's release: an act on the folder takes them all. `season` and `episode` stay those of this card's journey. Left out otherwise */
             folderHolds?: string[];
             /** @description what its files really hold, once its verification read them, where that differs from what was asked or announced, or cannot be said. Left out otherwise */
@@ -3043,6 +3045,8 @@ export interface components {
             releaseDate?: string;
             /** @description the provider announces the film and names no release date for it: the card says « annoncé, date inconnue ». Left out otherwise (row 813) */
             releaseUndated?: boolean;
+            /** @description beside `releaseUndated`: the provider was not asked for the film's date yet (a follow carried from an older version, until the next detection), so the card says it is not read rather than unknown. Left out otherwise */
+            releaseUnread?: boolean;
             /** @description a film the application filed since it was asked, that no request seeks any more: deleted from the library it is not searched again, and its follow ends. The deletion's confirmation says so. Left out otherwise. */
             filedSinceAsked?: boolean;
             /** @description the follow rule that asked for it, told to the rule's account and to a holder of `acquisition.see.others`. Left out when a person asked for it directly. */

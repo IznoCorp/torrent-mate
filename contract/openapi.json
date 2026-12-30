@@ -12334,6 +12334,10 @@
             "type": "boolean",
             "description": "the film is announced with no release date, and the request waits on a search. Left out otherwise (row 813)"
           },
+          "releaseUnread": {
+            "type": "boolean",
+            "description": "beside `releaseUndated`: the provider was not asked for the film's date yet, so the card says it is not read rather than unknown. Left out otherwise"
+          },
           "folderHolds": {
             "type": "array",
             "items": {
@@ -13004,6 +13008,10 @@
           "releaseUndated": {
             "type": "boolean",
             "description": "the provider announces the film and names no release date for it: the card says « annoncé, date inconnue ». Left out otherwise (row 813)"
+          },
+          "releaseUnread": {
+            "type": "boolean",
+            "description": "beside `releaseUndated`: the provider was not asked for the film's date yet (a follow carried from an older version, until the next detection), so the card says it is not read rather than unknown. Left out otherwise"
           },
           "filedSinceAsked": {
             "type": "boolean",
