@@ -346,6 +346,8 @@ def test_from_the_sort_to_the_library_neither_is_lost(
     The match takes the undated folder for the 2005 show, as TVDB's does, and a dated one for the show of its year.
     """
     staging = test_config.paths.staging_dir
+    # The machine's own free space decides nothing here.
+    test_config.thresholds.min_free_space_disk_gb = 0
     for disk in test_config.disks:
         Path(disk.path).mkdir(parents=True, exist_ok=True)
     if held:
