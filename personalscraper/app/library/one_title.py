@@ -1,4 +1,4 @@
-"""The one title a medium is said with on every screen (row 811).
+"""The one title a medium is said with on every screen (row 811), and the poster its folder holds.
 
 A follow keeps the provider's title of the day it was asked; the library says the title its NFO names
 (what the folder and Plex say). The two differ for one medium (« Pinky and the Brain » in Suivis,
@@ -10,6 +10,9 @@ language. The rule is applied where a read composes its answer (the follows, the
 torrents, the obligations, the discovery's reasons): no stored row is rewritten, so a medium that leaves the
 library reads its follow's title again, and the trackers are still searched under the follow's own titles.
 
+Its poster goes by the same rule: once the folder holds its file, the one Plex shows, a follow, a queue card and a
+torrent draw that file, as the library's tile does, and no longer the address kept when the medium was asked.
+
 The library is read through ``LibraryIndex.reader()`` → ``LibraryReader.live_items()`` (the rows holding
 live files, identified), never ``library.db`` by SQL here. An index that cannot be read hides no screen:
 every title then reads its fallback, and the failure is logged once per read.
@@ -20,8 +23,10 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
+from personalscraper.app.library.poster import poster_of_medium
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -65,13 +70,19 @@ class _Index(Protocol):
 class TitleBook:
     """The library's titles as one read of the application sees them, by kind and provider id."""
 
-    def __init__(self, titles: Mapping[tuple[str, str, str], str]) -> None:
-        """Hold the titles.
+    def __init__(
+        self,
+        titles: Mapping[tuple[str, str, str], str],
+        posters: Mapping[tuple[str, str, str], str] = MappingProxyType({}),
+    ) -> None:
+        """Hold the titles and the posters.
 
         Args:
             titles: ``{(kind, provider, id as text): title}`` of the media the library holds.
+            posters: The address of the poster file of those whose folder holds one, by the same keys.
         """
         self._titles = titles
+        self._posters = posters
 
     def held(self, ref: MediaRef | None, kind: MediumKind | None) -> str | None:
         """The library's title of a medium, when the library holds it.
@@ -83,6 +94,32 @@ class TitleBook:
         Returns:
             The title, or ``None`` when the library holds no row of that kind under one of the ids.
         """
+        return self._found(self._titles, ref, kind)
+
+    def poster(self, ref: MediaRef | None, kind: MediumKind | None) -> str | None:
+        """The address of the poster file a medium's library folder holds.
+
+        Args:
+            ref: The medium's provider ids; ``None`` names nothing.
+            kind: ``"movie"`` or ``"show"``; ``None`` tries a show, then a film.
+
+        Returns:
+            The address, or ``None`` when no folder of that medium holds one.
+        """
+        return self._found(self._posters, ref, kind)
+
+    @staticmethod
+    def _found(held: Mapping[tuple[str, str, str], str], ref: MediaRef | None, kind: MediumKind | None) -> str | None:
+        """Look a medium up by each of its ids.
+
+        Args:
+            held: What is looked in.
+            ref: The medium's provider ids.
+            kind: Its kind, if known.
+
+        Returns:
+            What is held of it, or ``None``.
+        """
         if ref is None:
             return None
         ids = {"tvdb": ref.tvdb_id, "tmdb": ref.tmdb_id, "imdb": ref.imdb_id}
@@ -91,9 +128,9 @@ class TitleBook:
                 value = ids[provider]
                 if value is None:
                     continue
-                title = self._titles.get((one, provider, str(value)))
-                if title:
-                    return title
+                found = held.get((one, provider, str(value)))
+                if found:
+                    return found
         return None
 
     def of(self, ref: MediaRef | None, kind: MediumKind | None, fallback: str) -> str:
@@ -163,10 +200,14 @@ class OneTitle:
             log.warning("app.library.one_title.index_unread", exc_info=True)
             return NO_LIBRARY_TITLES
         titles: dict[tuple[str, str, str], str] = {}
+        posters: dict[tuple[str, str, str], str] = {}
         # The most recently added row first: an older row of the same id does not replace it.
         for item in items:
-            if not item.title:
-                continue
+            poster = poster_of_medium(item.kind, item.ids, item.has_local_poster, None)
             for provider, value in item.ids.items():
-                titles.setdefault((item.kind, provider, str(value)), item.title)
-        return TitleBook(titles)
+                key = (item.kind, provider, str(value))
+                if item.title:
+                    titles.setdefault(key, item.title)
+                if poster is not None:
+                    posters.setdefault(key, poster)
+        return TitleBook(titles, posters)

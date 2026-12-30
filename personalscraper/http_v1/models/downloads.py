@@ -9,6 +9,7 @@ from typing import Annotated, Final, Literal
 
 from pydantic import WithJsonSchema
 
+from personalscraper.app.library.poster import poster_of_medium
 from personalscraper.app.trackers.downloads import (
     CrossSeedQuota,
     Download,
@@ -22,7 +23,6 @@ from personalscraper.app.trackers.removal import KeptBecause, Removal
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.acquisition_reads import ProviderIdsOrNull, ids_of
 from personalscraper.http_v1.models.cards import ReplacementWithheldModel
-from personalscraper.http_v1.models.media import poster_of_medium
 from personalscraper.http_v1.models.ratio_measures import RatioCostModel
 
 #: The contract's nullable ``satisfiedBy``: written as the contract writes a nullable enum.
@@ -206,13 +206,14 @@ class DownloadDeferralModel(ContractModel):
 
 
 def _poster(download: Download) -> str | None:
-    """The poster an entry's card draws: its follow's, else what the library's tile of the medium draws.
+    """The poster an entry's card draws: the read's, else what the library's tile of the medium draws.
 
     Args:
         download: The entry.
 
     Returns:
-        The follow's poster; else :func:`poster_of_medium` over what the library holds; else ``None``.
+        The folder's or the follow's, as the read names it; else :func:`poster_of_medium` over what the
+        library holds; else ``None``.
     """
     if download.poster is not None:
         return download.poster

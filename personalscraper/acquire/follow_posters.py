@@ -1,11 +1,9 @@
 """The poster each follow holds, read by the medium it names.
 
-A follow's poster is resolved by the application's provider clients, in the metadata language
-(``scraper.language``), and kept on its ``followed_series`` row, which stays after the follow is removed.
-The library folder's poster file is taken in the artwork language (``scraper.artwork_language``, the
-medium's own by default), which may differ: one film was drawn with two posters, the folder's on its
-library tile and the follow's on its torrent card. The follow's is the one both draw; the folder's file
-stands in where no follow holds one.
+A follow's poster is chosen when it is asked, by the rule the scrape files one with
+(``scraper.artwork_language``), and kept on its ``followed_series`` row, which stays after the follow is removed.
+It is the poster of a medium no folder holds yet. Once the folder holds its file, which Plex shows, every
+screen draws that file: a tile drawing one and a torrent card the other gave one film two posters.
 
 Read-only and fail-soft: a store that is absent, locked or older than the columns read answers nothing,
 and every screen then draws the folder's file.

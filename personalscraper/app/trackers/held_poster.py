@@ -1,9 +1,9 @@
 """What the library holds of a torrent's medium: what to draw it with, and which one its filed folder is.
 
-The library's tile draws a medium from three sources, in one order (``poster_of_medium``): the poster a
-follow of it holds, its folder's poster file, the provider URL its NFO names. A torrent card draws its
-follow's poster; without one it reads the same three here, so the card and the tile of one medium draw
-one poster.
+The library's tile draws a medium from three sources, in one order (``poster_of_medium``): its
+folder's poster file, the poster a follow of it holds, the provider URL its NFO names. A torrent card draws
+the first two; without either it reads the same three here, so the card and the tile of one medium draw one
+poster.
 
 A torrent no acquisition and no journey names (filed before they were kept) is named by the folder its seeding
 record says it was filed in.

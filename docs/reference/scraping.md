@@ -208,6 +208,12 @@ One chain for films, shows, seasons and episodes (`scraper/artwork.py`, `scraper
 3. a frame of the video (`scraper/video_frame.py`, ffmpeg), which carries the application's mark in a JPEG comment: a real
    image replaces it at the next scrape or repair.
 
+**One poster on every screen.** Once the folder holds its poster file, the one Plex shows, the library's tile, the sheet,
+the torrent, the follow and the queue card all draw that file (`app/library/poster.py`), whatever address the follow kept.
+Before, they draw the follow's address, chosen when the poster is asked by the same rule as the file
+(`artwork.poster_to_file`: one more request at most, when the details carry no poster in the medium's language). An
+address already kept is never asked again. Search results and the suggestions draw the poster their provider lists.
+
 - An image is judged, written beside its place, then renamed onto it (`core/image_file.py`, no imaging library). A reader of
   many (a sheet, the fast check of an existing folder) reads the structure alone: signature, size, end. One about to be
   written, replaced or carried is decoded by `ffmpeg` too, which alone would accept a JPEG cut short. One in place that is

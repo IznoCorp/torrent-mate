@@ -21,7 +21,7 @@ from personalscraper.reports.reasons import MissingPart
 from personalscraper.scraper import missing_images
 from personalscraper.scraper._movie_convert import _coerce_to_movie_data, _coerce_to_show_data
 from personalscraper.scraper._tvdb_convert import _tvdb_series_to_show_data
-from personalscraper.scraper.artwork import ArtworkDownloader
+from personalscraper.scraper.artwork import ArtworkDownloader, poster_to_file
 from tests._destruction_journal import RecordingJournal
 from tests._images import jpeg
 
@@ -269,3 +269,36 @@ def test_the_medium_is_asked_by_its_kind(folder: Path) -> None:
 
     assert (web.asked, tmdb.get_artwork_urls.call_count) == (["ja", "wide"], 1)
     tmdb.get_artwork_urls.assert_called_with("7", MediaType.MOVIE)
+
+
+_FR, _EN = _image("fr.jpg", "fr", 5), _image("en.jpg", "en", 9)
+
+
+@pytest.mark.parametrize(
+    ("spoken", "setting", "listed", "chosen", "requests"),
+    [
+        ("fr", "original", (_EN, _FR), "fr.jpg", 0),
+        ("en", "original", (_FR, _EN), "en.jpg", 0),
+        ("ja", "original", (_FR, _EN, _image("ja.jpg", "ja", 1)), "ja.jpg", 1),
+        ("ko", "original", (_FR, _EN), "en.jpg", 1),
+        (None, "original", (_FR, _EN), "en.jpg", 0),
+        ("ja", "fr", (_EN, _FR, _image("ja.jpg", "ja", 1)), "fr.jpg", 0),
+    ],
+)
+def test_the_poster_of_a_medium_not_filed_yet_is_the_one_its_scrape_files(
+    tmp_path: Path, spoken: str | None, setting: str, listed: tuple[Any, ...], chosen: str, requests: int
+) -> None:
+    """What the follow keeps is what the folder then holds, for one more request at most."""
+    carried = [one for one in listed if one.language in ("fr", "en")]
+    details = MediaDetails(
+        provider="tmdb", provider_id="7", title="Invented", year=2000, images=carried, original_language=spoken
+    )
+    provider = _provider("tmdb", *listed)
+
+    kept = poster_to_file(provider, details, "movie", artwork_language=setting)
+
+    assert kept == f"https://i.test/{chosen}"
+    assert provider.get_artwork_urls.call_count == requests
+    downloader, web = _downloader(_provider("tmdb", *listed), language=setting)
+    downloader.download_movie_artwork(_coerce_to_movie_data(details), tmp_path, PATTERNS)
+    assert web.asked[0] == chosen
