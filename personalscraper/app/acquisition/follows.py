@@ -71,7 +71,7 @@ from personalscraper.acquire.film_release import (
 )
 from personalscraper.acquire.metadata_enrich import FollowMetadata, PosterChoice, enrich_follow_metadata
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
-from personalscraper.acquire.reconcile import ABSENT_SINCE, owned_for, release_landed
+from personalscraper.acquire.reconcile import ABSENT_SINCE, owned_for
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.acquire.season import without_covered
 from personalscraper.app.accounts.authorise import authorise, requires
@@ -103,6 +103,8 @@ from personalscraper.app.acquisition.refusals import (
     refuse_ambiguous,
     refuse_client_silent,
     refuse_complete,
+    refuse_held,
+    refuse_not_better,
     refuse_not_found,
     refuse_not_held,
     refuse_not_own,
@@ -110,10 +112,12 @@ from personalscraper.app.acquisition.refusals import (
     refuse_not_restorable,
     refuse_now_followed,
     refuse_ownership_unknown,
+    refuse_quality_unknown,
     refuse_shared,
     refuse_show_only,
     refuse_still_arriving,
 )
+from personalscraper.app.acquisition.replacement import above_the_copy, lines_held, write_replacement
 from personalscraper.app.acquisition.search_schedule import next_search
 from personalscraper.app.acquisition.states import (
     aired_when_over,
@@ -122,7 +126,7 @@ from personalscraper.app.acquisition.states import (
     season_ahead,
     select_wanted_facts,
 )
-from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
+from personalscraper.app.errors import AppBadRequest, AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.library.one_title import NO_LIBRARY_TITLES, OneTitle, TitleBook
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RequestState, RunTrigger
 from personalscraper.app.tunnels.on_its_way import NOTHING_COMING, Coming
@@ -133,7 +137,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.cadence import Cadence
     from personalscraper.acquire.domain import FollowCard, WantedKind
     from personalscraper.app.accounts.actor import Actor
-    from personalscraper.app.acquisition.held_films import HeldFilms
+    from personalscraper.app.acquisition.held_films import HeldFilm, HeldFilms
     from personalscraper.app.store.store import AppStore
     from personalscraper.app.supervisor.service import RunService
     from personalscraper.core.event_bus import EventBus, SubscriptionToken
@@ -713,7 +717,9 @@ class FollowService:
         Raises:
             AppForbidden: A *profile* given by an actor who may not set one (``acquisition.quality.own``).
             AppConflict: ``follow.ambiguous`` when two rows hold the key; ``follow.complete`` for a show its
-                provider announces ended and the library holds whole: its follow would leave by itself at once.
+                provider announces ended and the library holds whole: its follow would leave by itself at once;
+                ``acquisition.held`` for a film the library holds, which is only asked again in a better quality
+                (:meth:`ask_replacement`).
         """
         if profile is not None:
             authorise(actor, OPERATION_RIGHTS["setAcquisitionProfile"])
@@ -722,6 +728,7 @@ class FollowService:
         # A person waits for the providers this long, all of them together; what did not come is read later.
         until = time.monotonic() + PERSON_WAIT_S
         self._refuse_whole(key, kind, title, until)
+        self._refuse_held(actor, key, kind, title)
         if year is None:
             year = answer_by(until, lambda: self._year_of(key, kind, title))
         # A FILM'S RELEASE IS READ AT THE FOLLOW (row 813), before the writer lock is taken: the card says
@@ -798,6 +805,37 @@ class FollowService:
         if kind == "show" and self._already_whole(key, title, until):
             raise refuse_complete(key)
 
+    def _refuse_held(self, actor: Actor, key: AcquisitionKey, kind: FollowKind, title: str) -> None:
+        """Refuse the follow of a film the library holds: it would be downloaded a second time, or end at once.
+
+        An account that already asks for it (filed a moment ago, awaited in Plex) reads its follow back, as any
+        follow asked twice. A library that cannot be read refuses nothing: the detection ends the follow of a film
+        it holds.
+
+        Args:
+            actor: Who follows.
+            key: The film's key.
+            kind: The medium's kind; a show is followed for what it lacks.
+            title: Its title.
+
+        Raises:
+            AppConflict: ``acquisition.held``.
+        """
+        if kind != "movie" or self._held is None:
+            return
+        try:
+            if self._held.held(key.ref()) is None:
+                return
+        except AppUnavailable:
+            return
+        with closing(self._open_store()) as store:
+            try:
+                found = FollowRepository(store).get(key, kind)
+            except FollowAmbiguous:
+                return  # refused as such by the write
+        if found is None or found.removed_at is not None or not self._requests(found, actor, self._owner()):
+            raise refuse_held(key, title)
+
     def _already_whole(self, key: AcquisitionKey, title: str, until: float) -> bool:
         """Whether a show nobody follows yet is over and held whole: there is nothing to follow.
 
@@ -843,7 +881,15 @@ class FollowService:
         return episodes is not None and episodes <= held
 
     @requires("askReplacement")
-    def ask_replacement(self, actor: Actor, key: AcquisitionKey, *, title: str, year: int | None) -> FollowView:
+    def ask_replacement(
+        self,
+        actor: Actor,
+        key: AcquisitionKey,
+        *,
+        title: str,
+        year: int | None,
+        asked: QualityFloor | None = None,
+    ) -> FollowView:
         """Replace a film the library holds: its follow asks it again, the copy held excluded (row 1012).
 
         ONE acquire transaction writes the whole ask: the follow created, joined or revived (``createFollow``'s
@@ -856,17 +902,26 @@ class FollowService:
         a time. The flag lives until the replacement ends (the filing, the want abandoned, its torrent removed,
         its staged medium abandoned), never at the enqueue. The prime runs after the commit.
 
+        TWO RIGHTS OPEN IT (the operator, 2026-12-31). ``library.delete`` replaces the copy by whatever the ranking
+        puts above it, known or not. ``acquisition.quality.own`` asks the film again in a quality STRICTLY ABOVE the
+        copy's, and only so: never the same nor a lower one, and never of a copy whose quality nothing says.
+
         Args:
-            actor: Who asks; needs ``library.delete`` (the held copy is what the filing replaces).
+            actor: Who asks; needs ``library.delete``, or ``acquisition.quality.own`` and the follow's own right.
             key: The film's key.
             title: Its title, for a new follow.
             year: Its year, for a new follow; read from the provider when the client sends none.
+            asked: The quality asked, strictly above the copy's; ``None`` for whatever the ranking puts above it.
 
         Returns:
             The follow as the actor reads it, ``replacing`` true.
 
         Raises:
+            AppBadRequest: ``request.invalid`` naming ``resolution`` when an actor that may not delete from the
+                library asks no quality.
             AppConflict: ``replacement.not_held`` when the library holds no live film under the key;
+                ``replacement.not_better`` for a quality that is not above the copy's;
+                ``replacement.quality_unknown`` for one asked over a copy whose quality nothing says;
                 ``replacement.already_asked`` when its replacement is asked and not ended;
                 ``follow.ambiguous`` when two rows hold it.
             AppUnavailable: ``replacement.ownership_unknown`` when ``library.db`` cannot say whether the film
@@ -881,6 +936,7 @@ class FollowService:
             raise refuse_ownership_unknown(key) from exc
         if held is None:
             raise refuse_not_held(key)
+        self._refuse_not_better(actor, key, held, asked)
         now = int(self._clock())
         owner = self._owner()
         until = time.monotonic() + PERSON_WAIT_S
@@ -904,24 +960,18 @@ class FollowService:
                 follow = found.followed_by(actor.account_id, now, owner=owner)
                 self._forget_exception(store, found)
             started = self._save(repository, follow)
-            store.follow.set_replace_owned(int(follow.id))
-            tried = sorted({one for folder in held.folders for one in store.seed.hashes_filed_under(folder)})
-            want = self._replacement_want(store, key, int(follow.id), now, held_hashes=frozenset(tried))
-            # THE REQUEST CARRIES THE COPY IN PLACE, as the library knows it now: the engine takes no release
-            # the ranking does not score strictly above it (``acquire/held_copy.py``). On the want kept or
-            # reopened as on a new one, its other criteria left as they are.
-            current = store.wanted.get(want)
-            criteria = source_criteria_from_json(None if current is None else current.criteria_json)
-            store.wanted.set_criteria(want, source_criteria_to_json(replace(criteria, held_copy=held.facts())))
-            for info_hash in tried:
-                store.wanted.append_tried_hash(want, info_hash)
+            in_force = follow.in_force(account_rights(self._app_store)).floor
+            if asked is not None and in_force is not None:
+                asked = max(asked, in_force)  # one search, at the highest quality its requesters ask
+            want, tried = write_replacement(store, key, int(follow.id), held, now, asked=asked)
             row = repository.row(follow.id)
         log.info(
             "app.follows.replacement_asked",
             followed_id=follow.id,
             account_id=actor.account_id,
             wanted_id=want,
-            tried=len(tried),
+            tried=tried,
+            asked=None if asked is None else int(asked),
             disk_readable=held.disk_readable,
         )
         if row is not None:
@@ -935,55 +985,105 @@ class FollowService:
         return self._after_write(actor, key, follow.id, started or (row is not None and row.active), until=until)
 
     @staticmethod
-    def _replacement_want(
-        store: AcquireStore, key: AcquisitionKey, followed_id: int, now: int, *, held_hashes: frozenset[str]
-    ) -> int:
-        """The film follow's want a replacement runs on, inside the caller's transaction (row 1012).
-
-        An open want whose own release IS the copy in place (the film was just filed by this follow, the
-        sweep has not closed its want yet) is closed ``done`` here, and the replacement runs on another:
-        kept, the ownership predicate would read the replacement landed at the next sweep, with nothing
-        searched and nothing replaced.
+    def _refuse_not_better(actor: Actor, key: AcquisitionKey, held: HeldFilm, asked: QualityFloor | None) -> None:
+        """Refuse a replacement whose quality is not above the copy's, or that the actor may not ask without one.
 
         Args:
-            store: The open store, its transaction open.
+            actor: Who asks.
             key: The film's key.
-            followed_id: The follow's row.
-            now: Epoch seconds of the ask.
-            held_hashes: The lower-case hashes the library holds filed under the copy's folders.
+            held: The copy in place.
+            asked: The quality asked, if any.
+
+        Raises:
+            AppForbidden: ``right.missing`` when the actor may neither delete from the library nor ask for a medium.
+            AppBadRequest: ``request.invalid`` naming ``resolution``.
+            AppConflict: ``replacement.quality_unknown`` or ``replacement.not_better``.
+        """
+        if not actor.holds(Right.LIBRARY_DELETE):
+            authorise(actor, OPERATION_RIGHTS["createFollow"])
+            if asked is None:
+                raise AppBadRequest(
+                    "The quality asked is missing.",
+                    code=RefusalCode.REQUEST_INVALID,
+                    params={"fields": ["resolution"]},
+                )
+        if asked is None:
+            return
+        copy = lines_held(held)
+        if copy is None:
+            raise refuse_quality_unknown(key)
+        if asked <= copy:
+            raise refuse_not_better(key, held.quality or "")
+
+    def ask_higher_after(self) -> int:
+        """Ask again, once, the films filed below a floor that came in force while they were downloading.
+
+        The download under way when a higher quality was asked went on to its end and was filed
+        (:meth:`~personalscraper.app.acquisition.follow_repository.FollowRepository.save` marks its want). Once its
+        follow has ended, the film is asked again for the accounts whose floor is above the copy filed, by the
+        replacement's own path; the others' asks are answered. Nobody left who asks more, or a copy good enough,
+        asks nothing. The mark goes with the look that settles it: a film is never asked twice for one wish. A
+        library that does not answer, or does not know the copy's quality yet, is asked again at the next look.
+
+        It never raises: the supervisor's next cycle looks again.
 
         Returns:
-            The open want kept as it is; else the abandoned one reopened with a fresh clock; else a new
-            pending row a person asked (``manual``).
+            How many films were asked again.
         """
-        open_want = store.wanted.find(
-            followed_id=followed_id,
-            kind="movie",
-            season=None,
-            episode=None,
-            statuses=tuple(sorted(OPEN_WANTED_STATUSES)),
-        )
-        if open_want is not None and open_want.id is not None:
-            held_release = (open_want.grabbed_hash or "").lower()
-            if not (held_release in held_hashes or release_landed(store, held_release)):
-                return open_want.id
-            store.wanted.mark_done(open_want.id)
-            log.info("app.follows.replacement_closed_landed_want", followed_id=followed_id, wanted_id=open_want.id)
-        abandoned = store.wanted.find(
-            followed_id=followed_id, kind="movie", season=None, episode=None, statuses=("abandoned",)
-        )
-        if abandoned is not None and abandoned.id is not None and store.wanted.resurrect(abandoned.id, now):
-            return abandoned.id
-        return store.wanted.add(
-            WantedItem(
-                media_ref=key.ref(),
-                kind="movie",
-                status="pending",
-                enqueued_at=now,
-                followed_id=followed_id,
-                trigger="manual",
+        if self._held is None:
+            return 0
+        asked: list[FollowId] = []
+        try:
+            with closing(self._open_store()) as store:
+                waiting = store.wanted.list_higher_after()
+            for item in waiting:
+                follow_id = self._asked_higher(item, self._held)
+                if follow_id is not None:
+                    asked.append(follow_id)
+        except Exception:  # a housekeeping look never stops the supervisor's loop
+            log.exception("app.follows.higher_after_failed")
+        self._prime_started(asked)
+        return len(asked)
+
+    def _asked_higher(self, item: WantedItem, films: HeldFilms) -> FollowId | None:
+        """Settle one film filed below a floor that came in force while it was downloading.
+
+        Args:
+            item: Its closed want, marked.
+            films: What the library holds.
+
+        Returns:
+            Its follow when the film was asked again.
+        """
+        try:
+            held = films.held(item.media_ref)
+        except AppUnavailable:
+            return None
+        lines = None if held is None else lines_held(held)
+        if item.id is None or (held is not None and lines is None):
+            return None
+        now = int(self._clock())
+        with closing(self._open_store()) as store, store.transaction():
+            repository = FollowRepository(store)
+            follow = repository.get_by_id(FollowId(item.followed_id))
+            if follow is not None and follow.removed_at is None:
+                return None  # filed, and awaited in Plex: its follow has not ended yet
+            store.wanted.set_criteria(
+                item.id,
+                source_criteria_to_json(replace(source_criteria_from_json(item.criteria_json), higher_after=False)),
             )
-        )
+            if follow is None or held is None or lines is None:
+                return None
+            askers = above_the_copy(follow, account_rights(self._app_store), lines)
+            if not askers:
+                return None
+            again = replace(follow, requesters=askers, removed_at=None, scope=Scope.FOLLOW).asked_again(now)
+            self._save(repository, again)
+            floor = max(one.floor for one in askers if one.floor is not None)
+            write_replacement(store, follow.key, int(follow.id), held, now, asked=floor)
+        log.info("app.follows.asked_higher", followed_id=follow.id, held=int(lines), asked=int(floor))
+        self._bus.emit(AcquisitionChanged(media_ref=item.media_ref))
+        return follow.id
 
     @requires("updateFollow")
     def set_status(self, actor: Actor, key: AcquisitionKey, status: str) -> FollowView:

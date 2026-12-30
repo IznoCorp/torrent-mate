@@ -604,6 +604,7 @@ def supervise(ctx: typer.Context) -> None:
             """End what no one answers any more; mend what a deletion or an earlier version left on the journeys."""
             settle_cut_deletions()  # first: it never raises, so nothing below can keep it from its look
             services.acquisition.follows.end_left_asks()
+            services.acquisition.follows.ask_higher_after()
             with suppress(AppForbidden):  # an instance that writes nothing leaves them as they are
                 services.tunnels.decisions.release_deleted_folders()
                 services.tunnels.decisions.end_left_corrections(services.credentials.system_actor())

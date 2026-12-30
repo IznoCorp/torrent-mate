@@ -1740,6 +1740,7 @@ def _build_acquisition_services(
             owner=owner,
             schedules=schedules,
             failure_of=partial(_failure_of_run, config.app_db_path),
+            open_ownership=open_ownership,
         ),
         rules=FollowRules(
             open_store=open_store,

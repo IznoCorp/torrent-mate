@@ -28,20 +28,23 @@ __all__ = [
     "refuse_client_silent",
     "refuse_complete",
     "refuse_film_only",
+    "refuse_held",
+    "refuse_not_better",
     "refuse_not_found",
-    "refuse_show_only",
     "refuse_not_held",
-    "refuse_nothing_sought",
-    "refuse_paused",
     "refuse_not_own",
     "refuse_not_requester",
-    "refuse_release_chosen",
+    "refuse_not_restorable",
+    "refuse_nothing_sought",
     "refuse_now_followed",
     "refuse_ownership_unknown",
-    "refuse_not_restorable",
+    "refuse_paused",
+    "refuse_quality_unknown",
+    "refuse_release_chosen",
     "refuse_release_unavailable",
     "refuse_season_unknown",
     "refuse_shared",
+    "refuse_show_only",
     "refuse_still_arriving",
 ]
 
@@ -91,6 +94,56 @@ def refuse_already_asked(key: AcquisitionKey) -> AppConflict:
     return AppConflict(
         "A replacement of this film is already asked.",
         code=RefusalCode.REPLACEMENT_ALREADY_ASKED,
+        params={_KEY_PARAM: key.wire},
+    )
+
+
+def refuse_held(key: AcquisitionKey, title: str) -> AppConflict:
+    """A medium the library holds, asked again: it would be downloaded a second time.
+
+    Args:
+        key: The key asked.
+        title: The medium's title.
+
+    Returns:
+        The ``409 acquisition.held`` refusal.
+    """
+    return AppConflict(
+        "The library already holds it.",
+        code=RefusalCode.ACQUISITION_HELD,
+        params={_KEY_PARAM: key.wire, "title": title},
+    )
+
+
+def refuse_not_better(key: AcquisitionKey, held: str) -> AppConflict:
+    """A held film asked again in a quality that is not above the one of the copy in place.
+
+    Args:
+        key: The key asked.
+        held: The quality of the copy in place.
+
+    Returns:
+        The ``409 replacement.not_better`` refusal.
+    """
+    return AppConflict(
+        "The quality asked is not above the one of the copy in place.",
+        code=RefusalCode.REPLACEMENT_NOT_BETTER,
+        params={_KEY_PARAM: key.wire, "held": held},
+    )
+
+
+def refuse_quality_unknown(key: AcquisitionKey) -> AppConflict:
+    """A better copy asked of a film whose quality in place nothing says: nobody can tell what is better.
+
+    Args:
+        key: The key asked.
+
+    Returns:
+        The ``409 replacement.quality_unknown`` refusal.
+    """
+    return AppConflict(
+        "The quality of the copy in place is not known.",
+        code=RefusalCode.REPLACEMENT_QUALITY_UNKNOWN,
         params={_KEY_PARAM: key.wire},
     )
 
