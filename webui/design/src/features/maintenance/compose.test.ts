@@ -22,7 +22,7 @@ describe("a command", () => {
   });
 
   it("holds v1's thirty-two actions, each worded, and none carries a word of its own", () => {
-    expect(ACTIONS).toHaveLength(32);
+    expect(ACTIONS).toHaveLength(33);
     for (const action of ACTIONS) {
       expect(Object.keys(action).sort())
         .toEqual(["dryRun", "group", "id", "long", "risk", "unavailable"]);

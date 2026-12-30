@@ -3022,6 +3022,10 @@
           "title": "Keep the best copy",
           "description": "Deletes the lower-ranked copies of a medium held in several folders."
         },
+        "library-name-subtitles": {
+          "title": "Name the subtitles for Plex",
+          "description": "Puts each subtitle beside its video and writes its language in its name, so that Plex offers it. No video is touched, nothing is deleted."
+        },
         "library-remove-phantom-rows": {
           "title": "Remove phantom rows",
           "description": "Removes from the index the rows with no file whose id a row with files holds."
@@ -4471,6 +4475,11 @@
           "copies_not_deleted": "Copies whose deletion failed",
           "kept_whole": "Titles whose copies are all kept",
           "copy_groups": "Titles with several copies",
+          "subtitles_named": "Subtitles named",
+          "subtitles_to_name": "Subtitles to name",
+          "subtitles_kept": "Subtitles that keep their name",
+          "plex_untold": "Titles Plex could not be told of",
+          "subtitle_groups": "Titles concerned",
           "files_not_found": "Files not found, still counted as owned",
           "reprojected": "Follows recomputed",
           "follows": "Follows involved"
@@ -6503,7 +6512,7 @@
         "image_unread": "{{name}}: {{partSaid}} is there, but could not be checked. It was left as it is.",
         "episode_nfo_failed": "{{name}}: sheet of episode {{season}}×{{episode}} not written ({{errorClass}})",
         "episode_nfo_unreadable": "{{name}}: sheet of episode {{season}}×{{episode}} unreadable, kept as it is ({{errorClass}})",
-        "special_kept": "{{name}}: {{file}} is kept beside {{filesSaid}} — the same special number, but not the same title",
+        "special_kept": "{{name}}: {{file}} is kept beside {{filesSaid}} — the same special number, but nothing says they are the same one",
         "episode_exists": "{{name}}: {{file}} already exists in {{destination}}",
         "episodes_not_renamed_one": "{{name}}: {{count}} episode not renamed",
         "episodes_not_renamed_other": "{{name}}: {{count}} episodes not renamed",
@@ -6568,7 +6577,8 @@
       },
       "dispatch": {
         "moved": "{{name}} → filed on {{disk}}",
-        "special_kept": "{{name}}: {{file}} is kept beside {{filesSaid}} — the same special number, but not the same title",
+        "special_kept": "{{name}}: {{file}} is kept beside {{filesSaid}} — the same special number, but nothing says they are the same one",
+        "special_not_renamed": "{{name}}: not filed, the special {{file}} could not be renamed; under that name it might replace another one",
         "merged": "{{name}} → merged on {{disk}}",
         "replaced": "{{name}} → replaced on {{disk}}",
         "no_category": "{{name}}: no category, nothing filed",
