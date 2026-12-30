@@ -12,8 +12,8 @@ mapping is deliberate:
   ingest's or of the « other » directory, no acquisition behind it) ``null`` (row 106);
 * ``mediaId`` is the staged medium's staging id, the key the staging verbs are addressed by;
   ``null`` where no staging folder backs the card (row 106);
-* ``poster`` is the acquisition's follow's poster; ``null`` and ``withoutPoster`` true where none is known
-  (a direct add, a folder dropped by hand, a follow whose provider gave none).
+* ``poster`` is the medium's library folder's, else its follow's; ``null`` and ``withoutPoster`` true where none is
+  known (a direct add, a folder dropped by hand, a follow whose provider gave none).
 
 A block's details are named as the engine writes them (``tracker``, ``threshold``, ``provider``,
 ``size_bytes``) and served under the contract's names.

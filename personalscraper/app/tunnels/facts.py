@@ -388,8 +388,11 @@ class AcquireFacts:
         card = store.follow.card(item.followed_id)
         awaited = followed_film_awaited(follow, card, self._today()) if item.kind == "movie" else None
         title = (follow.title if follow is not None else "") or key
+        poster = card.poster_url if card is not None else None
         if self._titles is not None:
-            title = self._titles.book().of(item.media_ref, follow_kind, title)
+            book = self._titles.book()
+            title = book.of(item.media_ref, follow_kind, title)
+            poster = book.poster(item.media_ref, follow_kind) or poster
         since = searches.get(item.followed_id)
         under_way = (
             since is not None
@@ -425,7 +428,7 @@ class AcquireFacts:
             release_cost=self._release_cost(store, item.grabbed_hash),
             trigger=item.trigger,
             absorbed_by=item.absorbed_by,
-            poster=card.poster_url if card is not None else None,
+            poster=poster,
             dispatched=provenance is not None and provenance.dispatched_at is not None,
             replacement_withheld=self._withheld(store, item),
             replacing=follow is not None and item.kind == "movie" and follow.replace_owned,

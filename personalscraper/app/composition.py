@@ -1510,6 +1510,7 @@ def _build_acquisition_services(
     from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
     from personalscraper.indexer.ownership import IndexerOwnershipChecker  # noqa: PLC0415 — idem
     from personalscraper.ingest.tracker import IngestTracker, tracker_file  # noqa: PLC0415 — idem
+    from personalscraper.scraper.artwork import poster_to_file  # noqa: PLC0415 — idem
 
     index_db = config.indexer.db_path
     assert index_db is not None  # resolved by the config loader
@@ -1557,6 +1558,8 @@ def _build_acquisition_services(
     held_films = IndexedFilms(LibraryIndex(index_db), open_store=open_store)
     # ONE TITLE PER MEDIUM (row 811): the library's titles, read by every composing read of the acquisition.
     titles = _one_title(index_db)
+    # ONE POSTER PER MEDIUM: before its folder holds one, the follow's is chosen as the scrape will choose it.
+    poster_of = partial(poster_to_file, artwork_language=config.scraper.artwork_language)
 
     def build_authority(store: ConcreteAcquireStore, client: object | None) -> DeleteAuthority:
         """The filing's delete authority over one store and the borrowed client, as the pipeline builds it.
@@ -1595,6 +1598,7 @@ def _build_acquisition_services(
 
     follows = FollowService(
         read_show=read_show,
+        poster_of=poster_of,
         open_store=open_store,
         open_ownership=open_ownership,
         app_store=app_store,
@@ -1658,6 +1662,7 @@ def _build_acquisition_services(
             owned_copy=owned_copies.owned_copy,
             titles=titles,
             reads=reads_follow,
+            poster_of=poster_of,
         ),
         suggestions=Suggestions(
             open_store=open_store,
@@ -1899,7 +1904,7 @@ def _build_library_services(
     index = LibraryIndex(index_db, arrivals_of(config.app_db_path))
     view = CatalogueView(catalogue=CatalogueStore.read_only(acquire_db), ownership=IndexerOwnershipChecker(index_db))
 
-    # The posters the follows hold, in the metadata language: read at each listing, never kept.
+    # The posters the follows hold: read at each listing, never kept.
     def language_posters() -> dict[tuple[str, str, str], str]:
         """Read the follows' posters from ``acquire.db``."""
         return read_follow_posters(acquire_db)

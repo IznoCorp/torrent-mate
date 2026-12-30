@@ -28,8 +28,9 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast
+from typing import TYPE_CHECKING, Final, Literal, Protocol, cast
 
+from personalscraper.acquire.metadata_enrich import PosterChoice, first_poster_url
 from personalscraper.api.metadata.title_mode import TitleMode, title_mode
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
@@ -258,6 +259,7 @@ class ProviderSearch:
         owned_copy: Callable[[MediaRef], OwnedCopy | None] | None = None,
         titles: OneTitle | None = None,
         reads: Callable[[Actor, FollowedSeries], bool] | None = None,
+        poster_of: PosterChoice | None = None,
     ) -> None:
         """Hold the seams; no provider is asked and no database opened yet.
 
@@ -275,7 +277,10 @@ class ProviderSearch:
             owned_copy: Reads the held copy of an owned film (``ownedCopy``, row 1012); ``None`` reads none.
             titles: The titles the library says (row 811): a result the library holds is said with its title.
             reads: Whether a reader may read a follow, and so be told of it; ``None`` tells every one.
+            poster_of: Chooses the poster of a medium resolved by its id as the scrape files it; ``None`` takes the
+                first one its provider names.
         """
+        self._poster_of: PosterChoice = poster_of or (lambda _client, details, _kind: first_poster_url(details))
         self._reads = reads
         self._titles = titles
         self._clients = clients
@@ -503,7 +508,7 @@ class ProviderSearch:
             title=title,
             year=year if isinstance(year, int) else None,
             kind=kind,
-            poster_url=_poster_url_of(details),
+            poster_url=self._poster_of(client, details, "movie" if kind == "movie" else "show"),
             overview=overview if isinstance(overview, str) and overview.strip() else None,
             score=1.0,
             external_ids=dict(getattr(details, "external_ids", None) or {}) if kind == "tv" else {},
@@ -792,28 +797,6 @@ def _in_order(asked: _Asked, candidates: list[SearchResult], *, mistyped: bool) 
     # Each at the better of its two readings, so « blade runner 2049 » keeps the film of that name first.
     best = {id(one.result): one for one in sorted([*ranked, *by_title], key=lambda one: one.score)}
     return sorted((best[id(one)] for one in candidates), key=lambda one: one.score, reverse=True)
-
-
-def _poster_url_of(details: Any) -> str | None:
-    """Return the first poster URL among a details object's artwork.
-
-    Args:
-        details: A provider details object exposing an ``images`` sequence of items with
-            ``type`` / ``url`` attributes.
-
-    Returns:
-        The poster URL, or ``None`` when the provider exposed none.
-    """
-    images = getattr(details, "images", None)
-    if not isinstance(images, (list, tuple)):
-        return None
-    for image in images:
-        if getattr(image, "type", None) != "poster":
-            continue
-        url = getattr(image, "url", None)
-        if isinstance(url, str) and url.strip():
-            return url
-    return None
 
 
 def _ref_of(medium: SearchedMedium) -> MediaRef:

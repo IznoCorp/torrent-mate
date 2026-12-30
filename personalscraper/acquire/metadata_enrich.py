@@ -33,6 +33,7 @@ Logging: ``personalscraper.logger.get_logger`` (NEVER ``structlog.get_logger``).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
@@ -43,6 +44,9 @@ if TYPE_CHECKING:
     from personalscraper.core.identity import MediaRef
 
 log = get_logger("acquire.metadata_enrich")
+
+#: Chooses a medium's poster: the provider's client, its details, ``"movie"`` or ``"show"``; the address, or ``None``.
+PosterChoice = Callable[[Any, Any, str], str | None]
 
 #: A single provider lookup: (client, method name, provider id).
 _Source = tuple[object, str, int]
@@ -152,6 +156,7 @@ def enrich_follow_metadata(
     existing: FollowMetadata | None = None,
     localize_show: bool = False,
     unanswered: list[str] | None = None,
+    poster_of: PosterChoice | None = None,
 ) -> FollowMetadata:
     """Fill the missing card fields of a follow from the metadata providers.
 
@@ -180,6 +185,8 @@ def enrich_follow_metadata(
             web add-by-search path, whose card is in the original language).
         unanswered: Told of each provider that failed, in its own words: what is still missing may exist there. One
             that answers it does not know the medium did answer.
+        poster_of: Chooses the poster as the scrape files it, which may ask the provider once more; ``None`` takes
+            the first one of the details.
 
     Returns:
         A :class:`FollowMetadata` carrying *existing* plus whatever the
@@ -191,7 +198,7 @@ def enrich_follow_metadata(
         assert media_ref.tvdb_id is not None  # checked just above; narrows for mypy
         details = _fetch_details(tvdb_client, "get_series", media_ref.tvdb_id, unanswered)
         if details is not None:
-            resolved = _prefer_localized(resolved, _extract(details))
+            resolved = _prefer_localized(resolved, _extract(details, tvdb_client, kind, poster_of))
     if resolved.is_complete:
         return resolved
 
@@ -201,7 +208,8 @@ def enrich_follow_metadata(
         details = _fetch_details(client, method_name, provider_id, unanswered)
         if details is None:
             continue
-        resolved = resolved.fill_from(_extract(details))
+        wanted = poster_of if resolved.poster_url is None else None
+        resolved = resolved.fill_from(_extract(details, client, kind, wanted))
         if resolved.is_complete:
             break
     return resolved
@@ -319,7 +327,7 @@ def _fetch_details(
     return None
 
 
-def _extract(details: Any) -> FollowMetadata:
+def _extract(details: Any, client: object, kind: str, poster_of: PosterChoice | None) -> FollowMetadata:
     """Map a provider details object to the three card fields.
 
     Reads by ``getattr`` rather than by attribute so a partial stand-in (or a
@@ -331,6 +339,9 @@ def _extract(details: Any) -> FollowMetadata:
     Args:
         details: A :class:`~personalscraper.api.metadata._base.MediaDetails`
             (or any object exposing ``year`` / ``overview`` / ``images``).
+        client: The provider's client that gave them.
+        kind: ``"movie"`` or ``"show"``.
+        poster_of: Chooses the poster; ``None`` takes the first one.
 
     Returns:
         The extracted :class:`FollowMetadata`.
@@ -341,7 +352,7 @@ def _extract(details: Any) -> FollowMetadata:
     original_title = getattr(details, "original_title", None)
     original_language = getattr(details, "original_language", None)
     return FollowMetadata(
-        poster_url=_first_poster_url(details),
+        poster_url=first_poster_url(details) if poster_of is None else poster_of(client, details, kind),
         overview=str(overview) if isinstance(overview, str) and overview.strip() else None,
         year=int(year) if isinstance(year, int) else None,
         title=str(title) if isinstance(title, str) and title.strip() else None,
@@ -350,7 +361,7 @@ def _extract(details: Any) -> FollowMetadata:
     )
 
 
-def _first_poster_url(details: Any) -> str | None:
+def first_poster_url(details: Any) -> str | None:
     """Return the first poster URL among a details object's artwork.
 
     Args:
@@ -372,4 +383,4 @@ def _first_poster_url(details: Any) -> str | None:
     return None
 
 
-__all__ = ["FollowMetadata", "enrich_follow_metadata"]
+__all__ = ["FollowMetadata", "PosterChoice", "enrich_follow_metadata", "first_poster_url"]

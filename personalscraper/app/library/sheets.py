@@ -328,7 +328,7 @@ class MediaSheets:
             view: The aired catalogue and the ownership checker (shared: closed by its owner).
             providers: Where the metadata provider clients are found; ``None`` for an unavailable one.
             clock: Epoch seconds; the provider cache's clock.
-            language_posters: Reads the posters the follows hold (the metadata language's); none by default.
+            language_posters: Reads the posters the follows hold; none by default.
             language_synopses: Reads the synopses held in the metadata language; none by default.
             owed: Reads what a filed medium still misses, from what its folder lacks now; nothing by default.
             judging: Gives, a sheet at a time, what judges its images: a show has one an episode, and those the daily
@@ -448,9 +448,7 @@ class MediaSheets:
             trailer_filed=trailer_key is None and _folder_trailer(mounted, answer.kind),
             lacks=lacks,
             held_ids=dict(held.ids) if held is not None else {},
-            language_poster_url=(
-                poster_for(self._language_posters(), held.kind, held.ids) if held is not None else None
-            ),
+            language_poster_url=poster_for(self._language_posters(), answer.kind, held.ids if held else ids),
             provider_refusal=refusal,
             owed=owed,
         )

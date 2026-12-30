@@ -228,6 +228,23 @@ def test_a_medium_the_library_does_not_hold(world: World) -> None:
     assert world.tmdb.calls == [("tv", "949"), ("movie", "949")]
 
 
+def test_a_medium_followed_and_not_held_draws_its_follow_s_poster(world: World) -> None:
+    """The sheet drew the provider's first poster, its follow's card another; the provider's stays for no follow."""
+    world.tmdb.movies["949"] = _movie_details()
+    kept = {("movie", "tmdb", "949"): "https://image.tmdb.org/own.jpg"}
+    sheets = MediaSheets(
+        index=LibraryIndex(world.index.path),
+        view=world.sheets._view,
+        providers=world.sheets._providers,
+        language_posters=lambda: kept,
+    )
+
+    followed = sheets.read_sheet(world.actor, MediaRef(tmdb_id=949), "movie")
+
+    assert (followed.owned, followed.language_poster_url) == (False, "https://image.tmdb.org/own.jpg")
+    assert world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949), "movie").language_poster_url is None
+
+
 def _show_sharing_the_number() -> MediaDetails:
     """TMDB's TV answer for the number « Heat » (movie 949) shares: another medium altogether."""
     return MediaDetails(

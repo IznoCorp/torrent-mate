@@ -32,6 +32,7 @@ from personalscraper.app.trackers.media import (
     held_instead,
     ids_of,
     ids_of_keys,
+    library_poster,
     library_title,
     taken_instead,
     wanted_by_hash,
@@ -145,7 +146,7 @@ class HeldPoster:
         ids: The ids of the library row holding it.
         folder_poster: Whether its library folder holds a poster file.
         provider_url: The provider poster URL its NFO names, or ``None``.
-        language_poster_url: The poster a follow of it holds (the metadata language's), or ``None``.
+        language_poster_url: The poster a follow of it holds, or ``None``.
     """
 
     kind: Literal["movie", "show"]
@@ -711,7 +712,7 @@ class DownloadsRead:
             or item.name
         )
         asked = follow_title(store, wanted.followed_id) if wanted is not None and since is not None else None
-        poster = None if card is None else card.poster_url
+        poster = library_poster(ids, medium_kind) or (None if card is None else card.poster_url)
         # NO POSTER ON ITS FOLLOW: the card draws what the library's tile of the same medium draws, so one
         # film is never drawn with a poster on one screen and none, or another, on the other.
         held = (
