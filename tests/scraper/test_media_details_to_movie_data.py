@@ -72,12 +72,13 @@ class TestMediaDetailsToMovieData:
             provider_id="1",
             origin_countries=["US"],
             production_countries=["US", "FR"],
+            production_country_names=["United States of America", "France"],
         )
         d = _media_details_to_movie_data(md)
         assert d["origin_country"] == ["US"]
         assert d["production_countries"] == [
-            {"iso_3166_1": "US"},
-            {"iso_3166_1": "FR"},
+            {"iso_3166_1": "US", "name": "United States of America"},
+            {"iso_3166_1": "FR", "name": "France"},
         ]
 
     def test_external_ids_legacy_keying(self) -> None:

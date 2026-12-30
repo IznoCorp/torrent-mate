@@ -104,6 +104,26 @@ def test_tvshow_show_poster_and_season_poster(tmp_path: Path) -> None:
     assert status.poster_name == "poster.jpg"
 
 
+@pytest.mark.parametrize("name", ["Saison01-poster.jpg", "saison01-poster.jpg", "saison-specials-poster.jpg"])
+def test_a_season_named_in_french_is_never_the_shows_poster(tmp_path: Path, name: str) -> None:
+    """An earlier version named them so: 32 shows wore a season's image, 31 of them beside their own."""
+    _touch(tmp_path, name, "Saison02-fanart.jpg", "Saison02-landscape.jpg")
+    alone = artwork_status(tmp_path, "tvshow")
+    _touch(tmp_path, "poster.jpg")
+
+    assert (alone.poster_name, alone.fanart_name, alone.landscape_name) == (None, None, None)
+    assert artwork_status(tmp_path, "tvshow").poster_name == "poster.jpg"
+    assert season_of_poster(name) == (0 if "specials" in name else 1)
+
+
+def test_a_title_that_ends_on_a_season_is_a_title(tmp_path: Path) -> None:
+    """« Fary Hexagone », season 1, is one filed film: its poster is its own."""
+    _touch(tmp_path, "Fary Hexagone Saison 1-poster.jpg")
+
+    assert artwork_status(tmp_path).poster_name == "Fary Hexagone Saison 1-poster.jpg"
+    assert season_of_poster("Fary Hexagone Saison 1-poster.jpg") is None
+
+
 def test_absent_artwork(tmp_path: Path) -> None:
     """A folder with only a video file reports no artwork (all False / None)."""
     _touch(tmp_path, "movie.mkv", "movie.nfo")

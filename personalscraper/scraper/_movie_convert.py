@@ -60,7 +60,8 @@ def _media_details_to_movie_data(details: MediaDetails) -> dict[str, Any]:
     until they migrate.
 
     Mapping:
-    - title / original_title / overview / year → top-level fields
+    - title / original_title / overview → top-level fields
+    - release_date, else the first of January of year → ``release_date``
     - genres + genre_ids → ``genres: [{"id", "name"}]`` zipped
     - rating → ``vote_average``
     - runtime_minutes → ``runtime``
@@ -107,7 +108,7 @@ def _media_details_to_movie_data(details: MediaDetails) -> dict[str, Any]:
         "name": details.title,  # alias for code paths that branch on TV-style "name"
         "original_name": details.original_title,
         "overview": details.overview,
-        "release_date": f"{details.year}-01-01" if details.year else "",
+        "release_date": details.release_date or (f"{details.year}-01-01" if details.year else ""),
         "first_air_date": f"{details.year}-01-01" if details.year else "",
         "runtime": details.runtime_minutes,
         "vote_average": details.rating or 0.0,
@@ -118,7 +119,10 @@ def _media_details_to_movie_data(details: MediaDetails) -> dict[str, Any]:
             if gid is not None or gname
         ],
         "origin_country": list(details.origin_countries),
-        "production_countries": [{"iso_3166_1": c} for c in details.production_countries],
+        "production_countries": [
+            {"iso_3166_1": code, "name": name}
+            for code, name in zip_longest(details.production_countries, details.production_country_names, fillvalue="")
+        ],
         "production_companies": [],
         "external_ids": {f"{k}_id": v for k, v in details.external_ids.items()},
         "imdb_id": details.external_ids.get("imdb", ""),

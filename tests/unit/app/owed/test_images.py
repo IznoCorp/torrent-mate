@@ -483,6 +483,22 @@ def test_a_folder_that_goes_away_during_a_try_is_never_said_obtained(
     assert (row.attempts, row.next_try) == (0, library.now + HOUR)
 
 
+def test_a_special_whose_title_was_not_read_waits_an_hour_and_spends_no_try(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An outage of the French list, counted as « nobody has one », put its next try eight days away, then ended."""
+    unread = StepReason(StepReasonCode.SCRAPE_IMAGE_MISSING, {"cause": "failed", "errorClass": "TitleUnread"})
+    monkeypatch.setattr(images, "repair_missing_image", lambda *_a, **_k: unread)
+    _long_show(library, 1)
+
+    for _ in range(6):
+        library.work(_kind(OwedKindId.EPISODE_IMAGE)).run()
+        row = _episode_row(library)
+        assert row is not None
+        assert (row.attempts, row.next_try) == (0, library.now + HOUR)
+        library.now += HOUR
+
+
 @pytest.mark.parametrize(("cause", "tried"), [("denied", 5), ("full", 1)])
 def test_a_medium_its_disk_refuses_gives_its_place_to_the_next(
     library: Library, monkeypatch: pytest.MonkeyPatch, cause: str, tried: int

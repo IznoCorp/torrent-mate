@@ -316,7 +316,8 @@ class NFOGenerator:
 
         # --- Country ---
         for country in movie_data.get("production_countries", []):
-            _sub(root, "country", country.get("name", ""))
+            if named := country.get("name"):
+                _sub(root, "country", named)
 
         # --- Credits (writers) ---
         credits_data = movie_data.get("credits", {})
