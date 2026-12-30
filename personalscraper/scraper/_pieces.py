@@ -80,10 +80,12 @@ class FilmVideos:
     Attributes:
         held: Why it is not the film; ``None`` when nothing says so.
         parts: The film's parts in order, when it is in several files and all are there.
+        aside: The bonuses that lie beside the film.
     """
 
     held: StepReason | None = None
     parts: tuple[Path, ...] = ()
+    aside: tuple[Path, ...] = ()
 
 
 def film_videos(
@@ -113,13 +115,24 @@ def film_videos(
     if not videos or (len(videos) > 1 and not any(said.values())):
         return FilmVideos()
     minutes = {one: video_minutes(one) for one in videos}
+    # A bonus left from another day never holds back the film that arrives beside it.
+    aside = tuple(
+        one
+        for one, kind in said.items()
+        if kind and kind.kind is Piece.BONUS and is_piece(kind, minutes[one], runtime, FILM_SLACK)
+    )
+    if aside and len(aside) < len(videos):
+        videos = [one for one in videos if one not in aside]
+        said = {one: said[one] for one in videos}
+    else:
+        aside = ()
     if parts := complete_parts(said, minutes, runtime):
-        return FilmVideos(parts=tuple(parts))
+        return FilmVideos(parts=tuple(parts), aside=aside)
     if len(videos) > 1:
         if all(one is not None and one.kind is Piece.PART for one in said.values()):
             total = [length for length in minutes.values() if length]
             return FilmVideos(piece_reason(movie_dir.name, videos[0], Piece.PART, sum(total), runtime))
-        return FilmVideos()
+        return FilmVideos(aside=aside)
     (video,) = videos
     named = said[video]
     if named is not None and is_piece(named, minutes[video], runtime, FILM_SLACK):
@@ -127,7 +140,7 @@ def film_videos(
     length = minutes[video]
     if length and runtime and runtime >= _LONG_FILM_MINUTES and length < _NO_FILM_SHARE * runtime:
         return FilmVideos(piece_reason(movie_dir.name, video, Piece.SHORT, length, runtime))
-    return FilmVideos()
+    return FilmVideos(aside=aside)
 
 
 def name_parts(parts: Sequence[Path], title: str, result: ScrapeResult, *, dry_run: bool) -> bool:

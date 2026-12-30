@@ -134,7 +134,7 @@ export function reasonInWords(reason: StepReason): string {
     if (i18next.exists(own)) values.causeSaid = i18next.t(own);
     const known = [reason.params.minutes, reason.params.expected].map((one) => typeof one === "number");
     const which = known[0] ? (known[1] ? "both" : "minutes") : known[1] ? "expected" : "none";
-    values.lengthsSaid = i18next.t(`reasons.lengths.${which}`, reason.params);
+    values.minutesSaid = i18next.t(`reasons.lengths.${which}`, reason.params);
   }
   // AN IMAGE NOT IN PLACE says which one, and what kept it from being.
   if (IMAGES.includes(reason.code)) {

@@ -64,7 +64,6 @@ from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.nfo_utils import extract_nfo_metadata
 from personalscraper.owed import note_unread_titles
 from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
-from personalscraper.scraper._extras import lift_extras
 from personalscraper.scraper._pieces import episode_pieces, whole_copies
 from personalscraper.scraper.episode_manager import (
     LEFT_BY_A_RENAME,
@@ -570,8 +569,6 @@ class ExistingValidatorMixin:
             )
             if count > 0:
                 log.info("repair_episodes_organized", count=count, show=show_dir.name)
-            if not self.dry_run and self._is_staged(show_dir):
-                lift_extras(show_dir)
             self._generate_episode_nfos(matched, show_dir, show_data, reasons=reasons)
             return count > 0
         except (OSError, ConnectionError, TimeoutError, ValueError, KeyError) as e:

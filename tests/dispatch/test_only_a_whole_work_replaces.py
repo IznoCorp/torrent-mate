@@ -13,7 +13,6 @@ import pytest
 
 from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
-from personalscraper.dispatch import _tv
 from personalscraper.reports.reasons import StepReasonCode
 from tests._fake_lengths import say_lengths, video
 from tests._provider_ids import write_id_nfo
@@ -158,20 +157,16 @@ def test_an_episode_is_not_replaced_by_a_shorter_video(config: Config, disk: Pat
             },
         ),
         (
-            {"Saison 01/S01E05 - Five.mkv": video(26, "5"), "Saison 01/S01E06 - Six.mkv": video(26, "6")},
-            {"Saison 01/S01E05-E06 - Both.mkv": video(52, "both")},
-        ),
-        (
             {"Saison 01/S01E05-E06 - Both.mkv": video(52, "both")},
             {"Saison 01/S01E05 - Five.mkv": video(26, "5"), "Saison 01/S01E06 - Six.mkv": video(26, "6")},
         ),
     ],
-    ids=["last-arrival", "another-title", "both-parts", "a-double-for-two", "two-for-a-double"],
+    ids=["last-arrival", "another-title", "both-parts", "two-for-a-double"],
 )
 def test_a_whole_episode_replaces_the_one_held(
     config: Config, disk: Path, tmp_path: Path, held: dict[str, bytes], arriving: dict[str, bytes]
 ) -> None:
-    """A double is as long as the two it replaces, and takes the place of BOTH: the second stayed beside it."""
+    """One file or two: what counts is that the episodes are whole."""
     library = _on_disk(config, disk, CID.TV_SHOWS, _SHOW, held)
     staged = _folder(tmp_path / "staging", _SHOW, {"tvshow.nfo": b"<tvshow/>", **arriving})
 
@@ -190,15 +185,3 @@ def test_a_single_leaves_a_held_double_whatever_its_length(config: Config, disk:
 
     assert _dispatch(config, staged, CID.TV_SHOWS, None).action == "merged"
     assert {n: d for n, d in _tree(library).items() if n.startswith("Saison")} == {**held, **arriving}
-
-
-def test_the_purge_takes_both_episodes_a_double_replaces(tmp_path: Path) -> None:
-    """The library's second episode went nowhere: it stayed beside the double, held twice."""
-    source = _folder(tmp_path / "staging", _SHOW, {"Saison 01/S01E05-E06 - Both.mkv": b"both"})
-    library = _folder(
-        tmp_path / "disk", _SHOW, {f"Saison 01/S01E0{n} - {n}.mkv": str(n).encode() for n in (4, 5, 6, 7)}
-    )
-
-    _tv.purge_episode_conflicts(source, library, library / ".backup")
-
-    assert sorted(one.name for one in (library / "Saison 01").iterdir()) == ["S01E04 - 4.mkv", "S01E07 - 7.mkv"]

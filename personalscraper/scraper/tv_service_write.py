@@ -26,7 +26,6 @@ from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._drift_persistence import DriftIssueStore
-from personalscraper.scraper._extras import lift_extras
 from personalscraper.scraper._loose_subtitles import attach_episode_subtitles
 from personalscraper.scraper._shared import ScrapeResult, refuse_unwritten_sheet
 from personalscraper.scraper._tvdb_convert import fetch_show_data
@@ -388,7 +387,6 @@ class TvServiceWriteMixin:
             # Clean empty release-group subdirectories left after episode moves
             if not self.dry_run:
                 try:
-                    lift_extras(show_dir)
                     _cleanup_empty_release_dirs(
                         show_dir,
                         staging_dir=self.config.paths.staging_dir if self.config is not None else None,
@@ -411,11 +409,11 @@ class TvServiceWriteMixin:
                     kept_unknown.update(files)
                 if reason.code is StepReasonCode.SCRAPE_PIECE_HELD:
                     kept_unknown.add(str(reason.params["file"]))
-            held = [one for one in episode_reasons if one.code is StepReasonCode.SCRAPE_PIECE_HELD]
-            if held and not placed_videos(show_dir):
+            pieces = [one for one in episode_reasons if one.code is StepReasonCode.SCRAPE_PIECE_HELD]
+            if pieces and not placed_videos(show_dir):
                 # Nothing of the show is whole: its card says that, not that no episode is placed.
-                result.refusal = StepReason(held[0].code, {"name": show_dir.name, **held[0].params})
-                result.error = f"No whole episode: {held[0].params['file']} ({held[0].params['cause']})"
+                result.refusal = StepReason(pieces[0].code, {"name": show_dir.name, **pieces[0].params})
+                result.error = f"No whole episode: {pieces[0].params['file']} ({pieces[0].params['cause']})"
                 result.action = "error"
                 return result
             loose = [f.name for f in video_files if f.name not in kept_unknown]

@@ -13,13 +13,15 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from personalscraper.api.metadata._base import EpisodeInfo, SeasonDetails
 from personalscraper.conf.models.config import Config
 from personalscraper.core.completeness import media_completeness
-from personalscraper.reports.reasons import StepReasonCode
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper.orchestrator import Scraper
 from tests._destruction_journal import RecordingJournal
 from tests._fake_lengths import say_lengths, video
+from tests.scraper.test_existing_validator_extra import _make_validator, _write_show_nfo
 from tests.scraper.test_scraper_never_lose import _movie_data, _patch_transport, _scraper
 from tests.scraper.test_tv_service_write_collisions import _SHOW_DATA, _SHOW_TVDB_ID, scraper
 
@@ -151,6 +153,17 @@ def test_a_whole_film_is_named(
     assert _media(folder) == {f"{title}.mkv": video(minutes, "film")}
 
 
+def test_a_bonus_left_there_does_not_hold_back_the_film(mock_registry: MagicMock, test_config: Config) -> None:
+    """The film is named; the bonus of the day before goes to the folder Plex reads bonuses in."""
+    bonus = "1917.2019.BONUS.MULTi.1080p.mkv"
+    files = {bonus: video(24, "bonus"), "1917.2019.FRENCH.480p.mkv": video(114, "film")}
+
+    result, folder = _film(mock_registry, test_config, "1917", 2019, 119, files)
+
+    assert result.refusal is None
+    assert _media(folder) == {"1917.mkv": video(114, "film"), f"Featurettes/{bonus}": video(24, "bonus")}
+
+
 def test_the_two_discs_of_a_film_are_named_as_plex_joins_them(mock_registry: MagicMock, test_config: Config) -> None:
     """Both are there: one film in two files, each with its subtitles, and its scrape is complete."""
     raw = "Amadeus.1984.FRENCH.DVDRip.XviD-UTT.CD"
@@ -256,21 +269,60 @@ def test_an_episode_titled_as_a_bonus_is_placed(show: Any) -> None:
     }
 
 
-def test_the_bonus_folder_of_a_release_goes_to_the_shows_root(show: Any) -> None:
-    """« Fallout.S01/Featurettes » entered the library inside its raw release folder, which Plex does not read."""
-    clip = "Fallout.S01E01.Behind.the.Scenes.mkv"
-    raw = "Fallout.S01.1080p.WEB-GRP"
-    files = {
-        f"{raw}/Fallout.S01E01.mkv": video(50, "episode"),
-        f"{raw}/Featurettes/{clip}": video(7, "clip"),
-        f"Featurettes/{clip}": video(6, "one already there"),
-        f"{raw}/Featurettes/Other.mkv": video(5, "other"),
-    }
-    _, folder = show(files)
+def test_a_clip_of_a_bonus_folder_never_takes_the_episodes_place(show: Any) -> None:
+    """« Featurettes/Fallout.S01E01.Behind.the.Scenes.mkv » is no copy of the episode, alone with its number or not."""
+    clip = "Fallout.S01.WEB-GRP/Featurettes/Fallout.S01E01.Behind.the.Scenes.mkv"
+    _, folder = show({"Fallout.S01.WEB-GRP/Fallout.S01E01.mkv": video(50, "episode"), clip: video(7, "clip")})
 
-    assert _media(folder) == {
-        "Saison 01/S01E01 - The Beginning.mkv": video(50, "episode"),
-        f"{raw}/Featurettes/{clip}": video(7, "clip"),
-        f"Featurettes/{clip}": video(6, "one already there"),
-        "Featurettes/Other.mkv": video(5, "other"),
+    assert _media(folder) == {"Saison 01/S01E01 - The Beginning.mkv": video(50, "episode"), clip: video(7, "clip")}
+
+
+@pytest.mark.parametrize(
+    ("name", "minutes", "replaced"),
+    [
+        ("Show.S01E01.BONUS.mkv", 8, False),
+        ("Show.S01E01.Part.1.mkv", 26, False),
+        ("Show.S01E01.1080p.mkv", 20, False),
+        ("Show.S01E01.1080p.mkv", 50, True),
+    ],
+    ids=["bonus", "one-part", "much-shorter", "whole"],
+)
+def test_a_repair_replaces_a_placed_episode_by_a_whole_one_alone(
+    tmp_path: Path, name: str, minutes: int, replaced: bool
+) -> None:
+    """The copy at the show's root took the placed episode's place, whatever it was."""
+    show = _put(tmp_path / "Show (2020)", {"Saison 01/S01E01 - Pilot.mkv": video(52, "placed")})
+    _put(show, {name: video(minutes, "root")})
+
+    _make_validator()._repair_season_dir(show)
+
+    kept = {"Saison 01/S01E01 - Pilot.mkv": video(minutes, "root")}
+    if not replaced:
+        kept = {"Saison 01/S01E01 - Pilot.mkv": video(52, "placed"), name: video(minutes, "root")}
+    assert _media(show) == kept
+
+
+def test_a_repair_places_the_parts_and_leaves_the_bonus(tmp_path: Path) -> None:
+    """At the root of a show already scraped: both parts of one episode are placed, a bonus of the other stays, said."""
+    parts = {f"Show.S01E01.Part.{n}.mkv": video(26, str(n)) for n in (1, 2)}
+    show = _put(tmp_path / "Show (2020)", {**parts, "Show.S01E02.BONUS.mkv": video(8, "bonus")})
+    _write_show_nfo(show / "tvshow.nfo", tmdb_id=42)
+    validator = _make_validator()
+    validator._tmdb.get_tv.return_value = {"id": 42, "name": "Show"}
+    told = [
+        EpisodeInfo(season_number=1, episode_number=n, title=title, runtime_minutes=52)
+        for n, title in ((1, "Pilot"), (2, "Next"))
+    ]
+    validator._tmdb.get_tv_season.return_value = SeasonDetails(
+        season_number=1, tv_id="42", episodes=told, provider="tmdb"
+    )
+    reasons: list[StepReason] = []
+
+    assert validator._repair_episode_files(show, organized=set(), reasons=reasons)
+
+    assert _media(show) == {
+        "Saison 01/S01E01 - Pilot - pt1.mkv": video(26, "1"),
+        "Saison 01/S01E01 - Pilot - pt2.mkv": video(26, "2"),
+        "Show.S01E02.BONUS.mkv": video(8, "bonus"),
     }
+    assert [one.code for one in reasons] == [StepReasonCode.SCRAPE_PIECE_HELD]

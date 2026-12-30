@@ -182,6 +182,17 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   a side with no id, an NFO that cannot be read (never taken for « no id »), or no provider in common
   (`step.dispatch.identity_unverified`, whose `cause` says which: `old_style_nfo`, `no_id`, `unreadable`, `staged_no_id`,
   `no_common_provider`; no `cause` when none can be told, a merge landing to check by hand for one; `_identity.unverified_cause`, computed after the veto, never decides it). The medium stays staged.
+- **Only a whole work replaces.** An identity proves WHICH work a release is of, never that its file IS that work: a
+  bonus, a trailer, one disc of two carry the same ids. Two signs, and never the size nor the quality (the last arrival
+  is kept). THE NAME, read by the scrape before it renames anything (`scraper/_pieces.py`): what follows the year or the
+  episode's number, less what the work's own titles say, and corrected by the length (a « BONUS » as long as the film is
+  the film with its extras). A piece keeps its name and stays in the staging (`step.scrape.piece_held`); the parts of a
+  work are filed when all are there, under the names Plex joins (see [`naming.md`](naming.md#works-in-several-files)).
+  THE LENGTH, read by both families' guard (`dispatch/_whole.py`, ffprobe): under 0.7 of the copy held and of the
+  sheet's runtime, or a length nobody can read against one that can, nothing is filed, both stay, and the card gives both
+  lengths (`step.dispatch.shorter_kept`). The rules and their one word list, shared with the automatic search, are
+  `core/whole_work.py`. `library-doctor` finds what the library held before (`short_works`: a film under 0.6 of its
+  runtime, an episode under 0.4 of its season's median).
 - **Locks.** The batch dispatch runs as the writer its admission makes (`app/supervisor/hold.py`). A tunnel's dispatch (a filing started from the interface)
   holds the disk lock of the destination (`dispatch_disk_lock`) and the library folder lock of the folder it files into,
   so two tunnels onto one disk serialise and a library deletion waits for a tunnel filing into the folder it deletes. The

@@ -175,7 +175,7 @@ def reason_in_words(reason: StepReason) -> str:
     if (group := _CAUSE_GROUPS.get(reason.code)) is not None:
         values["causeSaid"] = _cause_in_words(group, reason.params.get("cause"))
     if reason.code in _LENGTH_CODES:
-        values["lengthsSaid"] = _lengths_in_words(reason.params)
+        values["minutesSaid"] = _lengths_in_words(reason.params)
     if reason.code in _IMAGE_CODES:
         values["partSaid"] = t(f"{NAMESPACE}.part.{reason.params.get('part')}", **values)
     if reason.code is StepReasonCode.SCRAPE_DETAILS_FAILED:

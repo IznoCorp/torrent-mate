@@ -406,8 +406,6 @@ def purge_episode_conflicts(
             if season is None or episode is None:
                 continue
             source_keys.add((season, episode, season_dir.name))
-            # A double takes the place of each episode it holds, not of its first alone: the other stayed beside it.
-            source_keys.update((*one, season_dir.name) for one in _covered_episodes(f.name) or ())
 
     if not source_keys:
         return

@@ -103,3 +103,23 @@ describe("the short form of a reason", () => {
     );
   });
 });
+
+describe("a file that is not the whole work", () => {
+  const plain = (text: string | null) => text?.replace(/[\u00a0\u202f]/g, " ");
+
+  it("says what it is and both lengths, and that nothing was replaced", () => {
+    const params = { name: "1917 (2019)", file: "1917.2019.BONUS.mkv", cause: "bonus", minutes: 24, expected: 119 };
+    const reason = { code: "step.scrape.piece_held" as const, params };
+    expect(plain(reasonInWords(reason))).toBe(
+      "1917 (2019) : pas rangé, 1917.2019.BONUS.mkv est un bonus, pas l'œuvre elle-même (24 min au lieu de 119 min). Rien n'a été remplacé.", // french-ok: the words of the catalogue
+    );
+    expect(shortReasonInWords(reason)).toBe("un bonus, pas l'œuvre elle-même"); // french-ok: the words of the catalogue
+  });
+
+  it("names the library's file it did not replace, a length nobody could read said as such", () => {
+    const params = { name: "Luther (2010)", file: "S01E01.mkv", expected: 52 };
+    const reason = { code: "step.dispatch.shorter_kept" as const, params };
+    expect(plain(reasonInWords(reason))).toContain("S01E01.mkv, déjà dans la médiathèque (durée illisible, au lieu de 52 min)"); // french-ok: the words of the catalogue
+    expect(shortReasonInWords(reason)).toBe("arrivée bien plus courte que la copie déjà en place"); // french-ok: the words of the catalogue
+  });
+});

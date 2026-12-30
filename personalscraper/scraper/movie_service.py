@@ -20,6 +20,7 @@ from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._db_restore import Restored, _restore_from_db
+from personalscraper.scraper._extras import set_aside
 from personalscraper.scraper._film_subtitles import NamesGiven, name_film_subtitles
 from personalscraper.scraper._loose_subtitles import attach_film_subtitles
 from personalscraper.scraper._match import run_chain
@@ -667,6 +668,8 @@ class MovieServiceMixin:
 
         if videos.held is not None and (videos := read_videos(movie_dir)).held is not None:
             return _held(result, videos.held)
+        if not self.dry_run:
+            set_aside(movie_dir, [movie_dir / one.name for one in videos.aside])
 
         # R-1: a second root video goes only after this pass's proven merge, never a part file; with
         # several left, none is renamed (which one is « the film » is not known).
