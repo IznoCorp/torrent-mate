@@ -648,7 +648,7 @@
       "conflictReload": "Relire le classement",
       "weightRefused": "Ce poids est vide ou illisible : tapez un nombre. Rien ne s'enregistre tant qu'il n'est pas lisible.",
       "previewTitle": "Aperçu en direct",
-      "lightestFirst": "La taille ne donne aucun point : à image, langue et son égaux, la release la plus légère est prise. Un son 5.1 ou 7.1 passe devant une version stéréo plus légère, et une release freeleech garde son bonus.",
+      "lightestFirst": "La taille ne donne aucun point : à image et langue égales, la release la plus légère est prise, quel que soit son codec audio. Un son 5.1 ou 7.1 passe devant une version stéréo plus légère, et une release freeleech garde son bonus.",
       "previewLead": "Les releases types, classées comme les poids affichés les classeraient — avant tout enregistrement.",
       "previewScore": "{{score}} points",
       "previewExcluded": "Écartée",
@@ -4329,6 +4329,7 @@
     "followEndedHeld": "Ce média n’est plus suivi : votre médiathèque le contient.",
     "followEndedAsked": "Ce média n’est plus suivi, mais sa demande est toujours dans Acquisition.",
     "followEnded": "Ce média n’est plus suivi.",
+    "panelWithdrawn": "Vos droits ont changé : ce panneau n'est plus accessible.",
     "panelNotReopened": "Ce panneau ne se rouvre pas depuis l’adresse : ouvrez-le depuis sa carte.",
     "appearance": {
       "system": "Système",

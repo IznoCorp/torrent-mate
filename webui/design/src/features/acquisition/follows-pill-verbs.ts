@@ -9,7 +9,7 @@ import i18next from "i18next";
 import { panel, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { registerVerb } from "../../lib/verbs";
-import { registerProducer } from "../../ui/panel/contract";
+import { CHOICES_STAND, registerProducer } from "../../ui/panel/contract";
 import { choicesDescriptor, closeThenApply } from "../../ui/pill-select";
 import { FOLLOW_FILTERS, FOLLOW_SORTS, followCounts, followsInView, type FollowFilter, type FollowSort } from "./follow-order";
 import {
@@ -19,6 +19,7 @@ import { followsQuery } from "./queries";
 import type { Follow } from "./types";
 
 registerProducer("follows-filter", {
+  followsEvents: false, because: CHOICES_STAND,
   produce: (_subject, cache) => {
     const follows = cache.held<Follow[]>(followsQuery().queryKey);
     if (follows === undefined) return null;
@@ -41,6 +42,7 @@ registerProducer("follows-filter", {
 });
 
 registerProducer("follows-sort", {
+  followsEvents: false, because: CHOICES_STAND,
   produce: () => {
     const current = followSortInForce(store.read().state);
     return choicesDescriptor(

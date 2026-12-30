@@ -32,10 +32,12 @@ from typing import Final
 from personalscraper.app.accounts import ceiling as instance_ceiling
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.events import OwnAccountMoved
 from personalscraper.app.accounts.ids import AccountId, SessionId
 from personalscraper.app.accounts.session_repository import SessionEndReason, SessionRow
 from personalscraper.app.errors import RefusalCode
 from personalscraper.app.store.store import AppStore
+from personalscraper.core.event_bus import EventBus
 
 #: A session is renewed — its expiry moved, its value rotated — at most this often
 #: (seconds): a burst of requests is one write, not one per request. An hour is nothing
@@ -129,6 +131,7 @@ class SessionService:
         idle_days: int,
         ceiling: Callable[[], InstanceCeiling] | None = None,
         clock: Callable[[], float] = time.time,
+        bus: EventBus | None = None,
     ) -> None:
         """Build the service; nothing is opened until the first call.
 
@@ -138,8 +141,10 @@ class SessionService:
             ceiling: Reads the instance ceiling, at each resolution. ``None`` reads
                 :func:`~personalscraper.app.accounts.ceiling.current_ceiling` at each call.
             clock: The epoch clock.
+            bus: Where a session opened or ended is published (``OwnAccountMoved``); ``None`` publishes nothing.
         """
         self._store = store
+        self._bus = bus
         self._idle_s = session_idle_s(idle_days)
         self._ceiling = ceiling
         self._clock = clock
@@ -162,6 +167,15 @@ class SessionService:
             The injected reader's ceiling, else :func:`~personalscraper.app.accounts.ceiling.current_ceiling`'s.
         """
         return self._ceiling() if self._ceiling is not None else instance_ceiling.current_ceiling()
+
+    def tell_moved(self, account_id: str) -> None:
+        """Tell an account's open pages that its sessions moved.
+
+        Args:
+            account_id: The account.
+        """
+        if self._bus is not None:
+            self._bus.emit(OwnAccountMoved(account_ids=(account_id,)))
 
     def open(self, account_id: AccountId, *, user_agent: str | None, lifetime_s: float | None = None) -> str:
         """Open a session for an account.
@@ -191,6 +205,7 @@ class SessionService:
                 user_agent=user_agent,
             )
         )
+        self.tell_moved(account_id)
         return token
 
     def _live_session(self, store: AppStore, token: str, now: float) -> tuple[SessionRow, bool] | None:
@@ -492,3 +507,4 @@ class SessionService:
         found = self._live_session(store, token, now)
         if found is not None:
             store.sessions.revoke_session(found[0].id, now=now)
+            self.tell_moved(found[0].account_id)

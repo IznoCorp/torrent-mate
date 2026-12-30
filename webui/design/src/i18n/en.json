@@ -648,7 +648,7 @@
       "conflictReload": "Reload the ranking",
       "weightRefused": "This weight is empty or cannot be read: type a number. Nothing is saved until it can be read.",
       "previewTitle": "Live preview",
-      "lightestFirst": "Size gives no points: for the same picture, language and sound, the lightest release is taken. 5.1 or 7.1 sound goes before a lighter stereo version, and a freeleech release keeps its bonus.",
+      "lightestFirst": "Size gives no points: for the same picture and language, the lightest release is taken, whatever its audio codec. 5.1 or 7.1 sound goes before a lighter stereo version, and a freeleech release keeps its bonus.",
       "previewLead": "Sample releases, ranked the way the weights shown would rank them — before anything is saved.",
       "previewScore": "{{score}} points",
       "previewExcluded": "Excluded",
@@ -4329,6 +4329,7 @@
     "followEndedHeld": "This medium is no longer followed: your library holds it.",
     "followEndedAsked": "This medium is no longer followed, but its request still stands in Acquisition.",
     "followEnded": "This medium is no longer followed.",
+    "panelWithdrawn": "Your rights have changed: this panel is no longer available.",
     "panelNotReopened": "This panel does not reopen from the address: open it from its card.",
     "appearance": {
       "system": "System",

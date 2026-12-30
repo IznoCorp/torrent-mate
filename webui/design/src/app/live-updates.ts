@@ -21,6 +21,7 @@ import { hashKey, type QueryClient } from "@tanstack/react-query";
 
 import type { LiveRule } from "../lib/live-rule";
 import { subscribeToEvents, type RelayEvent } from "../lib/relay-events";
+import { panel } from "../lib/shell-doors";
 
 // ONE LINE PER FEATURE — the frame naming its features, which is what
 // `router-tree.tsx` does with its pages. What each line brings is the feature's
@@ -142,15 +143,21 @@ export function installLiveUpdates(queryClient: QueryClient): void {
     if (event.replay !== true && replayed.size > 0) settleReplay();
     const matched = byType.get(event.type);
     let claimed = false;
+    let forgets = false;
     for (const rule of matched ?? []) {
       // A RULE MAY BE ABOUT SOME OF ITS TYPE'S EVENTS AND NOT ALL OF THEM.
       if (rule.when !== undefined && !rule.when(event.data)) continue;
       claimed = true;
+      if (rule.forgets === true) {
+        forgets = true;
+        for (const key of rule.keys) queryClient.removeQueries({ queryKey: key, type: "inactive" });
+      }
       for (const key of rule.keys) {
         if (event.replay === true) replayed.set(hashKey(key), { key, everyMs: rule.everyMs });
         else ask(key, rule.everyMs);
       }
     }
+    if (forgets) panel?.standAgain();
     if (event.replay === true && replayed.size > 0) {
       if (quiet !== null) clearTimeout(quiet);
       quiet = setTimeout(settleReplay, REPLAY_QUIET_MS);

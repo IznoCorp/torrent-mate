@@ -33,6 +33,12 @@ const SOURCES_KEY = ["/api/v1/acquisition/recommendation-sources"];
 /** What a server event refreshes on the system page. */
 export const systemLiveRules: readonly LiveRule[] = [
   {
+    types: ["AccountRightsChanged"],
+    keys: [ACTS_KEY],
+    forgets: true,
+    because: "an account reads its own acts, and everyone's with « see the system »: the right moved, so did the answer",
+  },
+  {
     types: ["RunSettled"],
     keys: [SOURCES_KEY],
     because:

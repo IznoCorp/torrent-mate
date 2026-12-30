@@ -42,11 +42,12 @@ export function bootClock(designHost: boolean, frozenDay: string): void {
 /**
  * Today's date.
  *
- * @returns The frozen day when the boot froze one, else the real date — both as
- *     `YYYY-MM-DD`, the form the dates it is compared with are written in.
+ * @returns The frozen day when the boot froze one, else the reader's own day — both as
+ *     `YYYY-MM-DD`, the form the dates it is compared with are written in. NEVER THE UTC DAY: from midnight to one or
+ *     two o'clock in Paris it is still yesterday's, and an episode of the day read as not aired.
  */
 export function today(): string {
-  return frozen ?? new Date().toISOString().slice(0, 10);
+  return frozen ?? localDay(new Date());
 }
 
 /**
@@ -181,10 +182,7 @@ export function stampOf(epochSeconds: number): string {
 export function dayStampOf(epochSeconds: number): string {
   const day = localDay(new Date(epochSeconds * 1000));
   const time = timeOfDay(epochSeconds);
-  // LOCAL DAYS ON BOTH SIDES: the instant's day is the reader's, so is the today it is compared
-  // with — `today()` answers the UTC date when unfrozen, a day off between midnight in Paris and
-  // midnight UTC.
-  const current = frozen ?? localDay(new Date());
+  const current = today();
   if (day === current) return i18next.t("surfaces.clock.today", { time });
   const [year, month, date] = current.split("-").map(Number);
   if (day === localDay(new Date(year, month - 1, date - 1))) return i18next.t("surfaces.clock.yesterday", { time });

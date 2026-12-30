@@ -9,7 +9,7 @@ import i18next from "i18next";
 import type { Schemas } from "../../lib/contract-schemas";
 import { read } from "../../lib/query-client";
 import { store } from "../../lib/store-access";
-import { registerProducer, type Choice, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
+import { CHOICES_STAND, registerProducer, type Choice, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { choicesDescriptor } from "../../ui/pill-select";
 import { downloadsKey, trackersKey, type Tracker } from "./queries";
 import { trackerName } from "../../lib/tracker-name";
@@ -104,11 +104,13 @@ function obligationPanel(_subject: string, cache: PanelCache): PanelDescriptor |
 }
 
 registerProducer("obligation-selector", {
+  followsEvents: false, because: CHOICES_STAND,
   produce: obligationPanel,
   needs: () => [{ queryKey: downloadsKey, queryFn: async () => read<Schemas["Downloads"]>(downloadsKey[0]) }],
 });
 
 registerProducer("trackers-selector", {
+  followsEvents: false, because: CHOICES_STAND,
   produce: selectorPanel,
   needs: () => [
     { queryKey: trackersKey, queryFn: async () => read<Tracker[]>(trackersKey[0]) },
