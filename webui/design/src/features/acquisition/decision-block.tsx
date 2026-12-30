@@ -20,7 +20,9 @@ import { unreadOf } from "../../lib/unread";
 import { SkeletonLine, SurfaceUnread } from "../../ui/state-surfaces";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useRights } from "../../lib/account";
+import { identityAttributes } from "../../lib/held-identity";
 import { DECISIONS_RIGHTS, useDecisions, useDecisionsAwaited, type Decisions } from "./decision-queries";
+import { standingOf, useFollowedCorrection, type FollowedCorrection } from "./followed-correction";
 import { decisionHeadingPlace } from "./variants";
 import { choiceWords, decisionState, decisionStateDetail, viaLabel } from "./decision-vocabulary";
 import type { SettledDecision } from "./types";
@@ -170,6 +172,57 @@ function DecisionAwaited({ act }: { act: boolean }) {
 }
 
 /**
+ * A choice this page has just made of the medium's folder, the server not having answered yet: what it was said to be,
+ * and that it is under way.
+ *
+ * @param props.title The title chosen.
+ * @returns The block.
+ */
+function CorrectionTaken({ title }: { title: string }) {
+  const { t } = useTranslation();
+  return (
+    <section data-part="decision/taken" aria-live="polite">
+      <h2 className={`${sectionHeading()} ${decisionHeadingPlace()}`} data-part="heading">{t("surfaces.decision.heading")}</h2>
+      <div className={`${factsPanel()} ${sheetFacts()}`} data-part="panel">
+        <div className={keyValueRow()} data-part="key-value" data-decision-part="choice">
+          <span>{t("surfaces.decision.chosen")}</span>
+          <span>{title}</span>
+        </div>
+        <p className={ruleNote()} data-decision-part="applying">{t("surfaces.decision.applying")}</p>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * A correction made from this page and applied: the folder has left the medium of this sheet, for the one it leads to.
+ *
+ * @param props.chosen The medium the folder is now.
+ * @returns The block.
+ */
+function CorrectionApplied({ chosen }: { chosen: FollowedCorrection["chosen"] }) {
+  const { t } = useTranslation();
+  const { icons } = useEngineDrawing();
+  return (
+    <section data-part="decision/applied" aria-live="polite">
+      <h2 className={`${sectionHeading()} ${decisionHeadingPlace()}`} data-part="heading">{t("surfaces.decision.heading")}</h2>
+      <p className={ruleNote()}>{t("surfaces.decision.applied", { title: chosen.title })}</p>
+      <div className={sheetActions()}>
+        <button
+          className={actionButton({ kind: "panelAction" })}
+          data-part="decision/new-sheet"
+          data-mediasheet={chosen.title}
+          {...identityAttributes({ [chosen.provider]: chosen.id }, chosen.kind)}
+        >
+          <Icon paths={icons.eye} />
+          {t("surfaces.decision.newSheet")}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/**
  * The block: a medium's settled decision, its place while it is read, or nothing.
  *
  * ITS PLACE IS KEPT for a medium the library holds: coming late, it pushed the sheet's buttons down under the finger
@@ -191,7 +244,9 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
   // « CORRIGER » DECIDES FOR THE PIPELINE: absent, not refused, without the right (§ 17).
   const rights = useRights();
   const correctOffered = rights.holds("pipeline.control");
-  const decision = settledDecisionOf(data, subject);
+  const followed = useFollowedCorrection(subject.kind, namesOf(subject));
+  const standing = followed === null || data === undefined ? null : standingOf(followed, data, read.dataUpdatedAt);
+  const decision = standing?.decision ?? settledDecisionOf(data, subject);
   // NOT SERVED TO THIS ACCOUNT, whatever it may correct: nothing to read again, and nothing said to be missing.
   const served = !rights.known || rights.holdsAny(DECISIONS_RIGHTS);
   if (served && awaitedRead && subject.owned === true) return <DecisionAwaited act={correctOffered} />;
@@ -207,6 +262,12 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
         : correctOffered && subject.unread === true ? <div className={sheetActions()}><CorrectAwaited /></div> : null}
     </section>
   );
+  // WHAT A TAP OF THIS PAGE BEGAN on this medium comes before what the decisions say of it: the one it settled is the
+  // chosen medium's, and what was decided here before is no longer what the folder is.
+  if (served && standing !== null && followed !== null) {
+    if (standing.state === "applied") return <CorrectionApplied chosen={followed.chosen} />;
+    if (standing.decision === null) return <CorrectionTaken title={followed.chosen.title} />;
+  }
   if (decision === null) return medium === null ? null : (
     <section data-part="decision/none">
       <h2 className={`${sectionHeading()} ${decisionHeadingPlace()}`} data-part="heading">{t("surfaces.decision.heading")}</h2>
@@ -242,7 +303,9 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
             <span>{value}</span>
           </div>
         ))}
-        {decision.heldAs === undefined ? null : (
+        {decision.heldAs === undefined ? null : decision.applying === true ? (
+          <p className={ruleNote()} data-decision-part="applying">{t("surfaces.decision.applying")}</p>
+        ) : (
           <p className={ruleNote()} data-decision-part="not-applied">{t("surfaces.decision.notApplied")}</p>
         )}
         {decision.state === "resolved" ? null : (

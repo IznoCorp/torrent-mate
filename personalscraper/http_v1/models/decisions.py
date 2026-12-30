@@ -233,6 +233,7 @@ class SettledDecisionModel(ContractModel):
         settled_by: ``operator`` or ``engine``.
         held_as: The medium the folder is still held as where ``choice`` was not applied, ``None`` where nothing
             says which; left out where ``choice`` is what the folder is.
+        applying: Beside ``held_as``, ``True`` while ``choice`` is still being applied; left out where it was refused.
     """
 
     id: str
@@ -249,6 +250,7 @@ class SettledDecisionModel(ContractModel):
     candidates: list[DecisionCandidateModel]
     settled_by: Literal["operator", "engine"]
     held_as: HeldIdentityModel | None = None
+    applying: bool | None = None
 
     @classmethod
     def from_settled(cls, decision: SettledDecision, places: DecisionPlaces) -> SettledDecisionModel:
@@ -259,7 +261,7 @@ class SettledDecisionModel(ContractModel):
             places: What its folder is.
 
         Returns:
-            The body; ``held_as``, ``year`` and ``choice`` left out where the decision holds none.
+            The body; ``held_as``, ``applying``, ``year`` and ``choice`` left out where the decision holds none.
         """
         released = ReleasedFolder.read(decision.folder)
         values: dict[str, Any] = {
@@ -285,6 +287,8 @@ class SettledDecisionModel(ContractModel):
             # ITS SHEET NAMES THE CHOICE, only the former medium's files left to remove: the choice is what it is.
             if held is None or choice is None or not held.is_the(choice.provider, choice.provider_id):
                 values["held_as"] = None if held is None else HeldIdentityModel(provider=held.provider, id=held.id)
+                if choice is not None and decision.folder in places.applying:
+                    values["applying"] = True
         return cls(**values)
 
 

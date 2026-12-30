@@ -518,6 +518,10 @@ _ATTR_DISPLAY_YEAR = "display_year"
 #: one a line: a search finds the medium by them, no screen says them.
 _ATTR_OTHER_TITLES = "other_titles"
 
+#: Attribute key for the instant a correction made the folder this medium's (epoch seconds). ``media_item.date_created``
+#: keeps the date the video entered the library, which says nothing of what the new medium was already asked for.
+_ATTR_REIDENTIFIED_AT = "reidentified_at"
+
 
 def shown_title_sql(item: str) -> str:
     """Spell the title every screen says of an item: the one its NFO spells whole, else the stored one.

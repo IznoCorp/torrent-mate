@@ -120,7 +120,9 @@ _COLUMNS: Final[str] = (
     f"m.id, m.kind, {_TITLE_SQL} AS title, m.title AS stored_title, m.title_sort, m.original_title,"
     f" {item_repo.shown_year_sql('m')} AS year,"
     " m.category_id, m.overview, m.external_ids_json, m.canonical_provider, m.poster_url, m.artwork_json,"
-    " m.date_created, m.date_provider_read"
+    " m.date_created, m.date_provider_read,"
+    " (SELECT CAST(r.value AS INTEGER) FROM item_attribute r"
+    f" WHERE r.item_id = m.id AND r.key = '{item_repo._ATTR_REIDENTIFIED_AT}') AS reidentified_at"
 )
 
 #: When a title last received a video, epoch seconds, by its kind, its media folder and its
@@ -241,10 +243,11 @@ class IndexItem:
         canonical_provider: The provider that drove the canonical scrape, or ``None``.
         poster_url: The provider poster URL the NFO names, or ``None``.
         has_local_poster: Whether the artwork inventory saw a poster file in the folder.
-        date_created: When the row entered the index, epoch seconds.
+        date_created: When the medium's folder entered the library, epoch seconds.
         date_provider_read: When the provider data was last read (the NFO's mtime), or ``None``.
         stored_title: The stored title (the folder's spelling, without what the filesystem refuses),
             which the search matches beside ``title``; ``None`` when the caller built no row from the index.
+        reidentified_at: When a correction made the folder this medium's, epoch seconds; ``None`` when none did.
     """
 
     item_id: ItemId
@@ -262,6 +265,12 @@ class IndexItem:
     date_created: int
     date_provider_read: float | None
     stored_title: str | None = None
+    reidentified_at: int | None = None
+
+    @property
+    def known_since(self) -> int:
+        """When the library first held this very medium: at its correction, for one held as another before."""
+        return max(self.date_created, self.reidentified_at or 0)
 
     @property
     def local_poster(self) -> bool:
@@ -474,6 +483,7 @@ def _to_item(raw: sqlite3.Row) -> IndexItem:
         date_created=raw["date_created"],
         date_provider_read=float(read) if read is not None else None,
         stored_title=raw["stored_title"],
+        reidentified_at=raw["reidentified_at"],
     )
 
 

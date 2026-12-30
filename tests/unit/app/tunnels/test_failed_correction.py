@@ -770,6 +770,13 @@ def test_a_correction_whose_sheet_was_not_written_still_leads_to_the_former_film
 
     assert card.ids == {"tmdb": _FORMER}
     assert decision.held_as is not None and decision.held_as.id == _FORMER
+    assert "applying" not in decision.model_fields_set
+
+    # Relaunched, it is on its way again: nothing says it is refused.
+    journey = correction.journey
+    journey.resume(9_000.0)
+    correction.film.store.tunnels.save(journey)
+    assert _served(correction)[1].applying is True
 
 
 @pytest.mark.parametrize(

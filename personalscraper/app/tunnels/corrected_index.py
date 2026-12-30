@@ -29,6 +29,7 @@ from uuid import uuid4
 from personalscraper.app.tunnels import filed_index
 from personalscraper.core.sqlite import apply_pragmas, is_mounted, refuse_newer_schema
 from personalscraper.core.sqlite.errors import SqliteLockError
+from personalscraper.indexer.destructive_journal import OP_MOVE, record_destruction
 from personalscraper.indexer.migrations import MIGRATIONS_DIR
 from personalscraper.io_utils import atomic_write_json
 from personalscraper.logger import get_logger
@@ -300,7 +301,7 @@ def _tell(
             if left != owed.left:
                 owed = replace(owed, left=left)
                 keep(owed)
-            row = stage_corrected_folder(config, disk, folder, scraped, kind)
+            row = stage_corrected_folder(config, disk, folder, scraped, kind, left=owed.left)
             # Without a row of its own the folder left none.
             leaving = () if row is None else tuple(one for one in owed.left if one != row)
         staged = True
@@ -325,8 +326,23 @@ def _tell(
         return replace(owed, failed=owed.failed + 1)
     if not staged:
         return replace(owed, failed=owed.failed + 1)
+    _say_renamed(config, folder, scraped)
     read_filed_files(config, {disk.id: {scraped}}, event_bus=event_bus)
     return None
+
+
+def _say_renamed(config: Config, folder: Path, scraped: Path) -> None:
+    """Write in the journal that a correction renamed its folder, once the index is told of it.
+
+    « RECENT » FOLLOWS A FOLDER BY ITS NAME: without this line, when it was last completed is lost with its old one.
+
+    Args:
+        config: The configuration.
+        folder: The folder before the scrape.
+        scraped: The folder after it; nothing is written where it kept its name, or has another one since.
+    """
+    if scraped != folder and scraped.is_dir():
+        record_destruction(config.app_db_path, op=OP_MOVE, path=folder, actor="scrape", detail=f"{folder} -> {scraped}")
 
 
 class OwedIndex:
