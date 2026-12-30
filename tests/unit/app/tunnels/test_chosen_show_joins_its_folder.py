@@ -220,6 +220,7 @@ def test_it_waits_for_the_sheet_another_journey_is_to_write(
     said = (show / "tvshow.nfo").read_text()
     (show / "tvshow.nfo").unlink()
     first = _journey("p", "Drift.S01E01.1080p.WEB-GRP", show)
+    first.advance(Rung.SCRAPE, 952)
     store.tunnels.save(first)
     folder = _incoming(config, store, acquire)
     before = _tree(config)
