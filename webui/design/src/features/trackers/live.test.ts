@@ -9,6 +9,10 @@ const DOWNLOADS = "/api/v1/acquisition/downloads";
 const OBLIGATIONS = "/api/v1/acquisition/obligations";
 const MEDIA_CROSS_SEED = "/api/v1/media/cross-seed";
 const QUEUE = "/api/v1/acquisition/to-handle";
+// The three reads that count a show's episodes held, on their way and missing.
+const FOLLOWS = "/api/v1/acquisition/followed";
+const INCOMPLETE = "/api/v1/library/incomplete";
+const SHEETS = "/api/v1/media";
 
 const asked: string[] = [];
 installLiveUpdates({
@@ -34,8 +38,11 @@ function refreshedBy(type: string): string[] {
 }
 
 describe("the events of a download client and its trackers", () => {
-  it("TorrentRemoved moves the entries, what was owed and each tracker's summary", () => {
-    expect(refreshedBy("TorrentRemoved")).toEqual([DOWNLOADS, MEDIA_CROSS_SEED, OBLIGATIONS, TRACKERS].sort());
+  // AND THE THREE FIGURES OF A SHOW: a download given up brings nothing any more, so its episodes are missing again on
+  // the follows, on « Incomplets » and on the sheet.
+  it("TorrentRemoved moves the entries, what was owed, each tracker's summary and the show's figures", () => {
+    expect(refreshedBy("TorrentRemoved"))
+      .toEqual([DOWNLOADS, MEDIA_CROSS_SEED, OBLIGATIONS, TRACKERS, FOLLOWS, INCOMPLETE, SHEETS].sort());
   });
 
   it("DownloadRates moves the entries alone", () => {
