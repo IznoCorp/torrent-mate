@@ -540,7 +540,8 @@ class FollowRules:
         actor_of: Callable[[AccountId], Actor | None],
         owner: Callable[[], AccountId],
         bus: EventBus,
-        max_release_bytes: float | None = None,
+        max_film_bytes: float | None = None,
+        max_episode_bytes: float | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
         """Hold the seams; nothing is opened and no provider asked yet.
@@ -556,7 +557,8 @@ class FollowRules:
             actor_of: The actor an account is now, ``None`` when it is gone.
             owner: The account a follow with no requester is the ask of (ruling 9).
             bus: The process's bus, where an account's own rules moving is published.
-            max_release_bytes: The size ceiling of a release, which bounds an estimate too; ``None`` for none.
+            max_film_bytes: The size ceiling of a film, which bounds an estimate too; ``None`` for none.
+            max_episode_bytes: That of an episode.
             clock: The epoch clock.
         """
         self._open_store = open_store
@@ -569,7 +571,8 @@ class FollowRules:
         self._actor_of = actor_of
         self._owner = owner
         self._bus = bus
-        self._max_release_bytes = max_release_bytes
+        self._max_film_bytes = max_film_bytes
+        self._max_episode_bytes = max_episode_bytes
         self._clock = clock
         self._cache = _FoundCache()
 
@@ -1557,13 +1560,11 @@ class FollowRules:
             log.warning("app.follow_rules.sizes_unread")
             film = episode = None
 
-        def bounded(size: int | None) -> int | None:
-            """Hold a size under the release's ceiling."""
-            if size is None or self._max_release_bytes is None:
-                return size
-            return min(size, int(self._max_release_bytes))
+        def bounded(size: int | None, ceiling: float | None) -> int | None:
+            """Hold a size under the ceiling of its kind."""
+            return size if size is None or ceiling is None else min(size, int(ceiling))
 
-        film, episode = bounded(film), bounded(episode)
+        film, episode = bounded(film, self._max_film_bytes), bounded(episode, self._max_episode_bytes)
 
         def estimate(match: RuleMatch) -> int | None:
             """Estimate one title."""

@@ -273,11 +273,14 @@ export const footRow = cva(
  * The row wraps, the origin line keeps the first line whole and the foot stands under it at the right, where it
  * stands beside the line on a wider card. It never exceeds the row, so a label wider than the card wraps inside
  * it, balanced over its lines (never the arrow alone on the second).
+ *
+ * THE LINE KEEPS SIX REMS, or the foot goes under it: with no width of its own it was left one letter's, and stood
+ * upright beside « Ouvrir la taille maximale d'un film → » at 390 px.
  */
 export const originRow = cva(
   "flex flex-wrap items-center gap-4 mt-4 [&>button]:mt-0 [&>button]:flex-none [&>button]:w-auto " +
   "[&>button]:ml-auto [&>button]:max-w-full [&>button]:[text-wrap:balance] " +
-  "[&>button]:min-h-[44px] [&>span]:min-w-0 [&>span]:flex-1",
+  "[&>button]:min-h-[44px] [&>span]:min-w-0 [&>span]:flex-[1_1_6rem]",
 );
 
 /** The decision block's heading, a step above its facts (L24 S1). */

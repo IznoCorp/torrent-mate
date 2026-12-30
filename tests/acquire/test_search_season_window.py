@@ -68,7 +68,7 @@ def _result(title: str, info_hash: str) -> TrackerResult:
         provider="c411",
         tracker_id=info_hash[:8],
         title=title,
-        size=ByteSize(20_000_000_000),
+        size=ByteSize(2_000_000_000),
         seeders=80,
         leechers=0,
         resolution="1080p",

@@ -10,7 +10,6 @@ episode's minutes, and the show's own figure for an episode that has none.
 
 from __future__ import annotations
 
-import re
 import threading
 from collections import OrderedDict
 from collections.abc import Iterable, Mapping
@@ -19,6 +18,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Final, cast
 
 from personalscraper.acquire._catalogue_titles import CACHE_ENTRIES, CACHE_SECONDS, ProviderLookup, monotonic
+from personalscraper.acquire.episode_names import episodes_listed
 from personalscraper.api.metadata.title_mode import TitleMode, title_mode
 from personalscraper.core._contracts import ApiError
 from personalscraper.logger import get_logger
@@ -39,31 +39,6 @@ LONGEST_EPISODE_MINUTES: Final = 90
 #: The episodes counted in a whole season's pack when nothing says how many are out: its catalogue is then read.
 _MANY_EPISODES: Final = 100
 
-#: The episodes a name states, the first and those written after it: ``S01E05E06``, ``S01E05-E06``, ``S01E01-10``.
-#: Never the number a title or a resolution begins with (``S01E05.6.Feet``, ``S01E05-1080p``).
-_EPISODES_RE: Final = re.compile(
-    r"(?<![a-z0-9])s\d{1,3}[-._ ]?e(?P<first>\d{1,4})(?P<rest>(?:[-._ ]{0,3}e\d{1,4}(?![0-9])|-\d{1,3}(?![0-9a-z]))*)",
-    re.IGNORECASE,
-)
-
-
-def episodes_stated(release_name: str) -> tuple[int, ...]:
-    """Read the episodes a release's name says it holds.
-
-    Args:
-        release_name: The release's name.
-
-    Returns:
-        Their numbers; empty for a name that states none, a whole season's.
-    """
-    found = _EPISODES_RE.search(release_name)
-    if found is None:
-        return ()
-    first, rest = int(found["first"]), [int(one) for one in re.findall(r"\d+", found["rest"])]
-    if len(rest) == 1 and "-" in found["rest"] and rest[0] > first:
-        return tuple(range(first, rest[0] + 1))
-    return tuple(dict.fromkeys((first, *rest)))
-
 
 def longest_held(release_name: str, aired_count: int | None) -> int:
     """Say how long what a release holds may last at the most, before its catalogue is read.
@@ -75,7 +50,9 @@ def longest_held(release_name: str, aired_count: int | None) -> int:
     Returns:
         The minutes.
     """
-    return LONGEST_EPISODE_MINUTES * (len(episodes_stated(release_name)) or aired_count or _MANY_EPISODES)
+    return LONGEST_EPISODE_MINUTES * (
+        len(episodes_listed(release_name, bare_numbers=True)) or aired_count or _MANY_EPISODES
+    )
 
 
 @dataclass(frozen=True)
@@ -203,4 +180,4 @@ def _held[T](ask: Callable[[], T]) -> T | None:
         return None
 
 
-__all__ = ["LONGEST_EPISODE_MINUTES", "ProviderShowLength", "SeasonLength", "episodes_stated", "longest_held"]
+__all__ = ["LONGEST_EPISODE_MINUTES", "ProviderShowLength", "SeasonLength", "longest_held"]

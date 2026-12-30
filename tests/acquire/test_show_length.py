@@ -22,10 +22,11 @@ from personalscraper.acquire._factory import build_orchestrator_resolvers, build
 from personalscraper.acquire._reswitch import reswitch_stalled
 from personalscraper.acquire.context import AcquireContext
 from personalscraper.acquire.domain import FollowedSeries, WantedItem, takes_a_pick
+from personalscraper.acquire.episode_names import episodes_listed
 from personalscraper.acquire.orchestrator import GrabOrchestrator
 from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.acquire.service import AcquisitionService
-from personalscraper.acquire.show_length import ProviderShowLength, SeasonLength, episodes_stated
+from personalscraper.acquire.show_length import ProviderShowLength, SeasonLength
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._ranking import RankingConfig
@@ -260,24 +261,28 @@ def test_a_pack_is_doubted_by_the_number_of_episodes_out(store: ConcreteAcquireS
 
 
 @pytest.mark.parametrize(
-    ("name", "episodes"),
+    ("name", "episodes", "spelled"),
     [
-        (EPISODE, (5,)),
-        ("Quiet.Quay.S01E05E06.1080p", (5, 6)),
-        ("Quiet.Quay.S01E05.E06.1080p", (5, 6)),
-        ("Quiet.Quay.S01E05-E08.1080p", (5, 6, 7, 8)),
-        ("Quiet.Quay.S01E05-08.1080p", (5, 6, 7, 8)),
+        (EPISODE, (5,), (5,)),
+        ("Quiet.Quay.S01E05E06.1080p", (5, 6), (5, 6)),
+        ("Quiet.Quay.S01E05.E06.1080p", (5, 6), (5, 6)),
+        ("Quiet.Quay.S01E05-E08.1080p", (5, 6, 7, 8), (5, 6, 7, 8)),
+        ("Quiet.Quay.S01E05-08.1080p", (5, 6, 7, 8), (5,)),
         # A title or a picture that begins with a number is no episode.
-        ("Quiet.Quay.S01E05.6.Feet.1080p", (5,)),
-        ("Quiet.Quay.S01E05-1080p", (5,)),
-        ("Quiet.Quay.S01E05-720p", (5,)),
-        ("Quiet.Quay.S01E05-03.1080p", (5, 3)),
-        (PACK, ()),
+        ("Quiet.Quay.S01E05.6.Feet.1080p", (5,), (5,)),
+        ("Quiet.Quay.S01E05-1080p", (5,), (5,)),
+        ("Quiet.Quay.S01E05-720p", (5,), (5,)),
+        ("Quiet.Quay.S01E05-03.1080p", (5, 3), (5,)),
+        # A number without its « E » ends the list of the caller that does not take it.
+        ("Quiet.Quay.S01E05E06-07.1080p", (5, 6, 7), (5, 6)),
+        ("Quiet.Quay.S01E05-06-E07.1080p", (5, 6, 7), (5,)),
+        (PACK, (), ()),
     ],
 )
-def test_the_episodes_a_name_states(name: str, episodes: tuple[int, ...]) -> None:
-    """One by one or as a range."""
-    assert episodes_stated(name) == episodes
+def test_the_episodes_a_name_lists(name: str, episodes: tuple[int, ...], spelled: tuple[int, ...]) -> None:
+    """One by one or as a range; a number written without its ``E`` for the caller that takes it alone."""
+    assert episodes_listed(name, bare_numbers=True) == episodes
+    assert episodes_listed(name, bare_numbers=False) == spelled
 
 
 def test_the_shows_own_provider_is_asked_once_a_day() -> None:

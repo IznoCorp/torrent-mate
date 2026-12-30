@@ -1,7 +1,7 @@
 // The short word of a search and its sentence name ONE reason (read on dev, 2026-12-30).
 //
 // WHAT MAKES THIS NON-VACUOUS. A card said « 1 conforme au profil, pas meilleure que la version en place » beside the
-// chip « hors profil et au-dessus de 0,18 Gio »: each picked its reason by itself. Every pair of causes a search can
+// chip « hors profil et au-dessus de 0,18 Go »: each picked its reason by itself. Every pair of causes a search can
 // store is read here through both, and what each must say is written out from the product's order: a better release the
 // title's profile set aside, none better than the copy in place, a year no name states, then what refused the rest.
 import { beforeAll, describe, expect, it } from "vitest";
@@ -25,11 +25,11 @@ const PAIRS = CAUSES.flatMap((one, at) => CAUSES.slice(at).map((other) => [one, 
 type Said = { word: string; says: RegExp; never?: RegExp };
 
 const LIMIT_WORDS: Record<string, string> = {
-  over_size: "au-dessus de 0,18 Gio", // french-ok: the rendered word, asserted
+  over_size: "au-dessus de 0,18 Go", // french-ok: the rendered word, asserted
   not_freeleech: "hors freeleech", // french-ok: the rendered word, asserted
 };
 // french-ok: the rendered sentences, asserted
-const LIMIT_SAID: Record<string, RegExp> = { over_size: /taille maximale \(0,18 Gio\)/, not_freeleech: /hors freeleech sur c411/i };
+const LIMIT_SAID: Record<string, RegExp> = { over_size: /taille maximale \(0,18 Go\)/, not_freeleech: /hors freeleech sur c411/i };
 
 /** The reason that matters for a pair, written from the product's order. */
 function expected(pair: readonly string[]): Said {
@@ -69,7 +69,7 @@ function refusedFor([one, other]: readonly [string, string]): Follow {
   const causes = one === other ? [{ cause: one, count: 2 }] : [{ cause: one, count: 1 }, { cause: other, count: 1 }];
   return {
     title: "LOLA", searches: 1, allFiltered: true,
-    searchRefusals: { rawCount: 2, causes, acceptedAudio: ["VF"], maxReleaseSizeGigabytes: 0.18, freeleechOnlyTrackers: ["c411"] },
+    searchRefusals: { rawCount: 2, causes, acceptedAudio: ["VF"], maxReleaseSizeDecimalGigabytes: 0.18, freeleechOnlyTrackers: ["c411"] },
   } as unknown as Follow;
 }
 
@@ -95,7 +95,7 @@ describe("one search, one reason", () => {
 
   it("says none better where a ceiling and the profile refused others beside it: the card it was read on", () => {
     const refusals = {
-      rawCount: 3, acceptedAudio: ["VF"], maxReleaseSizeGigabytes: 0.18,
+      rawCount: 3, acceptedAudio: ["VF"], maxReleaseSizeDecimalGigabytes: 0.18,
       causes: [{ cause: "not_better", count: 1 }, { cause: "language", count: 1 }, { cause: "over_size", count: 1 }],
     } as unknown as Follow["searchRefusals"];
     expect(filteredWord(refusals, i18next.t)).toBe("rien de mieux"); // french-ok: the rendered word, asserted

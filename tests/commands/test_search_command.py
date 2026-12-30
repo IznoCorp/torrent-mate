@@ -682,7 +682,7 @@ def test_search_pass_and_grab_choose_the_same_release_with_a_ratio_standing_crit
     config.acquire.db_path = tmp_path / "acquire.db"
     config.acquire.bandwidth = BandwidthConfig()
     config.acquire.accepted_audio = ["VF"]
-    config.acquire.max_release_size_gb = None
+    config.acquire.max_episode_size_gb = config.acquire.max_film_size_gb = config.acquire.max_season_size_gb = 1000.0
     config.acquire.freeleech_only_trackers = []
     config.ranking = RankingConfig(
         criteria=[

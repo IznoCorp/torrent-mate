@@ -138,6 +138,7 @@ def refusals_of(verdict: SearchVerdict) -> SearchRefusals | None:
         causes=dict(verdict.refusals),
         accepted_audio=tuple(sorted(verdict.accepted_audio)),
         max_release_size_gb=verdict.max_release_size_gb,
+        max_release_size_for=verdict.max_release_size_for,
         freeleech_only_trackers=verdict.not_freeleech_on,
         unanswered_trackers=verdict.unanswered_on,
     )

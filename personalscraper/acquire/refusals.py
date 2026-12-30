@@ -28,11 +28,14 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import Final
+from typing import Final, Literal, cast
 
 from personalscraper.logger import get_logger
 
 log = get_logger(__name__)
+
+#: What a request asks, as ``wanted.kind`` holds it.
+WantedKind = Literal["movie", "episode", "season"]
 
 
 class RefusalCause(StrEnum):
@@ -96,7 +99,7 @@ class RefusalCause(StrEnum):
     #: The tracker attaches the TMDB id of ANOTHER medium than the wanted one (a remake, a namesake).
     IDENTITY = "identity"
 
-    #: Above the size ceiling (``acquire.max_release_size_gb``), or of a size the tracker does not state.
+    #: Above the size ceiling of what is asked (``acquire/cost_limits.py``), or of a size the tracker does not state.
     OVER_SIZE = "over_size"
 
     #: Offered by a tracker listed freeleech-only (``acquire.freeleech_only_trackers``) and not freeleech:
@@ -169,6 +172,8 @@ class SearchRefusals:
             ``VO``), as the profile or the overlay held them at the search.
         max_release_size_gb: The size ceiling the search ran under, in decimal gigabytes, when it
             refused a release for its size; ``None`` otherwise.
+        max_release_size_for: What that ceiling is the ceiling of; ``None`` with none, and for a search stored when
+            one ceiling held for everything.
         freeleech_only_trackers: The trackers whose releases the search refused for not being
             freeleech, sorted; empty when it refused none for that.
         unanswered_trackers: The trackers that did not answer the search that kept a release, sorted: what they
@@ -179,6 +184,7 @@ class SearchRefusals:
     causes: Mapping[RefusalCause, int] = field(default_factory=dict)
     accepted_audio: tuple[str, ...] = ()
     max_release_size_gb: float | None = None
+    max_release_size_for: WantedKind | None = None
     freeleech_only_trackers: tuple[str, ...] = ()
     unanswered_trackers: tuple[str, ...] = ()
 
@@ -244,7 +250,8 @@ class SearchRefusals:
 
         Returns:
             The JSON text: ``{"raw": N, "causes": {"language": n}, "accepted_audio": ["VF"]}``, with
-            ``max_release_size_gb`` and ``freeleech_only_trackers`` when a cost limit refused a release, and
+            ``max_release_size_gb``, ``max_release_size_for`` and ``freeleech_only_trackers`` when a
+            cost limit refused a release, and
             ``unanswered_trackers`` when one did not answer.
         """
         data: dict[str, object] = {
@@ -254,6 +261,8 @@ class SearchRefusals:
         }
         if self.max_release_size_gb is not None:
             data["max_release_size_gb"] = self.max_release_size_gb
+        if self.max_release_size_for is not None:
+            data["max_release_size_for"] = self.max_release_size_for
         if self.freeleech_only_trackers:
             data["freeleech_only_trackers"] = list(self.freeleech_only_trackers)
         if self.unanswered_trackers:
@@ -281,12 +290,13 @@ class SearchRefusals:
             for name, count in dict(data.get("causes") or {}).items():
                 if name in RefusalCause._value2member_map_:
                     causes[RefusalCause(name)] = int(count)
-            ceiling = data.get("max_release_size_gb")
+            ceiling, asked = data.get("max_release_size_gb"), data.get("max_release_size_for")
             return cls(
                 raw=int(data["raw"]),
                 causes=causes,
                 accepted_audio=tuple(str(tier) for tier in data.get("accepted_audio") or ()),
                 max_release_size_gb=None if ceiling is None else float(ceiling),
+                max_release_size_for=cast("WantedKind", asked) if asked in ("movie", "episode", "season") else None,
                 freeleech_only_trackers=tuple(str(name) for name in data.get("freeleech_only_trackers") or ()),
                 unanswered_trackers=tuple(str(name) for name in data.get("unanswered_trackers") or ()),
             )

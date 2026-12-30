@@ -356,11 +356,11 @@ describe("a follow's card whose last search kept nothing", () => {
         rawCount: 2,
         causes: [{ cause: "over_size", count: 2 }],
         acceptedAudio: ["VF"],
-        maxReleaseSizeGigabytes: 1.5,
+        maxReleaseSizeDecimalGigabytes: 1.5,
       },
     });
     // french-ok: the ruled sentence, refused.over_size.aboveCeiling_other
-    expect(await textOf(tooLarge)).toContain("2 releases au-dessus de la taille maximale (1,5 Gio).");
+    expect(await textOf(tooLarge)).toContain("2 releases au-dessus de la taille maximale (1,5 Go).");
     expect(await markupOf(tooLarge)).not.toContain("data-profile=");
   });
 
@@ -387,12 +387,12 @@ describe("a follow's card whose last search kept nothing", () => {
           { cause: "not_freeleech", count: 1 },
         ],
         acceptedAudio: ["VF"],
-        maxReleaseSizeGigabytes: 2,
+        maxReleaseSizeDecimalGigabytes: 2,
         freeleechOnlyTrackers: ["c411", "v3x"],
       },
     });
     // The two ruled sentences, refused.over_size.aboveCeiling_other and refused.not_freeleech.onTrackers_one.
-    const said = "2 releases au-dessus de la taille maximale (2 Gio), 1 release hors freeleech sur C411, V3X."; // french-ok: the two ruled sentences
+    const said = "2 releases au-dessus de la taille maximale (2 Go), 1 release hors freeleech sur C411, V3X."; // french-ok: the two ruled sentences
     expect(await textOf(both)).toContain(said);
   });
 
@@ -405,11 +405,11 @@ describe("a follow's card whose last search kept nothing", () => {
           { cause: "language", count: 1 },
         ],
         acceptedAudio: ["VF"],
-        maxReleaseSizeGigabytes: 2,
+        maxReleaseSizeDecimalGigabytes: 2,
       },
     });
     // french-ok: the sentence, refused.several and its parts
-    expect(await textOf(shared)).toContain("3 trouvées : 2 releases au-dessus de la taille maximale (2 Gio), 1 pas en français.");
+    expect(await textOf(shared)).toContain("3 trouvées : 2 releases au-dessus de la taille maximale (2 Go), 1 pas en français.");
   });
 
   it("says today's sentence where the server names a cause this client does not know (row 970)", async () => {

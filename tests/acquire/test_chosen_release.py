@@ -401,7 +401,7 @@ def test_a_named_release_a_cost_limit_refuses_is_not_said_gone(store: ConcreteAc
     client = _Client()
     second = _result(_SECOND, seeders=40)
     best = dataclasses.replace(_result(_BEST, seeders=90), size=ByteSize(second.size.bytes + 50))
-    ceiling = CostLimits(max_size_gb=(second.size.bytes + 10) / 1_000_000_000)
+    ceiling = CostLimits(max_episode_gb=(second.size.bytes + 10) / 1_000_000_000)
 
     summary, _ = _grab(
         store,
@@ -429,7 +429,7 @@ def test_the_only_release_offered_a_cost_limit_refuses_names_the_limit_never_gon
     wanted_id = _available(store, 5, candidates=[_BEST])
     client = _Client()
     only = _result(_BEST, seeders=90)
-    ceiling = CostLimits(max_size_gb=(only.size.bytes - 10) / 1_000_000_000)
+    ceiling = CostLimits(max_episode_gb=(only.size.bytes - 10) / 1_000_000_000)
 
     summary, _ = _grab(
         store,

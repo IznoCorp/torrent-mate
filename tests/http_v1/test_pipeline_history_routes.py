@@ -413,7 +413,7 @@ class TestReadOneRun:
                     "rawCount": 2,
                     "acceptedAudio": ["VF"],
                     "causes": [{"cause": "over_size", "count": 2}],
-                    "maxReleaseSizeGigabytes": 4.66,
+                    "maxReleaseSizeDecimalGigabytes": 5,
                 },
             }
         ]

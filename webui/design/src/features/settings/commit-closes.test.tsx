@@ -22,7 +22,7 @@ const shown = vi.hoisted(() => ({
   verbs: new Map<string, (value: string, element: HTMLElement) => void>(),
   fields: new Map<string, { value: string; blur: () => void; validity: { badInput: boolean } }>(),
 }));
-const SIZE = { file: "acquire", key: "acquire.max_release_size_gb", type: "number", raw: null, minimum: 1 };
+const SIZE = { file: "acquire", key: "acquire.max_film_size_gb", type: "number", raw: null, minimum: 1 };
 const CEILING = { ...SIZE, key: "acquire.held_size_gb", raw: 80 };
 // The two shapes the preprod serves (reading of 2026-12-27): a default no file writes, and a number that takes no null.
 const ALERT = { file: "tracker", key: "tracker.providers.c411.economy.alert_threshold", type: "number", raw: 1.2, written: false };
@@ -131,7 +131,7 @@ beforeEach(async () => {
 
 describe("« Valider » on a value the setting takes", () => {
   it.each([
-    ["a number", "acquire:acquire.max_release_size_gb", "15", 15],
+    ["a number", "acquire:acquire.max_film_size_gb", "15", 15],
     ["a text", "web:web.title", "Chez nous", "Chez nous"],
     ["a path", "paths:paths.staging", "/Volumes/Other", "/Volumes/Other"],
     ["a duration", "acquire:acquire.grace", "3h", "3h"],
@@ -180,13 +180,13 @@ describe("« Valider » on a value the setting takes", () => {
   });
 
   it("keeps the field's focus through the press, so no blur re-produces the panel under the finger", () => {
-    expect(commitOf("acquire:acquire.max_release_size_gb")?.keepsFocus).toBe(true);
+    expect(commitOf("acquire:acquire.max_film_size_gb")?.keepsFocus).toBe(true);
   });
 });
 
 describe("« Valider » on a value the setting refuses", () => {
   it.each([
-    ["a number under its minimum", "acquire:acquire.max_release_size_gb", "0"],
+    ["a number under its minimum", "acquire:acquire.max_film_size_gb", "0"],
     ["a relative path", "paths:paths.staging", "Volumes/Other"],
     ["a duration with no unit", "acquire:acquire.grace", "three hours"],
     ["a schedule nobody can read", "schedules:schedules.jobs.search.cron", "every day at three"],
@@ -278,7 +278,7 @@ describe("a number that may be left empty", () => {
   it("says nothing of a removal where no value is held, or none may be missing", () => {
     const removal = i18next.t("panels.setting.emptyRemoves", { value: "" }).split("(")[0];
     expect(notesOf("acquire:acquire.held_size_gb").some((note) => note.startsWith(removal))).toBe(true);
-    expect(notesOf("acquire:acquire.max_release_size_gb").some((note) => note.startsWith(removal))).toBe(false);
+    expect(notesOf("acquire:acquire.max_film_size_gb").some((note) => note.startsWith(removal))).toBe(false);
   });
 });
 

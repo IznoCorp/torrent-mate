@@ -53,7 +53,7 @@ from statistics import median
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from personalscraper.acquire._query import DOLLAR_AS_S, show_year_of
-from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits
+from personalscraper.acquire.cost_limits import NO_ASK_LIMITS, AskLimits
 from personalscraper.acquire.desired import QualityProfile, Resolution
 from personalscraper.acquire.domain import unhashable_token
 from personalscraper.acquire.profile_override import refused_by_override
@@ -598,7 +598,7 @@ def apply_hard_filters(
     *,
     original_language: str | None = None,
     accepted_audio: frozenset[str] = DEFAULT_ACCEPTED_AUDIO,
-    cost_limits: CostLimits = NO_COST_LIMITS,
+    cost_limits: AskLimits = NO_ASK_LIMITS,
     takeable: Callable[[TrackerResult], bool] | None = None,
 ) -> list[TrackerResult]:
     """Apply eliminatory hard-filters; return surviving results.
@@ -619,7 +619,7 @@ def apply_hard_filters(
        a 2D library never wants a 3D encode.
     3. Audio language (:func:`audio_tier_of`), on for every follow (row 857).
     3b. What this acquisition's own override keeps to: its sources, codecs and French tracks.
-    4. Cost limits (:meth:`CostLimits.refusal_of`): the size ceiling, then the
+    4. Cost limits (:meth:`AskLimits.refusal_of`): the size ceiling, then the
        freeleech-only trackers. None by default.
     5. A film far too small for its resolution beside the ones left (:func:`_too_small`).
 
@@ -638,7 +638,7 @@ def apply_hard_filters(
             when it is ``fr``.
         accepted_audio: The overlay's accepted audio (``acquire.accepted_audio``),
             in force when the profile lists none.
-        cost_limits: The size ceiling and the freeleech-only trackers; none by default.
+        cost_limits: The size ceiling of what is asked and the freeleech-only trackers; none by default.
         takeable: :func:`takeable_films`' test, for the last filter; ``None`` judges no size.
 
     Returns:
@@ -662,7 +662,7 @@ def screen(
     *,
     original_language: str | None = None,
     accepted_audio: frozenset[str] = DEFAULT_ACCEPTED_AUDIO,
-    cost_limits: CostLimits = NO_COST_LIMITS,
+    cost_limits: AskLimits = NO_ASK_LIMITS,
     takeable: Callable[[TrackerResult], bool] | None = None,
 ) -> Screened:
     """Apply the hard filters, and count the refusals per profile demand.
@@ -673,7 +673,7 @@ def screen(
         media_ref: The wanted item's provider IDs, or ``None``.
         original_language: The medium's original language, ``None`` when unknown.
         accepted_audio: The overlay's accepted audio, for a profile that lists none.
-        cost_limits: The size ceiling and the freeleech-only trackers; none by default.
+        cost_limits: The size ceiling of what is asked and the freeleech-only trackers; none by default.
         takeable: :func:`takeable_films`' test, for the last filter; ``None`` judges no size.
 
     Returns:
@@ -706,7 +706,7 @@ def refusal_of(
     *,
     original_language: str | None = None,
     accepted_audio: frozenset[str] = DEFAULT_ACCEPTED_AUDIO,
-    cost_limits: CostLimits = NO_COST_LIMITS,
+    cost_limits: AskLimits = NO_ASK_LIMITS,
 ) -> RefusalCause | None:
     """Name the profile demand that refuses one release.
 
@@ -716,7 +716,7 @@ def refusal_of(
         media_ref: The wanted item's provider IDs, or ``None``.
         original_language: The medium's original language, ``None`` when unknown.
         accepted_audio: The overlay's accepted audio, for a profile that lists none.
-        cost_limits: The size ceiling and the freeleech-only trackers; none by default.
+        cost_limits: The size ceiling of what is asked and the freeleech-only trackers; none by default.
 
     Returns:
         The cause; ``None`` when the release is kept.
@@ -730,7 +730,7 @@ def _screen_one(
     media_ref: MediaRef | None,
     original_language: str | None,
     accepted_audio: frozenset[str],
-    cost_limits: CostLimits = NO_COST_LIMITS,
+    cost_limits: AskLimits = NO_ASK_LIMITS,
 ) -> tuple[bool, RefusalCause | None]:
     """Run the hard filters over one release, in :func:`apply_hard_filters`' order.
 
@@ -740,7 +740,7 @@ def _screen_one(
         media_ref: The wanted item's provider IDs, or ``None``.
         original_language: The medium's original language, ``None`` when unknown.
         accepted_audio: The overlay's accepted audio, for a profile that lists none.
-        cost_limits: The size ceiling and the freeleech-only trackers; none by default.
+        cost_limits: The size ceiling of what is asked and the freeleech-only trackers; none by default.
 
     Returns:
         ``(kept, cause)``: the cause of the first filter that refuses it, ``None`` when
