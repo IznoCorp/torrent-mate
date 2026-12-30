@@ -21,9 +21,12 @@ from personalscraper.app.errors import AppBadRequest, AppConflict, AppForbidden,
 from personalscraper.app.library.deletion import KeptReason
 from personalscraper.app.library.same_id import FolderBlock, SameIdFolders, SameIdMedium
 from personalscraper.app.tunnels.decisions import Reopened
+from personalscraper.conf.models.categories import CategoryConfig
+from personalscraper.conf.models.config import Config
 from personalscraper.http_v1.models.library import LibraryDeletion as LibraryDeletionBody
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.lock import library_folder_lock
+from tests.commands._e2e_helpers import make_test_config_with_db
 from tests.unit.app.library.test_delete_media import Shelf, shelf
 
 __all__ = ["shelf"]
@@ -219,6 +222,47 @@ def test_the_folder_named_stays_and_the_other_goes(
     if rows == 1:
         [value] = shelf.index.conn.execute("SELECT value FROM item_attribute WHERE key = 'dispatch_path'").fetchone()
         assert value == str(shelf.root / kept)
+
+
+@pytest.mark.parametrize("sheet", ["readable", "none"])
+def test_the_medium_bears_the_name_of_the_folder_kept(
+    same_id: SameIdFolders, shelf: Shelf, test_config: Config, monkeypatch: pytest.MonkeyPatch, sheet: str
+) -> None:
+    """« Friends [UNCUT] » stayed the title, on every screen and in the search, once that folder was deleted.
+
+    The sheet of the folder kept is read too: its spelling of the title replaces the deleted folder's.
+    """
+    [item] = _friends(shelf)
+    conn = shelf.index.conn
+    with conn:
+        conn.execute("UPDATE media_item SET title = 'Friends [UNCUT]' WHERE id = ?", (item,))
+    for key, value in (
+        ("dispatch_normalized_title", "friends [uncut]"),
+        ("dispatch_disk", "Disk1"),
+        ("display_title", "Friends [UNCUT] (1994)"),
+        ("other_titles", "Friends uncut"),
+    ):
+        shelf.index.attribute(item, key, value)
+    if sheet == "readable":
+        (shelf.root / _PLAIN / "tvshow.nfo").write_text(
+            '<tvshow><title>Friends !</title><uniqueid type="tvdb" default="true">79168</uniqueid></tvshow>',
+            encoding="utf-8",
+        )
+    config = make_test_config_with_db(test_config, shelf.index.path)
+    disk = config.disks[0].model_copy(update={"path": shelf.root})
+    shows = {**config.categories, "tv_shows": CategoryConfig(folder_name="series")}
+    monkeypatch.setattr(shelf.deletion, "_config", config.model_copy(update={"disks": [disk], "categories": shows}))
+
+    assert _keep(same_id, shelf, _PLAIN, _the_one(same_id, shelf).seen) is None
+
+    assert conn.execute("SELECT id, title FROM media_item").fetchall() == [(item, "Friends")]
+    said = dict(conn.execute("SELECT key, value FROM item_attribute WHERE item_id = ? AND value IS NOT NULL", (item,)))
+    assert said.pop("dispatch_disk")
+    assert said == {
+        "dispatch_path": str(shelf.root / _PLAIN),
+        "dispatch_normalized_title": "friends",
+        **({"display_title": "Friends !"} if sheet == "readable" else {}),
+    }
 
 
 def test_an_empty_entry_goes_with_the_choice(same_id: SameIdFolders, shelf: Shelf) -> None:

@@ -68,6 +68,7 @@ from personalscraper.acquire.film_release import (
     awaited_of,
     film_release_of,
     followed_film_can_exist,
+    released_at,
 )
 from personalscraper.acquire.metadata_enrich import FollowMetadata, enrich_follow_metadata
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
@@ -653,7 +654,7 @@ class FollowService:
             key: The medium's key.
             title: Its title, for a new row.
             kind: ``"show"`` or ``"movie"``.
-            year: Its year, for a new row; a film's is read from the provider when the client sends none.
+            year: Its year, for a new row; read from the provider when the client sends none.
             prime: Whether a follow that starts is searched at once; ``False`` leaves it to the scheduled passes
                 (several titles a follow rule proposed, asked for together).
             guard: What a follow rule checks and writes in the follow's own transaction, ``None`` for a person's ask.
@@ -677,8 +678,8 @@ class FollowService:
         # A person waits for the providers this long, all of them together; what did not come is read later.
         until = time.monotonic() + PERSON_WAIT_S
         self._refuse_whole(key, kind, title, until)
-        if year is None and kind == "movie":
-            year = answer_by(until, lambda: self._film_year(key, title))
+        if year is None:
+            year = answer_by(until, lambda: self._year_of(key, kind, title))
         # A FILM'S RELEASE IS READ AT THE FOLLOW (row 813), before the writer lock is taken: the card says
         # « sortie prévue le … » from its first read, and the amorce's search leaves the film alone.
         release = answer_by(until, lambda: self._film_release(key)) if kind == "movie" else None
@@ -822,7 +823,7 @@ class FollowService:
         owner = self._owner()
         until = time.monotonic() + PERSON_WAIT_S
         if year is None:
-            year = answer_by(until, lambda: self._film_year(key, title))
+            year = answer_by(until, lambda: self._year_of(key, "movie", title))
         with self._guarded(key) as store:
             repository = FollowRepository(store)
             found = repository.get(key, "movie")
@@ -2116,7 +2117,7 @@ class FollowService:
             # NO SEARCH IS PROMISED BEFORE THE RELEASE: the pass leaves the film alone until its date.
             next_search_at=None
             if awaited is not None and awaited.release_date is not None
-            else self._next_search_at(store, row),
+            else self._next_search_at(store, row, card),
             all_filtered=self._all_filtered(store, row),
             search_inconclusive=self._search_inconclusive(store, row),
             ask_counts=asks,
@@ -2250,15 +2251,16 @@ class FollowService:
             return None
         return RuleAsk(rule.label, request.automatic)
 
-    def _film_year(self, key: AcquisitionKey, title: str) -> int | None:
-        """A film's year, read from the provider by the film's own ids, for a follow created without one.
+    def _year_of(self, key: AcquisitionKey, kind: FollowKind, title: str) -> int | None:
+        """A medium's year, read from the provider by the medium's own ids, for a follow created without one.
 
-        The year tells a sequel from its first film when the trackers are searched (row 851), and the
-        client need not send it. Fail-soft: a provider that does not answer leaves the year unknown, and
-        the search reads it before it runs.
+        A film's year tells a sequel from its first film when the trackers are searched (row 851); a show's tells
+        two shows of one name apart on its card. The client need not send it. Fail-soft: a provider that does not
+        answer leaves the year unknown: a film's search reads it before it runs, a show's next detection reads it.
 
         Args:
-            key: The film's key.
+            key: The medium's key.
+            kind: Its kind.
             title: Its title, as the client sent it.
 
         Returns:
@@ -2270,7 +2272,7 @@ class FollowService:
             with self._clients() as (tmdb_client, tvdb_client):
                 resolved = enrich_follow_metadata(
                     key.ref(),
-                    "movie",
+                    kind,
                     tmdb_client=tmdb_client,
                     tvdb_client=tvdb_client,
                     existing=FollowMetadata(title=title),
@@ -2504,7 +2506,7 @@ class FollowService:
             not_searched=len(never),
         )
 
-    def _next_search_at(self, store: AcquireStore, row: FollowedSeries) -> int | None:
+    def _next_search_at(self, store: AcquireStore, row: FollowedSeries, card: FollowCard | None) -> int | None:
         """When the search pass takes the follow's waiting rows again: the first pass that finds one due.
 
         The pass gates EVERY row by its own tier (the follow's override first), so the scheduler's next fire
@@ -2516,6 +2518,7 @@ class FollowService:
         Args:
             store: The open acquire store.
             row: The follow's row.
+            card: Its card facts: a film's release, which it is searched every day after.
 
         Returns:
             The instant, epoch seconds; ``None`` as described on :attr:`FollowView.next_search_at`.
@@ -2528,7 +2531,13 @@ class FollowService:
         if not waiting or any(item.last_search_at is None for item in waiting):
             return None
         cadence = effective_cadence(cadence_from_json(row.cadence_json), self._cadence)
-        return next_search(waiting, cadence, now=int(self._clock()), search_fire=self._search_fire)
+        return next_search(
+            waiting,
+            cadence,
+            now=int(self._clock()),
+            search_fire=self._search_fire,
+            released_at=released_at(card) if row.kind == "movie" else None,
+        )
 
     def _status(
         self,

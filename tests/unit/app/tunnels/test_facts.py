@@ -233,9 +233,9 @@ class TestNextSearch:
         ("created", "searched", "promised"),
         [
             # Leaves the 72 h tier at 19:00, before the night's pass: a day after its last search, not two hours.
-            (datetime(2026, 12, 23, 19, 0), datetime(2026, 12, 26, 15, 10, 20), datetime(2026, 12, 28, 3, 10)),
+            (datetime(2026, 12, 23, 19, 0), datetime(2026, 12, 26, 15, 10, 20), datetime(2026, 12, 27, 15, 10)),
             # Leaves the 14-day tier at 20:00, before the night's pass: a week after its last search, not a day.
-            (datetime(2026, 12, 12, 20, 0), datetime(2026, 12, 26, 15, 10, 20), datetime(2027, 1, 3, 3, 10)),
+            (datetime(2026, 12, 12, 20, 0), datetime(2026, 12, 26, 15, 10, 20), datetime(2027, 1, 2, 15, 10)),
             # Leaves no tier before the night's pass, which takes it.
             (datetime(2026, 12, 25, 19, 0), datetime(2026, 12, 26, 15, 10, 20), datetime(2026, 12, 27, 3, 10)),
             # Searched in the seconds a pass takes to start: the same pass takes it the next day.
@@ -265,6 +265,34 @@ class TestNextSearch:
 
         assert acquisition is not None and acquisition.next_search_at is not None
         assert datetime.fromtimestamp(acquisition.next_search_at) == promised
+
+    def test_a_film_just_out_is_announced_for_the_day_after_its_last_search(self, test_config: Config) -> None:
+        """Asked in December, out in April, searched on a morning of May: the next morning, never the next week."""
+        ref = MediaRef(tmdb_id=1306322)
+        searched = datetime(2027, 5, 3, 3, 10, 20)
+        with _store(test_config) as store:
+            followed = store.follow.add(FollowedSeries(media_ref=ref, title="Spaceballs", added_at=10, kind="movie"))
+            store.follow.set_release(followed, release_date="2027-04-22", unreleased=False, read_at=11)
+            wanted = store.wanted.add(
+                WantedItem(
+                    media_ref=ref,
+                    kind="movie",
+                    status="pending",
+                    enqueued_at=int(datetime(2026, 12, 12).timestamp()),
+                    last_search_at=int(searched.timestamp()),
+                    followed_id=followed,
+                )
+            )
+
+        acquisition = _facts(
+            test_config,
+            cadence=cadence_from_config(CadenceConfig()),
+            clock=lambda: searched.timestamp() + 60,
+            today=lambda: searched.date(),
+        ).acquisition(wanted)
+
+        assert acquisition is not None
+        assert acquisition.next_search_at == int(searched.timestamp()) + 23 * 3_600
 
     def test_a_paused_follows_row_names_no_date(self, test_config: Config) -> None:
         """No pass takes a paused follow: its card promises no search."""

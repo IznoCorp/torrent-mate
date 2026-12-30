@@ -32,7 +32,7 @@ def _boundary(app_ctx: AppContext):  # noqa: ANN202
     """A ``per_step_boundary`` stand-in yielding *app_ctx*."""
 
     @contextmanager
-    def _fake(config, settings, *, build_torrent_client=False):  # noqa: ANN001, ANN202
+    def _fake(config, settings, *, build_torrent_client=False, trial=False):  # noqa: ANN001, ANN202
         yield app_ctx
 
     return _fake

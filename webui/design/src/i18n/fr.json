@@ -1408,7 +1408,7 @@
       "former": {
         "heading_one": "{{count}} fichier sera mis de côté",
         "heading_other": "{{count}} fichiers seront mis de côté",
-        "note": "Ils portent des noms que l'application donne elle-même, et rien ne dit s'ils viennent d'elle ou de vous. Votre choix les sort du dossier sans en supprimer aucun : la page Maintenance permet de les rendre.",
+        "note": "Ce sont la fiche, les images, la musique ou les bandes-annonces du média d'avant, et rien ne dit si ces fichiers viennent de l'application ou de vous. Votre choix les sort du dossier sans en supprimer aucun : la page Maintenance permet de les rendre.",
         "none": "Le choix refait la fiche et les images, et renomme le dossier et les fichiers d'après le nouveau titre. Aucune vidéo ni aucun sous-titre n'est supprimé.",
         "several_one": "Ce média est dans {{count}} dossier.",
         "several_other": "Ce média est dans {{count}} dossiers : votre choix les corrige tous.",

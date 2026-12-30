@@ -35,6 +35,7 @@ def per_step_boundary(
     *,
     build_torrent_client: bool = False,
     stream_events: bool = False,
+    trial: bool = False,
 ) -> Iterator[AppContext]:
     """Context manager wrapping the per-step CLI boundary.
 
@@ -57,6 +58,7 @@ def per_step_boundary(
             publisher on the step bus so the run feeds the web UI live log
             feed (universal run journal). Only the pipeline step commands
             opt in; other consumers keep a publisher-free boundary.
+        trial: A dry run: what it meets (a service that stops answering) is pushed to nobody.
 
     Yields:
         The fresh :class:`AppContext` bound for this invocation.
@@ -64,7 +66,7 @@ def per_step_boundary(
     # Imported at call time so a patch of ``personalscraper.app.composition.build_app_context``
     # intercepts it (and so the CLI seam keeps no eager edge into the application layer).
     from personalscraper.app.composition import attach_tracker_health, build_app_context  # noqa: PLC0415
-    from personalscraper.app.notifications.wiring import attach_push_relay  # noqa: PLC0415 — likewise
+    from personalscraper.app.notifications.wiring import AttachedRelay, attach_push_relay  # noqa: PLC0415 — likewise
 
     app_context = build_app_context(config, settings, build_torrent_client=build_torrent_client)
     # Every short-lived process passes here (the supervised acquisition worker, ``grab``, ``search``, ``seed``,
@@ -73,8 +75,12 @@ def per_step_boundary(
     attach_tracker_health(app_context.tracker_health, app_context.event_bus)
     # What the step bus carries (a service's breaker opening) is pushed to the accounts that receive it (K5).
     # A caller that attaches a relay of its own takes this one's place: a bus carries one.
-    push_relay = attach_push_relay(
-        config, settings, app_context.event_bus, torrent_client=getattr(app_context, "torrent_client", None)
+    push_relay = (
+        AttachedRelay(None)
+        if trial
+        else attach_push_relay(
+            config, settings, app_context.event_bus, torrent_client=getattr(app_context, "torrent_client", None)
+        )
     )
     token = current_correlation_id.set(str(uuid4()))
     # Stream step events to the web UI live feed exactly like a full

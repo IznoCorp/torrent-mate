@@ -29,6 +29,22 @@ OUTAGE_OUTCOMES: frozenset[str] = frozenset(
 #: passing one: the row falls back to its own tier until a search every tracker answered (which ends the streak).
 MAX_OUTAGE_RETRIES = 3
 
+#: How long before its interval has passed a row is due: an hour. A search is stamped a few seconds after its pass
+#: began, so a day or a week later to the minute the row was those seconds short, and waited for the pass after: a
+#: daily tier searched every 36 hours, a weekly one every seven days and a half.
+_EARLY_S = 3600
+
+#: How long after its release date a film is searched every day at least, whatever the age of its request: half a
+#: year, the time its copies take to appear. A film asked months ahead was a week's row the day it came out.
+FILM_RELEASE_WINDOW_S = 180 * 86_400
+
+#: The longest gap between two searches of a film inside that window.
+_FILM_WINDOW_INTERVAL_S = 86_400
+
+#: The shortest interval given that lead, the gap between two scheduled passes. A shorter one (the hot tier, an
+#: outage's retry) is met by the next pass whatever its seconds.
+_EARLY_FROM_S = 43_200
+
 
 @dataclass(frozen=True)
 class CadenceTier:
@@ -120,6 +136,7 @@ def is_due_by_cadence(
     last_search_at: int | None,
     last_outcome: str | None = None,
     outage_streak: int = 0,
+    released_at: int | None = None,
 ) -> bool:
     """Return True iff the item should be (re)searched at ``now``.
 
@@ -138,6 +155,11 @@ def is_due_by_cadence(
     :data:`MAX_OUTAGE_RETRIES` times in a row at most: the trackers are not
     hammered, and an outage that lasts sends the item back to its own tier.
 
+    An interval of half a day or more is met an hour before its end (:data:`_EARLY_S`), so the pass that
+    runs at the same minute a day or a week later takes the row.
+
+    A film out for less than :data:`FILM_RELEASE_WINDOW_S` is due every day at least, whatever its tier.
+
     Args:
         cadence: The effective cadence policy for this item.
         now: Current unix epoch seconds (injected — no hidden clock).
@@ -147,6 +169,7 @@ def is_due_by_cadence(
         last_outcome: The named outcome of the last search, or None.
         outage_streak: How many searches in a row an outage ended, the last
             one included (``WantedItem.outage_streak``).
+        released_at: A film's release, unix epoch seconds; ``None`` for a show, or when it is not known.
 
     Returns:
         True iff the item is due for a (re)search.
@@ -156,7 +179,21 @@ def is_due_by_cadence(
         return True
 
     tier = _tier_index_for_age(cadence, now - enqueued_at)
-    return (now - last_search_at) >= _interval_s(cadence, tier, last_outcome, outage_streak)
+    fresh = _just_released(released_at, now)
+    return (now - last_search_at) >= _interval_s(cadence, tier, last_outcome, outage_streak, fresh)
+
+
+def _just_released(released_at: int | None, at: int) -> bool:
+    """Tell whether a film came out less than :data:`FILM_RELEASE_WINDOW_S` before an instant.
+
+    Args:
+        released_at: Its release, unix epoch seconds, or ``None``.
+        at: The instant.
+
+    Returns:
+        ``False`` before the release, after the window, and with no release known.
+    """
+    return released_at is not None and released_at <= at < released_at + FILM_RELEASE_WINDOW_S
 
 
 def _tier_index_for_age(cadence: Cadence, age: int) -> int:
@@ -178,27 +215,31 @@ def _tier_index_for_age(cadence: Cadence, age: int) -> int:
     return len(cadence.tiers) - 1
 
 
-def _interval_s(cadence: Cadence, tier: int, last_outcome: str | None, outage_streak: int) -> int:
+def _interval_s(cadence: Cadence, tier: int, last_outcome: str | None, outage_streak: int, fresh: bool) -> int:
     """Return the gap to keep after the last search of an item a tier governs.
 
     The tier's own interval, or the hot tier's when the last search met an outage,
-    that is shorter and the outage retries in a row are not spent.
+    that is shorter and the outage retries in a row are not spent; less the lead a
+    pass is given (:data:`_EARLY_S`).
 
     Args:
         cadence: The effective cadence policy.
         tier: The governing tier's index (:func:`_tier_index_for_age`).
         last_outcome: The named outcome of the last search, or ``None``.
         outage_streak: How many searches in a row an outage ended, the last one included.
+        fresh: The item is a film just released (:func:`_just_released`): a day at most.
 
     Returns:
         The gap in seconds.
     """
     interval = cadence.tiers[tier].interval_s
+    if fresh:
+        interval = min(interval, _FILM_WINDOW_INTERVAL_S)
     # The streak counts searches: the first outage is streak 1 and earns retry 1, so the retries are
     # spent once the streak passes the bound. A row written before the column reads 0 and is retried.
     if last_outcome in OUTAGE_OUTCOMES and outage_streak <= MAX_OUTAGE_RETRIES:
-        return min(interval, cadence.tiers[0].interval_s)
-    return interval
+        interval = min(interval, cadence.tiers[0].interval_s)
+    return interval - _EARLY_S if interval >= _EARLY_FROM_S else interval
 
 
 def next_search_at(
@@ -209,14 +250,15 @@ def next_search_at(
     last_search_at: int | None,
     last_outcome: str | None = None,
     outage_streak: int = 0,
+    released_at: int | None = None,
 ) -> int:
     """Return the first unix epoch, from ``now`` on, at which :func:`is_due_by_cadence` says yes.
 
     A never-searched item is due immediately (``now``). Otherwise it is due
-    ``last_search_at + interval`` (which may already be in the past, meaning
+    ``last_search_at + interval``, less the pass's lead (which may already be in the past, meaning
     "due now"), the interval being that of the tier the item will be in THEN:
     an item that leaves its tier before that tier's gap has passed waits the
-    next tier's gap.
+    next tier's gap, and a film's gap shortens for a while from its release on.
 
     Args:
         cadence: The effective cadence policy.
@@ -225,18 +267,38 @@ def next_search_at(
         last_search_at: Unix epoch seconds of the last search, or ``None``.
         last_outcome: The named outcome of the last search, or ``None``.
         outage_streak: How many searches in a row an outage ended, the last one included.
+        released_at: A film's release, unix epoch seconds; ``None`` for a show, or when it is not known.
 
     Returns:
         The next-due unix epoch.
     """
     if last_search_at is None:
         return now
-    tier = _tier_index_for_age(cadence, now - enqueued_at)
-    due = last_search_at + _interval_s(cadence, tier, last_outcome, outage_streak)
-    while due > now and tier < len(cadence.tiers) - 1 and due >= enqueued_at + cadence.tiers[tier].max_age_s:
-        entered = enqueued_at + cadence.tiers[tier].max_age_s
-        tier += 1
-        due = max(entered, last_search_at + _interval_s(cadence, tier, last_outcome, outage_streak))
+
+    def due_from(at: int) -> int:
+        """Answer when the gap in force at an instant ends.
+
+        Args:
+            at: The instant.
+
+        Returns:
+            The unix epoch, whether or not that gap is still in force then.
+        """
+        tier = _tier_index_for_age(cadence, at - enqueued_at)
+        fresh = _just_released(released_at, at)
+        return last_search_at + _interval_s(cadence, tier, last_outcome, outage_streak, fresh)
+
+    due = due_from(now)
+    if due <= now:
+        return due
+    # The instants the gap changes at: a tier left, a film's release, the end of its window.
+    changes = {enqueued_at + tier.max_age_s for tier in cadence.tiers[:-1]}
+    if released_at is not None:
+        changes |= {released_at, released_at + FILM_RELEASE_WINDOW_S}
+    for change in sorted(one for one in changes if one > now):
+        if due < change:
+            break
+        due = max(change, due_from(change))
     return due
 
 
@@ -255,6 +317,7 @@ def is_past_cutoff(cadence: Cadence, *, now: int, enqueued_at: int) -> bool:
 
 
 __all__ = [
+    "FILM_RELEASE_WINDOW_S",
     "MAX_OUTAGE_RETRIES",
     "OUTAGE_OUTCOMES",
     "Cadence",

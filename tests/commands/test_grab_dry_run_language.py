@@ -21,7 +21,7 @@ from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._ranking import RankingConfig
 from personalscraper.commands.grab import _run_dry
-from personalscraper.conf.models.acquire import BandwidthConfig
+from personalscraper.conf.models.acquire import BandwidthConfig, CadenceConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
@@ -53,6 +53,7 @@ def _preview(tmp_path: Path, original_language: str) -> str:
     config = MagicMock()
     config.acquire.db_path = tmp_path / "acquire.db"
     config.acquire.bandwidth = BandwidthConfig()
+    config.acquire.cadence = CadenceConfig()
     config.acquire.accepted_audio = ["VF"]
     config.acquire.max_release_size_gb = None
     config.acquire.freeleech_only_trackers = []
@@ -81,10 +82,11 @@ def _preview(tmp_path: Path, original_language: str) -> str:
             )
         )
         ctx.store.wanted.add(
-            WantedItem(media_ref=_REF, kind="movie", status="pending", enqueued_at=int(time.time()), followed_id=fid)
+            WantedItem(media_ref=_REF, kind="movie", status="available", enqueued_at=int(time.time()), followed_id=fid)
         )
         out = io.StringIO()
-        _run_dry(ctx, Console(file=out, width=300), limit=None, tracker_providers={})
+        assert ctx.grab is not None
+        _run_dry(ctx, ctx.grab.service, Console(file=out, width=300), limit=None, tracker_providers={})
         return out.getvalue()
     finally:
         ctx.close()
