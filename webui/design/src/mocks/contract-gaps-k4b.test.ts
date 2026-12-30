@@ -398,7 +398,7 @@ describe("the pipeline serves facts, not copy (row 106, D-L08-5)", () => {
   });
 });
 
-describe("« Marquer comme vu » is the account's own write (K4b-G11)", () => {
+describe("« Marquer comme vu » settles a closure for everybody (operator, 2026-12-30)", () => {
   /**
    * An account holding exactly the rights named.
    *
@@ -411,9 +411,10 @@ describe("« Marquer comme vu » is the account's own write (K4b-G11)", () => {
       language: "en", forbiddenWrites: [] });
   }
 
-  it("is offered to any signed-in account, as the server serves it — no right asked", () => {
+  it("is offered to who asked for the medium, no right asked, and to no mere reader", () => {
     const acts = [{ target: { "closure-seen": "Silo|S03E07" } }];
 
-    expect(offeredActs(acts, {}, holding(["library.read"]))).toHaveLength(1);
+    expect(offeredActs(acts, { requesters: [{ id: "a" }] }, holding(["library.read"]))).toHaveLength(1);
+    expect(offeredActs(acts, { requesters: [{ id: "b" }] }, holding(["library.read", "acquisition.see.others"]))).toEqual([]);
   });
 });

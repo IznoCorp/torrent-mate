@@ -156,6 +156,8 @@ export type MockState = {
   movingReel: HeldCard[];
   settled: HeldCard[];
   settledLoaded: HeldCard[];
+  /** The closed journeys somebody marked seen, for every account. */
+  closed: HeldCard[];
   takeable: HeldCard[];
   blocked: HeldCard[];
   inFlight: HeldCard[];
@@ -321,6 +323,7 @@ const seeded = (): MockState => ({
   movingReel: [],
   settled: copyOf<HeldCard[]>(SETTLED),
   settledLoaded: copyOf<HeldCard[]>(SETTLED_LOADED),
+  closed: [],
   takeable: copyOf<HeldCard[]>(TAKEABLE),
   blocked: copyOf<HeldCard[]>(BLOCKED),
   inFlight: copyOf<HeldCard[]>(IN_FLIGHT),

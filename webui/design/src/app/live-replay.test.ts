@@ -134,7 +134,7 @@ describe("a reconnect replaying a burst of events", () => {
     world.unsubscribe();
   });
 
-  it("asks what the replay collected first, and the live event's reads at once, without waiting for the quiet", async () => {
+  it("asks what the replay collected first, and the live event's reads a second later at most, without waiting for the quiet", async () => {
     const world = await connected([QUEUE, STAGING, JOURNEYS, ACCOUNT]);
     await world.reconnect(10);
     await world.say(event(2, "AccountRightsChanged"));
@@ -146,7 +146,9 @@ describe("a reconnect replaying a burst of events", () => {
 
     expect(world.asked[0]).toBe(ACCOUNT);
     expect(world.count(ACCOUNT)).toBe(1);
-    // Asked once by the replay's settlement, once by the live event itself.
+    // Asked once by the replay's settlement, once by the live event itself, spaced from it (`LIVE_EVERY_MS`).
+    for (const address of [QUEUE, STAGING, JOURNEYS]) expect(world.count(address), address).toBe(1);
+    await vi.advanceTimersByTimeAsync(1000);
     for (const address of [QUEUE, STAGING, JOURNEYS]) expect(world.count(address), address).toBe(2);
     world.unsubscribe();
   });
@@ -158,6 +160,7 @@ describe("a reconnect replaying a burst of events", () => {
     await vi.advanceTimersByTimeAsync(QUIET);
     expect(world.count(QUEUE)).toBe(1);
 
+    await vi.advanceTimersByTimeAsync(1000);
     await world.say(event(6, "TunnelQueued"));
     expect(world.count(QUEUE)).toBe(2);
     world.unsubscribe();

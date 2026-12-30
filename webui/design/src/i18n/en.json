@@ -1376,6 +1376,8 @@
         "followKept": "Follow waiting to be sent"
       },
       "alreadyRequested": "Already requested",
+      "followedBy": "Followed by {{names}}",
+      "alreadyFollowedWith": "Already followed, with {{names}}",
       "alreadyFollowed": "Already followed",
       "idChoice_one": "The {{prov}} ID “{{typed}}” names a single title: check it is the right one.",
       "idChoice_other": "The {{prov}} ID “{{typed}}” names {{count}} titles: choose the right one.",
@@ -2455,6 +2457,8 @@
       "emptyOnlyPaused": "Only paused follows match.",
       "emptyAllPaused": "Every follow is paused.",
       "emptyAllPausedBody": " They are folded below, under “Paused”: none is searched until it is resumed.",
+      "swipePauseOwn": "Pause for me",
+      "swipeResumeOwn": "Resume for me",
       "swipePause": "Pause",
       "swipeStopSearching": "Stop searching",
       "swipeResume": "Resume",
@@ -3860,6 +3864,9 @@
       "subject": "the identification of this medium"
     },
     "card": {
+      "followedBy": "followed by {{names}}",
+      "pausedOwn": "paused for you",
+      "followedWith": "followed with {{names}}",
       "subtitlesAccepted": "VOSTFR accepted",
       "takenInstead": "Downloaded: {{taken}}. This is not the film asked for.",
       "wholeSeason": "Whole season asked for {{episodes}}, as no other release was found.",
@@ -3919,6 +3926,12 @@
       "plexChecking": "Shelved in the library — Plex check under way.",
       "plexCheckingUntil": "Shelved in the library — Plex check under way since {{since}}. Answer by {{until}} at the latest.",
       "plexCheckingWaits": "Shelved in the library — Plex check asked at {{since}}, waiting its turn.",
+      "plexShort": "Plex check under way.",
+      "plexShortUntil": "Plex is checking, answer by {{until}}",
+      "plexShortWaits": "Plex will check in turn, asked at {{since}}",
+      "searchNext": "Next search on {{day}}.",
+      "searchNextToday": "Next search at {{time}}.",
+      "searchNextDue": "Searched again at the next pass.",
       "searchRefused": "Searched: {{verdict}} — next search on {{day}}.",
       "searchRefusedToday": "Searched: {{verdict}} — next search at {{time}}.",
       "searchRefusedDue": "Searched: {{verdict}} — next search at the next pass.",
@@ -3954,6 +3967,8 @@
       "failedStep": "The “{{step}}” step failed.",
       "failedStepShort": "The “{{step}}” step failed: {{reason}}",
       "closure": {
+        "seen": "Marked as seen on {{day}}: settled for everybody.",
+        "seenBy": "Seen by {{name}} on {{day}}: settled for everybody.",
         "torrent_removed": "The torrent was removed from qBittorrent: this journey is closed.",
         "files_absent": "Its files have disappeared from qBittorrent's disk: this journey is closed.",
         "folder_gone": "Its folder is no longer in the sorting area: this journey is closed.",
@@ -4103,6 +4118,13 @@
       "blockedLine": "blocked — {{cause}}",
       "resumedLine": "resumed",
       "stoppedLine": "stopped on purpose",
+      "cardReasons": {
+        "queued": "Queued: a maintenance ends first.",
+        "medium_held": "Waiting for the same medium's other filing.",
+        "pipeline_paused": "Paused: filing is stopped.",
+        "tracker_unreachable_one": "{{tracker}} does not answer: waiting.",
+        "tracker_unreachable_other": "{{count}} trackers do not answer: waiting."
+      },
       "causeShort": {
         "ratio_below_threshold": "ratio too low",
         "insufficient_space": "disk of the sorting area full",
@@ -4128,6 +4150,18 @@
       "verifiedSeason": "episodes verified in Plex",
       "yearUnsaid": "year not stated",
       "undersized": "too light for its length"
+    },
+    "filingCard": {
+      "waiting": "Waiting for its disk to be free",
+      "waitingAt": "Waiting for its disk, place {{position}} of {{queue}}",
+      "resuming": "Resuming: checking what is copied",
+      "copying": "{{done}} of {{total}} ({{share}}), {{left}}",
+      "copyingWide": "{{done}} of {{total}}, {{left}}",
+      "copyingUnfounded": "{{done}} of {{total}} ({{share}}), time unknown",
+      "leftUnderAMinute": "nearly done",
+      "stalled": "Stopped since {{moment}}",
+      "finishing": "Copied, being put in place",
+      "unread": "Copying, progress unknown"
     },
     "filing": {
       "share": "{{percent}}%",
@@ -4184,6 +4218,7 @@
     "withheld": {
       "chip": "Replacement suspended",
       "since": "Replacement suspended since {{since}}",
+      "sinceCard": "Replacement held back on {{since}}",
       "cause": "Cause found on {{readAt}}: {{cause}}",
       "causes": {
         "all_broken": "every download in progress is in error: the cause is probably shared (disk, folder)",
@@ -4917,6 +4952,21 @@
       "series": "Series",
       "episodesSuffix": " episodes",
       "resolve": "Resolve →",
+      "followToo": "Follow too",
+      "followedBy": "Followed by {{names}}.",
+      "followedWith": "You follow it with {{names}}.",
+      "joinNote": "Following it too asks again for nothing already searched: the searches go on for as long as one of you has not paused it.",
+      "joinWakes": "Paused by those who follow it: if you follow it too, the searches start again.",
+      "goesOnShow_one": "{{names}} still follows it: the searches go on.",
+      "goesOnShow_other": "{{names}} still follow it: the searches go on.",
+      "goesOnFilm_one": "{{names}} still follows it: the searches go on.",
+      "goesOnFilm_other": "{{names}} still follow it: the searches go on.",
+      "lastToPause": "Nobody else keeps this follow going: the searches stop.",
+      "leave": "Stop following",
+      "leaveFilm_one": "{{names}} still follows it.",
+      "leaveFilm_other": "{{names}} still follow it.",
+      "leaveShow_one": "{{names}} still follows it.",
+      "leaveShow_other": "{{names}} still follow it.",
       "offerFollow": "Follow",
       "takeNow": "Grab now",
       "complete": "Search for what is missing",
@@ -4957,7 +5007,7 @@
       "pauseOwn": "Pause for me",
       "resumeOwn": "Resume for me",
       "pausedForAll": "Paused: every requester who can pause it has asked for it.",
-      "pauseWaitsForOthers": "Your pause is noted; the acquisition continues until the other requesters have paused it.",
+      "pausedOwn": "Paused for you.",
       "folderAmbiguous": "Several library folders carry this title: this panel cannot tell which one to open.",
       "subtitlesAccepted": "VOSTFR accepted for this acquisition: a French version always comes first. The exception is set in its quality profile.",
       "replacing": "Replacement asked: the version in place stays in your library until the new one is filed.",
@@ -5071,8 +5121,12 @@
           "nothingDeleted": "The new version could not be set aside: nothing was deleted from the library. {{why}}"
         },
         "followedTextStopped": "Automatic search is stopped: unless you act, what is followed will be downloaded again once it resumes.",
+        "followedByOthers": "“{{title}}” is followed by {{names}} too.",
         "deleteAndStop": "Delete and stop following",
         "followStopped": "The follow is stopped.",
+        "deleteAndLeave": "Delete and stop following it myself",
+        "followLeft": "You no longer follow it; others still do.",
+        "followLeftSome": "Your follows are stopped; what others follow too goes on for them.",
         "deleteAndKeep": "Delete, keep following",
         "followKept": "The follow is kept.",
         "delete": "Delete",
@@ -5340,6 +5394,8 @@
     "follows": {
       "added": "“{{title}}” added to your list — it appears at the top of “Follows”, marked New.",
       "followed": "“{{title}}” added to your follows — it appears at the top of “Follows”, marked New.",
+      "joined": "You follow “{{title}}” too, with {{names}}.",
+      "left": "You no longer follow “{{title}}”.",
       "resumed": "“{{title}}” reactivated.",
       "searchStopped": "“{{title}}” will no longer be searched for.",
       "paused": "“{{title}}” paused.",
@@ -5430,6 +5486,7 @@
     },
     "acquisitionSettings": {
       "paused": "Pause noted for you.",
+      "stopped": "Nobody keeps this follow going any more: the searches stop.",
       "resumed": "Pause lifted for you.",
       "refused": "This setting was refused."
     },
