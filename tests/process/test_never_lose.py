@@ -71,9 +71,7 @@ def test_dedup_never_merges_two_films_whose_identity_is_not_proven(tmp_path: Pat
     merged, _failed = dedup_folders(movies, journal=RecordingJournal(), media_type="movie", reasons=reasons)
 
     assert merged == 0
-    assert reasons == [
-        StepReason(StepReasonCode.CLEAN_MERGE_IDENTITY_UNVERIFIED, {"name": _ONE, "newName": _OTHER})
-    ]
+    assert reasons == [StepReason(StepReasonCode.CLEAN_MERGE_IDENTITY_UNVERIFIED, {"name": _ONE, "newName": _OTHER})]
     assert (part_1 / "part1.mkv").is_file()
     assert (part_2 / "part2.mkv").is_file()
 
