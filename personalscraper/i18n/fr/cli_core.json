@@ -139,7 +139,7 @@
     "ingest": "ingestion",
     "sort": "tri",
     "clean": "nettoyage",
-    "scrape": "scraping",
+    "scrape": "identification",
     "cleanup": "élagage",
     "enforce": "conformité",
     "verify": "vérification",
@@ -211,7 +211,7 @@
       "help": "Exécute seulement l'élagage des répertoires vides (sous-étape du traitement, SH-21 / AR-C).\n\nSurface CLI autonome autour de :func:`personalscraper.process.run.run_cleanup`.\nSupprime les répertoires vides laissés par les étapes précédentes. Distinct de\n``clean`` (qui nettoie et dédoublonne les noms de dossiers pollués) ; cette\ncommande ne touche que les répertoires vides. Utile pour ranger le transit\nentre deux interventions manuelles de l'opérateur. Le pipeline complet appelle toujours\n``run_cleanup`` en interne via ``run_process`` — cette commande ne change pas ce flux."
     },
     "process": {
-      "help": "Exécute seulement la phase de traitement (reclean + dedup + scrape + cleanup)."
+      "help": "Exécute seulement la phase de traitement (reclean + dedup + identification + cleanup)."
     }
   },
   "run": {
@@ -227,7 +227,7 @@
     "detached": "Détaché du run {{uid}} ; il continue.",
     "lease_lost_queued": "Le superviseur s'est arrêté : le run {{uid}} reste en file jusqu'au retour d'un superviseur.",
     "lease_lost_running": "Le superviseur s'est arrêté pendant le run {{uid}} : le run a été interrompu.",
-    "interactive_needs_direct": "--interactive exige le chemin direct : un superviseur tourne, le run est mis en file. Utilisez `personalscraper scrape -i` pour un scrape interactif.",
+    "interactive_needs_direct": "--interactive exige le chemin direct : un superviseur tourne, le run est mis en file. Utilisez `personalscraper scrape -i` pour une identification interactive.",
     "detach_needs_supervisor": "--detach exige un superviseur actif : aucun ne tourne, le run se poursuit ici.",
     "supervisor_state_unreadable": "L'état du superviseur est illisible pour le moment : rien n'a été lancé. Réessayez dans un instant."
   },

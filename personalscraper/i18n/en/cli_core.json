@@ -139,7 +139,7 @@
     "ingest": "ingest",
     "sort": "sort",
     "clean": "clean",
-    "scrape": "scrape",
+    "scrape": "identify",
     "cleanup": "cleanup",
     "enforce": "enforce",
     "verify": "verify",
@@ -193,10 +193,10 @@
       "help": "Sort and clean media files."
     },
     "scrape": {
-      "help": "Scrape metadata and artwork from TMDB/TVDB."
+      "help": "Identify the media and get their metadata and artwork from TMDB/TVDB."
     },
     "verify": {
-      "help": "Verify and qualify scraped media before dispatch.\n\nThe ``--list-checks`` listing and the unknown-``--check`` validation run\n{{marker}}before{{marker}} any lock/journal scaffold — a pure listing or an argument error\nmust not hold the right to write nor write a ``pipeline_run`` row. Only once\nthe arguments are accepted does the real work run inside the shared\n:func:`~personalscraper.cli_helpers.boundary` scaffold via\n:func:`_verify_run`."
+      "help": "Verify and qualify identified media before dispatch.\n\nThe ``--list-checks`` listing and the unknown-``--check`` validation run\n{{marker}}before{{marker}} any lock/journal scaffold — a pure listing or an argument error\nmust not hold the right to write nor write a ``pipeline_run`` row. Only once\nthe arguments are accepted does the real work run inside the shared\n:func:`~personalscraper.cli_helpers.boundary` scaffold via\n:func:`_verify_run`."
     },
     "enforce": {
       "help": "Enforce staging conventions: sanitize filenames, validate structure, check coherence.\n\n``--list-checks`` and the unknown-``--check`` validation run {{marker}}before{{marker}} the\nlock/journal scaffold (they must not hold the right to write nor journal a\nrun); the accepted-argument path runs the real work inside the shared\n:func:`~personalscraper.cli_helpers.boundary` scaffold via :func:`_enforce_run`."
@@ -211,7 +211,7 @@
       "help": "Run empty-directory cleanup only (process sub-step, SH-21 / AR-C).\n\nStandalone CLI surface around :func:`personalscraper.process.run.run_cleanup`.\nRemoves empty directories left behind by previous steps. Distinct from\n``clean`` (which performs reclean + dedup of polluted folder names); this\ncommand only operates on empty directories. Useful for tidying staging\nbetween manual operator interventions. The full pipeline still invokes\n``run_cleanup`` internally via ``run_process`` — this command does not\nalter that flow."
     },
     "process": {
-      "help": "Run process phase only (reclean + dedup + scrape + cleanup)."
+      "help": "Run process phase only (reclean + dedup + identification + cleanup)."
     }
   },
   "run": {
@@ -227,7 +227,7 @@
     "detached": "Detached from run {{uid}}; it keeps going.",
     "lease_lost_queued": "The supervisor stopped: run {{uid}} stays queued until a supervisor runs again.",
     "lease_lost_running": "The supervisor stopped while run {{uid}} was running: the run was interrupted.",
-    "interactive_needs_direct": "--interactive needs the direct path: a supervisor is running, so the run is queued. Use `personalscraper scrape -i` for an interactive scrape.",
+    "interactive_needs_direct": "--interactive needs the direct path: a supervisor is running, so the run is queued. Use `personalscraper scrape -i` for an interactive identification.",
     "detach_needs_supervisor": "--detach needs a running supervisor: none is running, so the run goes on here.",
     "supervisor_state_unreadable": "The supervisor's state cannot be read right now: nothing was started. Retry in a moment."
   },
