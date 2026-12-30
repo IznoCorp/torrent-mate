@@ -300,7 +300,9 @@ async function follow(title: string, kind: string,
     return "held";
   }
   store.touch();
-  toast?.show({ message: joined !== null ? joinedWords(title, answeredFollow?.requesters ? answeredFollow as Follow : joined.follow)
+  // THE ANSWER SAYS WHO FOLLOWS IT NOW: the others may have left since the tap.
+  const shared = joined === null ? null : answeredFollow?.requesters ? answeredFollow as Follow : joined.follow;
+  toast?.show({ message: shared !== null && othersOf(shared, heldRights()).length > 0 ? joinedWords(title, shared)
     : addedWords(title, film, profile, answeredFollow) });
   return "added";
 }

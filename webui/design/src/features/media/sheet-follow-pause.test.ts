@@ -120,6 +120,11 @@ describe("the sheet of a show others follow", () => {
     expect(html).toContain("Suivre aussi");
   });
 
+  it("joins the follow under its own title, not the folder's", async () => {
+    const html = await sheetOf([{ ...FOLLOW, title: "The Orchard, as followed", requesters: [BOB] }]);
+    expect(html).toContain('data-follow="The Orchard, as followed"');
+  });
+
   it("offers it no more once followed, and says with whom", async () => {
     const html = await sheetOf([{ ...FOLLOW, requesters: [BOB, ALICE] }]);
     expect(html).not.toContain("data-follow=\"");

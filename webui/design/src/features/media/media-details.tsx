@@ -57,7 +57,7 @@ export function MediaDetails({
   /** Where the follow stands — a paused follow reads « en pause », as in Suivis. */
   standing: FollowStanding;
   /** The medium's follow, whoever holds it. */
-  follow?: Shared;
+  follow?: Shared & { title?: string };
   /** The pauses the account is offered on the show's follow. */
   pauses?: Action[];
   prov: Record<string, string | number>;
@@ -145,8 +145,9 @@ export function MediaDetails({
   const join = theirs === null ? null : (<>
     <NoInfo>{t("panels.follow.followedBy", { names: theirs })}</NoInfo>
     {joins ? (
-      <button className={actionButton({ kind: "panelAction", tone: "primary" })} data-part="sheet/action" data-follow={title}
-        data-fkind={isFilm ? "movie" : "show"} data-follow-ids={JSON.stringify(prov)}>
+      <button className={actionButton({ kind: "panelAction", tone: "primary" })} data-part="sheet/action"
+        // THE FOLLOW'S OWN TITLE: a filed show is titled after its folder, year and all.
+        data-follow={follow?.title ?? title} data-fkind={isFilm ? "movie" : "show"} data-follow-ids={JSON.stringify(prov)}>
         <Icon paths={icons.plus} />
         {t("panels.follow.followToo")}
       </button>

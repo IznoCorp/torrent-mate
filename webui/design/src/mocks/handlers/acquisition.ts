@@ -276,11 +276,14 @@ export function acquisitionRoutes(): MockRoute[] {
         return refused(FORBIDDEN, NO_QUALITY, "right.missing");
       // A MEDIUM ANOTHER ACCOUNT ALREADY FOLLOWS is joined, never duplicated:
       // the caller becomes one more of its requesters (round 9 Q16).
-      const followed = state.follows.find((follow) => follow.title === title);
+      // BY ITS IDENTITY, as the server matches it: a sheet's title is its folder's, year and all.
+      const followed = state.follows.find((follow) => follow.title === title || (typeof provider === "string" && providerId != null
+        && String((follow.ids as Record<string, unknown> | null)?.[provider] ?? "") === String(providerId)
+        && follow.kind === field(request.body, "kind")));
       if (followed !== undefined) {
-        const joins = !requestersOf(title).some((one) => one.id === signedInId());
-        claimRequest(title, true);
-        if (chosen !== undefined) chooseProfile(title, chosen, joins);
+        const joins = !requestersOf(followed.title).some((one) => one.id === signedInId());
+        claimRequest(followed.title, true);
+        if (chosen !== undefined) chooseProfile(followed.title, chosen, joins);
         return withAcquisitionFacts([followed])[0];
       }
       // THE MEDIUM'S IDENTITY: the request's own AND the joined identity of the

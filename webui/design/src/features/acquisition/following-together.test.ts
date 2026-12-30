@@ -51,9 +51,12 @@ describe("a title others follow and the account does not", () => {
     const follows = [heldBy([LAURA], [LAURA])];
     expect(isFollowed(RESULT, follows)).toBe(false);
     expect(othersFollow(RESULT, follows)).toBe("Laura");
-    const card = resultCard(RESULT, "0", follows, true);
-    expect(card).toContain(say("screens.add.followedBy", { names: "Laura" }));
-    expect(card).toContain(say("panels.follow.followToo"));
+    // IN THE LIST TO BROWSE AS IN AN IDENTIFIER'S ANSWER.
+    for (const withAct of [false, true]) {
+      const card = resultCard(RESULT, "0", follows, withAct);
+      expect(card).toContain(say("screens.add.followedBy", { names: "Laura" }));
+      expect(card).toContain(say("panels.follow.followToo"));
+    }
   });
 
   it("carries the medium's own identity and kind in the act", () => {

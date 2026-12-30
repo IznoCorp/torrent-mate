@@ -70,7 +70,8 @@ function chipOf(result: SearchResult, follows: readonly Follow[] | undefined): {
  * @param position Where it stands (`resultAt`): what its panel and its act name it by.
  * @param follows The follows held, undefined while unread.
  * @param withAct Whether the card carries its act. A list to browse keeps it in the panel, where the facts are; the
- *   media an identifier names were asked for by it, and the act is the one thing left to do.
+ *   media an identifier names were asked for by it, and the act is the one thing left to do. A title others follow
+ *   carries « Suivre aussi » in either: who follows it is said there, and the answer belongs beside it. // french-ok: the act's words
  * @returns The card's markup.
  */
 export function resultCard(
@@ -88,5 +89,5 @@ export function resultCard(
     panel: `add:${position}`,
     poster: result.poster,
     ids: result.ids,
-  }, withAct && !spent ? { label: joins ? i18next.t("panels.follow.followToo") : addVerb(result), solid: true, attributes: { "data-add": position } } : undefined);
+  }, (withAct || joins) && !spent ? { label: joins ? i18next.t("panels.follow.followToo") : addVerb(result), solid: true, attributes: { "data-add": position } } : undefined);
 }
