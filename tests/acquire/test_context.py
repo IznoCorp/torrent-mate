@@ -48,6 +48,7 @@ def test_acquire_context_fields() -> None:
         "show_length",
         "known_titles",
         "namesake_shows",
+        "on_its_way",
     }
 
 
