@@ -1,4 +1,4 @@
-"""What the pipeline makes of forty-seven public release names, from the raw name to the medium or the question.
+"""What the pipeline makes of forty-eight public release names, from the raw name to the medium or the question.
 
 ``tests/fixtures/scraper/identification_panel.json`` holds, for each name, whether it must be taken alone or asked,
 and the medium that stands first, with what TMDB and TVDB answered on 2026-12-30 (their first results, trimmed). A
@@ -34,6 +34,7 @@ from personalscraper.scraper.confidence import (
 )
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.decision_triage import classify_decision_trigger, settle_tie_by_followed_id
+from personalscraper.scraper.movie_service import MovieServiceMixin
 from personalscraper.sorter.cleaner import NameCleaner
 from personalscraper.sorter.file_type import detect_file_type
 from personalscraper.sorter.sorter import _get_strategy
@@ -172,6 +173,7 @@ _NAMESAKES = {
     "Inspector.Gadget.S01E01",
     "Doctor.Who.2010.S05E01",
     "Camera.Cafe.2001.S01E01",
+    "Shameless.S03E01",
 }
 
 
@@ -461,6 +463,60 @@ def test_a_followed_show_is_never_passed_over_for_its_seasons(
         assert {c.provider_id for c in (result.decision_candidates or [])[:2]} == {303603, 353546}
     else:
         assert result.match is not None and result.match.api_id == 353546
+
+
+@pytest.mark.parametrize(
+    ("held", "followed", "asked"),
+    [
+        ((), (), False),
+        ((("tvdb", 78846),), (), True),
+        ((("tmdb", 1906),), (), True),
+        ((), (("tvdb", 78846), ("tvdb", 161511)), True),
+        ((("tvdb", 161511),), (), False),
+        ((("tvdb", 78846), ("tvdb", 161511)), (), True),
+        (None, (), True),
+    ],
+    ids=["neither", "held", "held by its TMDB id", "both followed", "the match held", "both held", "library unread"],
+)
+def test_the_votes_never_settle_against_a_show_held_or_followed(
+    held: tuple[tuple[str, int], ...] | None, followed: tuple[tuple[str, int], ...], asked: bool, tmp_path: Path
+) -> None:
+    """« Shameless » S03: the American show has twenty times the votes, and the British one may be on the disk."""
+    mixin = _make_mixin(tvdb=_Recorded(), tmdb=_Recorded())
+    mixin._held_ids = {"tvshow": None if held is None else frozenset(held)}
+    mixin._followed_ids = {"tvshow": frozenset(followed)}
+    result = ScrapeResult(media_path=tmp_path, media_type="tvshow")
+
+    with patch("personalscraper.scraper.tv_service.fetch_show_data", return_value=(None, None)):
+        mixin._lookup_series("Shameless", None, {3}, result)
+
+    assert (result.action == "queued_for_decision") is asked
+    if asked:
+        offered = {c.provider_id: c.held for c in (result.decision_candidates or [])[:2]}
+        assert offered == {one: ("tvdb", one) in (held or ()) for one in (78846, 161511)}
+    else:
+        assert result.match is not None and result.match.api_id == 161511
+
+
+@pytest.mark.parametrize(("held", "asked"), [((), False), ((2,), True), ((1,), False), ((1, 2), False)])
+def test_the_votes_never_settle_against_a_film_held(held: tuple[int, ...], asked: bool, tmp_path: Path) -> None:
+    """Of two films of one title and one year, the unknown one gives way: not when the library holds it alone."""
+    films = [
+        SearchResult(provider="tmdb", provider_id=pid, title="Harbour", year=2020, media_type="movie", vote_count=votes)
+        for pid, votes in (("1", 5000), ("2", 3))
+    ]
+    client = SimpleNamespace(search_movie=lambda *_a, **_k: films)
+    match, candidates = match_movie_detailed(client, "Harbour", 2020)  # type: ignore[arg-type]
+    service = MovieServiceMixin.__new__(MovieServiceMixin)
+    service._held_ids = {"movie": frozenset(("tmdb", one) for one in held)}
+    result = ScrapeResult(media_path=tmp_path, media_type="movie")
+
+    assert service._select_best_candidate(match, "Harbour", 2020, result, candidates) is not asked
+
+    if asked:
+        assert {c.provider_id: c.held for c in result.decision_candidates or []} == {1: False, 2: True}
+    else:
+        assert result.match is not None and result.match.api_id == 1
 
 
 def test_a_followed_film_one_year_off_is_still_the_one_asked_for() -> None:

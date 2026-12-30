@@ -2059,8 +2059,19 @@
       },
       "DecisionCandidateModel": {
         "additionalProperties": false,
-        "description": "The contract's ``DecisionCandidate``: one medium a decision offers, or a search found.\n\nAttributes:\n    title: Its title.\n    year: Its year; ``None`` where the provider names none.\n    provider: ``tmdb`` or ``tvdb``.\n    id: The provider's id.\n    score: The match score.\n    without_poster: True where the provider has no poster.\n    overview: Its overview, where the provider gives one.\n    poster: Its own poster's address, or ``None``.",
+        "description": "The contract's ``DecisionCandidate``: one medium a decision offers, or a search found.\n\nAttributes:\n    title: Its title.\n    year: Its year; ``None`` where the provider names none.\n    provider: ``tmdb`` or ``tvdb``.\n    id: The provider's id.\n    score: The match score.\n    without_poster: True where the provider has no poster.\n    overview: Its overview, where the provider gives one.\n    poster: Its own poster's address, or ``None``.\n    held: True where the library held it when the question was filed.",
         "properties": {
+          "held": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held"
+          },
           "id": {
             "title": "Id",
             "type": "integer"

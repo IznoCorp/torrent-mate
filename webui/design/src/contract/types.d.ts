@@ -3446,6 +3446,8 @@ export interface components {
             overview?: string;
             /** @description the candidate's OWN poster's address, or null when none is known. Never the picture of a title that differs only by its year: four candidates can be different series with nearly the same name */
             poster: string | null;
+            /** @description the library held this medium when the question was filed; left out otherwise */
+            held?: boolean;
         };
         DecisionChoice: {
             title: string;

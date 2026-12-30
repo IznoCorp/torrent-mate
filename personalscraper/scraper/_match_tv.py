@@ -15,7 +15,7 @@ matching lives in :mod:`personalscraper.scraper._match_movie`.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING, cast
@@ -559,13 +559,16 @@ def settle_namesakes(
     candidates: list[DecisionCandidate],
     tvdb_client: TVDBClient | None = None,
     local_seasons: set[int] | None = None,
+    kept: Collection[tuple[str, int]] | None = (),
 ) -> tuple[MatchResult, list[DecisionCandidate]]:
     """Choose between shows of one title when TMDB's votes leave no doubt (« Stranger Things » of 2016, not of 2007).
 
     A show's release rarely states a year, and TVDB says nothing of how known a show is. A namesake begun this
     year or the last has few votes yet, and is as likely to arrive: a person says. So it is when the votes point
     to a show of another year than the stated one, to one that lacks the folder's season, and when TVDB does not say
-    the seasons of one of them.
+    the seasons of one of them. The votes never settle against a namesake the library holds or a person follows:
+    that says more of what is meant than how many strangers voted (« Shameless »: the British one held, the American
+    one twenty times better known).
 
     Args:
         tmdb_client: TMDBClient instance.
@@ -575,6 +578,8 @@ def settle_namesakes(
         candidates: TVDB's candidates, several of them level at the top.
         tvdb_client: TVDBClient instance, asked the seasons of the shows that stand level.
         local_seasons: The seasons of the folder.
+        kept: ``(provider, provider_id)`` of the shows the library holds or a person follows; ``None`` when the
+            library could not be read, and the votes then settle nothing.
 
     Returns:
         The show meant and no other candidate; ``match`` and ``candidates`` untouched when a person must say.
@@ -598,6 +603,9 @@ def settle_namesakes(
     if meant is None or (year is None and any(c.year is None or c.year >= _this_year() - 1 for c in others)):
         return match, candidates
     if year is not None and meant.year != year:
+        return match, candidates
+    rivals = {("tvdb", c.provider_id) for c in others} | {("tmdb", int(r.provider_id)) for r in named[1:]}
+    if kept is None or not rivals.isdisjoint(kept):
         return match, candidates
     if local_seasons:
         has = {one: tvdb_client and _candidate_has_any_season(tvdb_client, one, local_seasons) for one in level}
