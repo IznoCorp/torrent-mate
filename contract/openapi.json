@@ -7587,8 +7587,8 @@
       "post": {
         "operationId": "dismissClosure",
         "x-rights": null,
-        "summary": "Mark one closed tunnel seen, for the caller — the seen mark stored per account (BK5); the engine closes the tunnel itself, its medium vanished (BK3) or a later choice in place (BK4)",
-        "description": "« Marquer comme vu » in a closure card's panel (Q8, Q9; maquette-blocked § 1.5, § 1.6, DECIDED 2): the account has read why the tunnel closed — its medium vanished, or a later-chosen release is in place. The queue stops answering `closure` on that acquisition for THAT account, everywhere and for good: a reload does not bring it back. Idempotent: a closure already seen answers the same. A session write (K4b-G11): any signed-in account marks its own seen, no right asked; the read-only instance refuses it by its own server. A DEMAND (BK5): the engine stores the seen mark per account; it closes the tunnel itself (BK3, BK4).",
+        "summary": "Mark one closed tunnel seen, for everybody — one mark on the closure, with who set it and when",
+        "description": "« Marquer comme vu » in a closure card's panel (Q8, Q9; maquette-blocked § 1.5, § 1.6, DECIDED 2): somebody has read why the tunnel closed — its medium vanished, or a later-chosen release is in place. ONE MARK FOR EVERYBODY (operator, 2026-12-30: « Si moi je les marque comme vu, ça doit être marqué vu pour tout le monde »): the closure leaves « À traiter » for every account at once, and its card is one of the queue's `closed`, saying who marked it. Whoever asked for the medium may mark it, and whoever pilots every acquisition (`acquisition.pilot.any`); an account that only reads it is refused, 403 `right.missing`. Idempotent: two people at once, the second answers the same and the first stays who marked it. A session write (K4b-G11): the read-only instance refuses it by its own server.",
         "tags": [
           "acquisition"
         ],
@@ -12292,7 +12292,7 @@
                 "type": "null"
               }
             ],
-            "description": "the tunnel's closure, until the account has seen it — the card then sits in « À traiter » (Q8, Q9)"
+            "description": "the tunnel's closure: to read, the card then sits in « À traiter » (Q8, Q9); seen, the card is one of `closed`"
           },
           "foundNothing": {
             "type": "boolean",
@@ -16239,6 +16239,13 @@
             "items": {
               "$ref": "#/components/schemas/TrackerOutage"
             }
+          },
+          "closed": {
+            "type": "array",
+            "description": "THE CLOSED JOURNEYS SOMEBODY ALREADY MARKED SEEN (`dismissClosure`), the latest closed first, at most a hundred: nobody has anything left to do about them, so no card of « À traiter » or « En cours » draws them; their journey stays to be read, from the show, the film or a link. Filtered as every other list. Absent reads as none",
+            "items": {
+              "$ref": "#/components/schemas/QueueCard"
+            }
           }
         },
         "required": [
@@ -19172,7 +19179,7 @@
       },
       "Closure": {
         "type": "object",
-        "description": "A TUNNEL CLOSED, said once (Q8, Q9; maquette-blocked § 1.5, § 1.6): present on the card until the account has seen it (`dismissClosure`). A DEMAND (BK3, BK4, BK5)",
+        "description": "A TUNNEL CLOSED, said until somebody it concerns marks it seen (Q8, Q9; maquette-blocked § 1.5, § 1.6): ONE MARK FOR EVERYBODY (operator, 2026-12-30: « des choses qui ont été traitées par quelqu'un doivent plus être traitables par d'autres »; `dismissClosure`)",
         "properties": {
           "reason": {
             "type": "string",
@@ -19203,6 +19210,14 @@
           "libraryFolder": {
             "type": "boolean",
             "description": "with `folderGone`, served when true: the folder that left was the library's, where the medium was filed, never the staging's. A DELETION of the library closes the identification that waits on the folder it deletes"
+          },
+          "seenBy": {
+            "$ref": "#/components/schemas/CardAccount",
+            "description": "who marked it seen, for everybody; absent while it is still to read"
+          },
+          "seenAt": {
+            "type": "number",
+            "description": "when it was marked seen, epoch seconds; absent alike"
           }
         },
         "required": [

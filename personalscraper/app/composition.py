@@ -1192,6 +1192,7 @@ def _build_tunnel_services(
             held_key=held_key,
             sheet_medium=sheet_medium,
             remarks=lambda tunnel_id: remarks_of(config.paths.data_dir, tunnel_id),
+            name_of=name_of,
         )
 
     decisions = DecisionService(

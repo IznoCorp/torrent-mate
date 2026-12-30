@@ -105,6 +105,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readTrackers",
         ),
         "TunnelClosed": ("readAcquisitionQueue", "readStaging", "readJourney", "readDecisions"),
+        "TunnelClosureSeen": ("readAcquisitionQueue", "readStaging", "readJourney"),
         "TunnelDone": ("readAcquisitionQueue", "readStaging", "readJourney", "readDecisions"),
         # The engine's queue, its jobs and the system.
         # A pass asked for a follow waits, then starts: its card's « in the queue » follows both ([551]).

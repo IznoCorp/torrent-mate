@@ -49,6 +49,7 @@ from personalscraper.app.tunnels.read_model import (
     CardReads,
     CardRequester,
     Closure,
+    ClosureSeen,
     Download,
     LadderRung,
     ParkedFolder,
@@ -689,23 +690,27 @@ def test_an_absorbed_episodes_absorbed_by_is_the_seasons_journey(
     assert episode.journey_id is None
 
 
-def test_a_closure_seen_by_the_account_is_absent(
+def test_a_closure_seen_by_one_account_is_absent_for_every_other(
     reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
 ) -> None:
-    """A closed tunnel is said once per account: gone for the one that saw it, there for the other."""
+    """A closed tunnel is said until one of its requesters saw it: then ``closed`` alone holds it, for both."""
     acquisitions.add(_acquisition(1, ALICE, BOB))
     closed = _tunnel("t-closed", rungs=_passed(Rung.INGEST), rung=Rung.SORT)
     closed.state = TunnelState.RUNNING
     closed.close(ClosureReason.TORRENT_REMOVED, None, 300)
     repository.save(closed)
+    for reader in (ALICE, BOB):
+        assert _only(reads.queue(_actor(reader)).arrivals).closure == Closure(ClosureReason.TORRENT_REMOVED, 300, None)
     repository.mark_seen(closed.id, ALICE, now=310)
 
-    assert reads.queue(_actor(ALICE)).arrivals == ()
-    card = _only(reads.queue(_actor(BOB)).arrivals)
-    assert card.closure is not None
-    assert card.closure.reason is ClosureReason.TORRENT_REMOVED
-    assert card.closure.at == 300
-    assert card.closure.winner is None
+    seen = ClosureSeen(ALICE, str(ALICE), False, 310)
+    for reader in (ALICE, BOB):
+        queue = reads.queue(_actor(reader))
+        assert queue.arrivals == ()
+        assert _only(queue.closed).closure == Closure(ClosureReason.TORRENT_REMOVED, 300, None, seen=seen)
+    # Listed for whoever may read it, as any other card: nobody else.
+    assert reads.queue(_actor(OWNER)).closed == ()
+    assert reads.journey(_actor(BOB), closed.id) is not None
 
 
 @pytest.mark.parametrize(
@@ -3180,17 +3185,17 @@ def test_a_superseded_folder_still_staged_is_its_closed_tunnels_card(
 def test_a_superseded_closure_the_account_saw_leaves_no_staging_card_for_it(
     reads: CardReads, repository: TunnelRepository, folders: FakeFolders
 ) -> None:
-    """Seen, the closure is gone for that account, and the folder is no hand-dropped medium; another still reads it."""
+    """Seen by one, the closure is gone for everybody, and the folder is no hand-dropped medium."""
     _held_folder(folders)
     closed = _superseded("t-old")
     repository.save(closed)
+    readers = [_actor(one, Right.ACQUISITION_SEE_OTHERS) for one in (ALICE, BOB)]
+    assert [[card.journey_id for card in reads.staging(one).stuck] for one in readers] == [["t-old"]] * 2
     repository.mark_seen(closed.id, ALICE, now=140)
 
-    seen = reads.staging(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS))
-    unseen = reads.staging(_actor(BOB, Right.ACQUISITION_SEE_OTHERS))
-
-    assert (seen.stuck, seen.moving, seen.settled) == ((), (), ())
-    assert [card.journey_id for card in unseen.stuck] == ["t-old"]
+    for one in readers:
+        seen = reads.staging(one)
+        assert (seen.stuck, seen.moving, seen.settled) == ((), (), ())
 
 
 def test_a_superseded_folder_s_card_is_read_as_its_tunnel_s_requesters_read_it(
@@ -4057,7 +4062,10 @@ def test_a_complete_download_the_ingest_record_already_lists_says_why_it_will_no
     ("ended", "reason"),
     [
         ({"state": TunnelState.DONE}, StageWait.ALREADY_TAKEN),
-        ({"state": TunnelState.CLOSED, "closure_reason": ClosureReason.SUPERSEDED}, StageWait.SUPERSEDED),
+        (
+            {"state": TunnelState.CLOSED, "closure_reason": ClosureReason.SUPERSEDED, "closed_at": 190},
+            StageWait.SUPERSEDED,
+        ),
     ],
 )
 def test_a_complete_download_whose_journey_ended_says_why_it_will_not_arrive(

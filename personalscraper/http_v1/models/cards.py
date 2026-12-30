@@ -351,6 +351,8 @@ class ClosureModel(ContractModel):
         folder_gone: For ``files_absent``, the medium's staging folder left the disk (not the torrent's
             content from the client's); served only when true.
         library_folder: That folder was the library's, where the medium was filed; served only when true.
+        seen_by: Who marked it seen, for everybody; left out while it is still to read.
+        seen_at: When, epoch seconds; left out alike.
     """
 
     reason: Literal["torrent_removed", "files_absent", "superseded", "kept_for_seeding", "not_own"]
@@ -358,6 +360,8 @@ class ClosureModel(ContractModel):
     winner: str | None
     folder_gone: bool | None = None
     library_folder: bool | None = None
+    seen_by: CardAccountModel | None = None
+    seen_at: float | None = None
 
     @classmethod
     def from_closure(cls, closure: Closure) -> ClosureModel:
@@ -369,9 +373,13 @@ class ClosureModel(ContractModel):
         Returns:
             The body.
         """
-        extra = {"folder_gone": True} if closure.folder_gone else {}
+        extra: dict[str, Any] = {"folder_gone": True} if closure.folder_gone else {}
         if closure.library_folder:
             extra["library_folder"] = True
+        if closure.seen is not None:
+            by = CardAccountModel(id=closure.seen.account_id, name=closure.seen.name)
+            extra["seen_by"] = by.model_copy(update={"removed": True}) if closure.seen.removed else by
+            extra["seen_at"] = closure.seen.at
         return cls(reason=closure.reason.value, at=closure.at, winner=closure.winner, **extra)
 
 

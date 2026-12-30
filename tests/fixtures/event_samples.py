@@ -333,6 +333,7 @@ from personalscraper.app.tunnels.events import (  # noqa: E402
     TunnelAdmitted,
     TunnelBlocked,
     TunnelClosed,
+    TunnelClosureSeen,
     TunnelDone,
     TunnelIdentity,
     TunnelProgressed,
@@ -379,6 +380,12 @@ def make_tunnel_resumed() -> TunnelResumed:
 def make_tunnel_closed() -> TunnelClosed:
     """Realistic :class:`TunnelClosed` factory."""
     return TunnelClosed(**_SAMPLE_TUNNEL, reason=ClosureReason.TORRENT_REMOVED)
+
+
+@register_factory(TunnelClosureSeen)
+def make_tunnel_closure_seen() -> TunnelClosureSeen:
+    """Realistic :class:`TunnelClosureSeen` factory."""
+    return TunnelClosureSeen(**_SAMPLE_TUNNEL)
 
 
 @register_factory(TunnelDone)

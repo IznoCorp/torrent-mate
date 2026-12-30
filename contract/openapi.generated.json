@@ -224,7 +224,7 @@
       },
       "AcquisitionQueueModel": {
         "additionalProperties": false,
-        "description": "``readAcquisitionQueue``'s answer: K3's three buckets and every arrival.\n\nAttributes:\n    takeable: What a last search found and nothing grabbed yet.\n    blocked: Searched, with no release to take.\n    in_flight: Searching, downloading, or carried by a season.\n    arrivals: Every tunnel's card, on its ladder.\n    outages: One card per tracker that does not answer.\n    lost_seeds: One card per torrent whose files left the disk while it was owed.",
+        "description": "``readAcquisitionQueue``'s answer: K3's three buckets and every arrival.\n\nAttributes:\n    takeable: What a last search found and nothing grabbed yet.\n    blocked: Searched, with no release to take.\n    in_flight: Searching, downloading, or carried by a season.\n    arrivals: Every tunnel's card, on its ladder.\n    outages: One card per tracker that does not answer.\n    lost_seeds: One card per torrent whose files left the disk while it was owed.\n    closed: The closed journeys somebody already marked seen, the latest first.",
         "properties": {
           "arrivals": {
             "items": {
@@ -238,6 +238,13 @@
               "$ref": "#/components/schemas/QueueCardModel"
             },
             "title": "Blocked",
+            "type": "array"
+          },
+          "closed": {
+            "items": {
+              "$ref": "#/components/schemas/QueueCardModel"
+            },
+            "title": "Closed",
             "type": "array"
           },
           "inFlight": {
@@ -275,7 +282,8 @@
           "inFlight",
           "arrivals",
           "outages",
-          "lostSeeds"
+          "lostSeeds",
+          "closed"
         ],
         "title": "AcquisitionQueueModel",
         "type": "object"
@@ -779,7 +787,7 @@
       },
       "ClosureModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Closure``: a tunnel closed without filing.\n\nAttributes:\n    reason: Why; ``kept_for_seeding`` and ``not_own`` are the triage's: the torrent is kept for seeding\n        only, or no longer this instance's, and will not be filed.\n    at: When, epoch seconds.\n    winner: For ``superseded``, the release line in place.\n    folder_gone: For ``files_absent``, the medium's staging folder left the disk (not the torrent's\n        content from the client's); served only when true.\n    library_folder: That folder was the library's, where the medium was filed; served only when true.",
+        "description": "The contract's ``Closure``: a tunnel closed without filing.\n\nAttributes:\n    reason: Why; ``kept_for_seeding`` and ``not_own`` are the triage's: the torrent is kept for seeding\n        only, or no longer this instance's, and will not be filed.\n    at: When, epoch seconds.\n    winner: For ``superseded``, the release line in place.\n    folder_gone: For ``files_absent``, the medium's staging folder left the disk (not the torrent's\n        content from the client's); served only when true.\n    library_folder: That folder was the library's, where the medium was filed; served only when true.\n    seen_by: Who marked it seen, for everybody; left out while it is still to read.\n    seen_at: When, epoch seconds; left out alike.",
         "properties": {
           "at": {
             "title": "At",
@@ -817,6 +825,27 @@
             ],
             "title": "Reason",
             "type": "string"
+          },
+          "seenAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seenat"
+          },
+          "seenBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardAccountModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "winner": {
             "anyOf": [
@@ -19192,7 +19221,7 @@
     },
     "/acquisition/journeys/{journeyId}/closure/seen": {
       "post": {
-        "description": "Mark one closed journey seen, for the signed-in account (BK5).\n\nArgs:\n    journey_id: The journey.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement; a closure already seen answers the same.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``, for a journey whose card the actor does not\n        read too: the answer tells nothing of it.\n    AppConflict: ``journey.not_closed``.",
+        "description": "Mark one closed journey seen, for everybody (BK5; the operator, 2026-12-30).\n\nArgs:\n    journey_id: The journey.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement; a closure already seen answers the same.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``, for a journey whose card the actor does not\n        read too: the answer tells nothing of it.\n    AppForbidden: ``right.missing``, for an account that neither asked for the medium nor pilots everything.\n    AppConflict: ``journey.not_closed``.",
         "operationId": "dismissClosure",
         "parameters": [
           {
