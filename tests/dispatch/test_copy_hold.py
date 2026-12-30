@@ -21,6 +21,7 @@ from personalscraper.dispatch.crash_recovery import (
     RootKind,
     SweepRoot,
     dispatch_tmp_dir,
+    merge_tmp_dir,
     replace_tmp_dirs,
     sweep_orphans,
 )
@@ -121,7 +122,7 @@ def _file_again(act: str, source: Path, dest: Path) -> bool:
     """File a film as the next worker does, at full speed.
 
     Args:
-        act: ``move`` or ``replace``.
+        act: ``move``, ``replace`` or ``merge``.
         source: The staged film.
         dest: The library folder.
 
@@ -130,27 +131,29 @@ def _file_again(act: str, source: Path, dest: Path) -> bool:
     """
     if act == "move":
         return Dispatcher._move_new(Dispatcher.__new__(Dispatcher), source, dest)
-    return _movie.replace(source, dest)
+    return (_movie.replace if act == "replace" else _tv.merge)(source, dest)
 
 
 def _stage_of(act: str, dest: Path) -> Path:
     """The stage of a film's copy.
 
     Args:
-        act: ``move`` or ``replace``.
+        act: ``move``, ``replace`` or ``merge``.
         dest: The library folder.
 
     Returns:
         The stage.
     """
+    if act == "merge":
+        return merge_tmp_dir(dest)
     return dispatch_tmp_dir(dest) if act == "move" else replace_tmp_dirs(dest)[0]
 
 
 def _library(act: str, tmp_path: Path) -> Path:
-    """The library folder a film goes to, held by an old copy when it is replaced.
+    """The library folder a film goes to: there when files are merged into it, held by an old copy when it is replaced.
 
     Args:
-        act: ``move`` or ``replace``.
+        act: ``move``, ``replace`` or ``merge``.
         tmp_path: The test's folder.
 
     Returns:
@@ -160,10 +163,12 @@ def _library(act: str, tmp_path: Path) -> Path:
     dest.parent.mkdir(parents=True)
     if act == "replace":
         _staged(dest, b"the old copy")
+    if act == "merge":
+        dest.mkdir()
     return dest
 
 
-@pytest.mark.parametrize("act", ["move", "replace"])
+@pytest.mark.parametrize("act", ["move", "replace", "merge"])
 def test_the_rsync_of_a_killed_worker_is_over_before_its_copy_is_resumed(
     act: str,
     tmp_path: Path,
@@ -179,6 +184,8 @@ def test_the_rsync_of_a_killed_worker_is_over_before_its_copy_is_resumed(
     stage = _stage_of(act, dest)
     kill_mid_copy(act, source, dest, stage)
     assert _rsyncs(stage), "the rsync did not outlive its worker: the test proves nothing"
+    shown = [one.read_bytes() for one in dest.glob("*.mkv")]
+    assert shown == ([b"the old copy"] if act == "replace" else []), "a video cut short bears its final name"
     others: list[list[int]] = []
     resumed: list[bool] = []
     real = _movie._transfer.rsync
@@ -198,7 +205,7 @@ def test_the_rsync_of_a_killed_worker_is_over_before_its_copy_is_resumed(
     assert [p.name for p in dest.parent.parent.iterdir()] == ["movies"], "a stage or a record was left behind"
 
 
-@pytest.mark.parametrize("act", ["move", "replace"])
+@pytest.mark.parametrize("act", ["move", "replace", "merge"])
 def test_a_stage_of_another_release_of_the_same_size_never_lands(
     act: str, tmp_path: Path, kill_mid_copy: Callable[[str, Path, Path, Path], None]
 ) -> None:
@@ -221,7 +228,7 @@ def test_a_stage_of_another_release_of_the_same_size_never_lands(
     assert sorted(p.name for p in dest.iterdir()) == ["film.mkv", "film.nfo"]
 
 
-@pytest.mark.parametrize("act", ["move", "replace"])
+@pytest.mark.parametrize("act", ["move", "replace", "merge"])
 def test_a_stage_no_record_speaks_of_starts_again(act: str, tmp_path: Path) -> None:
     """What cannot be proven to come from the source is not kept, whatever its names and sizes."""
     dest, video = _library(act, tmp_path), os.urandom(4096)
@@ -308,29 +315,6 @@ def test_a_copy_whose_worker_lives_is_neither_stopped_nor_joined(
 
     assert (dest / "film.mkv").read_bytes() == b"the old copy"
     assert worker.wait(timeout=60) == 0
-    assert (dest / "film.mkv").read_bytes() == video
-
-
-def test_a_merge_waits_for_the_rsync_an_earlier_merge_left(
-    tmp_path: Path, kill_mid_copy: Callable[[str, Path, Path, Path], None], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """It writes into the library itself: it is left to end its file, then the second merge runs alone."""
-    dest, video = tmp_path / "disk" / "shows" / "Show", os.urandom(_SIZE)
-    dest.mkdir(parents=True)
-    source = _staged(tmp_path / "staging" / "shows" / "Show", video)
-    kill_mid_copy("merge", source, dest, dest)
-    assert _rsyncs(dest)
-    met: list[tuple[list[int], bool]] = []
-    real = _tv._transfer.rsync_merge
-
-    def rsync_merge(source: Path, dest: Path, *args: object, **kwargs: object) -> bool:
-        met.append((_rsyncs(dest), (dest / "film.mkv").read_bytes() == video))
-        return real(source, dest, *args, **kwargs)  # type: ignore[arg-type]
-
-    monkeypatch.setattr(_tv._transfer, "rsync_merge", rsync_merge)
-    assert _tv.merge(source, dest)
-
-    assert met == [([], True)]
     assert (dest / "film.mkv").read_bytes() == video
 
 
