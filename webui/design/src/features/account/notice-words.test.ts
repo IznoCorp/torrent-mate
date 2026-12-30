@@ -38,12 +38,17 @@ describe.each([
   it("names a failed scheduled job in words, never by its id", async () => {
     await i18next.changeLanguage(language);
     const said = noticeInWords({ code: "system.run_failed.job" as never, params: { job: "search" } });
-    expect(said).toContain(catalogue.push.jobs.search);
+    expect(said).toContain(catalogue.screens.system.job.search);
     expect(said).toContain(catalogue.push.system.run_failed.job.title);
   });
 
-  it("names every scheduled job as the System screen names it", () => {
-    expect(catalogue.push.jobs).toEqual(catalogue.screens.system.job);
+  // THE NOTICE OF A STATE HAS ITS OWN LINE, which printed the engine's ids: « supervisor », « tmdb ».
+  it("names a step and a service as the screens name them", async () => {
+    await i18next.changeLanguage(language);
+    expect(noticeInWords({ code: "system.run_failed" as never, params: { step: "dispatch" } })).toContain(catalogue.screens.run.step.dispatch);
+    expect(noticeInWords({ code: "system.service_down" as never, params: { service: "supervisor, tmdb" } }))
+      .toContain(`${catalogue.screens.system.service.supervisor}, TMDB`);
+    expect(noticeInWords({ code: "system.service_down" as never, params: { service: "app.db" } })).toContain("app.db");
   });
 });
 

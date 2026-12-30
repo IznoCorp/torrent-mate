@@ -101,6 +101,23 @@ describe("a series the library holds, in the « + » screen's panel", () => {
   });
 });
 
+// Following a show nobody holds asks for its every season, and nothing said so before the tap.
+describe("a series the library does not hold, in the « + » screen's panel", () => {
+  const unheld = { ...show, owned: false, title: "Silo", ids: { tvdb: 403245 } } as unknown as SearchResult;
+
+  it("says that every season already out will be searched", () => {
+    expect(panelOf(unheld).words).toContain(i18next.t("panels.add.unownedShow"));
+    expect(panelOf(unheld).words).not.toContain(i18next.t("panels.add.ownedShow"));
+    expect(panelOf(show).words).not.toContain(i18next.t("panels.add.unownedShow"));
+    expect(panelOf(film).words).not.toContain(i18next.t("panels.add.unownedShow"));
+  });
+
+  it("says nothing of it where a folder is being identified", () => {
+    setVisitMode("identify");
+    expect(panelOf(unheld).words).not.toContain(i18next.t("panels.add.unownedShow"));
+  });
+});
+
 // THE QUEUE UNREAD, « nothing asked for it » is no answer: neither the card nor the panel offers a second ask.
 describe("a film found while the queue could not be read", () => {
   const client = () => held.client as ReturnType<typeof createQueryClient>;

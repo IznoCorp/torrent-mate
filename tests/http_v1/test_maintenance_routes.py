@@ -125,6 +125,7 @@ def test_the_index_health_is_figures(index: Path, reader: TestClient) -> None:
         "parts": {"files": 0, "movies": 0, "shows": 0},
         "at": None,
         "mode": None,
+        "titles": [],
     }
     assert figures["nfo"]["state"] == "none"
 

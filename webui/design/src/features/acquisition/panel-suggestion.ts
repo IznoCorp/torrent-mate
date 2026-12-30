@@ -87,7 +87,7 @@ function suggestionPanel(position: string, cache: PanelCache): PanelDescriptor |
       },
       isFilm
         ? { type: "note", text: translate("panels.suggestion.filmLeavesNote") }
-        : null,
+        : { type: "note", text: translate("panels.add.unownedShow") },
     ],
   };
 }

@@ -9,7 +9,8 @@
       "shows": 845
     },
     "at": null,
-    "mode": null
+    "mode": null,
+    "titles": []
   },
   {
     "id": "last_scan",
@@ -17,7 +18,8 @@
     "state": "succeeded",
     "parts": null,
     "at": 1786684200,
-    "mode": "repair"
+    "mode": "repair",
+    "titles": []
   },
   {
     "id": "repair_queue",
@@ -25,7 +27,8 @@
     "state": "none",
     "parts": null,
     "at": null,
-    "mode": null
+    "mode": null,
+    "titles": []
   },
   {
     "id": "outbox",
@@ -33,7 +36,8 @@
     "state": "none",
     "parts": null,
     "at": null,
-    "mode": null
+    "mode": null,
+    "titles": []
   },
   {
     "id": "nfo",
@@ -44,7 +48,14 @@
       "missing": 607
     },
     "at": null,
-    "mode": null
+    "mode": null,
+    "titles": [
+      "Vampyr",
+      "Metropolis",
+      "Nosferatu",
+      "Le Mécano de la Générale",
+      "Playtime"
+    ]
   },
   {
     "id": "soft_deleted",
@@ -52,7 +63,8 @@
     "state": "none",
     "parts": null,
     "at": null,
-    "mode": null
+    "mode": null,
+    "titles": []
   },
   {
     "id": "unidentified",
@@ -60,7 +72,8 @@
     "state": "none",
     "parts": null,
     "at": null,
-    "mode": null
+    "mode": null,
+    "titles": []
   },
   {
     "id": "without_french",
@@ -70,6 +83,7 @@
       "unnamed": 34
     },
     "at": null,
-    "mode": null
+    "mode": null,
+    "titles": []
   }
 ]

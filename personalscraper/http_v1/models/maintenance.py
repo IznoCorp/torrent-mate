@@ -73,6 +73,7 @@ class IndexFact(ContractModel):
         at: When the last scan started, epoch seconds; for ``outbox``, when the oldest write still
             waiting was published; ``None`` otherwise.
         mode: The last scan's mode.
+        titles: The first media an ``nfo`` or ``unidentified`` figure counts; empty for every other.
     """
 
     id: Literal["items", "last_scan", "repair_queue", "outbox", "nfo", "soft_deleted", "unidentified", "without_french"]
@@ -81,6 +82,7 @@ class IndexFact(ContractModel):
     parts: dict[str, int] | None
     at: float | None
     mode: str | None
+    titles: list[str] = []
 
     @classmethod
     def from_fact(cls, fact: reads.IndexFact) -> IndexFact:
@@ -100,6 +102,7 @@ class IndexFact(ContractModel):
                 "parts": fact.parts,
                 "at": fact.at,
                 "mode": fact.mode,
+                "titles": list(fact.titles),
             }
         )
 

@@ -402,7 +402,7 @@ export function RunBody({ run, queue }: { run: RunDetail; queue?: AcquisitionQue
         </div>
       ) : null}
 
-      {/* NOTHING IS OWED YET by a passage that waits or goes: « not kept » is said of one that ended. */}
+      {/* NOTHING IS OWED YET by a passage that waits or goes: « not kept » is said of one that ended, with nothing else to tell it. */}
       {going || run.outcome === "queued" ? null : run.outputTail ? (
         <Disclosure
           summary={
@@ -415,9 +415,10 @@ export function RunBody({ run, queue }: { run: RunDetail; queue?: AcquisitionQue
             {run.outputTail}
           </pre>
         </Disclosure>
-      ) : (
+      ) : run.steps.length > 0 ? null : (
         // NEVER AN EMPTY BOX. A run recorded before output capture existed has
-        // no log, and an empty frame reads as « nothing happened ».
+        // no log, and an empty frame reads as « nothing happened ». A RUN WHOSE STEPS
+        // ARE DRAWN is told by them: « not kept » under them read as something lost.
         <p className={guidance()} data-part="run/log">
           {t("screens.run.noLog")}
         </p>
