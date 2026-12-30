@@ -16,7 +16,7 @@ from typing import ClassVar
 # was set aside, ``acquisition.store_unreadable`` when the file was read malformed where it lies or its
 # folder cannot be listed.
 from personalscraper.acquire.errors import AcquireCorruptError
-from personalscraper.core._contracts import refuses_key
+from personalscraper.core import refuses_key
 
 AcquireStoreQuarantined = AcquireCorruptError
 
