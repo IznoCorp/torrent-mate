@@ -18,25 +18,21 @@ from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from typing import Final
 
+from personalscraper.app.tunnels.repository import media_filed_at
 from personalscraper.core.path_forms import fold_text
-from personalscraper.core.sqlite import connect_read_only
 from personalscraper.indexer.destructive_journal import (
     FAILED_PREFIX,
     INTENT_PREFIX,
-    OP_METADATA_REFRESH,
     OP_MOVE,
-    OP_OVERWRITE,
     PARTIAL_PREFIX,
     UNKNOWN_PREFIX,
+    filings_and_moves,
     renamed_to,
 )
 from personalscraper.indexer.library_view import Arrived, parse_ids
 from personalscraper.logger import get_logger
 
 log = get_logger("app.library.arrivals")
-
-#: The actor of a filing's lines.
-_FILING_ACTOR: Final = "dispatch"
 
 #: What opens the line of a filing that placed nothing, or whose end is not known.
 _NOT_FILED: Final = (INTENT_PREFIX, FAILED_PREFIX, PARTIAL_PREFIX, UNKNOWN_PREFIX)
@@ -55,21 +51,17 @@ def _folder_key(folder: str) -> str:
     return fold_text(f"{path.parent.name}/{path.name}")
 
 
-def _by_folder(conn: sqlite3.Connection) -> dict[str, float]:
+def _by_folder(app_db: Path) -> dict[str, float]:
     """Read when each folder was last completed or replaced by a filing.
 
     Args:
-        conn: An open connection to ``app.db``.
+        app_db: Path of ``app.db``.
 
     Returns:
         The instant by :func:`_folder_key`, a folder renamed since under its new name.
     """
     filed: dict[str, float] = {}
-    rows = conn.execute(
-        "SELECT ts, op, path, detail FROM destructive_op WHERE op = ? OR (actor = ? AND op IN (?, ?)) ORDER BY ts, id",
-        (OP_MOVE, _FILING_ACTOR, OP_OVERWRITE, OP_METADATA_REFRESH),
-    )
-    for ts, op, path, detail in rows:
+    for ts, op, path, detail in filings_and_moves(app_db):
         folder = _folder_key(path)
         if op != OP_MOVE:
             if not (detail or "").startswith(_NOT_FILED):
@@ -77,24 +69,6 @@ def _by_folder(conn: sqlite3.Connection) -> dict[str, float]:
         elif folder in filed and (name := renamed_to(op, path, detail)) is not None:
             filed[_folder_key(str(PurePosixPath(path).with_name(name)))] = filed[folder]
     return filed
-
-
-def _by_key(conn: sqlite3.Connection) -> dict[tuple[str, str], float]:
-    """Read when a journey last filed something of each medium.
-
-    Args:
-        conn: An open connection to ``app.db``.
-
-    Returns:
-        The instant by kind and ``<provider>:<id>``: one number names a film and a show.
-    """
-    return {
-        (str(kind), str(key)): float(at)
-        for kind, key, at in conn.execute(
-            "SELECT CASE WHEN season IS NULL THEN 'movie' ELSE 'show' END AS kind, media_key, MAX(filed_at)"
-            " FROM filed_release GROUP BY kind, media_key"
-        )
-    }
 
 
 def arrivals_of(app_db: Path) -> Callable[[], Arrived]:
@@ -117,11 +91,7 @@ def arrivals_of(app_db: Path) -> Callable[[], Arrived]:
         folders: dict[str, float] = {}
         keys: dict[tuple[str, str], float] = {}
         try:
-            conn = connect_read_only(app_db)
-            try:
-                folders, keys = _by_folder(conn), _by_key(conn)
-            finally:
-                conn.close()
+            folders, keys = _by_folder(app_db), media_filed_at(app_db)
         except sqlite3.Error as exc:
             log.warning("library.arrivals_unreadable", path=str(app_db), error=str(exc))
 

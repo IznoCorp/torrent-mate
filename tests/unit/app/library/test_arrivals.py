@@ -200,5 +200,5 @@ def test_a_journal_that_cannot_be_read_leaves_the_order_of_entry(
         """Refuse to open the store."""
         raise sqlite3.OperationalError("unable to open database file")
 
-    monkeypatch.setattr("personalscraper.app.library.arrivals.connect_read_only", refused)
+    monkeypatch.setattr("personalscraper.app.library.arrivals.media_filed_at", refused)
     assert listed() == ["Newer", "Harbour"]
