@@ -284,6 +284,9 @@ describe("a follow's card whose last search kept nothing", () => {
     // french-ok: the sentence, refused.disc.only_other
     ["disc", "2 trouvées, toutes des copies de disque que Plex ne lit pas."],
     ["extras", "2 trouvées, toutes uniquement des bonus."], // french-ok: the sentence, refused.extras.only_other
+    ["recorded", "2 trouvées, toutes filmées en salle."], // french-ok: the sentence, refused.recorded.only_other
+    // french-ok: the sentence, refused.too_small.only_other
+    ["too_small", "2 trouvées, toutes bien trop petites pour la qualité annoncée."],
     ["adult", "2 trouvées, toutes pour adultes."], // french-ok: the sentence, refused.adult.only_other
     ["identity", "2 trouvées, toutes d'un autre titre."], // french-ok: the sentence, refused.identity.anotherMedium_other
   ] as const)(

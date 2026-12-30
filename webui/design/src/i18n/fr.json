@@ -2201,6 +2201,14 @@
           "only_one": "{{count}} trouvée, uniquement des bonus",
           "only_other": "{{count}} trouvées, toutes uniquement des bonus"
         },
+        "recorded": {
+          "only_one": "{{count}} trouvée, filmée en salle",
+          "only_other": "{{count}} trouvées, toutes filmées en salle"
+        },
+        "too_small": {
+          "only_one": "{{count}} trouvée, bien trop petite pour la qualité annoncée",
+          "only_other": "{{count}} trouvées, toutes bien trop petites pour la qualité annoncée"
+        },
         "noMedium": {
           "several": "{{total}} trouvées : {{kinds}}",
           "disc_one": "{{count}} copie de disque que Plex ne lit pas",

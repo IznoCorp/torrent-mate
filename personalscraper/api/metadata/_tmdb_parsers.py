@@ -27,6 +27,7 @@ from personalscraper.api.metadata._base import (
     Video,
 )
 from personalscraper.api.metadata._base import original_language_of as _original_language
+from personalscraper.core.languages import NO_SPOKEN_LANGUAGE
 
 IMAGE_BASE = "https://image.tmdb.org/t/p/"
 # TMDB serves profiles only at w45 / w185 / h632 / original (not the posters' w780).
@@ -265,6 +266,23 @@ def parse_artwork(images_raw: dict[str, Any], *, season: int | None = None) -> l
     return items
 
 
+def _spoken_original_language(raw: dict[str, Any]) -> str | None:
+    """Read the language a medium was made in, or that nobody speaks in it.
+
+    TMDB files « City Lights » as English and « Flow » as Latvian, by their country, and says « No Language » of
+    what is spoken: a release of theirs was refused for having no French.
+
+    Args:
+        raw: A film's or a show's details.
+
+    Returns:
+        Its two letter code, :data:`~personalscraper.core.languages.NO_SPOKEN_LANGUAGE` when nobody speaks,
+        ``None`` when unknown.
+    """
+    spoken = {one.get("iso_639_1") for one in raw.get("spoken_languages") or [] if isinstance(one, dict)}
+    return NO_SPOKEN_LANGUAGE if spoken == {NO_SPOKEN_LANGUAGE} else _original_language(raw.get("original_language"))
+
+
 def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
     """Map TMDB movie or TV details → MediaDetails.
 
@@ -425,7 +443,7 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
         provider_id=str(raw["id"]),
         title=raw.get("name" if is_tv else "title", "") or "",
         original_title=raw.get("original_name" if is_tv else "original_title", "") or "",
-        original_language=_original_language(raw.get("original_language")),
+        original_language=_spoken_original_language(raw),
         year=year,
         overview=raw.get("overview", "") or "",
         overview_localized=bool(raw.get("overview")),

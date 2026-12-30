@@ -10432,6 +10432,8 @@
           "not_video",
           "disc",
           "extras",
+          "recorded",
+          "too_small",
           "adult",
           "identity",
           "over_size",

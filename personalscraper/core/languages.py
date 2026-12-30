@@ -12,7 +12,10 @@ import unicodedata
 from collections.abc import Mapping
 from typing import Final
 
-__all__ = ["LANGUAGE_ALIASES", "language_code"]
+__all__ = ["LANGUAGE_ALIASES", "NO_SPOKEN_LANGUAGE", "language_code"]
+
+#: TMDB's code of a film in which nobody speaks (« City Lights », « Flow »).
+NO_SPOKEN_LANGUAGE: Final = "xx"
 
 #: Two and three letter codes of a language, folded onto its two letter one.
 LANGUAGE_ALIASES: Final[Mapping[str, str]] = {

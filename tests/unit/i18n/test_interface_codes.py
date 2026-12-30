@@ -191,6 +191,8 @@ _REFUSAL_SENTENCES = {
     RefusalCause.YEAR: ("notStated",),
     RefusalCause.DISC: ("only",),
     RefusalCause.EXTRAS: ("only",),
+    RefusalCause.RECORDED: ("only",),
+    RefusalCause.TOO_SMALL: ("only",),
 }
 
 

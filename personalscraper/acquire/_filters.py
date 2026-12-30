@@ -31,6 +31,9 @@ profile-passing variant.  Two filters are active at RP5b:
    the pipeline cannot file and Plex cannot play, and a release of the extras
    alone. Off for nobody.
 
+6. **What was recorded in a cinema**, picture or sound, and a film far too small
+   for the resolution its name states beside its other releases. Off for nobody.
+
 Import direction: ``acquire/desired.py`` + ``api/tracker/_base.py`` +
 ``api/tracker/_language.py`` + ``acquire/refusals.py`` +
 ``acquire/cost_limits.py`` + stdlib.
@@ -44,6 +47,7 @@ import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
+from statistics import median
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from personalscraper.acquire._query import DOLLAR_AS_S
@@ -61,6 +65,7 @@ from personalscraper.api.tracker._language import (
     tier_of,
 )
 from personalscraper.api.tracker._quality import after_title
+from personalscraper.core.languages import NO_SPOKEN_LANGUAGE
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -258,6 +263,64 @@ def _held_instead_of_the_medium(name: str) -> RefusalCause | None:
     return RefusalCause.DISC if _is_a_disc(name) else None
 
 
+#: What says a release was recorded in a cinema, picture or sound, in tokens no title holds.
+_RECORDED_TOKENS: Final = frozenset({"CAMRIP", "HDCAM", "HDTS", "TSRIP", "TELESYNC", "HDTC", "TELECINE"})
+#: The same, in tokens a title or a file extension can hold (« Cam », ``.ts``): read in capitals alone.
+_RECORDED_CAPITALS: Final = frozenset({"CAM", "TS", "TC", "MD"})
+
+
+def _recorded_in_a_cinema(name: str) -> bool:
+    """Tell whether a release is a cinema recording, by its picture or by its sound (MD, a dubbing taken there).
+
+    Args:
+        name: The release's whole name.
+
+    Returns:
+        ``True`` for one (``Film.2026.TRUEFRENCH.HDTS.1080p``, ``Film.2026.FRENCH.MD.1080p.WEB``).
+    """
+    tags = after_title(name)
+    # ``HD-TS`` ends no group's name, and an ``MPEG-TS`` is a broadcast's file.
+    spelled = re.sub(r"(?i)\bHD[-. ](?=(?:CAM|TS|TC)\b)", "HD", re.sub(r"(?i)\bMPEG2?[-. ]TS\b", "", tags))
+    tokens = [one for one in re.split(r"[^0-9A-Za-z]+", spelled.rpartition("-")[0] or spelled) if one]
+    if tags == name:
+        # No year, season nor resolution: the first word is the title's (« CAM »).
+        tokens = tokens[1:]
+    return any(one in _RECORDED_CAPITALS or one.upper() in _RECORDED_TOKENS for one in tokens)
+
+
+#: Under how many bytes a film of a resolution is suspect, and how many times smaller than its other releases it is
+#: then no such film. A short film is as small in every release, and none of them is suspect.
+_SUSPECT_BYTES: Final = {
+    Resolution.R720P: 300_000_000,
+    Resolution.R1080P: 600_000_000,
+    Resolution.R2160P: 1_200_000_000,
+}
+_TIMES_SMALLER: Final = 4
+
+
+def _too_small(releases: Sequence[TrackerResult]) -> set[int]:
+    """Find the films far too small for what their name states, beside the others of one search.
+
+    A « 1080p BluRay » of 300 MB among releases of 6 GB is a fake or a sample, and its swarm put it first. The
+    film's length is not known here: the other releases tell it.
+
+    Args:
+        releases: The releases of one medium the other filters kept.
+
+    Returns:
+        Their places in *releases*; none for an episode or a season, nor for a release alone.
+    """
+    small: set[int] = set()
+    for at, one in enumerate(releases):
+        floor = _SUSPECT_BYTES.get(_parse_resolution(one.resolution) or Resolution.UNKNOWN)
+        if floor is None or not 0 < one.size.bytes < floor or _SEASON_MARK_RE.search(one.title):
+            continue
+        others = [r.size.bytes for i, r in enumerate(releases) if i != at and r.size.bytes > 0]
+        if others and median(others) >= _TIMES_SMALLER * one.size.bytes:
+            small.add(at)
+    return small
+
+
 def _passes_not_adult(result: TrackerResult) -> bool:
     """Return True unless *result* is adult content.
 
@@ -394,6 +457,9 @@ def _passes_audio(
     Returns:
         ``True`` when the result should survive the audio filter.
     """
+    if original_language == NO_SPOKEN_LANGUAGE:
+        # Nobody speaks in it (« City Lights »): there is no French to ask for.
+        return True
     tier = audio_tier_of(result, original_language)
     return tier is not None and tier.value in (profile.required_audio or accepted_audio)
 
@@ -434,6 +500,7 @@ def apply_hard_filters(
        non-video (Audio / Console / PC / Books). Unconditional: every
        ``wanted.kind`` is video, so no wanted item can ever be satisfied by an
        album or a game. Fail-open on an absent or non-numeric category.
+    0c. A cinema recording (:func:`_recorded_in_a_cinema`).
     1. Resolution floor (fail-open on unrecognised tokens).
     2. Stereoscopic-3D exclusion (Side-By-Side / Over-Under) — on by default,
        a 2D library never wants a 3D encode.
@@ -441,6 +508,7 @@ def apply_hard_filters(
     3b. What this acquisition's own override keeps to: its sources, codecs and French tracks.
     4. Cost limits (:meth:`CostLimits.refusal_of`): the size ceiling, then the
        freeleech-only trackers. None by default.
+    5. A film far too small for its resolution beside the ones left (:func:`_too_small`).
 
     A result must pass **all** filters to survive.  An empty survivor list
     signals ``all_filtered`` → ``WantedAbandoned`` in the orchestrator.
@@ -506,6 +574,11 @@ def screen(
             refusals[cause] = refusals.get(cause, 0) + 1
             if cause is RefusalCause.NOT_FREELEECH:
                 not_freeleech_on.add(r.provider)
+    small = _too_small(survivors)
+    if small:
+        log.info("acquire.filter.too_small_dropped", titles=[survivors[at].title for at in sorted(small)])
+        refusals[RefusalCause.TOO_SMALL] = len(small)
+        survivors = [one for at, one in enumerate(survivors) if at not in small]
     return Screened(survivors=survivors, refusals=refusals, not_freeleech_on=frozenset(not_freeleech_on))
 
 
@@ -576,6 +649,9 @@ def _screen_one(
         # release was offered for one of their wanted items.
         log.info("acquire.filter.adult_dropped", title=r.title, category=r.category, provider=r.provider)
         return False, RefusalCause.ADULT
+    if _recorded_in_a_cinema(r.title):
+        log.info("acquire.filter.recorded_dropped", title=r.title, provider=r.provider)
+        return False, RefusalCause.RECORDED
     if not _passes_resolution(r, profile):
         log.debug(
             "acquire.filter.resolution_dropped",

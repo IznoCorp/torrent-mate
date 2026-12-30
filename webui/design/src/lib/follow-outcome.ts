@@ -42,6 +42,8 @@ const CAUSE_SENTENCES: Readonly<Record<string, string>> = {
   not_video: "screens.acquisition.refused.not_video.only",
   disc: "screens.acquisition.refused.disc.only",
   extras: "screens.acquisition.refused.extras.only",
+  recorded: "screens.acquisition.refused.recorded.only",
+  too_small: "screens.acquisition.refused.too_small.only",
   adult: "screens.acquisition.refused.adult.only",
   identity: "screens.acquisition.refused.identity.anotherMedium",
 };
