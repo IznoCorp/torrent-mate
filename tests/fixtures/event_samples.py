@@ -560,6 +560,7 @@ from personalscraper.acquire.events import (  # noqa: E402
     DownloadProgressed,
     DownloadRate,
     DownloadRates,
+    DownloadsMoved,
     DownloadStarted,
     FilmAcquired,
     GrabFailed,
@@ -703,6 +704,12 @@ def make_seed_obligation_satisfied() -> SeedObligationSatisfied:
 def make_ratio_alert_raised() -> RatioAlertRaised:
     """Realistic RatioAlertRaised factory."""
     return RatioAlertRaised(tracker="c411", ratio=1.12, threshold=1.2)
+
+
+@register_factory(DownloadsMoved)
+def make_downloads_moved() -> DownloadsMoved:
+    """Realistic DownloadsMoved factory: it carries nothing."""
+    return DownloadsMoved()
 
 
 @register_factory(DownloadRates)

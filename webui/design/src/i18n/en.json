@@ -4180,6 +4180,42 @@
       "turn": "“{{item}}”, medium {{position}} of {{queue}} in this run",
       "destination": "Destination: {{disk}}, folder {{folder}}"
     },
+    "download": {
+      "chip": {
+        "paused": "paused in qBittorrent",
+        "still": "standing still",
+        "broken": "in error in qBittorrent",
+        "removed": "removed from qBittorrent"
+      },
+      "said": {
+        "paused": "Paused in qBittorrent.",
+        "queued": "Waiting in qBittorrent.",
+        "still": "Standing still: nobody shares this torrent right now.",
+        "broken": "In error in qBittorrent.",
+        "removed": "Removed from qBittorrent."
+      },
+      "since": {
+        "still": "Standing still since {{moment}}: nobody shares this torrent right now.",
+        "broken": "In error in qBittorrent since {{moment}}.",
+        "removed": "Removed from qBittorrent (seen: {{moment}})."
+      },
+      "next": {
+        "paused": "It goes on once resumed there.",
+        "still": "After at least 2 h with nothing received, another release may be searched for.",
+        "broken": "After at least 2 h with nothing received, another release may be searched for.",
+        "removed": "The request is searched for again by itself, once this removal is confirmed."
+      },
+      "knownAt": "qBittorrent does not answer: last state given, {{moment}}."
+    },
+    "downloadCard": {
+      "paused": "Resume it in qBittorrent",
+      "queued": "Waits its turn in qBittorrent",
+      "still": "Standing still since {{moment}}",
+      "broken": "In error since {{moment}}",
+      "removed": "Searched again once confirmed",
+      "silent": "qBittorrent silent since {{moment}}",
+      "silentDay": "qBittorrent silent since {{day}}"
+    },
     "withheld": {
       "chip": "Replacement suspended",
       "since": "Replacement suspended since {{since}}",
