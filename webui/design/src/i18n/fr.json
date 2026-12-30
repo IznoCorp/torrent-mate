@@ -1005,7 +1005,7 @@
       "notReleasedUndated": "Pas encore cherché : le film est annoncé sans date de sortie, et rien n'est cherché automatiquement avant.",
       "neverSearched": "Pas encore cherché : aucune recherche n'a eu lieu pour ce titre.",
       "yearUnsaid": "le nom ne dit pas l'année",
-      "yearUnsaidAll": "Aucune n'est prise automatiquement : un autre film porte ce titre, et aucun de ces noms ne dit l'année. C'est à vous de choisir.",
+      "yearUnsaidAll": "Aucune n'est prise automatiquement : un autre film ou une autre série porte ce titre, et aucun de ces noms ne dit l'année. C'est à vous de choisir.",
       "pickThis": "Prendre celle-ci",
       "undersizedAll": "Aucune n'est prise automatiquement : chacune est trop légère pour la durée du film à la qualité annoncée, ce peut être un faux. C'est à vous de choisir."
     },
@@ -2292,8 +2292,8 @@
           "onTrackers_other": "{{count}} releases hors freeleech sur {{trackers}}"
         },
         "year": {
-          "notStated_one": "{{count}} conforme au profil, mais son nom ne dit pas l'année et un autre film porte ce titre",
-          "notStated_other": "{{count}} conformes au profil, mais aucun nom ne dit l'année et un autre film porte ce titre"
+          "notStated_one": "{{count}} conforme au profil, mais son nom ne dit pas l'année et un autre film ou une autre série porte ce titre",
+          "notStated_other": "{{count}} conformes au profil, mais aucun nom ne dit l'année et un autre film ou une autre série porte ce titre"
         },
         "source": {
           "notKept_one": "{{count}} trouvée, pas d'une source gardée pour ce titre",

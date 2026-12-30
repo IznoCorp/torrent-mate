@@ -319,6 +319,8 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         ended = self._season_ended(item)
         # Only a « no matching episode » verdict carries the results the filter dropped.
         if verdict.raw_results and not ended:
+            from personalscraper.acquire._filters import release_year
+            from personalscraper.acquire._query import show_year_of
             from personalscraper.acquire.orchestrator import filter_to_season, season_year_window
 
             # F4 — verify pack coverage against the aired-episode count; an empty cache yields None and the
@@ -327,13 +329,18 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
             expected_count = len(self._aired_episodes_for_season(item.followed_id, item.season)) or None
             year_window = season_year_window(self._store.aired.list_for_followed(item.followed_id), item.season)
             # Series-identity guard: the raw results of an episode search can carry a WRONG show's season pack.
-            if filter_to_season(
+            titles = self._follow_titles(item.followed_id)
+            packs = filter_to_season(
                 list(verdict.raw_results),
                 item.season,
                 expected_count=expected_count,
-                titles=self._follow_titles(item.followed_id),
+                titles=titles,
                 year_window=year_window,
-            ):
+            )
+            # One of a show whose title carries its year proves nothing by a name that does not state it: the probe,
+            # which knows the other shows of the title, tells.
+            own_year = show_year_of(titles)
+            if any(own_year is None or release_year(pack.title) == own_year for pack in packs):
                 return "raw"
         key = (item.followed_id, item.season)
         if key in season_probed:

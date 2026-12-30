@@ -1005,7 +1005,7 @@
       "notReleasedUndated": "Not searched yet: the film is announced with no release date, and nothing is searched automatically before it is out.",
       "neverSearched": "Not searched yet: no search has run for this title.",
       "yearUnsaid": "the name does not state the year",
-      "yearUnsaidAll": "None is taken automatically: another film has this title, and none of these names states the year. The choice is yours.",
+      "yearUnsaidAll": "None is taken automatically: another film or show has this title, and none of these names states the year. The choice is yours.",
       "pickThis": "Take this one",
       "undersizedAll": "None is taken automatically: each is too light for the film's length at the quality stated, and may be a fake. The choice is yours."
     },
@@ -2292,8 +2292,8 @@
           "onTrackers_other": "{{count}} releases not freeleech on {{trackers}}"
         },
         "year": {
-          "notStated_one": "{{count}} passes the profile, but its name does not state the year and another film has this title",
-          "notStated_other": "{{count}} pass the profile, but no name states the year and another film has this title"
+          "notStated_one": "{{count}} passes the profile, but its name does not state the year and another film or show has this title",
+          "notStated_other": "{{count}} pass the profile, but no name states the year and another film or show has this title"
         },
         "source": {
           "notKept_one": "{{count}} found, not of a source kept for this title",
