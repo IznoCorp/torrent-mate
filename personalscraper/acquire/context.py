@@ -101,6 +101,9 @@ class AcquireContext:
         known_titles: Reads the other titles a provider knows a followed medium by
             (:class:`~personalscraper.acquire.known_titles.ProviderKnownTitles`), or ``None``.
             BORROWED like ``film_year``, and handed on the same way.
+        namesake_shows: Names the other shows of a followed show's title that hold a season
+            (:meth:`~personalscraper.acquire.other_series.ProviderOtherSeries.namesakes`), or ``None``.
+            BORROWED like ``film_year``, and handed on the same way.
         film_length: Reads a followed film's minutes (:class:`~personalscraper.acquire.film_length.ProviderFilmLength`),
             or ``None``. BORROWED like ``film_year``, and handed on the same way.
     """
@@ -118,6 +121,7 @@ class AcquireContext:
     other_film_named: Callable[[MediaRef, str], bool | None] | None = None
     known_titles: Callable[[MediaRef, Literal["movie", "show"], str], tuple[str, ...]] | None = None
     film_length: Callable[[MediaRef], int | None] | None = None
+    namesake_shows: Callable[[MediaRef, Sequence[str | None], int], tuple[int | None, ...] | None] | None = None
 
     def close(self) -> None:
         """Close OWNED resources: tracker_registry, store, and ownership.

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -24,7 +25,7 @@ from personalscraper.acquire.desired import (
     source_criteria_from_json,
     source_criteria_to_json,
 )
-from personalscraper.acquire.domain import WantedItem, held_pick_of
+from personalscraper.acquire.domain import WantedItem, held_pick_of, unhashable_token
 from personalscraper.acquire.held_copy import HeldCopy, above_held
 from personalscraper.acquire.orchestrator import GrabOrchestrator
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
@@ -280,6 +281,21 @@ class TestTheSearch:
 
         assert verdict.outcome == "all_filtered"
         assert dict(verdict.refusals) == {RefusalCause.NOT_BETTER: 1, RefusalCause.HELD_COPY: 1}
+
+    @pytest.mark.parametrize("hashed", [True, False], ids=["hash", "no-hash"])
+    def test_a_release_already_tried_is_not_said_shared_by_nobody(self, hashed: bool) -> None:
+        """Removed by hand and shared by fifty people, it was « no seeders »; a dead one beside it keeps that word."""
+        tried, dead = _release("1080p", seeders=50), _release("2160p", seeders=0)
+        if not hashed:
+            tried = replace(tried, info_hash=None)
+        known = frozenset({(tried.info_hash or unhashable_token(tried.provider, tried.tracker_id)).lower()})
+
+        alone = _orchestrator([tried], min_seeders=1).search(_want(None), QualityProfile(), exclude_hashes=known)
+        beside = _orchestrator([tried, dead], min_seeders=1).search(_want(None), QualityProfile(), exclude_hashes=known)
+
+        assert (alone.outcome, dict(alone.refusals)) == ("all_filtered", {RefusalCause.TRIED: 1})
+        assert beside.outcome == "no_seeders"
+        assert dict(beside.refusals) == {RefusalCause.SEEDERS: 1, RefusalCause.TRIED: 1}
 
     def test_a_dead_swarm_beside_the_copy_in_place_is_still_one(self) -> None:
         """What nobody shares is what a later search may take: it keeps its cause and its outcome."""

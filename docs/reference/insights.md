@@ -28,7 +28,7 @@ The column shapes are in [`indexer.md`](indexer.md) and [`indexer-json-shapes.md
 | Table | What is read |
 | --- | --- |
 | `media_item` | The totals, `kind`, `title`, `category_id`, `nfo_status`, `artwork_json`, `date_metadata_refreshed`. |
-| `media_stream` | Per file: `codec`, `lang`, `channels`, `width`, `height`, `duration_ms`, `bitrate`, `hdr_format`, `is_atmos`, `is_default`, `forced`, `format`. |
+| `media_stream` | Per file: `codec`, `lang`, `channels`, `width`, `height`, `duration_ms`, `bitrate`, `hdr_format`, `is_atmos`, `is_default`, `forced`, `format`. (`title` and `lang_ietf` are only shown: no recommendation reads them.) |
 | `media_file` | `filename`, `size_bytes`, `path_id`, `release_id`, and `deleted_at` (a soft-deleted file is left out). |
 | `media_release`, `episode`, `season` | The link from a file to the movie or the show it belongs to; `season.has_poster` for the season poster gaps. |
 | `item_attribute` | `dispatch_disk` and `dispatch_path`: the disk distribution, the item paths and the disk filter. |

@@ -301,6 +301,7 @@ def _finish_app_context(
     )
 
     films = ProviderOtherFilm(provider_registry)
+    series = ProviderOtherSeries(provider_registry)
     acquire_store = build_acquire_store(config.acquire)
     tracker_health = build_tracker_health(config, acquire_store, event_bus)
     acquire = build_acquire_context(
@@ -316,7 +317,9 @@ def _finish_app_context(
         # A followed film with no year has it read from TMDB before its search (row 851).
         film_year=tmdb_film_year(provider_registry),
         # A release titled as another series the provider knows is not the followed show's (row 798).
-        other_series=ProviderOtherSeries(provider_registry),
+        other_series=series,
+        # A release that states no year is not taken for a show whose title others bear, its season held by one.
+        namesake_shows=series.namesakes,
         # A release that states no year is not taken for a film whose title another film bears.
         other_film=films,
         # A release whose longer title is another film's own is not the followed one's.
@@ -1856,6 +1859,7 @@ def _build_library_services(
     )
     from personalscraper.acquire.follow_posters import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         read_follow_posters,
+        read_original_languages,
     )
     from personalscraper.acquire.library_synopses import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         Synopses,
@@ -1932,6 +1936,7 @@ def _build_library_services(
             sheets=sheets,
             language_posters=language_posters,
             language_synopses=language_synopses,
+            original_languages=lambda: read_original_languages(acquire_db),
             disks={disk.id: disk.path for disk in config.disks},
         ),
         sheets,

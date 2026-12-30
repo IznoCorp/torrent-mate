@@ -1,5 +1,5 @@
 {
-  "help": "Accounts of this environment's app.db.",
+  "help": "Accounts of this environment's application database.",
   "set_password": {
     "help": "Set an account's password: typed twice at a hidden prompt, never given as an argument.",
     "email_help": "The account's e-mail, whatever its case.",
@@ -9,7 +9,7 @@
     "done": "Password set for {{email}}."
   },
   "create_owner": {
-    "help": "Seed the Plex server's owner on this environment's empty app.db: an Admin account with a fallback password (typed twice at a hidden prompt, never given as an argument), linked as the Plex owner. Refused under production.",
+    "help": "Seed the Plex server's owner on this environment's empty application database: an Admin account with a fallback password (typed twice at a hidden prompt, never given as an argument), linked as the Plex owner. Refused under production.",
     "email_help": "The owner's e-mail.",
     "name_help": "The owner's display name.",
     "plex_id_help": "The owner's plex.tv id.",

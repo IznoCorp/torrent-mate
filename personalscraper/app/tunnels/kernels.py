@@ -54,6 +54,7 @@ from personalscraper.app.tunnels.blocks import (
 from personalscraper.app.tunnels.corrected_index import owe_corrected, refresh_corrected
 from personalscraper.app.tunnels.events import StagingChanged
 from personalscraper.app.tunnels.filed_torrents import FiledTorrentsRecorder
+from personalscraper.app.tunnels.first_folder import sheet_awaited
 from personalscraper.app.tunnels.folder_mark import (
     bears,
     find_marked,
@@ -92,7 +93,7 @@ from personalscraper.app.tunnels.staged_contents import (
     on_its_folder,
     surely_filed,
 )
-from personalscraper.app.tunnels.steps import RungSuperseded, RungWaiting
+from personalscraper.app.tunnels.steps import RungSuperseded, RungWaiting, SheetAwaited
 from personalscraper.app.tunnels.typed_year import (
     MISSING_YEAR,
     PARAM_MISSING,
@@ -1074,6 +1075,7 @@ class EngineKernels:
 
         Raises:
             PlacementChanged: Another journey works on the staged folder the medium joins; nothing moved.
+            SheetAwaited: Another journey is still to write the sheet of that folder; nothing moved.
             RungBlocked: The scrape failed with every provider of a chain unreachable
                 (``provider_unreachable``, the first of them named), or the medium awaits a decision
                 (``identity_pending``, by hand).
@@ -1113,6 +1115,7 @@ class EngineKernels:
             # Nothing was written: passed, it would say the film is the one chosen.
             result.action, result.error = "error", "no category of the library fits the medium chosen"
         if result.action == "error":
+            self._wait_for_the_sheet(tunnel, folder, result)
             self._refused(tunnel, folder, result, exhausted)
         if result.question_unwritten:
             # Waiting for an answer to a question nobody sees would be for ever: a relaunch asks it again.
@@ -1141,6 +1144,24 @@ class EngineKernels:
             if "part" in one.params  # what names no image nor sheet is a remark, said beside
         )
         return result.media_path
+
+    def _wait_for_the_sheet(self, tunnel: Tunnel, folder: Path, result: ScrapeResult) -> None:
+        """Wait, asking nobody, when the staged folder the medium was refused to join is still to have its sheet.
+
+        Args:
+            tunnel: The tunnel.
+            folder: Its folder.
+            result: What the scrape answered.
+
+        Raises:
+            SheetAwaited: It is; nothing moved.
+        """
+        refusal = result.refusal
+        if refusal is None or refusal.code is not StepReasonCode.SCRAPE_MERGE_IDENTITY_UNVERIFIED:
+            return
+        first = folder.with_name(str(refusal.params["newName"]))
+        if self._journeys is not None and sheet_awaited(first, tunnel, self._journeys):
+            raise SheetAwaited(first)
 
     def _told_as_it_is(self, tunnel: Tunnel, folder: Path, *, at_once: bool = True) -> None:
         """Tell the index the medium a filed folder now is, when a correction stopped once its new sheet was written.

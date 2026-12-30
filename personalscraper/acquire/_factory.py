@@ -65,6 +65,7 @@ class OrchestratorResolvers(TypedDict):
     known_titles_resolver: Callable[[WantedItem], tuple[str, ...]]
     other_film_named_resolver: Callable[[WantedItem, str], bool | None]
     film_length_resolver: Callable[[WantedItem], int | None]
+    namesake_shows_resolver: Callable[[WantedItem], tuple[int | None, ...] | None]
 
 
 def build_orchestrator_resolvers(
@@ -76,6 +77,7 @@ def build_orchestrator_resolvers(
     known_titles: Callable[[MediaRef, Literal["movie", "show"], str], tuple[str, ...]] | None = None,
     other_film_named: Callable[[MediaRef, str], bool | None] | None = None,
     film_length: Callable[[MediaRef], int | None] | None = None,
+    namesake_shows: Callable[[MediaRef, Sequence[str | None], int], tuple[int | None, ...] | None] | None = None,
 ) -> OrchestratorResolvers:
     """Build the orchestrator's resolvers over *store*, for the grab and the search pass alike.
 
@@ -99,6 +101,8 @@ def build_orchestrator_resolvers(
             (:class:`~personalscraper.acquire.known_titles.ProviderKnownTitles`); ``None`` knows none.
         film_length: Reads a followed film's minutes (:class:`~personalscraper.acquire.film_length.ProviderFilmLength`);
             ``None`` knows none, and no release is doubted for its size alone.
+        namesake_shows: Names the other shows of a followed show's title that hold a season
+            (:meth:`~personalscraper.acquire.other_series.ProviderOtherSeries.namesakes`); ``None`` answers « none ».
 
     Returns:
         The resolvers, keyed by the :class:`GrabOrchestrator` parameter each one fills.
@@ -211,7 +215,16 @@ def build_orchestrator_resolvers(
         row = store.follow.get(item.followed_id)
         return 0 if row is None or film_length is None else film_length(row.media_ref)
 
+    # Namesake resolver: the years of the other shows of the title that hold the item's season. Empty for a missing
+    # row or no catalogue: no namesake is known. None is an outage.
+    def _namesake_shows_resolver(item: WantedItem) -> tuple[int | None, ...] | None:
+        row = store.follow.get(item.followed_id)
+        if row is None or namesake_shows is None or item.season is None:
+            return ()
+        return namesake_shows(row.media_ref, (row.title, row.original_title), item.season)
+
     return OrchestratorResolvers(
+        namesake_shows_resolver=_namesake_shows_resolver,
         film_length_resolver=_film_length_resolver,
         other_film_named_resolver=_other_film_named_resolver,
         known_titles_resolver=_known_titles_resolver,
@@ -262,6 +275,7 @@ def build_acquire_context(
     known_titles: Callable[[MediaRef, Literal["movie", "show"], str], tuple[str, ...]] | None = None,
     other_film_named: Callable[[MediaRef, str], bool | None] | None = None,
     film_length: Callable[[MediaRef], int | None] | None = None,
+    namesake_shows: Callable[[MediaRef, Sequence[str | None], int], tuple[int | None, ...] | None] | None = None,
 ) -> AcquireContext:
     """Build the AcquireContext at the composition-root boundary.
 
@@ -325,6 +339,9 @@ def build_acquire_context(
             :class:`~personalscraper.acquire.known_titles.ProviderKnownTitles`.
         film_length: Reads a followed film's minutes, given to the grab's resolvers and kept on the context for the
             search pass's (:class:`~personalscraper.acquire.film_length.ProviderFilmLength`). ``None`` knows none.
+        namesake_shows: Names the other shows of a followed show's title that hold a season, given to the grab's
+            resolvers and kept on the context for the search pass's
+            (:meth:`~personalscraper.acquire.other_series.ProviderOtherSeries.namesakes`). ``None`` knows none.
 
     Returns:
         A populated :class:`AcquireContext` with ``tracker_registry`` set, a
@@ -401,7 +418,15 @@ def build_acquire_context(
             accepted_audio=frozenset(config.acquire.accepted_audio),
             cost_limits=cost_limits_of(config.acquire),
             **build_orchestrator_resolvers(
-                store, economy, film_year, other_series, other_film, known_titles, other_film_named, film_length
+                store,
+                economy,
+                film_year,
+                other_series,
+                other_film,
+                known_titles,
+                other_film_named,
+                film_length,
+                namesake_shows,
             ),
         )
         service = AcquisitionService(
@@ -473,6 +498,7 @@ def build_acquire_context(
         known_titles=known_titles,
         other_film_named=other_film_named,
         film_length=film_length,
+        namesake_shows=namesake_shows,
     )
 
 
@@ -515,6 +541,7 @@ def build_search_service(
         acquire.known_titles,
         acquire.other_film_named,
         acquire.film_length,
+        acquire.namesake_shows,
     )
 
     orchestrator = GrabOrchestrator(

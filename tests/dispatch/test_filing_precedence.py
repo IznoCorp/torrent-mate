@@ -1445,8 +1445,12 @@ def _met(config: Config, disk: Path, tmp_path: Path, held: dict[str, bytes], sta
     return in_place
 
 
-@pytest.mark.parametrize("sheet", [b"<episodedetails><title>The Bri", b"", b"\x00\x01"], ids=["cut", "empty", "binary"])
-def test_a_special_whose_sheet_cannot_be_read_replaces_nothing(
+@pytest.mark.parametrize(
+    "sheet",
+    [b"<episodedetails><title>The Bri", b"", b"\x00\x01", b"<episodedetails><title>The Bride</title></episodedetails>"],
+    ids=["cut", "empty", "binary", "written-before-the-release-was-kept"],
+)
+def test_a_special_whose_sheet_does_not_say_its_release_replaces_nothing(
     config: Config, disk: Path, tmp_path: Path, sheet: bytes
 ) -> None:
     """Read as one that says nothing, the sheet let the merge write over the special in place."""

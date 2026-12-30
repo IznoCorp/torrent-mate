@@ -71,7 +71,7 @@
     }
   },
   "supervise": {
-    "help": "Démarre le superviseur : le seul processus qui lance les exécutions du pipeline et les re-scrapes demandés.\n\nTient le bail de l'environnement, lance la tête de la file dans un worker détaché quand\nsa voie a de la place et qu'aucun verrou d'élément n'est tenu, règle chaque worker d'après son code de sortie\nou son battement, et fait tourner le sondage du watcher, dont les exécutions automatiques\nrejoignent la même file.\n\nTourne jusqu'à SIGTERM ou SIGINT ; un arrêt propre libère le bail.",
+    "help": "Démarre le superviseur : le seul processus qui lance les exécutions du pipeline et les actualisations de métadonnées demandées.\n\nTient le bail de l'environnement, lance la tête de la file dans un worker détaché quand\nsa voie a de la place et qu'aucun verrou d'élément n'est tenu, règle chaque worker d'après son code de sortie\nou son battement, et fait tourner le sondage du watcher, dont les exécutions automatiques\nrejoignent la même file.\n\nTourne jusqu'à SIGTERM ou SIGINT ; un arrêt propre libère le bail.",
     "started": "Superviseur démarré (pid {{pid}}).",
     "no_client": "Aucun client torrent actif : le watcher est au repos, les exécutions demandées sont toujours lancées.",
     "stopped": "Superviseur arrêté ; bail libéré.",
@@ -89,7 +89,7 @@
     "reaped_other": "health-check : {{count}} lignes de run périmées fermées (processus disparu)",
     "ok": "health-check : OK",
     "anomalies": "health-check : ANOMALIES\n{{anomalies}}",
-    "help": "Vérifie la vivacité des démons, les erreurs récentes des journaux et un verrou bloqué ; alerte en cas d'anomalie.\n\nFerme aussi les lignes du journal des runs dont le processus a disparu (entretien, sans alerte).\n\nSort avec le code 0 quand tout va bien, 1 dès qu'une anomalie est trouvée (notification push envoyée sauf avec\n``--no-alert``). Prévu pour tourner sous PM2 avec une tâche cron horaire.\n\nArgs:\n    ctx: Contexte Typer portant la configuration chargée dans ``ctx.obj``.\n    lookback_minutes: Fenêtre d'analyse des erreurs récentes.\n    max_run_minutes: Âge du verrou au-delà duquel le pipeline est considéré bloqué.\n    no_alert: Supprime la notification push (journalise et sort toujours avec un code non nul)."
+    "help": "Vérifie la vivacité des démons, les erreurs récentes des journaux et un verrou bloqué ; alerte en cas d'anomalie.\n\nFerme aussi les lignes du journal des runs dont le processus a disparu (entretien, sans alerte).\n\nSort avec le code 0 quand tout va bien, 1 dès qu'une anomalie est trouvée (notification push envoyée sauf avec\n``--no-alert``). Prévu pour tourner sous le gestionnaire de services avec une tâche cron horaire.\n\nArgs:\n    ctx: Contexte Typer portant la configuration chargée dans ``ctx.obj``.\n    lookback_minutes: Fenêtre d'analyse des erreurs récentes.\n    max_run_minutes: Âge du verrou au-delà duquel le pipeline est considéré bloqué.\n    no_alert: Supprime la notification push (journalise et sort toujours avec un code non nul)."
   },
   "init_config": {
     "example_missing": "Répertoire modèle introuvable : {{example}}",
@@ -139,7 +139,7 @@
     "ingest": "ingestion",
     "sort": "tri",
     "clean": "nettoyage",
-    "scrape": "scraping",
+    "scrape": "identification",
     "cleanup": "élagage",
     "enforce": "conformité",
     "verify": "vérification",
@@ -211,7 +211,7 @@
       "help": "Exécute seulement l'élagage des répertoires vides (sous-étape du traitement, SH-21 / AR-C).\n\nSurface CLI autonome autour de :func:`personalscraper.process.run.run_cleanup`.\nSupprime les répertoires vides laissés par les étapes précédentes. Distinct de\n``clean`` (qui nettoie et dédoublonne les noms de dossiers pollués) ; cette\ncommande ne touche que les répertoires vides. Utile pour ranger le transit\nentre deux interventions manuelles de l'opérateur. Le pipeline complet appelle toujours\n``run_cleanup`` en interne via ``run_process`` — cette commande ne change pas ce flux."
     },
     "process": {
-      "help": "Exécute seulement la phase de traitement (reclean + dedup + scrape + cleanup)."
+      "help": "Exécute seulement la phase de traitement (reclean + dedup + identification + cleanup)."
     }
   },
   "run": {
@@ -227,7 +227,7 @@
     "detached": "Détaché du run {{uid}} ; il continue.",
     "lease_lost_queued": "Le superviseur s'est arrêté : le run {{uid}} reste en file jusqu'au retour d'un superviseur.",
     "lease_lost_running": "Le superviseur s'est arrêté pendant le run {{uid}} : le run a été interrompu.",
-    "interactive_needs_direct": "--interactive exige le chemin direct : un superviseur tourne, le run est mis en file. Utilisez `personalscraper scrape -i` pour un scrape interactif.",
+    "interactive_needs_direct": "--interactive exige le chemin direct : un superviseur tourne, le run est mis en file. Utilisez `personalscraper scrape -i` pour une identification interactive.",
     "detach_needs_supervisor": "--detach exige un superviseur actif : aucun ne tourne, le run se poursuit ici.",
     "supervisor_state_unreadable": "L'état du superviseur est illisible pour le moment : rien n'a été lancé. Réessayez dans un instant."
   },

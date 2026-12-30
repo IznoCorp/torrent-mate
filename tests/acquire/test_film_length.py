@@ -63,6 +63,9 @@ def _world(store: ConcreteAcquireStore, results: list[TrackerResult], minutes: i
         (FAKE, 400, "1080p", 115, False),
         ("Mulan.2020.FRENCH.1080p.WEB-GRP", 350, "1080p", 95, False),
         (FAKE, 450, "1080p", 90, False),
+        # The same whose name states no codec, which no real release of the library's trackers leaves out.
+        ("Mulan.2020.FRENCH.1080p.WEB-GRP", 450, "1080p", 90, False),
+        ("Mulan.2020.FRENCH.1080p.WEB-GRP", 600, "1080p", 90, False),
         ("Mulan.2020.MULTi.2160p.WEB.x265-GRP", 1_000, "2160p", 115, False),
         ("Mulan.2020.MULTi.720p.WEB.x264-GRP", 250, "720p", 115, False),
         # A short film, an old one of an hour, a light animation, AV1 and x265: all real sizes.
@@ -72,6 +75,9 @@ def _world(store: ConcreteAcquireStore, results: list[TrackerResult], minutes: i
         ("Mulan.2020.MULTi.1080p.WEB.x265-GRP", 700, "1080p", 75, True),
         ("Mulan.2020.MULTi.1080p.WEB.AV1-GRP", 500, "1080p", 100, True),
         ("Mulan.2020.MULTi.720p.WEB.x265-GRP", 420, "720p", 95, True),
+        # The lightest film of that library, its codec left out of the name; and one of an hour and a half in x265.
+        ("Mulan.2020.FRENCH.1080p.WEB-GRP", 702, "1080p", 72, True),
+        ("Mulan.2020.MULTi.1080p.WEB.x265-GRP", 600, "1080p", 90, True),
         # Nothing to judge by: no length at TMDB, or a length of zero, as it gives a film not out.
         (FAKE, 400, "1080p", None, True),
         (FAKE, 400, "1080p", 0, True),

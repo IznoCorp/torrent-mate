@@ -45,8 +45,12 @@ ffprobe returns ISO 639-2/B codes (`fre`); a Kodi NFO expects 639-2/T (`fra`). C
   still passes; both missing is an ERROR) and for a TVDB or a TMDB id on a show (both missing is an ERROR, there is no
   WARNING tier). See [`pipeline-internals.md`](pipeline-internals.md#verify).
 
-- A sheet names who made the medium: its first thirty actors with their role, its directors, and its original title, all
+- A sheet names who made the medium: its first thirty actors with their role, all its directors, and its original title, all
   read in the answer the scrape already had (`_movie_convert.credits_of`). A show's creator is not written as its director.
+- The directors and the creators are named in alphabetical order, the providers returning them in another from day to day.
+  Someone TMDB names in another script than Latin (it answers the native name when it holds none in the language asked)
+  takes the name of its English answer, asked for that medium alone (`TMDBClient._name_in_latin`); the native name stands
+  when English has none. The media's own page reads this live, with no rescrape.
 - A synopsis is in the configured language wherever one exists: TVDB's, else TMDB's (one call, only then), else the
   English one. Plex reads none of this: it asks its own providers. The sheets already filed keep what they hold until
   their medium is rescraped by itself; a rescrape of the whole library leaves a complete sheet alone.
@@ -317,7 +321,9 @@ local title (« Rome » in « Les Secrets de Rome ») is not certain for that.
   year or with no year 0.75, a show begun before the stated year 0.87 (a release states a season's year too).
   The search goes five years around the stated one; for a season above the first that no show of that year
   has, it goes back to any show of the title whose season TVDB dates that year (`Top.Chef.2025.S16E01`, a show of 2010),
-  and that show is taken without a question.
+  and that show is taken without a question. When the show's first staged folder has no sheet yet, the journey of the
+  second waits inside its scrape (`app/tunnels/first_folder.py`) and goes on by itself once the sheet is written or the
+  first is filed; a person is asked only when no journey is left to write that sheet.
 - **Namesakes** (`_score_results`, `outvotes`): a film a year off gives way to the one of the exact year when that one
   has as many votes; one of the same year gives way when it is unknown beside it (40 votes at least, twenty times the
   other's). With no year stated, a better known film whose title holds the local one stands level with it. TVDB gives no votes: a

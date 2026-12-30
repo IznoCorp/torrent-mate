@@ -401,8 +401,12 @@ class WantedSubStore(Protocol):
         """Write the torrent a row just added by a carried write already held."""
         ...
 
-    def append_tried_hash(self, wanted_id: int, info_hash: str) -> None:
-        """Remember *info_hash* as a release already grabbed-and-failed (idempotent, lowercase)."""
+    def append_tried_hash(self, wanted_id: int, info_hash: str, *, removed: bool = False) -> None:
+        """Remember *info_hash* as a release already grabbed-and-failed, or *removed* (idempotent, lowercase)."""
+        ...
+
+    def tried_a_removed(self, wanted_id: int) -> bool:
+        """Tell whether a torrent this item took was removed, rather than given up as failed."""
         ...
 
     def set_criteria(self, wanted_id: int, criteria_json: str | None) -> None:

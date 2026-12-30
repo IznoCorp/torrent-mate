@@ -126,7 +126,7 @@
       "episode_coverage_unknown": "{{name}} : fichier(s) gardé(s) sous leur nom — les épisodes qu'ils contiennent n'ont pas pu être lus dans ce nom : {{filesSaid}}",
       "piece_held": "{{name}} : {{file}} {{causeSaid}} ({{minutesSaid}}). Ce fichier n'est pas rangé et n'a rien remplacé.",
       "names_another": "{{name}} : fichier(s) gardé(s) sous leur nom — il dit une autre œuvre de ce titre (une autre année ou une autre partie) : {{filesSaid}}",
-      "medium_gone": "{{name}} : supprimé de la médiathèque entre-temps, il n'y avait plus rien à re-scraper",
+      "medium_gone": "{{name}} : supprimé de la médiathèque entre-temps, il n'y avait plus rien à actualiser",
       "folder_unreadable": "{{name}} : son dossier n'a pas pu être lu sur les disques (disque absent, ou dossier manquant). Rien n'a été modifié.",
       "folder_removed": "{{name}} : son dossier n'est plus sur les disques, et la médiathèque l'a donc retiré de sa liste. Rien n'a été modifié.",
       "row_replaced": "{{name}} : cette fiche n'existe plus, le média a été réuni à un autre ou identifié à nouveau. Ouvrez sa fiche actuelle et relancez.",

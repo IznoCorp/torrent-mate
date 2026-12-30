@@ -14,8 +14,10 @@ import pytest
 
 from personalscraper.app.errors import AppNotFound, RefusalCode
 from personalscraper.app.library.copies import AudioTrack, FolderContent, SubtitleTrack, VideoTracks, tracks_of
+from personalscraper.app.library.reads import LibraryReads
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.duplicates import IndexCopy, IndexFile, IndexStream
+from personalscraper.indexer.library_view import LibraryIndex
 from tests.unit.app.library.world import World
 
 
@@ -121,6 +123,58 @@ def test_a_film_reads_its_quality_its_audio_and_its_subtitles(world: World, tmp_
     conn.commit()
     (unread,) = world.library.read_files(world.actor, MediaRef(tmdb_id=653)).videos
     assert unread.tracks is None
+
+
+@pytest.mark.parametrize("kind", ["audio", "subtitle"])
+def test_a_track_whose_language_is_left_out_is_shown_in_what_its_file_says_else(
+    world: World, tmp_path: Path, kind: str
+) -> None:
+    """The sheet said « langue non précisée » of a track titled « Anglais VO ».
+
+    Killed by: a title read over a written field; « VO » taken for English; a reader's « en » taken for a field.
+    """
+    root = _disk(world, tmp_path)
+    film = world.index.item("Nosferatu", tmdb="653")
+    world.index.movie_file(film, "movies/Nosferatu")
+    video = root / "movies" / "Nosferatu" / "Nosferatu.mkv"
+    _write(video, 9000)
+    conn = world.index.conn
+    mtime = video.stat().st_mtime_ns
+    conn.execute(
+        "UPDATE media_file SET filename = ?, mtime_ns = ?, enriched_at = ?", (video.name, mtime, mtime // 10**9 + 1)
+    )
+    tracks = [
+        ("fre", None, "English AC3"),
+        (None, None, "Anglais VO"),
+        ("und", None, "Français"),
+        (None, "en-US", "Français"),
+        (None, None, "VO"),
+        ("en", None, ""),
+        (None, None, "Stereo"),
+    ]
+    conn.executemany(
+        "INSERT INTO media_stream (file_id, idx, kind, lang, lang_ietf, title)"
+        " VALUES ((SELECT id FROM media_file), ?, ?, ?, ?, ?)",
+        [(number, kind, *track) for number, track in enumerate(tracks)],
+    )
+    conn.commit()
+
+    def said(library: LibraryReads) -> list[tuple[str | None, bool]]:
+        (read,) = library.read_files(world.actor, MediaRef(tmdb_id=653)).videos
+        assert read.tracks is not None
+        shown = read.tracks.audio if kind == "audio" else read.tracks.subtitles
+        return [(one.language, one.original) for one in shown]
+
+    fields = [("fr", False), ("en", False), ("fr", False), ("en", False)]
+    assert said(world.library) == [*fields, (None, True), (None, False), (None, False)]
+
+    recorded = LibraryReads(
+        index=LibraryIndex(world.index.path),
+        view=world.view,
+        sheets=world.sheets,
+        original_languages=lambda: {("movie", "tmdb", "653"): "de", ("show", "tmdb", "653"): "ja"},
+    )
+    assert said(recorded) == [*fields, ("de", False), (None, False), (None, False)]
 
 
 @pytest.mark.parametrize(
