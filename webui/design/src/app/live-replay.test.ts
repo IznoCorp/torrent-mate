@@ -137,6 +137,17 @@ describe("events the stream can no longer give back", () => {
     world.unsubscribe();
   });
 
+  // A correction's proposals or a deletion's list, swapped under the confirmation that is checked against them.
+  it("leaves what a confirmation is checked against as it was shown, at a gap", async () => {
+    const shown = ["/api/v1/library/deletion-preview", "/api/v1/library/identity", "/api/v1/library/off-catalogue/7/correction"];
+    const world = await connected([QUEUE, "/api/v1/config/files/ranking.json5", ...shown]);
+    await world.say(event(2, "ws.gap"));
+    await vi.advanceTimersByTimeAsync(QUIET);
+
+    expect([...world.asked].sort()).toEqual([QUEUE, "/api/v1/config/files/ranking.json5"].sort());
+    world.unsubscribe();
+  });
+
   it("asks nothing again at a hello that says no gap", async () => {
     const world = await connected([QUEUE, ACCOUNT, SOFTWARE]);
     await world.reconnect(1);
