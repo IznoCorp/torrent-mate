@@ -13,7 +13,8 @@ the disks send Plex no event — then compares Plex's match by the coherence gua
   (``TunnelService.resolve_plex``);
 - A PERSON'S CHOICE WINS: a match confirmed on the card (« Confirmer ») for the same medium passes at every later
   filing (:func:`_confirmed`), and no match is sent over one that may be a person's, made in Plex: an item that was in
-  the library before this filing, or one checked again by hand (:func:`_may_put_right`). That one is asked about;
+  the library before this filing, one checked again by hand, or one whose match changed since the first Plex showed
+  without a match sent from here (:func:`_may_put_right`). That one is asked about;
 - a title Plex displays that is neither the held one nor the original one, under the same guid: ``plex_match`` at
   once, there is no better match to give;
 - an item Plex lists with no provider guid waits as below, its match not shown yet; then it is ``plex_match``:
@@ -462,6 +463,38 @@ class ConfirmedMatches:
             return _confirmed_last(TunnelRepository(conn).filed_into(str(folder)), finding)
 
 
+#: What stands for the guid of an item Plex matched to nothing.
+_UNMATCHED: Final = "unmatched"
+
+
+def _shown_match(finding: PlexGuardFinding) -> str | None:
+    """Name the item Plex lists and the medium it matched it to, as ``Tunnel.plex_first_match`` keeps them.
+
+    Args:
+        finding: The comparison.
+
+    Returns:
+        ``"<rating key> <guid>"``, ``"<rating key> unmatched"`` for an item matched to nothing; ``None`` for one not
+        listed.
+    """
+    if finding.rating_key is None:
+        return None
+    guid = (finding.plex_own_guid or _match_key(finding)) if is_recognised(finding) else _UNMATCHED
+    return f"{finding.rating_key} {guid}"
+
+
+def _remember_first_match(tunnel: Tunnel, finding: PlexGuardFinding) -> None:
+    """Keep how Plex first showed an item, matched to nothing included: another match since is a person's.
+
+    Args:
+        tunnel: The tunnel, which keeps it.
+        finding: The comparison.
+    """
+    shown = _shown_match(finding)
+    if shown is not None and (tunnel.plex_first_match or "").partition(" ")[0] != finding.rating_key:
+        tunnel.plex_first_match = shown
+
+
 def _may_put_right(tunnel: Tunnel, finding: PlexGuardFinding, cause: str) -> bool:
     """Whether the match Plex shows can be no person's choice, so that another may be sent over it.
 
@@ -472,7 +505,8 @@ def _may_put_right(tunnel: Tunnel, finding: PlexGuardFinding, cause: str) -> boo
 
     Returns:
         ``True`` for an item matched to nothing, a medium corrected here (the later choice), and an item this filing
-        brought; ``False`` for one checked again by hand, and for one that was in the library before.
+        brought; ``False`` for one checked again by hand, for one that was in the library before, and for one whose
+        match is no longer the one Plex gave it.
     """
     if cause == CAUSE_UNRECOGNISED:
         return True
@@ -480,6 +514,11 @@ def _may_put_right(tunnel: Tunnel, finding: PlexGuardFinding, cause: str) -> boo
         return False
     if tunnel.corrected_in_place:
         return True
+    if tunnel.plex_first_match != _shown_match(finding):
+        # Plex matches a new item once: neither it nor this check gives a third medium. One it matched late is asked
+        # about too: nothing tells it from a person's.
+        log.info("tunnel.plex_match_by_a_person", tunnel_id=tunnel.id, rating_key=finding.rating_key)
+        return False
     filing = next((stay.entered_at for stay in tunnel.rungs if stay.rung is Rung.DISPATCH), tunnel.created_at)
     return brought_since(finding, filing)
 
@@ -550,6 +589,7 @@ class PlexMatchRung:
             )
         if finding.state == STATE_PLEX_ERROR:
             raise RungBlocked(BlockReason.PLEX_UNREACHABLE, {}, "Plex does not answer")
+        _remember_first_match(tunnel, finding)
         waited = int(self._clock()) - tunnel.rungs[-1].entered_at
         within = waited < PLEX_WAIT_S
         if finding.state == STATE_NOT_FOUND:

@@ -231,8 +231,8 @@ def _find_candidate_releases(conn: _sqlite3.Connection, item_id: int) -> list[tu
 def _parse_season_number(filename: str) -> int | None:
     """Extract the season number from a filename using ``SxxEyy`` / ``xxXyy``.
 
-    Reads ``_EPISODE_RE`` of ``release_linker.py`` — group 1 (``SxxEyy``) or 4
-    (``xxXyy``) carries the season number.
+    Reads ``_EPISODE_RE`` of ``release_linker.py`` — its ``season`` group (``SxxEyy``) or its
+    ``x_season`` one (``xxXyy``) carries the season number.
 
     Args:
         filename: Bare filename (no directory component).
@@ -243,7 +243,7 @@ def _parse_season_number(filename: str) -> int | None:
     match = _EPISODE_RE.search(filename)
     if match is None:
         return None
-    season = match.group(1) or match.group(4)
+    season = match["season"] or match["x_season"]
     return int(season) if season is not None else None
 
 

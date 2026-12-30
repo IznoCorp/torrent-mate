@@ -348,6 +348,12 @@ function PairRow(context: PairContext): ReactElement {
         {pair.excluded ? (
           <span className={factDetail()} data-part="torrents/cross-seed-excluded">{say("excluded")}</span>
         ) : null}
+        {pair.publication?.correctedSince === true && !isDraft(pair) ? (
+          // NOTHING IS SENT TO THE TRACKER: the page is the person's, on its own site.
+          <span className={factDetail()} data-part="torrents/cross-seed-publication-corrected">
+            {say("publicationCorrected", { tracker: trackerName(pair.tracker) })}
+          </span>
+        ) : null}
         <PairDraft {...context} />
         <PairActs {...context} />
         <PairAnswers {...context} />

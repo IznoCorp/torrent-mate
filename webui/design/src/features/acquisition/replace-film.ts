@@ -132,6 +132,9 @@ function confirmationBody(result: SearchResult): DialogBlock[] {
  * NEVER HELD (`write-holding.ts`): a replay days later would replace a film the reader kept since. A
  * refusal is said in its code's words, and nothing is marked asked.
  *
+ * NO YEAR IS SENT: the result says the library's, and the releases are told apart by the provider's, which the server
+ * reads itself.
+ *
  * @param result The held film.
  */
 async function askReplacement(result: SearchResult): Promise<void> {
@@ -141,7 +144,6 @@ async function askReplacement(result: SearchResult): Promise<void> {
     const answer = await send("POST", `${ACQUISITION}/replacements`, {
       title: result.title,
       kind: "movie",
-      ...(result.year == null ? {} : { year: result.year }),
       provider: FILM_PROVIDER,
       providerId: id,
     });

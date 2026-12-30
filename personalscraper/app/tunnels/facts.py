@@ -420,6 +420,7 @@ class AcquireFacts:
             next_search_at=None if awaited is not None else self._next_search_at(item, follow, card),
             release_date=awaited.release_date if awaited is not None else None,
             release_undated=awaited is not None and awaited.release_date is None,
+            release_unread=awaited is not None and awaited.release_date is None and not awaited.read,
             grabbed_hash=item.grabbed_hash,
             grabbed_at=provenance.grabbed_at if provenance is not None else None,
             release_name=(provenance.release_name or None) if provenance is not None else None,

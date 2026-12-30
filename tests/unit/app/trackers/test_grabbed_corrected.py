@@ -57,8 +57,10 @@ class _Index:
     def live_items(self) -> list[SimpleNamespace]:
         """Return its rows."""
         return [
-            SimpleNamespace(kind="movie", title="Winter Harbour", ids=self.ids, has_local_poster=self.poster),
-            SimpleNamespace(kind="show", title="Harbour Lights", ids=self.ids, has_local_poster=self.poster),
+            SimpleNamespace(
+                kind="movie", title="Winter Harbour", ids=self.ids, has_local_poster=self.poster, year=None
+            ),
+            SimpleNamespace(kind="show", title="Harbour Lights", ids=self.ids, has_local_poster=self.poster, year=None),
         ]
 
 

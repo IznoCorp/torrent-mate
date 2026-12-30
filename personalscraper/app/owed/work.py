@@ -660,7 +660,8 @@ class OwedWork:
                 last_try=now,
                 next_try=self._started + waits[attempts - 1] if attempts <= len(waits) else None,
                 failing_since=None if nothing else row.failing_since or now,
-                progress=None,
+                # Of a failed try too, the kinds that need it to try again keep it.
+                progress=attempt.progress,
             )
         )
 

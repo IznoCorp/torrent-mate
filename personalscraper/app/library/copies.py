@@ -33,6 +33,7 @@ from personalscraper.core.media_types import (
     is_trailer_path,
 )
 from personalscraper.core.units import ByteSize
+from personalscraper.core.video_codecs import written_codec
 from personalscraper.indexer.duplicates import IndexCopy, IndexFile
 from personalscraper.indexer.library_view import audio_language
 from personalscraper.indexer.release_linker import parse_episode_span
@@ -258,8 +259,11 @@ _VIDEO_CODECS: Final[Mapping[str, tuple[str, ...]]] = {
     **dict.fromkeys(("v_mpeg4/iso/sp", "v_mpeg4/iso/asp", "v_mpeg4/iso/ap", "mp4v-20", "xvid"), _MPEG4),
     **dict.fromkeys(("divx", "dx50"), _DIVX),
     **dict.fromkeys(("wvc1", "vc-1"), ("VC-1",)),
-    "div3": ("DivX",),
+    **dict.fromkeys(("div3", "mp43"), ("DivX",)),
     "mp42": ("MSMPEG4v2",),
+    "mpeg video": ("MPEG1",),
+    "4": ("VP6",),
+    "7": ("x264", "H264", "H.264"),
 }
 
 _TRUEHD: Final[tuple[str, ...]] = ("TrueHD",)
@@ -275,10 +279,12 @@ _AUDIO_CODECS: Final[Mapping[str, tuple[str, ...]]] = {
     **dict.fromkeys(("a_dts", "a_dts/express", "dtsc", "dts", "2001", "130"), _DTS),
     **dict.fromkeys(("a_dts/lossless", "dtsh", "dtsl", "134"), _DTS_HD),
     **dict.fromkeys(("a_ac3", "a_ac3/bsid9", "a_ac3/bsid10", "ac-3", "2000", "129"), _AC3),
-    **dict.fromkeys(("a_eac3", "a_ac3+", "ec-3", "135"), _EAC3),
+    **dict.fromkeys(("a_eac3", "a_ac3+", "ec-3", "e-ac-3", "135"), _EAC3),
     **dict.fromkeys(("a_aac", "ff", "15"), _AAC),
-    **dict.fromkeys(("a_mpeg/l3", "mp4a-6b", "55"), _MP3),
-    **dict.fromkeys(("a_mpeg/l2", "50", "3", "4"), ("MP2",)),
+    **dict.fromkeys(("a_mpeg/l3", "mp4a-6b", "55", "2"), _MP3),
+    **dict.fromkeys(("a_mpeg/l2", "50", "3", "4", "mpeg audio"), ("MP2",)),
+    "161": ("WMA",),
+    "10-2": _AAC,
     **dict.fromkeys(("a_flac", "flac"), ("FLAC",)),
     **dict.fromkeys(("a_opus", "opus"), ("Opus",)),
     **dict.fromkeys(("a_vorbis", "vorbis"), ("Vorbis",)),
@@ -553,7 +559,7 @@ def _episode(file: IndexFile) -> tuple[int, int, int] | None:
 
 def _audio_spellings(codec: str | None) -> tuple[str, ...] | None:
     """The release spellings of an audio codec id, ``None`` when it is unknown."""
-    raw = (codec or "").casefold()
+    raw = (written_codec(codec) or "").casefold()
     return _AUDIO_CODECS.get(raw) or next((found for start, found in _AUDIO_PREFIXES if raw.startswith(start)), None)
 
 
@@ -567,7 +573,7 @@ def _shown_audio(codec: str | None) -> str | None:
         The token; the id itself when it is unknown.
     """
     known = _audio_spellings(codec) or _audio_spellings((codec or "").split("-")[0])
-    return known[0] if known else codec
+    return known[0] if known else written_codec(codec)
 
 
 def _video_facts(file: IndexFile) -> tuple[str | None, tuple[str, ...], list[str]]:
@@ -575,7 +581,7 @@ def _video_facts(file: IndexFile) -> tuple[str | None, tuple[str, ...], list[str
     video = next((one for one in file.streams if one.kind == "video"), None)
     if video is None or video.codec is None or not video.width or not video.height:
         return None, (), ["video"]
-    spellings = _VIDEO_CODECS.get(video.codec.casefold().removeprefix(_VFW_WRAPPER), ())
+    spellings = _VIDEO_CODECS.get((written_codec(video.codec) or "").casefold().removeprefix(_VFW_WRAPPER), ())
     missing = [] if spellings else [f"video codec {video.codec}"]
     return frame_size_name(video.width, video.height), spellings, missing
 
@@ -804,7 +810,7 @@ def tracks_of(copy: IndexCopy, content: FolderContent, kind: str) -> dict[str, V
         resolution, codecs, _missing = _video_facts(file)
         found[file.name] = VideoTracks(
             resolution=resolution,
-            codec=codecs[0] if codecs else (video.codec if video is not None else None),
+            codec=codecs[0] if codecs else (written_codec(video.codec) if video is not None else None),
             audio=tuple(
                 AudioTrack(
                     language=audio_language(file.name, one.lang),
