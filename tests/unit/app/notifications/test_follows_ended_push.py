@@ -82,12 +82,38 @@ def _told(*off: str) -> list[tuple[str, str, dict[str, object], str]]:
 
 
 def test_nine_follows_make_one_notice_an_account() -> None:
-    """Each is told of its own; the tap leads to the run that names them, or to the follows where no run is read."""
+    """Each is told of its own, by name; the tap leads to the run, or to the follows where no run is read."""
     code = "acquisition.arrived.follows_ended"
     assert _told() == [
-        ("asker", code, {"count": 2}, "/acquisition?tab=follows"),
-        ("keeper", code, {"count": 9}, "/run/run-one"),
+        ("asker", code, {"titles": "Show 1, Show 2", "count": 2}, "/acquisition?tab=follows"),
+        ("keeper", f"{code}_more", {"titles": "Show 1, Show 2, Show 3", "others": 6}, "/run/run-one"),
     ]
+
+
+def test_four_follows_are_all_named() -> None:
+    """« et 1 autre » would take the room of the name it hides."""
+    push = _Push()
+    relay = PushRelay(_Accounts(), _Switches("asker"), push, defer=lambda send: send(), asked_by=_asked_two)
+    relay.push_follows_ended("run-one", _FOLLOWS[:4])
+
+    [(_, message)] = push.sent
+    assert message.params == {"titles": "Show 1, Show 2, Show 3, Show 4", "count": 4}
+
+
+def test_a_follow_ended_is_named_as_the_library_names_it() -> None:
+    """The title every screen says, by the follow's ids and kind."""
+    push = _Push()
+    relay = PushRelay(
+        _Accounts(),
+        _Switches("asker"),
+        push,
+        defer=lambda send: send(),
+        asked_by=_asked_two,
+        shown_title=lambda ref, kind, title: f"{kind} {ref.tvdb_id if ref else None}, not {title}",
+    )
+    relay.push_follows_ended("run-one", _FOLLOWS[:1])
+
+    assert push.sent[0][1].params["titles"] == "show 1, not Show 1"
 
 
 def test_an_account_that_switched_arrivals_off_is_not_told() -> None:

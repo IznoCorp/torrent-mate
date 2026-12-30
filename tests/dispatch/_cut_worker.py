@@ -118,7 +118,7 @@ def _file(order: dict[str, Any]) -> None:
             except (commit_record.DiskAway, getattr(commit_record, "CutFilingWaits", commit_record.DiskAway)):
                 _say(order, result="waits")
         for event in notices:
-            _say(order, notice=event.correlation_id, action=event.action, adds=event.adds_media)
+            _say(order, notice=event.correlation_id, action=event.action, adds=event.adds_media, arrived=event.episodes)
 
 
 def _saved(order: dict[str, Any]) -> dict[str, str]:

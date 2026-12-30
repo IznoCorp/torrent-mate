@@ -64,6 +64,7 @@ from personalscraper.dispatch import _transfer
 from personalscraper.dispatch._movie import replace as replace_folder
 from personalscraper.dispatch._tv import merge as merge_folder
 from personalscraper.dispatch._types import DispatchResult
+from personalscraper.dispatch.commit_record import keeping_until_told
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.indexer.scanner._shutdown import install_sigterm_handler, is_shutdown_requested, reset_shutdown
@@ -1426,7 +1427,8 @@ def test_a_filing_whose_journey_could_not_be_saved_is_taken_up_by_the_next_worke
     checked: list[str | None] = []
     kernels[Rung.PLEX] = lambda tunnel, medium: checked.append(tunnel.filed_path)
     body = worker.tunnel_body(_opener(kernels))
-    with pytest.raises(sqlite3.OperationalError):
+    # As ``open_engine_kernels`` has it, around the whole execution.
+    with pytest.raises(sqlite3.OperationalError), keeping_until_told():
         body(config, None, request, store)  # type: ignore[arg-type] — the fake opener ignores the settings
     holding.clear()
     assert refused
@@ -1543,10 +1545,10 @@ def test_a_system_sigterm_while_a_filed_medium_leaves_the_staging_waits_for_the_
 
 
 @pytest.mark.usefixtures("sigterm_net")
-def test_a_dispatch_failing_under_a_held_sigterm_blocks_then_ends_the_worker_terminated(
+def test_an_index_refusing_under_a_held_sigterm_leaves_the_film_filed_and_the_worker_terminated(
     store: AppStore, test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The held SIGTERM is never lost: a dispatch raising after its move keeps its error, then the worker dies."""
+    """The held SIGTERM is never lost, nor the filing: its folder saved and its index owed, then the worker dies."""
     if shutil.which("rsync") is None:
         pytest.skip("rsync not available on this system")
     config = _filing_disk(test_config, tmp_path / "Disk1")
@@ -1564,9 +1566,9 @@ def test_a_dispatch_failing_under_a_held_sigterm_blocks_then_ends_the_worker_ter
         body(config, None, request, store)  # type: ignore[arg-type] — the fake opener ignores the settings
 
     tunnel = store.tunnels.get(TunnelId("tunnel-1"))
-    assert tunnel is not None and (tunnel.state, tunnel.rung) == (TunnelState.BLOCKED, Rung.DISPATCH)
+    assert tunnel is not None and (tunnel.block_reason, tunnel.rung) == (None, Rung.DISPATCH)
+    assert tunnel.filed_path is not None and (Path(tunnel.filed_path) / "movie.mkv").exists()
     assert len(_owed(config)) == 1, "the film is in the library and nothing would tell the page"
-    assert tunnel.block_details == {"error": "the index would not write"}
 
 
 def _failing_filed_saves(store: AppStore, monkeypatch: pytest.MonkeyPatch, times: int) -> list[str]:

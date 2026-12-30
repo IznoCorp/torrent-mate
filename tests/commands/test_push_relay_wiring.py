@@ -246,7 +246,7 @@ def test_a_filing_cut_before_its_notice_was_sent_is_said_by_the_next_worker(
     dest = tmp_path / "disk" / "shows" / "Silo (2023)"
     dest.mkdir(parents=True)
     cut = Filing(test_config.paths.data_dir, "tunnel-1")
-    cut.say(is_show=True, action="merged", adds_media=True, category="tv_shows")
+    cut.say(is_show=True, action="merged", adds_media=True, arriving=((1, 2),), category="tv_shows")
     cut.write(Commit("merge", tmp_path / "staging" / dest.name, dest, tmp_path / "disk" / ".stage", None, {}))
     cut.ending()
     cut.close()  # as its worker's death does
@@ -263,7 +263,7 @@ def test_a_filing_cut_before_its_notice_was_sent_is_said_by_the_next_worker(
         told.append(list(push.codes))
         saved["tunnel-1"] = str(dest)  # left to its own dispatch until then
 
-    assert told == [[], ["acquisition.arrived"], ["acquisition.arrived"]]
+    assert told == [[], ["acquisition.arrived.episode"], ["acquisition.arrived.episode"]]
 
 
 def test_the_seed_sweep_pushes_once(tmp_path: Any, test_config: Config, push: _Push) -> None:

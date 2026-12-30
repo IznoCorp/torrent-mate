@@ -8,7 +8,8 @@ for anything else.
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+import sqlite3
+from contextlib import closing, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -150,3 +151,26 @@ def test_the_worker_names_the_surface_of_the_request(
     worker._run_rescrape(test_config, MagicMock(), request)
 
     assert seen["journal_actor"] == actor
+
+
+def test_the_run_names_the_medium_it_is_about(test_config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """« Nouvelle identification d'un titre » said of which title nothing: the row now holds it, as a passage's does."""
+    db_path = _migrated_index(test_config)
+    with closing(sqlite3.connect(db_path)) as conn, conn:
+        conn.execute(
+            "INSERT INTO media_item (id, kind, title, title_sort, category_id, date_created, date_modified)"
+            " VALUES (42, 'movie', 'The Varenne Mists', 'varenne', 'movies', 0, 0)"
+        )
+    given: list[str | None] = []
+
+    def named(uid: object, *, trigger: RunTrigger, options_json: str | None = None) -> None:
+        given.append(options_json)
+
+    monkeypatch.setattr(worker, "request_run_row", named)
+    monkeypatch.setattr(worker, "rescrape_item", lambda *args, **kwargs: 0)
+    for item in (42, 43):
+        options = RunOptions(item_id=item)
+        request = RunRequest.ask(RunKind.RESCRAPE, RunTrigger.SYSTEM, options, AccountId("account-admin"), 1000.0)
+        worker._run_rescrape(test_config, MagicMock(), request)
+
+    assert given == ['{"subject": "The Varenne Mists"}', None], "one the index does not hold is left out"

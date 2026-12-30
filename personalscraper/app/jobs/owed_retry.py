@@ -60,6 +60,7 @@ def run(
     from personalscraper.app.owed.model import OwedContext  # noqa: PLC0415 — idem
     from personalscraper.app.owed.trailer import say_trailers_came  # noqa: PLC0415 — idem
     from personalscraper.app.owed.work import OwedWork  # noqa: PLC0415 — idem
+    from personalscraper.app.supervisor.model import RunTrigger  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.filed_index import owe_written  # noqa: PLC0415 — idem
     from personalscraper.conf.plex_scope import library_settings  # noqa: PLC0415 — idem
     from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
@@ -103,7 +104,7 @@ def run(
                     registry=app_context.provider_registry,
                     event_bus=app_context.event_bus,
                     ask_rescrape=lambda item: services.runs.ask_rescrape(
-                        services.credentials.system_actor(), item_id=item
+                        services.credentials.system_actor(), item_id=item, trigger=RunTrigger.SYSTEM
                     ),
                     journal=build_engine_ports(config).destruction,
                 ),

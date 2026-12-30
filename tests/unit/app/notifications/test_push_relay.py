@@ -564,6 +564,19 @@ def test_only_a_disk_read_under_its_floor_is_remembered_as_signalled(
     assert memory.disk_signalled(disk) is signalled
 
 
+@pytest.mark.parametrize(
+    ("breaker", "service"),
+    [("c411-download", "c411"), ("tvdb-bootstrap", "tvdb"), ("trailers_youtube", "youtube"), ("omdb", "omdb")],
+)
+def test_a_breaker_of_its_own_is_said_as_its_service(
+    bus: EventBus, push: _Push, operator: str, breaker: str, service: str
+) -> None:
+    """The device names a service by its id; « c411-download ne répond plus » is no name the screens know."""
+    bus.emit(_breaker_opened(breaker))
+
+    assert [message.params for _, message in push.sent] == [{"service": service}]
+
+
 def test_a_breaker_that_stays_open_is_pushed_once_until_it_closes(bus: EventBus, push: _Push, operator: str) -> None:
     """A failed half-open probe re-opens the breaker every cooldown: one outage is one push, per service."""
     bus.emit(_breaker_opened())

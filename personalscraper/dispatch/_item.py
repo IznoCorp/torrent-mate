@@ -360,14 +360,14 @@ def _destroyed_payload(
     return tuple(_merge_impact(source, dest, leave, singles)[0])
 
 
-def _adds_media(
+def _what_arrives(
     spec: DispatchSpec,
     source: Path,
-    dest: Path,
+    dest: Path | None,
     held: frozenset[EpisodeKey] = frozenset(),
     leave: frozenset[Path] = frozenset(),
-) -> bool:
-    """Tell whether filing ``source`` over ``dest`` puts in the library media it did not hold (row 820).
+) -> tuple[bool, tuple[EpisodeKey, ...]]:
+    """Tell whether filing ``source`` over ``dest`` puts in the library media it did not hold (row 820), and which.
 
     A replace (a movie) puts back the film already filed: nothing arrives. A merge adds an episode
     when the staged show carries one its folder in the library does not; a merge of episodes already
@@ -378,28 +378,33 @@ def _adds_media(
     Args:
         spec: The family being dispatched.
         source: Staging directory (the new version).
-        dest: Existing on-disk directory.
+        dest: Existing on-disk directory; ``None`` when the library holds none, and every episode arrives.
         held: The staged episodes a later choice holds, which the merge leaves out (``kept_newer``).
         leave: What stays in the staging, by path below *source*.
 
     Returns:
-        True when the filing brings at least one episode the library did not hold; True too when a
-        folder cannot be read or parsed: the reading never raises into the filing, and an arrival is not
-        silenced on a guess.
+        Whether the filing brings media the library did not hold, then its episodes, in order. True with no
+        episode when a folder cannot be read or parsed: the reading never raises into the filing, and an
+        arrival is not silenced on a guess.
     """
     if spec.existing_action == "replaced":
-        return False
+        return dest is None, ()
     from personalscraper.dispatch.specials import holds_copy, specials_beside  # noqa: PLC0415 — it imports this module
 
     try:
-        return bool(set(_episodes_of(source, leave)) - held - set(_episodes_of(dest))) or any(
-            not holds_copy(dest, special) for special, _others in specials_beside(source, dest, leave)
-        )
+        staged = set(_episodes_of(source, leave)) - held
+        if dest is None:
+            return True, tuple(sorted(staged))
+        # A special kept beside another of its number is another episode, though that number is in place.
+        others = [one for one, _others in specials_beside(source, dest, leave) if not holds_copy(dest, one)]
+        added = staged - set(_episodes_of(dest))
+        added |= {key for one in others for key in _covered_episodes(one) or ()}
+        return bool(added or others), tuple(sorted(added))
     except Exception as exc:
         # Any fault, not only an unreadable folder: the library folder may hold names nothing parses,
         # and this reading must never stand between the filing and its transfer.
         log.warning("dispatch.adds_media_unread", item=source.name, error=str(exc), error_type=type(exc).__name__)
-        return True
+        return True, ()
 
 
 def _is_library_content(rel: Path) -> bool:
@@ -1381,8 +1386,16 @@ def _finish_cut_filing(
         rewritten=frozenset(rewritten_kind(Path(rel)) for rel in cut.olds if not is_video(rel)),
     )
     _journal_outcome(journal, spec, src, cut.dest, outcome, supersedes=facts["supersedes"])
+    arriving = tuple(one for one in map(tuple, facts["arriving"]) if one not in result.kept_newer)
     _tell_filed(
-        dispatcher, spec, result, src, facts["category"], facts["adds_media"], correlation_id=cut.correlation_id
+        dispatcher,
+        spec,
+        result,
+        src,
+        facts["category"],
+        facts["adds_media"],
+        arriving,
+        correlation_id=cut.correlation_id,
     )
     return result
 
@@ -1583,6 +1596,7 @@ def _dispatch_item_holding(
     result = DispatchResult(source=src)
     # A medium moved new adds itself; a supersede says below what it adds (row 820).
     adds_media = True
+    arriving: tuple[EpisodeKey, ...] = ()
 
     if spec.media_type != "movie" and not dispatcher.dry_run:
         # Episodes set aside for a merge that never began go back first, whatever this dispatch then does.
@@ -1800,7 +1814,7 @@ def _dispatch_item_holding(
         announce_filing_begins(existing.disk, dest)
         # Row 820: what the filing adds, the episodes held aside left out. Read before the intent row, so
         # nothing new stands between the intent and the transfer; the reading never raises.
-        adds_media = gone or _adds_media(spec, src, dest, kept_newer, leave)
+        adds_media, arriving = _what_arrives(spec, src, None if gone else dest, kept_newer, leave)
         # §7 / row 645 — the intent row BEFORE the destructive call: a stop mid-transfer leaves it open,
         # the trace of an act begun. The act's own row (below), or a row saying it destroyed nothing, closes it.
         journal = dispatcher._destruction
@@ -1816,6 +1830,7 @@ def _dispatch_item_holding(
             category_id,
             filed_as,
             adds_media,
+            arriving,
             is_show=spec.media_type != "movie",
             supersedes=supersedes,
             beside=beside,
@@ -1907,12 +1922,14 @@ def _dispatch_item_holding(
         # here — there is no pre-existing library content to delete.
         acquired_events = _record_dispatch(dispatcher, src, dest, leave, precedence)
         announce_filing_begins(target_disk.id, dest)
+        adds_media, arriving = _what_arrives(spec, src, None, leave=leave)
         _say_filing(
             result,
             target_disk.id,
             category_id,
             "moved",
-            True,
+            adds_media,
+            arriving,
             is_show=spec.media_type != "movie",
             supersedes=False,
             beside=(),
@@ -1924,7 +1941,7 @@ def _dispatch_item_holding(
                 dispatcher._event_bus.emit(_evt)
 
     if not dispatcher.dry_run and result.action in _FILED_ACTIONS:
-        _tell_filed(dispatcher, spec, result, src, category_id, adds_media)
+        _tell_filed(dispatcher, spec, result, src, category_id, adds_media, arriving)
     return result
 
 
@@ -1934,6 +1951,7 @@ def _say_filing(
     category_id: str,
     action: str,
     adds_media: bool,
+    arriving: tuple[EpisodeKey, ...],
     *,
     is_show: bool,
     supersedes: bool,
@@ -1947,6 +1965,7 @@ def _say_filing(
         category_id: The category the medium is filed in.
         action: What the filing will be called.
         adds_media: Whether it adds to the library what it did not hold.
+        arriving: Which episodes that is.
         is_show: Whether it is a show.
         supersedes: Whether an intent row was journaled.
         beside: The specials it files beside others of their number.
@@ -1957,6 +1976,7 @@ def _say_filing(
         category=category_id,
         action=action,
         adds_media=adds_media,
+        arriving=arriving,
         episodes_filed=result.episodes_filed,
         kept_newer=result.kept_newer,
         specials_kept=beside,
@@ -1971,6 +1991,7 @@ def _tell_filed(
     src: Path,
     category_id: str,
     adds_media: bool,
+    arriving: tuple[EpisodeKey, ...],
     *,
     correlation_id: str | None = None,
 ) -> None:
@@ -1983,6 +2004,7 @@ def _tell_filed(
         src: The staged medium.
         category_id: The category it is filed in.
         adds_media: Whether it adds to the library what it did not hold.
+        arriving: Which episodes that is.
         correlation_id: The one of the dispatch that was cut, when this one says its filing; ``None`` for its own.
     """
     from personalscraper.dispatch._movie import _disk_root_for  # noqa: PLC0415 — idem _dispatch_item_holding
@@ -2043,5 +2065,6 @@ def _tell_filed(
                 # first (what the index will see), the staging source's second.
                 media_ref=media_ref_from_nfo(spec.media_type, result.destination, src),
                 adds_media=adds_media,
+                episodes=arriving,
             ),
         )

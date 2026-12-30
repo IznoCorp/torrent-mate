@@ -739,6 +739,26 @@ class RunRequest:
         self.options_json = asked.options_json
         return True
 
+    def taken_up(self, asked: RunRequest) -> bool:
+        """Give a queued repair the application asked by itself to the person who asks the same: it is then theirs.
+
+        Args:
+            asked: The ask that joins this request.
+
+        Returns:
+            ``True`` when this request took the ask's trigger and its asker.
+        """
+        if (
+            self.kind is not RunKind.RESCRAPE
+            or self.state is not RequestState.QUEUED
+            or self.trigger is not RunTrigger.SYSTEM
+            or asked.trigger is RunTrigger.SYSTEM
+        ):
+            return False
+        self.trigger = asked.trigger
+        self.asked_by = asked.asked_by
+        return True
+
     def confirm_again(self, asked: RunRequest) -> bool:
         """Give a queued act what its asker confirmed again: the last confirmation is the one it is judged by.
 

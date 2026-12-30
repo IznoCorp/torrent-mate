@@ -151,7 +151,7 @@ class _Filing:
         Returns:
             Each message.
         """
-        return [message for _, message in self.push.sent if message.code == "acquisition.arrived"]
+        return [message for _, message in self.push.sent if message.code.startswith("acquisition.arrived")]
 
 
 def _existing_show(config: Config, db_path: Path, disk: Path, files: dict[str, bytes]) -> Path:
@@ -225,9 +225,11 @@ def test_a_new_film_filed_pushes_its_arrival(
         "action": "moved",
         "target_path": char_disks[0] / char_config.category(CID.MOVIES).folder_name / _FILM,
         "media_ref": None,
+        # A film has none.
+        "episodes": (),
     }
     [message] = filing.arrivals()
-    assert message.params == {"title": _FILM}
+    assert message.params == {"title": _FILM.removesuffix(" (2019)")}
 
 
 def test_a_film_replacing_its_filed_copy_pushes_nothing(
@@ -287,7 +289,61 @@ def test_a_season_of_ten_episodes_merged_pushes_once(
     [event] = filing.dispatched()
     assert event.adds_media is True
     [message] = filing.arrivals()
-    assert message.params == {"title": _SHOW}
+    # Those the filing itself put there, read before the copy: never the episode that was in place.
+    assert event.episodes == tuple((2, number) for number in range(1, 11))
+    assert message.code == "acquisition.arrived.episodes"
+    assert message.params == {"title": _SHOW.removesuffix(" (2021)"), "first": "S02E01", "last": "E10"}
+
+
+def test_a_filing_says_the_one_episode_the_library_did_not_hold(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    app_store: AppStore,
+    _rsync_available: None,
+) -> None:
+    """A folder staged with an episode in place and a new one: the push names the new one alone."""
+    _existing_show(char_config, char_db_path, char_disks[0], {"Saison 01/Lighthouse S01E01.mkv": b"x" * 16})
+    staged = {f"Saison 01/Lighthouse S01E0{n}.mkv": b"y" * 64 for n in (1, 2)}
+    source = _make_media_dir(tmp_path / "staging_src", _SHOW, staged)
+    filing = _Filing(char_config, char_db_path, app_store)
+    transfer = _FakeTransfer(success=True, destroyed=False)
+    try:
+        _dispatch_item(
+            filing.dispatcher,
+            source,
+            CID.TV_SHOWS,
+            _spec(existing_action="merged", media_type="tvshow", transfer_fn=transfer, bus_source="dispatch.tv"),
+        )
+    finally:
+        filing.index.close()
+
+    assert [event.episodes for event in filing.dispatched()] == [((1, 2),)]
+    [message] = filing.arrivals()
+    assert (message.code, message.params["episode"]) == ("acquisition.arrived.episode", "S01E02")
+
+
+def test_a_show_new_to_the_library_says_its_every_episode(
+    char_config: Config, char_db_path: Path, tmp_path: Path, app_store: AppStore, _rsync_available: None
+) -> None:
+    """Nothing in place: what was staged is what arrives."""
+    staged = {f"Saison 01/Lighthouse S01E0{n}.mkv": b"y" * 64 for n in (1, 2, 4)}
+    source = _make_media_dir(tmp_path / "staging_src", _SHOW, staged)
+    filing = _Filing(char_config, char_db_path, app_store)
+    transfer = _FakeTransfer(success=True, destroyed=False)
+    try:
+        _dispatch_item(
+            filing.dispatcher,
+            source,
+            CID.TV_SHOWS,
+            _spec(existing_action="merged", media_type="tvshow", transfer_fn=transfer, bus_source="dispatch.tv"),
+        )
+    finally:
+        filing.index.close()
+
+    [message] = filing.arrivals()
+    assert (message.code, message.params["count"]) == ("acquisition.arrived.episode_count", 3)
 
 
 def test_a_merge_of_episodes_already_in_place_pushes_nothing(

@@ -562,6 +562,7 @@ def tell_untold_filings(data_dir: Path, event_bus: EventBus, filed_in: Callable[
                 target_path=commit.dest,
                 media_ref=media_ref_from_nfo(commit.media_type, commit.dest),
                 adds_media=facts["adds_media"],
+                episodes=tuple((season, episode) for season, episode in facts["arriving"]),
             )
         )
 

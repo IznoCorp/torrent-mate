@@ -32,6 +32,7 @@ from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.core.dispatch_marks import MERGE_BACKUP_NAME
+from personalscraper.dispatch import covered_episodes
 from tests._provider_ids import write_id_nfo
 
 pytestmark = pytest.mark.skipif(shutil.which("rsync") is None, reason="needs the rsync binary")
@@ -412,6 +413,18 @@ def _whole(case: Case, filed: Path, where: str) -> None:
     assert [rel for rel, digest in shown.items() if rel.endswith(_VIDEOS) and digest not in known] == [], where
 
 
+def _episodes(rel: str) -> tuple[tuple[int, int], ...]:
+    """The episodes a video covers.
+
+    Args:
+        rel: Its path.
+
+    Returns:
+        Each season and number; none for what is not an episode.
+    """
+    return covered_episodes(Path(rel).name) or () if rel.endswith(_VIDEOS) else ()
+
+
 def _filed_once(world: World, case: Case, source: Path, filed: Path, where: str) -> None:
     """The library is what an uncut filing leaves, and the medium was said filed once.
 
@@ -428,6 +441,9 @@ def _filed_once(world: World, case: Case, source: Path, filed: Path, where: str)
     assert not source.exists(), where
     assert len(set(world.told("notice"))) == 1, where
     assert set(world.told("action")) == {case.action} and set(world.told("adds")) == {case.adds}, where
+    came = {one for rel in case.staged for one in _episodes(rel)}
+    held = {one for rel in case.library for one in _episodes(rel)}
+    assert all(arrived == sorted(map(list, came - held)) for arrived in world.told("arrived")), where
     assert set(world.told("saved")) == {str(filed)}, where
 
 
@@ -540,13 +556,14 @@ def test_another_release_staged_under_the_same_name_is_filed(world: World) -> No
     assert _digests(filed) == _expected({**case.library, **better})
 
 
-def _cut_when(world: World, case: Case, *, staged: bool) -> tuple[Path, Path]:
+def _cut_when(world: World, case: Case, *, staged: bool, later: dict[str, str] | None = None) -> tuple[Path, Path]:
     """Cut a filing once its medium is in the library and nothing of the former files waits, its journey not told yet.
 
     Args:
         world: The world.
         case: The case.
         staged: Whether the staged folder is still there.
+        later: What a later choice holds, by unit; ``None`` when nothing is known of the choices.
 
     Returns:
         The staged folder and the library's.
@@ -555,7 +572,7 @@ def _cut_when(world: World, case: Case, *, staged: bool) -> tuple[Path, Path]:
         # No file changes between the removal of the staged folder and the save: cut as the index is told.
         source, filed = world.lay(case)
         told = "personalscraper.dispatch.media_index.MediaIndex.add"
-        assert world.file(source, case.category, die_in=told) == -signal.SIGKILL
+        assert world.file(source, case.category, die_in=told, later=later) == -signal.SIGKILL
         assert not source.exists()
     else:
         for at in range(1, 60):
@@ -659,7 +676,7 @@ def test_a_film_a_later_choice_replaced_since_is_not_put_back_in_its_place(world
 def test_an_episode_a_later_choice_replaced_since_keeps_its_record(world: World) -> None:
     """The rest of the pack is recorded as filed by it, that episode is not."""
     case = CASES["a season pack"]
-    source, filed = _cut_when(world, case, staged=False)
+    source, filed = _cut_when(world, case, staged=False, later={"9x9": "Another.Release"})
     (filed / "Saison 02/S02E02 - T2.mkv").write_bytes(_video("the later choice"))
 
     assert world.file(source, case.category, later={"2x2": "Later.Release"}) == 0

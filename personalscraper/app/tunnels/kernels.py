@@ -1909,17 +1909,17 @@ class EngineKernels:
             again: Whether this execution already took up a filing cut short: what raises twice is a person's to see.
 
         Returns:
-            What to raise: *raised*; or, the record of the filing being there, the execution's end with the tunnel
-            queued again, whose next execution goes on from that record.
+            What to raise: *raised*; or, the folder saved or the record of the filing there, the execution's end with
+            the tunnel queued again, whose next execution goes on from it.
         """
         from personalscraper.app.tunnels.steps import RungSuperseded  # noqa: PLC0415
         from personalscraper.dispatch.commit_record import CutFilingWaits, is_to_take_up  # noqa: PLC0415
 
         if isinstance(raised, CutFilingWaits):
             return self._cut_filing_waits(raised.folder)
-        if isinstance(raised, (RungRefused, RungSuperseded)) or (again and not tunnel.filed):
+        if isinstance(raised, (RungRefused, RungSuperseded)):
             return raised
-        if not is_to_take_up(self.config.paths.data_dir, tunnel.id):
+        if not tunnel.filed and (again or not is_to_take_up(self.config.paths.data_dir, tunnel.id)):
             return raised
         log.error("tunnel.filing_to_take_up", tunnel_id=tunnel.id, exc_info=raised)
         return self._cut_filing_waits(verified.media_path)
