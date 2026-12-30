@@ -52,7 +52,7 @@ from personalscraper.app.tunnels.blocks import (
     volume_of,
 )
 from personalscraper.app.tunnels.corrected_index import owe_corrected, refresh_corrected
-from personalscraper.app.tunnels.disk_waits import library_away, library_wait
+from personalscraper.app.tunnels.disk_waits import copied_on, library_away, library_wait
 from personalscraper.app.tunnels.events import StagingChanged
 from personalscraper.app.tunnels.filed_torrents import FiledTorrentsRecorder
 from personalscraper.app.tunnels.first_folder import sheet_awaited
@@ -2589,6 +2589,7 @@ def _raise_lack_of_room(result: DispatchResult, category: str | None) -> None:
             "needed_gb": result.needed_gb,
             "disk": result.needed_disk,
             "category": category,
+            **copied_on(result.disk, result.copied_gb),
         },
         f"dispatch {result.action}: {result.reason}",
     )

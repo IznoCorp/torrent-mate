@@ -1024,7 +1024,9 @@ def _superseded_without_room(
     return False
 
 
-def _lacks_room(result: DispatchResult, item_size_gb: float, needed_gb: float, disk_id: str | None) -> None:
+def _lacks_room(
+    result: DispatchResult, item_size_gb: float, needed_gb: float, disk_id: str | None, copied_gb: float = 0.0
+) -> None:
     """Name, on a result skipped for lack of room, the item's size and the room it needed.
 
     The batch reads only the skip's reason; a tunnel blocks ``library_full`` on these (K4b P9).
@@ -1034,7 +1036,9 @@ def _lacks_room(result: DispatchResult, item_size_gb: float, needed_gb: float, d
         item_size_gb: The item's size.
         needed_gb: The free space the filing needed.
         disk_id: The one disk that must have it (a supersede's); ``None`` for any disk of the category.
+        copied_gb: What is copied already on the result's disk: room this item has there.
     """
+    result.copied_gb = copied_gb
     result.item_size_gb = item_size_gb
     result.needed_gb = needed_gb
     result.needed_disk = disk_id
@@ -1551,10 +1555,7 @@ def _dispatch_item_holding(
             return result
 
         # Free-space gate for the in-place supersede.
-        threshold = max(
-            dispatcher.config.thresholds.min_free_space_disk_gb,
-            item_size_gb * 1.5,
-        )
+        threshold = resolver.room_needed_gb(dispatcher.config.thresholds.min_free_space_disk_gb, item_size_gb)
         # What an interrupted attempt copied already is room this one has: it goes on from there.
         copied_gb = _copied_gb(spec, dest)
         disk_free = free_space_by_id.get(existing.disk, 0.0) + copied_gb
@@ -1568,7 +1569,7 @@ def _dispatch_item_holding(
             result.action = "skipped"
             result.reason = f"Disk {existing.disk} full, cannot {verb}"
             result.step_reason = _disk_full_reason(src, existing.disk)
-            _lacks_room(result, item_size_gb, threshold, existing.disk)
+            _lacks_room(result, item_size_gb, threshold, existing.disk, copied_gb)
             return result
 
         # Resolve the destination disk capability, then gate illegal filenames
@@ -1634,7 +1635,7 @@ def _dispatch_item_holding(
                 result.action = "skipped"
                 result.reason = f"Disk {existing.disk} full, cannot {verb}"
                 result.step_reason = _disk_full_reason(src, existing.disk)
-                _lacks_room(result, item_size_gb, threshold, existing.disk)
+                _lacks_room(result, item_size_gb, threshold, existing.disk, copied_gb)
                 return result
 
         # Three-state seedtime-aware policy (DESIGN §7.3): the supersede deletes
@@ -1743,7 +1744,7 @@ def _dispatch_item_holding(
             # No copy in place: nothing a later choice holds is here, every episode files.
             result.episodes_filed = _episodes_of(src, leave)
         # New media — move to the most-free eligible disk via the resolver.
-        pick_threshold = max(dispatcher.config.thresholds.min_free_space_disk_gb, item_size_gb * 1.5)
+        pick_threshold = resolver.room_needed_gb(dispatcher.config.thresholds.min_free_space_disk_gb, item_size_gb)
         # The disk an attempt that was cut had begun to copy it onto comes first: what is there is not copied again.
         begun = begun_on(dispatcher.config, src, category_id, free_space_by_id, pick_threshold)
         copied_gb = 0.0 if begun is None else begun[1]
@@ -1791,7 +1792,7 @@ def _dispatch_item_holding(
                 result.reason = f"Disk {target_disk.id} full, cannot move"
                 result.step_reason = _disk_full_reason(src, target_disk.id)
                 # New media: any disk of the category may take it, not only the one picked.
-                _lacks_room(result, item_size_gb, pick_threshold, None)
+                _lacks_room(result, item_size_gb, pick_threshold, None, copied_gb)
                 return result
 
         # Write-before-move (DESIGN §7.2): the new media may itself be a live
