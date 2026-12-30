@@ -68,6 +68,7 @@ from personalscraper.acquire.film_release import (
     awaited_of,
     film_release_of,
     followed_film_can_exist,
+    released_at,
 )
 from personalscraper.acquire.metadata_enrich import FollowMetadata, enrich_follow_metadata
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
@@ -2116,7 +2117,7 @@ class FollowService:
             # NO SEARCH IS PROMISED BEFORE THE RELEASE: the pass leaves the film alone until its date.
             next_search_at=None
             if awaited is not None and awaited.release_date is not None
-            else self._next_search_at(store, row),
+            else self._next_search_at(store, row, card),
             all_filtered=self._all_filtered(store, row),
             search_inconclusive=self._search_inconclusive(store, row),
             ask_counts=asks,
@@ -2505,7 +2506,7 @@ class FollowService:
             not_searched=len(never),
         )
 
-    def _next_search_at(self, store: AcquireStore, row: FollowedSeries) -> int | None:
+    def _next_search_at(self, store: AcquireStore, row: FollowedSeries, card: FollowCard | None) -> int | None:
         """When the search pass takes the follow's waiting rows again: the first pass that finds one due.
 
         The pass gates EVERY row by its own tier (the follow's override first), so the scheduler's next fire
@@ -2517,6 +2518,7 @@ class FollowService:
         Args:
             store: The open acquire store.
             row: The follow's row.
+            card: Its card facts: a film's release, which it is searched every day after.
 
         Returns:
             The instant, epoch seconds; ``None`` as described on :attr:`FollowView.next_search_at`.
@@ -2529,7 +2531,13 @@ class FollowService:
         if not waiting or any(item.last_search_at is None for item in waiting):
             return None
         cadence = effective_cadence(cadence_from_json(row.cadence_json), self._cadence)
-        return next_search(waiting, cadence, now=int(self._clock()), search_fire=self._search_fire)
+        return next_search(
+            waiting,
+            cadence,
+            now=int(self._clock()),
+            search_fire=self._search_fire,
+            released_at=released_at(card) if row.kind == "movie" else None,
+        )
 
     def _status(
         self,

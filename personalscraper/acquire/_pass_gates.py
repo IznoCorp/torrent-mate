@@ -31,6 +31,7 @@ from personalscraper.acquire.desired import (
     source_criteria_from_json,
 )
 from personalscraper.acquire.domain import WantedItem
+from personalscraper.acquire.film_release import followed_film_released_at
 from personalscraper.acquire.reconcile import season_ownership
 from personalscraper.core.ownership import OwnershipUnknown, reason_of
 from personalscraper.logger import get_logger
@@ -279,6 +280,7 @@ class PassGatesMixin:
             last_search_at=item.last_search_at,
             last_outcome=item.last_search_outcome,
             outage_streak=item.outage_streak,
+            released_at=followed_film_released_at(self._store, item),
         ):
             log.debug("acquire.service.cadence_not_due", wanted_id=wanted_id)
             return "skipped"

@@ -212,7 +212,7 @@ def _run_dry(
     """
     from personalscraper.acquire.cadence import is_due_by_cadence  # noqa: PLC0415
     from personalscraper.acquire.desired import cadence_from_config  # noqa: PLC0415
-    from personalscraper.acquire.film_release import SEARCH_LEAD_DAYS  # noqa: PLC0415
+    from personalscraper.acquire.film_release import SEARCH_LEAD_DAYS, followed_film_released_at  # noqa: PLC0415
 
     store = acquire.store
     if store is None:
@@ -270,6 +270,7 @@ def _run_dry(
             last_search_at=item.last_search_at,
             last_outcome=item.last_search_outcome,
             outage_streak=item.outage_streak,
+            released_at=followed_film_released_at(store, item),
         ):
             would_skip.append(label)
         else:
