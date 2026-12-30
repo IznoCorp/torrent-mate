@@ -445,13 +445,35 @@ class TestSearchProviders:
     def test_a_followed_title_is_flagged(
         self, v1_client: Callable[..., TestClient], tmdb: _Tmdb, acquire: ConcreteAcquireStore
     ) -> None:
-        """The follow store is read, by id, and flags the result it holds."""
+        """The reader's own, by id; the owner's too where nobody is written as its requester (from before them)."""
+        follow = acquire.follow.add(
+            FollowedSeries(media_ref=MediaRef(tmdb_id=603), title="Matrix", added_at=1, kind="movie")
+        )
+        flags = {"The Matrix": True, "Severance": False}
+
+        def told(reader: TestClient) -> dict[str, bool]:
+            results = reader.get("/acquisition/search", params={"query": "matrix"}).json()["results"]
+            return {one["title"]: one["followed"] for one in results}
+
+        owner, reader = v1_client(role="admin", server_access="owner"), v1_client(rights=_REQUEST)
+        assert (told(owner), told(reader)) == (flags, {**flags, "The Matrix": False})
+
+        acquire.requesters.upsert(FollowRequester(follow, "account-2", "follow", None, False, 2))
+        assert (told(owner), told(reader)) == ({**flags, "The Matrix": False}, flags)
+
+    def test_a_title_another_follows_is_offered_to_who_reads_that_follow(
+        self, v1_client: Callable[..., TestClient], tmdb: _Tmdb, acquire: ConcreteAcquireStore
+    ) -> None:
+        """Not flagged as the reader's (operator, 2026-12-30): the follow it reads names who does, and it may join."""
         acquire.follow.add(FollowedSeries(media_ref=MediaRef(tmdb_id=603), title="Matrix", added_at=1, kind="movie"))
+        reader = v1_client(rights=_REQUEST | {Right.ACQUISITION_SEE_OTHERS, Right.ACQUISITION_FOLLOW})
 
-        reader = v1_client(rights=_REQUEST | {Right.ACQUISITION_SEE_OTHERS})
         results = reader.get("/acquisition/search", params={"query": "matrix"}).json()["results"]
+        [follow] = reader.get("/acquisition/followed").json()
 
-        assert {r["title"]: r["followed"] for r in results} == {"The Matrix": True, "Severance": False}
+        assert {r["title"]: r["followed"] for r in results} == {"The Matrix": False, "Severance": False}
+        assert follow["ids"] == {"tmdb": 603}
+        assert follow["requesters"] and "account-1" not in {one["id"] for one in follow["requesters"]}
 
     def test_another_accounts_follow_is_not_told(
         self, v1_client: Callable[..., TestClient], tmdb: _Tmdb, acquire: ConcreteAcquireStore
@@ -957,14 +979,19 @@ class TestReadSuggestions:
     def test_a_followed_title_is_left_out(
         self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore
     ) -> None:
-        """The deck is minus what the reader already follows."""
+        """The deck is minus what the reader follows, the owner's follow of before requesters among them.
+
+        Another's stays, to be followed too (operator, 2026-12-30), whether or not the reader reads that follow.
+        """
         _deck(acquire, 3)
         acquire.follow.add(FollowedSeries(media_ref=MediaRef(tmdb_id=1), title="Title 1", added_at=1, kind="show"))
 
-        reader = v1_client(rights=_REQUEST | {Right.ACQUISITION_SEE_OTHERS})
-        titles = [c["title"] for c in reader.get("/acquisition/suggestions").json()["suggestions"]]
+        def titles(reader: TestClient) -> list[str]:
+            return [one["title"] for one in reader.get("/acquisition/suggestions").json()["suggestions"]]
 
-        assert titles == ["Title 2", "Title 3"]
+        assert titles(v1_client(role="admin", server_access="owner")) == ["Title 2", "Title 3"]
+        reader = v1_client(rights=_REQUEST | {Right.ACQUISITION_SEE_OTHERS})
+        assert titles(reader) == ["Title 1", "Title 2", "Title 3"]
 
     def test_the_door_asks_a_session_and_the_request_right(self, v1_client: Callable[..., TestClient]) -> None:
         """No session: 401; without ``acquisition.request``: 403."""

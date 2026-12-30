@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import i18next from "../i18n";
 import { momentOf } from "./clock";
-import { filingDetails, filingLine, filingShare, type FilingProgress } from "./filing-progress";
+import { filingCardLine, filingDetails, filingLine, filingShare, type FilingProgress } from "./filing-progress";
 
 const GIB = 1024 ** 3;
 const NOW = 1790000000000;
@@ -87,5 +87,21 @@ describe("what the pages add under it", () => {
   it("is the folder alone for a medium filed by itself, and for one whose sentence says its place already", () => {
     expect(filingDetails(COPY)).toHaveLength(1);
     expect(filingDetails({ ...COPY, state: "waiting", position: 2, queueLength: 3 })).toHaveLength(1);
+  });
+});
+
+describe("the one line of a card", () => {
+  const line = (over: Partial<FilingProgress>) => filingCardLine({ ...COPY, ...over }, NOW).replace(/[\u00a0\u202f]/g, " ");
+
+  it("counts what is done in the total's unit, and leaves the disk's name to the journey", () => {
+    const begun = { bytesTotal: 39 * GIB, bytesDone: 1021 * (GIB / 1024), etaSeconds: 72 * 60 };
+    expect(line(begun)).toBe("1.0 of 39 GiB (2%), about 1 h 12 left");
+    expect(line({ ...begun, bytesTotal: 1021 * (GIB / 1024), bytesDone: GIB / 2, etaSeconds: 20 }))
+      .toBe("0.5 of 1.0 GiB (50%), nearly done");
+  });
+
+  it("invents no figure of a copy it cannot count, and no time it was not given", () => {
+    expect(line({ bytesDone: null })).not.toMatch(/\d/);
+    expect(line({ etaSeconds: null })).not.toContain("about");
   });
 });

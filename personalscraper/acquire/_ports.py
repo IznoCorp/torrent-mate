@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire._rule_store import _RuleSubStore
     from personalscraper.acquire._stall_watch import ReplacementWithheld, StallMark
     from personalscraper.acquire.desired import ProfileOverride
+    from personalscraper.acquire.download_readings import DownloadReading
     from personalscraper.acquire.ratio_cost import GrabCost, TorrentUpload, UploadPoint, UploadReading
     from personalscraper.acquire.refusals import SearchRefusals
 
@@ -717,6 +718,23 @@ class WatchSubStore(Protocol):
 
 
 @runtime_checkable
+class DownloadReadingsSubStore(Protocol):
+    """Writer + reader for the ``download_reading`` table: what the watcher last read of the downloads."""
+
+    def every(self) -> dict[str, DownloadReading]:
+        """Return every reading, by lower-case hash."""
+        ...
+
+    def get(self, info_hash: str) -> DownloadReading | None:
+        """Return the reading of *info_hash*, or ``None``."""
+        ...
+
+    def settle(self, readings: Iterable[DownloadReading], dropped: Collection[str] = ()) -> None:
+        """Write a cycle's readings and drop those no row holds any more, in one transaction."""
+        ...
+
+
+@runtime_checkable
 class StallWatchSubStore(Protocol):
     """Writer + reader for the ``stall_watch`` table: the reswitch's stall marks (row 647)."""
 
@@ -1325,6 +1343,11 @@ class AcquireStore(Protocol):
         ...
 
     @property
+    def download_readings(self) -> DownloadReadingsSubStore:
+        """``download_reading`` sub-store: what the watcher last read of the downloads (opens on access)."""
+        ...
+
+    @property
     def aired(self) -> AiredSubStore:
         """``aired_episode`` catalog-cache sub-store (opens on access)."""
         ...
@@ -1471,6 +1494,10 @@ class ProvenanceSubStore(Protocol):
         """Take the open rows of a removed folder out of every folder, their journeys kept."""
         ...
 
+    def close_release(self, info_hash: str) -> None:
+        """Take one release out of the folder it shares with others, its journey kept."""
+        ...
+
     def set_scrape_run(self, staging_path: str, *, run_uid: str | None, scraped_at: int) -> None:
         """Stamp the scrape stage + run on everything *staging_path* holds, and re-point it (F3)."""
         ...
@@ -1611,6 +1638,7 @@ __all__ = [
     "RatioSubStore",
     "SeedSubStore",
     "SetAsideSubStore",
+    "DownloadReadingsSubStore",
     "StallWatchSubStore",
     "SuggestionSubStore",
     "SynopsisSubStore",
