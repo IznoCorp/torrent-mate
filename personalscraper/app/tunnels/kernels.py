@@ -1800,13 +1800,19 @@ class EngineKernels:
         """
         from personalscraper.dispatch.begun_copies import drop_filed_copies, videos_of  # noqa: PLC0415 — idem
 
-        try:
-            known = set(videos_of(filed))
-            if isinstance(self.filings, ListedTunnels):
+        gone = videos_of(filed)
+
+        def all_filed(videos: frozenset[str]) -> bool:
+            """Say whether this filing or an earlier one filed each of these videos."""
+            missing = set(videos - gone)
+            if missing and isinstance(self.filings, ListedTunnels):
                 for one in self.filings.listed():
-                    if one.filed_path is not None and Path(one.filed_path).is_dir():
-                        known.update(one.brought_files)
-            drop_filed_copies(self.config, known, self.destruction)
+                    if one.filed_path is not None and not missing.isdisjoint(one.brought_files):
+                        missing -= _still_filed(Path(one.filed_path), one.brought_files)
+            return not missing
+
+        try:
+            drop_filed_copies(self.config, all_filed, self.destruction)
         except Exception as exc:
             log.warning("tunnel.cut_copies_unread", error=str(exc), exc_info=True)
 
@@ -2149,6 +2155,23 @@ def _learn_kind(tunnel: Tunnel, carried: set[tuple[int, int]]) -> None:
         tunnel.season = season
     if tunnel.episode is None and tunnel.kind is TunnelKind.EPISODE and len(carried) == 1:
         tunnel.episode = next(iter(carried))[1]
+
+
+def _still_filed(folder: Path, brought: Iterable[str]) -> set[str]:
+    """Pick the videos a filed journey brought whose very size a file of its folder in the library has.
+
+    Args:
+        folder: The folder it was filed into.
+        brought: The videos, by inode, size and date (``videos_brought``).
+
+    Returns:
+        Those; none when the folder is gone or cannot be read.
+    """
+    try:
+        sizes = {str(one.stat().st_size) for one in folder.rglob("*") if one.is_file()}
+    except OSError:
+        return set()
+    return {video for video in brought if video.split(":")[1] in sizes}
 
 
 def _carried_by(medium: Path) -> tuple[tuple[int, int], ...]:

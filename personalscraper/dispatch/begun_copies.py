@@ -11,7 +11,7 @@ filed, the stage stays, counted among what System says was left behind.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Final
 
@@ -90,12 +90,14 @@ def begun_on(
     return disk, copied
 
 
-def drop_filed_copies(config: Config, filed: Collection[str], destruction: DestructionPort | None) -> int:
+def drop_filed_copies(
+    config: Config, filed: Callable[[frozenset[str]], bool], destruction: DestructionPort | None
+) -> int:
     """Remove the stages of the copies cut short whose medium is filed: every video recorded is one that was.
 
     Args:
         config: The configuration, which names the disks; one that is not mounted is left for a later filing.
-        filed: The videos the filed journeys brought, by what the disk knew them by in the staging.
+        filed: Says whether every one of these videos, by what the disk knew them by in the staging, is filed.
         destruction: The destructive journal, each removal told before and after; ``None`` removes nothing.
 
     Returns:
@@ -114,7 +116,7 @@ def drop_filed_copies(config: Config, filed: Collection[str], destruction: Destr
             # Held while it goes: nobody begins to write it meanwhile, and one being written is not judged.
             with recorded_stage(stage) as files:
                 videos = videos_of(files or {})
-                if not videos or not videos <= frozenset(filed):
+                if not videos or not filed(videos):
                     log.info("dispatch.begun_copy_kept", path=str(stage), recorded=files is not None)
                     continue
                 assert destruction is not None

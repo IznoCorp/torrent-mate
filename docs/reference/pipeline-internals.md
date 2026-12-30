@@ -167,8 +167,8 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   disk that holds a stage whose record names this very medium's videos is taken, when what is copied there and what is
   free make the room needed. Otherwise the medium is copied whole to the disk picked, and once a tunnel has filed it the
   stage left behind is removed, journalled, intent first. The proof is the record: every video it names is one a filing
-  just took out of the staging, or one a filed journey brought (`Tunnel.brought_files`: inode, size, date), so a disk
-  that was away is cleaned at the first filing after its return. A stage with no record, one being written, or one with
+  just took out of the staging, or one a filed journey brought (`Tunnel.brought_files`: inode, size, date) and whose
+  size a file of its library folder still has, so a disk that was away is cleaned at the first filing after its return. A stage with no record, one being written, or one with
   a video nobody filed stays, counted in System.
 - **A journey cut in its ingest or its sort goes on.** The ingest's copy keeps a note beside its temporary place,
   `.ingest_copy_<digest>`, locked while it runs: the next copy removes the place the note names and starts again, and

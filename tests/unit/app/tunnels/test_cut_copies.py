@@ -189,7 +189,7 @@ def test_what_is_copied_is_room_the_disk_has(
 ) -> None:
     """The disk's free space alone is a little under what the show needs, and its half is there."""
     free.clear()
-    free["disk1"] = 1200 / 1e9
+    free["disk1"] = 1800 / 1024**3
 
     assert run("a") is TunnelRunOutcome.DONE
     assert _filed(disk) == [1000]
@@ -261,7 +261,7 @@ def test_a_half_copy_nothing_proves_is_kept(
     elif doubt == "another-release":
         video = config.paths.staging_dir / "002-TVSHOWS" / "Drift (2020)" / _VIDEO
         video.unlink()
-        video.write_bytes(b"1" * 1000)
+        video.write_bytes(b"1" * 1001)
 
     if doubt == "being-written":
         with holding_copy(cut, resumes=True):
@@ -270,5 +270,5 @@ def test_a_half_copy_nothing_proves_is_kept(
     else:
         assert run("a") is TunnelRunOutcome.DONE
 
-    assert _filed(second) == [1000] and (cut / _VIDEO).stat().st_size == 500
+    assert _filed(second) == [1001 if doubt == "another-release" else 1000] and (cut / _VIDEO).stat().st_size == 500
     assert [path for path, _ in journal if path == str(cut)] == []
