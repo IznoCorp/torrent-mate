@@ -525,6 +525,32 @@ def lines_beginning(db_path: Path, *, op: str, actor: str, prefix: str) -> list[
     return [(float(ts), str(path), str(detail)) for ts, path, detail in rows]
 
 
+def filings_and_moves(db_path: Path) -> list[tuple[float, str, str, str | None]]:
+    """Read the lines a dispatch left on the folders it completed or replaced, and every move, oldest first.
+
+    Args:
+        db_path: Path to ``app.db``.
+
+    Returns:
+        ``(ts, op, path, detail)`` for each; a filing announced or stopped is among them, its detail says so.
+
+    Raises:
+        sqlite3.Error: The journal could not be read.
+    """
+    conn = connect_read_only(db_path, isolation_level=None)
+    try:
+        return [
+            (float(ts), str(op), str(path), detail)
+            for ts, op, path, detail in conn.execute(
+                "SELECT ts, op, path, detail FROM destructive_op"
+                " WHERE op = ? OR (actor = 'dispatch' AND op IN (?, ?)) ORDER BY ts, id",
+                (OP_MOVE, OP_OVERWRITE, OP_METADATA_REFRESH),
+            )
+        ]
+    finally:
+        conn.close()
+
+
 def folders_deleted_since(db_path: Path, since: float) -> dict[Path, float]:
     """The folders and files a person's or a command's deletion took since a moment, each with the last time it did.
 
@@ -862,6 +888,7 @@ __all__ = [
     "UNKNOWN_PREFIX",
     "JournalEntry",
     "carry_destruction_row",
+    "filings_and_moves",
     "journal_reachable",
     "read_page",
     "record_destruction",
