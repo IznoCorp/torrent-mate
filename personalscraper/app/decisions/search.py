@@ -23,7 +23,7 @@ from functools import partial
 from typing import TYPE_CHECKING, cast
 
 from personalscraper.logger import get_logger
-from personalscraper.scraper._match_score import without_qualifier
+from personalscraper.scraper.confidence import without_qualifier
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.search_ranking import TvProvidersFailed, gather_tv_candidates, rank_search_results
 from personalscraper.text_utils import media_processor

@@ -44,6 +44,7 @@ from personalscraper.scraper._match_score import (
     _significant_tokens,
     _superstring_penalty,
     score_match,
+    without_qualifier,
 )
 from personalscraper.scraper._match_tv import (
     SEASON_VETO_BYPASS,
@@ -73,6 +74,7 @@ __all__ = [
     "MatchResult",
     # Shared scoring primitives
     "score_match",
+    "without_qualifier",
     "_score_result",
     "_superstring_penalty",
     "_significant_tokens",
