@@ -76,6 +76,7 @@ from personalscraper.app.library.plex_gone import PlexGone
 from personalscraper.app.store.begun_deletion_repository import BegunDeletion, BegunEntry, BegunFolder
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import hold
+from personalscraper.app.supervisor.act_end import ends_a_deletion
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.launcher import RUN_UID_ENV
 from personalscraper.conf.environment import StoreName, is_sandboxed, store_path
@@ -1166,6 +1167,9 @@ class LibraryDeletion:
     def _ended(self, row: int | None) -> None:
         """Forget a deletion written down: its process saw it to its end.
 
+        ONE THAT RAN UNDER AN ACT STAYS UNTIL THE ACT SAYS ITS END: a process that dies in between would leave the act
+        without one, and nothing to read it back from (:mod:`~.cut_short` forgets it).
+
         Args:
             row: Its row, if any; one that stays is settled at the next look, which finds nothing left to do.
         """
@@ -1173,7 +1177,11 @@ class LibraryDeletion:
             return
         try:
             with self._opened_store() as store:
-                store.begun_deletions.forget(row)
+                uid = os.environ.get(RUN_UID_ENV)
+                if uid and ends_a_deletion(store.runs.get(RunUid(uid))):
+                    store.begun_deletions.end(row)
+                else:
+                    store.begun_deletions.forget(row)
         except Exception:  # never the deletion's failure
             log.warning("app.library.begun_deletion_not_forgotten", exc_info=True)
 

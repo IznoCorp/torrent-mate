@@ -74,8 +74,9 @@ class QueuedActModel(ContractModel):
             the way. ``None`` before.
         reason: Why it was kept (a ``LibraryDeletion`` reason) or refused (a refusal's code); on ``interrupted``,
             ``internal`` when it failed on the way, ``library.deletion_cut_short`` for a deletion whose process
-            stopped with something of what was to go still there; on ``done``, a code when there was nothing left to do.
-            ``None`` otherwise.
+            stopped with something of what was to go still there, ``library.deletion_unproven`` for one whose process
+            stopped before it said its end, when the journal and the disks do not both show it whole; on ``done``, a
+            code when there was nothing left to do. ``None`` otherwise.
         correction_block: On ``library.correction_refused``, why the file cannot be renamed, as its preview says it.
         owed_until: On ``seed_owed``, when the seeding is met.
         tracker: On ``seed_rules_unwritten``, the tracker.

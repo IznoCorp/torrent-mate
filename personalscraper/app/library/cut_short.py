@@ -23,6 +23,10 @@ only empty folders removed. A disk that is away or cannot be read settles nothin
 A file that came since the deletion began says the medium was filed again: the folder is then left as it is, and the
 former videos still in it are said.
 
+A deletion seen to its end whose act never said so (its process died in between) is read back, nothing touched: the act
+is done when the journal's last line of each folder says it whole, and neither the disks nor the index hold a former
+file; else it stays interrupted, with its reason.
+
 The supervisor looks at each watch cycle, and the web process as it starts: either may be the one that is down.
 """
 
@@ -46,7 +50,7 @@ from personalscraper.app.library.deletion import TOMBSTONE_REASON
 from personalscraper.app.library.identity import Provider, parse_media_ref
 from personalscraper.app.library.listing import on_a_mounted_volume, open_reader
 from personalscraper.app.store.begun_deletion_repository import BegunDeletion, BegunEntry, BegunFolder
-from personalscraper.app.supervisor.act_end import CUT_SHORT, ActEnd, ActResult
+from personalscraper.app.supervisor.act_end import CUT_SHORT, UNPROVEN, ActEnd, ActResult, ends_a_deletion
 from personalscraper.app.supervisor.events import RunSettled
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import (
@@ -68,7 +72,7 @@ from personalscraper.indexer.destructive_journal import (
     OP_DELETE,
     PARTIAL_PREFIX,
     intent_is_open,
-    named_since,
+    last_deletion_since,
 )
 from personalscraper.indexer.events import LibraryItemsDeleted
 from personalscraper.indexer.folder_identity import names_another_medium
@@ -88,9 +92,6 @@ LEAVINGS_LOOKS: Final = 5
 
 #: How long between two of them, seconds: a file another program holds is let go meanwhile.
 LEAVINGS_WAIT_S: Final = 600.0
-
-#: The acts whose end this says: any other request that deletes (a maintenance command) has its own.
-_DELETIONS: Final = frozenset({ActVerb.DELETE_LIBRARY, ActVerb.KEEP_FOLDER})
 
 
 @dataclass(frozen=True)
@@ -240,11 +241,19 @@ class _Settling:
         """
         begun = self._begun
         request = None if begun.act_uid is None else self._store.runs.get(RunUid(begun.act_uid))
+        said = None if request is None else ActEnd.of(request)
+        if begun.ended and (request is None or (said is not None and said.said)):
+            assert begun.id is not None  # read from its row
+            self._store.begun_deletions.forget(begun.id)  # as nearly always: its process said its act's end
+            return
         if request is not None and request.state is not RequestState.SETTLED:
             raise _Later("its act is not settled yet")
         if is_index_held(self._deletion._index_db):
             raise _Later("the index is held")
         found = [self._look(one) for one in begun.folders]
+        if begun.ended:
+            self._read_back(request, found)
+            return
         left = sum(one.videos_left for one in found)
         came = any(one.came for one in found)
         untouched = not came and all(one.kept == one.begun.videos for one in found) and any(one.kept for one in found)
@@ -269,12 +278,7 @@ class _Settling:
                 )
                 raise _Later(f"files stay in {', '.join(str(one.begun.folder) for one in stuck)}")
         self._close_intents(found)
-        with self._store.immediate():
-            ended = self._say(request, self._end(found, stuck))
-            assert begun.id is not None  # read from its row
-            self._store.begun_deletions.forget(begun.id)
-        if ended is not None:
-            self._deletion._bus.emit(ended)
+        self._conclude(request, self._end(found, stuck))
         log.warning(
             "app.library.deletion_cut_short_settled",
             title=begun.title,
@@ -286,6 +290,65 @@ class _Settling:
             folders_stay=[str(one.begun.folder) for one in stuck],
             rows_removed=removed,
         )
+
+    def _read_back(self, request: RunRequest | None, found: Sequence[_Found]) -> None:
+        """Say how an act ended whose process died once its deletion was over: read, never guessed, and nothing deleted.
+
+        Args:
+            request: The act, settled without an end.
+            found: What the folders hold now.
+
+        Raises:
+            _Later: The index still holds a file that is gone.
+        """
+        gone = [path for one in found for path in one.gone]
+        self._deletion._owe_plex(gone)
+        self._retire(found)
+        self._deletion._bus.emit(LibraryItemsDeleted(media_count=1))
+        self._tell_folders(found)
+        self._deletion._tell_plex_apart(gone)
+        # GONE WHOLE BY THE JOURNAL, what a folder holds now came after it: it is no leaving of this deletion.
+        whole = [one for one in found if self._is_whole(one.begun.folder)]
+        stay = [one for one in found if one.there and not one.kept and not one.came and one not in whole]
+        end = self._end(found, stay)
+        if end.result is ActResult.DONE and len(whole) < len(found):
+            end = ActEnd(ActResult.INTERRUPTED, UNPROVEN)
+        self._conclude(request, end)
+        log.warning(
+            "app.library.deletion_end_read_back",
+            title=self._begun.title,
+            provider=self._begun.provider,
+            provider_id=self._begun.provider_id,
+            result=end.result.value,
+            code=end.code,
+        )
+
+    def _is_whole(self, folder: Path) -> bool:
+        """Whether the journal's last line of this deletion on a folder says that it went whole.
+
+        Args:
+            folder: The folder.
+
+        Returns:
+            Whether it does; an intent, a failure or a removal in part is no whole one.
+        """
+        begun = self._begun
+        last = last_deletion_since(self._app_db, path=folder, actor=begun.actor, since=begun.begun_at)
+        return last == self._detail
+
+    def _conclude(self, request: RunRequest | None, end: ActEnd) -> None:
+        """Say the end and forget the deletion, together.
+
+        Args:
+            request: The request it ran under, settled.
+            end: How it ended.
+        """
+        with self._store.immediate():
+            ended = self._say(request, end)
+            assert self._begun.id is not None  # read from its row
+            self._store.begun_deletions.forget(self._begun.id)
+        if ended is not None:
+            self._deletion._bus.emit(ended)
 
     def _look(self, begun: BegunFolder) -> _Found:
         """Read what one folder holds now.
@@ -468,7 +531,9 @@ class _Settling:
                 continue
             # A ROW WHOSE FOLDERS THE JOURNAL NAMES IS TRACED BY THEM; one that went with none has a line of its own.
             named = any(
-                named_since(self._app_db, path=one.begun.folder, actor=begun.actor, since=begun.begun_at) for one in its
+                last_deletion_since(self._app_db, path=one.begun.folder, actor=begun.actor, since=begun.begun_at)
+                is not None
+                for one in its
             )
             journal = None if named else self._deletion._journal
             removed += remove_items(index_db, [item], journal=journal, actor=begun.actor, reason=TOMBSTONE_REASON)
@@ -548,7 +613,7 @@ class _Settling:
             The event that has the pages read it again; ``None`` when nothing was said.
         """
         begun, now = self._begun, time.time()
-        if request is not None and request.kind is RunKind.ACT and request.hand_act.verb in _DELETIONS:
+        if request is not None and ends_a_deletion(request):
             self._store.runs.say_end_again(request.uid, end.to_json(), end.settlement, now)
             return RunSettled(uid=request.uid, kind=RunKind.ACT, settlement=end.settlement)
         if end.result is ActResult.DONE:
