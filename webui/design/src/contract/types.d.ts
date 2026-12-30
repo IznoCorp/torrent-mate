@@ -7490,7 +7490,7 @@ export interface operations {
                         queued: boolean;
                         /** @description the uid of the request answering the ask, which becomes the run to follow once the supervisor admits it. Null when the ask queued no request: a season already being recovered that the ask did not turn on, or a request the supervisor refused. */
                         runUid: string | null;
-                        /** @description true when a live recovery of that season was already running and this ask queued nothing more — the engine answers it with a 200 (`acquisition_seasons.py`); false when this ask started it (201). */
+                        /** @description true when that season is on its way, or its search is queued or running, and this ask queued nothing more: answered with a 200. False when this ask started its search (201), a season already asked whose last search ended with nothing included. */
                         reused: boolean;
                     };
                 };
@@ -7510,7 +7510,7 @@ export interface operations {
                         queued: boolean;
                         /** @description the uid of the request answering the ask, which becomes the run to follow once the supervisor admits it. Null when the ask queued no request: a season already being recovered that the ask did not turn on, or a request the supervisor refused. */
                         runUid: string | null;
-                        /** @description true when a live recovery of that season was already running and this ask queued nothing more — the engine answers it with a 200 (`acquisition_seasons.py`); false when this ask started it (201). */
+                        /** @description true when that season is on its way, or its search is queued or running, and this ask queued nothing more: answered with a 200. False when this ask started its search (201), a season already asked whose last search ended with nothing included. */
                         reused: boolean;
                     };
                 };

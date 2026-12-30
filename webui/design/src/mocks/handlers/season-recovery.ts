@@ -87,7 +87,7 @@ function absorbInto(season: QueueCard): number {
  * the episodes of that season it covers.
  *
  * ONE ITEM, ONE CARD: a second ask queues nothing more and says so — `reused`,
- * the engine's own answer (a 200 there).
+ * the engine's own answer (a 200 there) — unless its last search ended with nothing.
  *
  * @param card The season's card, as the ask composes it.
  * @returns Whether a live recovery of that season was already there.
@@ -101,6 +101,14 @@ export function recoverSeason(card: QueueCard): { reused: boolean } {
     && isSeason(one) && one.season === card.season);
   let reused = true;
   for (const list of FLIGHT_LISTS) {
+    // ONE SEARCHED IN VAIN IS SEARCHED AGAIN, on its own card: nothing brought it.
+    const inVain = state[list].find((one) => one.title === card.title && isSeason(one) && one.season === card.season
+      && one.foundNothing === true);
+    if (inVain !== undefined) {
+      delete inVain.foundNothing;
+      reused = false;
+      continue;
+    }
     if (holds(state[list])) continue;
     state[list] = [card, ...state[list]];
     reused = false;
