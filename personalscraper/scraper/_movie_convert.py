@@ -60,7 +60,7 @@ def _media_details_to_movie_data(details: MediaDetails) -> dict[str, Any]:
     until they migrate.
 
     Mapping:
-    - title / original_title / overview → top-level fields
+    - title / original_title / original_language / overview → top-level fields
     - release_date, else the first of January of year → ``release_date``
     - genres + genre_ids → ``genres: [{"id", "name"}]`` zipped
     - rating → ``vote_average``
@@ -105,6 +105,7 @@ def _media_details_to_movie_data(details: MediaDetails) -> dict[str, Any]:
         "id": pid,
         "title": details.title,
         "original_title": details.original_title,
+        "original_language": details.original_language,
         "name": details.title,  # alias for code paths that branch on TV-style "name"
         "original_name": details.original_title,
         "overview": details.overview,

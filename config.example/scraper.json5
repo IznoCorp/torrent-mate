@@ -18,8 +18,9 @@
     // (concatenated with the number: "Episode 8"). Also used when a phantom-season remap fails.
     episode_default_name: "Episode",
 
-    // Preferred language for artwork selection (ISO 639-1).
-    artwork_language: "en",
+    // Language of the posters. "original": the medium's own (a French poster for a French film), then
+    // English, French, no text. Or an ISO 639-1 code, for every medium alike.
+    artwork_language: "original",
   },
 
   // Ingest step tunables.

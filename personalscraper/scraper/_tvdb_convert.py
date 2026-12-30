@@ -21,11 +21,12 @@ from typing import TYPE_CHECKING, Any, cast
 from requests import RequestException
 
 from personalscraper.api._contracts import ApiError, CircuitOpenError, MediaType
-from personalscraper.api.metadata._base import MediaDetails
+from personalscraper.api.metadata._base import MediaDetails, original_language_of
 from personalscraper.api.metadata._tvdb_parsers import map_language, parse_origin_countries
 from personalscraper.api.metadata.registry._errors import UnknownProviderError
 from personalscraper.logger import get_logger
 from personalscraper.scraper._movie_convert import credits_of
+from personalscraper.scraper.image_sources import as_artwork
 from personalscraper.scraper.models import ScraperExternalIds
 
 if TYPE_CHECKING:
@@ -176,11 +177,14 @@ def _tvdb_series_to_show_data(
     if isinstance(tvdb_data, MediaDetails):
         # api-unify path — read the typed model directly.
         display_name = tvdb_data.title
+        original_language = tvdb_data.original_language
         original_name = tvdb_data.original_title or tvdb_data.default_title or tvdb_data.title
         overview_text = tvdb_data.overview
         status_name = ""  # MediaDetails does not preserve TVDB ``status.name``.
         content_ratings_results: list[dict[str, str]] = []
-        seasons = [{"season_number": s.season_number, "poster_path": s.poster_url} for s in tvdb_data.seasons]
+        seasons: list[dict[str, Any]] = [
+            {"season_number": s.season_number, "poster_path": s.poster_url} for s in tvdb_data.seasons
+        ]
         genres = [{"name": g} for g in tvdb_data.genres if g]
         genre_ids = list(tvdb_data.genre_ids)
         origin_country = list(tvdb_data.origin_countries)
@@ -195,6 +199,7 @@ def _tvdb_series_to_show_data(
             external_ids_typed["imdb_id"] = _resolved_imdb_id
     else:
         # Legacy dict path — preserved for tests + rare callers.
+        original_language = original_language_of(tvdb_data.get("originalLanguage"))
         status_raw = tvdb_data.get("status", {})
         status_name = status_raw.get("name", "") if isinstance(status_raw, dict) else str(status_raw)
 
@@ -249,9 +254,10 @@ def _tvdb_series_to_show_data(
         if _resolved_imdb_id:
             external_ids_typed["imdb_id"] = _resolved_imdb_id
 
-    # Fetch TVDB artworks via the typed API when a client is provided.
+    # Fetch TVDB artworks via the typed API when a client is provided: the show's, and each season's.
     posters: list[dict[str, Any]] = []
     backdrops: list[dict[str, Any]] = []
+    season_posters: dict[int | None, list[dict[str, Any]]] = {}
     if tvdb_client is not None:
         try:
             all_artworks = tvdb_client.get_artwork_urls(str(tvdb_id), media_type=MediaType.TV)
@@ -265,13 +271,19 @@ def _tvdb_series_to_show_data(
                 for a in all_artworks
                 if a.type == "backdrop" and a.url
             ]
+            for a in all_artworks:
+                if a.type == "season_poster" and a.url:
+                    season_posters.setdefault(a.season, []).append(as_artwork(a))
         except Exception as exc:  # noqa: BLE001 — artwork fetch is best-effort
             log.warning("tvdb_artwork_fetch_failed", tvdb_id=tvdb_id, error=str(exc))
+    for season in seasons:
+        season["posters"] = season_posters.get(season["season_number"], [])
 
     return {
         "id": _resolved_tmdb_id,  # Cross-ref TMDB id (0 when none) — NFO-only, never queried
         "name": display_name,
         "original_name": original_name,
+        "original_language": original_language,
         "overview": overview_text,
         "status": status_name,
         "genres": genres,

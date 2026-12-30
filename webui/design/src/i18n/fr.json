@@ -458,6 +458,7 @@
       "library.audio.profile_priority": "L'ordre de préférence des pistes audio : multi, vf, vostfr, vo.",
       "library.subtitles.required_languages": "Les sous-titres exigés, en code ISO ; leur absence est une erreur.",
       "library.encoding_rules": "Des règles d'encodage propres à certains médias, par exemple l'animation.",
+      "scraper.artwork_language": "La langue des affiches des films, des séries et des saisons. « Langue d'origine du média » : une affiche française pour un film français, américaine pour un film américain ; à défaut, et pour les images de fond : anglais, puis français, puis sans texte. Une affiche déjà en place n'est pas remplacée.",
       "acquire.db_path": "La base des acquisitions. Vide : elle est placée dans le dossier des données.",
       "acquire.accepted_audio": "La bande son qu'une release doit porter pour être retenue, quand le profil de qualité n'en fixe aucune. Trois mots seulement sont acceptés : VF, piste française (VF, MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH, FRENCH) ; VOSTFR, sous-titres français ; VO, version originale.",
       "acquire.max_release_size_gb": "Aucune release plus lourde n'est prise, ni par le moteur ni quand vous en choisissez une vous-même. Une release dont le tracker n'indique pas la taille est refusée aussi. En gigaoctets décimaux : 15 Go valent 13,97 Gio, l'unité des tailles affichées. Vide : aucune limite.",
@@ -603,6 +604,11 @@
           "movie": "Films",
           "tv": "Séries",
           "both": "Films et séries"
+        },
+        "artwork_language": {
+          "original": "Langue d'origine du média",
+          "fr": "Français",
+          "en": "Anglais"
         }
       }
     },

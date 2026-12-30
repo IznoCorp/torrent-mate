@@ -68,6 +68,13 @@ describe("a setting that takes a value among few", () => {
     expect(field({ ...CODEC, raw: "zzz" })).toContain('<option value="zzz" selected="">zzz</option>');
   });
 
+  it("words the languages of the posters, the medium's own among them", () => {
+    const html = field({ file: "scraper", key: "scraper.artwork_language", type: "text", raw: "original", choices: ["original", "fr", "en"] } as Setting);
+
+    expect(html).toContain('<option value="original" selected="">Langue d&#x27;origine du média</option>'); // french-ok: rendered
+    expect(html).toContain('<option value="fr">Français</option>'); // french-ok: rendered
+  });
+
   it("refuses another where it is typed", () => {
     expect(refusalOf(CODEC, "zzz")?.key).toBe("settings.field.notAnOption");
     expect(refusalOf(GENRE, "nimporte")?.key).toBe("settings.field.notAnOption");

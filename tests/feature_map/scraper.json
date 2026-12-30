@@ -50,6 +50,7 @@
         "tests/dispatch/test_real_images.py::test_a_person_s_poster_stays_when_the_film_is_filed_again",
         "tests/dispatch/test_real_images.py::test_a_person_s_posters_stay_when_an_episode_is_filed",
         "tests/dispatch/test_real_images.py::test_a_replaced_film_keeps_its_real_poster",
+        "tests/scraper/test_poster_own_language.py::test_a_film_s_poster_is_in_its_own_language",
         "tests/scraper/test_reliable_images.py::test_a_banner_is_no_poster",
         "tests/scraper/test_reliable_images.py::test_a_broken_season_poster_needs_a_rescrape_though_the_poster_is_there",
         "tests/scraper/test_reliable_images.py::test_a_film_nobody_has_a_poster_for_gets_one_of_its_video",

@@ -45,6 +45,7 @@ from personalscraper.api.metadata._contracts import (
     VideoProvider,
 )
 from personalscraper.api.metadata._tvdb_parsers import (
+    aired_seasons,
     map_language,
     parse_artworks,
     parse_media_details,
@@ -773,14 +774,19 @@ class TVDBClient(
             media_type: "movie" or "tv".
 
         Returns:
-            List of ArtworkItem, the posters of a show's seasons left out.
+            List of ArtworkItem: the medium's own, then each season's as ``season_poster``, by the aired order.
         """
         # TVDB v4 endpoints: /movies/{id}/extended and /series/{id}/extended.
         # "tv" → "series" — naive pluralization (/tvs/) returns 400.
         endpoint = "series" if media_type == "tv" else "movies"
         raw = self._get_dict(f"/{endpoint}/{media_id}/extended")
-        # A season's own posters are listed among the show's: none of them is the show's poster.
-        return parse_artworks([one for one in raw.get("artworks") or [] if not one.get("seasonId")])
+        # A season's own images are listed among the show's: none of them is the show's, and its posters alone serve.
+        listed = raw.get("artworks") or []
+        items = parse_artworks([one for one in listed if not one.get("seasonId")])
+        for number, record in aired_seasons(raw).items():
+            of_season = [one for one in listed if one.get("seasonId") and one["seasonId"] == record.get("id")]
+            items += [one for one in parse_artworks(of_season, season=number) if one.type == "season_poster"]
+        return items
 
     def find_movie_id(self, remote_ids: Mapping[str, str]) -> str | None:
         """Find the film TVDB lists under another provider's id.
