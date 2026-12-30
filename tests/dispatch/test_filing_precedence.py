@@ -1461,13 +1461,13 @@ def test_the_special_in_place_must_be_known_too(config: Config, disk: Path, tmp_
 
 def test_a_new_version_of_the_same_special_replaces_it(config: Config, disk: Path, tmp_path: Path) -> None:
     """Two releases, one title in the same words: the last arrival replaces, whatever the provider's title is."""
-    coulisses = "S00E02 - Les coulisses"
-    held = {f"{coulisses}.mkv": b"old", f"{coulisses}.nfo": _released("Silo.S00E02.The.Making.Of.1080p.WEB-GRP.mkv")}
+    filed_as = "S00E02 - Les coulisses"
+    held = {f"{filed_as}.mkv": b"old", f"{filed_as}.nfo": _released("Silo.S00E02.The.Making.Of.1080p.WEB-GRP.mkv")}
     again = _released("Silo.S00E02.the.making.of.MULTi.2160p.WEB.H265-OTHER.mkv")
 
-    in_place = _met(config, disk, tmp_path, held, {f"{coulisses}.mkv": b"arrived", f"{coulisses}.nfo": again})
+    in_place = _met(config, disk, tmp_path, held, {f"{filed_as}.mkv": b"arrived", f"{filed_as}.nfo": again})
 
-    assert _specials_in(in_place) == {f"{coulisses}.mkv": b"arrived"}
+    assert _specials_in(in_place) == {f"{filed_as}.mkv": b"arrived"}
 
 
 @pytest.mark.parametrize("released", ["Silo.S00E02.2160p.WEB-OTHER.mkv", "S00E02.mkv"], ids=["release", "number"])
