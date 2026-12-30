@@ -32,6 +32,7 @@ import { useGrabNextSearch, useTriggerOff } from "./queries";
 import { triggerHolds } from "./trigger-wait";
 import { IndexedRows } from "../../ui/indexed-rows";
 import { Disclosure } from "../../ui/disclosure";
+import { removalMedium } from "../../lib/staged-removal";
 import { STAGED_MEDIUM, carriedMedium, useAcquisitionQueue, useStaging } from "../../lib/queue";
 import { FOLLOW_KEY, JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids";
 import { followKeyOf } from "../../lib/follow-key";
@@ -104,6 +105,8 @@ export function TodoTab(): ReactElement {
   // AN ACT ON THE CARD'S FOLDER CARRIES THE CARD'S OWN STAGED MEDIUM beside its verb (row 106): two
   // cards share a title, and a verb re-finding its card by title could reach the other's folder.
   const onFolder = (card: QueueCard) => ({ [`data-${STAGED_MEDIUM}`]: carriedMedium(card.mediaId) });
+  // A REMOVAL NAMES THE FOLDER ITS CARD'S FILES ARE IN, a later journey's included, and the journey beside it.
+  const onRemoval = (card: QueueCard) => ({ [`data-${STAGED_MEDIUM}`]: carriedMedium(removalMedium(card)) });
   // A TUNNEL'S ACT CARRIES THE CARD'S OWN JOURNEY beside its verb (served-state P1): the tunnel's key the
   // card served, never found again by the title two cards share. A CARD NO TUNNEL CARRIES YET (`journeyId`
   // null) is not offered the act — no title stands in for the key.
@@ -129,7 +132,7 @@ export function TodoTab(): ReactElement {
         // NO FOLDER, NOTHING TO SET ASIDE: the act is not offered where it could only refuse. A FOLDER NOT FOUND since a
         // step was cut short, or what is no medium and stays where it is, leaves the journey itself to give up.
         ...(abandonedInPlace(card) ? ofJourney(card, { label: t("screens.acquisition.abandonFoot"), attributes: { "data-lost-abandon": card.title, ...onJourney(card) } }) : []),
-        ...(card.mediaId == null || abandonedInPlace(card) ? [] : [{ label: t("screens.acquisition.abandonFoot"), attributes: { "data-journey-abandon": card.title, ...onFolder(card) } }]),
+        ...(removalMedium(card) === null || abandonedInPlace(card) ? [] : [{ label: t("screens.acquisition.abandonFoot"), attributes: { "data-journey-abandon": card.title, ...onRemoval(card), ...onJourney(card) } }]),
       ], card, rights);
     // NOTHING FOUND, NOTHING TO CONFIRM: « Corriger » looks the item up again, « Revérifier »
     // runs the Plex check again, and « Abandonner » is the way out when Plex never shows it.
@@ -258,7 +261,7 @@ export function TodoTab(): ReactElement {
                           },
                           {
                             label: t("screens.acquisition.deleteFoot"),
-                            attributes: { "data-staging-delete": card.title, ...onFolder(card) },
+                            attributes: { "data-staging-delete": card.title, ...onRemoval(card), ...onJourney(card) },
                           },
                         ],
                         card,
