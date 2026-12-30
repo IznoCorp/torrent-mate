@@ -314,8 +314,8 @@ of another show is not handled, and the form says so.
 ## What the filed media still miss
 
 `app/owed/` (migration 045, tables `owed`, `owed_lane`, `owed_look`), run hourly by the `owed-retry` job. A medium filed
-without its trailer, or a show filed under another language's episode titles, is tried again where it is filed until it
-comes or its tries end.
+without its trailer, a show filed under another language's episode titles, or a poster filed in another language than the
+medium's because a provider was down, is tried again where it is filed until it comes or its tries end.
 
 - **A kind** (`OwedKind`, listed in `kinds.py`) says how to obtain one thing, and how the disk shows that it is missing. What
   the disk does not show is noted at the filing (`personalscraper/owed.py`, `note_owed`). Adding a kind is one entry: the job,
@@ -327,7 +327,8 @@ comes or its tries end.
 - **Tried**: four tries a pass at most, two of them for the backlog, spaced (about 48 a day for the backlog). The medium's
   folder is held as a filing holds it (tunnel lock, then library lock), for the writes alone when the kind downloads (trailer,
   images): a filing never waits behind a download, and what is missing is looked at again once the folder is held. Nothing is
-  tried while a writer runs or the folder is in use, nor when the folder's own sheet names another medium. A real file there is never replaced.
+  tried while a writer runs or the folder is in use, nor when the folder's own sheet names another medium. A real file there is never replaced,
+  but the poster the filing itself noted (`poster_language`), told by its content.
 - **Refused by its disk** (`BLOCKED`: no room, no right, folder or disk away): the medium waits an hour, no try is spent and its
   place in the pass goes to the next. After a disk with no room, the other media it holds are left for the next pass. A folder
   that went away during a try is never taken for one that lacks nothing.

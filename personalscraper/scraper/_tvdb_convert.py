@@ -258,6 +258,8 @@ def _tvdb_series_to_show_data(
     posters: list[dict[str, Any]] = []
     backdrops: list[dict[str, Any]] = []
     season_posters: dict[int | None, list[dict[str, Any]]] = {}
+    # Not answered is not « none »: the pass that asks again for a poster reads which it was.
+    unanswered: str | None = None
     if tvdb_client is not None:
         try:
             all_artworks = tvdb_client.get_artwork_urls(str(tvdb_id), media_type=MediaType.TV)
@@ -276,8 +278,9 @@ def _tvdb_series_to_show_data(
                     season_posters.setdefault(a.season, []).append(as_artwork(a))
         except Exception as exc:  # noqa: BLE001 — artwork fetch is best-effort
             log.warning("tvdb_artwork_fetch_failed", tvdb_id=tvdb_id, error=str(exc))
+            unanswered = type(exc).__name__
     for season in seasons:
-        season["posters"] = season_posters.get(season["season_number"], [])
+        season["posters"] = None if unanswered else season_posters.get(season["season_number"], [])
 
     return {
         "id": _resolved_tmdb_id,  # Cross-ref TMDB id (0 when none) — NFO-only, never queried
@@ -299,6 +302,6 @@ def _tvdb_series_to_show_data(
         "external_ids": external_ids_typed,
         "content_ratings": {"results": content_ratings_results},
         "seasons": seasons,
-        "images": {"posters": posters, "backdrops": backdrops},
+        "images": {"posters": posters, "backdrops": backdrops, "unanswered": unanswered},
         "aggregate_credits": credits_of(tvdb_data) if isinstance(tvdb_data, MediaDetails) else {"cast": []},
     }

@@ -210,7 +210,9 @@ One chain for films, shows, seasons and episodes (`scraper/artwork.py`, `scraper
    the order is the settings' of before: English, French, no text, any other. A season takes its own poster in that
    language, then the provider's pick for it, then the show's. Backgrounds are not concerned. The codes of the two
    providers are folded onto one (`image_sources.one_language`): `fra`, `cn` (Cantonese, whose posters TMDB lists as
-   `zh`), `nb`, `xx` (no language);
+   `zh`), `nb`, `xx` (no language). A provider that does not answer at that moment leaves a poster in another language:
+   the medium, or the season, is owed its own (`poster_language`, `app/owed/poster_language.py`), which takes the place of
+   that very file once it comes. A poster in place before, or put there since, never moves;
 3. a frame of the video (`scraper/video_frame.py`, ffmpeg), which carries the application's mark in a JPEG comment: a real
    image replaces it at the next scrape or repair.
 

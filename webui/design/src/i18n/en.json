@@ -3549,6 +3549,7 @@
         "settleNo": "It is not there",
         "draftSince": "draft on {{tracker}} since {{date}}",
         "draftDetail": "Nothing is public. The files are already shared: you can publish it from the site.",
+        "publicationCorrected": "This title was corrected after this publication: its page on {{tracker}} may describe the former one. TorrentMate changes nothing there: correct it on the site, or ask for its removal there.",
         "draftCorrected": "This title was corrected after this draft was written: it may describe the former one. Do not publish it: delete it, then prepare a new one.",
         "draftSee": "See on {{tracker}}",
         "draftPublished": "I published it",
@@ -6761,6 +6762,12 @@
       "noneFound": "No episode title found in this language, next try {{when}}.",
       "noneFoundEnded": "No episode title found in this language.",
       "failedEnded": "The episode titles could not be read again."
+    },
+    "poster_language": {
+      "coming": "Poster in the original language to come, next try {{when}}.",
+      "noneFound": "No poster found in the original language, next try {{when}}.",
+      "noneFoundEnded": "No poster found in the original language.",
+      "failedEnded": "The poster in the original language could not be fetched."
     },
     "poster": {
       "coming": "Poster to come, next try {{when}}.",

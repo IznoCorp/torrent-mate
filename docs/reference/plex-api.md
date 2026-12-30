@@ -322,8 +322,10 @@ after 15 minutes. A sandbox does it under its own roots alone.
 
 A person's choice wins. A match confirmed on the card passes at every later filing of the medium while Plex shows it.
 Plex does not say whether a match was made by hand, so none is sent over an item that was there before the filing
-(`addedAt`, which it keeps when the file is replaced), nor on « Revérifier »: the card asks. A correction made in the
-application is the later choice, and is sent.
+(`addedAt`, which it keeps when the file is replaced), nor on « Revérifier »: the card asks. For an item the filing
+brought, the check keeps how Plex first showed it, matched to nothing included (`tunnel.plex_first_match`, migration
+050): another match since, that the application did not send, is taken for a person's, and the card asks too. One made
+before that first look, about a minute after the item appears, is not told from Plex's own. A correction made in the application is the later choice, and is sent.
 
 `dispatch`, and `run` with no supervisor, file outside the journeys: the same rule holds there. An item Plex dates from
 before the command keeps its match, unless that date is its new file's; one confirmed on a card stands. No card asks, so

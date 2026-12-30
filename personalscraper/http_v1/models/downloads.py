@@ -109,8 +109,8 @@ class CrossSeedPublicationModel(ContractModel):
         draft_at: When the draft was sent; ``None`` for a publication never drafted.
         draft_url: The draft's page on the tracker; ``None`` for a publication never drafted.
         discardable: Whether the draft's identifier is recorded, so that it can be deleted from here.
-        corrected_since: Whether the medium was corrected after the draft was written, which may describe the
-            former one.
+        corrected_since: Whether the medium was corrected after the publication or its draft was written, which
+            may describe the former one.
     """
 
     status: Literal["pending", "listed", "unanswered", "draft", "draft_missing"]
