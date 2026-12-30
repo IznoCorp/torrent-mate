@@ -331,6 +331,9 @@ def test_the_files_are_named_before_the_choice_and_nothing_is_written(
 
     assert {file.path for file in shown.folders[0].files} == files
     assert (shown.kind, shown.title, shown.year) == ("show" if kind == "tvshow" else "movie", "Autumn Quarry", 2018)
+    # WHAT ITS SHEET NAMES IS IN FORCE, whoever chose it: nobody did here.
+    assert shown.current
+    assert {str(held) for _provider, held in shown.current} == _ids_said(medium.folder)
     assert _content(medium.disk) == before
     assert len(medium.medium.store.tunnels.listed()) == journeys
     with closing(sqlite3.connect(medium.config.app_db_path)) as conn:
@@ -591,6 +594,7 @@ def test_a_folder_whose_sheet_names_no_medium_is_identified(filed: Callable[[str
     medium = filed("movie")
     (medium.folder / "Autumn Quarry.nfo").write_text("<movie><title>Autumn Quarry</title></movie>")
 
+    assert medium.shown().current == ()
     assert "Autumn Quarry.nfo" in medium.listed()
     medium.correct()
     assert medium.run() is TunnelRunOutcome.DONE

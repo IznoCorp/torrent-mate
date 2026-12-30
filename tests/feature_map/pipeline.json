@@ -2,6 +2,12 @@
   "feature": "pipeline",
   "design": "docs/reference/pipeline-internals.md",
   "sections": {
+    "an-archive-named-as-a-sample": {
+      "tests": [
+        "tests/process/test_extract.py::TestFindRarEntrypoints::test_a_real_sample_stays_packed",
+        "tests/process/test_extract.py::TestFindRarEntrypoints::test_the_only_archive_of_a_release_is_taken_whatever_its_name"
+      ]
+    },
     "clean-fast-skip": {
       "tests": [
         "tests/integration/test_design_pipeline.py::TestCleanFastSkipContract::test_clean_runs_reclean_when_junk_detected",

@@ -2,6 +2,7 @@
 // them: a release CANDIDATE, a settled DECISION, and the list of candidates
 // with what the ranking is allowed to claim about them. Each keeps the reason
 // it is the shape it is; the screen keeps only the arbitration.
+import type { Schemas } from "../../lib/contract-schemas";
 import type { MediaKind } from "../../lib/held-identity";
 import { useTranslation } from "react-i18next";
 import { dayStampOf } from "../../lib/clock";
@@ -244,7 +245,9 @@ export function DecisionCard({ decision }: { decision: SettledDecision }) {
 // with NOTHING (`c: []`) draws no note and no card — the empty list is drawn
 // as emptiness, not as a sentence about it. The sentence belongs to the other
 // case (no pending decision at all), and it is the screen's own, below.
-export function Candidates({ decision }: { decision: PendingDecision }) {
+// `current` is what the library folder's own sheet names; without one, the choice an earlier decision kept speaks.
+export function Candidates({ decision, current }: { decision: PendingDecision; current?: Schemas["HeldIdentity"][] }) {
+  const inForce = current?.length ? current : decision.kept ? [decision.kept] : [];
   const best = Math.max(...decision.candidates.map((candidate) => candidate.score));
   const tied = decision.candidates.filter((candidate) => candidate.score === best).length;
   const { t } = useTranslation();
@@ -289,7 +292,8 @@ export function Candidates({ decision }: { decision: PendingDecision }) {
             identity: { provider: candidate.provider, id: candidate.id, kind: decision.kind },
             // A RE-OPENED DECISION OFFERS ITS OWN CANDIDATES, the one it kept
             // marked: « Corriger » is read against what is being corrected.
-            kept: decision.kept?.provider === candidate.provider && decision.kept?.id === candidate.id,
+            // WHAT A FOLDER IS FILED AS COUNTS WHOEVER CHOSE IT, the search or a person, and before an older choice.
+            kept: inForce.some((one) => one.provider === candidate.provider && one.id === candidate.id),
           }}
         />
       ))}

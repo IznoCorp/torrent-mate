@@ -117,7 +117,7 @@ def _matching(polled: list[FollowedSeries], series: str) -> list[FollowedSeries]
     try:
         followed_id = int(series)
     except ValueError:
-        return [follow for follow in polled if series.lower() in follow.title.lower()]
+        return [follow for follow in polled if series.lower() in follow.shown_title.lower()]
     return [follow for follow in polled if follow.id == followed_id]
 
 

@@ -18,11 +18,11 @@ _WORDS = json.loads(
     (Path(__file__).resolve().parents[4] / "webui" / "design" / "src" / "i18n" / "fr.json").read_text(encoding="utf-8")
 )
 
-#: The steps the card says as one, by the ladder's word for them.
+#: The steps a journey stands on together, by the ladder's word for them.
 _SAID = {
     "arrived": frozenset({Rung.INGEST}),
-    "identified": read_model._IDENTIFIED,
-    "sorted": read_model._SORTED,
+    "identified": read_model._IDENTIFYING,
+    "sorted": read_model._TIDYING,
     "trailer": read_model._TRAILER,
     "shelved": read_model._FILED,
     "verified": read_model._VERIFIED,

@@ -385,7 +385,8 @@ function reopen(decisionId: string): unknown {
 }
 
 /** A medium of the library a decision names, as its correction reads it. */
-export type DecidedMedium = Pick<HeldPendingDecision, "folder" | "kind" | "title" | "candidates"> & { year?: number | null };
+export type DecidedMedium = Pick<HeldPendingDecision, "folder" | "kind" | "title" | "candidates">
+  & { year?: number | null; current?: components["schemas"]["HeldIdentity"][] };
 
 /**
  * The filed medium a decision names.

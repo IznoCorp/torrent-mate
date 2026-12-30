@@ -14,6 +14,7 @@ from typing import Final, get_args, get_type_hints
 
 import personalscraper.app.accounts.events
 import personalscraper.app.configuration.events
+import personalscraper.app.owed.events
 import personalscraper.app.supervisor.events
 import personalscraper.app.system.events
 import personalscraper.app.tunnels.events

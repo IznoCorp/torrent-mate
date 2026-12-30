@@ -469,9 +469,9 @@ def test_a_filing_without_its_trailer_says_the_trailer_waits(
 def test_a_tunnel_refused_at_its_medium_s_lock_waits_on_its_sibling(
     repository: TunnelRepository, acquisitions: FakeAcquisitions, downloads: FakeDownloads, folders: FakeFolders
 ) -> None:
-    """Row 419 (D21): ingested, refused at the sort by the lock a sibling's filing holds — « arrivé » says it waits.
+    """Row 419 (D21): ingested, refused at the sort by the lock a sibling's filing holds — « identifié » waits.
 
-    A tunnel the lock port says no wait for keeps running on « arrivé », with no reason.
+    A tunnel the lock port says no wait for keeps moving on « identifié », with no reason.
     """
     acquisitions.add(_acquisition(1, ALICE))
     repository.save(_tunnel("t-sibling", rung=Rung.INGEST, state=TunnelState.RUNNING, rungs=_passed(Rung.INGEST)))
@@ -489,8 +489,8 @@ def test_a_tunnel_refused_at_its_medium_s_lock_waits_on_its_sibling(
     )
 
     cards = {card.journey_id: card for card in reads.queue(_actor(ALICE)).arrivals}
-    waiting = _rung(cards[TunnelId("t-sibling")].ladder, LadderRung.ARRIVED)
-    moving = _rung(cards[TunnelId("t-other")].ladder, LadderRung.ARRIVED)
+    waiting = _rung(cards[TunnelId("t-sibling")].ladder, LadderRung.IDENTIFIED)
+    moving = _rung(cards[TunnelId("t-other")].ladder, LadderRung.IDENTIFIED)
 
     assert (waiting.state, waiting.reason, waiting.resumes) == (StageState.WAITING, StageWait.MEDIUM_HELD, None)
     assert (moving.state, moving.reason) == (StageState.NOW, None)
@@ -500,8 +500,8 @@ def test_a_tunnel_refused_at_its_medium_s_lock_waits_on_its_sibling(
     ("paused", "state", "expected"),
     [
         (True, TunnelState.QUEUED, (StageState.WAITING, StageWait.PIPELINE_PAUSED)),
-        (True, TunnelState.RUNNING, (StageState.PENDING, None)),
-        (False, TunnelState.QUEUED, (StageState.PENDING, None)),
+        (True, TunnelState.RUNNING, (StageState.NOW, None)),
+        (False, TunnelState.QUEUED, (StageState.WAITING, None)),
     ],
 )
 def test_a_journey_the_pause_stopped_says_so(
@@ -513,7 +513,7 @@ def test_a_journey_the_pause_stopped_says_so(
     state: TunnelState,
     expected: tuple[StageState, StageWait | None],
 ) -> None:
-    """The rung a journey stands on between two rungs says the pause; a worker ending its step is not paused yet."""
+    """Between two rungs a journey stands on the first one not done, which says the pause once no worker runs."""
     acquisitions.add(_acquisition(1, ALICE))
     repository.save(_tunnel("t-paused", rung=Rung.SORT, state=state, rungs=_passed(Rung.INGEST, Rung.SORT)))
     reads = CardReads(
@@ -749,7 +749,7 @@ def test_a_folder_that_left_is_said_the_library_s_when_it_was(
 def test_sorted_is_done_before_identified(
     reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
 ) -> None:
-    """The engine sorts before it identifies: « trié » reads done while « identifié » is in motion (O-16 A)."""
+    """The engine sorts first: « trié » reads done, when the sort passed, while « identifié » is in motion."""
     acquisitions.add(_acquisition(1, ALICE))
     repository.save(
         _tunnel(
@@ -765,7 +765,7 @@ def test_sorted_is_done_before_identified(
 
     assert _rung(ladder, LadderRung.IDENTIFIED).state is StageState.NOW
     assert _rung(shelved.steps, LadderRung.SORTED).state is StageState.DONE
-    assert _rung(shelved.steps, LadderRung.SORTED).at == 130
+    assert _rung(shelved.steps, LadderRung.SORTED).at == 120
     assert shelved.state is StageState.PENDING
 
 
@@ -835,7 +835,44 @@ def test_a_step_error_names_its_failed_step(
     card = _only(reads.queue(_actor(ALICE)).arrivals)
 
     assert card.failed_step is Rung.SORT
-    assert _rung(card.ladder, LadderRung.SHELVED).resumes is Resumes.HAND
+    assert _rung(card.ladder, LadderRung.IDENTIFIED).resumes is Resumes.HAND
+
+
+@pytest.mark.parametrize(
+    ("stopped", "reason", "expected"),
+    [
+        (Rung.SORT, BlockReason.STEP_ERROR, LadderRung.IDENTIFIED),
+        (Rung.CLEAN, BlockReason.STEP_ERROR, LadderRung.IDENTIFIED),
+        (Rung.SCRAPE, BlockReason.IDENTITY_PENDING, LadderRung.IDENTIFIED),
+        (Rung.CLEANUP, BlockReason.STEP_ERROR, LadderRung.SHELVED),
+        (Rung.ENFORCE, BlockReason.STEP_ERROR, LadderRung.SHELVED),
+        (Rung.VERIFY, BlockReason.STEP_ERROR, LadderRung.SHELVED),
+        (Rung.DISPATCH, BlockReason.LIBRARY_FULL, LadderRung.SHELVED),
+        (Rung.PLEX, BlockReason.PLEX_MATCH, LadderRung.VERIFIED),
+    ],
+)
+def test_a_stopped_journey_stands_on_the_first_step_not_done(
+    reads: CardReads,
+    repository: TunnelRepository,
+    acquisitions: FakeAcquisitions,
+    stopped: Rung,
+    reason: BlockReason,
+    expected: LadderRung,
+) -> None:
+    """A damaged archive stopped at the clean read « step 7 of 8 » over a medium nobody had identified."""
+    acquisitions.add(_acquisition(1, ALICE))
+    order = list(Rung)
+    tunnel = _tunnel("t-stopped", rungs=_passed(*order[: order.index(stopped)]), rung=stopped)
+    tunnel.state = TunnelState.RUNNING
+    tunnel.advance(stopped, 500)
+    tunnel.block(reason, {}, 510)
+    repository.save(tunnel)
+
+    ladder = _only(reads.queue(_actor(ALICE)).arrivals).ladder
+
+    (blocked,) = [stage for stage in ladder if stage.state is StageState.BLOCKED]
+    first = next(stage for stage in ladder if stage.state not in (StageState.DONE, StageState.SKIPPED))
+    assert (blocked.rung, first.rung) == (expected, expected)
 
 
 def test_what_waits_for_a_hand_is_named_and_what_the_engine_lifts_is_not(
@@ -1289,10 +1326,10 @@ def _ended_journey(reads: CardReads, tunnel: Tunnel) -> dict[LadderRung, Stage]:
     return found
 
 
-def test_a_tunnel_ended_standing_on_clean_does_not_read_sorted_done(
+def test_a_tunnel_ended_standing_on_clean_was_left_before_its_identification(
     reads: CardReads, repository: TunnelRepository
 ) -> None:
-    """« trié » spans four rungs: the sort passing is not enough when the tunnel ended on the clean (row 603)."""
+    """Ended on its clean, a journey was never identified: « identifié » is where it was left, the sort is done."""
     tunnel = _tunnel("t-clean", rungs=[])
     for step, now in ((Rung.INGEST, 100), (Rung.SORT, 110), (Rung.CLEAN, 120)):
         tunnel.advance(step, now)
@@ -1302,9 +1339,27 @@ def test_a_tunnel_ended_standing_on_clean_does_not_read_sorted_done(
 
     found = _ended_journey(reads, tunnel)
 
-    assert found[LadderRung.SORTED].state is StageState.ASIDE
-    assert found[LadderRung.SORTED].at == 150
-    assert found[LadderRung.IDENTIFIED].state is StageState.SKIPPED
+    assert (found[LadderRung.IDENTIFIED].state, found[LadderRung.IDENTIFIED].at) == (StageState.ASIDE, 150)
+    assert (found[LadderRung.SORTED].state, found[LadderRung.SORTED].at) == (StageState.DONE, 120)
+
+
+@pytest.mark.parametrize("stopped", [Rung.CLEANUP, Rung.ENFORCE])
+def test_a_tunnel_ended_standing_on_a_later_step_of_the_sort_does_not_read_sorted_done(
+    reads: CardReads, repository: TunnelRepository, stopped: Rung
+) -> None:
+    """« trié » spans several steps: the sort passing is not enough when the journey ended on a later one (row 603)."""
+    tunnel = _tunnel("t-tidying", rungs=[])
+    order = list(Rung)
+    for at, step in enumerate(order[: order.index(stopped) + 1]):
+        tunnel.advance(step, 100 + at)
+    tunnel.block(BlockReason.STEP_ERROR, {}, 130)
+    tunnel.done(150)
+    repository.save(tunnel)
+
+    found = _ended_journey(reads, tunnel)
+
+    assert found[LadderRung.IDENTIFIED].state is StageState.DONE
+    assert (found[LadderRung.SORTED].state, found[LadderRung.SORTED].at) == (StageState.ASIDE, 150)
 
 
 def test_a_filed_tunnel_ended_on_its_scrape_keeps_its_filing_done(
@@ -4117,7 +4172,7 @@ def _reads_with_parked(
 def test_a_film_the_sorter_parked_is_a_blocked_card_that_says_why_and_names_its_own_folder(
     repository: TunnelRepository, acquisitions: FakeAcquisitions, downloads: FakeDownloads, folders: FakeFolders
 ) -> None:
-    """The queue serves it among the arrivals: blocked at the sort by a hand, its reason and its folder's id."""
+    """The queue serves it among the arrivals: stopped before its identification, its reason and its folder's id."""
     reads = _reads_with_parked(repository, acquisitions, downloads, folders)
 
     card = _only(reads.queue(_actor(OWNER)).arrivals)
@@ -4133,8 +4188,12 @@ def test_a_film_the_sorter_parked_is_a_blocked_card_that_says_why_and_names_its_
     # The parked folder's own id, never the id of the film standing at its place.
     assert card.media_id == media_id_for("001-MOVIES/.tmp_sort_old_Dune (2021)")
     assert card.media_id != media_id_for("001-MOVIES/Dune (2021)")
-    shelf = _rung(card.ladder, LadderRung.SHELVED)
-    assert (shelf.state, shelf.reason, shelf.resumes) == (StageState.BLOCKED, BlockReason.STEP_ERROR, Resumes.HAND)
+    stopped = _rung(card.ladder, LadderRung.IDENTIFIED)
+    assert (stopped.state, stopped.reason, stopped.resumes) == (
+        StageState.BLOCKED,
+        BlockReason.STEP_ERROR,
+        Resumes.HAND,
+    )
 
 
 def test_a_parked_film_is_the_owner_s_card(

@@ -171,16 +171,19 @@ class ExistingValidatorMixin:
     _artwork: ArtworkDownloader
     _generate_episode_nfos: Callable[..., list[str]]  # from TvServiceNfoMixin (Phase 27.2 S3 extraction)
 
-    def _note_unread_titles(self, tvdb_id: int, episodes: dict[tuple[int, int], dict[str, Any]]) -> None:
+    def _note_unread_titles(
+        self, tvdb_id: int, episodes: dict[tuple[int, int], dict[str, Any]], show_dir: Path
+    ) -> None:
         """Remember that the show is owed its titles when its own list did not answer.
 
         Args:
             tvdb_id: The show.
             episodes: The episodes the repair files with.
+            show_dir: Its folder.
         """
         config = getattr(self, "config", None)
         if config is not None and not self.dry_run:
-            note_unread_titles(config.app_db_path, tvdb_id, episodes)
+            note_unread_titles(config.app_db_path, tvdb_id, episodes, show_dir)
 
     def _repair_season_dir(
         self, show_dir: Path, reasons: list[StepReason] | None = None
@@ -356,7 +359,7 @@ class ExistingValidatorMixin:
                     external_ids=ScraperExternalIds(tmdb_id=tmdb_id, imdb_id=imdb_id),
                 )
                 root_api_episodes = _fetch_season_episodes_tvdb(tvdb_client, tvdb_id, season_nums, failed)
-                self._note_unread_titles(tvdb_id, root_api_episodes)
+                self._note_unread_titles(tvdb_id, root_api_episodes, show_dir)
             else:
                 assert tmdb_id is not None
                 from personalscraper.scraper._movie_convert import _coerce_to_show_data
@@ -491,7 +494,7 @@ class ExistingValidatorMixin:
                 )
                 season_nums = _seasons_to_request(dir_seasons, local_seasons, _provider_season_numbers(show_data))
                 api_episodes = _fetch_season_episodes_tvdb(tvdb_client, tvdb_id, season_nums, failed)
-                self._note_unread_titles(tvdb_id, api_episodes)
+                self._note_unread_titles(tvdb_id, api_episodes, show_dir)
             else:
                 assert tmdb_id is not None
                 from personalscraper.scraper._movie_convert import _coerce_to_show_data

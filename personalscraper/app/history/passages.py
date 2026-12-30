@@ -734,7 +734,7 @@ def _title(config: Config, tunnel: Tunnel) -> str:
             log.warning("app.history.passage_title_unread", tunnel_id=tunnel.id, exc_info=True)
         else:
             if follow is not None:
-                return follow.title
+                return follow.shown_title
     path = tunnel.filed_path or tunnel.staging_path
     folder = PurePosixPath(path).name if path else None
     identified = folder if tunnel.media_key is not None else None

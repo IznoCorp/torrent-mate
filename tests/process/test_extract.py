@@ -248,10 +248,87 @@ class TestFindRarEntrypoints:
         names = [e.name for e in entries]
         assert names == ["release.rar"]
 
+    def test_the_only_archive_of_a_release_is_taken_whatever_its_name(self, tmp_path: Path) -> None:
+        """A release packed in ``sample.rar`` alone, its volumes beside it, stopped its journey for ever.
+
+        Design: docs/reference/pipeline-internals.md#an-archive-named-as-a-sample
+        Contract: The only archive of a release is the release, whatever its name.
+        """
+        rel = tmp_path / "Movie (2026)"
+        _write(rel / "sample.rar", b"x")
+        _write(rel / "sample.r00", b"x")
+        for nothing in (
+            "movie.nfo",
+            "sample.sfv",
+            "read.txt",
+            "cover.jpg",
+            "Subs/movie.srt",
+            ".DS_Store",
+            "._movie.nfo",
+        ):
+            _write(rel / nothing, b"x")
+
+        assert [entry.name for entry in _find_rar_entrypoints(tmp_path)] == ["sample.rar"]
+
+    def test_a_big_or_a_linked_file_beside_it_may_be_the_film(self, tmp_path: Path) -> None:
+        """A kind that is never a film says it of a small file alone; what a linked folder holds is unknown."""
+        big = tmp_path / "Big (2026)"
+        _write(big / "sample.rar", b"x")
+        with (big / "movie.txt").open("wb") as file:
+            file.truncate(33 * 1024 * 1024)
+        linked = tmp_path / "Linked (2026)"
+        _write(linked / "sample.rar", b"x")
+        (linked / "disc").symlink_to(tmp_path)
+
+        assert _find_rar_entrypoints(tmp_path) == []
+
+    @pytest.mark.parametrize(
+        ("archive", "beside"),
+        [
+            ("sample.rar", "movie.mkv"),
+            ("sample.rar", "CD1/movie.avi"),
+            ("sample.rar", "release.rar"),
+            ("sample.rar", "movie.zip"),
+            ("sample.rar", "sample.zip"),
+            ("film-sample.rar", "film.iso"),
+            ("film-sample.rar", "film.img"),
+            ("film-sample.rar", "film.mkv.001"),
+            ("film-sample.rar", "VIDEO_TS/VIDEO_TS.IFO"),
+            ("film-sample.rar", "film.bin"),
+            ("film-sample.rar", "film"),
+            ("sample.rar", "Sample/clip.mkv"),
+            ("Sample/x.rar", "movie.nfo"),
+            ("Proof/x-sample.rar", "movie.nfo"),
+        ],
+    )
+    def test_a_real_sample_stays_packed(self, tmp_path: Path, archive: str, beside: str) -> None:
+        """Beside anything that may be the film, or in a sample's folder, the archive is the sample its name says.
+
+        Design: docs/reference/pipeline-internals.md#an-archive-named-as-a-sample
+        Contract: A sample beside any file not known to be no film, or in its own folder, is never extracted.
+        """
+        rel = tmp_path / "Movie (2026)"
+        _write(rel / archive, b"x")
+        _write(rel / beside, b"x")
+
+        assert archive.rpartition("/")[2] not in [entry.name for entry in _find_rar_entrypoints(tmp_path)]
+
 
 @_needs_rar_toolchain
 class TestExtractMultiSetAndPartial:
     """Review-hardened real-RAR cases: multiple sets per dir, partial sets."""
+
+    def test_a_release_packed_in_an_archive_named_sample_is_extracted(self, tmp_path: Path) -> None:
+        """Its film comes out and every volume goes."""
+        rel = tmp_path / "Movie (2026)"
+        payload = b"REAL" * 60_000
+        _make_rar(rel, "movie.2026.mkv", video_bytes=payload, volume_kb=100, arc_name="sample.rar")
+
+        report = extract_release_archives(tmp_path, dry_run=False, journal=RecordingJournal())
+
+        assert (rel / "movie.2026.mkv").read_bytes() == payload
+        assert [one.name for one in rel.iterdir()] == ["movie.2026.mkv"]
+        assert (report.success_count, report.error_count) == (1, 0)
 
     def test_two_independent_sets_both_survive(self, tmp_path: Path) -> None:
         """Two independent RAR sets in ONE dir: both videos extracted (BUG-1).

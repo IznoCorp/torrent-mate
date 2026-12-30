@@ -374,7 +374,7 @@ def _followed_title(store: AcquireStore, row: ProvenanceRow, fallback: str) -> s
         return fallback
     label = _followed_item_label(row)
     # ``S03E04`` / ``S03`` name a part of the show; a bare kind (``movie``) adds nothing to the title.
-    return f"{followed.title} {label}" if label.startswith("S") else followed.title
+    return f"{followed.shown_title} {label}" if label.startswith("S") else followed.shown_title
 
 
 def _alert_followed_space_deferrals(

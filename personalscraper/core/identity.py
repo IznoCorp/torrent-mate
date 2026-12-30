@@ -49,5 +49,16 @@ class MediaRef:
         if self.tvdb_id is None and self.tmdb_id is None and self.imdb_id is None:
             raise ValueError("MediaRef requires at least one of tvdb_id, tmdb_id, imdb_id")
 
+    @property
+    def name(self) -> str:
+        """What stands for the medium where nothing else names it: ``"tvdb:81189"``, its first id.
+
+        Returns:
+            Its provider and its id there.
+        """
+        if self.tvdb_id is not None:
+            return f"tvdb:{self.tvdb_id}"
+        return f"tmdb:{self.tmdb_id}" if self.tmdb_id is not None else f"imdb:{self.imdb_id}"
+
 
 __all__ = ["ItemId", "MediaRef"]

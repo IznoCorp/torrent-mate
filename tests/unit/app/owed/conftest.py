@@ -44,6 +44,7 @@ class Library:
         slept: The waits between two tries.
         plex: The folders Plex was told of.
         rescrapes: The items a rescrape was asked for.
+        bus: Hears what a pass emits.
     """
 
     config: Config
@@ -60,6 +61,7 @@ class Library:
     plex: list[str] = field(default_factory=list)
     rescrapes: list[int] = field(default_factory=list)
     registry: Any = None
+    bus: EventBus = field(default_factory=EventBus)
 
     def movie(self, title: str, tmdb: str, *, age: float = 0.0) -> tuple[int, Path]:
         """File a film, without its trailer.
@@ -128,7 +130,7 @@ class Library:
         Returns:
             It.
         """
-        context = OwedContext(self.config, self.registry, EventBus(), self.rescrapes.append, MagicMock())
+        context = OwedContext(self.config, self.registry, self.bus, self.rescrapes.append, MagicMock())
         return OwedWork(
             owed=self.store.owed,
             index=LibraryIndex(self.index.path),

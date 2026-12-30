@@ -622,6 +622,18 @@ def test_the_relay_stops_with_the_application(
     asyncio.run(serve())
 
 
+def test_what_a_browser_sends_never_ends_its_socket(relay: _Relay) -> None:
+    """A binary frame ended the relay with a ``KeyError``: any frame is a pong, read and ignored."""
+    _, token = relay.sign_in(*Right)
+    with relay.socket(token) as socket:
+        _hello(socket)
+        socket.send_bytes(b"\x00\x01")
+        socket.send_text("pong")
+        socket.send_bytes(b"")
+        relay.publish(_grab())
+        assert socket.receive_json()["type"] == "GrabSucceeded"
+
+
 def _serve_a_gone_browser(relay: _Relay, token: str | None, *, gone_at: str, origin: str | None = None) -> list[str]:
     """Serve one socket whose browser leaves before the server's first message of a type.
 

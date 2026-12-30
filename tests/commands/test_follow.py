@@ -281,6 +281,29 @@ def test_follow_remove_emits_series_unfollowed_event(tmp_path: Path, monkeypatch
     acquire.store.close()  # type: ignore[union-attr]
 
 
+def test_following_again_a_row_with_no_title_announces_it_by_its_id(tmp_path: Path, monkeypatch) -> None:
+    """The notice of an old follow taken up again named nothing."""
+    from personalscraper.acquire.events import SeriesFollowed
+
+    event_bus = EventBus()
+    said: list[SeriesFollowed] = []
+    event_bus.subscribe(SeriesFollowed, said.append)
+    acquire = _acquire_ctx_for(tmp_path / "acquire.db", event_bus)
+    follow_id = acquire.store.follow.add(  # type: ignore[union-attr]
+        FollowedSeries(media_ref=MediaRef(tvdb_id=81189), title="", added_at=1)
+    )
+    acquire.store.follow.set_active(follow_id, False)  # type: ignore[union-attr]
+    app_ctx = _make_app_context(acquire=acquire, event_bus=event_bus)
+    monkeypatch.setattr("personalscraper.commands.follow.per_step_boundary", _fake_boundary(app_ctx))
+    monkeypatch.setattr("personalscraper.commands.follow.resolve_series_title", lambda ref, registry, **kw: "")
+
+    result = runner.invoke(app, ["follow", "add", "--tvdb", "81189"])
+
+    assert result.exit_code == 0, result.output
+    assert [event.title for event in said] == ["tvdb:81189"]
+    acquire.store.close()  # type: ignore[union-attr]
+
+
 def test_follow_reactivate_after_remove_one_row(tmp_path: Path, monkeypatch) -> None:
     """LOAD-BEARING: add → remove → add again reactivates the existing row (not a new row)."""
     from personalscraper.acquire.events import SeriesFollowed
