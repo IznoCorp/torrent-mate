@@ -469,6 +469,7 @@ class TestAWorkerThatEnds:
         config = _config(test_config)
         world = _World(store, config)
         self._run_one(store, world)
+        config.paths.data_dir.mkdir(parents=True, exist_ok=True)
         (config.paths.data_dir / "watcher.paused").write_text("")
 
         world.supervisor.tick_admission()

@@ -750,7 +750,7 @@ def test_what_a_filing_left_in_the_staging_opens_at_the_first_tick(
     (left / "Silo.S02E05.mkv").write_bytes(b"episode")
     now = int(left.stat().st_ctime)
     _filed_from(store, left, at=now + since_filing)
-    world.folders.held.append(StagedFolder(str(left), kind=TunnelKind.SHOW))
+    world.folders.held.append(StagedFolder(str(left), kind=TunnelKind.EPISODE))
 
     first = world.watch.tick(None, now + 10)
     again = world.watch.tick(None, now + 11)

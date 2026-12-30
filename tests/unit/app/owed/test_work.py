@@ -55,6 +55,8 @@ def test_every_try_is_told_whatever_it_gave(library: Library) -> None:
     told: list[OwedTried] = []
     library.bus.subscribe(OwedTried, told.append)
 
+    # A pass takes a few media: the second takes the last.
+    library.work().run()
     library.work().run()
 
     assert sorted((one.medium, one.kind, one.outcome) for one in told) == [
