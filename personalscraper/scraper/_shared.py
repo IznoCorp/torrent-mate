@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path, is_trailer_filename
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path, is_trailer_path
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper.confidence import MatchResult
@@ -182,10 +182,9 @@ def _find_video_file(directory: Path) -> Path | None:
         if f.is_file()
         and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
         and not f.name.startswith(".")
-        and ".actors" not in f.parts
-        and "Trailers" not in f.parts
-        and not is_trailer_filename(f.name)
-        and not is_sample_path(f)
+        and ".actors" not in f.relative_to(directory).parts
+        and not is_trailer_path(directory, f)
+        and not is_sample_path(directory, f)
     ]
     if not candidates:
         return None

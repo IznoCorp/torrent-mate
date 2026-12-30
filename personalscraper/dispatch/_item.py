@@ -44,14 +44,14 @@ from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from functools import partial
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Literal
 
 from personalscraper.conf import resolver
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_within_sandbox
 from personalscraper.core.delete_permit import ALLOW, FilingBreak, ObligationsUnreadable, PermitDecision
 from personalscraper.core.listed_absent import listed_absent
-from personalscraper.core.media_types import TV_TRAILER_SUBFOLDER, VIDEO_EXTENSIONS
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_trailers_folder
 from personalscraper.dispatch import _transfer
 from personalscraper.dispatch._identity import conflicting_ids, media_ref_from_nfo, unverified_cause
 from personalscraper.dispatch._types import (
@@ -376,7 +376,7 @@ def _is_library_content(rel: Path) -> bool:
         return False
     # Case-insensitive: the storage volumes are NTFS/macFUSE (case-insensitive),
     # so the on-disk spelling of the folder is not guaranteed.
-    return not any(part.lower() == TV_TRAILER_SUBFOLDER.lower() for part in rel.parts)
+    return not in_trailers_folder(PurePath(), rel)
 
 
 def _merge_impact(

@@ -68,6 +68,18 @@ def media_named_by(folder: Path) -> frozenset[str]:
     return frozenset(f"{kind}:{one}:{read[f'{one}_id']}" for one in ("tvdb", "tmdb", "imdb") if read[f"{one}_id"])
 
 
+def is_trailers_folder(folder: Path) -> bool:
+    """Whether a folder is a medium's trailers folder, and not the medium « Trailers », whose sheet it holds.
+
+    Args:
+        folder: The folder.
+
+    Returns:
+        Whether it is.
+    """
+    return folder.name.casefold() == TV_TRAILER_SUBFOLDER.casefold() and next(folder.glob("*.nfo"), None) is None
+
+
 def _medium_folder(path: Path) -> Path:
     """The media folder a file written belongs to: the season and trailer folders are its own.
 
@@ -78,7 +90,7 @@ def _medium_folder(path: Path) -> Path:
         The folder.
     """
     folder = path.parent
-    if folder.name.casefold() == TV_TRAILER_SUBFOLDER.casefold():
+    if is_trailers_folder(folder):
         folder = folder.parent
     return folder.parent if SEASON_DIR_RE.match(folder.name) else folder
 
@@ -117,7 +129,7 @@ def may_be_ours(path: Path) -> bool:
         return True
     if path.name.casefold() == THEME:
         return True
-    return is_trailer_filename(path.name) or path.parent.name.casefold() == TV_TRAILER_SUBFOLDER.casefold()
+    return is_trailer_filename(path.name) or is_trailers_folder(path.parent)
 
 
 def is_sheet_aside(name: str) -> bool:

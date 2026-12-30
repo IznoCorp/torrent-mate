@@ -53,19 +53,19 @@ class TestIsSamplePath:
 
     def test_sample_dir_component(self) -> None:
         """A ``Sample/`` component anywhere in the path matches."""
-        assert is_sample_path(Path("Rafa/Rafa.S01E01.DOC/Sample/clip.mkv")) is True
+        assert is_sample_path(Path("Rafa"), Path("Rafa/Rafa.S01E01.DOC/Sample/clip.mkv")) is True
 
     def test_samples_dir_case_insensitive(self) -> None:
         """``SAMPLES/`` matches case-insensitively."""
-        assert is_sample_path(Path("Show/SAMPLES/x.mkv")) is True
+        assert is_sample_path(Path("Show"), Path("Show/SAMPLES/x.mkv")) is True
 
     def test_proof_dir(self) -> None:
         """``Proof/`` is treated as a sample location."""
-        assert is_sample_path(Path("Show/Proof/x.mkv")) is True
+        assert is_sample_path(Path("Show"), Path("Show/Proof/x.mkv")) is True
 
     def test_real_episode_not_flagged(self) -> None:
         """A real organised episode path is not a sample path."""
-        assert is_sample_path(Path("Rafa/Saison 01/S01E01 - Capitulo 1.mkv")) is False
+        assert is_sample_path(Path("Rafa"), Path("Rafa/Saison 01/S01E01 - Capitulo 1.mkv")) is False
 
 
 class TestIsArchiveFilename:

@@ -111,7 +111,7 @@ def named_as_clip(below: PurePath) -> bool:
     Returns:
         Whether it is.
     """
-    return _lies_in(below, _TRAILERS_FOLDER) or is_trailer_filename(below.name) or is_sample_path(Path(below))
+    return _lies_in(below, _TRAILERS_FOLDER) or is_trailer_filename(below.name) or is_sample_path(PurePath(), below)
 
 
 def _by_itself(one: PurePath, size: int | None, own: Collection[tuple[str, ...]]) -> Kind | None:

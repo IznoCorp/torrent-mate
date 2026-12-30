@@ -238,7 +238,10 @@ def _is_only_extras(name: str) -> bool:
     Returns:
         ``True`` when nothing says the medium is with them.
     """
-    if not _EXTRAS_RE.search(after_title(name)) or _WITH_EXTRAS_RE.search(name):
+    tags = after_title(name)
+    # With nothing that ends the title, the whole name comes back: its first word is the title's (« Extras.INTEGRALE »).
+    said = any(found.start() > 0 or tags != name for found in _EXTRAS_RE.finditer(tags))
+    if not said or _WITH_EXTRAS_RE.search(name):
         return False
     return "MULTI" not in language_marks(name)
 

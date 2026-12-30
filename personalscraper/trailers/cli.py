@@ -43,7 +43,7 @@ from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_
 from personalscraper.conf.staging import media_folder_names
 from personalscraper.core.clips import read_videos
 from personalscraper.core.event_bus import current_correlation_id
-from personalscraper.core.media_types import TV_TRAILER_SUBFOLDER, film_trailers, find_trailer, trailer_folders_in
+from personalscraper.core.media_types import film_trailers, find_trailer, trailer_folders_in
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.i18n import t
 from personalscraper.logger import get_logger
@@ -57,6 +57,7 @@ from personalscraper.trailers.purge_fs import (
 )
 from personalscraper.trailers.scanner import ScanItem, Scanner
 from personalscraper.trailers.state import TrailerStateLocked, TrailerStateStore
+from personalscraper.written_files import is_trailers_folder
 
 if TYPE_CHECKING:
     from personalscraper.indexer.schema import MediaItemKind
@@ -1061,7 +1062,7 @@ def _discover_fs_orphan_trailers(
 
 def _medium_folder_of(trailer: Path) -> Path:
     """The folder of the medium a trailer lies with: its own, or the one its ``Trailers/`` folder belongs to."""
-    if trailer.parent.name.casefold() != TV_TRAILER_SUBFOLDER.casefold():
+    if not is_trailers_folder(trailer.parent):
         return trailer.parent
     above = trailer.parent.parent
     return above.parent if SEASON_DIR_RE.match(above.name) else above

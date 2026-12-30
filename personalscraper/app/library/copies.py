@@ -20,7 +20,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from itertools import product
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePath, PurePosixPath
 from typing import Final
 
 from personalscraper.api.tracker import RankingConfig, TrackerResult, rank
@@ -28,10 +28,9 @@ from personalscraper.app.library.deletion import PlexOutcome
 from personalscraper.core.clips import Kind, judge_videos
 from personalscraper.core.languages import LANGUAGE_ALIASES, language_code
 from personalscraper.core.media_types import (
-    TV_TRAILER_SUBFOLDER,
     VIDEO_EXTENSIONS,
     is_sample_path,
-    is_trailer_filename,
+    is_trailer_path,
 )
 from personalscraper.core.units import ByteSize
 from personalscraper.indexer.duplicates import IndexCopy, IndexFile
@@ -302,9 +301,7 @@ _NOT_A_WORD: Final[re.Pattern[str]] = re.compile(r"[^a-z0-9]+")
 
 def _is_extra(path: PurePosixPath) -> bool:
     """Whether a path below a media folder is a trailer or a sample."""
-    if any(part.casefold() == TV_TRAILER_SUBFOLDER.casefold() for part in path.parts[:-1]):
-        return True
-    return is_trailer_filename(path.name) or is_sample_path(Path(path))
+    return is_trailer_path(PurePath(), path) or is_sample_path(PurePath(), path)
 
 
 def _is_disposable(name: str) -> bool:
