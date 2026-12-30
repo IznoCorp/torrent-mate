@@ -352,7 +352,9 @@
           "undo_correction",
           "close_correction",
           "delete_quarantined",
-          "return_quarantined"
+          "return_quarantined",
+          "reclassify_staged",
+          "restore_reclassified"
         ],
         "title": "ActVerb",
         "type": "string"
@@ -9859,6 +9861,8 @@
               "close_correction",
               "delete_quarantined",
               "return_quarantined",
+              "reclassify_staged",
+              "restore_reclassified",
               "correct_identity"
             ],
             "title": "Verb",
@@ -31422,7 +31426,7 @@
     },
     "/staging/media/{mediaId}/reclassify": {
       "delete": {
-        "description": "Put a reclassified medium back where it came from.\n\nArgs:\n    media_id: The medium, where it was reclassified to.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_reclassified``, ``staging.place_taken``, or ``staging.in_tunnel`` while a\n        tunnel on its way carries it where it is.",
+        "description": "Put a reclassified medium back where it came from, its journeys, their requests and its question as they were.\n\nArgs:\n    media_id: The medium, where it was reclassified to.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement; 202 while a run or another writer is at work: the act waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_reclassified``, ``staging.place_taken``, or ``staging.in_tunnel`` while a\n        tunnel on its way carries it where it is.\n    AppForbidden: ``right.missing`` for a folder holding files of requesters the actor does not see.",
         "operationId": "restoreReclassifiedMedia",
         "parameters": [
           {
@@ -31468,6 +31472,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActQueued"
+                }
+              }
+            },
+            "description": "Something holds the medium: the act waits its turn."
           },
           "400": {
             "content": {
@@ -31543,7 +31557,7 @@
         "summary": "Restore Reclassified Media"
       },
       "post": {
-        "description": "File a staged medium into a non-medium directory (\u00ab Ce n'est pas un m\u00e9dia \u00bb).\n\nThe journey waiting on it ends, its request searched again without that release, and its decision is dismissed.\n\nArgs:\n    media_id: The staged medium.\n    ask: The destination.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was filed, and the medium's ``mediaId`` there: its restore's address.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppBadRequest: ``request.invalid`` naming ``destination``.\n    AppConflict: ``staging.place_taken``, ``staging.in_tunnel`` while a tunnel carrying it runs, or\n        ``library.locked`` while a run or another writer is at work.",
+        "description": "File a staged medium into a non-medium directory (\u00ab Ce n'est pas un m\u00e9dia \u00bb).\n\nThe journey waiting on it ends, its request searched again without that release, and its decision is dismissed.\n\nArgs:\n    media_id: The staged medium.\n    ask: The destination.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was filed, and the medium's ``mediaId`` there: its restore's address. 202 while a run or another\n    writer is at work: the act waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppBadRequest: ``request.invalid`` naming ``destination``.\n    AppConflict: ``staging.place_taken``, or ``staging.in_tunnel`` while a tunnel carrying it runs.\n    AppForbidden: ``right.missing`` for a folder holding files of requesters the actor does not see.",
         "operationId": "reclassifyStagedMedia",
         "parameters": [
           {
@@ -31599,6 +31613,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActQueued"
+                }
+              }
+            },
+            "description": "Something holds the medium: the act waits its turn."
           },
           "400": {
             "content": {

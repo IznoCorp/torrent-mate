@@ -29,11 +29,11 @@ from dataclasses import replace
 from datetime import date
 from functools import partial
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from personalscraper.acquire.cadence import Cadence
 from personalscraper.acquire.desired import accepts_subtitles, cadence_from_json, effective_cadence
-from personalscraper.acquire.domain import HOLD_REASONS, WantedItem, grab_failure_of
+from personalscraper.acquire.domain import HOLD_REASONS, OPEN_WANTED_STATUSES, WantedItem, grab_failure_of
 from personalscraper.acquire.film_release import awaited_of, other_film_taken
 from personalscraper.acquire.reconcile import owned_for
 from personalscraper.acquire.season import without_covered
@@ -591,25 +591,54 @@ class AcquireRequests:
                 return False
             return store.wanted.requeue_for_reswitch(wanted_id, info_hash, int(time.time()))
 
-    def take_back(self, wanted_id: int, info_hash: str) -> bool:
-        """Give a request back the release it was searched again without: giving it up was undone.
-
-        Left as it is: a request that did not try that release, holds one, is closed, or is being searched now.
+    def standing(self, wanted_id: int, info_hash: str) -> dict[str, Any] | None:
+        """Read how a request holds a release about to be given up, so :meth:`stand_again` puts it back.
 
         Args:
             wanted_id: The request.
             info_hash: The release, any letter case.
 
         Returns:
+            Its row, plain values, and whether it replaces a film the library holds; ``None`` when it does not hold
+            that release: nothing of it is about to change.
+        """
+        with closing(self._open_store()) as store:
+            wanted, before = store.wanted.get(wanted_id), store.wanted.standing(wanted_id)
+            if wanted is None or before is None or (wanted.grabbed_hash or "").lower() != info_hash.lower():
+                return None
+            follow = store.follow.get(wanted.followed_id)
+            return {**before, "replacing": follow is not None and follow.replace_owned}
+
+    def stand_again(self, wanted_id: int, before: Mapping[str, Any]) -> bool:
+        """Put a request back as it stood before its release was given up.
+
+        One that took another release since keeps it, and one closed since stays closed; a replacement, which ended
+        with its release, is authorised again, unless its film was asked anew since.
+
+        Args:
+            wanted_id: The request.
+            before: What :meth:`standing` read.
+
+        Returns:
             Whether it holds that release again.
         """
         with closing(self._open_store()) as store, store.transaction():
             wanted = store.wanted.get(wanted_id)
-            if wanted is None or wanted.grabbed_hash or wanted.status not in {"pending", "available"}:
+            if wanted is None:
                 return False
-            if info_hash.lower() not in store.wanted.list_tried_hashes(wanted_id):
+            asked = store.wanted.find(
+                followed_id=wanted.followed_id,
+                kind=wanted.kind,
+                season=wanted.season,
+                episode=wanted.episode,
+                statuses=tuple(sorted(OPEN_WANTED_STATUSES)),
+            )
+            if asked is not None and asked.id != wanted_id:
                 return False
-            return store.wanted.mark_grabbed(wanted_id, info_hash)
+            back = store.wanted.stand_again(wanted_id, before, ended_too=before["replacing"])
+            if back and before["replacing"]:
+                store.follow.set_replace_owned(wanted.followed_id)
+            return back
 
 
 class ProvenanceGrabDates:

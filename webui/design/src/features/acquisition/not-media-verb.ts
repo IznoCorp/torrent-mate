@@ -21,11 +21,12 @@ import { registerVerb } from "../../lib/verbs";
 import { refusalWords } from "../../lib/refusal";
 import { folderTitle } from "../../lib/titles";
 import { undoable } from "../../lib/undo";
-import { sendVerb, type VerbOutcome } from "./verb-outcome";
+import { queuedAct, sendVerb, type VerbOutcome } from "./verb-outcome";
+import { sayQueued } from "../../lib/queued-acts";
 import { bridge, icons, panel, toast } from "../../lib/shell-doors";
 import { STAGED_MEDIUM, carriedMedium, heldMediaIdOf, stagedMediaAddress, stagedMediumOf } from "../../lib/queue";
 import { store } from "../../lib/store-access";
-import { heldCards } from "./abandon-verb";
+import { heldCards, searchesOn } from "./abandon-verb";
 import { DECISIONS_KEY } from "../../lib/decision-resolution";
 import { registerProducer, type PanelDescriptor } from "../../ui/panel/contract";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -39,9 +40,6 @@ const DESTINATION_READ = ["/api/v1/staging/destinations"];
 const LEFT = [
   ["/api/v1/acquisition/to-handle"], ["/api/v1/staging/media"], DECISIONS_KEY, ["/api/v1/acquisition/releases"],
 ];
-
-// The requester token of a card a follow asked for: its release said to be no medium, another is searched.
-const ASKED_BY_FOLLOW = "follow";
 
 // Between the folder and the destination in a choice's target: a folder name
 // is the operator's disk, a destination a configured directory name. And between the staged medium
@@ -67,7 +65,7 @@ function choicePanel(subject?: string): PanelDescriptor | null {
   const at = subject.indexOf(SEPARATOR);
   const mediaId = subject.slice(0, at);
   const folder = subject.slice(at + SEPARATOR.length);
-  const goesOn = heldCards().some((card) => card.mediaId === mediaId && card.requester?.via === ASKED_BY_FOLLOW);
+  const goesOn = heldCards().some((card) => card.mediaId === mediaId && searchesOn(card));
   return {
     title: i18next.t("panels.notMedia.title"),
     meta: i18next.t("panels.notMedia.meta", { folder: folderTitle(folder) })
@@ -109,7 +107,8 @@ function refuseUnnamed(): void {
 }
 
 /**
- * Files one folder under a destination, then offers to put it back — or says it is held, refused, or failed.
+ * Files one folder under a destination, then offers to put it back — or says it is held, waits its turn, is refused, or
+ * failed.
  *
  * @param folder The folder.
  * @param destination The destination's name.
@@ -122,6 +121,9 @@ async function reclassify(folder: string, destination: string, mediaId: string):
   if (sent.kind === "held") return void toast?.show({ message: i18next.t("verbs.acquisition.held") });
   if (sent.kind === "refused") return void toast?.show({ message: refusalWords(sent.failure, "verbs.acquisition.refused") });
   if (sent.kind === "failed") return void toast?.show({ message: i18next.t("verbs.acquisition.failed") });
+  // A RUN IS AT WORK (§ 6): the folder is filed once it is over, and its end is said then.
+  const queued = queuedAct(sent.answer);
+  if (queued !== null) return sayQueued("reclassify_staged", folderTitle(folder), queued);
   await readAgain();
   toast?.show(undoable({
     said: i18next.t("verbs.acquisition.reclassified", { title: folderTitle(folder), destination: sent.answer?.destination ?? destination }),
@@ -133,6 +135,11 @@ async function reclassify(folder: string, destination: string, mediaId: string):
       if (undone.kind === "held") return "held";
       if (undone.kind === "refused") return { refused: refusalWords(undone.failure, "verbs.acquisition.refused") };
       if (undone.kind === "failed") return { refused: i18next.t("verbs.acquisition.failed") };
+      const waits = queuedAct(undone.answer);
+      if (waits !== null) {
+        sayQueued("restore_reclassified", folderTitle(folder), waits);
+        return "queued";
+      }
       await readAgain();
       return "done";
     },

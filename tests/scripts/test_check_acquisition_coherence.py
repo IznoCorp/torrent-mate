@@ -60,12 +60,22 @@ import json
 import sqlite3
 import sys
 import time
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 
-from personalscraper.acquire.domain import HOLD_REASONS, OPEN_WANTED_STATUSES
+from personalscraper.acquire.domain import (
+    HOLD_REASONS,
+    OPEN_WANTED_STATUSES,
+    FollowedSeries,
+    WantedItem,
+    WantedStatus,
+)
 from personalscraper.acquire.orchestrator import INCONCLUSIVE_OUTCOMES
+from personalscraper.acquire.store import build_acquire_store
+from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite import apply_migrations as apply_acquire_migrations
 from personalscraper.indexer.db import apply_migrations as apply_indexer_migrations
 
@@ -782,6 +792,44 @@ def test_a_closed_row_of_v0_owes_no_journey(tmp_path: Path, carried: int, status
     ]
 
     assert said.counted is counted
+
+
+@pytest.mark.parametrize(
+    ("taken", "closed"), [(False, "done"), (True, "done"), (False, "abandoned"), (True, "fallback_episodes")]
+)
+def test_a_row_v0_left_open_that_v1_closed_owes_its_journey(tmp_path: Path, taken: bool, closed: WantedStatus) -> None:
+    """Its release taken by v1 or not, its lost provenance is an error, never the note of a row v0 closed."""
+    with closing(build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))) as store:
+        show = MediaRef(tvdb_id=1)
+        follow = store.follow.add(FollowedSeries(media_ref=show, title="House Test", added_at=1))
+        row = store.wanted.add(
+            WantedItem(
+                media_ref=show,
+                kind="season",
+                season=15,
+                status="pending" if taken else "grabbed",
+                enqueued_at=1,
+                followed_id=follow,
+                carried=True,
+            )
+        )
+        if taken:
+            assert store.wanted.mark_grabbed(row, "DEADBEEF")
+        else:
+            store.wanted.set_carried_grabbed_hash(row, "DEADBEEF")
+        if closed == "done":
+            assert store.wanted.mark_done(row)
+        else:
+            store.wanted.set_status(row, closed)
+
+    acquire = sqlite3.connect(str(tmp_path / "acquire.db"))
+    said = [
+        one
+        for one in collect_anomalies(acquire, _indexer_db(tmp_path), client_hashes=set())
+        if one.rule == "SPINE_ROW_MISSING"
+    ]
+
+    assert [one.counted for one in said] == [True]
 
 
 def test_spine_row_missing_stays_silent_when_the_row_exists(tmp_path: Path) -> None:

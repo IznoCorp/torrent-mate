@@ -5381,6 +5381,8 @@
       "close_correction": "closing of a correction",
       "delete_quarantined": "deletion from the quarantine",
       "return_quarantined": "return to the folder",
+      "reclassify_staged": "filing outside the media",
+      "restore_reclassified": "return to the acquisitions",
       "correct_identity": "identification"
     },
     "wait": {
@@ -5416,6 +5418,8 @@
       "changed": "Its content is no longer what you confirmed: read it again, then decide.",
       "interrupted": "“{{title}}”: request interrupted part-way, with no known end. Look at this medium before trying again.",
       "return_quarantined": "The files of “{{title}}” are back in their folder.",
+      "reclassify_staged": "“{{title}}” is filed outside the media: it leaves the acquisitions.",
+      "restore_reclassified": "“{{title}}” is back in the acquisitions.",
       "returnKept": {
         "names_another": "“{{title}}”: the files that name the former medium are still kept. All the rest is back in the folder.",
         "not_moved": "“{{title}}”: not every file could be moved. The quarantine shows those it still keeps; check their disk, then give them back again."

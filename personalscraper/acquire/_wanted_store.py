@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import AbstractContextManager
+from typing import Any
 
 from personalscraper.acquire._set_aside_store import COVERED_BY_A_MARK
 from personalscraper.acquire._store_rows import (
@@ -36,6 +37,23 @@ log = get_logger("acquire.wanted_store")
 _HOLD = tuple(sorted(HOLD_REASONS))
 #: Their placeholders, one per reason: the only text interpolated into a guard.
 _HOLD_MARKS = ", ".join("?" for _ in _HOLD)
+
+#: A row v0 left open that holds a release and moves here is v1's from then on: ``carried`` says that v0 ended it.
+_CLOSED_HERE = "carried = CASE WHEN grabbed_hash IS NULL THEN carried ELSE 0 END"
+
+#: What :meth:`_WantedSubStore.requeue_for_reswitch` writes over, which its undo puts back.
+_RESWITCHED_COLUMNS = (
+    "status",
+    "grabbed_hash",
+    "tried_hashes_json",
+    "enqueued_at",
+    "attempts",
+    "last_search_at",
+    "last_search_outcome",
+    "last_search_found",
+    "last_search_refusals_json",
+    "outage_streak",
+)
 
 #: An episode absorbed by a season row that is open no more, or gone: the ask it points at has ended.
 _ABSORBED_BY_NO_OPEN_SEASON = (
@@ -137,7 +155,7 @@ class _WantedSubStore:
         """
         with self._write_tx(self._conn):
             self._conn.execute(
-                "UPDATE wanted SET status = ? WHERE id = ?",
+                f"UPDATE wanted SET status = ?, {_CLOSED_HERE} WHERE id = ?",  # noqa: S608 — module constant
                 (status, wanted_id),
             )
 
@@ -157,7 +175,7 @@ class _WantedSubStore:
         """
         with self._write_tx(self._conn):
             cur = self._conn.execute(
-                "UPDATE wanted SET status = ? WHERE id = ? AND status = ?",
+                f"UPDATE wanted SET status = ?, {_CLOSED_HERE} WHERE id = ? AND status = ?",  # noqa: S608 — constant
                 (status, wanted_id, expected),
             )
             return cur.rowcount == 1
@@ -434,7 +452,7 @@ class _WantedSubStore:
             cur = self._conn.execute(
                 """
                 UPDATE wanted
-                SET status = 'grabbed', grabbed_hash = ?
+                SET status = 'grabbed', grabbed_hash = ?, carried = 0
                 WHERE id = ?
                   AND status = 'searching'
                   AND grabbed_hash IS NOT NULL
@@ -570,7 +588,7 @@ class _WantedSubStore:
             cur = self._conn.execute(
                 """
                 UPDATE wanted
-                SET status = 'grabbed', grabbed_hash = ?,
+                SET status = 'grabbed', grabbed_hash = ?, carried = 0,
                     last_grab_reason = NULL, last_grab_at = NULL
                 WHERE id = ? AND status IN ('pending', 'searching', 'available')
                 """,
@@ -607,7 +625,7 @@ class _WantedSubStore:
         placeholders = ", ".join("?" for _ in open_statuses)
         with self._write_tx(self._conn):
             cur = self._conn.execute(
-                f"UPDATE wanted SET status = 'done' "  # noqa: S608 — placeholders from an internal frozenset
+                f"UPDATE wanted SET status = 'done', carried = 0 "  # noqa: S608 — placeholders from an internal frozenset
                 f"WHERE id = ? AND status IN ({placeholders})",
                 (wanted_id, *open_statuses),
             )
@@ -779,6 +797,53 @@ class _WantedSubStore:
                 f"outage_streak = 0 "
                 f"WHERE id = ? AND status IN ({placeholders}) AND grabbed_hash IS NOT NULL",
                 (json.dumps(list(merged)), now, wanted_id, *open_statuses),
+            )
+            return cur.rowcount == 1
+
+    def standing(self, wanted_id: int) -> dict[str, Any] | None:
+        """Read what :meth:`requeue_for_reswitch` writes over of a row, so :meth:`stand_again` can undo it.
+
+        Args:
+            wanted_id: Rowid of the ``wanted`` row.
+
+        Returns:
+            Its columns, plain values; ``None`` when the row is absent.
+        """
+        self._conn.row_factory = sqlite3.Row
+        row = self._conn.execute(
+            f"SELECT {', '.join(_RESWITCHED_COLUMNS)} FROM wanted WHERE id = ?",  # noqa: S608 — module constant
+            (wanted_id,),
+        ).fetchone()
+        return None if row is None else dict(row)
+
+    def stand_again(self, wanted_id: int, before: Mapping[str, Any], *, ended_too: bool = False) -> bool:
+        """Undo a :meth:`requeue_for_reswitch`: the row holds its release again, as it stood.
+
+        A row that took another release meanwhile keeps it, and one closed meanwhile stays closed. A search under
+        way loses its claim here: it adds nothing without a row to reserve (:meth:`record_grab_intent`).
+
+        Args:
+            wanted_id: Rowid of the ``wanted`` row.
+            before: What :meth:`standing` read, right before.
+            ended_too: Write over a row closed meanwhile while it still holds that same release: a replacement
+                that ended with it.
+
+        Returns:
+            Whether the row stands as it did.
+        """
+        statuses = tuple(sorted(OPEN_WANTED_STATUSES))
+        with self._write_tx(self._conn):
+            cur = self._conn.execute(
+                f"UPDATE wanted SET {', '.join(f'{one} = ?' for one in _RESWITCHED_COLUMNS)} "  # noqa: S608 — constants
+                f"WHERE id = ? AND ((grabbed_hash IS NULL AND status IN ({', '.join('?' for _ in statuses)})) "
+                "OR (? AND lower(grabbed_hash) = lower(?)))",
+                (
+                    *(before[one] for one in _RESWITCHED_COLUMNS),
+                    wanted_id,
+                    *statuses,
+                    ended_too,
+                    before["grabbed_hash"],
+                ),
             )
             return cur.rowcount == 1
 

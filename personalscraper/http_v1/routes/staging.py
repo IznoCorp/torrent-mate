@@ -382,14 +382,14 @@ def return_quarantined(
     operation_id="reclassifyStagedMedia",
     response_model=ReclassifiedModel,
     status_code=200,
-    responses=_VERB_RESPONSES,
+    responses=_QUEUED_RESPONSES,
 )
 def reclassify_staged_media(
     media_id: MediaIdParam,
     ask: ReclassifyAsk,
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
-) -> ReclassifiedModel:
+) -> ReclassifiedModel | JSONResponse:
     """File a staged medium into a non-medium directory (« Ce n'est pas un média »).
 
     The journey waiting on it ends, its request searched again without that release, and its decision is dismissed.
@@ -401,18 +401,18 @@ def reclassify_staged_media(
         app_services: The application services.
 
     Returns:
-        Where it was filed, and the medium's ``mediaId`` there: its restore's address.
+        Where it was filed, and the medium's ``mediaId`` there: its restore's address. 202 while a run or another
+        writer is at work: the act waits its turn.
 
     Raises:
         AppNotFound: ``media.not_found``.
         AppBadRequest: ``request.invalid`` naming ``destination``.
-        AppConflict: ``staging.place_taken``, ``staging.in_tunnel`` while a tunnel carrying it runs, or
-            ``library.locked`` while a run or another writer is at work.
+        AppConflict: ``staging.place_taken``, or ``staging.in_tunnel`` while a tunnel carrying it runs.
+        AppForbidden: ``right.missing`` for a folder holding files of requesters the actor does not see.
     """
-    with staged_answers():
-        reclassified = app_services.tunnels.staged.reclassify(
-            signed_in, media_id, ask.destination, app_services.tunnels.decisions.dismiss_waiting_on
-        )
+    reclassified = app_services.acts.reclassify_staged(signed_in, media_id, ask.destination)
+    if isinstance(reclassified, QueuedAct):
+        return _waits(reclassified)
     return ReclassifiedModel(ok=True, destination=reclassified.destination, media_id=reclassified.media_id)
 
 
@@ -421,14 +421,14 @@ def reclassify_staged_media(
     operation_id="restoreReclassifiedMedia",
     response_model=Acknowledged,
     status_code=200,
-    responses=_VERB_RESPONSES,
+    responses=_QUEUED_RESPONSES,
 )
 def restore_reclassified_media(
     media_id: MediaIdParam,
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
-) -> Acknowledged:
-    """Put a reclassified medium back where it came from.
+) -> Acknowledged | JSONResponse:
+    """Put a reclassified medium back where it came from, its journeys, their requests and its question as they were.
 
     Args:
         media_id: The medium, where it was reclassified to.
@@ -436,15 +436,17 @@ def restore_reclassified_media(
         app_services: The application services.
 
     Returns:
-        The acknowledgement.
+        The acknowledgement; 202 while a run or another writer is at work: the act waits its turn.
 
     Raises:
         AppNotFound: ``media.not_found``.
         AppConflict: ``staging.not_reclassified``, ``staging.place_taken``, or ``staging.in_tunnel`` while a
             tunnel on its way carries it where it is.
+        AppForbidden: ``right.missing`` for a folder holding files of requesters the actor does not see.
     """
-    with staged_answers():
-        app_services.tunnels.staged.restore(signed_in, media_id, app_services.tunnels.decisions.ask_again)
+    restored = app_services.acts.restore_reclassified(signed_in, media_id)
+    if isinstance(restored, QueuedAct):
+        return _waits(restored)
     return Acknowledged(ok=True)
 
 

@@ -42,6 +42,12 @@ describe("an undo", () => {
     expect(undo).toHaveBeenCalledTimes(2);
   });
 
+  it("says nothing more when it waits its turn, which it said itself", async () => {
+    answer("queued");
+    await settled();
+    expect(shown).toHaveLength(1);
+  });
+
   it("is said kept when the outbox holds it", async () => {
     answer("held");
     await settled();

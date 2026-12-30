@@ -1211,9 +1211,9 @@ class DecisionService:
         return True
 
     def ask_again(self, folder: Path) -> None:
-        """Ask again what a folder put back is, the answer that sent it away undone and no journey holding it.
+        """Ask again the question an act closed on a folder, the act undone.
 
-        A scrape never asks again a question a person dismissed: the journey the folder is given would stop on it.
+        A scrape never asks again a question a person dismissed: the journey would stop on it unsaid.
 
         Args:
             folder: The folder, back in the staging.
@@ -1222,7 +1222,7 @@ class DecisionService:
             AppUnavailable: ``library.unavailable``.
         """
         row = self._records_read(lambda records: records.of_folder(folder))
-        if row is None or row.status != "dismissed" or self._aside(_nfc(folder)):
+        if row is None or row.status != "dismissed":
             return
         self._write(lambda writer: writer.reopen(row.id, row.candidates_json))
         self._announce(row.id)

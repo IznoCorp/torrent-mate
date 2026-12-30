@@ -75,7 +75,8 @@ landed. One rule per failure mode; they never report the same row:
   shape a rejected INSERT produces, e.g. a ``kind`` the table's CHECK refused).
   A CLOSED row the take-over wrote from v0 is expected to have none: v0's filed journeys
   are not carried, by design. It is said as a note (``info``), not counted; one still
-  open, or that v1 wrote, stays an error.
+  open, one v0 left open that v1 took a release for or closed (its ``carried`` mark goes
+  then), or one v1 wrote, stays an error.
 - SPINE_DISPATCH_MISSING — a wanted row closed ``done`` with a ``grabbed_hash``
   whose spine row exists but never reached ``dispatched``/``reconciled``: the media
   is in the library but the journey stopped mid-pipeline.
@@ -820,7 +821,7 @@ def collect_anomalies(
     else:
         spine_available = True
 
-    #: The rows the take-over wrote from v0; none in a database that predates the mark.
+    #: The rows that are v0's still: v1 took no release for them and closed none; none in a database that predates the mark.
     carried_ids: set[int] = set()
     with contextlib.suppress(sqlite3.Error):
         carried_ids = {row["id"] for row in acquire_conn.execute("SELECT id FROM wanted WHERE carried = 1")}
