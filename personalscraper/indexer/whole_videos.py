@@ -58,11 +58,12 @@ _FILES: Final = """
 SELECT d.mount_path, p.rel_path, f.filename, f.size_bytes,
        (SELECT MAX(s.duration_ms) FROM media_stream s WHERE s.file_id = f.id),
        (SELECT COUNT(DISTINCT s.duration_ms) FROM media_stream s WHERE s.file_id = f.id),
-       EXISTS (SELECT 1 FROM media_stream s WHERE s.file_id = f.id), r.item_id, e.season_id, d.label
+       EXISTS (SELECT 1 FROM media_stream s WHERE s.file_id = f.id), i.id, e.season_id, d.label
   FROM media_file f
   JOIN path p ON p.id = f.path_id
   JOIN disk d ON d.id = p.disk_id
   LEFT JOIN media_release r ON r.id = f.release_id
+  LEFT JOIN media_item i ON i.id = r.item_id AND i.kind = 'movie'
   LEFT JOIN episode e ON e.id = r.episode_id
  WHERE f.deleted_at IS NULL AND d.mount_path IS NOT NULL
  ORDER BY d.mount_path, p.rel_path, f.filename

@@ -280,6 +280,16 @@ def test_a_part_or_a_copy_that_is_no_video_is_named_beside_a_sound_one(
     }
 
 
+def test_the_unnumbered_videos_of_a_show_are_no_films(index: sqlite3.Connection, tmp_path: Path, files: _Files) -> None:
+    """A folder of cartoons, one lighter than another, had every one of them read."""
+    release = _insert(index, "media_release", item_id=_item(index, "show", "Cartoons"))
+    for name, size in (("One.mkv", 90_000_000), ("Two.mkv", 9_000_000)):
+        _video(index, tmp_path, f"Cartoons/1937/{name}", release, size=size)
+
+    assert videos_not_whole(index) == NotWhole()
+    assert files.read == {}
+
+
 def test_a_file_that_fails_or_a_disk_that_leaves_is_counted_and_loses_nothing_of_the_rest(
     index: sqlite3.Connection, tmp_path: Path, files: _Files, monkeypatch: pytest.MonkeyPatch
 ) -> None:

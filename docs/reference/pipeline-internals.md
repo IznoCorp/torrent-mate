@@ -255,7 +255,8 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   THE LENGTH, read by both families' guard (`dispatch/_whole.py`, ffprobe): each arriving file on its own, against what
   it takes the place of (its fair share of a double, the parts of one work added up). Under 0.7 of it and of the sheet's
   runtime nothing is filed, both stay, and the card gives both lengths (`step.dispatch.shorter_kept`). A Matroska or MP4
-  file about to replace another is also read near the end it announces: one that stops before is not whole. A length
+  file about to replace another is also read near the end it announces: one that stops before is not whole. Its last
+  subtitle may outlast the pictures, by 90 seconds and 0.06 of the length at most, when the sound stops with them. A length
   nothing could read (no ffprobe, a slow disk) is a doubt, not a fact: nothing is replaced, unless the runtime judges the
   arrival (`step.dispatch.length_unread`). In the staging the same judgement (`doubt_of`) guards the second copy of a
   film or of an episode, a repair of a placed episode, and the joining of two folders. A whole episode takes the place of
@@ -263,7 +264,9 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   `core/whole_work.py`. `library-doctor` finds what the library held before (`whole_videos`):
   the index points at a file, by a length its reader measured short of what the file announces or by a weight far under
   its season's or its film's, and the file alone proves: an empty part, a cut, a container that breaks on its way, a film
-  under 0.6 of its runtime. An episode is never named for being short. Once the
+  under 0.6 of its runtime. An episode is never named for being short. What could not be read
+  is counted, and a disk away named. `--read-videos` reads every file at 200 places and at its end, some hours; going
+  through each from end to end would take two days, so a small damage in the middle may go unseen. Once the
   files are read again for their track titles (migration 022), their lengths are those of the headers: only the weight
   and `--read-videos` find an old damage.
 - **Locks.** The batch dispatch runs as the writer its admission makes (`app/supervisor/hold.py`). A tunnel's dispatch (a filing started from the interface)
