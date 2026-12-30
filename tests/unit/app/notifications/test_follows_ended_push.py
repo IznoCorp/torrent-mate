@@ -86,7 +86,13 @@ def test_nine_follows_make_one_notice_an_account() -> None:
     code = "acquisition.arrived.follows_ended"
     assert _told() == [
         ("asker", code, {"titles": "Show 1, Show 2", "count": 2}, "/acquisition?tab=follows"),
-        ("keeper", f"{code}_more", {"titles": "Show 1, Show 2, Show 3", "others": 6}, "/run/run-one"),
+        # ``title`` is for a device whose former worker says the code by « {{title}} est disponible ». # french-ok: quoted
+        (
+            "keeper",
+            f"{code}_more",
+            {"titles": "Show 1, Show 2, Show 3", "title": "Show 1, Show 2, Show 3", "others": 6},
+            "/run/run-one",
+        ),
     ]
 
 

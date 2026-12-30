@@ -159,9 +159,9 @@
       "session_idle_days": "Session lifetime when unused",
       "cookie_secure": "Cookie reserved for secure connections",
       "config_version": "Configuration format version",
-      "scraper.language": "Language targeted by scraping",
-      "scraper.fallback_language": "Scraping fallback language",
-      "scraper.prefer_local_title": "Prefer the local title when scraping",
+      "scraper.language": "Language targeted by the identification",
+      "scraper.fallback_language": "Identification fallback language",
+      "scraper.prefer_local_title": "Prefer the local title when identifying",
       "web.enabled": "Web server enabled",
       "cron": "Schedule",
       "schedules.enabled": "Passes scheduled by the application",
@@ -241,8 +241,8 @@
       "standup": "Stand-up",
       "theater": "Theater",
       "audiobooks": "Audiobooks",
-      "episode_scraping": "Episode scraping",
-      "episode_scraping_policy": "Episode scraping policy",
+      "episode_scraping": "Episode identification",
+      "episode_scraping_policy": "Episode identification policy",
       "season_pack_policy": "Single-file seasons",
       "anime_rule": "Anime rule",
       "drift": "Drift",
@@ -386,7 +386,7 @@
       },
       "identite": {
         "title": "What we know of them",
-        "line": "The metadata providers, the scraping and the trailers."
+        "line": "The metadata providers, the identification and the trailers."
       },
       "service": {
         "title": "What runs",
@@ -1628,7 +1628,9 @@
         "qbittorrent": "qBittorrent",
         "plex": "Plex",
         "tmdb": "TMDB",
-        "tvdb": "TVDB"
+        "tvdb": "TVDB",
+        "app.db": "the application's database",
+        "PM2": "the service manager"
       },
       "since": "since {{time}}",
       "unknownSeen": "last checked: {{time}}",

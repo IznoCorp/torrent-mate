@@ -136,15 +136,15 @@
   },
   "spine": {
     "rescrape": {
-      "help": "Re-scrape a precise grab / resume stuck items, seeded from the provenance registry.",
-      "hash_help": "Re-scrape the item with this grab info-hash.",
-      "path_help": "Re-scrape the item at this staging folder.",
-      "stuck_help": "Re-scrape ALL stuck in-flight items.",
+      "help": "Identify a precise grab again / resume stuck items, seeded from the provenance registry.",
+      "hash_help": "Identify again the item with this grab info-hash.",
+      "path_help": "Identify again the item at this staging folder.",
+      "stuck_help": "Identify ALL stuck in-flight items again.",
       "older_than_help": "Stuck horizon in seconds (with --stuck).",
-      "dry_run_help": "Preview the targets without scraping.",
-      "no_target": "No matching tracked staging item to re-scrape.",
-      "dry_run_would": "would re-scrape {{items}} item(s):",
-      "done_label": "Re-scrape done:"
+      "dry_run_help": "Preview the targets without identifying anything.",
+      "no_target": "No matching tracked staging item to identify again.",
+      "dry_run_would": "would identify {{items}} item(s) again:",
+      "done_label": "Identified again:"
     },
     "requeue": {
       "help": "Requeue by journey state: send the item's ``wanted`` row back to ``pending``.",
@@ -158,7 +158,7 @@
     "requeue_no_provenance": "No provenance row for grab {{info_hash}}."
   },
   "scrape_resolve": {
-    "help": "Resolve a pending scrape decision by fetching metadata by provider ID.\n\nFetches movie or TV-show metadata directly from TMDB (movies) or\nTMDB/TVDB (TV shows) by a known provider ID, writes NFO + artwork into\nthe staging folder, and marks the matching ``scrape_decision`` row as\n``resolved``.\n\nAcquires the SCOPED per-staging-item scrape lock\n(:func:`~personalscraper.lock.acquire_scrape_resolve_lock`) for its lifetime —\nit takes no hold on the whole staging.  Distinct staging items resolve in PARALLEL\n(distinct per-item locks), the SAME item blocks (idempotent guard), and any writer\n(a pipeline-lane request, a hand command holding the lease) makes the resolve back\noff — the item lock is fail-closed against the writer.  Safe as both a direct\nhuman invocation and a subprocess.\n\nExit codes:\n    0 — success (NFO written, artwork downloaded, decision resolved).\n    1 — scrape error (API failure, NFO write failure).\n    2 — misconfiguration (missing DB, unknown provider, no matching\n        pending decision row, invalid provider for media kind).\n    3 — lock busy (same item already resolving, or a writer is active).\n        Distinct from 1 so the web decisions runner can QUEUE (retry the\n        spawn) on lock races without ever retrying a real scrape failure\n        (operator directive 2026-07-15: a resolve must never surface a 409\n        while a pipeline run is writing).",
+    "help": "Resolve a pending identification decision by fetching metadata by provider ID.\n\nFetches movie or TV-show metadata directly from TMDB (movies) or\nTMDB/TVDB (TV shows) by a known provider ID, writes NFO + artwork into\nthe staging folder, and marks the matching ``scrape_decision`` row as\n``resolved``.\n\nAcquires the SCOPED per-staging-item identification lock\n(:func:`~personalscraper.lock.acquire_scrape_resolve_lock`) for its lifetime —\nit takes no hold on the whole staging.  Distinct staging items resolve in PARALLEL\n(distinct per-item locks), the SAME item blocks (idempotent guard), and any writer\n(a pipeline-lane request, a hand command holding the lease) makes the resolve back\noff — the item lock is fail-closed against the writer.  Safe as both a direct\nhuman invocation and a subprocess.\n\nExit codes:\n    0 — success (NFO written, artwork downloaded, decision resolved).\n    1 — identification error (API failure, NFO write failure).\n    2 — misconfiguration (missing DB, unknown provider, no matching\n        pending decision row, invalid provider for media kind).\n    3 — lock busy (same item already resolving, or a writer is active).\n        Distinct from 1 so the web decisions runner can QUEUE (retry the\n        spawn) on lock races without ever retrying a real identification failure\n        (operator directive 2026-07-15: a resolve must never surface a 409\n        while a pipeline run is writing).",
     "staging_help": "Path to the staging directory for the media item.",
     "provider_help": "Metadata provider: 'tmdb' or 'tvdb'.",
     "id_help": "Numeric identifier assigned by the provider.",
@@ -171,9 +171,9 @@
     "movie_provider": "Movies require provider 'tmdb', got '{{provider}}'.",
     "lock_busy": "Lock busy (pipeline run or same-item resolve active). Exiting.",
     "no_longer_pending": "Decision {{decision_id}} is no longer 'pending' (now '{{now_status}}'). Aborting.",
-    "resolving": "Scrape-resolving '{{name}}' via {{provider}}:{{provider_id}}...",
-    "scrape_failed": "Scrape failed for '{{name}}': {{detail}}",
-    "no_nfo": "No NFO on disk after scraping '{{name}}' — not marking decision {{decision_id}} resolved (it stays pending).",
+    "resolving": "Identifying '{{name}}' via {{provider}}:{{provider_id}}...",
+    "scrape_failed": "Identification failed for '{{name}}': {{detail}}",
+    "no_nfo": "No NFO on disk after identifying '{{name}}' — not marking decision {{decision_id}} resolved (it stays pending).",
     "mark_failed": "NFO written but resolve-mark failed for decision {{decision_id}}: {{error}}",
     "mark_lost": "NFO written but decision {{decision_id}} was no longer pending — not marked resolved.",
     "resolved": "Successfully resolved decision {{decision_id}} via {{provider}}:{{provider_id}}."

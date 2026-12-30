@@ -136,15 +136,15 @@
   },
   "spine": {
     "rescrape": {
-      "help": "Re-scrape une capture précise / reprend les éléments bloqués, à partir du registre de provenance.",
-      "hash_help": "Re-scrape l'élément de cet info-hash de capture.",
-      "path_help": "Re-scrape l'élément de ce dossier de staging.",
-      "stuck_help": "Re-scrape TOUS les éléments en cours bloqués.",
+      "help": "Refait l'identification d'une capture précise / reprend les éléments bloqués, à partir du registre de provenance.",
+      "hash_help": "Refait l'identification de l'élément de cet info-hash de capture.",
+      "path_help": "Refait l'identification de l'élément de ce dossier de staging.",
+      "stuck_help": "Refait l'identification de TOUS les éléments en cours bloqués.",
       "older_than_help": "Horizon de blocage en secondes (avec --stuck).",
-      "dry_run_help": "Prévisualise les cibles sans scraper.",
-      "no_target": "Aucun élément de staging suivi à re-scraper.",
-      "dry_run_would": "re-scraperait {{items}} élément(s) :",
-      "done_label": "Re-scrape terminé :"
+      "dry_run_help": "Prévisualise les cibles sans rien identifier.",
+      "no_target": "Aucun élément de staging suivi à identifier à nouveau.",
+      "dry_run_would": "referait l'identification de {{items}} élément(s) :",
+      "done_label": "Identification refaite :"
     },
     "requeue": {
       "help": "Remet en file selon l'état du parcours : renvoie la ligne ``wanted`` de l'élément à ``pending``.",
@@ -158,7 +158,7 @@
     "requeue_no_provenance": "Aucune ligne de provenance pour la capture {{info_hash}}."
   },
   "scrape_resolve": {
-    "help": "Résout une décision de scrape en attente en récupérant les métadonnées par identifiant de fournisseur.\n\nRécupère les métadonnées d'un film ou d'une série directement auprès de TMDB (films) ou\nTMDB/TVDB (séries) à partir d'un identifiant de fournisseur connu, écrit le NFO et les\nvisuels dans le dossier de staging, et marque la ligne ``scrape_decision`` correspondante\ncomme ``resolved``.\n\nPrend le verrou de scrape PAR ÉLÉMENT de staging\n(:func:`~personalscraper.lock.acquire_scrape_resolve_lock`) pour toute sa durée —\nelle ne prend aucun verrou sur tout le staging. Des éléments de staging distincts se résolvent\nen PARALLÈLE (verrous par élément distincts), le MÊME élément bloque (garde d'idempotence),\net tout écrivain (une demande de la voie du pipeline, une commande à la main qui tient le bail)\nfait renoncer la résolution — le verrou d'élément échoue en mode fermé face à l'écrivain.\nSûre aussi bien en appel humain direct que comme sous-processus.\n\nCodes de sortie :\n    0 — succès (NFO écrit, visuels téléchargés, décision résolue).\n    1 — erreur de scrape (échec de l'API, échec d'écriture du NFO).\n    2 — mauvaise configuration (base absente, fournisseur inconnu, aucune ligne de\n        décision en attente correspondante, fournisseur invalide pour ce type de média).\n    3 — verrou occupé (le même élément se résout déjà, ou un écrivain est actif).\n        Distinct de 1 pour que le runner web de décisions puisse METTRE EN FILE\n        (relancer le lancement) lors d'une course de verrous sans jamais relancer un\n        vrai échec de scrape (directive de l'opérateur du 2026-07-15 : une résolution\n        ne doit jamais renvoyer un 409 pendant qu'une exécution du pipeline écrit).",
+    "help": "Résout une décision d'identification en attente en récupérant les métadonnées par identifiant de fournisseur.\n\nRécupère les métadonnées d'un film ou d'une série directement auprès de TMDB (films) ou\nTMDB/TVDB (séries) à partir d'un identifiant de fournisseur connu, écrit le NFO et les\nvisuels dans le dossier de staging, et marque la ligne ``scrape_decision`` correspondante\ncomme ``resolved``.\n\nPrend le verrou d'identification PAR ÉLÉMENT de staging\n(:func:`~personalscraper.lock.acquire_scrape_resolve_lock`) pour toute sa durée —\nelle ne prend aucun verrou sur tout le staging. Des éléments de staging distincts se résolvent\nen PARALLÈLE (verrous par élément distincts), le MÊME élément bloque (garde d'idempotence),\net tout écrivain (une demande de la voie du pipeline, une commande à la main qui tient le bail)\nfait renoncer la résolution — le verrou d'élément échoue en mode fermé face à l'écrivain.\nSûre aussi bien en appel humain direct que comme sous-processus.\n\nCodes de sortie :\n    0 — succès (NFO écrit, visuels téléchargés, décision résolue).\n    1 — erreur d'identification (échec de l'API, échec d'écriture du NFO).\n    2 — mauvaise configuration (base absente, fournisseur inconnu, aucune ligne de\n        décision en attente correspondante, fournisseur invalide pour ce type de média).\n    3 — verrou occupé (le même élément se résout déjà, ou un écrivain est actif).\n        Distinct de 1 pour que le runner web de décisions puisse METTRE EN FILE\n        (relancer le lancement) lors d'une course de verrous sans jamais relancer un\n        vrai échec d'identification (directive de l'opérateur du 2026-07-15 : une résolution\n        ne doit jamais renvoyer un 409 pendant qu'une exécution du pipeline écrit).",
     "staging_help": "Chemin du répertoire de staging de l'élément média.",
     "provider_help": "Fournisseur de métadonnées : « tmdb » ou « tvdb ».",
     "id_help": "Identifiant numérique attribué par le fournisseur.",
@@ -171,9 +171,9 @@
     "movie_provider": "Les films exigent le fournisseur « tmdb », reçu « {{provider}} ».",
     "lock_busy": "Verrou occupé (exécution du pipeline ou résolution du même élément en cours). Sortie.",
     "no_longer_pending": "La décision {{decision_id}} n'est plus « pending » (désormais « {{now_status}} »). Abandon.",
-    "resolving": "Résolution du scrape de « {{name}} » via {{provider}}:{{provider_id}}...",
-    "scrape_failed": "Échec du scrape de « {{name}} » : {{detail}}",
-    "no_nfo": "Aucun NFO sur le disque après le scrape de « {{name}} » — la décision {{decision_id}} n'est pas marquée résolue (elle reste en attente).",
+    "resolving": "Identification de « {{name}} » via {{provider}}:{{provider_id}}...",
+    "scrape_failed": "Échec de l'identification de « {{name}} » : {{detail}}",
+    "no_nfo": "Aucun NFO sur le disque après l'identification de « {{name}} » — la décision {{decision_id}} n'est pas marquée résolue (elle reste en attente).",
     "mark_failed": "NFO écrit mais échec du marquage de résolution pour la décision {{decision_id}} : {{error}}",
     "mark_lost": "NFO écrit mais la décision {{decision_id}} n'était plus en attente — non marquée résolue.",
     "resolved": "Décision {{decision_id}} résolue avec succès via {{provider}}:{{provider_id}}."

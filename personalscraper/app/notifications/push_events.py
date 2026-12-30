@@ -396,12 +396,13 @@ def _follows_said(titles: Sequence[str]) -> tuple[str, dict[str, str | float | N
         titles: Their titles, at least one.
 
     Returns:
-        The push code and its parameters; ``count`` is kept for a device whose worker words the code by it.
+        The push code and its parameters. ``count`` is kept for a device whose worker words the first code by it, and
+        ``title`` for one whose worker does not know the second and says it by its type's line, which names a title.
     """
     if len(titles) <= _NAMED_FOLLOWS + 1:
         return _FOLLOWS_ENDED, {"titles": ", ".join(titles), "count": len(titles)}
     named = ", ".join(titles[:_NAMED_FOLLOWS])
-    return _FOLLOWS_ENDED_MORE, {"titles": named, "others": len(titles) - _NAMED_FOLLOWS}
+    return _FOLLOWS_ENDED_MORE, {"titles": named, "title": named, "others": len(titles) - _NAMED_FOLLOWS}
 
 
 def _nobody(media_ref: MediaRef | None, kind: str | None) -> Collection[str]:

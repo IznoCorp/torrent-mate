@@ -428,6 +428,18 @@ const HEALTH_UNRECORDED = "unrecorded";
 const HEALTH_FINDINGS = ["services", "disks", "log_errors", "log_unreadable", "media_owed", "plex_gone"] as const;
 
 /**
+ * The services a health check found down, each by the name the screens give it.
+ *
+ * @param ids Their ids, joined by a comma.
+ * @returns Their names; an id nothing names stays as it came.
+ */
+function servicesNamed(ids: string): string {
+  const nameOf = (id: string): string =>
+    i18next.t(["screens.system.service", "screens.system.dependency"].map((path) => `${path}.${id}`), { defaultValue: id });
+  return ids.split(", ").map(nameOf).join(", ");
+}
+
+/**
  * What a failed health check found, in sentences.
  *
  * THE RUN SAYS WHAT WAS WRONG, not only that something was: a failed check that carried a counter alone sent its
@@ -444,7 +456,7 @@ function healthInWords(facts: NonNullable<RunDetail["errorParams"]>): string {
       : i18next.t(`screens.run.errors.${HEALTH_ANOMALIES}`),
   ];
   for (const finding of HEALTH_FINDINGS) {
-    const fact = facts[finding];
+    const fact = finding === "services" && typeof facts.services === "string" ? servicesNamed(facts.services) : facts[finding];
     if (fact === undefined || fact === null) continue;
     said.push(i18next.t(`screens.run.health.${finding}`, typeof fact === "number" ? { count: fact } : { [finding]: fact }));
   }

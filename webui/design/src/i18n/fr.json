@@ -159,9 +159,9 @@
       "session_idle_days": "Durée d'une session sans utilisation",
       "cookie_secure": "Cookie réservé aux connexions sûres",
       "config_version": "Version du format de configuration",
-      "scraper.language": "Langue visée par le scrapage",
-      "scraper.fallback_language": "Langue de repli du scrapage",
-      "scraper.prefer_local_title": "Préférer le titre local au scrapage",
+      "scraper.language": "Langue visée par l'identification",
+      "scraper.fallback_language": "Langue de repli de l'identification",
+      "scraper.prefer_local_title": "Préférer le titre local lors de l'identification",
       "web.enabled": "Serveur web activé",
       "cron": "Horaire",
       "schedules.enabled": "Passages programmés par l'application",
@@ -241,8 +241,8 @@
       "standup": "Spectacles",
       "theater": "Théâtre",
       "audiobooks": "Livres audio",
-      "episode_scraping": "Scrapage des épisodes",
-      "episode_scraping_policy": "Politique de scrapage des épisodes",
+      "episode_scraping": "Identification des épisodes",
+      "episode_scraping_policy": "Politique d'identification des épisodes",
       "season_pack_policy": "Saisons en un seul fichier",
       "anime_rule": "Règle des animés",
       "drift": "Dérive",
@@ -386,7 +386,7 @@
       },
       "identite": {
         "title": "Ce qu'on en sait",
-        "line": "Les fournisseurs de métadonnées, le scrapage et les bandes-annonces."
+        "line": "Les fournisseurs de métadonnées, l'identification et les bandes-annonces."
       },
       "service": {
         "title": "Ce qui tourne",
@@ -1628,7 +1628,9 @@
         "qbittorrent": "qBittorrent",
         "plex": "Plex",
         "tmdb": "TMDB",
-        "tvdb": "TVDB"
+        "tvdb": "TVDB",
+        "app.db": "la base de l'application",
+        "PM2": "le gestionnaire de services"
       },
       "since": "depuis {{time}}",
       "unknownSeen": "dernière vérification : {{time}}",

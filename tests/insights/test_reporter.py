@@ -303,7 +303,7 @@ class TestFormatReportText:
         assert "HEALTH REPORT" in text
         assert "VALIDATION" in text
         assert "SUGGESTED ACTIONS" in text
-        assert "re-scrape" in text.lower()
+        assert "Refresh the metadata of" in text
 
     def test_format_empty_report(self) -> None:
         """Empty report should still produce valid text."""
@@ -648,8 +648,8 @@ class TestFormatReportTextSections:
         # Every numbered/half-numbered action emitted.
         assert "Delete 5 useless .actors" in text
         assert "Delete 3 junk files" in text
-        # Re-scrape uses nfo_invalid_count fallback when no validation_errors.
-        assert "Re-scrape 4 items" in text
+        # The refresh uses nfo_invalid_count fallback when no validation_errors.
+        assert "Refresh the metadata of 4 items" in text
         assert "Fetch the missing artwork" in text
         assert "Complete the ffprobe analysis (50 items remaining)" in text
         assert "Review 7 re-download recommendations" in text

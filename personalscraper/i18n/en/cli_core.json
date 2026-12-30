@@ -71,7 +71,7 @@
     }
   },
   "supervise": {
-    "help": "Start the supervisor: the one process that starts the asked pipeline runs and rescrapes.\n\nHolds the environment's lease, starts the head of the queue in a detached worker when\nits lane has room and no item lock is held, settles each worker from its exit code or its\nheartbeat, and runs the watcher's poll, whose automatic runs join the same queue.\n\nRuns until SIGTERM or SIGINT; a clean stop releases the lease.",
+    "help": "Start the supervisor: the one process that starts the asked pipeline runs and metadata refreshes.\n\nHolds the environment's lease, starts the head of the queue in a detached worker when\nits lane has room and no item lock is held, settles each worker from its exit code or its\nheartbeat, and runs the watcher's poll, whose automatic runs join the same queue.\n\nRuns until SIGTERM or SIGINT; a clean stop releases the lease.",
     "started": "Supervisor started (pid {{pid}}).",
     "no_client": "No active torrent client: the watcher is idle, asked runs are still started.",
     "stopped": "Supervisor stopped; lease released.",
@@ -89,7 +89,7 @@
     "reaped_other": "health-check: closed {{count}} stale run rows (process gone)",
     "ok": "health-check: OK",
     "anomalies": "health-check: ANOMALIES\n{{anomalies}}",
-    "help": "Check daemon liveness + recent log errors + stuck lock; alert on anomalies.\n\nAlso closes the journal rows of runs whose process is gone (housekeeping, no alert).\n\nExits 0 when healthy, 1 when any anomaly is found (a push sent unless\n``--no-alert``). Intended to run under PM2 on an hourly cron.\n\nArgs:\n    ctx: Typer context carrying the loaded config on ``ctx.obj``.\n    lookback_minutes: Recent-error scan window.\n    max_run_minutes: Held-lock age beyond which the pipeline is stuck.\n    no_alert: Suppress the push (still logs + exits non-zero)."
+    "help": "Check daemon liveness + recent log errors + stuck lock; alert on anomalies.\n\nAlso closes the journal rows of runs whose process is gone (housekeeping, no alert).\n\nExits 0 when healthy, 1 when any anomaly is found (a push sent unless\n``--no-alert``). Intended to run under the service manager on an hourly cron.\n\nArgs:\n    ctx: Typer context carrying the loaded config on ``ctx.obj``.\n    lookback_minutes: Recent-error scan window.\n    max_run_minutes: Held-lock age beyond which the pipeline is stuck.\n    no_alert: Suppress the push (still logs + exits non-zero)."
   },
   "init_config": {
     "example_missing": "Example directory not found: {{example}}",

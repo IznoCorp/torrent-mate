@@ -123,7 +123,7 @@
       "episodes_unmatched": "{{name}}: episodes not recognised — {{filesSaid}}",
       "episode_coverage_unknown": "{{name}}: file(s) kept under their name — the episodes they hold could not be read from that name: {{filesSaid}}",
       "names_another": "{{name}}: file(s) kept under their name — it says another work of that title (another year or another part): {{filesSaid}}",
-      "medium_gone": "{{name}}: deleted from the library in the meantime, there was nothing left to rescrape",
+      "medium_gone": "{{name}}: deleted from the library in the meantime, there was nothing left to refresh",
       "folder_unreadable": "{{name}}: its folder could not be read on the disks (a disk is absent, or the folder is missing). Nothing was changed.",
       "folder_removed": "{{name}}: its folder is no longer on the disks, so the library took it off its list. Nothing was changed.",
       "row_replaced": "{{name}}: this entry no longer exists, the medium was joined to another or identified again. Open its current sheet and run it again.",
