@@ -330,11 +330,11 @@ export function indexRow(fact: IndexFact): FactRow {
       : i18next.t(`states.${fact.state}`, { context });
   // WRITES WAITING TO BE PROPAGATED ARE NOT « TO CLEAN »: no maintenance act cleans them (« Nettoyer les écritures
   // traitées » removes the processed ones only); the index's next write propagates them, and the row says which.
-  if (fact.id === "outbox" && fact.state === "to_clean") {
+  if (fact.id === "outbox" && (fact.count ?? 0) > 0) {
     return {
       label: i18next.t("screens.system.indexFact.outbox"),
       value: i18next.t("screens.system.outboxWaiting"),
-      tone: factTone(fact) ?? "info",
+      tone: "info",
       // SINCE WHEN THE OLDEST WAITS (preprod reading): « 1 écriture à propager » read the same of a write
       // published three days before as of one published a second ago.
       secondaryLine: [
