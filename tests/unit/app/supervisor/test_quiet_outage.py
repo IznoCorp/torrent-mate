@@ -25,8 +25,8 @@ from personalscraper.app.tunnels.lifts import _probed
 from personalscraper.app.tunnels.probes import EngineLiftProbes
 from personalscraper.core.outages import OUTAGES
 
-#: Seconds between two looks, as ``watch.poll_interval_s`` ships.
-_CADENCE_S = 60
+#: Seconds between two looks: longer than the real cadence, so that a few of them make hours.
+_CADENCE_S = 600
 
 
 class _Clock:
@@ -173,13 +173,15 @@ def test_a_long_outage_is_a_start_a_line_an_hour_and_an_end(
 ) -> None:
     """Two hours of looks at a client that refuses the connection, then one that answers: four short lines."""
     down = _client(closed_port)
-    for look in range(121):
+    for look in range(13):
         clock.now = look * _CADENCE_S
         _look(down)
     clock.now += _CADENCE_S
     _look(_client(web_ui.server_port))
 
     lines = [line for line in written() if line["level"] == "warning"]
+    size = len(json.dumps(lines))
+    assert size < 4000
     assert [line["event"] for line in lines] == [
         "service_outage_started",
         "service_outage_lasts",
@@ -189,10 +191,25 @@ def test_a_long_outage_is_a_start_a_line_an_hour_and_an_end(
     assert all(line["service"] == "qbittorrent" for line in lines)
     assert [line.get("cause") for line in lines[:3]] == ["connection_refused"] * 3
     assert "Connection refused" in lines[0]["error"]
-    assert [line["lasted_s"] for line in lines[1:]] == [3600, 7200, 7260]
-    assert lines[3]["failed_reads"] == 3 * 121
+    assert [line["lasted_s"] for line in lines[1:]] == [3600, 7200, 7800]
+    assert lines[3]["failed_reads"] == 3 * 13
     assert "Traceback" not in json.dumps(lines)
-    assert len(json.dumps(lines)) < 4000
+
+
+@pytest.mark.parametrize(
+    "read",
+    [watching._poll_completed, lambda client: record_client_connection(MagicMock(), client, 0.0)],
+    ids=["poll", "connection"],
+)
+def test_the_first_read_that_succeeds_ends_the_outage(
+    written: Callable[[], list[dict[str, Any]]], closed_port: int, web_ui: _Server, read: Callable[[Any], object]
+) -> None:
+    """The watcher off, or its poll late: whichever reader the client answers first says it."""
+    read(_client(closed_port))
+    read(_client(web_ui.server_port))
+
+    said = [line["event"] for line in written() if line["level"] == "warning"]
+    assert said == ["service_outage_started", "service_outage_ended"]
 
 
 def test_a_client_that_answers_unavailable_is_an_outage_and_a_new_cause_is_said(

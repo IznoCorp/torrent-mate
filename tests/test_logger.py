@@ -129,11 +129,13 @@ def test_urllib3_s_retries_are_written_only_when_asked(tmp_path, monkeypatch, ve
 
     pool = logging.getLogger("urllib3.connectionpool")
     pool.warning("Retrying (%r) after connection broken by '%r': %s", "Retry(total=0)", OSError("refused"), "/")
+    logging.getLogger("personalscraper.test").warning("Retrying (by hand)")
     pool.warning("Connection pool is full, discarding connection: %s", "example.invalid")
 
     text = (tmp_path / "personalscraper.json").read_text()
     assert ("after connection broken" in text) is verbose
     assert "Connection pool is full" in text
+    assert "Retrying (by hand)" in text
 
 
 def test_cleanup_old_logs_deletes_old_files(tmp_path):
