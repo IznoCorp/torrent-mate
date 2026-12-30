@@ -222,7 +222,7 @@ d'audit en cours.
 
 - « Comptes » est une page de premier niveau du menu (groupe configuration, à côté de Réglages), réservée à l'Opérateur par droit d'ACL ; Profil = le compte connecté et ses préférences.
 - La connexion propose d'abord « Se connecter avec Plex » ; le mot de passe est derrière « Utiliser un mot de passe », pour les comptes qui n'ont pas de Plex.
-- Une page sans droit reste dans le menu, marquée ; ouverte, elle dit ce qu'elle est.
+- Ce qu'un compte n'a pas le droit de faire ne lui est pas montré : ni entrée de menu, ni mention réservé.
 - Tous les accès sont des droits d'ACL ; « réservé à l'Opérateur » n'est qu'un raccourci.
 - « Réaffecter… » est un acte du panneau de la carte, au droit d'ACL de réaffecter.
 - La demande d'un invité est le même geste que pour tous : « Suivre » une série (jusqu'au retrait), « Ajouter » un film (jusqu'à sa confirmation dans Plex) ; les droits font la différence.
