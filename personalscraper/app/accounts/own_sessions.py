@@ -112,4 +112,5 @@ class OwnSessionService:
             if row.id == current:
                 raise AppConflict("The current session is ended by signing out.", code=RefusalCode.SESSION_CURRENT)
             store.sessions.revoke_session(row.id, now=now)
+        self._sessions.tell_moved(actor.account_id)
         log.info("own_session_revoked", account_id=actor.account_id, session_id=session_id)

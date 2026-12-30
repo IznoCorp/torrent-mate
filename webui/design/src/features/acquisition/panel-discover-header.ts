@@ -60,4 +60,4 @@ function headerPanel(_subject: string, cache: PanelCache): PanelDescriptor | nul
   };
 }
 
-registerProducer("discover-header", { produce: headerPanel, needs: () => [suggestionsQuery] });
+registerProducer("discover-header", { produce: headerPanel, needs: () => [suggestionsQuery], followsEvents: true });

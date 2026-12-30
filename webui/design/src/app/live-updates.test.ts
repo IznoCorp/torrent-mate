@@ -17,8 +17,14 @@ const PIPELINE = "/api/v1/pipeline/status";
 const LOCKS = "/api/v1/maintenance/locks";
 const HISTORY = "/api/v1/pipeline/history";
 
+const NOTICES = "/api/v1/notices";
+const SESSIONS = "/api/v1/auth/sessions";
+const SEARCH_HOURS = "/api/v1/acquisition/status";
+
 const asked: string[] = [];
+const forgotten: string[] = [];
 installLiveUpdates({
+  removeQueries: ({ queryKey }: { queryKey: readonly unknown[] }) => void forgotten.push(String(queryKey[0])),
   invalidateQueries: ({ queryKey }: { queryKey: readonly unknown[] }) => {
     asked.push(String(queryKey[0]));
     return Promise.resolve();
@@ -113,14 +119,41 @@ describe("a medium that says ten things in a second", () => {
 });
 
 describe("the signed-in account", () => {
-  it("AccountRightsChanged reads it again", () => {
-    expect(refreshedBy("AccountRightsChanged")).toEqual([ACCOUNT]);
+  it("AccountRightsChanged reads at once what an event has just had read: what was withdrawn is not left drawn", async () => {
+    refreshedBy("TunnelProgressed");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(refreshedBy("AccountRightsChanged")).toContain(QUEUE);
+  });
+
+  // A MEMBER GIVEN « see everyone's » saw nothing more until the page was loaded again, and kept it all once withdrawn.
+  it("AccountRightsChanged reads it again, with every read the server cuts by right, and forgets the undrawn ones", () => {
+    const cut = [
+      "/api/v1/acquisition/followed", "/api/v1/acquisition/rules", "/api/v1/acquisition/suggestions", "/api/v1/acts",
+      DECISIONS, JOURNEYS, QUEUE, STAGING,
+    ].sort();
+    forgotten.length = 0;
+    expect(refreshedBy("AccountRightsChanged")).toEqual([ACCOUNT, ...cut].sort());
+    expect([...forgotten].sort()).toEqual(cut);
+  });
+
+  it("OwnAccountMoved reads its devices and its notices again, and nothing else", () => {
+    expect(refreshedBy("OwnAccountMoved")).toEqual([SESSIONS, NOTICES].sort());
   });
 });
 
 describe("the pipeline's levers", () => {
   it("PipelineStateChanged moves the pipeline's status, the pause the lock read says, and what the pause holds", () => {
     expect(refreshedBy("PipelineStateChanged")).toEqual([JOURNEYS, LOCKS, PIPELINE, QUEUE, STAGING].sort());
+  });
+});
+
+describe("the search's hours", () => {
+  it.each([["ConfigurationChanged", {}], ["RunSettled", { kind: "acquisition" }]])("%s reads them again", (type, data) => {
+    expect(refreshedBy(type, data)).toContain(SEARCH_HOURS);
+  });
+
+  it("the end of another run leaves them alone", () => {
+    expect(refreshedBy("RunSettled", { kind: "pipeline" })).not.toContain(SEARCH_HOURS);
   });
 });
 

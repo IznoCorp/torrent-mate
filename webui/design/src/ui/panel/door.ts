@@ -31,6 +31,9 @@ export type Panel = {
   // history write suppressed — the entry it would push is the one being stood
   // on — and does nothing at all when no panel is open.
   redraw: () => void;
+  // A RIGHT MOVED: the open panel's reads are asked again, and it is drawn on them, or closed with a word where the
+  // server serves its subject no more.
+  standAgain: () => void;
   // Which kinds have a producer, read by the rule that holds the seam from
   // outside. A reading rather than an assertion — see `registeredProducers`.
   producers: () => string[];

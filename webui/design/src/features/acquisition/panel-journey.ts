@@ -682,6 +682,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
 }
 
 registerProducer("ladder", {
+  followsEvents: true,
   produce: journeyPanel,
   // THE QUEUE FIRST: it lays the acquisition's ladder where its card stands,
   // and the stages are then read off that one ladder; the decisions name the

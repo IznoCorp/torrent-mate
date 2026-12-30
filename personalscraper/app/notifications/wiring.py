@@ -137,7 +137,12 @@ def _library_titles(config: Config) -> OneTitle:
 
 
 def build_push_relay(
-    config: Config, store: AppStore, channel: PushChannel, *, torrent_client: TorrentLister | None = None
+    config: Config,
+    store: AppStore,
+    channel: PushChannel,
+    *,
+    torrent_client: TorrentLister | None = None,
+    bus: EventBus | None = None,
 ) -> PushRelay:
     """Build the relay over the environment's accounts, naming media from its ``acquire.db``, disks from its index.
 
@@ -147,6 +152,7 @@ def build_push_relay(
         channel: The push channel.
         torrent_client: The process's torrent client, which names a torrent ``acquire.db`` says nothing of;
             ``None`` in a process that holds none.
+        bus: Where a notice kept is published; ``None`` publishes nothing.
 
     Returns:
         The relay, not yet subscribed.
@@ -163,7 +169,7 @@ def build_push_relay(
         ),
         memory=push_memory_of(config),
         disk_name_of=partial(disk_name, config),
-        notices=AppStoreNotices(store),
+        notices=AppStoreNotices(store, bus=bus),
         asked_by=partial(askers_of, lambda: build_acquire_store(config.acquire)),
         shown_title=partial(shown_title, _library_titles(config)),
     )
@@ -210,7 +216,7 @@ def attach_push_relay(
     try:
         store = build_app_store(config)
         channel = push_channel_of(store, settings.fcm_service_account_file)
-        relay = build_push_relay(config, store, channel, torrent_client=torrent_client)
+        relay = build_push_relay(config, store, channel, torrent_client=torrent_client, bus=event_bus)
         relay.subscribe(event_bus)
     except Exception:
         log.warning("push_relay_not_attached", exc_info=True)

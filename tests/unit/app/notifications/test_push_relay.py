@@ -22,6 +22,7 @@ from personalscraper.acquire.events import (
 )
 from personalscraper.api.notify.fcm import PushMessage
 from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID, RoleKind
+from personalscraper.app.accounts.events import OwnAccountMoved
 from personalscraper.app.accounts.ids import RoleId
 from personalscraper.app.accounts.model import Account, Role
 from personalscraper.app.accounts.rights import Right
@@ -885,6 +886,19 @@ def test_the_store_keeps_one_unread_notice_for_a_warning_repeated(store: AppStor
         ("system.disk_full", "Disk 2"),
         ("system.disk_full", "Disk 3"),
     ]
+
+
+def test_a_notice_kept_is_told_to_its_account_and_a_repeated_one_is_not(store: AppStore, operator: str) -> None:
+    """An open Profil shows the notice as it is written; a warning repeated writes none."""
+    bus = EventBus()
+    told: list[OwnAccountMoved] = []
+    bus.subscribe(OwnAccountMoved, told.append)
+    keeper = push_events.AppStoreNotices(store, clock=lambda: 50.0, bus=bus)
+
+    keeper.keep(operator, "system.disk_full", {"disk": "Disk 2"})
+    keeper.keep(operator, "system.disk_full", {"disk": "Disk 2"})
+
+    assert [event.account_ids for event in told] == [(operator,)]
 
 
 def test_a_warning_read_is_not_written_again_at_each_pass_while_its_cause_lasts(store: AppStore, operator: str) -> None:

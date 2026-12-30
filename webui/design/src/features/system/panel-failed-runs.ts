@@ -72,5 +72,5 @@ export function failedRunsPanel(counted: string, cache: PanelCache): PanelDescri
   };
 }
 
-registerProducer(FAILED_RUNS, { produce: failedRunsPanel, needs: () => [searchedRuns] });
+registerProducer(FAILED_RUNS, { produce: failedRunsPanel, needs: () => [searchedRuns], followsEvents: true });
 registerVerb(FAILED_RUNS, (counted) => panel.produce(FAILED_RUNS, counted));

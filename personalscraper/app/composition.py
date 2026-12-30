@@ -719,7 +719,7 @@ def build_app_services(
         tunnels=config.pipeline.tunnels,
     )
     owed = _build_owed(config, app_store)
-    sessions = SessionService(app_store, idle_days=config.web.session_idle_days)
+    sessions = SessionService(app_store, idle_days=config.web.session_idle_days, bus=event_bus)
     credentials = CredentialService(app_store, sessions)
     on_its_way = _on_its_way(config, app_store, credentials)
     view, library, sheets, rescrape, deletion = _build_library_services(
@@ -730,10 +730,10 @@ def build_app_services(
     # The channel the setting names: without a service account the in-app notice is written and the push is
     # logged unsent. It is built at the first send, so ``app.db`` is not opened here.
     push_channel = push_channel_of(app_store, settings.fcm_service_account_file)
-    sign_in_notifier = SignInNotifier(app_store, push_channel)
+    sign_in_notifier = SignInNotifier(app_store, push_channel, bus=event_bus)
     sign_in_notifier.subscribe(event_bus)
     # The trackers' and obligations' events of this process's bus (the web's, the supervisor's) are pushed.
-    push_relay = build_push_relay(config, app_store, push_channel)
+    push_relay = build_push_relay(config, app_store, push_channel, bus=event_bus)
     push_relay.subscribe(event_bus)
     acquisition = _build_acquisition_services(
         config, lookup, app_store, runs, credentials, view, event_bus, sessions, on_its_way
@@ -765,7 +765,7 @@ def build_app_services(
         credentials=credentials,
         plex_sign_in=_build_plex_sign_in(config, settings, app_store, credentials, event_bus, server),
         own_sessions=OwnSessionService(app_store, sessions),
-        notices=NoticeService(app_store),
+        notices=NoticeService(app_store, bus=event_bus),
         runs=runs,
         idempotency=IdempotencyService(
             app_store, key_path=fingerprint_key_path(store_path(config.paths.data_dir, StoreName.APP))
