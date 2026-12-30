@@ -229,6 +229,7 @@ def test_what_was_not_asked_is_not_owed(config: Config, parts: dict[str, MagicMo
     _settle(config, _film(config), parts, **{option: True})
 
     assert _records(config) == []
+    assert _titles(config) == [], "no medium is written either"
     parts["quality"].assert_not_called()
 
 
