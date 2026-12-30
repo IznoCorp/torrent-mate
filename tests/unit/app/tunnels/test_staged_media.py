@@ -567,14 +567,14 @@ class TestReclassify:
         assert folder.is_dir()
         assert store.tunnels.reclassification_to(str(config.paths.staging_dir / "004-EBOOKS" / "Book")) is None
 
-    def test_reclassify_is_refused_while_a_tunnel_carries_it(
+    def test_reclassify_is_refused_while_a_tunnel_runs_on_it(
         self, config: Config, store: AppStore, tracker: Path
     ) -> None:
-        """A tunnel on its way holds the folder by its path: it is not moved under it."""
+        """A tunnel at work holds the folder by its path: it is not moved under it."""
         folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
-        _tunnel_on(store, folder, state=TunnelState.BLOCKED)
+        _tunnel_on(store, folder, state=TunnelState.RUNNING)
 
-        with pytest.raises(IllegalMove):
+        with pytest.raises(InTunnel):
             _media(config, store, tracker).reclassify(_OPERATOR, media_id, "autres")
 
         assert folder.is_dir()

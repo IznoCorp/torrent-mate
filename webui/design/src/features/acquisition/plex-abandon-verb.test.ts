@@ -164,6 +164,10 @@ describe("abandoning a folder Plex shows no item for", () => {
     served = [stray({})];
     verbs.get("lost-abandon")?.(FOLDER, foot);
     expect(JSON.stringify(opened[1].body)).not.toContain(further);
+    // The replacement of a film the library holds ends with its release: nothing else is searched.
+    served = [stray({ mediaId: null, acquisitionId: "wanted-7", requester: { via: "follow" }, replacing: true })];
+    verbs.get("lost-abandon")?.(FOLDER, foot);
+    expect(JSON.stringify(opened[2].body)).not.toContain(further);
   });
 
   it("leaves the medium's own resolution screen once the journey is abandoned", async () => {

@@ -20,7 +20,7 @@ import { registerVerb } from "../../lib/verbs";
 import { journeyAddress, queueNow, servedCardOfJourney } from "../../lib/queue";
 import { idOn } from "../../lib/act-ids";
 import { abandonedInPlace } from "../../lib/reasons";
-import { heldCards } from "./abandon-verb";
+import { heldCards, searchesOn } from "./abandon-verb";
 import { closePanelOf, currentPanel } from "../../lib/panel-opening";
 import { bridge, dialog, toast } from "../../lib/shell-doors";
 import { plexFoundNothing } from "./card-markup";
@@ -230,7 +230,7 @@ async function abandonJourney(
 function openJourneyAbandonConfirm(cause: GivenUp, title: string, journeyId: string | null): void {
   // A RELEASE A FOLLOW ASKED FOR: given up before it is filed, another is searched, and it is said here.
   const goesOn = cause === "lostAbandon"
-    && heldCards().some((card) => card.journeyId === journeyId && card.requester?.via === "follow");
+    && heldCards().some((card) => card.journeyId === journeyId && searchesOn(card));
   const tappedIn = currentPanel();
   dialog?.open({
     heading: i18next.t("verbs.acquisition.abandon.heading", { title }),

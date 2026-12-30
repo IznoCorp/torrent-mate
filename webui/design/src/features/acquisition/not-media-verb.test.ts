@@ -12,8 +12,12 @@ interface Shown {
 }
 
 const shown: Shown[] = [];
+const producers = new Map<string, { produce: (subject?: string) => { meta?: string } | null }>();
+// The cards the queue serves when the choice opens.
+let queued: unknown[] = [];
 const verbs = new Map<string, (value: string, element?: HTMLElement) => void>();
 const invalidated: unknown[] = [];
+const waiting: unknown[][] = [];
 const HELD_ANSWER = Symbol.for("test-held");
 const sends: unknown[] = [];
 // Every write's method and address, in the order sent.
@@ -29,8 +33,13 @@ vi.mock("../../lib/query-client", () => ({
   },
   read: async () => [],
   isRequestFailure: (failure: unknown) => typeof failure === "object" && failure !== null && "status" in failure,
-  sharedQueryClient: { invalidateQueries: async (filters: unknown) => void invalidated.push(filters) },
+  sharedQueryClient: {
+    invalidateQueries: async (filters: unknown) => void invalidated.push(filters),
+    getQueryData: () => [{ name: "Docs" }],
+    getQueriesData: () => [[[], { arrivals: queued }]],
+  },
 }));
+vi.mock("../../lib/queued-acts", () => ({ sayQueued: (...said: unknown[]) => void waiting.push(said) }));
 vi.mock("../../lib/shell-doors", () => ({
   toast: { show: (toast: Shown) => shown.push(toast) },
   panel: { close: () => undefined, isOpen: () => false, produce: () => undefined },
@@ -40,7 +49,10 @@ vi.mock("../../lib/shell-doors", () => ({
 vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, run: (value: string, element?: HTMLElement) => void) => void verbs.set(name, run),
 }));
-vi.mock("../../ui/panel/contract", () => ({ registerProducer: () => undefined }));
+vi.mock("../../ui/panel/contract", () => ({
+  registerProducer: (name: string, producer: { produce: (subject?: string) => { meta?: string } | null }) =>
+    void producers.set(name, producer),
+}));
 
 await import("./not-media-verb");
 
@@ -81,6 +93,21 @@ describe("« ce n'est pas un média »", () => {
     invalidated.length = 0;
     sends.length = 0;
     addressed.length = 0;
+    waiting.length = 0;
+  });
+
+  it("says a filing a run holds waits its turn, and offers no undo of what is not done", async () => {
+    sends.push({ act: "a1" });
+    await reclassify();
+    expect(waiting).toEqual([["reclassify_staged", "Folder", "a1"]]);
+    expect(shown).toEqual([]);
+  });
+
+  it("says an undo a run holds waits its turn, never that the folder is back", async () => {
+    await undo({ act: "a2" });
+    expect(waiting).toEqual([["restore_reclassified", "Folder", "a2"]]);
+    expect(shown.map((toast) => toast.message)).toEqual([i18next.t("message.undoUnderWay")]);
+    expect(invalidated).toEqual([]);
   });
 
   it("says a held filing is held and offers no undo", async () => {
@@ -89,6 +116,17 @@ describe("« ce n'est pas un média »", () => {
     expect(shown.map((toast) => toast.message)).toEqual([i18next.t("verbs.acquisition.held")]);
     expect(shown[0].undo).toBeUndefined();
     expect(invalidated).toEqual([]);
+  });
+
+  it("says another release is searched when a follow asked for the folder's, and only then", () => {
+    const further = i18next.t("verbs.acquisition.abandon.bodyFollow").trim();
+    const meta = () => producers.get("not-media")?.produce(`${STAGED}|Folder`)?.meta;
+    queued = [{ mediaId: STAGED, requester: { via: "follow" } }];
+    expect(meta()).toContain(further);
+    queued = [{ mediaId: STAGED, requester: { via: "follow" }, replacing: true }];
+    expect(meta()).not.toContain(further);
+    queued = [{ mediaId: "another", requester: { via: "follow" } }, { mediaId: STAGED, requester: null }];
+    expect(meta()).not.toContain(further);
   });
 
   it("says a refused filing is refused", async () => {
@@ -108,7 +146,9 @@ describe("« ce n'est pas un média »", () => {
     sends.push({ destination: "Docs" });
     await reclassify();
     expect(shown[0].undo).toBeTypeOf("function");
-    expect(invalidated).toHaveLength(2);
+    // Its question is one of them: left as read, the screen would ask it again.
+    expect(invalidated).toHaveLength(4);
+    expect(invalidated).toContainEqual({ queryKey: ["/api/v1/decisions/"] });
   });
 
   it("says a held undo is held and reads nothing again", async () => {
@@ -134,7 +174,7 @@ describe("« ce n'est pas un média »", () => {
   it("reads the lists again once the undo is done", async () => {
     await undo({});
     expect(shown.map((toast) => toast.message)).toEqual([i18next.t("message.undoUnderWay"), i18next.t("verbs.acquisition.reclassifyUndone", { title: "Folder" })]);
-    expect(invalidated).toHaveLength(2);
+    expect(invalidated).toHaveLength(4);
   });
 
   it("undoes the filing at the address its answer named, never the folder's old one", async () => {

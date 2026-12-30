@@ -907,6 +907,27 @@ class Tunnel:
         self.resumes = BlockReason.IDENTITY_PENDING.resumes
         self.updated_at = now
 
+    def put_back(self, *, waiting_inside: bool, blocked: bool, now: int) -> None:
+        """Give an ended tunnel back the wait it was ended in: the act that ended it was undone.
+
+        Args:
+            waiting_inside: Whether the stay it waited in was not left yet.
+            blocked: Whether it was blocked, under the block it still names; else it waited its turn.
+            now: When.
+
+        Raises:
+            IllegalMove: It has not ended, or it filed its medium.
+        """
+        self._require("put_back", TunnelState.DONE)
+        if self.filed_path is not None:
+            raise IllegalMove(f"put_back of tunnel {self.id} refused: it filed its medium")
+        if waiting_inside and self.rungs:
+            self.rungs[-1] = replace(self.rungs[-1], left_at=None)
+        self.state = TunnelState.BLOCKED if blocked else TunnelState.QUEUED
+        self.folder_taken_by = None
+        self.folder_left_at = None
+        self.updated_at = now
+
     def done(self, now: int) -> None:
         """End the tunnel: its last rung passed, or its medium found filed by hand (DESIGN § 2.6).
 
@@ -971,6 +992,8 @@ class Reclassification:
         from_path: The folder it was moved from, absolute.
         to_path: The folder it was moved to, absolute.
         at: When it was moved.
+        before_json: The journeys, requests and question the move ended, as they stood (``staging.Before``);
+            ``None`` when it ended nothing.
     """
 
     medium: str
@@ -978,6 +1001,7 @@ class Reclassification:
     from_path: str
     to_path: str
     at: int
+    before_json: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

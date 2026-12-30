@@ -33,7 +33,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     from personalscraper.acquire._download_marks import DownloadMark
@@ -410,6 +410,14 @@ class WantedSubStore(Protocol):
 
     def requeue_for_reswitch(self, wanted_id: int, failed_hash: str, now: int) -> bool:
         """Atomically append *failed_hash* to tried_hashes AND requeue the row, clock reset (reswitch #342)."""
+        ...
+
+    def standing(self, wanted_id: int) -> dict[str, Any] | None:
+        """Read what :meth:`requeue_for_reswitch` writes over of a row."""
+        ...
+
+    def stand_again(self, wanted_id: int, before: Mapping[str, Any], *, ended_too: bool = False) -> bool:
+        """Undo a :meth:`requeue_for_reswitch`, unless the row took another release or closed since."""
         ...
 
     def resurrect(self, wanted_id: int, now: int) -> bool:

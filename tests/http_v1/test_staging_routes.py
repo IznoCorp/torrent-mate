@@ -13,16 +13,20 @@ import shutil
 import sqlite3
 import time
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, closing, contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Final
 
 import pytest
 from fastapi.testclient import TestClient
 
+from personalscraper.acquire.domain import FollowedSeries, SeedObligation, WantedItem
+from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
+from personalscraper.app.acts.service import ActHeld
 from personalscraper.app.composition import LazyProviders
 from personalscraper.app.services import AppServices
 from personalscraper.app.supervisor.model import (
@@ -30,6 +34,7 @@ from personalscraper.app.supervisor.model import (
     RunOptions,
     RunRequest,
     RunTrigger,
+    Settlement,
     TunnelAction,
     TunnelJob,
 )
@@ -50,6 +55,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import SandboxGuardError
 from personalscraper.conf.staging import folder_name
 from personalscraper.core.app_store import ensure_app_schema
+from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.destructive_journal import list_recent
 from personalscraper.ingest.tracker import IngestTracker, tracker_file
 from personalscraper.reports.reasons import StepReason, StepReasonCode
@@ -967,20 +973,6 @@ class TestReclassify:
 
         assert _problem(response) == (409, "staging.place_taken")
 
-    def test_reclassify_under_a_blocked_tunnel_is_in_tunnel(
-        self, v1_client: Callable[..., TestClient], test_config: Config
-    ) -> None:
-        """A tunnel carries the folder but does not run: 409 ``staging.in_tunnel``, never ``library.locked``."""
-        client = v1_client(rights=_CONTROL)
-        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Book")
-        _tunnel_on(client, folder, TunnelState.BLOCKED)
-        ebooks = next(one for one in test_config.staging_dirs if one.file_type == "ebook")
-
-        response = client.post(f"/staging/media/{media_id}/reclassify", json={"destination": ebooks.name})
-
-        assert _problem(response) == (409, "staging.in_tunnel")
-        assert (folder / "video.mkv").is_file()
-
     def test_reclassify_under_a_running_tunnel_is_refused(
         self, v1_client: Callable[..., TestClient], test_config: Config
     ) -> None:
@@ -1255,3 +1247,444 @@ class TestEnqueue:
         response = v1_client(rights=_CONTROL).post("/staging/media/0123456789abcdef/enqueue")
 
         assert _problem(response) == (404, "media.not_found")
+
+
+class TestTheAnswerAJourneyWaitsFor:
+    """« Ce n'est pas un média » on the folder of a download no provider knows, over the real stores.
+
+    It was refused every time: the journey that carried the folder was the one waiting for that very answer.
+    """
+
+    FOLDER = "Photo Editor 12"
+
+    @pytest.fixture
+    def client(self, v1_client: Callable[..., TestClient]) -> TestClient:
+        """A client of an account that pilots the pipeline."""
+        return v1_client(rights=_CONTROL)
+
+    @pytest.fixture
+    def wanted(self, test_config: Config) -> int:
+        """The request the download answered, and what the torrent owes its tracker."""
+        with closing(build_acquire_store(test_config.acquire)) as store:
+            film = MediaRef(tmdb_id=949)
+            followed = store.follow.add(FollowedSeries(media_ref=film, title="Heat", added_at=1, kind="movie"))
+            wanted = store.wanted.add(
+                WantedItem(media_ref=film, kind="movie", status="grabbed", enqueued_at=1, followed_id=followed)
+            )
+            store.wanted.set_carried_grabbed_hash(wanted, _HASH)
+            store.seed.add(
+                SeedObligation(info_hash=_HASH, source_tracker="c411", min_seed_time_s=1, min_ratio=1.0, added_at=1)
+            )
+            return wanted
+
+    def _waiting(
+        self, client: TestClient, config: Config, wanted: int, reason: BlockReason = BlockReason.IDENTITY_PENDING
+    ) -> tuple[Path, str]:
+        """Lay the download, its journey stopped on its scrape, the question asked.
+
+        Args:
+            client: The client.
+            config: The configuration.
+            wanted: The request it answers.
+            reason: What it is stopped on.
+
+        Returns:
+            The folder and its ``mediaId``.
+        """
+        folder, media_id = _folder(config, _dir(config, "movie"), self.FOLDER)
+        tunnel = Tunnel(
+            id=TunnelId("tunnel-1"),
+            created_at=1000,
+            updated_at=1000,
+            info_hash=_HASH,
+            wanted_id=wanted,
+            staging_path=str(folder),
+        )
+        tunnel.advance(Rung.SCRAPE, 1100)
+        tunnel.block(reason, {"trigger": "no_match"}, 1200)
+        _services(client).app_store.tunnels.save(tunnel)
+        DecisionWriter(config.app_db_path).upsert(folder, "movie", self.FOLDER, None, "no_match", "[]", None)
+        return folder, media_id
+
+    def _say(self, client: TestClient, config: Config, media_id: str) -> Any:
+        """Answer that it is no medium: an application.
+
+        Args:
+            client: The client.
+            config: The configuration.
+            media_id: The medium.
+
+        Returns:
+            The answer.
+        """
+        apps = next(one for one in config.staging_dirs if one.file_type == "app")
+        return client.post(f"/staging/media/{media_id}/reclassify", json={"destination": apps.name})
+
+    @staticmethod
+    def _request(config: Config, wanted: int) -> tuple[str, str | None, tuple[str, ...], int]:
+        """Where the request stands: its status, its release, those tried, and the obligations kept."""
+        with closing(build_acquire_store(config.acquire)) as store:
+            row = store.wanted.get(wanted)
+            assert row is not None
+            owed = store.seed.list_active_by_hash(_HASH)
+            return row.status, row.grabbed_hash, store.wanted.list_tried_hashes(wanted), len(owed)
+
+    @pytest.mark.parametrize("reason", [BlockReason.IDENTITY_PENDING, BlockReason.STEP_ERROR])
+    def test_it_is_taken(self, client: TestClient, test_config: Config, wanted: int, reason: BlockReason) -> None:
+        """The folder goes where it was told, the journey and its question end, another release is searched."""
+        folder, media_id = self._waiting(client, test_config, wanted, reason)
+
+        answered = self._say(client, test_config, media_id)
+
+        assert answered.status_code == 200, answered.text
+        away = test_config.paths.staging_dir / _dir(test_config, "app") / self.FOLDER
+        assert (folder.exists(), (away / "video.mkv").is_file()) == (False, True)
+        [ended] = _services(client).app_store.tunnels.listed()
+        assert ended.state is TunnelState.DONE
+        assert client.get("/decisions").json()["pending"] == []
+        assert self._request(test_config, wanted) == ("pending", None, (_HASH,), 1)
+        queue = client.get("/acquisition/to-handle").json()
+        assert [card for card in (*queue["arrivals"], *queue["blocked"]) if card.get("journeyId") == "tunnel-1"] == []
+
+    @pytest.mark.parametrize("stopped", [BlockReason.IDENTITY_PENDING, BlockReason.STEP_ERROR, None])
+    def test_undone_everything_is_as_it_was(
+        self, client: TestClient, test_config: Config, wanted: int, stopped: BlockReason | None
+    ) -> None:
+        """Whatever the journey waited for, its turn too: searched on, its request would take a second copy."""
+        folder, media_id = self._waiting(client, test_config, wanted, stopped or BlockReason.STEP_ERROR)
+        store = _services(client).app_store
+        if stopped is None:
+            job = TunnelJob(tunnel_id="tunnel-1", action=TunnelAction.RESUME)
+            asked = RunRequest.ask(RunKind.TUNNEL, RunTrigger.WEB, job, AccountId("account-a"), time.time())
+            [journey] = store.tunnels.listed()
+            journey.resume(1300)
+            store.tunnels.save(journey)
+            store.runs.insert(asked)
+        stood = self._standing(client, test_config, wanted)
+
+        filed = self._say(client, test_config, media_id)
+        assert filed.status_code == 200, filed.text
+        assert self._request(test_config, wanted)[:2] == ("pending", None)
+        assert client.delete(f"/staging/media/{filed.json()['mediaId']}/reclassify").status_code == 200
+
+        assert (folder / "video.mkv").is_file()
+        assert self._standing(client, test_config, wanted) == stood
+        assert self._say(client, test_config, media_id).status_code == 200, "said again, it is taken again"
+        assert self._request(test_config, wanted)[:2] == ("pending", None)
+
+    def _standing(self, client: TestClient, config: Config, wanted: int) -> tuple[Any, ...]:
+        """What an undo puts back: the journey, its queued requests, its question, and the request it answers."""
+        [journey] = _services(client).app_store.tunnels.listed()
+        waiting = [(one.uid, one.state) for one in _services(client).app_store.runs.open_for_tunnel(journey.id)]
+        questions = [(one["folder"], one["title"]) for one in client.get("/decisions").json()["pending"]]
+        with closing(build_acquire_store(config.acquire)) as store:
+            asked, follows = store.wanted.get(wanted), [one.replace_owned for one in store.follow.list_all()]
+        return replace(journey, updated_at=0), waiting, questions, asked, follows
+
+    def test_undone_a_request_that_took_another_release_keeps_it(
+        self, client: TestClient, test_config: Config, wanted: int
+    ) -> None:
+        """Its new download runs: it is not taken from it."""
+        _, media_id = self._waiting(client, test_config, wanted)
+        filed = self._say(client, test_config, media_id)
+        with closing(build_acquire_store(test_config.acquire)) as store:
+            assert store.wanted.mark_grabbed(wanted, "d" * 40)
+
+        assert client.delete(f"/staging/media/{filed.json()['mediaId']}/reclassify").status_code == 200
+
+        assert self._request(test_config, wanted)[:2] == ("grabbed", "d" * 40)
+
+    def test_undone_a_film_asked_anew_since_is_asked_once(
+        self, client: TestClient, test_config: Config, wanted: int
+    ) -> None:
+        """Its former request closed for a new one, which goes on: both open, the film would be taken twice."""
+        _, media_id = self._waiting(client, test_config, wanted)
+        with closing(build_acquire_store(test_config.acquire)) as store:
+            [follow] = store.follow.list_all()
+            assert follow.id is not None
+            store.follow.set_replace_owned(follow.id)
+        filed = self._say(client, test_config, media_id)
+        with closing(build_acquire_store(test_config.acquire)) as store:
+            row = store.wanted.get(wanted)
+            assert row is not None
+            store.wanted.set_status(wanted, "abandoned")
+            anew = store.wanted.add(
+                WantedItem(
+                    media_ref=row.media_ref, kind="movie", status="pending", enqueued_at=2, followed_id=row.followed_id
+                )
+            )
+
+        assert client.delete(f"/staging/media/{filed.json()['mediaId']}/reclassify").status_code == 200
+
+        assert self._request(test_config, wanted)[0] == "abandoned"
+        assert self._request(test_config, anew)[:2] == ("pending", None)
+
+    def test_undone_while_it_is_searched_the_search_takes_nothing(
+        self, client: TestClient, test_config: Config, wanted: int
+    ) -> None:
+        """The search under way finds its claim gone before it adds anything."""
+        _, media_id = self._waiting(client, test_config, wanted)
+        filed = self._say(client, test_config, media_id)
+        with closing(build_acquire_store(test_config.acquire)) as store:
+            assert store.wanted.claim_for_search(wanted, 2000)
+
+        assert client.delete(f"/staging/media/{filed.json()['mediaId']}/reclassify").status_code == 200
+
+        with closing(build_acquire_store(test_config.acquire)) as store:
+            assert not store.wanted.record_grab_intent(wanted, "d" * 40)
+        assert self._request(test_config, wanted)[:2] == ("grabbed", _HASH)
+
+    def test_said_of_a_folder_left_as_it_is_its_request_searches_on(
+        self, client: TestClient, test_config: Config, wanted: int
+    ) -> None:
+        """Its journey ended with « Laisser tel quel », its request held that release still: it is let go too."""
+        _, media_id = self._waiting(client, test_config, wanted)
+        assert client.post(f"/staging/media/{media_id}/continue", json={"outcome": "left"}).status_code == 200
+        stood = self._standing(client, test_config, wanted)
+        assert self._request(test_config, wanted)[:2] == ("grabbed", _HASH)
+
+        filed = self._say(client, test_config, media_id)
+
+        assert filed.status_code == 200, filed.text
+        assert self._request(test_config, wanted) == ("pending", None, (_HASH,), 1)
+        assert client.delete(f"/staging/media/{filed.json()['mediaId']}/reclassify").status_code == 200
+        assert self._standing(client, test_config, wanted) == stood, "left as it is, it asks nothing"
+
+    def test_its_undo_is_refused_to_who_does_not_see_the_request(
+        self, v1_client: Callable[..., TestClient], test_config: Config, wanted: int
+    ) -> None:
+        """It changes the request and the question of another account, as the act does."""
+        owner = v1_client(role="admin")
+        folder, media_id = self._waiting(owner, test_config, wanted)
+        filed = self._say(owner, test_config, media_id).json()["mediaId"]
+        other = v1_client(rights=frozenset({Right.PIPELINE_CONTROL}))
+
+        answered = other.delete(f"/staging/media/{filed}/reclassify")
+
+        assert _problem(answered) == (403, "right.missing")
+        assert not folder.exists()
+        assert self._request(test_config, wanted)[:2] == ("pending", None)
+
+    def test_every_journey_of_a_show_s_folder_ends_with_it(
+        self, client: TestClient, test_config: Config, wanted: int
+    ) -> None:
+        """One waiting, one queued, one left as it is before: none is left climbing over a folder that is gone."""
+        folder, media_id = self._waiting(client, test_config, wanted)
+        store = _services(client).app_store
+        queued = Tunnel(id=TunnelId("tunnel-2"), created_at=1001, updated_at=1001, staging_path=str(folder))
+        left = Tunnel(id=TunnelId("tunnel-0"), created_at=999, updated_at=999, staging_path=str(folder))
+        left.advance(Rung.SCRAPE, 1100)
+        left.block(BlockReason.IDENTITY_PENDING, {}, 1200)
+        left.done(1300)
+        store.tunnels.save(queued)
+        store.tunnels.save(left)
+
+        filed = self._say(client, test_config, media_id)
+
+        assert filed.status_code == 200, filed.text
+        assert {one.state for one in store.tunnels.listed()} == {TunnelState.DONE}
+        taken = {one.id: one.folder_taken_by is not None for one in store.tunnels.listed()}
+        assert taken == {"tunnel-0": True, "tunnel-1": True, "tunnel-2": False}
+        client.delete(f"/staging/media/{filed.json()['mediaId']}/reclassify")
+        assert [one.folder_taken_by for one in store.tunnels.listed()] == [None, None, None]
+        assert {one.id: one.state.value for one in store.tunnels.listed()} == {
+            "tunnel-0": "done",
+            "tunnel-1": "blocked",
+            "tunnel-2": "queued",
+        }
+
+    def test_a_folder_that_does_not_move_keeps_its_journey(
+        self, client: TestClient, test_config: Config, wanted: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The disk refuses the move: the card still asks its question, and the request its release."""
+        folder, media_id = self._waiting(client, test_config, wanted)
+
+        def refused(*_paths: object) -> None:
+            """Refuse the rename."""
+            raise PermissionError(errno.EACCES, "denied")
+
+        monkeypatch.setattr(staging_module.os, "rename", refused)
+        assert self._say(client, test_config, media_id).status_code >= 500
+
+        [kept] = _services(client).app_store.tunnels.listed()
+        assert (kept.state, kept.block_reason) == (TunnelState.BLOCKED, BlockReason.IDENTITY_PENDING)
+        assert len(client.get("/decisions").json()["pending"]) == 1
+        assert self._request(test_config, wanted) == ("grabbed", _HASH, (), 1)
+        assert folder.is_dir()
+        assert _services(client).app_store.tunnels.reclassifications() == []
+
+    def test_a_copy_that_fails_part_way_keeps_its_journey(
+        self, client: TestClient, test_config: Config, wanted: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Another disk took a part of it: the folder is whole where it was, so nothing says it was filed."""
+        folder, media_id = self._waiting(client, test_config, wanted)
+        stood = self._standing(client, test_config, wanted)
+
+        def elsewhere(*_paths: object) -> None:
+            """Refuse the rename: the target is on another disk."""
+            raise OSError(errno.EXDEV, "cross-device")
+
+        def part(_source: Path, target: Path, **_options: object) -> bool:
+            """Copy a part, then fail."""
+            (target / "part.mkv").write_bytes(b"x")
+            raise OSError(errno.ENOSPC, "full")
+
+        monkeypatch.setattr(staging_module.os, "rename", elsewhere)
+        monkeypatch.setattr(staging_module, "copy_verified", part)
+        assert self._say(client, test_config, media_id).status_code >= 500
+
+        assert (test_config.paths.staging_dir / _dir(test_config, "app") / self.FOLDER).is_dir()
+        assert self._standing(client, test_config, wanted) == stood
+        assert folder.is_dir()
+        assert _services(client).app_store.tunnels.reclassifications() == []
+
+    def test_a_replacement_ends_with_its_release(self, client: TestClient, test_config: Config, wanted: int) -> None:
+        """The film the library holds stays: nothing else is searched to replace it."""
+        folder, media_id = self._waiting(client, test_config, wanted)
+        with closing(build_acquire_store(test_config.acquire)) as store:
+            [follow] = store.follow.list_all()
+            assert follow.id is not None
+            store.follow.set_replace_owned(follow.id)
+            store.provenance.upsert_grab(
+                _HASH, followed_id=follow.id, media_ref=follow.media_ref, kind="movie", grabbed_at=1
+            )
+            store.provenance.set_ingest(_HASH, ingest_path=str(folder), ingested_at=2)
+        stood = self._standing(client, test_config, wanted)
+
+        filed = self._say(client, test_config, media_id)
+
+        assert filed.status_code == 200, filed.text
+        with closing(build_acquire_store(test_config.acquire)) as store:
+            assert [one.replace_owned for one in store.follow.list_all()] == [False]
+            # The film held already closes a request that replaces nothing any more.
+            assert store.wanted.mark_done(wanted)
+        assert client.delete(f"/staging/media/{filed.json()['mediaId']}/reclassify").status_code == 200
+        assert self._standing(client, test_config, wanted) == stood, "undone, it replaces it again"
+
+    def test_a_run_at_work_makes_it_wait_and_its_undo(
+        self, client: TestClient, test_config: Config, wanted: int
+    ) -> None:
+        """A legitimate act is never « busy » (§ 6): 202 at the tap, done once the run is over."""
+        folder, media_id = self._waiting(client, test_config, wanted)
+        away = test_config.paths.staging_dir / _dir(test_config, "app") / self.FOLDER
+        stood = self._standing(client, test_config, wanted)
+        batch = self._run_at_work(client)
+
+        said = self._say(client, test_config, media_id)
+
+        assert said.status_code == 202, said.text
+        assert folder.is_dir()
+        [waiting] = client.get("/acts").json()["acts"]
+        assert (waiting["uid"], waiting["verb"], waiting["state"]) == (
+            said.json()["act"],
+            "reclassify_staged",
+            "queued",
+        )
+        self._run_over(client, batch)
+        assert self._its_turn(client, said) == "done"
+        assert (folder.exists(), away.is_dir()) == (False, True)
+        assert self._request(test_config, wanted) == ("pending", None, (_HASH,), 1)
+        assert client.get("/decisions").json()["pending"] == []
+
+        batch = self._run_at_work(client)
+        undone = client.delete(
+            f"/staging/media/{media_id_for(away.relative_to(test_config.paths.staging_dir).as_posix())}/reclassify"
+        )
+        assert undone.status_code == 202, undone.text
+        assert away.is_dir()
+        self._run_over(client, batch)
+        assert self._its_turn(client, undone) == "done"
+        assert self._standing(client, test_config, wanted) == stood
+
+    def test_taken_at_the_tap_it_waits_for_a_journey_that_set_out_meanwhile(
+        self, client: TestClient, test_config: Config, wanted: int
+    ) -> None:
+        """Said to be in file, it is not refused at its turn for a work that will end."""
+        folder, media_id = self._waiting(client, test_config, wanted)
+        batch = self._run_at_work(client)
+        said = self._say(client, test_config, media_id)
+        self._run_over(client, batch)
+        store = _services(client).app_store
+        [journey] = store.tunnels.listed()
+        journey.resume(1300)
+        journey.advance(Rung.SCRAPE, 1400)
+        store.tunnels.save(journey)
+
+        with pytest.raises(ActHeld):
+            self._its_turn(client, said)
+
+        assert folder.is_dir()
+
+    def _run_at_work(self, client: TestClient) -> RunRequest:
+        """Admit a batch run, which may be moving any folder.
+
+        Args:
+            client: The client.
+
+        Returns:
+            Its request.
+        """
+        batch = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("account-a"), time.time())
+        batch.admit(os.getpid(), time.time())
+        _services(client).app_store.runs.insert(batch)
+        return batch
+
+    def _run_over(self, client: TestClient, batch: RunRequest) -> None:
+        """End a batch run.
+
+        Args:
+            client: The client.
+            batch: Its request.
+        """
+        batch.settle(Settlement.SUCCESS, time.time())
+        _services(client).app_store.runs.save(batch)
+
+    def _its_turn(self, client: TestClient, answered: Any) -> str:
+        """Do an act whose turn has come.
+
+        Args:
+            client: The client.
+            answered: The 202 that named it.
+
+        Returns:
+            What became of it.
+        """
+        store = _services(client).app_store
+        request = store.runs.get(answered.json()["act"])
+        assert request is not None
+        end = _services(client).acts.perform(request, lambda: None)
+        request.admit(os.getpid(), time.time())
+        store.runs.save(request)
+        store.runs.record_outcome(request.uid, end.to_json())
+        request.settle(end.settlement, time.time())
+        store.runs.save(request)
+        return end.result.value
+
+    @pytest.mark.parametrize(
+        ("method", "act", "body"),
+        [
+            ("POST", "/enqueue", {}),
+            ("POST", "/continue", {}),
+            ("POST", "/continue", {"outcome": "left"}),
+            ("POST", "/discard", _WHOLE),
+            ("DELETE", "", _WHOLE),
+        ],
+        ids=["identify", "continue", "leave", "abandon", "delete"],
+    )
+    def test_no_other_act_of_its_card_is_refused_for_the_journey_that_waits_for_it(
+        self,
+        client: TestClient,
+        test_config: Config,
+        wanted: int,
+        monkeypatch: pytest.MonkeyPatch,
+        method: str,
+        act: str,
+        body: dict[str, Any],
+    ) -> None:
+        """Each act the card offers answers the journey: none waits for its end."""
+        monkeypatch.setattr(LazyProviders, "get", lambda self, provider: _Down())
+        _, media_id = self._waiting(client, test_config, wanted)
+
+        answered = client.request(method, f"/staging/media/{media_id}{act}", json=body)
+
+        assert answered.status_code == 200, answered.text

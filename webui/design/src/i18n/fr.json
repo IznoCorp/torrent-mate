@@ -5395,6 +5395,8 @@
       "close_correction": "fermeture d'une correction",
       "delete_quarantined": "suppression de la quarantaine",
       "return_quarantined": "remise au dossier",
+      "reclassify_staged": "rangement hors des médias",
+      "restore_reclassified": "retour dans les acquisitions",
       "correct_identity": "identification"
     },
     "wait": {
@@ -5430,6 +5432,8 @@
       "changed": "Son contenu n'est plus celui que vous aviez confirmé : relisez-le, puis décidez.",
       "interrupted": "« {{title}} » : demande interrompue en cours de route, sans fin connue. Regardez ce média avant de recommencer.",
       "return_quarantined": "Les fichiers de « {{title}} » sont de retour dans leur dossier.",
+      "reclassify_staged": "« {{title}} » est rangé hors des médias : il quitte les acquisitions.",
+      "restore_reclassified": "« {{title}} » est de retour dans les acquisitions.",
       "returnKept": {
         "names_another": "« {{title}} » : les fichiers qui nomment l'ancien média restent gardés. Tout le reste est de retour dans le dossier.",
         "not_moved": "« {{title}} » : tous les fichiers n'ont pas pu être déplacés. La quarantaine montre ceux qu'elle garde encore ; vérifiez leur disque, puis rendez-les à nouveau."

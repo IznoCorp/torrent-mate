@@ -736,13 +736,15 @@ class TunnelRepository:
         """
         with self._writer():
             self._conn.execute(
-                "INSERT INTO reclassification (medium, media_id, from_path, to_path, at) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO reclassification (medium, media_id, from_path, to_path, at, before_json)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
                 (
                     reclassification.medium,
                     reclassification.media_id,
                     reclassification.from_path,
                     reclassification.to_path,
                     reclassification.at,
+                    reclassification.before_json,
                 ),
             )
 
@@ -754,12 +756,9 @@ class TunnelRepository:
             Them, the oldest first.
         """
         rows = self._conn.execute(
-            "SELECT medium, media_id, from_path, to_path, at FROM reclassification ORDER BY id"
+            "SELECT medium, media_id, from_path, to_path, at, before_json FROM reclassification ORDER BY id"
         ).fetchall()
-        return [
-            Reclassification(medium=row[0], media_id=row[1], from_path=row[2], to_path=row[3], at=row[4])
-            for row in rows
-        ]
+        return [Reclassification(*row) for row in rows]
 
     @serialised
     def reclassification_to(self, to_path: str) -> Reclassification | None:
@@ -776,14 +775,14 @@ class TunnelRepository:
             none there.
         """
         row = self._conn.execute(
-            "SELECT medium, media_id, from_path, to_path, at FROM reclassification AS move WHERE to_path = ?"
-            " AND id = (SELECT MAX(id) FROM reclassification WHERE medium = move.medium)"
+            "SELECT medium, media_id, from_path, to_path, at, before_json FROM reclassification AS move"
+            " WHERE to_path = ? AND id = (SELECT MAX(id) FROM reclassification WHERE medium = move.medium)"
             " ORDER BY id DESC LIMIT 1",
             (to_path,),
         ).fetchone()
         if row is None:
             return None
-        return Reclassification(medium=row[0], media_id=row[1], from_path=row[2], to_path=row[3], at=row[4])
+        return Reclassification(*row)
 
     @serialised
     def undo_reclassification(self, medium: str) -> None:

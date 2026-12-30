@@ -6834,7 +6834,7 @@
         "operationId": "reclassifyStagedMedia",
         "x-rights": "pipeline.control",
         "summary": "File a folder that is not a medium where the sort files its kind",
-        "description": "« Ce n'est pas un média » (ruling 5): the folder leaves the staging area for the non-media directory named, and its card leaves the acquisitions. Undone by the DELETE addressed by the `mediaId` it answers, the medium's id where it was filed.",
+        "description": "« Ce n'est pas un média » (ruling 5): the folder leaves the staging area for the non-media directory named, and its card leaves the acquisitions. The journey waiting on it ends, its request searched again without that release, and its decision is dismissed; the request of a release left there as it is goes back to the search too. The replacement of a film the library holds ends instead. Refused (`staging.in_tunnel`) while a journey is at work on it; while a run is, 202: the act waits its turn. Undone by the DELETE addressed by the `mediaId` it answers, the medium's id where it was filed.",
         "tags": [
           "staging"
         ],
@@ -6900,6 +6900,16 @@
               }
             }
           },
+          "202": {
+            "description": "something holds what it touches: the act waits its turn, in the queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActQueued"
+                }
+              }
+            }
+          },
           "400": {
             "$ref": "#/components/responses/Problem"
           },
@@ -6935,7 +6945,7 @@
         "operationId": "restoreReclassifiedMedia",
         "x-rights": "pipeline.control",
         "summary": "Put a reclassified folder back in the staging area",
-        "description": "Undoes a reclassification: the folder returns to where it stood, and its card with it. Every resolve has its inverse (`backend-demands-architecture.md` § 9).",
+        "description": "Undoes a reclassification: the folder returns to where it stood, and its card with it; the journeys it ended, their question and their requests are as they stood before it, save a request that has taken another release since. While a run is at work, 202: the act waits its turn. Every resolve has its inverse (`backend-demands-architecture.md` § 9).",
         "tags": [
           "staging"
         ],
@@ -6968,6 +6978,16 @@
                   "required": [
                     "ok"
                   ]
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "something holds what it touches: the act waits its turn, in the queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActQueued"
                 }
               }
             }
@@ -19749,9 +19769,11 @@
               "close_correction",
               "delete_quarantined",
               "return_quarantined",
+              "reclassify_staged",
+              "restore_reclassified",
               "correct_identity"
             ],
-            "description": "what was asked: `deleteLibraryItems` for one medium, `keepLibraryFolder`, `discardStagedMedia`, `deleteStagedMedia`, `enqueueForResolution`, `abandonJourney`, `correctEpisode`, `undoEpisodeCorrection`, `dismissEpisodeCorrection`, `deleteQuarantined` for one entry, `returnQuarantined`. `correct_identity` is `correctFolderIdentity` on one folder, while it waits or runs: it leaves the list once done, its journey saying how it ended"
+            "description": "what was asked: `deleteLibraryItems` for one medium, `keepLibraryFolder`, `discardStagedMedia`, `deleteStagedMedia`, `enqueueForResolution`, `abandonJourney`, `correctEpisode`, `undoEpisodeCorrection`, `dismissEpisodeCorrection`, `deleteQuarantined` for one entry, `returnQuarantined`, `reclassifyStagedMedia`, `restoreReclassifiedMedia`. `correct_identity` is `correctFolderIdentity` on one folder, while it waits or runs: it leaves the list once done, its journey saying how it ended"
           },
           "title": {
             "type": "string",
