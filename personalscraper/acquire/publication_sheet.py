@@ -69,7 +69,7 @@ _FILLED_ON_THE_SITE: Final[frozenset[CrossSeedUploadIssue]] = frozenset(
 #: What no person can settle on the sheet they read: the medium itself is in doubt.
 IDENTITY_ISSUES: Final[frozenset[CrossSeedUploadIssue]] = frozenset({"correction_unfinished", "other_medium_named"})
 #: An episode's number, which no film's release bears.
-_EPISODE: Final = re.compile(r"(?<![0-9A-Za-z])S\d{1,2}E\d{1,3}(?!\d)", re.IGNORECASE)
+_EPISODE: Final = re.compile(r"(?<![0-9A-Za-z])S\d{1,2}E\d{1,4}(?!\d)", re.IGNORECASE)
 _SUBTITLE_EXTENSIONS: Final = frozenset({".srt", ".ass", ".ssa", ".sub", ".vtt"})
 _ARCHIVE: Final = re.compile(r"\.(?:rar|r\d{2,3}|zip|z\d{2}|7z|tar|tgz|gz|bz2|xz)$|\.(?:7z|zip)\.\d{3}$", re.IGNORECASE)
 #: Name tokens of a camera, telesync, telecine or screener copy.

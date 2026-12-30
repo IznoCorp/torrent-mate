@@ -80,7 +80,7 @@ _SEPARATORS: Final = re.compile(r"[.\s\-_()\[\]{}]+")
 
 #: An anchor that is part of the medium's identity: a year, a season (or an episode). The
 #: marks just before it are the title's last words, never its language.
-_IDENTITY_ANCHOR: Final = re.compile(r"(?:19|20)\d\d|S\d{1,2}(?:E\d{1,3})*", re.IGNORECASE)
+_IDENTITY_ANCHOR: Final = re.compile(r"(?:19|20)\d\d|S\d{1,2}(?:E\d{1,4})*", re.IGNORECASE)
 
 #: The words that, after MULTI, make it several subtitle tracks rather than several audio tracks.
 _SUBTITLE_WORDS: Final = frozenset({"SUB", "SUBS"})
@@ -88,7 +88,7 @@ _SUBTITLE_WORDS: Final = frozenset({"SUB", "SUBS"})
 #: A token that ends the medium's title: a year, a season (or an episode), a resolution,
 #: a source or a codec.
 _ANCHOR: Final = re.compile(
-    r"(?:19|20)\d\d|S\d{1,2}(?:E\d{1,3})*|\d{3,4}p|4k|uhd"
+    r"(?:19|20)\d\d|S\d{1,2}(?:E\d{1,4})*|\d{3,4}p|4k|uhd"
     r"|bluray|blu|bdrip|brrip|remux|web|webrip|webdl|dl|hdtv|dvdrip|dvd|hdrip|tvrip"
     r"|x26[45]|h26[45]|hevc|avc|av1|xvid|divx",
     re.IGNORECASE,

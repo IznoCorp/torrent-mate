@@ -30,6 +30,7 @@ from personalscraper.core.media_types import (
     is_trailer_filename,
 )
 from personalscraper.core.path_forms import fold_text
+from personalscraper.naming_patterns import MAX_BARE_SPAN
 
 __all__ = [
     "FolderVideos",
@@ -49,8 +50,11 @@ TRAILER_MAX_BYTES: Final = 500 * 1024 * 1024
 _MARKERS: Final = frozenset({"trailer", "sample", "teaser", "extra"})
 #: What the version before this one wrote: « {folder} - trailer #1 -trailer ».
 _NUMBERED: Final = re.compile(r"(.+) - trailer #\d+ -trailer")
-#: The episodes a name gives: « S01E02 », « S01E02E03 », « S01E02-E04 », « 1x02 » (a frame size is none).
-_EPISODES: Final = re.compile(r"(?<![a-z0-9])s(\d{1,4})[ ._]?e(\d{1,4})((?:-?e\d{1,4})*)", re.IGNORECASE)
+#: The episodes a name gives: « S01E02 », « S01E02E03 », « S01E02-E04 », « S01E02-04 », « 1x02 » (a frame size is
+#: none, nor is the « -1080p » after an episode).
+_EPISODES: Final = re.compile(
+    r"(?<![a-z0-9])s(\d{1,4})[ ._]?e(\d{1,4})((?:-?e\d{1,4})*)(?:[-–](\d{1,4})(?![\dpi]))?", re.IGNORECASE
+)
 _CROSSED: Final = re.compile(r"(?<!\d)(\d{1,2})x(\d{1,3})(?!\d)")
 
 
@@ -99,6 +103,8 @@ def _episodes(name: str) -> frozenset[tuple[int, int]]:
     season, numbers = int(found[1]), [int(found[2]), *map(int, re.findall(r"\d+", found[3]))]
     if "-" in found[3]:
         numbers = list(range(min(numbers), max(numbers) + 1))
+    if found[4] and 0 < int(found[4]) - max(numbers) <= MAX_BARE_SPAN:
+        numbers += range(max(numbers) + 1, int(found[4]) + 1)
     return frozenset((season, number) for number in numbers)
 
 

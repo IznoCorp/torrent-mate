@@ -868,7 +868,7 @@ _MEDIA_ID_LENGTH: Final = 16
 
 #: A release name's episode marker (``S04E05``, ``S04E05E06``) and its season marker (``S04``, ``S01-S04``,
 #: ``Saison 4``, ``Season.4``): a word of its own, so a film named ``S1m0ne`` is none.
-_EPISODE_NAMED: Final = re.compile(r"(?<![A-Za-z0-9])S\d{1,3}E\d{1,3}(?![0-9])", re.IGNORECASE)
+_EPISODE_NAMED: Final = re.compile(r"(?<![A-Za-z0-9])S\d{1,3}E\d{1,4}(?![0-9])", re.IGNORECASE)
 _SEASON_NAMED: Final = re.compile(
     r"(?<![A-Za-z0-9])(?:S\d{1,3}|(?:saison|season)[ ._-]*\d{1,3})(?![A-Za-z0-9])", re.IGNORECASE
 )

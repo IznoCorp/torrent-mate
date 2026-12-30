@@ -19,8 +19,9 @@ log = get_logger("scraper")
 
 # Local regex copies — kept here to avoid a circular re-import from
 # ``existing_validator`` (which re-exports the helpers below).
-_EPISODE_STRICT_RE = re.compile(r"^S\d{2}E\d{2}(?:-E\d{2,})? - .+\.\w+$")
-_EPISODE_FALLBACK_RE = re.compile(r"^S\d{2}E0*(\d+) - Episode 0*\1\.\w+$", re.IGNORECASE)
+# The numbers verify accepts: a year-numbered season, an episode past 99.
+_EPISODE_STRICT_RE = re.compile(r"^S(?:\d{2}|\d{4})E\d{2,4}(?:-E\d{2,4})? - .+\.\w+$")
+_EPISODE_FALLBACK_RE = re.compile(r"^S(?:\d{2}|\d{4})E0*(\d+) - Episode 0*\1\.\w+$", re.IGNORECASE)
 
 # Folders the scrape never sweeps for episodes (the write path skips them too): a trailer or an
 # actor image named like an episode must not add a season.
