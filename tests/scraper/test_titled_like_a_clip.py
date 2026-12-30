@@ -31,7 +31,7 @@ from personalscraper.core.media_types import (
 )
 from personalscraper.indexer import episode_files
 from personalscraper.indexer.db import apply_migrations
-from personalscraper.indexer.scanner._modes import _resolve_item_root_dir, _scan_disk_enrich
+from personalscraper.indexer.scanner._modes import _scan_disk_enrich
 from personalscraper.process.extract import (
     _find_rar_entrypoints,
     _has_real_video,
@@ -274,17 +274,9 @@ def test_the_index_says_the_episodes_no_number_places(title: str) -> None:
 
 
 @pytest.mark.parametrize("title", ["Extras", "Trailers", "Films", "Show"])
-def test_the_index_reads_the_sheet_of_the_medium_s_own_folder(tmp_path: Path, title: str) -> None:
-    """The medium's folder holds its sheet and its images whatever its title; its bonus folder does not."""
-    media = tmp_path / title
-    assert _resolve_item_root_dir(media / "tvshow.nfo", media) == media
-    assert _resolve_item_root_dir(media / "Saison 01" / "S01E01.mkv", media) == media
-    assert _resolve_item_root_dir(media / "Extras" / "bonus.mkv", media) is None
-
-
-def test_a_scan_of_the_show_extras_reads_its_sheet_and_its_images(tmp_path: Path) -> None:
+def test_a_scan_of_the_show_extras_reads_its_sheet_and_its_images(tmp_path: Path, title: str) -> None:
     """The enrichment of the disk gives each file its medium's folder: the show has its sheet and its poster."""
-    show = tmp_path / "series" / "Extras"
+    show = tmp_path / "series" / title
     _put(show, "poster.jpg")
     (show / "tvshow.nfo").write_text(
         "<tvshow><title>Extras</title><uniqueid type='tvdb' default='true'>79084</uniqueid></tvshow>", encoding="utf-8"

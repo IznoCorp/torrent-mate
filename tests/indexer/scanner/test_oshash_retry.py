@@ -137,6 +137,7 @@ class TestEnrichRecomputesNullOshash:
                 Path("/mnt/retry/001-MOVIES/TestMovie/movie.mkv"),
                 None,  # item_id — no release linkage needed for oshash test
                 None,  # wrapper — stream extraction skipped
+                Path("/mnt/retry/001-MOVIES/TestMovie"),
             )
 
         after = conn.execute("SELECT oshash FROM media_file WHERE id = ?", (file_id,)).fetchone()

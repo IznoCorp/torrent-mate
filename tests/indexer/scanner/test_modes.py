@@ -291,7 +291,14 @@ class TestEnrichOneFileSkipsColumnOnNone:
 
         # Simulate OSError on both helpers; neither column must be changed.
         with patch("personalscraper.indexer.scanner._modes.os.scandir", side_effect=OSError("EACCES")):
-            _enrich_one_file(conn, file_id, Path("/mnt/test/001-MOVIES/TestMovie/movie.mkv"), item_id, None)
+            _enrich_one_file(
+                conn,
+                file_id,
+                Path("/mnt/test/001-MOVIES/TestMovie/movie.mkv"),
+                item_id,
+                None,
+                Path("/mnt/test/001-MOVIES/TestMovie"),
+            )
 
         row = conn.execute("SELECT nfo_status, artwork_json FROM media_item WHERE id = ?", (item_id,)).fetchone()
         assert row is not None
@@ -319,7 +326,14 @@ class TestEnrichOneFileSkipsColumnOnNone:
         item_id, file_id = _seed_db(conn, nfo_status="valid", artwork_json=prior_artwork)
 
         with patch("personalscraper.indexer.scanner._modes.os.scandir", side_effect=OSError("EPERM")):
-            _enrich_one_file(conn, file_id, Path("/mnt/test/001-MOVIES/TestMovie/movie.mkv"), item_id, None)
+            _enrich_one_file(
+                conn,
+                file_id,
+                Path("/mnt/test/001-MOVIES/TestMovie/movie.mkv"),
+                item_id,
+                None,
+                Path("/mnt/test/001-MOVIES/TestMovie"),
+            )
 
         row = conn.execute("SELECT nfo_status FROM media_item WHERE id = ?", (item_id,)).fetchone()
         assert row is not None
@@ -351,6 +365,7 @@ class TestEnrichOneFileSkipsColumnOnNone:
                     Path("/mnt/test/001-MOVIES/TestMovie/movie.mkv"),
                     item_id,
                     None,
+                    Path("/mnt/test/001-MOVIES/TestMovie"),
                 )
 
         warning_texts = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
@@ -388,6 +403,7 @@ class TestEnrichOneFileSkipsColumnOnNone:
                 Path("/mnt/test/001-MOVIES/TestMovie/movie.mkv"),
                 item_id,
                 None,
+                Path("/mnt/test/001-MOVIES/TestMovie"),
             )
 
         after = conn.execute("SELECT enriched_at FROM media_file WHERE id = ?", (file_id,)).fetchone()
@@ -444,7 +460,7 @@ class TestEnrichRefreshesTrailerFound:
         trailer.write_bytes(b"x" * 200_000)
 
         # Enrich once — trailer present → trailer_found row is created.
-        _enrich_one_file(conn, file_id, video, item_id, None)
+        _enrich_one_file(conn, file_id, video, item_id, None, movie_dir)
         present = conn.execute(
             "SELECT value FROM item_attribute WHERE item_id = ? AND key = 'trailer_found'",
             (item_id,),
@@ -453,7 +469,7 @@ class TestEnrichRefreshesTrailerFound:
 
         # Delete the trailer, re-enrich — the derived index flips off.
         trailer.unlink()
-        _enrich_one_file(conn, file_id, video, item_id, None)
+        _enrich_one_file(conn, file_id, video, item_id, None, movie_dir)
         after = conn.execute(
             "SELECT value FROM item_attribute WHERE item_id = ? AND key = 'trailer_found'",
             (item_id,),
@@ -474,7 +490,7 @@ class TestEnrichRefreshesTrailerFound:
         video = movie_dir / "movie.mkv"
         video.write_bytes(b"\x00" * 4096)
 
-        _enrich_one_file(conn, file_id, video, item_id, None)
+        _enrich_one_file(conn, file_id, video, item_id, None, movie_dir)
         row = conn.execute(
             "SELECT value FROM item_attribute WHERE item_id = ? AND key = 'trailer_found'",
             (item_id,),
@@ -504,7 +520,7 @@ class TestEnrichRefreshesTrailerFound:
             (item_id, precise),
         )
 
-        _enrich_one_file(conn, file_id, video, item_id, None)
+        _enrich_one_file(conn, file_id, video, item_id, None, movie_dir)
         row = conn.execute(
             "SELECT value FROM item_attribute WHERE item_id = ? AND key = 'trailer_found'",
             (item_id,),

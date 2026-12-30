@@ -307,7 +307,7 @@ def test_a_second_folder_never_describes_the_medium(library: _Library) -> None:
         (video.name, f"series/{_COPY}%"),
     ).fetchone()
 
-    _enrich_one_file(library.conn, file_id, video, 1, None)
+    _enrich_one_file(library.conn, file_id, video, 1, None, copy)
 
     assert library.conn.execute("SELECT nfo_status, artwork_json FROM media_item").fetchone() == before
 
