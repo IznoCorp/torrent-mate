@@ -427,12 +427,12 @@ def test_a_season_that_is_not_one_is_a_400(v1_client: ClientFactory, season: str
 
 
 def test_the_status_answers_the_cadence_and_the_next_search(v1_client: ClientFactory) -> None:
-    """``readAcquisitionStatus``: 200 ``{cadence, nextSearch, runState}``, for any signed-in account."""
+    """``readAcquisitionStatus``: 200 ``{cadence, nextSearch, runState, runError}``, for any signed-in account."""
     response = v1_client(rights=frozenset({Right.LIBRARY_READ})).get("/acquisition/status")
 
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == {"cadence", "nextSearch", "runState"}
+    assert set(body) == {"cadence", "nextSearch", "runState", "runError"}
     assert len(body["cadence"].split()) == 5
 
 
@@ -481,6 +481,7 @@ def test_the_status_sends_the_schedule_it_is_given(v1_client: ClientFactory, mon
         "cadence": "10 3,15 * * *",
         "nextSearch": datetime(2026, 11, 27, 15, 10).astimezone().isoformat(),
         "runState": None,
+        "runError": None,
     }
 
 
@@ -583,9 +584,9 @@ def test_the_read_only_instance_refuses_every_ask_even_to_an_admin(
 
 @pytest.mark.parametrize("path", [call[1] for call in _WRITES[1:]])
 def test_an_ask_on_a_follow_the_caller_did_not_ask_for_is_refused(v1_client: ClientFactory, path: str) -> None:
-    """Own-scoped: 403 ``acquisition.not_requester`` naming the follow, and nothing queued beyond its prime."""
+    """Own-scoped, on a follow it sees: 403 ``acquisition.not_requester``, and nothing queued beyond its prime."""
     owner = v1_client()
-    stranger = v1_client(rights=frozenset({Right.ACQUISITION_PILOT_OWN}))
+    stranger = v1_client(rights=frozenset({Right.ACQUISITION_PILOT_OWN, Right.ACQUISITION_SEE_OTHERS}))
     _follow(owner)
     before = _queued(owner)
 

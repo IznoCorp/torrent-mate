@@ -14,6 +14,7 @@ import { sayWriteHeld } from "../../lib/say-write-failure";
 import { HELD, send, sharedQueryClient } from "../../lib/query-client";
 import { journeyAddress } from "../../lib/queue";
 import { idOn } from "../../lib/act-ids";
+import { onEachList } from "../../lib/card-lists";
 import type { Schemas } from "../../lib/contract-schemas";
 import { QUEUE_KEY } from "../../lib/query-keys";
 
@@ -33,14 +34,13 @@ function takeOut(journeyId: string): [readonly unknown[], Queue | undefined][] {
   for (const [key, queue] of held) {
     if (queue === undefined) continue;
     const isIt = (card: Schemas["QueueCard"]) => card.closure != null && card.journeyId === journeyId;
-    const settled = Object.values(queue).flatMap((cards) => (Array.isArray(cards) ? cards.filter(isIt) : [])).slice(0, 1);
-    sharedQueryClient?.setQueryData<Queue>(key, {
-      ...Object.fromEntries(Object.entries(queue).map(([name, cards]) => [
-        name,
-        Array.isArray(cards) ? cards.filter((card) => !isIt(card)) : cards,
-      ])),
-      closed: [...settled, ...(queue.closed ?? []).filter((card) => !isIt(card))],
+    const settled: Schemas["QueueCard"][] = [];
+    const left = onEachList<Schemas["QueueCard"], Queue>(queue, (cards) => {
+      settled.push(...cards.filter(isIt));
+      return cards.filter((card) => !isIt(card));
     });
+    // SETTLED, IT IS FOUND AGAIN among the closed ones, once.
+    sharedQueryClient?.setQueryData<Queue>(key, { ...left, closed: [...settled.slice(0, 1), ...(left.closed ?? [])] });
   }
   return held;
 }

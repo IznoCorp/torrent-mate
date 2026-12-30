@@ -538,7 +538,8 @@ the minutes above capacity, the heaviest trees, one `GUARD KILLED` line per tree
 `~/.pm2/logs/machine-guard-out.log` and `machine-guard-error.log`, under pm2-logrotate.
 
 A heavy local run goes through `scripts/heavy.sh`, admitted by the machine's budget (`--budget` prints it); its watcher kills
-a run beyond its class and logs to `~/Library/Logs/heavy.log`.
+a run beyond its class and logs to `~/Library/Logs/heavy.log`. Runs start in the order they asked, save that a cheaper
+one passes an older one refused for the idle cores or the load, for 5 minutes at most (`HEAVY_PASS_SECONDS`).
 
 ## Troubleshooting
 

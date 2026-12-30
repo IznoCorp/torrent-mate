@@ -21,7 +21,7 @@ import type { IncompleteShow, LibraryCategory, LibraryRow } from "./types";
 import type { Schemas } from "../../lib/contract-schemas";
 import { SORT_KEYS } from "./sorting";
 import { leavesOf, lensesOf, type LeafCategory } from "./lenses";
-import { CATEGORIES_KEY, INCOMPLETE_KEY, LIBRARY_INDEX_KEY, LIBRARY_ITEMS_KEY, MEMBERSHIP_KEY, SHEETS_KEY } from "../../lib/query-keys";
+import { CATEGORIES_KEY, INCOMPLETE_KEY, LIBRARY_INDEX_KEY, LIBRARY_ITEMS_KEY, MEMBERSHIP_KEY, SEASONS_KEY, SHEETS_KEY } from "../../lib/query-keys";
 
 /** The order the listing answers when none is named. */
 const RECENT = SORT_KEYS[0];
@@ -253,6 +253,7 @@ export function installLibraryDelete(queryClient: QueryClient): void {
       void queryClient.invalidateQueries({ queryKey: LIBRARY_INDEX_KEY });
       if (!isDeletionRefused(refusal)) {
         void queryClient.invalidateQueries({ queryKey: SHEETS_KEY });
+        void queryClient.invalidateQueries({ queryKey: SEASONS_KEY });
         void queryClient.invalidateQueries({ queryKey: MEMBERSHIP_KEY });
         void queryClient.invalidateQueries({ queryKey: libraryIncompleteQuery.queryKey });
       }
@@ -302,6 +303,7 @@ export function installLibraryDelete(queryClient: QueryClient): void {
       queryKey: SHEETS_KEY,
       predicate: (query) => !isFilesOf(queryClient, query, gone),
     });
+    void queryClient.invalidateQueries({ queryKey: SEASONS_KEY });
     // AND WHAT THE LIBRARY SAYS IT HOLDS is REMOVED, not merely marked
     // stale: a producer reads the cache synchronously and would still see
     // the answer from before, so every panel opened about a removed title

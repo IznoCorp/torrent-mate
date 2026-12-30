@@ -39,6 +39,9 @@ _FEATURES: Final = Path(__file__).resolve().parents[2] / "webui" / "design" / "s
 #: The keys the interface reads and refreshes from several files.
 _KEYS: Final = _FEATURES.parent / "lib" / "query-keys.ts"
 
+#: The one list of what moves a show's figures.
+_FIGURES: Final = _FEATURES.parent / "lib" / "live-rule.ts"
+
 #: The address each live key opens with, and the contract operations that read it.
 _KEY_OPERATIONS: Final[dict[str, tuple[str, ...]]] = {
     "/api/v1/acquisition/suggestions": ("readSuggestions",),
@@ -58,7 +61,12 @@ _KEY_OPERATIONS: Final[dict[str, tuple[str, ...]]] = {
     "/api/v1/library/membership": ("readLibraryMembership",),
     "/api/v1/library/duplicates": ("readLibraryDuplicates",),
     "/api/v1/library/off-catalogue": ("readOffCatalogue",),
-    "/api/v1/media": ("readMediaSheet", "readMediaSeasons", "readMediaFiles"),
+    "/api/v1/media": ("readMediaSheet", "readMediaFiles"),
+    "/api/v1/media/seasons": ("readMediaSeasons",),
+    "/api/v1/acquisition/releases": ("readReleases",),
+    "/api/v1/config/secrets": ("readSecrets",),
+    "/api/v1/notifications/preferences": ("readNotificationPreferences",),
+    "/api/v1/trackers/yields": ("readTorrentYields",),
     "/api/v1/media/cross-seed": ("readMediaCrossSeed",),
     "/api/v1/maintenance/actions": ("readMaintenanceActions",),
     "/api/v1/maintenance/destructive-log": ("readDeletionJournal",),
@@ -101,8 +109,9 @@ _ADDRESSED_OPERATIONS: Final[dict[str, set[str]]] = {
         "readSuggestions",
         "readFollowRules",
         "readQueuedActs",
+        "readReleases",
     },
-    "OwnAccountMoved": {"readOwnSessions", "readNotices"},
+    "OwnAccountMoved": {"readAccount", "readNotificationPreferences", "readOwnSessions", "readNotices"},
     "SuggestionsChanged": {"readSuggestions", "readFollowRules"},
 }
 
@@ -141,6 +150,14 @@ def _rules_of(feature: str, source: str) -> list[_Rule]:
     )
     own = re.findall(r'^const (\w+) = \[\s*(?:"([^"]+)"|\.\.\.(\w+))[^\]]*\];', code, flags=re.MULTILINE)
     constants |= {name: address or constants[opened] for name, address, opened in own}
+    # The rules shared by the features that say a show's figures, written once in ``lib/live-rule.ts``.
+    shared = re.search(
+        r"function showFiguresRules\(key.*?return \[(.*?)\n  \];", _FIGURES.read_text("utf-8"), re.DOTALL
+    )
+    assert shared is not None, "lib/live-rule.ts declares no showFiguresRules"
+    code = re.sub(
+        r"\.\.\.showFiguresRules\((\w+)\),", lambda used: shared.group(1).replace("[key]", f"[{used.group(1)}]"), code
+    )
     block = re.search(r"LiveRules: readonly LiveRule\[\] = \[(.*?)\];$", code, flags=re.DOTALL | re.MULTILINE)
     assert block is not None, f"{feature}/live.ts declares no rules array"
     rules = []
@@ -252,6 +269,29 @@ def test_each_right_is_read_from_the_operations_it_follows() -> None:
             assert EVENT_RIGHTS[name] == AnyOf(rights), name
 
 
+def _fields_heard() -> dict[str, set[str]]:
+    """The payload fields the interface's own listeners read, outside the live rules.
+
+    Returns:
+        By event type, for each source that names it as a string and takes fields out of ``event.data``.
+    """
+    heard: dict[str, set[str]] = {}
+    for path in sorted(_FEATURES.parent.rglob("*.ts*")):
+        source = path.read_text(encoding="utf-8")
+        if ".test." in path.name or "relay-events" not in source:
+            continue
+        fields = set(re.findall(r"\bevent\.data\.(\w+)", source))
+        for taken in re.findall(r"\{([^{}]*)\} = event\.data\b", source):
+            fields |= {one.split(":")[0].strip() for one in taken.split(",") if one.strip()}
+        if not fields:
+            continue
+        types = set(re.findall(r'"(\w+)"', source)) & set(_EVENT_CLASS_REGISTRY)
+        assert types, f"{path.name} reads {sorted(fields)} of an event it does not name"
+        for name in types:
+            heard.setdefault(name, set()).update(fields)
+    return heard
+
+
 def test_the_rights_a_few_events_ask() -> None:
     """The table's anchors, so a change of derivation shows."""
     assert EVENT_RIGHTS["RatioMeasured"] == holds(Right.TRACKERS_VIEW)
@@ -289,9 +329,30 @@ def test_a_suggestions_change_reaches_its_own_account_alone() -> None:
     assert admit(message, theirs) is None
 
 
+def test_a_tunnels_end_keeps_the_season_it_filed_and_nothing_else() -> None:
+    """The season just filed is held by its number; no medium, key or path leaves with it."""
+    caller = Actor(
+        account_id=AccountId("account-a"),
+        name="A",
+        role_id="role-a",
+        role_kind=RoleKind.ADMIN,
+        role_rights=frozenset(),
+        ceiling=InstanceCeiling(forbidden=frozenset(), read_only=False),
+    )
+    data = {field.name: "kept-here" for field in dataclasses.fields(_EVENT_CLASS_REGISTRY["TunnelDone"])}
+
+    admitted = admit({"id": "1-0", "type": "TunnelDone", "data": data | {"season": 2, "episode": None}}, caller)
+
+    assert admitted == {"id": "1-0", "type": "TunnelDone", "data": {"season": 2, "episode": None}}
+
+
 def test_the_relayed_fields_are_the_ones_the_live_rules_read() -> None:
-    """Only what a rule's predicate reads leaves the server, and the event really carries it."""
-    read: dict[str, set[str]] = {}
+    """Only what a rule's predicate or a listener reads leaves the server, and the event really carries it.
+
+    A listener reading a field the relay strips never acts, whatever its own test hands it (the season just filed,
+    held by ``TunnelDone``'s ``season``, never was).
+    """
+    read = _fields_heard()
     for rule in _live_rules():
         for name in rule.types:
             if rule.reads:

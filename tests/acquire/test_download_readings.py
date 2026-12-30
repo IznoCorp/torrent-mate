@@ -35,6 +35,15 @@ class _Client:
         self.items: dict[str, object] = {}
         self.silent = False
         self.asked = 0
+        self.others = {f"{one:040x}" for one in range(20)}
+
+    def every(self) -> set[str]:
+        """Answer every torrent held, other people's included.
+
+        Returns:
+            Their hashes.
+        """
+        return self.others | self.items.keys()
 
     def listed(self, hashes: Collection[str]) -> dict[str, object]:
         """Answer the torrents held among *hashes*.
@@ -88,7 +97,11 @@ class _World:
             WantedItem(media_ref=ref, kind="season", status="pending", enqueued_at=1, followed_id=follow, season=1)
         )
         store.wanted.mark_grabbed(self.wanted_id, _HASH)
-        self._reader = DownloadReader(lambda: nullcontext(store), self.client.listed, bus)
+        self._reader = DownloadReader(lambda: nullcontext(store), self.client.listed, self.client.every, bus)
+
+    def settled(self) -> None:
+        """Have the client answer for long enough that it has loaded its torrents."""
+        self.at(-10)
 
     def _count(self) -> None:
         """Count one event."""
@@ -177,7 +190,9 @@ def test_answers_closer_than_a_minute_prove_no_more_than_one(world: _World) -> N
     follow = world.store.follow.add(FollowedSeries(media_ref=ref, title="Another", added_at=1))
     row = WantedItem(media_ref=ref, kind="season", status="pending", enqueued_at=1, followed_id=follow, season=1)
     world.store.wanted.mark_grabbed(world.store.wanted.add(row), other)
-    world.client.items |= {_HASH: _item(0.4), other: _item(0.4, "stalledDL")}
+    world.client.items |= {_HASH: _item(0.4), other: _item(0.4)}
+    world.settled()
+    world.client.items[other] = _item(0.4, "stalledDL")
     world.at(0)
     del world.client.items[_HASH]
     for tenth in range(1, 7):
@@ -187,7 +202,7 @@ def test_answers_closer_than_a_minute_prove_no_more_than_one(world: _World) -> N
         assert still is not None and still.state == ("still" if tenth == 6 else "running")
     gone = world.at(7 / 6)
     assert gone is not None and (gone.missed_at, gone.removed_at) == (_NOW + 10, _NOW + 70)
-    assert world.client.asked == 8
+    assert world.client.asked == 9
 
 
 def test_a_silence_is_dated_from_the_last_answer_even_one_that_wrote_nothing(world: _World) -> None:
@@ -203,6 +218,7 @@ def test_a_silence_is_dated_from_the_last_answer_even_one_that_wrote_nothing(wor
 def test_a_removal_is_said_at_the_second_answer_without_the_torrent_never_at_the_first(world: _World) -> None:
     """Dated from the first; the row keeps its torrent: the engine's own two readings decide a new search."""
     world.client.items[_HASH] = _item(0.4)
+    world.settled()
     world.at(0)
     del world.client.items[_HASH]
 
@@ -215,12 +231,34 @@ def test_a_removal_is_said_at_the_second_answer_without_the_torrent_never_at_the
 
     row = world.store.wanted.get(world.wanted_id)
     assert row is not None and (row.status, row.grabbed_hash) == ("grabbed", _HASH)
-    assert world.store.watch.get_marks("absent_since:") == {}
+
+
+def test_a_removal_starts_the_reconciliation_s_count_and_a_return_ends_it(world: _World) -> None:
+    """From the first answer without it; an earlier count of the reconciliation's own is left as it is."""
+    marks = lambda: world.store.watch.get_marks("absent_since:")  # noqa: E731 — read at each step
+    world.client.items[_HASH] = item = _item(0.4)
+    world.settled()
+    world.at(0)
+    del world.client.items[_HASH]
+    world.at(1)
+    assert marks() == {}, "one answer proves nothing"
+    world.at(2)
+    assert marks() == {_HASH: _NOW + 60}
+    world.client.items[_HASH] = item
+    world.at(3)
+    assert marks() == {}
+
+    world.store.watch.set_marks("absent_since:", {_HASH: 5.0})
+    del world.client.items[_HASH]
+    world.at(4)
+    world.at(5)
+    assert marks() == {_HASH: 5.0}
 
 
 def test_a_torrent_back_after_one_absence_starts_the_count_again(world: _World) -> None:
     """Two in a ROW: absent, listed, absent proves nothing."""
     world.client.items[_HASH] = item = _item(0.4)
+    world.settled()
     world.at(0)
     del world.client.items[_HASH]
     world.at(1)
@@ -246,16 +284,46 @@ def test_a_client_that_does_not_answer_removes_nothing_and_keeps_the_last_state(
     assert world.said == 1
 
 
-def test_a_silence_between_two_absences_does_not_break_the_row_of_answers(world: _World) -> None:
-    """Only ANSWERS count: the second one without it says it, however long the client was silent between."""
-    world.client.items[_HASH] = _item(0.4)
+_ALL = {f"{one:040x}" for one in range(20)}
+
+
+@pytest.mark.parametrize(
+    "loaded",
+    [
+        pytest.param([set(), set(), set(), set()], id="empty"),
+        pytest.param([set(sorted(_ALL)[:count]) for count in (3, 9, 15, 19)], id="bit-by-bit"),
+        pytest.param([set(sorted(_ALL)[:12])] * 4, id="stuck-half-way"),
+    ],
+)
+@pytest.mark.parametrize("silent", [True, False], ids=["seen-silent", "restarted-between-two-looks"])
+def test_a_client_that_starts_never_reads_as_a_removal(world: _World, loaded: list[set[str]], silent: bool) -> None:
+    """It answers before it has loaded its torrents, one look a minute: none of them was removed."""
+    world.client.items[_HASH] = item = _item(0.4)
+    world.settled()
     world.at(0)
     del world.client.items[_HASH]
+    world.client.silent = silent
     world.at(1)
-    world.client.silent = True
-    assert (reading := world.at(2)) is not None and reading.removed_at is None
     world.client.silent = False
-    assert (reading := world.at(3)) is not None and reading.removed_at is not None
+    for minute, others in enumerate(loaded, start=2):
+        world.client.others = others
+        assert (reading := world.at(minute)) is not None and reading.removed_at is None
+
+    world.client.others, world.client.items[_HASH] = _ALL, item
+    assert (reading := world.at(7)) is not None and (reading.missed_at, reading.removed_at) == (None, None)
+
+
+def test_a_torrent_removed_while_the_client_was_silent_is_said_after_the_longer_proof(world: _World) -> None:
+    """Thirty minutes of answers without it, its whole list loaded."""
+    world.client.items[_HASH] = _item(0.4)
+    world.settled()
+    world.client.silent = True
+    world.at(0)
+    del world.client.items[_HASH]
+    world.client.silent = False
+    world.at(1)
+    assert (reading := world.at(30)) is not None and reading.removed_at is None
+    assert (reading := world.at(31)) is not None and reading.removed_at is not None
 
 
 def test_a_torrent_never_listed_is_given_the_time_a_new_one_takes(world: _World) -> None:
@@ -301,4 +369,4 @@ def test_a_look_that_fails_never_stops_the_watch(world: _World) -> None:
     def refuse() -> nullcontext[ConcreteAcquireStore]:
         raise RuntimeError("store")
 
-    DownloadReader(refuse, world.client.listed, EventBus()).tick(_NOW)
+    DownloadReader(refuse, world.client.listed, world.client.every, EventBus()).tick(_NOW)

@@ -64,6 +64,8 @@ export const OWED_KEY = ["/api/v1/maintenance/owed"] as const;
 export const SCHEDULERS_KEY = ["/api/v1/maintenance/schedulers"] as const;
 /** The media's sheets, under their provider and id. */
 export const SHEETS_KEY = ["/api/v1/media"] as const;
+/** The seasons read of a sheet, under its provider and id: what is held, on its way and missing. */
+export const SEASONS_KEY = ["/api/v1/media/seasons"] as const;
 /** The cross-seed of the media held. */
 export const MEDIA_CROSS_SEED_KEY = ["/api/v1/media/cross-seed"] as const;
 /** The notices. */

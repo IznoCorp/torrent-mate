@@ -12,7 +12,9 @@ MUST be fast or schedule work off-thread).
 
 Fail-soft contract: Redis unreachable → warn once
 (``redis_publish_failed``), drop events, never raise, never block the
-pipeline. Queue overrun → warn once (``redis_publish_queue_full``).
+pipeline. Queue overrun → warn once (``redis_publish_queue_full``). What was
+dropped is said on the stream as one :data:`GAP_TYPE` entry, as soon as Redis
+takes entries again: every open interface then reads everything again.
 """
 
 from __future__ import annotations
@@ -35,6 +37,12 @@ log = get_logger(__name__)
 
 # Origin read for a stream entry no publisher stamped (written before origins existed).
 UNKNOWN_ORIGIN = "unknown"
+
+#: Type of the entry saying that events were dropped: the stream's own word, never a bus event.
+GAP_TYPE = "ws.gap"
+
+#: How long a publisher with nothing to say waits before trying again to say that it dropped some.
+GAP_RETRY_SECONDS = 5.0
 
 # Sentinel value for the worker thread shutdown signalling.
 _SENTINEL = object()
@@ -110,6 +118,8 @@ class RedisEventPublisher:
         self._redis: redis.Redis | None = None
         self._redis_failed_warned: bool = False
         self._queue_full_warned: bool = False
+        # Whether an event was dropped since the last gap was said on the stream.
+        self._dropped = threading.Event()
         self._lock = threading.Lock()
 
         # Daemon thread — dies with the interpreter so a hanging Redis
@@ -168,6 +178,7 @@ class RedisEventPublisher:
         try:
             self._queue.put_nowait(event)
         except queue.Full:
+            self._dropped.set()
             if not self._queue_full_warned:
                 log.warning("redis_publish_queue_full", maxsize=self._queue.maxsize)
                 self._queue_full_warned = True
@@ -202,13 +213,51 @@ class RedisEventPublisher:
         Blocks on ``queue.get()``.  Exits when the sentinel value is
         received.  Every Redis error is caught and logged once
         (suppressed until the next successful ``XADD``).
+
+        After a drop the wait is bounded: with nothing more to publish, the gap is still said
+        within :data:`GAP_RETRY_SECONDS` of Redis taking entries again.
         """
         while True:
-            item = self._queue.get()
+            try:
+                item = self._queue.get(timeout=GAP_RETRY_SECONDS if self._dropped.is_set() else None)
+            except queue.Empty:
+                self._say_gap()
+                continue
             if item is _SENTINEL:
                 return
             assert isinstance(item, Event)
             self._publish(item)
+
+    def _say_gap(self) -> bool:
+        """Write on the stream that events were dropped, once Redis takes entries again.
+
+        The interface keeps every read until an event names it: one dropped in silence leaves a
+        screen stale until its page is loaded again. The entry tells it to read everything again.
+
+        Returns:
+            Whether the stream holds the entry, or owes none.
+        """
+        if not self._dropped.is_set():
+            return True
+        # Cleared first: an event dropped from now on is another gap.
+        self._dropped.clear()
+        try:
+            self._get_redis().xadd(
+                self._web_config.stream_key,
+                {
+                    "envelope": json.dumps({"_type": GAP_TYPE, "data": {}}),
+                    "type": GAP_TYPE,
+                    "origin": self._origin,
+                },
+                maxlen=self._web_config.stream_maxlen,
+                approximate=True,
+            )
+        except Exception:
+            # Not logged: the drop itself was, and this is retried until Redis answers.
+            self._dropped.set()
+            return False
+        log.info("redis_stream_gap_said")
+        return True
 
     def _publish(self, event: Event) -> None:
         """Serialize and ``XADD`` a single event to the Redis Stream.
@@ -218,8 +267,10 @@ class RedisEventPublisher:
 
         Fail-soft: any Redis exception is caught, logged once (suppressed
         after the first failure until a successful ``XADD`` resets the
-        guard), and the event is dropped.
+        guard), and the event is dropped, which the stream says once it can (:meth:`_say_gap`).
         """
+        if not self._say_gap():
+            return
         try:
             envelope = event_to_envelope(event)
             self._get_redis().xadd(
@@ -233,6 +284,7 @@ class RedisEventPublisher:
                 approximate=True,
             )
         except Exception:
+            self._dropped.set()
             if not self._redis_failed_warned:
                 log.warning(
                     "redis_publish_failed",

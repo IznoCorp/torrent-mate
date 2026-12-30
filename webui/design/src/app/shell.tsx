@@ -68,6 +68,7 @@ import {
   createQueryClient,
   installSharedQueryClient,
 } from "../lib/query-client";
+import { installDayTurn } from "../lib/day-turn";
 import { installForegroundRefresh } from "../lib/foreground-refresh";
 import { followAccountLanguage } from "../lib/account";
 import { installDecisionLookup } from "../features/acquisition/decision-queries";
@@ -96,6 +97,7 @@ import { installQueueActions } from "../lib/queue";
 import { installPanelPress } from "../lib/press-arbitration";
 import { drawRefusing } from "../lib/held-controls";
 import { installTapGuard } from "../lib/tap-guard";
+import { installReadAhead } from "./read-ahead";
 import { installRedraw } from "./redraw";
 import { onMessageShown } from "./toast-host";
 import { installReleasesLookup } from "../features/releases/queries";
@@ -162,6 +164,8 @@ const queryClient = createQueryClient();
 installSharedQueryClient(queryClient);
 // A screen put away and taken back reads everything again: the reload a phone never does.
 installForegroundRefresh(queryClient, document);
+// A screen left open past midnight says the new day.
+installDayTurn(queryClient, document);
 // The interface speaks the signed-in account's language from its first read on.
 followAccountLanguage(queryClient);
 installPanelHost(store, queryClient);
@@ -297,6 +301,8 @@ refillProducers?.();
 //   stale for the life of the process (B-154), so a subscription that comes and
 //   goes with a page is a subscription that loses data permanently.
 installLiveUpdates(queryClient);
+// The sheets a list leads to, read once the list is drawn and the page idle.
+installReadAhead(queryClient, history);
 // WHAT WAS ASKED FOR BEFORE THIS PAGE LOADED is watched again (a Plex check, a relaunch, a search, a rescrape, a
 // command, a cross-seed, the service's restart): once the events it ends by are heard.
 resumeAskedOutcomes(queryClient);

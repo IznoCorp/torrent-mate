@@ -796,6 +796,10 @@ _FRENCH_ONLY: dict[str, bool] = {}
 UNWATCHED_ROOTS = ("docs/",)
 
 
+# `--base`: the repository-relative paths the walks are narrowed to, or None for all of them.
+ONLY: frozenset[str] | None = None
+
+
 def tracked_paths() -> list[str]:
     """Returns every path in the repository the guard watches.
 
@@ -822,7 +826,8 @@ def tracked_paths() -> list[str]:
         text=True,
         check=True,
     )
-    return sorted({p for p in listed.stdout.split("\0") if p and not p.startswith(UNWATCHED_ROOTS)})
+    paths = {p for p in listed.stdout.split("\0") if p and not p.startswith(UNWATCHED_ROOTS)}
+    return sorted(paths if ONLY is None else paths & ONLY)
 
 
 def walk(root: Path, pattern: str = "*", recursive: bool = True) -> list[Path]:
@@ -855,5 +860,8 @@ def walk(root: Path, pattern: str = "*", recursive: bool = True) -> list[Path]:
     return sorted(
         path
         for path in paths
-        if path.is_file() and fnmatch.fnmatchcase(path.name, pattern) and (recursive or path.parent == root)
+        if path.is_file()
+        and fnmatch.fnmatchcase(path.name, pattern)
+        and (recursive or path.parent == root)
+        and (ONLY is None or (path.is_relative_to(ROOT) and path.relative_to(ROOT).as_posix() in ONLY))
     )

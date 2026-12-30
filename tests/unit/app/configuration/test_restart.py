@@ -10,7 +10,9 @@ import pytest
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.rights import Right
+from personalscraper.app.composition import record_configuration_boot
 from personalscraper.app.configuration import restart as restart_module
+from personalscraper.app.configuration.events import ConfigurationChanged
 from personalscraper.app.configuration.restart import (
     BootProcess,
     ConfigurationRestart,
@@ -19,8 +21,24 @@ from personalscraper.app.configuration.restart import (
 )
 from personalscraper.app.errors import AppConflict, AppForbidden, RefusalCode
 from personalscraper.app.store.store import AppStore
+from personalscraper.conf.models.config import Config
+from personalscraper.core.event_bus import Event, EventBus
 
 _NAMES = {"PERSONALSCRAPER_PM2_NAME": "a-web", "PERSONALSCRAPER_PM2_SUPERVISOR": "a-supervisor"}
+
+
+def test_a_process_that_starts_says_it(test_config: Config, config_dir: Path) -> None:
+    """The screen that says a restart is owed hears that it was made, and by an event naming nothing."""
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    bus = EventBus()
+    said: list[Event] = []
+    bus.subscribe(Event, said.append)
+
+    record_configuration_boot(test_config, BootProcess.WEB, config_dir=config_dir, event_bus=bus)
+
+    (event,) = said
+    assert isinstance(event, ConfigurationChanged)
+    assert event.file is None
 
 
 class _Child:

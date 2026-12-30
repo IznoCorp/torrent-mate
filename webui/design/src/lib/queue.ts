@@ -39,6 +39,7 @@ import { store } from "./store-access";
 import { IDENTITY_ADDRESS, partlyCorrected, waitsItsTurn } from "./library-identity";
 import { aimOf, decisionHeldWaits, NotAssociable, subjectName, type Aim, type Delivered, type Identity, type Subject } from "./decision-resolution";
 import { isSetAside, setAsideInQueue } from "./set-aside";
+import { onEachList } from "./card-lists";
 import { acquisitionKey } from "./arrival-slots";
 import { DECISIONS_KEY } from "./query-keys";
 
@@ -475,17 +476,10 @@ function takeOutOfQueue(
   const queue = queryClient.getQueryData<AcquisitionQueue>(queueKey(scenario));
   const without = (cards: QueueCard[]) => cards.filter((one) => !card(one));
   if (staging) {
-    queryClient.setQueryData<Staging>(stagingKey(scenario), {
-      ...staging,
-      stuck: without(staging.stuck),
-    });
+    queryClient.setQueryData<Staging>(stagingKey(scenario), onEachList(staging, without));
   }
   if (queue) {
-    queryClient.setQueryData<AcquisitionQueue>(queueKey(scenario), {
-      ...queue,
-      blocked: without(queue.blocked),
-      takeable: without(queue.takeable),
-    });
+    queryClient.setQueryData<AcquisitionQueue>(queueKey(scenario), onEachList(queue, without));
   }
   return { staging, queue };
 }
@@ -537,19 +531,13 @@ function putOneBack(
     queueKey(scenario),
   );
   if (staging) {
-    queryClient.setQueryData<Staging>(stagingKey(scenario), {
-      ...staging,
-      stuck: restored(staging.stuck, held.staging?.stuck),
-    });
+    queryClient.setQueryData<Staging>(stagingKey(scenario),
+      onEachList<QueueCard, Staging>(staging, (cards, name) => restored(cards, held.staging?.[name])));
   }
   if (queue) {
     queryClient.setQueryData<NonNullable<typeof held.queue>>(
       queueKey(scenario),
-      {
-        ...queue,
-        blocked: restored(queue.blocked, held.queue?.blocked),
-        takeable: restored(queue.takeable, held.queue?.takeable),
-      },
+      onEachList<QueueCard, typeof queue>(queue, (cards, name) => restored(cards, held.queue?.[name] as QueueCard[] | undefined)),
     );
   }
 }
@@ -579,7 +567,7 @@ export type TakeOutcome = "taken" | "held" | "refused";
 
 // THE TWO ADDRESSES THIS MODULE'S OPTIMISTIC WRITE SPANS.
 //
-// `takeOutOfQueue` removes the card from WHICHEVER of the two lists holds it
+// `takeOutOfQueue` removes the card from EVERY list that holds it
 // and `putBack` restores both, so every path here — online or replayed —
 // invalidates the pair. The list is declared HERE, where the two keys are built
 // and where the two-key write is made, and not in the frame: these are domain
@@ -883,12 +871,12 @@ export function installQueueActions(queryClient: QueryClient): void {
     //
     // BY THE IDS THE ACT CARRIED, never a title: the follow's key addresses the grab and the card's
     // acquisition id takes that one card out of the queue — a title would take every card of its name.
-    take: (target, releaseId) => {
+    take: (target, releaseId, accepted) => {
       const scenario = scenarioNow();
       const held = takeOutOfQueue(queryClient, scenario, ofAcquisition(target.acquisitionId));
       return (target.followKey === ""
         ? Promise.reject(new Error("no follow key names that card"))
-        : send(
+        : send<{ runUid: string | null }>(
             "POST",
             `/api/v1/acquisition/followed/${followSegment(target.followKey)}/grab`,
             releaseId === undefined ? undefined : { releaseId },
@@ -910,6 +898,7 @@ export function installQueueActions(queryClient: QueryClient): void {
               sayWriteHeld();
               return "held";
             }
+            if (outcome?.runUid != null) accepted?.(outcome.runUid);
             // BOTH KEYS, because `takeOutOfQueue` writes to both. Invalidating
             // only the queue left staging holding the optimistic removal — the
             // asymmetry `ADDRESSES_THAT_MOVE_TOGETHER` names, present in the
@@ -959,8 +948,8 @@ declare global {
       ) => () => boolean;
       /** Sets a folder aside, and answers what came of it; null at once where no list holds the folder. */
       leave: (title: string, carried?: Subject) => Promise<LeaveOutcome> | null;
-      /** Takes, and answers what came of it: « taken » is the caller's to say, the two others are said here. */
-      take: (target: TakeTarget, releaseId?: string) => Promise<TakeOutcome>;
+      /** Takes, and answers what came of it: « taken » is the caller's to say, the two others are said here. `accepted` is given the run that takes it. */
+      take: (target: TakeTarget, releaseId?: string, accepted?: (runUid: string) => void) => Promise<TakeOutcome>;
     };
   }
 }

@@ -50,7 +50,7 @@ import { unansweredSentence } from "../../lib/follow-outcome";
 import { lacksSentences } from "../../lib/lacks";
 import { notAskedSaid } from "../../lib/not-asked";
 import { wholeSeasonSaid } from "../../lib/whole-season";
-import { askAgainBlocks } from "./search-again-foot";
+import { askAgainBlocks, removedSearchAction } from "./search-again-foot";
 import { tracksSaid } from "../../lib/real-tracks";
 import { JOURNEYS_KEY } from "../../lib/query-keys";
 
@@ -643,6 +643,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
               target: { journey: episodeLadder },
             }];
           }),
+          // ITS TORRENT WAS REMOVED: the search it waits for, asked now.
+          removedSearchAction(own),
           // THE TUNNEL'S OWN VERBS (B-302, §20: it « reprend là où il s'est
           // arrêté, par l'opérateur »). Their `data-*` names are answered by
           // `lib/verbs`: a verb that never existed in the engine had no branch

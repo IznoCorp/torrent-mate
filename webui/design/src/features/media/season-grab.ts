@@ -15,7 +15,7 @@
 // 6 asks for the cut before the ceiling rather than after it.
 import type { QueryClient } from "@tanstack/react-query";
 import { forgetUnknownSeason, markSeasonUnknown } from "./season-unknown";
-import { refusalCode } from "../../lib/refusal";
+import { refusalCode, refusalWords } from "../../lib/refusal";
 import i18next from "i18next";
 import { HELD, isRequestFailure, send } from "../../lib/query-client";
 import { IN_FLIGHT, fly } from "../../lib/acts-in-flight";
@@ -117,6 +117,9 @@ export async function askForSeason(
 // The status a refusal by the account's rights answers with (§ 17).
 const FORBIDDEN = 403;
 
+// The refusals of a season whose torrent was read as removed: the client silent, or holding it again.
+const REMOVED_DOUBTED: ReadonlySet<string> = new Set(["acquisition.client_silent", "acquisition.still_arriving"]);
+
 /**
  * The ask itself, and what is said of its answer; `askForSeason` runs it once per gesture.
  *
@@ -204,6 +207,11 @@ export async function grabSeason(
     // AND A SEASON NOBODY CAN COUNT SAYS SO: the show's episode list is not known.
     const unknown = refusalCode(failure) === "acquisition.season_unknown";
     if (unknown) onUnknown?.();
+    // ITS TORRENT WAS REMOVED, AND THE CLIENT DOES NOT SAY IT IS GONE: the refusal's own words.
+    if (REMOVED_DOUBTED.has(refusalCode(failure) ?? "")) {
+      toast?.show({ message: refusalWords(failure, "verbs.media.seasonRefused") });
+      return false;
+    }
     const refusal = forbidden ? "seasonForbidden" : unknown ? "seasonUnknown" : "seasonRefused";
     toast?.show({ message: say(refusal, { season, title }) });
     return false;

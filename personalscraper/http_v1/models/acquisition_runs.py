@@ -11,6 +11,7 @@ from pydantic import Field, WithJsonSchema
 
 from personalscraper.app.acquisition.seasons import SeasonAsked
 from personalscraper.app.acquisition.triggers import AcquisitionSchedule
+from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.http_v1.contract import ContractModel
 
 #: A run's ``runState``, with the ``null`` the contract lists among its enum members.
@@ -112,12 +113,16 @@ class AcquisitionStatusModel(ContractModel):
         next_search: When the next search runs, ISO 8601 with its offset; ``None`` on an instance that
             schedules none.
         run_state: Where the acquisition run asked about stands; ``None`` when none is.
+        run_error: Why that run, once settled, did not do what it was asked; ``None`` when it did.
     """
 
     cadence: str = Field(description="the cron expression the scheduler runs on")
     next_search: str | None = Field(description="when the next search runs")
     run_state: _RunState = Field(
         description="where the acquisition run named by `runUid` stands; null with no `runUid`, or when it names none"
+    )
+    run_error: RunErrorCode | None = Field(
+        description="why the settled run named by `runUid` did not do what it was asked; null otherwise"
     )
 
     @classmethod
@@ -134,4 +139,5 @@ class AcquisitionStatusModel(ContractModel):
             cadence=schedule.cadence,
             next_search=schedule.next_search,
             run_state=None if schedule.run_state is None else schedule.run_state.value,
+            run_error=schedule.run_error,
         )

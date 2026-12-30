@@ -38,6 +38,7 @@ from personalscraper.app.library.cut_short import settle_what_is_due
 from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches
 from personalscraper.app.notifications.push_memory import UNTIL_REARMED_S, component_entry, push_memory_of
 from personalscraper.app.notifications.to_handle import ToHandleWatch
+from personalscraper.app.notifications.wiring import notices_bus
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor import hold, watching
 from personalscraper.app.supervisor.launcher import ProcessWorkerLauncher
@@ -391,7 +392,8 @@ def _tell_admins_boot_refused(config: Config, settings: Settings) -> None:
     try:
         store = build_app_store(config)
         try:
-            tell_admins_boot_refused(store, now=time.time())
+            with notices_bus(config, "supervisor") as bus:
+                tell_admins_boot_refused(store, now=time.time(), bus=bus)
             # Apart from the notices: building or using the push channel may fail or hang, and
             # must never cost an Admin the in-app notice already written.
             try:
@@ -560,9 +562,9 @@ def supervise(ctx: typer.Context) -> None:
                 cross_seed_on=cross_seed_switch(config),
             )
 
-    def settle_cut_deletions() -> None:
-        """Settle what a deletion whose process died half way left."""
-        settle_what_is_due(services.deletion, services.app_store, services.credentials.system_actor)
+    def settle_cut_acts() -> None:
+        """Settle what an act whose process died half way left."""
+        settle_what_is_due(services)
 
     plex = library_plex_factory(config, settings)
     # The arrival watch (tunnels on) reads the same client the watcher half polls.
@@ -602,7 +604,7 @@ def supervise(ctx: typer.Context) -> None:
 
         def end_what_was_left() -> None:
             """End what no one answers any more; mend what a deletion or an earlier version left on the journeys."""
-            settle_cut_deletions()  # first: it never raises, so nothing below can keep it from its look
+            settle_cut_acts()  # first: it never raises, so nothing below can keep it from its look
             services.acquisition.follows.end_left_asks()
             with suppress(AppForbidden):  # an instance that writes nothing leaves them as they are
                 services.tunnels.decisions.release_deleted_folders()
@@ -636,7 +638,7 @@ def supervise(ctx: typer.Context) -> None:
         supervisor = Supervisor.from_services(
             services, config, ProcessWorkerLauncher(), watcher=watcher, torrent_client=app_context.torrent_client
         )
-        supervisor.attach_left_asks(settle_cut_deletions)
+        supervisor.attach_left_asks(settle_cut_acts)
     if acquire is not None and acquire.store is not None and app_context.torrent_client is not None:
         # The client's connection, read every watch cycle: the reswitch replaces a stalled download only
         # when it was seen up for one whole deadline (row 732).
@@ -656,10 +658,12 @@ def supervise(ctx: typer.Context) -> None:
         from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — idem
         from personalscraper.app.tunnels.facts import SharedTorrentClient  # noqa: PLC0415 — idem
 
+        client = SharedTorrentClient(config.torrent)
         supervisor.attach_download_reader(
             DownloadReader(
                 lambda: closing(build_acquire_store(config.acquire)),
-                SharedTorrentClient(config.torrent).listed,
+                client.listed,
+                lambda: {one.hash.lower() for one in client.every()},
                 app_context.event_bus,
             ).tick
         )
@@ -674,7 +678,12 @@ def supervise(ctx: typer.Context) -> None:
             dependencies=dependency_probes(config, registry=app_context.provider_registry, plex=plex),
         )
     )
-    record_configuration_boot(config, BootProcess.SUPERVISOR, config_dir=resolve_config_path(ctx.obj.config_override))
+    record_configuration_boot(
+        config,
+        BootProcess.SUPERVISOR,
+        config_dir=resolve_config_path(ctx.obj.config_override),
+        event_bus=app_context.event_bus,
+    )
     typer.echo(t("cli_core.supervise.started", pid=os.getpid()))
     try:
         supervisor.run(lambda: _stop_requested)

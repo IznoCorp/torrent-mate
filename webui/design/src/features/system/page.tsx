@@ -21,6 +21,7 @@ import { memo, useMemo, type ReactElement } from "react";
 import { PipelinePanel } from "./pipeline-panel";
 import { RunList } from "./run-list";
 import { schedulersDown, servicesDown } from "./fault";
+import { useDay } from "../../lib/day-turn";
 import { useUiState } from "../../lib/store-access";
 import {
   useDependencies,
@@ -74,6 +75,7 @@ function useLines<Answer>(
  */
 export const SystemPage = memo(function SystemPage(): ReactElement | null {
   const state = useUiState();
+  useDay();
   const { t } = useTranslation();
   // FROM THE CACHE (invariant 4). Both fault variants are derived here from
   // what the layer sent (`./fault`): the healthy lists are its answer, and the

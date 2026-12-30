@@ -55,10 +55,11 @@ from personalscraper.app.acquisition.model import AcquisitionKey, Follow, Follow
 from personalscraper.app.acquisition.refusals import (
     refuse_ambiguous,
     refuse_not_found,
-    refuse_not_requester,
+    refuse_not_own,
     refuse_season_unknown,
 )
-from personalscraper.app.errors import AppBadRequest, RefusalCode
+from personalscraper.app.acquisition.removed_downloads import Freed, RemovedDownloads
+from personalscraper.app.errors import AppBadRequest, AppNotFound, RefusalCode
 from personalscraper.app.library.catalogue import aired_pairs
 from personalscraper.app.library.listing import held_of, open_reader
 from personalscraper.app.tunnels.on_its_way import Coming, brought
@@ -259,6 +260,7 @@ class SeasonAsk:
         owner: Callable[[], AccountId],
         bus: EventBus,
         on_its_way: Callable[[], Coming],
+        removed: RemovedDownloads | None = None,
         clock: Callable[[], float] = time.time,
         today: Callable[[], date] = date.today,
     ) -> None:
@@ -273,10 +275,12 @@ class SeasonAsk:
             owner: The account a follow with no requester is the ask of (ruling 9).
             bus: The process's bus, where the queue's moves are published, after the write commits.
             on_its_way: Reads what is on its way to the library, and raises what it cannot read.
+            removed: Puts back in the queue a request whose torrent was removed; ``None`` with no torrent client.
             clock: The epoch clock.
             today: Today's date.
         """
         self._on_its_way = on_its_way
+        self._removed = removed
         self._open_store = open_store
         self._open_ownership = open_ownership
         self._shows = shows
@@ -303,10 +307,14 @@ class SeasonAsk:
 
         Raises:
             AppBadRequest: ``request.invalid`` naming ``season`` for a season outside 1 to 9999.
-            AppNotFound: ``acquisition.not_found`` when no follow, request or owned show answers the key.
+            AppNotFound: ``acquisition.not_found`` when no follow, request or owned show answers the key, or a follow
+                the actor may not see does.
             AppForbidden: ``acquisition.not_requester`` on a follow the actor neither asked for nor pilots.
             AppConflict: ``follow.ambiguous`` when two rows hold the key;
-                ``acquisition.season_unknown`` for a request whose show's episodes nothing lists.
+                ``acquisition.season_unknown`` for a request whose show's episodes nothing lists;
+                ``acquisition.still_arriving`` when its removed torrent is in the client again.
+            AppUnavailable: ``acquisition.client_silent`` when its torrent was removed and the client does not
+                answer now.
         """
         if not 1 <= season <= LAST_SEASON:
             raise AppBadRequest(
@@ -338,6 +346,7 @@ class SeasonAsk:
             _NothingToTake: The season is on its way or held whole; the transaction is undone.
         """
         now = int(self._clock())
+        gone = self._torrents_gone(actor, key, season)
         with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
             with store.transaction():
                 try:
@@ -354,6 +363,7 @@ class SeasonAsk:
                     raise refuse_season_unknown(key)
                 aired, lacking = listed
                 absorbed_count = len(lacking)
+                freed = self._put_back(store, follow_id, gone, season)
                 covering = SeasonRecovery(store).covering(follow_id, season)
                 if covering is None:
                     # THE FIGURES' OWN DERIVATION: a season the screens say on its way is never searched again.
@@ -376,13 +386,12 @@ class SeasonAsk:
                 season_id, absorbed = (
                     (None, ()) if covering is not None else self._write_season(store, subject, season, now)
                 )
-        self._announce(subject, season, season_id, absorbed)
+        self._announce(subject, season, season_id, absorbed, freed)
         if season_id is None:
-            log.info("app.seasons.reused", followed_id=follow_id, season=season, started=started)
-            run_uid = self._ask_prime(actor, follow_id) if started else None
-            return SeasonAsked(
-                season=season, absorbed_count=absorbed_count, queued=run_uid is not None, run_uid=run_uid, reused=True
-            )
+            # PUT BACK IN THE QUEUE, its own row is searched at once: the open row was no recovery under way any more.
+            log.info("app.seasons.reused", followed_id=follow_id, season=season, started=started, removed=bool(freed))
+            run_uid = self._ask_prime(actor, follow_id) if started or freed else None
+            return SeasonAsked(season, absorbed_count, run_uid is not None, run_uid, reused=not freed)
         log.info(
             "app.seasons.asked",
             followed_id=follow_id,
@@ -396,7 +405,56 @@ class SeasonAsk:
             season=season, absorbed_count=absorbed_count, queued=run_uid is not None, run_uid=run_uid, reused=False
         )
 
-    def _announce(self, subject: _Subject, season: int, season_id: int | None, absorbed: tuple[int, ...]) -> None:
+    def _torrents_gone(self, actor: Actor, key: AcquisitionKey, season: int) -> frozenset[str]:
+        """The torrents of the season that were removed from the client, the client asked again.
+
+        Args:
+            actor: Who asks: the client is asked for nobody who may not ask the season.
+            key: The show's key.
+            season: The season.
+
+        Returns:
+            Their hashes; none for a season none was removed of.
+
+        Raises:
+            AppUnavailable: See :meth:`ask`.
+            AppConflict: See :meth:`ask`.
+        """
+        if self._removed is None:
+            return frozenset()
+        with closing(self._open_store()) as store:
+            try:
+                follow, _ = self._row_of(FollowRepository(store), key)
+            except (FollowAmbiguous, AppNotFound):
+                return frozenset()  # the ask itself refuses it
+        if follow is None:
+            return frozenset()  # no row, no torrent
+        # A REMOVED FOLLOW IS ANYONE'S TO ASK AGAIN: the ask revives its row, its torrents with it.
+        if (
+            follow.removed_at is None
+            and follow.scope is Scope.FOLLOW
+            and not actor.is_requester([one.account_id for one in follow.requesters_or_owner(self._owner())])
+        ):
+            return frozenset()  # the ask itself refuses it
+        return self._removed.absent(key, int(follow.id), season)
+
+    def _put_back(self, store: AcquireStore, follow_id: FollowId, gone: frozenset[str], season: int) -> Freed:
+        """Put back in the queue the season's requests whose torrent is gone (inside the transaction).
+
+        Args:
+            store: The open store, its transaction open.
+            follow_id: The subject's row.
+            gone: What :meth:`_torrents_gone` answered.
+            season: The season.
+
+        Returns:
+            What was put back.
+        """
+        return Freed() if self._removed is None else self._removed.requeue(store, int(follow_id), gone, season)
+
+    def _announce(
+        self, subject: _Subject, season: int, season_id: int | None, absorbed: tuple[int, ...], freed: Freed
+    ) -> None:
         """Publish what the committed ask did to the queue.
 
         Args:
@@ -404,7 +462,10 @@ class SeasonAsk:
             season: The season.
             season_id: The season row written; ``None`` when an open one was reused.
             absorbed: The episode rows the season row absorbed.
+            freed: What was put back in the queue, its torrent gone.
         """
+        if self._removed is not None:
+            self._removed.tell(freed)
         for media_ref in subject.abandoned:
             self._bus.emit(WantedAbandoned(media_ref=media_ref, reason="narrowed_to_season"))
         if season_id is None:
@@ -460,6 +521,32 @@ class SeasonAsk:
         )
         return season_id, absorbed
 
+    def _row_of(self, repository: FollowRepository, key: AcquisitionKey) -> tuple[Follow | None, HeldShow | None]:
+        """Find the row an ask of *key* is written on: the one reading of it, before and inside the transaction.
+
+        Args:
+            repository: The follows.
+            key: The show's key.
+
+        Returns:
+            The row, a removed one included, ``None`` when the ask will write it; and the library's show, read only
+            for a row removed or missing.
+
+        Raises:
+            AppNotFound: ``acquisition.not_found`` when nothing answers the key.
+            FollowAmbiguous: Two rows hold the key.
+        """
+        follow = repository.get(key, "show")
+        if follow is not None and follow.removed_at is None:
+            return follow, None
+        held = self._shows.held_show(key.ref())
+        if held is None:
+            raise refuse_not_found(key)
+        if follow is None:
+            # The library may know the show by an id the key does not name, which a row holds.
+            follow = repository.get(AcquisitionKey.of(held.ref, "show"), "show")
+        return follow, held
+
     def _subject(self, store: AcquireStore, actor: Actor, key: AcquisitionKey, season: int, now: int) -> _Subject:
         """Resolve and write the subject the season is asked of (inside the transaction).
 
@@ -480,22 +567,14 @@ class SeasonAsk:
         """
         owner = self._owner()
         repository = FollowRepository(store)
-        follow = repository.get(key, "show")
-        held: HeldShow | None = None
+        follow, held = self._row_of(repository, key)
         started = False
         joined = False
         abandoned: tuple[MediaRef, ...] = ()
-        if follow is None or follow.removed_at is not None:
-            held = self._shows.held_show(key.ref())
-            if held is None:
-                raise refuse_not_found(key)
-            if follow is None:
-                # The library may know the show by an id the key does not name, which a row holds.
-                follow = repository.get(AcquisitionKey.of(held.ref, "show"), "show")
         if follow is not None and follow.removed_at is None and follow.scope is Scope.FOLLOW:
             requesters = [one.account_id for one in follow.requesters_or_owner(owner)]
             if not actor.is_requester(requesters):
-                raise refuse_not_requester(key)
+                raise refuse_not_own(key, follow, actor, owner)
             asked = follow
         elif follow is not None:
             revived = follow.removed_at is not None

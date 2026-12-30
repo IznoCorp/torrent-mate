@@ -9,6 +9,8 @@
 import type { LiveRule } from "../../lib/live-rule";
 import { DOWNLOADS_KEY, LEDGER_KEY, MEDIA_CROSS_SEED_KEY, OBLIGATIONS_KEY, RATIO_COSTS_KEY, TRACKERS_KEY } from "../../lib/query-keys";
 
+const YIELDS_KEY = ["/api/v1/trackers/yields"];
+
 /** Every rule this feature contributes to the relay. */
 export const trackersLiveRules: readonly LiveRule[] = [
   {
@@ -17,6 +19,20 @@ export const trackersLiveRules: readonly LiveRule[] = [
     because:
       "a block lifted because its tracker answers again (maquette-blocked "
       + "§ 1.4, demand BK2): the tracker's panel stops saying it does not answer",
+  },
+  {
+    types: ["ConfigurationChanged"],
+    keys: [TRACKERS_KEY],
+    because:
+      "a tracker's alert threshold, its search and its cross-seed are settings: saved on another screen, or taken up by "
+      + "a service that starts, its summary says the new ones",
+  },
+  {
+    types: ["RunSettled"],
+    keys: [YIELDS_KEY],
+    when: (data) => data.kind === "job",
+    sample: { kind: "job" },
+    because: "the obligation sweep, a scheduled job, is what reads each torrent's volumes, and it says nothing else",
   },
   {
     types: ["BrokenObligationSeen"],
@@ -73,7 +89,7 @@ export const trackersLiveRules: readonly LiveRule[] = [
   {
     types: ["DownloadRates"],
     keys: [DOWNLOADS_KEY],
-    because: "the rates of the entries moving bytes are read on their rows",
+    because: "the rates of the entries moving bytes are read on their rows; the event that names none says they stopped",
   },
   {
     types: ["TrackerDisabled", "TrackerReenabled"],

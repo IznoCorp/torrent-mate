@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { useUiState } from "../lib/store-access";
 import { useRights } from "../lib/account";
-import { entryPageFor, rowFor } from "./navigation";
+import { NOT_FOUND_ROW, entryPageFor, rowFor } from "./navigation";
 import { escapeHtml } from "../lib/markup-text";
 import { actionButton, crossReference, crossReferenceLink, emptyNote } from "../ui/variants";
 import { Markup, emptyNoteMarkup } from "../ui/markup";
@@ -27,9 +27,10 @@ export function NotFoundPage(): ReactElement {
   const state = useUiState();
   const { t } = useTranslation();
   const rights = useRights();
-  // AN ABSENT PAGE IS DRAWN HERE WITH NO ADDRESS RECORDED: the address asked is then the one in the bar, never
-  // the placeholder — « /inconnu » was printed for `/acquisition` opened by an account without it.
-  const asked = (state.notFound as string) || currentAddress() || t("screens.notFound.bodyFallback");
+  // A PAGE OR A SCREEN THE ACCOUNT DOES NOT OPEN IS DRAWN HERE WITH NO ADDRESS RECORDED: the address asked is then the
+  // one in the bar, never the placeholder nor the one an earlier dead link recorded.
+  const recorded = state.page === NOT_FOUND_ROW.id ? (state.notFound as string) : "";
+  const asked = recorded || currentAddress() || t("screens.notFound.bodyFallback");
   // THE WAY OUT IS A PAGE THIS ACCOUNT OPENS: the button led to Acquisition, the very page refused.
   const entry = rowFor(entryPageFor(rights));
   return (

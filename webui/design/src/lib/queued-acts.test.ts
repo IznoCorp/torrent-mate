@@ -57,7 +57,7 @@ describe("the end of an act", () => {
   it("is said once for one asked before the page was loaded, that ended meanwhile", () => {
     keepAsked("a3", { kind: "act", title: "" });
     const [done] = endedSince(undefined, [ended({ uid: "a3" })]);
-    sayEnds(new QueryClient(), [done]);
+    sayEnds([done]);
     expect(seen.toasts).toEqual([say("end.delete_library", { title: "Voyage" })]);
     expect(askedOutcomes()).toEqual({});
   });
@@ -69,7 +69,7 @@ describe("the end of an act", () => {
       vi.unstubAllGlobals();
       seenAgain();
     }, removeEventListener: () => undefined });
-    sayEnds(new QueryClient(), [ended({ uid: "a4" })]);
+    sayEnds([ended({ uid: "a4" })]);
     expect(seen.toasts).toEqual([]);
   });
 
@@ -77,7 +77,7 @@ describe("the end of an act", () => {
   it("is not said by a tab that learns of it after its neighbour said it", () => {
     keepAsked("a5", { kind: "act", title: "" });
     expect(takeAsked("a5")).toBe(true);
-    sayEnds(new QueryClient(), [ended({ uid: "a5" })]);
+    sayEnds([ended({ uid: "a5" })]);
     expect(seen.toasts).toEqual([]);
   });
 
@@ -87,7 +87,7 @@ describe("the end of an act", () => {
     vi.stubGlobal("navigator", { locks: {
       request: async (_: string, __: object, held: (lock: object | null) => unknown) => void held(free.shift() ?? null),
     } });
-    sayEnds(new QueryClient(), [ended({ uid: "a6" })]);
+    sayEnds([ended({ uid: "a6" })]);
     await vi.waitFor(() => expect(seen.toasts).toHaveLength(1));
     // The other tab still reads it owed: what the first wrote has not reached it.
     keepAsked("a6", { kind: "act", title: "" });
@@ -99,20 +99,17 @@ describe("the end of an act", () => {
   // A DELETION DONE AT ONCE said « supprimé » twice (dev, 2026-12-29): the event of its end beat the answer that names it.
   it("is said once, and never as waiting, where it came before the answer that names the act", () => {
     const [done] = endedSince([{ ...ACT, uid: "a7" }], [ended({ uid: "a7" })]);
-    sayEnds(new QueryClient(), [done]);
+    sayEnds([done]);
     sayQueued("delete_library", "Voyage", "a7");
     expect(seen.toasts).toEqual([say("end.delete_library", { title: "Voyage" })]);
     // THE PAGE LOADED AGAIN, or another tab, finds nothing owed.
     expect(askedOutcomes()).toEqual({});
   });
 
-  it("is said to who asked it alone, and every moved read is asked again for anyone", () => {
-    const client = new QueryClient();
-    const read = vi.spyOn(client, "invalidateQueries");
-    sayEnds(client, [ended({ mine: false })]);
+  it("is said to who asked it alone", () => {
+    sayEnds([ended({ mine: false })]);
     expect(seen.toasts).toEqual([]);
-    expect(read).toHaveBeenCalledTimes(1);
-    sayEnds(client, [ended(), ended({ title: "Autre" })]);
+    sayEnds([ended(), ended({ title: "Autre" })]);
     expect(seen.toasts).toEqual([`${say("end.delete_library", { title: "Voyage" })} ${say("end.delete_library", { title: "Autre" })}`]);
   });
 

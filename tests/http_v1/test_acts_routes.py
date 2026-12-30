@@ -1126,7 +1126,9 @@ class TestAFolderLeftAsItIsUnderAnAct:
         left = _LeftFolder(client, staging)
         other = next(one for one in staging.staging_dirs if one.file_type == "other" and one.role is None)
 
-        moved = client.post(f"/staging/media/{left.media_id}/reclassify", json={"destination": other.name})
+        moved = client.post(
+            f"/staging/media/{left.media_id}/reclassify", json={"destination": other.name, "journeys": left.JOURNEYS}
+        )
         assert moved.status_code == 200, moved.text
         away = [left.store.tunnels.get(TunnelId(one)) for one in left.JOURNEYS]
         assert [one is not None and one.folder_taken_by is not None for one in away] == [True, True]

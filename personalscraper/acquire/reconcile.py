@@ -85,7 +85,7 @@ from personalscraper.acquire.events import DownloadCompleted, DownloadProgressed
 from personalscraper.acquire.grab_obligation import confirm, unconfirmed, withdraw
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
 from personalscraper.acquire.ratio_cost import GrabCost, RatioCost
-from personalscraper.core.ownership import OWNERSHIP_UNKNOWN, reason_of
+from personalscraper.core.ownership import OWNERSHIP_UNKNOWN, OwnershipUnknown, reason_of
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -254,6 +254,29 @@ def season_ownership(
         if not ownership.owns(row.media_ref, kind="episode", season=row.season, episode=episode):
             missing.append(episode)
     return SeasonOwnership(aired=len(episodes), missing=tuple(missing))
+
+
+def missing_of_season(
+    store: AcquireStore, ownership: OwnershipChecker | None, row: WantedItem
+) -> tuple[int, ...] | None:
+    """Name the aired episodes of a season the library does not hold.
+
+    Args:
+        store: The acquire store.
+        ownership: What the library holds; ``None`` when the caller has no reader of it.
+        row: The season's request.
+
+    Returns:
+        Their numbers; ``None`` when the library or the aired catalogue has no answer, which stands for the whole
+        aired season.
+    """
+    if ownership is None:
+        return None
+    try:
+        return season_ownership(store, ownership, row).missing
+    except OwnershipUnknown as exc:
+        log.warning("acquire.reconcile.season_library_unread", wanted_id=row.id, reason=reason_of(exc))
+        return None
 
 
 def _journey_reached_the_library(store: AcquireStore, row_hash: str) -> bool:

@@ -926,6 +926,10 @@ def test_what_waits_for_a_hand_is_named_and_what_the_engine_lifts_is_not(
         ("t-error", "Silo S02E02", "t-error", 130),
     ]
     assert {one.askers for one in waiting} == {frozenset({ALICE})}
+    assert [one.settled_by for one in waiting] == [
+        frozenset({"resolveDecision"}),
+        frozenset({"requeueJourney", "abandonJourney"}),
+    ]
 
 
 def _refused(trigger: str, waited_days: float, *causes: RefusalCause, outcome: str = "all_filtered") -> Acquisition:

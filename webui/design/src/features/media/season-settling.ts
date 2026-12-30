@@ -21,7 +21,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { completenessQuery } from "../../lib/season-rows";
 import { subscribeToEvents, type RelayEvent } from "../../lib/relay-events";
-import { SHEETS_KEY } from "../../lib/query-keys";
+import { SEASONS_KEY } from "../../lib/query-keys";
 
 // The event that ends a tunnel having filed its medium.
 const TUNNEL_DONE = "TunnelDone";
@@ -117,7 +117,7 @@ export function holdFiledSeason(client: QueryClient, title: string, event: Relay
   }
   holdSeason(title, season);
   return Promise.all([
-    client.invalidateQueries({ queryKey: SHEETS_KEY }),
+    client.invalidateQueries({ queryKey: SEASONS_KEY }),
     client.invalidateQueries({ queryKey: completenessQuery(title).queryKey }),
   ]).then(
     () => releaseSeason(title, season),

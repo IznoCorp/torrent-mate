@@ -585,6 +585,15 @@ class _ProvenanceSubStore:
         """
         self._write_by_hashes("current_path = NULL", (), [info_hash])
 
+    def move_release(self, info_hash: str, new_path: str) -> None:
+        """Point one release at the folder its files went to, the others of the folder it shared left alone.
+
+        Args:
+            info_hash: The release's torrent.
+            new_path: Where its files are now.
+        """
+        self._write_by_hashes("current_path = ?", (new_path,), [info_hash])
+
     def record_dispatch_by_path(
         self,
         staging_path: str,

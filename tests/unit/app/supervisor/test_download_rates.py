@@ -353,17 +353,38 @@ class TestTheSupervisorEmitsOneEventPerPoll:
         assert isinstance(seen[0], DownloadRates)
         assert seen[0].entries == entries
 
-    def test_no_active_entry_is_no_event(self, tmp_path: Path, watching: Config) -> None:
-        """A poll that saw nothing moving publishes nothing."""
+    def test_the_first_poll_with_nothing_moving_says_so_and_the_next_are_silent(
+        self, tmp_path: Path, watching: Config
+    ) -> None:
+        """The last speed said stood on the rows of torrents that had stopped: one empty event takes it off."""
+        import dataclasses  # noqa: PLC0415
+
+        bus = EventBus()
+        seen = self._seen(bus)
+        entries = (DownloadRate(info_hash="a", download_rate=5, upload_rate=0),)
+        moving = dataclasses.replace(_input(), download_rates=entries)
+        watcher = FakeWatcherHalf()
+        watcher.inputs = [moving, _input(), _input(), _input(), moving]
+        supervisor = _supervisor(tmp_path, watching, bus, watcher)
+
+        for _ in range(5):
+            supervisor.tick_watcher()
+
+        assert watcher.polls == 5
+        assert [e.entries for e in seen if isinstance(e, DownloadRates)] == [entries, (), entries]
+
+    def test_a_supervisor_that_starts_over_nothing_moving_says_it_once(self, tmp_path: Path, watching: Config) -> None:
+        """What the process before it said may stand on a screen."""
         bus = EventBus()
         seen = self._seen(bus)
         watcher = FakeWatcherHalf()
-        watcher.inputs = [_input()]
+        watcher.inputs = [_input(), _input()]
+        supervisor = _supervisor(tmp_path, watching, bus, watcher)
 
-        _supervisor(tmp_path, watching, bus, watcher).tick_watcher()
+        supervisor.tick_watcher()
+        supervisor.tick_watcher()
 
-        assert watcher.polls == 1
-        assert seen == []
+        assert [e.entries for e in seen if isinstance(e, DownloadRates)] == [()]
 
     def test_a_skipped_poll_is_no_event(self, tmp_path: Path, watching: Config) -> None:
         """A poll the client failed (``None``) has nothing to say."""

@@ -210,3 +210,19 @@ class TestNoAllowList:
     def test_a_french_word_still_is(self) -> None:
         """The dictionary still refuses a French-only word in a name."""
         assert guard.french_only({"suivante", "folded"}) == {"suivante"}
+
+
+class TestSinceABase:
+    """`--base`: the arms read the files changed since it, and nothing else."""
+
+    def test_the_walks_read_only_the_changed_files(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A file outside the diff is read by no arm."""
+        lexicon = sys.modules["nofrench_lexicon"]
+        monkeypatch.setattr(lexicon, "ONLY", frozenset({"scripts/check-no-french.py"}))
+        assert lexicon.walk(lexicon.SCRIPTS, "*.py") == [SCRIPT]
+        assert lexicon.tracked_paths() == ["scripts/check-no-french.py"]
+
+    def test_a_change_to_the_guard_itself_reads_the_whole_repository(self) -> None:
+        """Its own words changed: every file is judged again."""
+        assert guard.narrowed({"scripts/nofrench_lexicon.py", "tests/x.py"}) is None
+        assert guard.narrowed({"tests/x.py"}) == {"tests/x.py"}

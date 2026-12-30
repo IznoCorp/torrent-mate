@@ -15,7 +15,6 @@ import { refusalKey, refusalWords, type RefusalCode } from "./refusal";
 import { toast } from "./shell-doors";
 import { neverHeldWords } from "./unsent-words";
 import { registerVerb } from "./verbs";
-import { QUARANTINE_KEY } from "./query-keys";
 
 /** One act that waited its turn. */
 export type QueuedAct = Schemas["QueuedAct"];
@@ -206,6 +205,7 @@ export function endWords(act: QueuedAct): string {
   if (state === "kept" && verb === "return_quarantined") {
     return say(`end.returnKept.${RETURN_KEPT.find((one) => one === reason) ?? "not_moved"}`, { title });
   }
+  if (state === "kept" && verb === "restore_reclassified") return say("end.restoredInPart", { title });
   if (state === "kept") {
     const kept = keptReason({
       reason: reason as Schemas["LibraryDeletion"]["reason"], owedUntil: act.owedUntil, tracker: act.tracker,
@@ -256,22 +256,12 @@ export function endedSince(before: readonly QueuedAct[] | undefined, now: readon
   return ended;
 }
 
-/** The reads an act's end moves: what left the library or the staging, and what was filed. */
-const MOVED: readonly string[] = [
-  "/api/v1/library/items", "/api/v1/library/index", "/api/v1/library/categories", "/api/v1/library/incomplete", "/api/v1/library/membership",
-  "/api/v1/library/duplicates", "/api/v1/library/off-catalogue", "/api/v1/media", "/api/v1/acquisition/to-handle", "/api/v1/acquisition/releases",
-  "/api/v1/staging/media", "/api/v1/staging/quarantine", "/api/v1/decisions/",
-];
-
 /**
- * Says the end of the reader's own acts, and reads again what they moved.
+ * Says the end of the reader's own acts. What each moved is read again by the event of the write it made.
  *
- * @param client The cache.
  * @param ended The acts that ended.
  */
-export function sayEnds(client: QueryClient, ended: readonly QueuedAct[]): void {
-  if (ended.length === 0) return;
-  void client.invalidateQueries({ predicate: ({ queryKey }) => MOVED.includes(String(queryKey[0])) });
+export function sayEnds(ended: readonly QueuedAct[]): void {
   const mine = ended.filter((act) => act.mine);
   // ONE MESSAGE HOLDS ALL OF THEM: a second one would cover the first before it was read.
   if (mine.length === 0) return;
@@ -305,8 +295,6 @@ async function cancel(client: QueryClient, uid: string, control: Element): Promi
   } catch (failure) {
     toast?.show({ message: neverHeldWords(failure, "acts.cancelRefused") });
   } finally {
-    // ITS SUBJECT CAN BE CHOSEN AGAIN: the quarantine marks an entry whose deletion waits.
-    if (act.verb === "delete_quarantined" || act.verb === "return_quarantined") void client.invalidateQueries({ queryKey: QUARANTINE_KEY });
     await client.invalidateQueries({ queryKey: queuedActsQuery.queryKey });
     end();
   }

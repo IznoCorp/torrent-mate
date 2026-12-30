@@ -105,6 +105,9 @@ _NOT_DONE_WHEN_GONE: Final = frozenset(
     }
 )
 
+#: The acts that take one journey's files out of a folder others use: those they stopped go on after.
+_TAKES_ONE_JOURNEY: Final = frozenset({ActVerb.DISCARD_STAGED, ActVerb.DELETE_STAGED, ActVerb.RECLASSIFY_STAGED})
+
 #: What the block of a tunnel stopped by hand names as its error (the worker's ``KILLED_ERROR``).
 _STOPPED: Final = "killed"
 
@@ -644,13 +647,22 @@ class HandActs:
         )
 
     @requires("reclassifyStagedMedia")
-    def reclassify_staged(self, actor: Actor, media_id: str, destination: str) -> Reclassified | QueuedAct:
+    def reclassify_staged(
+        self,
+        actor: Actor,
+        media_id: str,
+        destination: str,
+        journey_id: str | None = None,
+        journeys: Sequence[str] | None = None,
+    ) -> Reclassified | QueuedAct:
         """File a staged folder said to be no medium into another directory, now or once no writer is at work.
 
         Args:
             actor: Who asks.
             media_id: The medium.
             destination: The directory's label.
+            journey_id: The journey said to be no medium, if one is named: it goes alone while others use the folder.
+            journeys: Every journey of the folder, when it is said whole to be no medium.
 
         Returns:
             Where it is, or the act that waits.
@@ -662,9 +674,20 @@ class HandActs:
             actor,
             ActVerb.RECLASSIFY_STAGED,
             media_id,
-            {"destination": destination},
-            lambda: self._staged.reclassify(actor, media_id, destination, self._decisions.dismiss_waiting_on),
+            {"destination": destination, "journey_id": journey_id, "journeys": journeys},
+            lambda: self._staged.reclassify(
+                actor, media_id, destination, self._decisions.dismiss_waiting_on, journey_id, journeys
+            ),
         )
+
+    def settle_cut_filings(self, system: Callable[[], Actor]) -> None:
+        """End the filings of one journey's files cut short after their last one.
+
+        Args:
+            system: Gives the system's actor, asked only when there may be one to end.
+        """
+        if self._staged.cut_filings():
+            self._staged.settle_cut_filings(system(), self._decisions.dismiss_waiting_on)
 
     @requires("restoreReclassifiedMedia")
     def restore_reclassified(self, actor: Actor, media_id: str) -> Restored | QueuedAct:
@@ -943,7 +966,7 @@ class HandActs:
             What became of it.
         """
         end = self._perform(actor, request.hand_act, begin)
-        if request.hand_act.verb in (ActVerb.DISCARD_STAGED, ActVerb.DELETE_STAGED):
+        if request.hand_act.verb in _TAKES_ONE_JOURNEY:
             with self._store.immediate():
                 # Its end with the letting go: never an act said done whose neighbour stays stopped with nothing said.
                 self._store.runs.record_outcome(request.uid, end.to_json())
@@ -1062,9 +1085,18 @@ class HandActs:
             elif act.verb is ActVerb.DELETE_STAGED:
                 self._staged.delete(actor, media_id, confirmed, said.get("journey_id"))
             elif act.verb is ActVerb.RECLASSIFY_STAGED:
-                self._staged.reclassify(actor, media_id, said["destination"], self._decisions.dismiss_waiting_on)
+                self._staged.reclassify(
+                    actor,
+                    media_id,
+                    said["destination"],
+                    self._decisions.dismiss_waiting_on,
+                    said.get("journey_id"),
+                    said.get("journeys"),
+                )
             elif act.verb is ActVerb.RESTORE_RECLASSIFIED:
-                self._staged.restore(actor, media_id, self._decisions.ask_again)
+                if self._staged.restore(actor, media_id, self._decisions.ask_again).left:
+                    # The rest stays where it was filed, another file having its place.
+                    return ActEnd(ActResult.KEPT, RefusalCode.STAGING_PLACE_TAKEN.value)
             else:
                 enqueued = self._staged.enqueue(actor, media_id, said["media_kind"])
                 return ActEnd(ActResult.DONE, params={"decisionId": enqueued.decision_id})

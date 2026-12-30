@@ -27,7 +27,9 @@ A deletion seen to its end whose act never said so (its process died in between)
 is done when the journal's last line of each folder says it whole, and neither the disks nor the index hold a former
 file; else it stays interrupted, with its reason.
 
-The supervisor looks at each watch cycle, and the web process as it starts: either may be the one that is down.
+The supervisor looks at each watch cycle, and the web process as it starts: either may be the one that is down. The
+same look ends the filings of the staging area cut short after their last file
+(``StagedMedia.settle_cut_filings``).
 """
 
 from __future__ import annotations
@@ -36,7 +38,7 @@ import os
 import sqlite3
 import time
 import unicodedata
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Collection, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -80,7 +82,7 @@ from personalscraper.lock import is_index_held
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from personalscraper.app.accounts.actor import Actor
+    from personalscraper.app.services import AppServices
     from personalscraper.app.store.store import AppStore
 
 __all__ = ["LEAVINGS_LOOKS", "LEAVINGS_WAIT_S", "settle_cut_short", "settle_what_is_due"]
@@ -136,24 +138,32 @@ class _Later(Exception):
     """Nothing can be settled now; nothing was."""
 
 
-def settle_what_is_due(deletion: LibraryDeletion, store: AppStore, system: Callable[[], Actor]) -> None:
-    """Look at the deletions cut short, for a process that starts or a loop: it never raises.
+def settle_what_is_due(services: AppServices) -> None:
+    """Look at the acts cut short, for a process that starts or a loop: it never raises.
+
+    The deletions of the library, then the filings of « Ce n'est pas un média » whose files had all gone: one that
+    fails keeps the other from nothing.
 
     THE ACTOR IS ASKED ONLY WHEN THERE IS SOMETHING TO SETTLE: an instance with no account says so with a warning, and
     nearly every look finds nothing.
 
     Args:
-        deletion: The library's deletion.
-        store: The environment's ``app.db``.
-        system: Gives the system's actor.
+        services: The process's services.
     """
-    try:
-        if store.begun_deletions.due(time.time()):
-            deletion.settle_cut_short(system())
-    except AppForbidden:
-        return  # an instance that deletes nothing leaves them as they are
-    except Exception:  # the supervisor looks again at each of its cycles
-        log.warning("app.library.cut_short_unsettled", exc_info=True)
+    system = services.credentials.system_actor
+
+    def deletions() -> None:
+        """Settle the deletions."""
+        if services.app_store.begun_deletions.due(time.time()):
+            services.deletion.settle_cut_short(system())
+
+    for look in (deletions, lambda: services.acts.settle_cut_filings(system)):
+        try:
+            look()
+        except AppForbidden:
+            continue  # an instance that deletes and files nothing leaves them as they are
+        except Exception:  # the supervisor looks again at each of its cycles
+            log.warning("app.library.cut_short_unsettled", exc_info=True)
 
 
 def settle_cut_short(deletion: LibraryDeletion, store: AppStore, app_db: Path) -> int:

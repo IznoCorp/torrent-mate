@@ -79,6 +79,26 @@ describe("the worker's push listener", () => {
     expect(worker.shown[0]!.options).toEqual(expect.objectContaining({ tag: "system.supervisor_down", renotify: true }));
   });
 
+  // « Est arrivé » rang twice for one film: its process died while the push left, and the next one sent it again.
+  it("replaces without ringing again a push the server may already have sent", async () => {
+    const worker = bootWorker();
+    await worker.push({ data: { code: "acquisition.arrived", params: "{}", link: "/", tag: "arrived:a", resent: "true" } });
+    expect(worker.shown[0]!.options).toEqual(expect.objectContaining({ tag: "arrived:a", renotify: false }));
+  });
+
+  it("names the torrent client that did not answer a scheduled job", async () => {
+    const worker = bootWorker(pushCatalogues({ fr: french, en: catalogue }));
+    for (const language of ["fr", "en"]) {
+      await worker.push({ data: {
+        code: "system.run_failed.client_down", params: JSON.stringify({ job: "grab", service: "qbittorrent" }), language,
+      } });
+    }
+    expect(worker.shown[0]!.options.body).toContain(french.screens.system.job.grab);
+    expect(worker.shown.map((one) => one.options.body)).toEqual([
+      expect.stringContaining("qBittorrent"), expect.stringContaining("qBittorrent"),
+    ]);
+  });
+
   it("sets no `renotify` on an untagged push — the browser throws on `renotify` without a tag", async () => {
     const worker = bootWorker();
     await worker.push({ data: { code: "system.supervisor_down", params: "{}", link: "/system" } });

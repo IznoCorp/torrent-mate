@@ -21,7 +21,7 @@ from personalscraper.app.acquisition.follows import ChosenProfile
 from personalscraper.app.acquisition.model import AcquisitionKey, QualityFloor
 from personalscraper.app.errors import AppForbidden
 from personalscraper.core.units import ByteSize
-from tests.unit.app.acquisition.follow_world import ALICE, BOB, CAROL, DAVE, NOW, FollowWorld, actor
+from tests.unit.app.acquisition.follow_world import ALICE, BOB, CAROL, DAVE, NOW, SEER, FollowWorld, actor
 
 SHOW = AcquisitionKey.parse("tvdb:81189")
 OTHER = AcquisitionKey.parse("tvdb:4242")
@@ -165,7 +165,7 @@ def test_an_account_that_did_not_ask_for_it_is_refused(world: FollowWorld) -> No
     _follow(world)
 
     with pytest.raises(AppForbidden):
-        world.follows.set_profile(actor(BOB), SHOW, ChosenProfile(subtitles_accepted=True))
+        world.follows.set_profile(actor(BOB, role=SEER), SHOW, ChosenProfile(subtitles_accepted=True))
 
 
 def test_who_pilots_every_acquisition_settles_the_exception_of_another(world: FollowWorld) -> None:

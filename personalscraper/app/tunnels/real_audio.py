@@ -66,6 +66,7 @@ __all__ = [
     "question_asked",
     "place_back",
     "read_streams",
+    "release_home",
     "read_videos",
     "search_asked",
     "search_owed",
@@ -826,8 +827,8 @@ def _release_folders(folder: Path, mine: Tunnel, journeys: Sequence[Tunnel]) -> 
     Returns:
         Their paths below the folder; none when another journey's release has the same name.
     """
-    key = release_key(_apart(mine, folder).name)
-    others = {release_key(_apart(one, folder).name) for one in journeys if one.id != mine.id}
+    key = release_key(release_home(mine, folder).name)
+    others = {release_key(release_home(one, folder).name) for one in journeys if one.id != mine.id}
     below = [Path(base).relative_to(folder) for base, _folders, _names in os.walk(folder) if Path(base) != folder]
     return [
         home
@@ -839,7 +840,7 @@ def _release_folders(folder: Path, mine: Tunnel, journeys: Sequence[Tunnel]) -> 
     ]
 
 
-def _apart(tunnel: Tunnel, folder: Path) -> Path:
+def release_home(tunnel: Tunnel, folder: Path) -> Path:
     """Where a journey's episodes wait in a staged show another journey may file: a folder of its release's name.
 
     Args:
@@ -901,7 +902,7 @@ def unplace(tunnel: Tunnel, folder: Path, videos: Sequence[Path]) -> None:
     Raises:
         OSError: A file could not be moved: nothing of the show may be filed.
     """
-    apart = _apart(tunnel, folder)
+    apart = release_home(tunnel, folder)
     for video in videos:
         if (folder / video).is_relative_to(apart):
             continue
@@ -928,7 +929,7 @@ def place_back(tunnel: Tunnel, folder: Path) -> None:
     """
     from personalscraper.verify.unplaced import placed_videos  # noqa: PLC0415 — the engine loads lazily
 
-    apart = _apart(tunnel, folder)
+    apart = release_home(tunnel, folder)
     if not apart.is_dir():
         return
     for video in placed_videos(apart):  # those that kept their season folder and their name: no raw file of a release

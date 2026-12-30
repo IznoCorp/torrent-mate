@@ -11,6 +11,7 @@ import { createQueryClient } from "../../lib/query-client";
 type Target = { followKey: string; acquisitionId: string | null };
 const taken: [Target, string | undefined][] = [];
 const said: string[] = [];
+const followed: [string, string][] = [];
 let left = 0;
 const verbs = new Map<string, (value: string) => void>();
 let takeable: { title: string; acquisitionId: string | null }[] = [];
@@ -28,12 +29,14 @@ vi.mock("../../lib/shell-doors", () => ({
 vi.mock("../../lib/queue", () => ({
   queueNow: () => ({ takeable }),
   queueActions: {
-    take: async (target: Target, releaseId?: string) => {
+    take: async (target: Target, releaseId?: string, accepted?: (runUid: string) => void) => {
       taken.push([target, releaseId]);
+      if (outcome === "taken") accepted?.("run-7");
       return outcome;
     },
   },
 }));
+vi.mock("../../lib/pick-end", () => ({ watchPick: (uid: string, title: string) => void followed.push([uid, title]) }));
 vi.mock("../../lib/held-identity", () => ({ heldIdentity: () => identity }));
 vi.mock("../../lib/query-client", async (original) => ({
   ...(await original<typeof import("../../lib/query-client")>()),
@@ -58,6 +61,7 @@ describe("a tap on the release picker, by the ids it crosses", () => {
   beforeEach(() => {
     taken.length = 0;
     said.length = 0;
+    followed.length = 0;
     left = 0;
     outcome = "taken";
     takeable = [];
@@ -85,6 +89,8 @@ describe("a tap on the release picker, by the ids it crosses", () => {
       i18next.t("verbs.releases.taken", { quality: "1080p WEB-DL MULTi", title: "Silo" }),
     ]);
     expect(left).toBe(1);
+    // Accepted is not taken yet: its run is followed, and says why where it took nothing.
+    expect(followed).toEqual([["run-7", "Silo"]]);
   });
 
   it("never says « retained » over a refusal, and leaves the picker standing", async () => {

@@ -113,16 +113,11 @@ export type NavigationRow = {
   useBadgeReads?: () => void;
   /**
    * The rights that open this page — any one of them (§ 17, ruling 17: every
-   * access is a right). A row with none opens for every account.
+   * access is a right). A row with none opens for every account. To an account
+   * without them neither the bar nor the menu draws the page, and its address
+   * answers as one nobody serves (operator, 2026-12-30).
    */
   opens?: readonly Right[];
-  /**
-   * What ITS ADDRESS says to an account without those rights: neither the bar
-   * nor the menu draws the page for it, whichever this is (operator,
-   * 2026-12-30). `reserved`: an address typed or kept explains itself.
-   * `absent`: it answers as an address nobody serves.
-   */
-  lacking?: "absent" | "reserved";
 };
 
 /**
@@ -143,7 +138,6 @@ export const NAVIGATION: readonly NavigationRow[] = [
   {
     id: "acq",
     opens: ["acquisition.request", "acquisition.see.others"],
-    lacking: "absent",
     path: PAGE_PATHS.acq,
     Body: AcquisitionPage,
     labelKey: "navigation.pages.acq",
@@ -157,7 +151,6 @@ export const NAVIGATION: readonly NavigationRow[] = [
   {
     id: "lib",
     opens: ["library.read"],
-    lacking: "absent",
     path: PAGE_PATHS.lib,
     Body: LibraryPage,
     labelKey: "navigation.pages.lib",
@@ -172,7 +165,6 @@ export const NAVIGATION: readonly NavigationRow[] = [
     // the page, not pages.
     id: "trackers",
     opens: ["trackers.view"],
-    lacking: "reserved",
     path: PAGE_PATHS.trackers,
     Body: TrackersPage,
     labelKey: "navigation.pages.trackers",
@@ -188,7 +180,6 @@ export const NAVIGATION: readonly NavigationRow[] = [
     // Acquisition's tabs. It draws its own body, as Acquisition does.
     id: "discover",
     opens: ["acquisition.request"],
-    lacking: "reserved",
     path: PAGE_PATHS.discover,
     Body: DiscoverPage,
     labelKey: "navigation.pages.discover",
@@ -199,7 +190,6 @@ export const NAVIGATION: readonly NavigationRow[] = [
   {
     id: "sys",
     opens: ["system.view"],
-    lacking: "reserved",
     path: PAGE_PATHS.sys,
     Body: SystemPage,
     root: "body",
@@ -214,7 +204,6 @@ export const NAVIGATION: readonly NavigationRow[] = [
   {
     id: "maint",
     opens: ["system.view"],
-    lacking: "reserved",
     path: PAGE_PATHS.maint,
     Body: MaintenancePage,
     root: "body",
@@ -226,7 +215,6 @@ export const NAVIGATION: readonly NavigationRow[] = [
   {
     id: "cfg",
     opens: ["configuration.view"],
-    lacking: "reserved",
     path: PAGE_PATHS.cfg,
     Body: SettingsPage,
     root: "body",
@@ -248,7 +236,6 @@ export const NAVIGATION: readonly NavigationRow[] = [
     group: "configuration",
     inBar: false,
     opens: ["accounts.manage"],
-    lacking: "reserved",
   },
   {
     // french-ok: this id IS the value of `state.page` and the page's address.

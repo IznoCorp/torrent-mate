@@ -1453,6 +1453,7 @@
         "search_override": "trouvé par une recherche manuelle"
       },
       "subject": "les décisions en attente",
+      "wholeFolder": "Ce choix vaut pour tout le dossier : {{label}}.",
       "correctHint": "Choisissez ce qu'est vraiment ce média.",
       "identitySubject": "ce que contient ce dossier",
       "cardsSubject": "l'état de ce dossier",
@@ -1599,8 +1600,7 @@
       "watchEffect": {
         "any": "À la demande, elle cherche et récupère aussitôt ce qu'elle vient de détecter, dans vos limites : taille maximale, freeleech, qualité et langue.",
         "own": "À la demande, elle ne regarde que vos suivis, puis cherche et récupère aussitôt ce qu'elle vient de détecter, dans vos limites : taille maximale, freeleech, qualité et langue.",
-        "detects": "À la demande, elle détecte seulement : la recherche et la récupération se font aux passages automatiques suivants.",
-        "refused": "Votre compte n'a pas le droit de demander cette vérification."
+        "detects": "À la demande, elle détecte seulement : la recherche et la récupération se font aux passages automatiques suivants."
       },
       "watchShowsUnread_one": "{{count}} série n'a pas pu être vérifiée : son catalogue n'a répondu qu'en partie, elle le sera à la prochaine vérification.",
       "watchShowsUnread_other": "{{count}} séries n'ont pas pu être vérifiées : leur catalogue n'a répondu qu'en partie, elles le seront à la prochaine vérification.",
@@ -1768,6 +1768,7 @@
         "follow_not_active": "le suivi n'est plus actif",
         "release_gone": "la release choisie n'est plus proposée",
         "release_not_taken": "la release choisie n'a pas été prise",
+        "release_already_chosen": "une autre release avait déjà été choisie",
         "torrent_category_missing": "la catégorie des téléchargements manque dans le client torrent",
         "torrent_category_misplaced": "la catégorie des téléchargements range au mauvais endroit",
         "torrent_client_unread": "le client torrent n'a pas répondu",
@@ -2023,6 +2024,7 @@
         "follow_not_active": "Ce suivi n'existe plus ou n'est plus actif : rien n'a été cherché pour lui.",
         "release_gone": "La release choisie n'est plus proposée par son tracker : rien n'a été ajouté, et aucune autre n'a été prise à sa place.",
         "release_not_taken": "La release choisie n'a pas été prise : rien n'a été ajouté, et aucune autre n'a été prise à sa place.",
+        "release_already_chosen": "Une autre release vient d'être choisie pour ce même titre : celle-ci n'a pas été prise, rien d'autre n'est téléchargé.",
         "torrent_category_missing": "La catégorie « {{category}} » n'existe pas dans le client torrent : rien n'a été téléchargé. Créez-la dans le client, puis relancez.",
         "torrent_category_misplaced": "La catégorie « {{category}} » range ses téléchargements hors du dossier de cet environnement : rien n'a été téléchargé. Corrigez son emplacement dans le client torrent, puis relancez.",
         "torrent_client_unread": "Le client torrent n'a pas répondu : rien n'a été téléchargé. Relancez quand il répond.",
@@ -2540,6 +2542,7 @@
       "headerUnavailable": "Suggestions indisponibles pour le moment.",
       "headerTitle": "À découvrir",
       "todoFilter": {
+        "yours": "Pour vous",
         "all": "Tout",
         "resolve": "À résoudre",
         "plex": "Match Plex à confirmer",
@@ -2549,6 +2552,11 @@
         "unreachable": "Service injoignable",
         "closed": "Clos — à lire"
       },
+      "todoFilterAllOf_one": "Tout, dont {{count}} pour vous",
+      "todoFilterAllOf_other": "Tout, dont {{count}} pour vous",
+      "todoYoursEmptyTitle": "Rien à traiter pour vous.",
+      "todoYoursEmptyBody_one": "« Tout » montre {{count}} carte que vous pouvez seulement lire.",
+      "todoYoursEmptyBody_other": "« Tout » montre {{count}} cartes que vous pouvez seulement lire.",
       "todoFilterTitle": "Afficher dans « À traiter »",
       "todoFilterMeta": "Chaque cause avec le nombre de ses cartes.",
       "todoFilterEmpty": "Aucune carte pour ce filtre.",
@@ -2705,8 +2713,6 @@
       "role": "Rôle",
       "roleSub": "un seul par compte ; ses droits sont les vôtres",
       "can": "Ce que ce compte peut faire",
-      "cannot": "Ce qu'il ne peut pas faire",
-      "forbiddenHere": "interdit sur cette instance, pour tous les comptes",
       "held": "détenu",
       "noRight": "Aucun droit : ce rôle n'ouvre rien ici.",
       "language": {
@@ -2774,7 +2780,7 @@
         },
         "local": {
           "value": "Mot de passe",
-          "line": "Compte local : votre adresse e-mail n'est pas un utilisateur du serveur Plex. Votre mot de passe se change ci-dessous."
+          "line": "Compte local : votre adresse e-mail n'est pas un utilisateur du serveur Plex. Votre mot de passe se change ci-dessous. Si cette adresse rejoint le serveur Plex, vous entrerez avec Plex et ce mot de passe ne servira plus."
         }
       },
       "password": {
@@ -2821,7 +2827,6 @@
         "choose": "Choisissez ce qui part",
         "act_one": "Supprimer {{count}} dossier · {{size}}",
         "act_other": "Supprimer {{count}} dossiers · {{size}}",
-        "noRight": "Votre compte peut lire la quarantaine, pas la vider.",
         "deleting_one": "Suppression de « {{title}} » en cours…",
         "deleting_other": "Suppression de {{count}} dossiers en cours…",
         "done_one": "« {{title}} » supprimé de la quarantaine : {{size}} libérés.",
@@ -3448,7 +3453,6 @@
         "done": "Mot de passe provisoire enregistré : communiquez-le à {{name}}, qui le changera dans son Profil.",
         "unknown": "La page a été quittée pendant l'envoi du mot de passe provisoire de {{name}} : rien ne dit s'il a été enregistré. Enregistrez-en un de nouveau avant de le communiquer.",
         "refused": "La réinitialisation a été refusée.",
-        "adminOnly": "Seul un Admin réinitialise un mot de passe. Chacun change le sien dans son Profil.",
         "own": "Votre propre mot de passe se change dans votre Profil, avec l'actuel."
       },
       "access": {
@@ -4778,7 +4782,6 @@
       "runForRealMention": "après l'essai",
       "real": {
         "instance": "Cette instance interdit de supprimer de la médiathèque, pour tous les comptes : la commande ne s'y lance qu'à blanc.",
-        "right": "Votre rôle ne tient pas le droit de supprimer de la médiathèque : vous ne la lancez qu'à blanc.",
         "reading": "Recherche du dernier essai…",
         "unreadable": "L'historique ne se lit pas : impossible de savoir si un essai a réussi.",
         "noTrial": "Aucun essai réussi de cette commande : lancez-la d'abord à blanc.",
@@ -4917,7 +4920,11 @@
     },
     "notMedia": {
       "title": "Ce n'est pas un média",
-      "meta": "Où ranger « {{folder}} » ? Il quitte les acquisitions."
+      "meta": "Où ranger « {{folder}} » ? Il quitte les acquisitions.",
+      "whole": "Tout le dossier : {{label}}",
+      "metaOthers": "« {{folder}} » contient aussi des fichiers demandés par d'autres comptes : seuls les vôtres peuvent être rangés ailleurs. Choisissez où.",
+      "metaOthersOnly": "« {{folder}} » contient des fichiers demandés par d'autres comptes : il ne peut pas être rangé ailleurs depuis votre compte.",
+      "metaShared": "Plusieurs saisons ou épisodes partagent « {{folder}} » : choisissez où ranger ce qui n'est pas un média. Choisir une seule saison laisse le reste en place."
     },
     "standby": {
       "title": "Détection des nouveautés",
@@ -5320,6 +5327,8 @@
       "held": "Hors connexion : l'action est gardée et partira au retour du réseau.",
       "failed": "Le réseau n'a pas répondu : l'action n'a pas été faite.",
       "refused": "Le serveur a refusé : l'action n'a pas été faite.",
+      "reclassifyPartUndone_one": "« {{title}} » est de retour, sauf {{count}} fichier : un autre a pris sa place. Il reste où il avait été rangé.",
+      "reclassifyPartUndone_other": "« {{title}} » est de retour, sauf {{count}} fichiers : d'autres ont pris leur place. Ils restent où ils avaient été rangés.",
       "reclassifyUndone": "« {{title}} » est de retour dans les acquisitions.",
       "choiceUndone": "Choix annulé : « {{title}} » attend toujours votre réponse.",
       "choiceGone": "Trop tard pour annuler : votre choix pour « {{title}} » est déjà parti.",
@@ -5436,7 +5445,8 @@
       "restored": "« {{title}} » est de nouveau proposé."
     },
     "releases": {
-      "taken": "« {{quality}} » retenue pour « {{title}} » — à suivre dans l'onglet « En cours »."
+      "taken": "« {{quality}} » retenue pour « {{title}} » — à suivre dans l'onglet « En cours ».",
+      "notTaken": "« {{title}} » — {{why}}"
     },
     "secret": {
       "replaceDone": "Clé remplacée.",
@@ -5757,6 +5767,7 @@
       "delete_quarantined": "« {{title}} » supprimé de la quarantaine.",
       "plexFollows": " Plex se met à jour à part : il peut l'afficher encore un moment.",
       "nothingLeft": "« {{title}} » : il n'y avait plus rien à faire.",
+      "restoredInPart": "« {{title}} » est de retour, sauf des fichiers dont un autre a pris la place : ils restent où ils avaient été rangés.",
       "nothingLeftStaged": "« {{title}} » n'est plus dans la zone de tri : rangé ou retiré entre-temps, il n'y avait plus rien à faire.",
       "kept": "« {{title}} » est gardé. {{reason}}",
       "refused": "« {{title}} » : demande refusée, rien n'a été fait. {{reason}}",
@@ -5855,8 +5866,6 @@
     "airedOn": "Diffusé le {{date}}"
   },
   "access": {
-    "reservedTitle": "{{page}} — réservé.",
-    "reservedBody": "Ce compte n'a pas le droit de {{right}}.",
     "rights": {
       "library": {
         "read": "voir la médiathèque",
@@ -6060,10 +6069,11 @@
       "correction_refused": "Ce fichier ne peut pas être renommé ainsi : rien n'a changé."
     },
     "acquisition": {
-      "not_found": "Cette acquisition est inconnue : rien n'est suivi ni demandé sous cet identifiant, et la médiathèque ne le possède pas.",
+      "not_found": "Cette acquisition est inconnue : aucun suivi ni aucune demande que vous pouvez voir ne porte cet identifiant.",
       "not_requester": "Ce n'est pas votre acquisition : seuls ceux qui l'ont demandée la règlent.",
       "follow_shared": "D'autres comptes suivent aussi ce titre : chacun le met en pause pour lui-même.",
       "release_unavailable": "Cette release ne peut pas être récupérée maintenant : sa recherche ou sa récupération est en cours, ou terminée.",
+      "release_chosen": "Une release vient d'être choisie pour « {{title}} » : sa récupération est en cours. La vôtre n'a pas été demandée.",
       "season_unknown": "La liste des épisodes de cette série n'est pas encore connue. Sa saison ne peut pas être demandée pour l'instant.",
       "nothing_sought": "Rien n'attend une recherche pour ce titre : aucune recherche n'a été lancée.",
       "client_silent": "qBittorrent ne répond pas : impossible de savoir si son téléchargement est encore attendu. Rien n'a changé, réessayez dans un instant.",
@@ -6365,6 +6375,10 @@
         "job": {
           "title": "Tâche planifiée en échec",
           "body": "La tâche « {{job}} » a échoué. Voir Système."
+        },
+        "client_down": {
+          "title": "Tâche planifiée en échec",
+          "body": "La tâche « {{job}} » a échoué : {{service}} n'a pas répondu. Voir Système."
         }
       },
       "disk_full": {

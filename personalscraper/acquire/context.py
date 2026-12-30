@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.arriving import ReadsArriving
     from personalscraper.acquire.cross_seed import CrossSeedService
     from personalscraper.acquire.delete_authority import DeleteAuthority
     from personalscraper.acquire.service import GrabCore
@@ -110,6 +111,9 @@ class AcquireContext:
         show_length: Reads how long the episodes of a followed show's season last
             (:class:`~personalscraper.acquire.show_length.ProviderShowLength`), or ``None``. BORROWED like
             ``film_year``, and handed on the same way.
+        on_its_way: Reads what comes to the library already, a torrent added by hand included
+            (``app/tunnels/on_its_way.py``), for the detection, the search and the grab; ``None`` where no journey
+            is known.
     """
 
     tracker_registry: TrackerRegistry
@@ -127,6 +131,7 @@ class AcquireContext:
     film_length: Callable[[MediaRef], int | None] | None = None
     show_length: Callable[[MediaRef, int], SeasonLength | None] | None = None
     namesake_shows: Callable[[MediaRef, Sequence[str | None], int], tuple[int | None, ...] | None] | None = None
+    on_its_way: ReadsArriving | None = None
 
     def close(self) -> None:
         """Close OWNED resources: tracker_registry, store, and ownership.

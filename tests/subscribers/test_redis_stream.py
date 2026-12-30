@@ -210,6 +210,52 @@ def test_fail_soft_redis_down_warns_once(event_bus: EventBus, web_config: WebCon
         publisher.close()
 
 
+def test_dropped_events_are_said_once_redis_takes_entries_again(
+    event_bus: EventBus,
+    web_config: WebConfig,
+    fake_redis: fakeredis.FakeRedis,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Redis down then back, and nothing more to publish: one ``ws.gap`` entry says that events were lost."""
+    monkeypatch.setattr(redis_stream, "GAP_RETRY_SECONDS", 0.02)
+    publisher = RedisEventPublisher(event_bus, web_config)
+    broken = MagicMock()
+    broken.xadd.side_effect = ConnectionError("redis down")
+    publisher._redis = broken
+    try:
+        event_bus.emit(_make_event())
+        # The event refused, then the gap itself refused at least once.
+        assert _poll_until(lambda: broken.xadd.call_count >= 2)
+        publisher._redis = fake_redis
+
+        assert _poll_until(lambda: fake_redis.xlen(STREAM_KEY) >= 1)
+        event_bus.emit(_make_event())
+        assert _poll_until(lambda: fake_redis.xlen(STREAM_KEY) >= 2)
+
+        entries = [fields for _id, fields in fake_redis.xrange(STREAM_KEY)]
+        assert [fields["type"] for fields in entries] == ["ws.gap", "BackfillCompleted"]
+        assert json.loads(entries[0]["envelope"]) == {"_type": "ws.gap", "data": {}}
+    finally:
+        publisher.close()
+
+
+def test_an_event_the_full_queue_refused_is_said_too(
+    event_bus: EventBus, web_config: WebConfig, fake_redis: fakeredis.FakeRedis
+) -> None:
+    """The next event published is preceded by the gap."""
+    publisher = RedisEventPublisher(event_bus, web_config)
+    publisher._redis = fake_redis
+    publisher.close()
+    publisher._redis = fake_redis
+    publisher._queue = queue.Queue(maxsize=1)
+    publisher._queue.put_nowait(object())
+    publisher._on_event(_make_event())
+
+    publisher._publish(_make_event())
+
+    assert [fields["type"] for _id, fields in fake_redis.xrange(STREAM_KEY)] == ["ws.gap", "BackfillCompleted"]
+
+
 def test_queue_full_drops_and_warns_once(
     event_bus: EventBus, web_config: WebConfig, fake_redis: fakeredis.FakeRedis
 ) -> None:

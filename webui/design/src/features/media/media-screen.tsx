@@ -26,7 +26,7 @@ import { useTranslation } from "react-i18next";
 import { sheetHeadingPlace, sheetPart, sheetWaits, synopsisText } from "./variants";
 import { type MediaSheet, type Trailer } from "../../features/media/types";
 import { useStoreContent } from "../../lib/store-access";
-import { carriedSheet, comingBySeason, completenessHeld, apartOf, offCatalogueBySeason, seasonTally, seasonsHeld, useFollowCompleteness, useMediaFiles, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards } from "./queries";
+import { carriedSheet, folderAwaited, comingBySeason, completenessHeld, apartOf, offCatalogueBySeason, seasonTally, seasonsHeld, useFollowCompleteness, useMediaFiles, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards } from "./queries";
 import { backAction, body as bodyClass, screen, screenBar, scrollport, sectionHeading, screenBarNote } from "../../ui/variants";
 import { Icon } from "../../ui/icon";
 import { SkeletonLine, SurfaceError } from "../../ui/state-surfaces";
@@ -171,6 +171,8 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   // aired — so their flight is the plain one. A read never asked is not in
   // flight: a film waits for nothing. One that waits for the kind is still to come.
   const seasonsInFlight = kind !== "movie" && isFilm !== true && seasonsRead.isPending;
+  // WHAT STANDS BELOW THE CAST waits for the seasons, and for the folder of a sheet read ahead of its opening.
+  const heldInFlight = seasonsInFlight || folderAwaited(sheetRead);
   // THE SECOND READ FAILS ON ITS OWN, and the screen said nothing about it. The
   // sheet lands, `seasonsInFlight` goes false, and the library block printed
   // « Possédés 0 » and « Complétude inconnue » — a count of what the reader
@@ -321,7 +323,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
           className={bodyClass()}
           data-part="surface/body"
           data-region="screen-media/body"
-          aria-busy={inFlight || seasonsInFlight || undefined}
+          aria-busy={inFlight || heldInFlight || undefined}
         >
           {/* AND THE FAILURE IS SAID, ONCE, WHERE A READER MEETS IT. Keeping
               what the tap knew is half the answer; the other half is that the
@@ -350,7 +352,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
             <ProviderSilent refusal={refusal} onRetry={() => void sheetRead.refetch()} />
           ) : null}
           <QueuedActs of={{ [provider]: id, ...prov }} />
-          <MediaHero title={title} sheet={sheet} isFilm={isFilm} backdrop={backdrop} poster={poster} trailer={trailer} inFlight={inFlight} failed={unread} />
+          <MediaHero key={`${provider}/${id}/${kind ?? ""}`} title={title} sheet={sheet} isFilm={isFilm} backdrop={backdrop} poster={poster} trailer={trailer} inFlight={inFlight} failed={unread} />
 
           {/* NOTHING IS LAID UNDER WHAT IS STILL TO GROW. Drawn while the synopsis was one line, « Médiathèque » and
               « Informations » stood in view, then left it as the sheet landed (a shift of 0.45 at 390 px, 2026-12-30): a
@@ -375,8 +377,8 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
 
           <MediaCast sheet={sheet} isFilm={isFilm} inFlight={inFlight} failed={unread} />
           </div>
-          {!inFlight && seasonsInFlight ? <SheetWaits /> : null}
-          <div className={sheetPart({ waits: inFlight || seasonsInFlight })} data-part="media/held">
+          {!inFlight && heldInFlight ? <SheetWaits /> : null}
+          <div className={sheetPart({ waits: inFlight || heldInFlight })} data-part="media/held">
 
           {/* A FILM HAS NO SEASONS, so a failed seasons read is nothing to tell
               its reader about — and the read is no longer issued for one: it waits for the

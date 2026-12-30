@@ -33,8 +33,8 @@ type Episode = { number: number; title?: string | null; airDate?: string | null 
 function catalogueOf(wanted: ProviderAddress | null): Record<string, Episode[]> | undefined {
   if (wanted === null || sharedQueryClient === undefined) return undefined;
   for (const query of sharedQueryClient.getQueryCache().getAll()) {
-    const [address, , , , part] = query.queryKey as unknown[];
-    if (address !== "/api/v1/media" || part !== undefined) continue;
+    const [address, , , part] = query.queryKey as unknown[];
+    if (address !== "/api/v1/media" || part === "files") continue;
     const sheet = query.state.data as { ids?: Record<string, number | string>; episodes?: Record<string, Episode[]> } | null | undefined;
     if (sheet?.episodes && String(sheet.ids?.[wanted.provider] ?? "") === wanted.id) return sheet.episodes;
   }

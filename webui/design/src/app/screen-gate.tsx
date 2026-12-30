@@ -1,15 +1,16 @@
 // A screen opened by its address is held to the right of the page it hangs under.
 //
 // THE PAGES ARE GATED IN `page-host.tsx`; a screen route drew itself to any account. Opened by its address by an
-// account without the right, its reads answered 403 and it reported a failed read — a breakdown said of what is a
-// reservation. The gate draws the reserved place, which names the right: an address typed or followed exists, and
-// « this address leads nowhere » would deny it. Nothing is read before the account is known.
+// account without the right, its reads answered 403 and it reported a failed read. The gate answers as an address
+// nobody serves (product-intent § 17), with the way to a page the account opens. Nothing is read before the account is
+// known.
 //
 // A SCREEN MAY ASK FOR MORE THAN ITS PAGE: Acquisition opens to whoever sees the others' requests, and adding a title
 // is asking for a medium.
 import type { ComponentType, ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { useRights } from "../lib/account";
+import { useDay } from "../lib/day-turn";
 import { useEngineDrawing } from "../lib/engine-drawing";
 import { bridge } from "../lib/shell-doors";
 import { Icon } from "../ui/icon";
@@ -17,19 +18,16 @@ import { backAction, body, screen, screenBar, scrollport } from "../ui/variants"
 import type { Right } from "../lib/rights";
 import { opensFor, rowFor } from "./navigation";
 import { NotFoundPage } from "./not-found";
-import { ReservedPlace } from "./reserved-place";
 
 /**
  * What stands in a screen's place for an account that does not open its page.
  *
  * @param props.page The page the screen hangs under.
- * @param props.asks The rights the screen asks, any of them, when they are not its page's.
- * @returns The screen's frame, holding the reserved place.
+ * @returns The screen's frame, holding what an address nobody serves answers.
  */
-function ScreenRefused({ page, asks }: { page: string; asks?: Right[] }): ReactElement {
+function ScreenRefused({ page }: { page: string }): ReactElement {
   const { t } = useTranslation();
   const { icons } = useEngineDrawing();
-  const row = rowFor(page);
   return (
     <section className={screen({ open: true })} data-part="screen" data-open="" data-key={`refused:${page}`}>
       <div className={screenBar()} data-part="screen/bar">
@@ -40,7 +38,7 @@ function ScreenRefused({ page, asks }: { page: string; asks?: Right[] }): ReactE
       </div>
       <div className={scrollport()} data-part="viewport">
         <div className={body()} data-part="surface/body">
-          {row !== undefined ? <ReservedPlace row={{ labelKey: row.labelKey, opens: asks ?? row.opens }} /> : <NotFoundPage />}
+          <NotFoundPage />
         </div>
       </div>
     </section>
@@ -73,8 +71,9 @@ export function screenOpens(page: string, rights: ReturnType<typeof useRights>, 
 export function gatedScreen(pageOf: () => string, Screen: ComponentType, asks?: Right[]): () => ReactElement | null {
   return function GatedScreen(): ReactElement | null {
     const rights = useRights();
+    useDay();
     const page = pageOf();
     if (!rights.known && rowFor(page)?.opens !== undefined) return null;
-    return screenOpens(page, rights, asks) ? <Screen /> : <ScreenRefused page={page} asks={asks} />;
+    return screenOpens(page, rights, asks) ? <Screen /> : <ScreenRefused page={page} />;
   };
 }

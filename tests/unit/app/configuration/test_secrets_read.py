@@ -19,6 +19,7 @@ from personalscraper.app.errors import AppForbidden
 from personalscraper.app.store.boot_repository import ConfigurationBoot
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf.environment import Environment
+from personalscraper.core.event_bus import EventBus
 
 _CANARY = "canary-3f9c1b7e5a"
 
@@ -47,7 +48,7 @@ def _secrets(tmp_path: Path, env: str | None) -> ConfigurationSecrets:
     env_path = tmp_path / ".env"
     if env is not None:
         env_path.write_text(env, encoding="utf-8")
-    return ConfigurationSecrets(example_path=example, env_path=env_path)
+    return ConfigurationSecrets(example_path=example, env_path=env_path, event_bus=EventBus())
 
 
 def test_each_offered_name_says_whether_it_is_set(tmp_path: Path, actor_with: Callable[..., Actor]) -> None:

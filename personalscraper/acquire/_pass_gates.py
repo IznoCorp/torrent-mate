@@ -22,6 +22,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire._season_fallback import fall_back_to_episodes
+from personalscraper.acquire.arriving import read_arriving
 from personalscraper.acquire.cadence import is_due_by_cadence, is_past_cutoff
 from personalscraper.acquire.cost_limits import cost_limits_of
 from personalscraper.acquire.desired import (
@@ -32,12 +33,12 @@ from personalscraper.acquire.desired import (
 )
 from personalscraper.acquire.domain import WantedItem
 from personalscraper.acquire.film_release import followed_film_released_at
-from personalscraper.acquire.reconcile import season_ownership
-from personalscraper.core.ownership import OwnershipUnknown, reason_of
+from personalscraper.acquire.reconcile import missing_of_season
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.arriving import ReadsArriving
     from personalscraper.acquire.cadence import Cadence
     from personalscraper.acquire.service import _GateVerdict
     from personalscraper.conf.models.config import Config
@@ -72,6 +73,29 @@ class PassGatesMixin:
     _config: Config
     #: What the library holds; ``None`` when the caller has no reader of it.
     _ownership: OwnershipChecker | None
+    #: What comes already; ``None`` when the caller knows no journey.
+    _on_its_way: ReadsArriving | None
+
+    def _comes_already(self, item: WantedItem, *, door: str) -> bool:
+        """Say whether what a request asks comes already, so that no pass searches it nor takes a release for it.
+
+        Asked just before the row is claimed: a torrent added by hand arrives while a pass runs. The row is left as
+        it is; the sweep closes it once the library holds its medium, and a later pass takes it should the journey
+        end without filing it. A row holding a torrent is the reconciliation's.
+
+        Args:
+            item: The queued row.
+            door: The pass that asks (``"search"`` or ``"grab"``), logged.
+
+        Returns:
+            Whether it does; ``True`` too when what comes could not be read.
+        """
+        if self._on_its_way is None or item.grabbed_hash is not None:
+            return False
+        if not read_arriving(self._store, self._on_its_way, self._ownership).holds_back(item):
+            return False
+        log.info("acquire.service.already_coming", door=door, wanted_id=item.id, kind=item.kind, season=item.season)
+        return True
 
     def _apply_cutoff_gate(self, item: WantedItem, now: int, *, cadence: Cadence) -> _GateVerdict:
         """Recover a stale claim, then fall a season past the cutoff back (BOTH passes).
@@ -195,7 +219,11 @@ class PassGatesMixin:
         assert item.id is not None
         assert item.season is not None
         fallback = fall_back_to_episodes(
-            self._store, item, now=now, event_bus=self._event_bus, episodes=self._missing_of(item)
+            self._store,
+            item,
+            now=now,
+            event_bus=self._event_bus,
+            episodes=missing_of_season(self._store, self._ownership, item),
         )
         if fallback.kept:
             # No episode to hand the request to: the season row lives on and is searched as a season, at
@@ -208,24 +236,6 @@ class PassGatesMixin:
             reenqueued=fallback.reenqueued,
         )
         return "abandoned"
-
-    def _missing_of(self, item: WantedItem) -> tuple[int, ...] | None:
-        """Name the aired episodes of a season row the library does not hold.
-
-        Args:
-            item: The season ``wanted`` row.
-
-        Returns:
-            Their numbers; ``None`` when the library or the aired catalogue has no answer, which
-            stands for the whole aired season.
-        """
-        if self._ownership is None:
-            return None
-        try:
-            return season_ownership(self._store, self._ownership, item).missing
-        except OwnershipUnknown as exc:
-            log.warning("acquire.service.season_fallback_library_unread", wanted_id=item.id, reason=reason_of(exc))
-            return None
 
     def _apply_cadence_gates(
         self, item: WantedItem, now: int, *, cadence: Cadence, at_once: bool = False

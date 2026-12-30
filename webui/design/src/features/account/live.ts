@@ -6,6 +6,9 @@
 import type { LiveRule } from "../../lib/live-rule";
 import { ACCOUNTS_KEY, ACCOUNT_KEY, NOTICES_KEY, SESSIONS_KEY } from "../../lib/query-keys";
 
+/** Which notifications the account takes. */
+const PREFERENCES_KEY = ["/api/v1/notifications/preferences"];
+
 /** What a server event refreshes on the account. */
 export const accountLiveRules: readonly LiveRule[] = [
   {
@@ -18,9 +21,10 @@ export const accountLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["OwnAccountMoved"],
-    keys: [SESSIONS_KEY, NOTICES_KEY],
+    keys: [ACCOUNT_KEY, PREFERENCES_KEY, SESSIONS_KEY, NOTICES_KEY],
     because:
-      "a device signed in or was signed out, or something was told: an open Profil said neither, a sign-in the person "
+      "a device signed in or was signed out, something was told, or the account chose its language or what it is "
+      + "notified of on another device: an open Profil said neither, a sign-in the person "
       + "does not recognise first of all. The server sends the event to that account alone",
   },
   {

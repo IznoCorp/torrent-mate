@@ -303,6 +303,12 @@ export type PanelRegistration = {
    * the host asks it again once an event made it stale, on opening and while the panel is open, as it does a need.
    */
   alsoReads?: (subject: string, cache: PanelCache) => readonly PanelNeed[];
+  /**
+   * What the panel names that the account's rights let it see, null when it names nothing of the kind. FOR A KIND THAT
+   * STILL HAS SOMETHING TO DRAW ONCE THAT THING IS HIDDEN: a medium's panel drew the title of another account's follow
+   * after the right to see it was withdrawn. The host closes the panel when a right moved and it names it no more.
+   */
+  names?: (subject: string, cache: PanelCache) => string | null;
 } & (
   /**
    * The open panel is read again the moment an event makes one of its needs stale: a panel of facts. A redraw puts
@@ -325,6 +331,7 @@ const needs = new Map<
 >();
 const holders = new Map<string, (subject: string, cache: PanelCache) => boolean>();
 const eventFollowers = new Set<string>();
+const naming = new Map<string, (subject: string, cache: PanelCache) => string | null>();
 const furtherReads = new Map<string, (subject: string, cache: PanelCache) => readonly PanelNeed[]>();
 
 /**
@@ -346,7 +353,23 @@ export function registerProducer(
   if (registration.needs !== undefined) needs.set(kind, registration.needs);
   if (registration.holds) holders.set(kind, registration.holds);
   if (registration.followsEvents === true) eventFollowers.add(kind);
+  if (registration.names !== undefined) naming.set(kind, registration.names);
   if (registration.alsoReads !== undefined) furtherReads.set(kind, registration.alsoReads);
+}
+
+/**
+ * What a panel names that the account's rights let it see.
+ *
+ * Args:
+ *     kind: The panel's kind.
+ *     subject: What it is about.
+ *     cache: What the query cache holds.
+ *
+ * Returns:
+ *     It; null when it names nothing of the kind, and for a kind that declares none.
+ */
+export function namedBy(kind: string, subject: string, cache: PanelCache): string | null {
+  return naming.get(kind)?.(subject, cache) ?? null;
 }
 
 /**

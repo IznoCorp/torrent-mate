@@ -15,7 +15,8 @@ import type { Schemas } from "../../lib/contract-schemas";
 import type { ActOutcome, AddOutcome, Follow } from "./types";
 import { queueKey, useAcquisitionQueue, type AcquisitionQueue } from "../../lib/queue";
 import { store, useUiState } from "../../lib/store-access";
-import { drawnFor, lostSeedCards, outageCards, todoCards } from "../../lib/arrival-slots";
+import { drawnFor } from "../../lib/arrival-slots";
+import { todoCount } from "./todo-list";
 import { fillFollowedTitlesDoor, fillOthersFollowingDoor, fillSearchScheduledDoor, fillStopFollowDoor } from "../../lib/shell-doors";
 import { scheduleInWords } from "../../lib/setting-words";
 import { unreadIn } from "../../lib/unread";
@@ -23,7 +24,7 @@ import { sentIdentity } from "./sent-identity";
 import { followKeptAdds } from "./kept-adds";
 import { followReserve } from "./reserve-positions";
 import { recommendationSourcesQuery } from "../../lib/recommendation-sources";
-import { triggerHolds, triggerOff, type PipelineStatus, type TriggerOff } from "./trigger-wait";
+import { triggerOff, type PipelineStatus, type TriggerOff } from "./trigger-wait";
 import { ACQUISITION_STATUS_KEY, FOLLOWS_KEY, INCOMPLETE_KEY, PIPELINE_KEY, SCHEDULERS_KEY, SUGGESTIONS_KEY } from "../../lib/query-keys";
 
 /**
@@ -626,23 +627,20 @@ export let followActions: Window["__followActions"];
  * been fetched.
  *
  * Returns:
- *     How many cards « À traiter » holds.
+ *     How many cards of « À traiter » the account can do something of.
  */
 export function acquisitionBadge(): number {
   // THE ANSWER AS IT WAS READ, arrivals included: « À traiter » holds them too.
   const scenario = String(store.read().state.scen ?? "") === "loaded" ? "loaded" : "";
   const queue = sharedQueryClient?.getQueryData<AcquisitionQueue>(queueKey(scenario));
-  // THE ACCOUNT'S OWN CARDS, as the tab counts them (R-L18-g).
+  // THE CARDS THE ACCOUNT CAN DO SOMETHING OF, as the tab counts them (`todoCount`).
   // AND ONLY UNDER THE RIGHT TO SEE THEM (round 9 Q13): a count of a tab the
   // account cannot open is a number it cannot explain.
   const rights = heldRights();
   if (!rights.holds("acquisition.todo.view")) return 0;
   // THE TRIGGER'S HOLD IS ONE CARD of it, as an outage is (row 403).
   const off = triggerOff(sharedQueryClient?.getQueryData<PipelineStatus>(PIPELINE_KEY));
-  return queue
-    ? todoCards(queue, (card) => isOwn(card, rights)).filter((card) => isOwn(card, rights)).length + outageCards(queue).length
-      + triggerHolds(queue, off).length + lostSeedCards(queue).length
-    : 0;
+  return queue ? todoCount(queue, rights, off) : 0;
 }
 
 /**
