@@ -1594,9 +1594,7 @@ def test_a_job_the_environment_never_runs_is_not_listed(
 ) -> None:
     """The purge of the sandbox's torrents is no job of production, switched off: production has none."""
     assert config.indexer.db_path is not None
-    system = SystemReads(
-        config, store, library_db=Path(config.indexer.db_path), environment=environment, clock=clock
-    )
+    system = SystemReads(config, store, library_db=Path(config.indexer.db_path), environment=environment, clock=clock)
 
     listed = "seed-purge" in {fact.id for fact in system.schedulers()}
 
