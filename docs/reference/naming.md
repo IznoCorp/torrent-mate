@@ -47,7 +47,7 @@ Plex finds the second by the bytes of the video's name, and they never match on 
 `plex-api.md`, « A name with an accent ». Every other file keeps its name.
 
 **The background is `fanart.jpg`**, a film's as a show's (`NamingPatterns.background`). A `Title-landscape.jpg` or a
-`landscape.jpg`, which an earlier version wrote, is still read; Plex reads neither.
+`landscape.jpg` is a frame of the video standing in for it, or a real one an earlier version wrote: Plex reads neither.
 
 ## TV Show Folders
 

@@ -184,6 +184,7 @@ class _Place:
         videos: The video it can be taken from, or the folder that holds it.
         season: Its season, if it has one.
         episode: Its episode, if it has one.
+        frame: Where an image of the video goes, when not in its place.
     """
 
     part: MissingPart
@@ -191,6 +192,7 @@ class _Place:
     videos: Path
     season: int | None = None
     episode: int | None = None
+    frame: Path | None = None
 
     @property
     def upright(self) -> bool:
@@ -568,8 +570,9 @@ class ArtworkDownloader:
         if failed:
             cause, error_class = ("unjudged" if failed[0] == UnjudgedImage.__name__ else "failed"), failed[0]
         missing = place.reason(StepReasonCode.SCRAPE_IMAGE_MISSING, cause, error_class)
-        # A frame an earlier version put under a name Plex does not read is enough: Plex shows better by itself.
-        framed = place.part is MissingPart.LANDSCAPE and held is ImageState.STAND_IN
+        # A background's frame goes under a name Plex does not read: it would hide one Plex has of its own.
+        framed = place.frame is not None and held is ImageState.STAND_IN
+        dest = place.frame or place.dest
         if before is not ImageState.STAND_IN and not framed:
             video = place.videos if place.videos.is_file() else _find_video_file(place.videos)
             frame = frame_of(video, upright=place.upright) if video is not None else None
@@ -577,10 +580,12 @@ class ArtworkDownloader:
                 return [missing]
             if (held := self._held_otherwise(place)) in (ImageState.REAL, ImageState.UNREAD):
                 return self._left(place, held)
+            if not (now := self._state_of(place.dest, place.upright)).replaceable:
+                return self._left(place, now)
             try:
                 # Judged once the frame is there: the video took its time.
-                known = judged(place.dest, lambda dest: self._state_of(dest, place.upright))
-                self._put(place.dest, frame, place.upright, known)
+                known = judged(dest, lambda there: self._state_of(there, place.upright))
+                self._put(dest, frame, place.upright, known)
             except PlaceKept as exc:
                 return self._left(place, exc.state)
             except UndecodableImage as exc:
@@ -589,7 +594,7 @@ class ArtworkDownloader:
             except OSError as exc:
                 log.warning("artwork_not_written", filename=place.dest.name, error=str(exc))
                 return [place.reason(StepReasonCode.SCRAPE_IMAGE_MISSING, _refused_by(exc), type(exc).__name__)]
-            log.info("artwork_taken_from_video", filename=place.dest.name)
+            log.info("artwork_taken_from_video", filename=dest.name)
         return [place.reason(_STANDS_IN, cause, error_class)]
 
     @staticmethod
@@ -688,9 +693,13 @@ class ArtworkDownloader:
                 found = give_found_poster(movie_dir, holding=partial(self._owing_plex_the_word, movie_dir))
             except (OSError, PlaceKept) as exc:
                 log.warning("poster_not_named_for_plex", folder=movie_dir.name, error=str(exc))
+        frame = movie_dir / patterns.format("movie_landscape", Title=title)
         places: list[tuple[_Place, Iterable[str]]] = [
             (_Place(MissingPart.POSTER, poster, movie_dir), images.addresses("poster")),
-            (_Place(MissingPart.LANDSCAPE, movie_dir / patterns.background, movie_dir), images.addresses("backdrop")),
+            (
+                _Place(MissingPart.LANDSCAPE, movie_dir / patterns.background, movie_dir, frame=frame),
+                images.addresses("backdrop"),
+            ),
         ]
         again = [one for one in (found, self._background_again(movie_dir, only)) if one is not None]
         came = self._obtain_each(self._to_fill(places, only), images, reasons)
@@ -816,7 +825,12 @@ class ArtworkDownloader:
         places: list[tuple[_Place, Iterable[str]]] = [
             (_Place(MissingPart.POSTER, show_dir / patterns.tvshow_poster, show_dir), images.addresses("poster")),
             (
-                _Place(MissingPart.LANDSCAPE, show_dir / patterns.background, show_dir),
+                _Place(
+                    MissingPart.LANDSCAPE,
+                    show_dir / patterns.background,
+                    show_dir,
+                    frame=show_dir / patterns.tvshow_landscape,
+                ),
                 images.addresses("backdrop"),
             ),
         ]

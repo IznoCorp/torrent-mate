@@ -39,7 +39,7 @@ import os
 import re
 import time
 import uuid
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from enum import StrEnum
@@ -50,6 +50,7 @@ from typing import TYPE_CHECKING, Final
 
 from personalscraper.core.artwork_naming import BACKGROUND_KINDS, SEASON_ARTWORK_RE, own_artwork_kind, season_of_poster
 from personalscraper.core.dispatch_marks import KEPT_DIR
+from personalscraper.core.image_file import ImageState, image_state
 from personalscraper.core.media_types import (
     TV_TRAILER_SUBFOLDER,
     VIDEO_EXTENSIONS,
@@ -926,7 +927,8 @@ class KeptAside:
             return GivenBack((), tuple((name, LeftKept.NOT_MOVED) for name in names))
         kept = _held_back(names, kind, videos, same=same)
         staying = {name for name, _ in kept}
-        groups = _places_today((name for name in names if name not in staying), kind, folder, videos)
+        going = [name for name in names if name not in staying]
+        groups = _places_today(going, kind, folder, videos, self._real_backgrounds(going, kind))
         for group in groups:
             waits = False
             for name, today in group:
@@ -956,6 +958,22 @@ class KeptAside:
         clear_place(self.place)
         log.info("former_files.given_back", place=str(self.place), back=len(back), kept=len(kept))
         return GivenBack(tuple(back), tuple(kept))
+
+    def _real_backgrounds(self, names: Iterable[str], kind: str) -> frozenset[str]:
+        """Say which kept files are real backgrounds under a name Plex does not read.
+
+        Args:
+            names: The names they had.
+            kind: ``movie`` or ``tvshow``.
+
+        Returns:
+            Them; neither a frame of the video, which would be shown before Plex's own, nor one nothing can judge.
+        """
+        return frozenset(
+            name
+            for name in names
+            if _is_former_background(name, kind) and image_state(self.place / name, decode=True) is ImageState.REAL
+        )
 
     def exchanging(self) -> bool:
         """Whether a return cut short left here a file its folder is without.
@@ -1101,7 +1119,9 @@ def _held_back(names: Iterable[str], kind: str, videos: Sequence[Path], *, same:
     return held
 
 
-def _places_today(names: Iterable[str], kind: str, folder: Path, videos: Sequence[Path]) -> list[list[tuple[str, str]]]:
+def _places_today(
+    names: Iterable[str], kind: str, folder: Path, videos: Sequence[Path], real: Collection[str]
+) -> list[list[tuple[str, str]]]:
     """Where each kept file goes in its folder today, no two at one place.
 
     Args:
@@ -1109,6 +1129,7 @@ def _places_today(names: Iterable[str], kind: str, folder: Path, videos: Sequenc
         kind: ``movie`` or ``tvshow``.
         folder: The media folder now.
         videos: The show's episodes now; none for a film.
+        real: Those that are real backgrounds under a name Plex does not read.
 
     Returns:
         Each with its place, those that would bear one name together, the one that takes it last.
@@ -1116,7 +1137,7 @@ def _places_today(names: Iterable[str], kind: str, folder: Path, videos: Sequenc
     bare = PATTERNS.accented_movie_poster
     alike: dict[str, list[tuple[str, str]]] = {}
     for name in names:
-        today = _name_today(name, kind, folder, videos)
+        today = PATTERNS.background if name in real else _name_today(name, kind, folder, videos)
         alike.setdefault(fold_text(today), []).append((name, today))
     taken = set(alike)
     places: list[list[tuple[str, str]]] = []
@@ -1166,15 +1187,17 @@ def _other_places(name: str, today: str, kind: str, folder: Path) -> Iterator[st
 
 
 def _is_former_background(name: str, kind: str) -> bool:
-    """Whether a kept file is a background under the name an earlier version gave it, which Plex does not read.
+    """Whether a kept file is a background, or a frame standing in for one, under the name Plex does not read.
 
     Args:
-        name: The name it had, at its folder's root.
+        name: The name it had.
         kind: ``movie`` or ``tvshow``.
 
     Returns:
         It.
     """
+    if "/" in name:
+        return False
     if kind == "movie":
         return name.lower().endswith(PATTERNS.movie_landscape.removeprefix("{Title}"))
     return name.lower() == PATTERNS.tvshow_landscape
@@ -1193,15 +1216,13 @@ def _name_today(name: str, kind: str, folder: Path, videos: Sequence[Path]) -> s
         The name; the one it had where nothing says another.
     """
     path = PurePosixPath(name)
-    if len(path.parts) == 1 and _is_former_background(path.name, kind):
-        return PATTERNS.background
     if kind == "movie":
         if len(path.parts) > 1 or path.name == _PLEX_HINT:
             return name
         title = parse_title_year(folder.name)[0]
         if is_trailer_filename(path.name):
             return f"{folder.name}-trailer{path.suffix}"
-        for pattern in ("movie_nfo", "movie_poster"):
+        for pattern in ("movie_nfo", "movie_poster", "movie_landscape"):
             if path.name.lower().endswith(getattr(PATTERNS, pattern).removeprefix("{Title}")):
                 return PATTERNS.format(pattern, Title=title)
         if path.name.lower() == PATTERNS.accented_movie_poster:

@@ -225,7 +225,8 @@ One chain for films, shows, seasons and episodes (`scraper/artwork.py`, `scraper
   season's and written `season-specials-poster.jpg`, the name Plex documents for it
   (<https://support.plex.tv/articles/200220717-local-media-assets-tv-shows/>); a `season00-poster.jpg` in place counts.
 - A medium's background is written `fanart.jpg`, a film's as a show's (`NamingPatterns.background`): bare, Plex reads it
-  whatever the title's accents. A `landscape`, which an earlier version wrote and Plex does not read, is still a
+  whatever the title's accents. Only a real one is: a frame of the video keeps the name `landscape`, which Plex does not
+  read, so it never hides one Plex has of its own. A real `landscape`, which an earlier version wrote, is still a
   background held (`background_names`, `core/artwork_naming.py`): nothing says it missing, and no pass touches it. A
   rescrape writes it again as `fanart.jpg`, beside the first, with nothing fetched (`give_found_background`,
   `scraper/found_poster.py`).

@@ -16,6 +16,7 @@ from personalscraper.lock import FolderBusy
 from personalscraper.maintenance.rescraper import _detect_needs
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.reports.reasons import MissingPart
+from personalscraper.scraper import artwork
 from personalscraper.scraper.found_poster import give_found_background, misses_background
 from personalscraper.scraper.lacks import lacks_of_folder
 from tests._images import jpeg, stand_in
@@ -159,16 +160,45 @@ def test_a_broken_fanart_beside_a_real_landscape_is_repaired(tmp_path: Path, kin
     assert not misses_background(folder)
 
 
-def test_a_frame_of_the_video_is_not_given_to_plex(tmp_path: Path) -> None:
-    """A landscape taken from the video is no background worth hiding Plex's own; a real one is still asked for."""
-    folder = _medium(tmp_path, "movie", landscape=stand_in())
+@_KINDS
+def test_a_frame_of_the_video_never_hides_plex_s_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, title: str
+) -> None:
+    """No provider gives any: the frame has a name Plex does not read, and the real one that comes later has its own."""
+    monkeypatch.setattr(artwork, "_find_video_file", lambda _folder: tmp_path / "video.mkv")
+    monkeypatch.setattr(artwork, "frame_of", lambda _video, *, upright: stand_in())
+    folder = _medium(tmp_path, kind, title)
+    before = _files(folder)
+    framed = {**before, (f"{title}-landscape.jpg" if kind == "movie" else "landscape.jpg"): stand_in()}
+
+    _scrape(_Web({}), folder, kind, title)
+    assert _files(folder) == framed
+
+    _scrape(_Web({}), folder, kind, title)
+    assert _files(folder) == framed, "a rescrape does not copy it to the name Plex reads, nor takes another"
+    assert give_found_background(folder) is None
+    assert not misses_background(folder)
+
+    _scrape(_Web({"b.jpg": _FETCHED}), folder, kind, title)
+    assert _files(folder) == {**framed, "fanart.jpg": _FETCHED}
+    assert _detect_needs(folder, kind, "artwork") == (False, False, False)
+
+
+def test_no_frame_is_put_beside_a_real_one_that_came_meanwhile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The video takes its time: a person's fanart that came while it was read is the background."""
+    folder = _medium(tmp_path, "movie")
     before = _files(folder)
 
-    _scrape(_Web({}), folder, "movie")
-    assert _files(folder) == before
+    def slow(_video: Path, *, upright: bool) -> bytes:
+        """Take a frame while a person puts a background."""
+        (folder / "fanart.jpg").write_bytes(_HELD)
+        return stand_in()
 
-    _scrape(_Web({"b.jpg": _FETCHED}), folder, "movie")
-    assert _files(folder) == {**before, "fanart.jpg": _FETCHED}
+    monkeypatch.setattr(artwork, "frame_of", slow)
+
+    _scrape(_Web({}), folder, "movie", only=MissingPart.LANDSCAPE)
+
+    assert _files(folder) == {**before, "fanart.jpg": _HELD}
 
 
 def test_a_folder_in_use_is_left_for_later(tmp_path: Path) -> None:

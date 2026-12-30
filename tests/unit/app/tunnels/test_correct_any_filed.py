@@ -45,7 +45,7 @@ from personalscraper.naming_patterns import CASE_RENAME_MARK, PATTERNS
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.found_poster import give_found_poster, give_found_season_posters
 from tests._destruction_journal import RecordingJournal
-from tests._images import jpeg
+from tests._images import jpeg, stand_in
 from tests.unit.app.tunnels.test_corrected_identity import (
     _CHOSEN,
     _FORMER,
@@ -1575,3 +1575,26 @@ def test_a_former_landscape_goes_and_returns_under_the_name_plex_reads(
     assert now["fanart.jpg"] == (fanart if mine else former)
     assert now.get(beside) == (former if mine else None)
     assert not {former, fanart} & set(medium.kept().values())
+
+
+@pytest.mark.parametrize("kind", ["movie", "tvshow"])
+def test_a_former_frame_does_not_return_as_the_background_plex_reads(
+    filed: Callable[[str], _Unrecorded], kind: str
+) -> None:
+    """A frame of the video stands in for a background: Plex's own is better, and stays the one shown.
+
+    Args:
+        filed: What files a medium.
+        kind: ``movie`` or ``tvshow``.
+    """
+    medium = filed(kind)
+    (medium.folder / "fanart.jpg").unlink()
+    (medium.folder / ("Autumn Quarry-landscape.jpg" if kind == "movie" else "landscape.jpg")).write_bytes(stand_in())
+    medium.correct()
+    assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+
+    medium.give_back()
+
+    now = _content(medium.now)
+    assert now["Winter Harbour-landscape.jpg" if kind == "movie" else "landscape.jpg"] == stand_in()
+    assert now.get("fanart.jpg") != stand_in()
