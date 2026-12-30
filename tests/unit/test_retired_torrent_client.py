@@ -55,7 +55,7 @@ def test_an_overlay_still_choosing_it_is_refused_with_what_to_do(tmp_path: Path)
         validate_candidate(_overlay(tmp_path, "transmission"), {})
 
 
-def test_reglages_offers_no_setting_of_it(tmp_path: Path) -> None:
+def test_the_settings_screen_offers_none_of_it(tmp_path: Path) -> None:
     """The leftover entry is no setting anybody can change."""
     admin = Actor(
         account_id=AccountId("account-someone"),

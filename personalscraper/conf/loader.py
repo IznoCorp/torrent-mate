@@ -37,6 +37,7 @@ from personalscraper.conf.models.api_config import RETIRED_TORRENT_CLIENT
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.overlay import ConfigConflictError, ConfigLoadError, merge_overlays
 from personalscraper.core.sqlite._fs_probe import is_mounted
+from personalscraper.i18n import t
 from personalscraper.logger import get_logger
 
 __all__ = [
@@ -424,10 +425,7 @@ def collect_warnings(config: Config) -> list[str]:
 
     # Warning 5: the removed torrent client is still listed
     if RETIRED_TORRENT_CLIENT in config.torrent.clients:
-        warnings.append(
-            f"torrent.clients.{RETIRED_TORRENT_CLIENT} is ignored: that client was removed. "
-            "Delete the entry from torrent.json5."
-        )
+        warnings.append(t("cli_core.retired.torrent_client", client=RETIRED_TORRENT_CLIENT))
 
     return warnings
 
