@@ -365,7 +365,7 @@ class MediaSheets:
 
         Raises:
             AppNotFound: ``media.not_found`` when the library does not hold the id and the provider does not
-                know it as that kind, or for an IMDb id (no client reads a sheet by IMDb id).
+                know it as that kind, or for an IMDb id it does not hold (no client reads a sheet by IMDb id).
             AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read;
                 ``provider.unavailable`` when the provider is not configured or
                 does not answer for a medium the library does not hold.
@@ -377,9 +377,12 @@ class MediaSheets:
             live = [row for row in holders if row.item_id in folders]
             held = next((row for row in live if kind in (None, row.kind)), None)
             mounted = reader.mounted_media_folders(held.item_id) if held is not None else []
-        provider, provider_id = self._provider_for(ref, held)
         refusal: RefusalCode | None = None
+        # The id asked, until the row names the one its provider reads: an IMDb id the row holds alone has none.
+        named, provider_id = ref_key(ref)
+        provider = named.value
         try:
+            provider, provider_id = self._provider_for(ref, held)
             answer = self.provider_sheet(provider, provider_id, held.kind if held is not None else kind)
         except (AppUnavailable, AppNotFound) as refused:
             if held is None:
@@ -414,7 +417,8 @@ class MediaSheets:
         return MediaSheetFacts(
             title=held.title if held is not None else details.title,
             kind=answer.kind,
-            year=details.year if details.year is not None else (held.year if held is not None else None),
+            # ONE YEAR FOR ONE MEDIUM, as its title: the library's own, which its folder, its card and Plex say.
+            year=held.year if held is not None and held.year is not None else details.year,
             rating=details.rating,
             genres=genres_of(details),
             runtime=details.runtime_minutes,
@@ -504,7 +508,7 @@ class MediaSheets:
             ``(provider, id as text)``.
 
         Raises:
-            AppNotFound: ``media.not_found`` for an IMDb id no live row resolves.
+            AppNotFound: ``media.not_found`` for an IMDb id no live row resolves, or whose row holds no other id.
         """
         provider, provider_id = ref_key(ref)
         if provider is not Provider.IMDB:

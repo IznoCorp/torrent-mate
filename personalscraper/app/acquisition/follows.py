@@ -2109,7 +2109,7 @@ class FollowService:
             key=follow.key.wire,
             title=book.of(row.media_ref, row.kind, row.title),
             kind=row.kind,
-            year=row.year,
+            year=book.year(row.media_ref, row.kind, row.year),
             # A paused follow reads paused whatever is queued (row 894): no pass takes its rows, so a
             # prime still queued for it verifies nothing, and « Vérification en cours » would hide the pause.
             status=VERIFYING if follow.id in priming and status != PAUSED_STATUS else status,

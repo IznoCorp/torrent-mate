@@ -613,12 +613,13 @@ class ProviderSearch:
                 for medium in flagged
             ]
         if self._titles is not None:
-            # ONE TITLE PER MEDIUM (row 811): a result the library holds is said as the library says it.
+            # ONE TITLE AND ONE YEAR PER MEDIUM (row 811): a result the library holds is said as the library says it.
             book = self._titles.book()
             flagged = [
                 replace(
                     medium,
                     title=book.of(_ref_of(medium), "movie" if medium.kind == "movie" else "show", medium.title),
+                    year=book.year(_ref_of(medium), "movie" if medium.kind == "movie" else "show", medium.year),
                 )
                 if medium.owned
                 else medium
