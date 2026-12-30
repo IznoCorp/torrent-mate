@@ -116,6 +116,26 @@ def test_configure_logging_keeps_websocket_handshakes_out_of_the_log(tmp_path, m
     assert "tm_v1_session" not in text, f"a handshake header leaked into the log: {text}"
 
 
+@pytest.mark.parametrize("verbose", [False, True])
+def test_urllib3_s_retries_are_written_only_when_asked(tmp_path, monkeypatch, verbose):
+    """A connection tried again is no line of its own; urllib3's other warnings are.
+
+    Regression: a torrent client that is down is asked several times a minute, and each call wrote three of them.
+    """
+    import personalscraper.logger as logger_mod
+
+    monkeypatch.setattr(logger_mod, "LOGS_DIR", tmp_path)
+    configure_logging(verbose=verbose)
+
+    pool = logging.getLogger("urllib3.connectionpool")
+    pool.warning("Retrying (%r) after connection broken by '%r': %s", "Retry(total=0)", OSError("refused"), "/")
+    pool.warning("Connection pool is full, discarding connection: %s", "example.invalid")
+
+    text = (tmp_path / "personalscraper.json").read_text()
+    assert ("after connection broken" in text) is verbose
+    assert "Connection pool is full" in text
+
+
 def test_cleanup_old_logs_deletes_old_files(tmp_path):
     """cleanup_old_logs removes files older than retention_days."""
     old_file = tmp_path / "old.json"

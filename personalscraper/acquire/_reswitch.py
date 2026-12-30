@@ -109,8 +109,9 @@ from personalscraper.acquire.domain import DOWNLOAD_SWITCHED
 from personalscraper.acquire.entry_settlement import release_entry
 from personalscraper.acquire.events import GrabReswitched
 from personalscraper.acquire.file_footprint import FileFootprints
-from personalscraper.api.torrent._base import list_whole, lookup_scoped, triage_skip_reason
+from personalscraper.api.torrent._base import client_name, list_whole, lookup_scoped, triage_skip_reason
 from personalscraper.core.delete_permit import ObligationState
+from personalscraper.core.outages import OUTAGES
 from personalscraper.core.source_absent import every_content_missing
 from personalscraper.core.sqlite import is_mounted, names_a_volume
 from personalscraper.logger import get_logger
@@ -420,8 +421,10 @@ def _connection_withheld(torrent_client: _StallClient) -> WithheldBecause | None
     try:
         status = torrent_client.connection_status()
     except Exception as exc:  # noqa: BLE001 — a connection that cannot be read is not read up
-        log.warning("acquire.reswitch.connection_unreadable", error=type(exc).__name__)
+        if not OUTAGES.silent(client_name(torrent_client), exc):
+            log.warning("acquire.reswitch.connection_unreadable", error=type(exc).__name__)
         return "connection_unreadable"
+    OUTAGES.answered(client_name(torrent_client))
     word = status.strip().lower() if isinstance(status, str) else ""
     if word in _CONNECTED:
         return None

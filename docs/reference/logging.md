@@ -107,6 +107,32 @@ These names carry the same meaning wherever they appear.
   `exc_info=True` finds no exception, so the instance itself is passed: `exc_info=exc if exc is not None else False`.
   `build_retry_logger(log, "event_name")` in `personalscraper/core/http_helpers.py` is the canonical implementation.
 
+## A service that is down
+
+A service read in a loop fails the same way at every look while it is down. Its outage is not one failure per look: it goes
+through `OUTAGES` (`personalscraper/core/outages.py`), shared by every reader of the process.
+
+| Event | When | Keywords |
+| --- | --- | --- |
+| `service_outage_started` | the first read that fails | `service`, `cause`, `error` |
+| `service_outage_lasts` | once an hour while it lasts, and at once when its cause changes | the same, `lasted_s`, `failed_reads` |
+| `service_outage_ended` | the first read that succeeds | `service`, `lasted_s`, `failed_reads` |
+
+All three are warnings, without a traceback; the looks in between write nothing. `cause` is `connection_refused`, `timeout`,
+`unreachable`, or `http_401`, `http_403`, `http_502`, `http_503`, `http_504`. Anything else (another status, a fault of the
+code) is no outage: `OUTAGES.silent` answers `False` and the reader logs it under its own event, traceback included, at every
+look:
+
+```python
+except TORRENT_LISTING_ERRORS as exc:
+    if not OUTAGES.silent(client_name(client), exc):
+        log.warning("watcher_poll_error", exc_info=True, error=str(exc))
+    return None
+OUTAGES.answered(client_name(client))
+```
+
+`urllib3`'s own line on each connection it tries again is written under `--verbose` only.
+
 ## A broad `except Exception`
 
 When catching `Exception` is unavoidable (a third-party adapter with an unpredictable hierarchy, a safety net that must keep
@@ -147,5 +173,6 @@ distinct from the domain events. The decorator sits between the registration and
 - `personalscraper/logger.py`: the factory, `configure_logging`, `get_logger`, the redaction, `cleanup_old_logs`.
 - `personalscraper/cli_telemetry.py`: the telemetry decorator and `run_with_telemetry`.
 - `personalscraper/core/http_helpers.py`: `build_retry_logger`.
+- `personalscraper/core/outages.py`: `OUTAGES`, the outages of the services read in a loop.
 - `tests/test_event_names.py` pins the literal event names; `tests/integration/test_console_log_parity.py` the dual emission.
 - The in-process events other components subscribe to are a different thing: [`event-bus.md`](event-bus.md).

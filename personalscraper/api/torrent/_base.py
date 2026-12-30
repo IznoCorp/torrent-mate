@@ -261,6 +261,20 @@ def is_own(item: TorrentItem, scope: ClientScope | None) -> bool:
     return category == scope.category
 
 
+def client_name(client: object) -> str:
+    """Name a torrent client, as its errors name it.
+
+    Args:
+        client: The client.
+
+    Returns:
+        Its ``provider_name`` (``qbittorrent``), ``torrent_client`` for one that declares none.
+    """
+    # Read on the class: a mock answers any attribute, a real client declares it.
+    name = getattr(type(client), "provider_name", None)
+    return name if isinstance(name, str) else "torrent_client"
+
+
 def scoped(items: Iterable[TorrentItem], scope: ClientScope | None) -> list[TorrentItem]:
     """Keep the torrents an instance owns in a shared client.
 

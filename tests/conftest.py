@@ -312,6 +312,22 @@ def _nobody_follows_the_renames() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _every_service_answers() -> Iterator[None]:
+    """Start every test with no outage under way in the process's own record.
+
+    A test that leaves a client down would otherwise keep a later one of the same worker from reading the line that
+    says the start of its own.
+
+    Yields:
+        None, with no outage before the test.
+    """
+    from personalscraper.core.outages import OUTAGES
+
+    OUTAGES.forget()
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _restore_cli_state() -> Iterator[None]:
     """End every test with the CLI's process-wide ``state`` as it began.
 

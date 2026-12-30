@@ -54,6 +54,8 @@ from personalscraper.app.tunnels.blocks import waits_for_its_size
 from personalscraper.app.tunnels.closures import carries_its_medium, held_folder
 from personalscraper.app.tunnels.disk_waits import names_library_disks
 from personalscraper.app.tunnels.model import BlockReason, Resumes, Tunnel, TunnelId
+from personalscraper.core import ApiError
+from personalscraper.core.outages import OUTAGES
 from personalscraper.logger import get_logger
 
 __all__ = ["BlockedTunnels", "LiftProbes", "LiftWatch", "SpaceReading"]
@@ -430,8 +432,10 @@ def _probed[T](reason: BlockReason | None, subject: object, probe: Callable[[], 
     """
     try:
         return probe()
-    except Exception:  # a probe that fails proves nothing lifted
-        log.warning("tunnel.lift_probe_failed", reason=reason, subject=subject, exc_info=True)
+    except Exception as exc:  # a probe that fails proves nothing lifted
+        # The client's own silence is one outage for all its readers; whatever else failed keeps its traceback.
+        if not (isinstance(exc, ApiError) and OUTAGES.silent(str(exc.provider), exc)):
+            log.warning("tunnel.lift_probe_failed", reason=reason, subject=subject, exc_info=True, error=str(exc))
         return None
 
 

@@ -66,7 +66,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePath, PurePosixPath
 from typing import TYPE_CHECKING, Final, Protocol
 
-from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, scoped, triage_skip_reason
+from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, client_name, scoped, triage_skip_reason
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.supervisor.model import Lane, RunTrigger
 from personalscraper.app.tunnels.blocks import volume_of
@@ -90,6 +90,7 @@ from personalscraper.app.tunnels.read_model import (
     staging_media_id,
 )
 from personalscraper.core.media_types import FileType
+from personalscraper.core.outages import OUTAGES
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.logger import get_logger
 
@@ -592,8 +593,10 @@ class ArrivalWatch:
             completed = client.get_completed()
         except TORRENT_LISTING_ERRORS as exc:
             # The client down or refusing: this tick's torrents wait, its staged folders do not.
-            log.warning("tunnel.arrivals_client_unreadable", error=str(exc) or type(exc).__name__)
+            if not OUTAGES.silent(client_name(client), exc):
+                log.warning("tunnel.arrivals_client_unreadable", exc_info=True, error=str(exc) or type(exc).__name__)
             return []
+        OUTAGES.answered(client_name(client))
         record = self._ingested()
         arrived = []
         for torrent in scoped(completed, self._scope):

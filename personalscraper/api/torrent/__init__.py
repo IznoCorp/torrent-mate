@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from personalscraper.api.torrent._base import TorrentErrorCode as TorrentErrorCode
+    from personalscraper.api.torrent._base import client_name as client_name
     from personalscraper.api.torrent._base import in_sandbox as in_sandbox
     from personalscraper.api.torrent._base import list_whole as list_whole
     from personalscraper.api.torrent._base import scoped as scoped
@@ -34,6 +35,7 @@ _LAZY: dict[str, str] = {
     "TorrentInjector": "personalscraper.api.torrent._contracts",
     "TorrentUnreachableError": "personalscraper.api.torrent._errors",
     "build_active_torrent_client": "personalscraper.api.torrent._factory",
+    "client_name": "personalscraper.api.torrent._base",
     "in_sandbox": "personalscraper.api.torrent._base",
     "list_whole": "personalscraper.api.torrent._base",
     "scoped": "personalscraper.api.torrent._base",
@@ -50,6 +52,7 @@ __all__ = [
     "TorrentInjector",
     "TorrentUnreachableError",
     "build_active_torrent_client",
+    "client_name",
     "in_sandbox",
     "list_whole",
     "scoped",
