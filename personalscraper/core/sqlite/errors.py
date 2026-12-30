@@ -1,16 +1,17 @@
 # personalscraper/core/sqlite/errors.py
 """Minimal marker exceptions for the core SQLite layer.
 
-These are bare base classes only — they carry NO attributes.
+These are bare base classes only — they carry NO attributes — and :func:`is_busy`, which reads SQLite's own errors.
 The attribute-bearing ``IndexerXxxError`` subclasses live in
 ``personalscraper.indexer.db`` and re-parent onto these markers so
 ``isinstance(IndexerLockError(...), SqliteLockError)`` is True.
 
-Import direction: this module imports only stdlib (RuntimeError, ValueError,
-OSError) — never from any package in personalscraper.
+Import direction: this module imports only stdlib — never from any package in personalscraper.
 """
 
 from __future__ import annotations
+
+import sqlite3
 
 __all__ = [
     "SqliteLockError",
@@ -21,7 +22,21 @@ __all__ = [
     "SqliteMigrationError",
     "SqliteSchemaNewerError",
     "SqliteBaselineError",
+    "is_busy",
 ]
+
+
+def is_busy(failure: BaseException) -> bool:
+    """Whether a store refused only because another connection held it past the wait, by SQLite's own code.
+
+    Args:
+        failure: What was raised.
+
+    Returns:
+        Whether it did; ``False`` for an error SQLite did not raise itself, which carries no code.
+    """
+    code = getattr(failure, "sqlite_errorcode", None) if isinstance(failure, sqlite3.Error) else None
+    return code is not None and code & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
 
 
 class SqliteLockError(RuntimeError):

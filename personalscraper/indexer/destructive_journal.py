@@ -39,7 +39,7 @@ from personalscraper.core.app_store import connect_for_write, write_refused
 from personalscraper.core.carried import CarriedAnswer
 from personalscraper.core.dispatch_marks import KEPT_DIR
 from personalscraper.core.media_types import SUBTITLE_EXTENSIONS, VIDEO_EXTENSIONS
-from personalscraper.core.sqlite import connect_read_only
+from personalscraper.core.sqlite import connect_read_only, is_busy
 from personalscraper.core.sqlite._pragmas import apply_pragmas
 from personalscraper.logger import get_logger
 
@@ -811,7 +811,7 @@ def _accepts_a_row(db_path: Path) -> bool:
     except sqlite3.Error as exc:
         # ANOTHER WRITER HOLDS THE STORE THIS INSTANT (a queue write of this very process, a
         # supervisor's): it takes writes, it is busy. Only a store that refuses the write is unwritable.
-        if (getattr(exc, "sqlite_errorcode", 0) or 0) & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+        if is_busy(exc):
             return True
         log.warning("destructive_journal.unwritable", exc_info=True)
         return False

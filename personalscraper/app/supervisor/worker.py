@@ -806,20 +806,6 @@ def _open_tunnel_events(config: Config) -> Iterator[EventBus]:
             publisher.close()
 
 
-def _store_busy(failure: BaseException) -> bool:
-    """Whether a tunnel's execution failed only because another process held a store past the wait for it.
-
-    Args:
-        failure: What it raised.
-
-    Returns:
-        Whether it did.
-    """
-    # Absent from an error SQLite did not raise itself.
-    code = getattr(failure, "sqlite_errorcode", None) if isinstance(failure, sqlite3.OperationalError) else None
-    return code is not None and code & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
-
-
 def _block_failed(request: RunRequest, context: TunnelRunContext, failure: Exception) -> None:
     """Block the tunnel of a request that failed outside its kernels, unless a store was only busy.
 
@@ -833,9 +819,10 @@ def _block_failed(request: RunRequest, context: TunnelRunContext, failure: Excep
     """
     from personalscraper.app.tunnels.model import TunnelId  # noqa: PLC0415 — the tunnels load only for a tunnel
     from personalscraper.app.tunnels.steps import block_failed_execution  # noqa: PLC0415
+    from personalscraper.core.sqlite import is_busy  # noqa: PLC0415
 
     job = request.tunnel_job
-    if _store_busy(failure):
+    if is_busy(failure):
         log.warning("worker.tunnel_store_busy", uid=request.uid, tunnel_id=job.tunnel_id, error=str(failure))
         return
     try:
