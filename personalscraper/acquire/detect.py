@@ -1680,7 +1680,7 @@ class DetectService:
 
             said_last = None if last_air is None else last_air.isoformat()
 
-            # (c) Count owned episodes, and those that come already: a pack would bring them again.
+            # (c) Count owned episodes, and those that come already: they are as good as held.
             owned = 0
             try:
                 for ep in eps:
