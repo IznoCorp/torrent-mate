@@ -303,7 +303,7 @@ class TestFormatReportText:
         assert "HEALTH REPORT" in text
         assert "VALIDATION" in text
         assert "SUGGESTED ACTIONS" in text
-        assert "re-scrape" in text.lower()
+        assert "Refresh the metadata of" in text
 
     def test_format_empty_report(self) -> None:
         """Empty report should still produce valid text."""
@@ -379,7 +379,7 @@ class TestRescrapeSection:
         assert report.rescrape_artwork_count == 2
 
     def test_rescrape_section_in_text(self) -> None:
-        """Formatted report should include RESCRAPE section."""
+        """Formatted report should include metadata section."""
         report = LibraryReport(
             generated_at="2026-04-17T12:00:00",
             rescrape_fixed=10,
@@ -389,15 +389,15 @@ class TestRescrapeSection:
             rescrape_artwork_count=4,
         )
         text = format_report_text(report)
-        assert "RESCRAPE" in text
+        assert "6. METADATA" in text
         assert "NFOs regenerated: 6" in text
         assert "Artwork downloaded: 4" in text
 
     def test_no_rescrape_data_no_section(self) -> None:
-        """Report without rescrape data should not show RESCRAPE section."""
+        """Report without rescrape data should not show metadata section."""
         report = LibraryReport(generated_at="2026-04-17T12:00:00")
         text = format_report_text(report)
-        assert "RESCRAPE" not in text
+        assert "6. METADATA" not in text
 
 
 # ---------------------------------------------------------------------------
@@ -617,7 +617,7 @@ class TestFormatReportTextSections:
         assert "50.5 GB" in text
 
     def test_rescrape_section_full_lines(self) -> None:
-        """RESCRAPE section emits every optional line when corresponding count > 0."""
+        """Metadata section emits every optional line when corresponding count > 0."""
         report = LibraryReport(
             generated_at="2026-04-17T12:00:00",
             rescrape_fixed=10,
@@ -648,8 +648,8 @@ class TestFormatReportTextSections:
         # Every numbered/half-numbered action emitted.
         assert "Delete 5 useless .actors" in text
         assert "Delete 3 junk files" in text
-        # Re-scrape uses nfo_invalid_count fallback when no validation_errors.
-        assert "Re-scrape 4 items" in text
+        # The refresh uses nfo_invalid_count fallback when no validation_errors.
+        assert "Refresh the metadata of 4 items" in text
         assert "Fetch the missing artwork" in text
         assert "Complete the ffprobe analysis (50 items remaining)" in text
         assert "Review 7 re-download recommendations" in text

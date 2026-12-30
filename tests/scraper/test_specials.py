@@ -31,6 +31,9 @@ from personalscraper.scraper.scraper import ScrapeResult
 from personalscraper.verify.verifier import Verifier
 from tests._destruction_journal import RecordingJournal
 from tests._images import jpeg
+from tests.dispatch.test_filing_precedence import CID, _dispatch, _folder, _on_disk, config, disk
+
+__all__ = ["config", "disk"]
 
 _TITLES = {0: {1: "Unaired Pilot", 2: "The Bride"}, 1: {1: "A Study in Pink", 2: "The Blind Banker"}}
 
@@ -204,6 +207,49 @@ def test_a_special_s_sheet_keeps_the_name_it_was_released_under(scraper: Scraper
     assert released_as(again.media_path / "Saison 00" / "S00E01 - Unaired Pilot.mkv") == released
 
 
+_PILOT = "S00E01 - Unaired Pilot"
+
+
+@pytest.mark.parametrize(
+    ("placed", "theirs", "filed"),
+    [
+        (False, None, {f"{_PILOT}.mkv": b"arrived"}),
+        (False, f"{_PILOT}.mkv", {f"{_PILOT}.mkv": b"arrived"}),
+        (False, "Sherlock.S00E01.Unaired.Pilot.1080p.WEB.x264-GRP.mkv", {f"{_PILOT}.mkv": b"arrived"}),
+        (False, "Sherlock.S00E01.1080p.WEB.x264-GRP.mkv", {f"{_PILOT}.mkv": b"held", f"{_PILOT} (2).mkv": b"arrived"}),
+        (False, "Sherlock.S00E01.The.Making.Of.1080p.mkv", {f"{_PILOT}.mkv": b"held", f"{_PILOT} (2).mkv": b"arrived"}),
+        (True, None, {f"{_PILOT}.mkv": b"held", f"{_PILOT} (2).mkv": b"arrived"}),
+    ],
+    ids=["name-not-kept", "same-name", "same-words", "number-alone", "other-words", "named-by-the-application"],
+)
+def test_a_special_released_under_its_own_title(
+    scraper: Scraper,
+    config: Config,
+    disk: Path,
+    tmp_path: Path,
+    placed: bool,
+    theirs: str | None,
+    filed: dict[str, bytes],
+) -> None:
+    """A second arrival of one name was filed as « (2) »: its new sheet did not say the name was the release's.
+
+    One already in its season's folder with no sheet may bear the name the application gave it: a doubt.
+    """
+    show = "Sherlock (2010)"
+    said = "" if theirs is None else f"<original_filename>{theirs}</original_filename>"
+    held = {"tvshow.nfo": b"<tvshow/>", f"Saison 00/{_PILOT}.mkv": b"held"}
+    held[f"Saison 00/{_PILOT}.nfo"] = f"<episodedetails><title>Unaired Pilot</title>{said}</episodedetails>".encode()
+    in_place = _on_disk(config, disk, CID.TV_SHOWS, show, held)
+    at = f"Saison 00/{_PILOT}.mkv" if placed else f"{_PILOT}.mkv"
+    folder = _folder(tmp_path / "arrived", show, {at: b"arrived"})
+
+    result, _ = _scrape(scraper, folder, by_hand=True)
+    outcome = _dispatch(config, result.media_path, CID.TV_SHOWS, None)
+
+    assert outcome.action == "merged", outcome.reason
+    assert {one.name: one.read_bytes() for one in (in_place / "Saison 00").glob("*.mkv")} == filed
+
+
 def test_a_sheet_nobody_can_read_leaves_a_doubt_in_the_one_written_anew(scraper: Scraper, tmp_path: Path) -> None:
     """Written anew without a word of it, the sheet read as one from before: the filing would have replaced on it."""
     folder = tmp_path / "Sherlock (2010)"
@@ -230,6 +276,7 @@ def test_a_sheet_nobody_can_read_leaves_a_doubt_in_the_one_written_anew(scraper:
         ("Silo.S00E02.La.Mariée.MULTi.VF2.1080p.WEB.x265-GRP.mkv", "La Mariée"),
         ("Silo S00E02 - The Bride.mkv", "The Bride"),
         ("Silo.S00E02-E03.Two.Parts.1080p.mkv", "Two Parts"),
+        ("S00E02 - The Bride.mkv", "The Bride"),
     ],
 )
 def test_the_title_a_release_gives_its_special(released: str, words: str | None) -> None:

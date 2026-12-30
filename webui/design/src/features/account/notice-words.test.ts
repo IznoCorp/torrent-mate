@@ -48,7 +48,9 @@ describe.each([
     expect(noticeInWords({ code: "system.run_failed" as never, params: { step: "dispatch" } })).toContain(catalogue.screens.run.step.dispatch);
     expect(noticeInWords({ code: "system.service_down" as never, params: { service: "supervisor, tmdb" } }))
       .toContain(`${catalogue.screens.system.service.supervisor}, TMDB`);
-    expect(noticeInWords({ code: "system.service_down" as never, params: { service: "app.db" } })).toContain("app.db");
+    expect(noticeInWords({ code: "system.service_down" as never, params: { service: "app.db, PM2" } }))
+      .toContain(`${catalogue.screens.system.dependency["app.db"]}, ${catalogue.screens.system.dependency.PM2}`);
+    expect(noticeInWords({ code: "system.service_down" as never, params: { service: "un.known" } })).toContain("un.known");
   });
 });
 

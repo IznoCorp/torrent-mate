@@ -153,12 +153,13 @@ describe("a job that failed in the worker (the Run page drew « RegistryConfigEr
     const lines = "torrentmate-supervisor: not registered in PM2\nlibrary disk not mounted: Disk2";
     const found = {
       error: lines, errorCode: HEALTH as Code,
-      errorParams: { count: 3, services: "torrentmate-supervisor", disks: "Disk2", log_errors: 4 },
+      errorParams: { count: 3, services: "torrentmate-supervisor, PM2, app.db", disks: "Disk2", log_errors: 4 },
     };
     const health = FR.screens.run.health;
+    const dependency = FR.screens.system.dependency;
     expect(failureOf(found)).toBe([
       health.found_other.replace("{{count}}", "3"),
-      health.services.replace("{{services}}", "torrentmate-supervisor"),
+      health.services.replace("{{services}}", `torrentmate-supervisor, ${dependency.PM2}, ${dependency["app.db"]}`),
       health.disks.replace("{{disks}}", "Disk2"),
       health.log_errors_other.replace("{{count}}", "4"),
     ].join(" "));

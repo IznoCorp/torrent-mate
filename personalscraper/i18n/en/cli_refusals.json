@@ -44,7 +44,7 @@
   "media": {
     "not_found": "No media answers this provider id.",
     "ambiguous": "Several library rows or folders hold this provider id: settle the duplicate before deleting; nothing was deleted.",
-    "outside_sandbox": "Rescrape refused: this media's folders are outside this environment's folders; nothing was asked."
+    "outside_sandbox": "Refresh refused: this media's folders are outside this environment's folders; nothing was asked."
   },
   "acquisition": {
     "not_found": "This acquisition is unknown: nothing is followed or requested under this identifier, and the library does not hold it.",
@@ -154,7 +154,7 @@
   },
   "journey": {
     "ended": "This journey has ended: nothing moves it again.",
-    "filed": "This journey's medium is filed: it is not scraped again.",
+    "filed": "This journey's medium is filed: it is not identified again.",
     "not_at_plex": "This journey waits on no Plex match.",
     "not_closed": "This journey is not closed: there is no closure to mark seen.",
     "running": "This journey is running: it is abandoned once it stops.",
@@ -170,7 +170,7 @@
     "not_found": "No decision answers this id.",
     "not_pending": "This decision is already settled.",
     "not_settled": "This decision is not settled so: no operator resolved it, or it still waits.",
-    "started": "The tunnel carrying this decision's medium has started its scrape.",
+    "started": "The tunnel carrying this decision's medium has started its identification.",
     "filing": "The medium is being filed: it is corrected once it is in the library.",
     "folder_taken": "The medium's library folder is another decision's.",
     "medium_gone": "No tunnel and no staged folder carries this decision's medium."

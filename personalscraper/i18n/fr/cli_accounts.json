@@ -1,5 +1,5 @@
 {
-  "help": "Comptes de l'app.db de cet environnement.",
+  "help": "Comptes de la base de l'application de cet environnement.",
   "set_password": {
     "help": "Définit le mot de passe d'un compte : saisi deux fois, masqué, jamais passé en argument.",
     "email_help": "L'adresse e-mail du compte, quelle que soit sa casse.",
@@ -9,7 +9,7 @@
     "done": "Mot de passe défini pour {{email}}."
   },
   "create_owner": {
-    "help": "Crée le propriétaire du serveur Plex dans l'app.db vide de cet environnement : un compte Admin avec un mot de passe de secours (saisi deux fois, masqué, jamais en argument), lié comme propriétaire Plex. Refusé en production.",
+    "help": "Crée le propriétaire du serveur Plex dans la base vide de l'application de cet environnement : un compte Admin avec un mot de passe de secours (saisi deux fois, masqué, jamais en argument), lié comme propriétaire Plex. Refusé en production.",
     "email_help": "L'adresse du propriétaire.",
     "name_help": "Le nom affiché du propriétaire.",
     "plex_id_help": "L'identifiant plex.tv du propriétaire.",

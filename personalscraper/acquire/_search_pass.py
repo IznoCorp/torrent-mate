@@ -39,6 +39,7 @@ from personalscraper.acquire.events import (
 )
 from personalscraper.acquire.orchestrator import CAUSE_OF_OUTCOME, INCONCLUSIVE_OUTCOMES
 from personalscraper.acquire.reconcile import season_ownership
+from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.core.ownership import OwnershipUnknown, reason_of
 from personalscraper.logger import get_logger
@@ -125,6 +126,8 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
     _auth_signalled: bool
     #: Per-pass count of the searches that did not conclude, by what stopped them.
     _unread_causes: Counter[UnreadCause]
+    #: Per-pass count of the searches that found nothing but releases a former grab took.
+    _only_tried: int
 
     def _search_item(
         self,
@@ -269,7 +272,9 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
            grab claim adds none);
         3. the season is fully aired (:meth:`_season_fully_aired`): a pack seen while the season runs is
            a pack in progress;
-        4. the row is not HELD for a person's choice: the engine's season want never replaces it.
+        4. the row is not HELD for a person's choice: the engine's season want never replaces it;
+        5. what the search met is no release tried before of which one was REMOVED: an episode removed by hand
+           never brings its whole season. One whose releases all failed by themselves may.
 
         Args:
             item: The claimed item, as re-read after the claim.
@@ -282,6 +287,8 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         if item.kind != "episode" or item.season is None:  # the second clause only narrows the type
             return False
         if verdict.outcome not in _STARVATION_OUTCOMES:
+            return False
+        if RefusalCause.TRIED in verdict.refusals and (item.id is None or self._store.wanted.tried_a_removed(item.id)):
             return False
         if item.attempts < _STARVATION_THRESHOLD:
             return False
@@ -551,6 +558,8 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         # not_found concluded « nothing yet » (waiting); everything else did not
         # conclude at all (unverified) — never merge the two.
         if verdict.disposition == "not_found":
+            refusals = refusals_of(verdict)
+            self._only_tried += refusals is not None and refusals.only_tried
             return "waiting"
         self._unread_causes[verdict.unread_cause or CAUSE_OF_OUTCOME.get(verdict.outcome, "failed")] += 1
         return "unverified"

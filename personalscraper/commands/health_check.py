@@ -156,7 +156,7 @@ def health_check(
     Also closes the journal rows of runs whose process is gone (housekeeping, no alert).
 
     Exits 0 when healthy, 1 when any anomaly is found (a push sent unless
-    ``--no-alert``). Intended to run under PM2 on an hourly cron.
+    ``--no-alert``). Intended to run under the service manager on an hourly cron.
 
     Args:
         ctx: Typer context carrying the loaded config on ``ctx.obj``.

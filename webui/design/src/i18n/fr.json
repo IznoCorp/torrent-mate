@@ -159,9 +159,9 @@
       "session_idle_days": "Durée d'une session sans utilisation",
       "cookie_secure": "Cookie réservé aux connexions sûres",
       "config_version": "Version du format de configuration",
-      "scraper.language": "Langue visée par le scrapage",
-      "scraper.fallback_language": "Langue de repli du scrapage",
-      "scraper.prefer_local_title": "Préférer le titre local au scrapage",
+      "scraper.language": "Langue visée par l'identification",
+      "scraper.fallback_language": "Langue de repli de l'identification",
+      "scraper.prefer_local_title": "Préférer le titre local lors de l'identification",
       "web.enabled": "Serveur web activé",
       "cron": "Horaire",
       "schedules.enabled": "Passages programmés par l'application",
@@ -241,8 +241,8 @@
       "standup": "Spectacles",
       "theater": "Théâtre",
       "audiobooks": "Livres audio",
-      "episode_scraping": "Scrapage des épisodes",
-      "episode_scraping_policy": "Politique de scrapage des épisodes",
+      "episode_scraping": "Identification des épisodes",
+      "episode_scraping_policy": "Politique d'identification des épisodes",
       "season_pack_policy": "Saisons en un seul fichier",
       "anime_rule": "Règle des animés",
       "drift": "Dérive",
@@ -386,7 +386,7 @@
       },
       "identite": {
         "title": "Ce qu'on en sait",
-        "line": "Les fournisseurs de métadonnées, le scrapage et les bandes-annonces."
+        "line": "Les fournisseurs de métadonnées, l'identification et les bandes-annonces."
       },
       "service": {
         "title": "Ce qui tourne",
@@ -1005,7 +1005,7 @@
       "notReleasedUndated": "Pas encore cherché : le film est annoncé sans date de sortie, et rien n'est cherché automatiquement avant.",
       "neverSearched": "Pas encore cherché : aucune recherche n'a eu lieu pour ce titre.",
       "yearUnsaid": "le nom ne dit pas l'année",
-      "yearUnsaidAll": "Aucune n'est prise automatiquement : un autre film porte ce titre, et aucun de ces noms ne dit l'année. C'est à vous de choisir.",
+      "yearUnsaidAll": "Aucune n'est prise automatiquement : un autre film ou une autre série porte ce titre, et aucun de ces noms ne dit l'année. C'est à vous de choisir.",
       "pickThis": "Prendre celle-ci",
       "undersizedAll": "Aucune n'est prise automatiquement : chacune est trop légère pour la durée du film à la qualité annoncée, ce peut être un faux. C'est à vous de choisir."
     },
@@ -1628,7 +1628,9 @@
         "qbittorrent": "qBittorrent",
         "plex": "Plex",
         "tmdb": "TMDB",
-        "tvdb": "TVDB"
+        "tvdb": "TVDB",
+        "app.db": "la base de l'application",
+        "PM2": "le gestionnaire de services"
       },
       "since": "depuis {{time}}",
       "unknownSeen": "dernière vérification : {{time}}",
@@ -1899,6 +1901,7 @@
         "skipped_covered": "couverts par une saison demandée",
         "unverified": "recherches non abouties",
         "unverified_no_seeders": "recherches sans aucune source pour les releases trouvées",
+        "waiting_tried": "recherches avec seulement des releases déjà essayées",
         "unverified_key_refused": "recherches refusées, clé du tracker à remplacer",
         "unverified_not_asked": "recherches sans aucun tracker à interroger",
         "unverified_silent": "recherches restées sans réponse des trackers",
@@ -2239,6 +2242,10 @@
           "tooFew_one": "{{count}} trouvée, sans assez de sources",
           "tooFew_other": "{{count}} trouvées, aucune avec assez de sources"
         },
+        "tried": {
+          "only_one": "{{count}} trouvée, déjà essayée : elle n'est pas reprise automatiquement",
+          "only_other": "{{count}} trouvées, toutes déjà essayées : elles ne sont pas reprises automatiquement"
+        },
         "not_video": {
           "only_one": "{{count}} trouvée, qui n'est pas une vidéo",
           "only_other": "{{count}} trouvées, aucune n'est une vidéo"
@@ -2297,8 +2304,8 @@
           "onTrackers_other": "{{count}} releases hors freeleech sur {{trackers}}"
         },
         "year": {
-          "notStated_one": "{{count}} conforme au profil, mais son nom ne dit pas l'année et un autre film porte ce titre",
-          "notStated_other": "{{count}} conformes au profil, mais aucun nom ne dit l'année et un autre film porte ce titre"
+          "notStated_one": "{{count}} conforme au profil, mais son nom ne dit pas l'année et un autre film ou une autre série porte ce titre",
+          "notStated_other": "{{count}} conformes au profil, mais aucun nom ne dit l'année et un autre film ou une autre série porte ce titre"
         },
         "source": {
           "notKept_one": "{{count}} trouvée, pas d'une source gardée pour ce titre",
@@ -2332,6 +2339,8 @@
           "stereo_3d_other": "{{count}} en 3D",
           "seeders_one": "{{count}} sans assez de sources",
           "seeders_other": "{{count}} sans assez de sources",
+          "tried_one": "{{count}} déjà essayée",
+          "tried_other": "{{count}} déjà essayées",
           "not_video_one": "{{count}} qui n'est pas une vidéo",
           "not_video_other": "{{count}} qui ne sont pas des vidéos",
           "disc_one": "{{count}} copie de disque que Plex ne lit pas",
@@ -3852,7 +3861,7 @@
         "pris",
         "téléch.",
         "ingéré",
-        "scrapé",
+        "identifié",
         "rangé"
       ],
       "searchVerdict": "Cherché, rien trouvé — prochaine recherche le {{day}}.",
@@ -3940,6 +3949,7 @@
       "allFiltered": "hors profil",
       "nothingBetter": "rien de mieux",
       "tooFewSources": "pas assez de sources",
+      "alreadyTried": "déjà essayée",
       "filteredAndLimit": "hors profil et {{limit}}",
       "searchAwaited": "en attente d'une recherche",
       "rungsInProgress": {
@@ -4994,6 +5004,8 @@
       "searchQueued": "« {{title}} » : recherche en file — le résultat arrivera sur la fiche et dans le choix des sorties.",
       "searchDone_one": "« {{title}} » : {{count}} recherche faite, {{found}} avec une sortie à récupérer.",
       "searchDone_other": "« {{title}} » : {{count}} recherches faites, {{found}} avec une sortie à récupérer.",
+      "searchOnlyTried_one": "« {{title}} » : {{count}} recherche n'a trouvé que des sorties déjà essayées, qui ne sont pas reprises automatiquement.",
+      "searchOnlyTried_other": "« {{title}} » : {{count}} recherches n'ont trouvé que des sorties déjà essayées, qui ne sont pas reprises automatiquement.",
       "searchNoSeeders_one": "« {{title}} » : {{count}} recherche n'a trouvé que des sorties que plus personne ne partage.",
       "searchNoSeeders_other": "« {{title}} » : {{count}} recherches n'ont trouvé que des sorties que plus personne ne partage.",
       "searchKeyRefused_one": "« {{title}} » : {{count}} recherche n'a pas abouti, les trackers ont refusé leur clé.",
