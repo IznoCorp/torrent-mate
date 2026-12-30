@@ -1082,6 +1082,13 @@
       "airedEpisodes": "Épisodes diffusés",
       "ownedPlural": "Possédés",
       "apart": "Hors catalogue ou sans date",
+      "uncountedVideos": {
+        "label": "Vidéos non comptées",
+        "noEpisode_one": "{{count}} sans épisode reconnu",
+        "noEpisode_other": "{{count}} sans épisode reconnu",
+        "empty_one": "{{count}} vide",
+        "empty_other": "{{count}} vides"
+      },
       "completeness": "Complétude",
       "underOnePercent": "moins de 1 %",
       "information": "Informations",

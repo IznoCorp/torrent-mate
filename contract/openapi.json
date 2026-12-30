@@ -14944,6 +14944,13 @@
               "$ref": "#/components/schemas/SubtitleTrack"
             },
             "description": "the subtitle files of a show that no episode is known to go with: they are in no video's `tracks`"
+          },
+          "unplacedVideos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the names of a show's videos that are no known episode's: they are among `videos`, and no season counts them"
           }
         },
         "required": [
@@ -14952,6 +14959,7 @@
           "trailerBytes",
           "trailerFiles",
           "unplacedSubtitles",
+          "unplacedVideos",
           "unread",
           "videos"
         ]

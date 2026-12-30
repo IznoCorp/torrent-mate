@@ -74,6 +74,10 @@ class _Library:
         """One episode pair when the show is held."""
         return {(1, 1)} if media_ref.tmdb_id in self.show_tmdb or media_ref.imdb_id in self.imdb else set()
 
+    def holds_show(self, media_ref: MediaRef) -> bool:
+        """Whether a show is held."""
+        return bool(self.owned_pairs(media_ref))
+
     def close(self) -> None:
         """Record the release."""
         self.closed = True

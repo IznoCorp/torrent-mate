@@ -29,29 +29,63 @@ const FILM: Props = {
 };
 
 /**
- * The text of one row of a film's sheet over one files read, « Fichier » by default.
+ * The text of a sheet's library facts over one files read, its cells apart.
  *
  * @param files What the files read reports.
- * @param label The row's label.
- * @returns The row's value.
+ * @param of What differs from the film.
+ * @returns The text.
  */
-function fileRow(files: FilesRead, label = fr.screens.media.file): string {
+function rowsOf(files: FilesRead, of: Partial<Props> = {}): string {
   void i18next.changeLanguage("fr");
   const html = renderToStaticMarkup(
     createElement(
       QueryClientProvider,
       { client: new QueryClient() },
-      createElement(MediaLibraryFacts, { ...FILM, files }),
+      createElement(MediaLibraryFacts, { ...FILM, ...of, files }),
     ),
   );
-  const text = html.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
+  return html.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
+}
+
+/**
+ * The text of one row of a sheet over one files read, a film's « Fichier » by default.
+ *
+ * @param files What the files read reports.
+ * @param label The row's label.
+ * @param of What differs from the film.
+ * @returns The row's value.
+ */
+function fileRow(files: FilesRead, label = fr.screens.media.file, of: Partial<Props> = {}): string {
+  const text = rowsOf(files, of);
   const at = text.indexOf(`|${label}|`);
   return text.slice(at + label.length + 2).split("|")[0];
 }
 
 /** A files read that has landed. */
 const landed = (videos: { name: string; sizeBytes: number; tracks?: unknown }[]): FilesRead =>
-  ({ isPending: false, isError: false, data: { videos, trailerFiles: 0, trailerBytes: 0, sideFiles: 4, sideBytes: 335, unread: 0, unplacedSubtitles: [] } }) as unknown as FilesRead;
+  ({ isPending: false, isError: false, data: { videos, trailerFiles: 0, trailerBytes: 0, sideFiles: 4, sideBytes: 335, unread: 0, unplacedSubtitles: [], unplacedVideos: [] } }) as unknown as FilesRead;
+
+describe("the videos that count as no episode", () => {
+  const show = { isFilm: false, seasons: [[1, 2, 0]] as unknown as Props["seasons"] };
+  const label = fr.screens.media.uncountedVideos.label;
+  const read = (videos: { name: string; sizeBytes: number }[], unplacedVideos: string[]) => {
+    const files = landed(videos);
+    return { ...files, data: { ...files.data, unplacedVideos } } as FilesRead;
+  };
+
+  it("says how many bear no episode and how many are empty, a file once", () => {
+    const videos = [{ name: "JEUX.avi", sizeBytes: 9 }, { name: "S02E03.avi", sizeBytes: 0 }, { name: "x.avi", sizeBytes: 0 }];
+    expect(fileRow(read(videos, ["JEUX.avi", "x.avi"]), label, show)).toBe("1 sans épisode reconnu, 2 vides"); // french-ok: the row's words
+  });
+
+  it("draws no row when every video is an episode", () => {
+    expect(rowsOf(read([{ name: "S01E01.mkv", sizeBytes: 9 }], []), show)).not.toContain(label);
+  });
+
+  it("says of a film that its file is empty", () => {
+    expect(fileRow(read([{ name: "Nosferatu.mkv", sizeBytes: 0 }], []), label)).toBe("1 vide"); // french-ok: the row's words
+  });
+});
 
 describe("a film's « Fichier » row", () => {
   it("states the name the library holds, never one composed from the title", () => {

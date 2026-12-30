@@ -378,16 +378,30 @@ _LIVE_TITLES_SQL = (
     f"SELECT mi.kind,{_IDS_SQL} FROM media_item mi WHERE mi.external_ids_json IS NOT NULL AND {_HELD_TITLE_SQL}"
 )
 
-#: The shows of one year with a live video, by their names, for a show no id of the library tells.
+#: Every live file of the items given, with the directory it lies in: what makes a folder of the library one of an
+#: item's (:func:`~personalscraper.indexer.library_view.live_folders`), a film's release and an episode's alike.
+LIVE_FILES_SQL = (
+    "SELECT r.item_id, f.path_id FROM media_file f JOIN media_release r ON r.id = f.release_id"
+    " WHERE f.deleted_at IS NULL AND r.item_id IN ({ids})"
+    " UNION ALL"
+    " SELECT s.item_id, f.path_id FROM media_file f JOIN media_release r ON r.id = f.release_id"
+    " JOIN episode e ON e.id = r.episode_id JOIN season s ON s.id = e.season_id"
+    " WHERE f.deleted_at IS NULL AND s.item_id IN ({ids})"
+)
+
+#: What makes a show held where a person is told so: its folder. The library lists it and its sheet says it is held
+#: even when none of its files is a readable episode, and no other screen may say otherwise.
+_SHOW_WITH_FOLDER_SQL = "mi.kind = 'show' AND EXISTS (" + LIVE_FILES_SQL.format(ids="mi.id") + ")"
+
+#: The shows of one year held, by their names, for a show no id of the library tells.
 _SHOWS_OF_YEAR_SQL = (
-    f"SELECT mi.title, mi.original_title,{_IDS_SQL} FROM media_item mi"
-    f" WHERE mi.kind = 'show' AND mi.year = ? AND {_HELD_TITLE_SQL}"
+    f"SELECT mi.title, mi.original_title,{_IDS_SQL} FROM media_item mi WHERE mi.year = ? AND {_SHOW_WITH_FOLDER_SQL}"
 )
 
 
 @dataclass(frozen=True)
 class HeldShow:
-    """A show of the library with a live video, as it is named there.
+    """A show the library holds, as it is named there.
 
     Attributes:
         names: Its title and its original title, those it has.
@@ -652,6 +666,41 @@ class IndexerOwnershipChecker:
             if self._strict:
                 raise OwnershipUnknown("unreadable") from exc
             return set()
+
+    def holds_show(self, media_ref: MediaRef) -> bool:
+        """Whether the library holds a show, by any of its ids: its folder is enough — fail-soft.
+
+        For what a person is told. :meth:`owned_pairs` says which episodes are held, and is empty for a show whose
+        videos bear no episode number, or are empty: the add screen offered such a show as not held.
+
+        Args:
+            media_ref: Its provider ids.
+
+        Returns:
+            Whether it does; lenient mode also answers ``False`` on an error.
+
+        Raises:
+            OwnershipUnknown: In strict mode, when the index is missing, cannot be opened or read, or holds
+                no completed full scan.
+        """
+        known = {"tvdb": media_ref.tvdb_id, "tmdb": media_ref.tmdb_id, "imdb": media_ref.imdb_id}
+        asked = {name: one for name, one in known.items() if one is not None}
+        if not asked:
+            return False
+        ids = " OR ".join(_PROVIDER_CLAUSES[name] for name in asked)
+        try:
+            conn = self._ensure_open()
+            if self._strict:
+                self._require_known(conn)
+            sql = f"SELECT 1 FROM media_item mi WHERE ({ids}) AND {_SHOW_WITH_FOLDER_SQL} LIMIT 1"  # noqa: S608
+            return conn.execute(sql, tuple(asked.values())).fetchone() is not None
+        except OwnershipUnknown:
+            raise
+        except Exception as exc:  # noqa: BLE001 — fail-soft: never raise into the caller
+            log.warning("indexer.ownership.holds_show_failed", db_path=str(self._db_path), error=str(exc))
+            if self._strict:
+                raise OwnershipUnknown("unreadable") from exc
+            return False
 
     def live_titles(self) -> LiveTitles:
         """Read every title held at once, and whether the library could be read whole.

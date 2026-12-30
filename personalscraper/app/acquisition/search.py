@@ -120,8 +120,8 @@ class _OwnershipProbe(Protocol):
         """Whether a live file holds the film."""
         ...
 
-    def owned_pairs(self, media_ref: MediaRef) -> set[tuple[int, int]]:
-        """The ``(season, episode)`` pairs a live file holds for the show."""
+    def holds_show(self, media_ref: MediaRef) -> bool:
+        """Whether the library holds the show: its folder is enough, as its sheet says."""
         ...
 
     def shows_of(self, year: int) -> list[HeldShow]:
@@ -155,7 +155,7 @@ class SearchedMedium:
         overview: The synopsis, or ``None``.
         score: The ranking score (``1.0`` for a lookup, which ranks nothing).
         owned: Whether the library holds it by provider id; a show counts as soon as
-            ANY live episode file exists (presence, not completeness). ``False`` when no
+            its folder holds any live file (presence, not completeness). ``False`` when no
             indexer is configured: the flag degrades, the search does not fail. (P11a named it
             ``already_owned``, v0's wire name; the plan's name is ``owned``.)
         followed: Whether a standing follow holds its provider id: a ``followed_series`` row of
@@ -569,9 +569,9 @@ class ProviderSearch:
         """Flag what the library and the follows already hold, by provider id.
 
         ``owned``: the pipeline REPLACES an existing version, so the interface asks before
-        following one. A film is owned when a live file holds it; a show as soon as ANY live
-        episode file exists. ``followed``: a standing follow of the reader's holds the id. Neither probe runs
-        when it is not wired (no indexer, no follow store) or there is nothing to flag. A probe
+        following one. A film is owned when a live file holds it; a show as soon as its folder holds
+        any live file, as its sheet says. ``followed``: a standing follow of the reader's holds the
+        id. Neither probe runs when it is not wired (no indexer, no follow store) or there is nothing to flag. A probe
         that is wired but cannot be read raises: a degraded read never affirms a value, and
         ``followed=False`` on a title the reader follows would be a false one. ``owned_copy``: an owned
         film's held copy, as the replacement dialog reads it (row 1012), read once per owned film.
@@ -798,10 +798,10 @@ def _is_owned(checker: _OwnershipProbe, medium: SearchedMedium) -> bool:
         medium: The medium.
 
     Returns:
-        ``True`` for a film a live file holds, or a show with any live episode file.
+        ``True`` for a film a live file holds, or a show with a folder in the library, as its sheet says it.
     """
     ref = _ref_of(medium)
-    return checker.owns(ref, kind="movie") if medium.kind == "movie" else len(checker.owned_pairs(ref)) > 0
+    return checker.owns(ref, kind="movie") if medium.kind == "movie" else checker.holds_show(ref)
 
 
 def _owned_by_name(

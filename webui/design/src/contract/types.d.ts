@@ -3656,6 +3656,8 @@ export interface components {
             unread: number;
             /** @description the subtitle files of a show that no episode is known to go with: they are in no video's `tracks` */
             unplacedSubtitles: components["schemas"]["SubtitleTrack"][];
+            /** @description the names of a show's videos that are no known episode's: they are among `videos`, and no season counts them */
+            unplacedVideos: string[];
         };
         /** @description ONE RUNG OF A MEDIUM'S LADDER, from the wish to Plex (ruling 4; eight rungs, OPEN 4 ruled B). The card and the journey sheet read the same list; « rangé » carries the three pipeline steps it merges as `steps`. « enrichi » carries, in turn, the three things the enrichment fetched as its own `steps`: the metadata, the posters, the trailer (L24 OPEN 5 = B). */
         JourneyStage: {

@@ -52,6 +52,34 @@ async function offeredTakes(held: number[]): Promise<string[]> {
   return [...html.matchAll(/data-grab-season="([^"]*)"/g)].map((match) => match[1]);
 }
 
+/** The states drawn of a held season of two aired episodes, with the numbers the library holds of the show. */
+async function statesOf(owned: Record<string, number[]> | undefined, pending = false): Promise<string[]> {
+  const { SeasonList } = await import("./season-list");
+  const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(SeasonList, {
+    followed: false, followTitle: "Show", title: "Show",
+    sheet: {
+      kind: "show", ids: { tvdb: 1 }, seasons: [{ number: 1, episodes: 2, airDate: null }],
+      episodes: { "1": [1, 2].map((number) => ({ number, title: null, airDate: "1959-10-02" })) },
+    },
+    sheetInFlight: false, failed: false, ownershipKnown: true, seasons: [[1, 2, 0]], owned, offCatalogue: {},
+    missing: { "1": [1, 2] }, owns: true, catalog: [{ number: 1, episodes: 2, airDate: null }], servedPending: pending,
+  })));
+  return [...html.matchAll(/data-part="episode\/row" data-state="([^"]*)"/g)].map((match) => match[1]!);
+}
+
+describe("SeasonList's episodes of a held show none of whose files is an episode", () => {
+  it("says what is missing as it says it in a season of a show that holds others", async () => {
+    // The same state in the same word: « non vérifié » promised a check nobody makes.
+    expect(await statesOf({})).toEqual(["to_grab", "to_grab"]);
+    expect(await statesOf({ "2": [1] })).toEqual(["to_grab", "to_grab"]);
+  });
+
+  it("claims nothing while the held numbers or the follow's states are not read", async () => {
+    expect(await statesOf(undefined)).toEqual(["unverified", "unverified"]);
+    expect(await statesOf({}, true)).toEqual(["unverified", "unverified"]);
+  });
+});
+
 describe("SeasonList's season take on an owned show whose aired count is unknown", () => {
   it("offers no take for a season holding every episode the provider counts", async () => {
     expect(await offeredTakes(EIGHTEEN)).toEqual([]);
