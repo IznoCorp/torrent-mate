@@ -2536,6 +2536,7 @@
       "headerUnavailable": "Suggestions unavailable for the moment.",
       "headerTitle": "To discover",
       "todoFilter": {
+        "yours": "For you",
         "all": "All",
         "resolve": "To resolve",
         "plex": "Plex match to confirm",
@@ -2545,6 +2546,11 @@
         "unreachable": "Service unreachable",
         "closed": "Closed — to read"
       },
+      "todoFilterAllOf_one": "All, {{count}} for you",
+      "todoFilterAllOf_other": "All, {{count}} for you",
+      "todoYoursEmptyTitle": "Nothing for you to handle.",
+      "todoYoursEmptyBody_one": "“All” shows {{count}} card you can only read.",
+      "todoYoursEmptyBody_other": "“All” shows {{count}} cards you can only read.",
       "todoFilterTitle": "Show in “To handle”",
       "todoFilterMeta": "Each cause with the number of its cards.",
       "todoFilterEmpty": "No card for this filter.",

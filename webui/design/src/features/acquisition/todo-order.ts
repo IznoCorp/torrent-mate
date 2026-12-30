@@ -3,7 +3,8 @@
 //
 // THE LIST IS FLAT (DECIDED 1 of maquette-blocked, the operator's word: « Liste à
 // plat avec filtre. »): no section says what unblocks a card; its cause line
-// does. The order by default is URGENCY — what needs his judgement, then the
+// does. IT OPENS ON WHAT THE ACCOUNT CAN DO (the operator, 2026-12-31), the cards the badge
+// counts; « Tout » adds those it only reads. The order by default is URGENCY — what needs his judgement, then the
 // external blocks the engine lifts on its own, then the closures not yet seen —
 // newest first inside each group. The filter keeps one cause; the sort may also
 // order every card by its time alone.
@@ -14,7 +15,7 @@ import { monthMarks, NO_MARKS, type ScrollMarks } from "../../lib/scroll-marks";
 import { saysSomething, searched } from "../../lib/title-search";
 
 /** The filter's choices, in the order its panel offers them. */
-export const TODO_FILTERS = ["all", "resolve", "plex", "step", "disks", "ratio", "unreachable", "closed"] as const;
+export const TODO_FILTERS = ["yours", "all", "resolve", "plex", "step", "disks", "ratio", "unreachable", "closed"] as const;
 export type TodoFilter = (typeof TODO_FILTERS)[number];
 
 /** The sort's choices, in the order its panel offers them. */
@@ -22,7 +23,7 @@ export const TODO_SORTS = ["urgency", "newest", "oldest"] as const;
 export type TodoSort = (typeof TODO_SORTS)[number];
 
 /** A card's cause, as the filter names it. */
-export type TodoCause = Exclude<TodoFilter, "all">;
+export type TodoCause = Exclude<TodoFilter, "yours" | "all">;
 
 // Which filter an external cause's token belongs to (maquette-blocked § 1.2).
 const EXTERNAL_CAUSE: Record<string, TodoCause> = {
@@ -142,6 +143,9 @@ export type TodoItem =
   | { card?: undefined; outage?: undefined; hold: TriggerHold; lost?: undefined }
   | { card?: undefined; outage?: undefined; hold?: undefined; lost: LostSeed };
 
+/** Whether the account has something to do of an item (`asksOf`); every item, where nobody's rights are read. */
+export type IsYours = (item: TodoItem) => boolean;
+
 // AN OUTAGE IS AN EXTERNAL CAUSE THE ENGINE LIFTS ON ITS OWN: the filter « injoignable » keeps it.
 const OUTAGE_CAUSE: TodoCause = "unreachable";
 // THE TRIGGER'S HOLD IS AN EXTERNAL CAUSE: its downloads leave on their own once it is back on. No filter
@@ -223,14 +227,15 @@ function itemsOf(cards: QueueCard[], outages: TrackerOutage[], holds: TriggerHol
  * @param search What was typed in the filter zone.
  * @param holds The automatic trigger's hold, when it is off and holds downloads (`triggerHolds`).
  * @param lost The torrents whose files left the disk while they were owed (`lostSeedCards`).
+ * @param isYours Whether the account has something to do of an item: what « Pour vous » keeps.
  * @returns The items drawn, in their order.
  */
 export function orderTodoItems(
   cards: QueueCard[], outages: TrackerOutage[], filter: TodoFilter, sort: TodoSort, search = "",
-  holds: TriggerHold[] = [], lost: LostSeed[] = [],
+  holds: TriggerHold[] = [], lost: LostSeed[] = [], isYours: IsYours = () => true,
 ): TodoItem[] {
   const items = itemsOf(cards, outages, holds, lost);
-  const kept = items.filter((item) => filter === "all" || causeOfItem(item) === filter);
+  const kept = items.filter((item) => filter === "all" || (filter === "yours" ? isYours(item) : causeOfItem(item) === filter));
   const time = stoppedAtItem;
   if (sort === "newest") kept.sort((left, right) => newestFirst(time(left), time(right)));
   else if (sort === "oldest") kept.sort((left, right) => {
@@ -250,16 +255,18 @@ export function orderTodoItems(
  * @param outages Every outage the queue serves: one card each, under « injoignable ».
  * @param holds The automatic trigger's hold: one card, counted in « all » alone.
  * @param lost The torrents whose files are gone: one card each, counted in « all » alone.
+ * @param isYours Whether the account has something to do of an item: what « yours » counts.
  * @returns The count per filter, « all » included.
  */
 export function todoCounts(
   cards: QueueCard[], search = "", outages: TrackerOutage[] = [], holds: TriggerHold[] = [],
-  lost: LostSeed[] = [],
+  lost: LostSeed[] = [], isYours: IsYours = () => true,
 ): Record<TodoFilter, number> {
   const counts = Object.fromEntries(TODO_FILTERS.map((filter) => [filter, 0])) as Record<TodoFilter, number>;
   const items = itemsOf(cards, outages, holds, lost);
   const found = searched(items, namesOf, search);
   counts.all = found.length;
+  counts.yours = found.filter(isYours).length;
   for (const item of found) {
     const cause = causeOfItem(item);
     if (cause !== undefined) counts[cause] += 1;

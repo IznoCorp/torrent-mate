@@ -7,34 +7,29 @@
 // (DOIT-7): with nothing blocked, it says so and says where the rest is; a
 // filter that keeps nothing says so in its own words.
 //
+// IT OPENS ON « POUR VOUS » (the operator, 2026-12-31): the cards the account can do something of, those the badge
+// counts, whoever asked for the title. « Tout » adds the cards it only reads.
+//
 // WHAT HE SET ASIDE IS LAST, AND FOLDED (ruling 16): « Mis de côté » is not
 // forgotten — its files are still on the machine — but it waits for nobody's
 // hand but his, when he chooses; so it closes the tab, shut, and counts neither
 // in the tab's number nor in the bar's badge.
-import type { MediumCardFoot } from "./card-markup";
-import { asksAudio, asksYear, abandonedInPlace } from "../../lib/reasons";
-import { costDoor, waitsForAPick } from "../../lib/follow-outcome";
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
-import { actOffered, offeredFeet } from "./act-rights";
-import { askedOnce, requestDropFoot } from "./request-drop";
-import { episodeSetAsideFoot } from "./episode-set-aside";
+import { offeredFeet } from "./act-rights";
+import { onFolder, onJourney, todoFeet } from "./todo-feet";
 import { useRights } from "../../lib/account";
-import { blockDoor, lostSeedCardMarkup, mediumCardMarkup, onSchedule, outageCardMarkup, plexFoundNothing, plexNoSection, plexTitleSuspect, triggerHoldCardMarkup } from "./card-markup";
-import { closureFoot } from "./closure-markup";
-import { setAsideCards, ladderIdOf } from "../../lib/arrival-slots";
-import { causeOf, opensProfile, orderTodo, orderTodoItems, todoMarks } from "./todo-order";
+import { lostSeedCardMarkup, mediumCardMarkup, onSchedule, outageCardMarkup, triggerHoldCardMarkup } from "./card-markup";
+import { setAsideCards } from "../../lib/arrival-slots";
+import { orderTodo, orderTodoItems, todoMarks, type TodoItem } from "./todo-order";
 import { TODO_SEARCH_KEY, TodoPills, todoFilterInForce, todoSortInForce } from "./todo-pills";
 import { useResumedMessage } from "./resumed";
 import { useGrabNextSearch, useTriggerOff } from "./queries";
-import { todoList } from "./todo-list";
+import { asksOf, todoList } from "./todo-list";
 import { IndexedRows } from "../../ui/indexed-rows";
 import { Disclosure } from "../../ui/disclosure";
-import { STAGED_MEDIUM, carriedMedium, useAcquisitionQueue, useStaging } from "../../lib/queue";
-import { FOLLOW_KEY, JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids";
-import { followKeyOf } from "../../lib/follow-key";
-import { type QueueCard } from "../../lib/engine-queue";
+import { useAcquisitionQueue, useStaging } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
 import { body, emptyNote, foldedCards, section as sectionClass } from "../../ui/variants";
 import { Markup, emptyNoteMarkup, sectionInnerMarkup } from "../../ui/markup";
@@ -94,116 +89,38 @@ export function TodoTab(): ReactElement {
   // THE TRIGGER OFF HOLDING DOWNLOADS IS ONE CARD (row 403), as an outage is; its downloads stay in « En cours ».
   // A TORRENT WHOSE FILES LEFT THE DISK while it was owed: its card says it, and nothing is removed for him.
   const filter = todoFilterInForce(state);
-  const drawn = orderTodoItems(blocked, outages, filter, todoSortInForce(state), String(state[TODO_SEARCH_KEY] ?? ""),
-    holds, lost);
+  const search = String(state[TODO_SEARCH_KEY] ?? "");
+  const isYours = (item: TodoItem) => asksOf(item, rights);
+  const total = blocked.length + outages.length + holds.length + lost.length;
+  const drawn = orderTodoItems(blocked, outages, filter, todoSortInForce(state), search,
+    holds, lost, isYours);
   // THE FOLD UNDER THE LIST HOLDS WHAT IS ASKED FOR, as the list does: its figure is the filter's and the search's.
-  const setAside = orderTodo(setAsideCards(queue), filter, todoSortInForce(state), String(state[TODO_SEARCH_KEY] ?? ""));
-  // AN ACT ON THE CARD'S FOLDER CARRIES THE CARD'S OWN STAGED MEDIUM beside its verb (row 106): two
-  // cards share a title, and a verb re-finding its card by title could reach the other's folder.
-  const onFolder = (card: QueueCard) => ({ [`data-${STAGED_MEDIUM}`]: carriedMedium(card.mediaId) });
-  // A TUNNEL'S ACT CARRIES THE CARD'S OWN JOURNEY beside its verb (served-state P1): the tunnel's key the
-  // card served, never found again by the title two cards share. A CARD NO TUNNEL CARRIES YET (`journeyId`
-  // null) is not offered the act — no title stands in for the key.
-  const onJourney = (card: QueueCard) => ({ [`data-${JOURNEY_ID}`]: carriedId(card.journeyId) });
-  const ofJourney = <Foot,>(card: QueueCard, foot: Foot): Foot[] => (idOffered(card.journeyId) ? [foot] : []);
-  // EACH CARD OFFERS WHAT UNBLOCKS IT, by its cause — never by a section.
-  const feet = (card: QueueCard) => {
-    const cause = causeOf(card);
-    // A STEP THAT CANNOT FINISH is unblocked by a relaunch, never by an identity
-    // pick: such a card offers « Relancer » and no « Résoudre ».
-    if (cause === "step")
-      return offeredFeet([
-        // A FILM NO SOURCE DATES is unblocked by its year, typed in its journey: relaunched as it is, it is refused again.
-        // THE AUDIO ASKED IS NOT THERE: the two answers are in its journey, under the sentence that says what the file holds.
-        ...ofJourney<MediumCardFoot>(card, asksAudio(card.failedReason) && actOffered("audio-keep", card, rights)
-          ? { label: t("screens.acquisition.todoAudioFoot"), solid: true, attributes: { "data-journey": ladderIdOf(card) ?? "" } }
-          : asksYear(card.failedReason) && actOffered("journey-year", card, rights)
-          ? { label: t("screens.acquisition.todoYearFoot"), solid: true, attributes: { "data-journey": ladderIdOf(card) ?? "" } }
-          : { label: t("screens.acquisition.todoRequeueFoot"), attributes: { "data-journey-requeue": card.title, ...onJourney(card) } }),
-        // THE CARD KEEPS TWO FEET (row 949): a third, « Re-scraper ce passage », made the card of a folder to file with no
-        // readable id taller than R47 allows its poster, and at 390 px beside the two others it wrapped. The journey's
-        // own rescrape stands in its panel, under the whole sentence that names it.
-        // NO FOLDER, NOTHING TO SET ASIDE: the act is not offered where it could only refuse. A FOLDER NOT FOUND since a
-        // step was cut short, or what is no medium and stays where it is, leaves the journey itself to give up.
-        ...(abandonedInPlace(card) ? ofJourney(card, { label: t("screens.acquisition.abandonFoot"), attributes: { "data-lost-abandon": card.title, ...onJourney(card) } }) : []),
-        ...(card.mediaId == null || abandonedInPlace(card) ? [] : [{ label: t("screens.acquisition.abandonFoot"), attributes: { "data-journey-abandon": card.title, ...onFolder(card) } }]),
-      ], card, rights);
-    // NOTHING FOUND, NOTHING TO CONFIRM: « Corriger » looks the item up again, « Revérifier »
-    // runs the Plex check again, and « Abandonner » is the way out when Plex never shows it.
-    if (cause === "plex" && plexFoundNothing(card.plexMatch))
-      return offeredFeet([
-        // NO SECTION OF PLEX, NO ITEM TO CORRECT: the act could only be refused.
-        ...(plexNoSection(card.plexMatch) ? [] : ofJourney(card, { label: t("screens.acquisition.plexCorrectFoot"), solid: true, attributes: { "data-plex-correct": card.title, ...onJourney(card) } })),
-        ...ofJourney(card, { label: t("screens.acquisition.plexRecheckFoot"), attributes: { "data-journey-requeue": card.title, ...onJourney(card) } }),
-        ...ofJourney(card, { label: t("screens.acquisition.abandonFoot"), attributes: { "data-plex-abandon": card.title, ...onJourney(card) } }),
-      ], card, rights);
-    // THE RIGHT IDENTIFIER UNDER ANOTHER TITLE is confirmed and nothing else: « Corriger » re-matches Plex
-    // on the identifier it already holds, and changed nothing.
-    if (cause === "plex" && plexTitleSuspect(card.plexMatch))
-      return offeredFeet([
-        ...ofJourney(card, { label: t("screens.acquisition.plexConfirmFoot"), solid: true, attributes: { "data-plex-confirm": card.title, ...onJourney(card) } }),
-      ], card, rights);
-    // A MATCH TO CONFIRM is answered on the match itself, never by an identity pick.
-    if (cause === "plex")
-      return offeredFeet([
-        ...ofJourney(card, { label: t("screens.acquisition.plexConfirmFoot"), solid: true, attributes: { "data-plex-confirm": card.title, ...onJourney(card) } }),
-        ...ofJourney(card, { label: t("screens.acquisition.plexCorrectFoot"), attributes: { "data-plex-correct": card.title, ...onJourney(card) } }),
-        // PLEX MAY HAVE READ THE FOLDER SINCE it answered: the check is run again from here.
-        ...ofJourney(card, { label: t("screens.acquisition.plexRecheckFoot"), attributes: { "data-journey-requeue": card.title, ...onJourney(card) } }),
-      ], card, rights);
-    // A CLOSED TUNNEL IS READ ON ITS CARD (row 836, L8): the tab counts the card, so its ONE foot is the act that
-    // takes it out of the count — « Marquer comme vu », labelled, never a « × » (DECIDED 2), addressed by the
-    // card's own journey. ONE FOOT, as every answer of this tab (DECIDED 6): a second stacked under the reason
-    // made the card taller than its poster can follow (R47); « Voir la fiche » stays in its panel. A card no
-    // journey serves cannot be marked: it keeps « Voir la fiche ».
-    if (cause === "closed") {
-      if (idOffered(card.journeyId))
-        return { label: t("panels.journey.markSeen"), attributes: { "data-closure-seen": card.title, ...onJourney(card) } };
-      // A DOWNLOAD COMPLETE THAT WILL NEVER BE FILED: the act that ends its request, where the account may end
-      // it (its own film or one-off) — the card stood here with no way out but qBittorrent.
-      // A FOLLOWED SHOW'S EPISODE has its own act: « Ne plus attendre cet épisode », the follow going on.
-      const drop = requestDropFoot(card, card.title, rights.id) ?? episodeSetAsideFoot(card, card.title);
-      return (drop === undefined ? undefined : offeredFeet(drop, card, rights)) ?? closureFoot(card);
-    }
-    // NO FOLDER TO RESOLVE, EVERY RELEASE REJECTED: his profile is the way out, the releases screen lists none (row 615).
-    // UNLESS A COST LIMIT REFUSED THEM: the profile lifts no ceiling, and the setting is where it is settled.
-    // THE RELEASES KEPT FOR A PERSON'S PICK are listed there: the profile refused none of them.
-    if (opensProfile(card) && waitsForAPick(card.searchRefusals))
-      return offeredFeet({ label: t("screens.acquisition.pickDoor"), attributes: { "data-releases": card.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(card)) } },
-        card, rights);
-    const cost = opensProfile(card) ? costDoor(card.searchRefusals, t) : null;
-    if (cost !== null)
-      return offeredFeet({ label: cost.label, attributes: { "data-open-setting": cost.setting } }, card, rights);
-    // A SEASON ASKED ONCE HAS NO PROFILE PAGE: its way out is the request's own.
-    if (opensProfile(card) && askedOnce(card)) {
-      const drop = requestDropFoot(card, card.title, rights.id);
-      return drop === undefined ? undefined : offeredFeet(drop, card, rights);
-    }
-    if (opensProfile(card))
-      return offeredFeet({ label: t("screens.releases.openProfile"), attributes: { "data-profile": card.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(card)) } },
-        card, rights);
-    if (cause === "resolve")
-      return offeredFeet({ label: t("screens.acquisition.blockedFoot"), attributes: { "data-resolution": card.title, ...onFolder(card), ...onJourney(card) } },
-        card, rights);
-    // AN EXTERNAL BLOCK'S FOOT HOLDS ITS DOOR ALONE (DECIDED 6), where its
-    // cause is settled; « Abandonner » stays in its panel.
-    return blockDoor(card, rights);
-  };
+  const setAside = orderTodo(setAsideCards(queue), filter, todoSortInForce(state), search);
   return (
     <>
       {/* THE ZONE IS THE TAB'S SIBLING, BEFORE ITS BODY — `NowTab`'s reason. */}
-      <TodoPills shown={drawn.length} />
+      <TodoPills shown={drawn.length} yours={drawn.filter(isYours).length} />
       <div
         className={body()}
         data-part="surface/body"
       >
-        {blocked.length + outages.length + holds.length + lost.length === 0 ? (
+        {total === 0 ? (
           <Markup
             className={emptyNote()}
             data-part="empty-state"
             html={emptyNoteMarkup(
               t("screens.acquisition.todoEmptyTitle"),
               t("screens.acquisition.todoEmptyBody"),
+            )}
+          />
+        ) : drawn.length === 0 && filter === "yours" && search === "" ? (
+          // NOTHING TO DO IS NOT NOTHING BLOCKED: what the account only reads is said, and where.
+          <Markup
+            className={emptyNote()}
+            data-part="empty-state"
+            html={emptyNoteMarkup(
+              t("screens.acquisition.todoYoursEmptyTitle"),
+              t("screens.acquisition.todoYoursEmptyBody", { count: total }),
             )}
           />
         ) : drawn.length === 0 ? (
@@ -213,15 +130,15 @@ export function TodoTab(): ReactElement {
             html={emptyNoteMarkup(t("screens.acquisition.todoFilterEmpty"), "")}
           />
         ) : (
-          <IndexedRows index={todoMarks(drawn, todoSortInForce(state), String(state[TODO_SEARCH_KEY] ?? ""))} total={drawn.length}>
+          <IndexedRows index={todoMarks(drawn, todoSortInForce(state), search)} total={drawn.length}>
             <Markup
               tag="section"
               className={sectionClass()}
               data-part="section"
               html={drawn
-                .map((item) => (item.card ? mediumCardMarkup(onSchedule(item.card, nextSearch), feet(item.card))
+                .map((item) => (item.card ? mediumCardMarkup(onSchedule(item.card, nextSearch), todoFeet(item.card, rights))
                   : item.outage ? outageCardMarkup(item.outage, rights)
-                  : item.lost ? lostSeedCardMarkup(item.lost) : triggerHoldCardMarkup(item.hold, rights)))
+                  : item.lost ? lostSeedCardMarkup(item.lost, rights) : triggerHoldCardMarkup(item.hold, rights)))
                 .join("")}
             />
           </IndexedRows>

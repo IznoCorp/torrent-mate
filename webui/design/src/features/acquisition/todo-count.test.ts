@@ -5,6 +5,7 @@
 // did not show.
 import { describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
+import type { TodoItem } from "./todo-order";
 import type { QueueCard } from "../../lib/engine-queue";
 import type { Rights } from "../../lib/rights";
 import { queueKey, type AcquisitionQueue } from "../../lib/queue";
@@ -17,7 +18,10 @@ vi.mock("../../lib/store-access", () => ({ store: { read: () => ({ state: {} }),
 
 await import("./todo-pill-verbs");
 const { producerFor } = await import("../../ui/panel/contract");
-const { todoCount, todoList } = await import("./todo-list");
+const { asksOf, todoCount, todoList } = await import("./todo-list");
+const { orderTodoItems, todoCounts } = await import("./todo-order");
+const { todoFeet } = await import("./todo-feet");
+const { todoFilterInForce } = await import("./todo-pills");
 await i18next.changeLanguage("fr");
 
 const stopped = (id: string, asker: string, extra: object): QueueCard => ({
@@ -42,8 +46,67 @@ describe("the count of « À traiter »", () => {
     expect(said).toContain(row("closed", 0));
   });
 
-  it("leaves out of the badge a card another account asked for", () => {
-    expect(todoCount(queue, rights, null)).toBe(1);
-    expect(todoCount({ ...queue, arrivals: [theirs] }, rights, null)).toBe(0);
+  it("counts the closure another account's title left, which this one may mark seen for all", () => {
+    expect(todoCount({ ...queue, arrivals: [theirs] }, rights, null)).toBe(1);
+  });
+});
+
+// THE BADGE IS WHAT THE ACCOUNT CAN DO (the operator, 2026-12-31), whoever asked for the title.
+//
+// WHAT MAKES THIS NON-VACUOUS. Each account reads the same list but the last, and its figure is written from the
+// contract's rights: who may relaunch a step (`requeueJourney`), settle an identity (`resolveDecision`), turn the
+// trigger on, take a torrent out, write the settings a silent tracker is repaired by.
+const account = (id: string, ...held: string[]) => ({
+  known: true, id, forbidden: [], holds: (right: string) => held.includes("*") || held.includes(right),
+  holdsAny: (asked: readonly string[]) => held.includes("*") || asked.some((right) => held.includes(right)),
+}) as unknown as Rights;
+const MEMBER = ["acquisition.todo.view", "acquisition.pilot.own", "acquisition.quality.own", "acquisition.follow"];
+const step = (id: string, asker: string) => stopped(id, asker, {
+  title: `Step ${id}`, mediaId: `media-${id}`, failedStep: "scrape",
+  ladder: [{ rung: "identified", state: "blocked", reason: "step_error" }],
+});
+const identity = (id: string, asker: string) => stopped(id, asker, { title: `Identity ${id}`, mediaId: `media-${id}` });
+const disk = stopped("disk", "other", {
+  title: "Disk", mediaId: "media-disk", ladder: [{ rung: "shelved", state: "blocked", reason: "library_full", resumes: "auto" }],
+});
+const complete = {
+  title: "Complete", kind: "movie", mediaId: null, journeyId: null, requesters: [{ id: "other" }],
+  ladder: [{ rung: "downloading", state: "done" }, { rung: "arrived", state: "pending" }],
+};
+const everything = {
+  arrivals: [step("mine", "reader"), step("theirs", "other"), identity("unnamed", "other"), disk], blocked: [], takeable: [],
+  inFlight: [complete], outages: [{ tracker: "c411", since: 1, waiting: 1 }],
+  lostSeeds: [{ infoHash: "a".repeat(40), tracker: "c411", title: "Ronin", since: 1, filesBack: false }],
+} as unknown as AcquisitionQueue;
+const alone = { ...everything, arrivals: [step("mine", "reader")], inFlight: [], outages: [], lostSeeds: [] } as unknown as AcquisitionQueue;
+
+describe("the badge, the first view and the filter's figures, by account", () => {
+  it.each([
+    ["the Admin, who may settle everything", account("reader", "*"), everything, "person", 7, 7],
+    ["the Admin, the trigger turned off by the configuration", account("reader", "*"), everything, "configuration", 7, 7],
+    ["a member who reads others' without piloting", account("reader", ...MEMBER, "acquisition.see.others"), everything, "person", 1, 7],
+    ["the same, who opens Trackers and Système to read",
+      account("reader", ...MEMBER, "acquisition.see.others", "trackers.view", "system.view"), everything, "person", 1, 7],
+    ["one who pilots any acquisition", account("reader", ...MEMBER, "acquisition.see.others", "acquisition.pilot.any"), everything, "person", 2, 7],
+    ["one who sees only their own", account("reader", ...MEMBER), alone, "person", 1, 1],
+  ] as const)("%s", (_name, who, served, off, count, total) => {
+    const { cards, outages, holds, lost } = todoList(served, who, off);
+    const isYours = (item: TodoItem) => asksOf(item, who);
+    const figures = todoCounts(cards, "", outages, holds, lost, isYours);
+
+    expect(todoCount(served, who, off)).toBe(count);
+    expect(orderTodoItems(cards, outages, "yours", "urgency", "", holds, lost, isYours)).toHaveLength(count);
+    expect([figures.yours, figures.all]).toEqual([count, total]);
+  });
+
+  it("counts each card that offers an act, and no card that offers none", () => {
+    const reader = account("reader", ...MEMBER, "acquisition.see.others");
+    for (const card of todoList(everything, reader, null).cards) {
+      expect(asksOf({ card }, reader)).toBe(todoFeet(card, reader) !== undefined && [todoFeet(card, reader)].flat().length > 0);
+    }
+  });
+
+  it("opens the list on what the account can do", () => {
+    expect(todoFilterInForce({})).toBe("yours");
   });
 });

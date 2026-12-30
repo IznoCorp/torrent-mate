@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 import i18next from "../../lib/unit-words";
 import { lostSeedCardMarkup } from "./card-markup";
+import { NO_RIGHTS } from "../../lib/rights";
 import type { QueueCard } from "../../lib/engine-queue";
 import type { TrackerOutage } from "../../lib/arrival-slots";
 import { causeOf, orderTodo, orderTodoItems, todoCounts, type TodoItem } from "./todo-order";
@@ -59,7 +60,7 @@ describe("causeOf and todoCounts", () => {
     expect(causeOf(plexStepError)).toBe("step");
   });
   it("counts every cause, and the whole", () => {
-    expect(todoCounts(ALL)).toEqual({ all: 5, resolve: 1, plex: 0, step: 1, disks: 1, ratio: 1, unreachable: 0, closed: 1 });
+    expect(todoCounts(ALL)).toEqual({ yours: 5, all: 5, resolve: 1, plex: 0, step: 1, disks: 1, ratio: 1, unreachable: 0, closed: 1 });
   });
 });
 
@@ -100,7 +101,7 @@ describe("a tracker's outage among the cards", () => {
     expect(named(orderTodoItems(ALL, [outage], "all", "urgency", "sil"))).toEqual(["Silo"]);
   });
   it("counts once in the whole and under « injoignable », with the search applied", () => {
-    expect(todoCounts(ALL, "", [outage])).toEqual({ all: 6, resolve: 1, plex: 0, step: 1, disks: 1, ratio: 1, unreachable: 1, closed: 1 });
+    expect(todoCounts(ALL, "", [outage])).toEqual({ yours: 6, all: 6, resolve: 1, plex: 0, step: 1, disks: 1, ratio: 1, unreachable: 1, closed: 1 });
     expect(todoCounts(ALL, "sil", [outage]).unreachable).toBe(0);
   });
 });
@@ -121,11 +122,11 @@ describe("a lost seed among the cards", () => {
   });
   it("counts once in the whole, under no cause", () => {
     const counts = todoCounts(ALL, "", [], [], [lost]);
-    expect(counts).toEqual({ ...todoCounts(ALL), all: ALL.length + 1 });
+    expect(counts).toEqual({ ...todoCounts(ALL), yours: ALL.length + 1, all: ALL.length + 1 });
   });
   it("asks for a recheck once its files are back, and for the files until then", () => {
     const words = (key: string) => i18next.t(`screens.acquisition.lostSeed.${key}`);
-    const [gone, back] = [lostSeedCardMarkup(lost), lostSeedCardMarkup({ ...lost, filesBack: true })];
+    const [gone, back] = [lostSeedCardMarkup(lost, NO_RIGHTS), lostSeedCardMarkup({ ...lost, filesBack: true }, NO_RIGHTS)];
     expect(words("backChip")).not.toBe(words("chip"));
     expect(gone).toContain(words("chip"));
     expect(gone).not.toContain(words("backChip"));

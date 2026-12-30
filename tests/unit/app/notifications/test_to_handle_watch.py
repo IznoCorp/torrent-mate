@@ -33,6 +33,9 @@ _ASKER = "account-asker"
 _OTHER = "account-other"
 _KEEPER = "account-keeper"
 _NO_LIST = "account-no-list"
+_READER = "account-reader"
+_DECIDER = "account-decider"
+_ADMIN = "account-admin"
 _T0 = 10_000
 
 
@@ -74,7 +77,9 @@ def _item(key: str, since: int | None = _T0, *askers: str) -> WaitingItem:
     Returns:
         The item.
     """
-    return WaitingItem(key, f"Title {key}", key, since, frozenset(askers or (_ASKER,)))
+    return WaitingItem(
+        key, f"Title {key}", key, since, frozenset(askers or (_ASKER,)), frozenset({"requeueJourney", "abandonJourney"})
+    )
 
 
 @pytest.fixture
@@ -89,13 +94,26 @@ def store(tmp_path: Path) -> Iterator[AppStore]:
     """
     app_store = AppStore(tmp_path / "app.db")
     roles = {
-        "member": frozenset({Right.ACQUISITION_TODO_VIEW}),
-        "keeper": frozenset({Right.ACQUISITION_TODO_VIEW, Right.ACQUISITION_SEE_OTHERS}),
+        "member": frozenset({Right.ACQUISITION_TODO_VIEW, Right.ACQUISITION_PILOT_OWN}),
+        "keeper": frozenset({Right.ACQUISITION_TODO_VIEW, Right.ACQUISITION_SEE_OTHERS, Right.ACQUISITION_PILOT_ANY}),
+        "reader": frozenset({Right.ACQUISITION_TODO_VIEW, Right.ACQUISITION_SEE_OTHERS, Right.ACQUISITION_PILOT_OWN}),
+        "decider": frozenset({Right.ACQUISITION_TODO_VIEW, Right.ACQUISITION_SEE_OTHERS, Right.PIPELINE_CONTROL}),
         "no-list": frozenset({Right.ACQUISITION_SEE_OTHERS}),
     }
     for name, rights in roles.items():
         app_store.roles.insert_role(Role(id=RoleId(name), name=name, kind=RoleKind.ORDINARY, rights=rights), now=1.0)
-    for account_id, role in ((_ASKER, "member"), (_OTHER, "member"), (_KEEPER, "keeper"), (_NO_LIST, "no-list")):
+    app_store.roles.insert_role(
+        Role(id=RoleId("admin"), name="admin", kind=RoleKind.ADMIN, rights=frozenset()), now=1.0
+    )
+    for account_id, role in (
+        (_ASKER, "member"),
+        (_OTHER, "member"),
+        (_KEEPER, "keeper"),
+        (_NO_LIST, "no-list"),
+        (_READER, "reader"),
+        (_DECIDER, "decider"),
+        (_ADMIN, "admin"),
+    ):
         app_store.accounts.insert_account(
             Account(
                 id=account_id,
@@ -270,6 +288,31 @@ def test_each_account_is_told_of_what_its_list_shows(world: _World) -> None:
     assert [params for _, params, _ in world.said_to(_OTHER)] == [{"title": "Title j2"}]
     assert [params for _, params, _ in world.said_to(_KEEPER)] == [{"count": 2}]
     assert world.said_to(_NO_LIST) == []
+
+
+def test_an_account_is_told_only_of_what_it_may_settle(world: _World) -> None:
+    """Another's failed step: told to who pilots any, who decides, the Admin, never to who only reads it.
+
+    Its own item reaches the reader, alone in the count: the badge counts the same.
+    """
+    world.items = [_item("j1"), _item("j2", _T0, _READER)]
+
+    world.watch.tick(_T0 + SETTLE_S)
+
+    assert [params for _, params, _ in world.said_to(_READER)] == [{"title": "Title j2"}]
+    for account_id in (_KEEPER, _DECIDER, _ADMIN):
+        assert [params for _, params, _ in world.said_to(account_id)] == [{"count": 2}]
+
+
+def test_a_refused_request_is_told_to_who_may_lift_what_refused_it(world: _World) -> None:
+    """A cost limit is the configuration's: a member that only asked for the title has nothing to do of it."""
+    refused = replace(_item("refused:1"), refused="over_size", settled_by=frozenset({"updateConfigurationFile"}))
+    world.items = [refused]
+
+    world.watch.tick(_T0 + SETTLE_S)
+
+    assert world.said_to(_ASKER) == world.said_to(_READER) == []
+    assert len(world.said_to(_ADMIN)) == 1
 
 
 def test_a_switch_off_tells_nothing_then_nor_once_on_again(world: _World, store: AppStore) -> None:

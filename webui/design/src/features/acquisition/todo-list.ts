@@ -5,6 +5,11 @@ import { lostSeedCards, outageCards, todoCards } from "../../lib/arrival-slots";
 import type { QueueCard } from "../../lib/engine-queue";
 import type { AcquisitionQueue } from "../../lib/queue";
 import { isOwn, type Rights } from "../../lib/rights";
+import { offeredFeet } from "./act-rights";
+import { lostSeedFoot, outageFoot, triggerHoldFoot, type MediumCardFoot } from "./card-markup";
+import { filingAbandonFoot } from "./filing-abandon";
+import { todoFeet } from "./todo-feet";
+import { orderTodoItems, type TodoItem } from "./todo-order";
 import { triggerHolds, type TriggerHold, type TriggerOff } from "./trigger-wait";
 
 /** Everything the tab draws: each item is one card. */
@@ -37,8 +42,40 @@ export function todoList(queue: AcquisitionQueue, rights: Rights, off: TriggerOf
 }
 
 /**
- * Counts what « À traiter » asks of the account: a card another account asked for is drawn read-only to a role that
- * sees everyone's, and counted by none (R-L18-g).
+ * Whether a foot, or one of several, does something: a door that only shows the account a page is no act of its.
+ *
+ * @param feet The feet offered.
+ * @returns True when one of them settles something.
+ */
+function acts(feet: MediumCardFoot | MediumCardFoot[] | undefined): boolean {
+  return [feet ?? []].flat().some((foot) => foot.reads !== true);
+}
+
+/**
+ * Whether the account has something to do of an item: at least one act its card offers it, whoever asked for the
+ * title (the operator, 2026-12-31: « la pastille devrait montrer les actions qu'elle peut faire »).
+ *
+ * READ OFF THE FEET THE TAB DRAWS, never a second reading of the rights. Two items say their act elsewhere than on
+ * a foot: a block that lifts by itself keeps « Abandonner » in its journey, and the trigger the configuration turned
+ * off is turned on there.
+ *
+ * @param item The item.
+ * @param rights The account's rights.
+ * @returns True when it may do something of it.
+ */
+export function asksOf(item: TodoItem, rights: Rights): boolean {
+  if (item.outage) return acts(outageFoot(item.outage, rights));
+  if (item.lost) return acts(lostSeedFoot(item.lost, rights));
+  if (item.hold) {
+    return item.hold.reason === "configuration" ? rights.holds("configuration.write") : acts(triggerHoldFoot(item.hold, rights));
+  }
+  const abandon = item.card.closure == null ? filingAbandonFoot(item.card) : undefined;
+  return acts(todoFeet(item.card, rights)) || (abandon !== undefined && acts(offeredFeet(abandon, item.card, rights)));
+}
+
+/**
+ * Counts what « À traiter » asks of the account: what its first view (« Pour vous ») draws. A card it only reads is
+ * drawn under « Tout » and counted by none.
  *
  * @param queue The queue's answer.
  * @param rights The account's rights.
@@ -47,5 +84,5 @@ export function todoList(queue: AcquisitionQueue, rights: Rights, off: TriggerOf
  */
 export function todoCount(queue: AcquisitionQueue, rights: Rights, off: TriggerOff | null): number {
   const { cards, outages, holds, lost } = todoList(queue, rights, off);
-  return cards.filter((card) => isOwn(card, rights)).length + outages.length + holds.length + lost.length;
+  return orderTodoItems(cards, outages, "yours", "urgency", "", holds, lost, (item) => asksOf(item, rights)).length;
 }

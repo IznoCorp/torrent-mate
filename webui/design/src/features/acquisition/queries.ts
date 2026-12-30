@@ -608,13 +608,13 @@ export let followActions: Window["__followActions"];
  * been fetched.
  *
  * Returns:
- *     How many cards « À traiter » holds.
+ *     How many cards of « À traiter » the account can do something of.
  */
 export function acquisitionBadge(): number {
   // THE ANSWER AS IT WAS READ, arrivals included: « À traiter » holds them too.
   const scenario = String(store.read().state.scen ?? "") === "loaded" ? "loaded" : "";
   const queue = sharedQueryClient?.getQueryData<AcquisitionQueue>(queueKey(scenario));
-  // THE ACCOUNT'S OWN CARDS, as the tab counts them (R-L18-g).
+  // THE CARDS THE ACCOUNT CAN DO SOMETHING OF, as the tab counts them (`todoCount`).
   // AND ONLY UNDER THE RIGHT TO SEE THEM (round 9 Q13): a count of a tab the
   // account cannot open is a number it cannot explain.
   const rights = heldRights();
