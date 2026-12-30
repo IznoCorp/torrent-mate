@@ -164,3 +164,22 @@ def test_an_orphan_episode_of_a_year_numbered_season_goes_to_its_season_folder(t
 
     assert (show / "Saison 2024" / "Top Chef - S2024E05 - Cinq.mkv").read_bytes() == b"e5"
     assert (show / "Saison 02" / "Top Chef - S02E100 - Cent.mkv").read_bytes() == b"e100"
+
+
+@pytest.mark.parametrize("extension", ["mkv", "M2TS", "webm", "mpg"])
+def test_an_orphan_episode_is_filed_whatever_video_it_is(extension: str, tmp_path: Path) -> None:
+    """Every video the pipeline handles is moved. Before, enforce knew seven: a « .m2ts » stayed at the show's root."""
+    from personalscraper.enforce.structure_validator import (  # noqa: PLC0415
+        StructureResult,
+        _move_orphan_episodes_to_seasons,
+    )
+
+    show = tmp_path / "Invented Orbit (2010)"
+    show.mkdir()
+    (show / f"Invented Orbit - S02E05.{extension}").write_bytes(b"e5")
+
+    _move_orphan_episodes_to_seasons(
+        show, StructureResult(path=show, media_type="tvshow", action="validated"), dry_run=False
+    )
+
+    assert (show / "Saison 02" / f"Invented Orbit - S02E05.{extension}").read_bytes() == b"e5"

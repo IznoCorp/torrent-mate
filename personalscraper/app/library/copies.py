@@ -27,6 +27,7 @@ from personalscraper.app.library.deletion import PlexOutcome
 from personalscraper.core.clips import Kind, judge_videos
 from personalscraper.core.languages import FRENCH_SUBTITLE_WORDS, LANGUAGE_ALIASES, file_words, language_code
 from personalscraper.core.media_types import (
+    SUBTITLE_EXTENSIONS,
     VIDEO_EXTENSIONS,
     is_sample_path,
     is_trailer_path,
@@ -237,12 +238,9 @@ _DURATION_TOLERANCE_PERCENT: Final[int] = 5
 #: What is missing of a file one of whose audio tracks names no language.
 _UNNAMED_AUDIO: Final[str] = "audio language not named"
 
-#: Subtitle files that may sit beside a video.
-_SUBTITLE_EXTENSIONS: Final[frozenset[str]] = frozenset({"srt", "sub", "idx", "ass", "ssa", "vtt", "sup", "smi"})
-
 #: What may go with a deleted copy beside its videos: its metadata, artwork and subtitles. An
 #: allow-list: an unknown file (external audio, disc image, archive) keeps the group whole.
-_DISPOSABLE_EXTENSIONS: Final[frozenset[str]] = _SUBTITLE_EXTENSIONS | frozenset(
+_DISPOSABLE_EXTENSIONS: Final[frozenset[str]] = SUBTITLE_EXTENSIONS | frozenset(
     {"nfo", "txt", "jpg", "jpeg", "png", "gif", "webp", "bmp", "tbn"}
 )
 
@@ -417,7 +415,7 @@ def read_folder(directory: Path) -> FolderContent | None:
                 if path.is_symlink():
                     return None
                 videos[relative], modified[relative] = files[relative]
-            elif not path.name.startswith(".") and path.suffix.lstrip(".").casefold() in _SUBTITLE_EXTENSIONS:
+            elif not path.name.startswith(".") and path.suffix.lstrip(".").casefold() in SUBTITLE_EXTENSIONS:
                 subtitles.append(relative)
             elif not is_disposable(relative):
                 others.append(relative)
