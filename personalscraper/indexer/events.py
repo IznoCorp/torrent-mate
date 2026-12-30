@@ -199,12 +199,14 @@ class OffCatalogueAnswered(Event):
 
 @dataclass(frozen=True, kw_only=True)
 class LibraryEpisodesCorrected(Event):
-    """An episode file was renamed as another episode, put back, stopped on the way, or its correction closed.
+    """The index now says something new of media the library holds: the pages that show it read it again.
 
-    Also the files a filing replaced, once they left the index.
+    An episode file renamed as another, put back, or its correction closed; a folder whose medium was corrected; a
+    filing, once its files are linked and those it replaced gone; an image or a trailer obtained; a catalogue filled.
+    EMITTED ONCE THE INDEX HOLDS IT, never before: a page told too early reads the former state and keeps it.
 
     Attributes:
-        files: How many files.
+        files: How many files or changes, for the log; ``0`` when that is not known.
     """
 
     files: int

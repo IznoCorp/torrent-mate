@@ -8,12 +8,15 @@ the sheet, the maintenance list and the health check say it.
 
 from __future__ import annotations
 
+import sqlite3
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from personalscraper.app.jobs.base import JobBoundary, JobResult, job_boundary
 from personalscraper.app.supervisor import hold
+from personalscraper.indexer.events import LibraryEpisodesCorrected
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -67,6 +70,20 @@ def run(
         return JobResult(0)
     server = library_settings(config, settings)
     plex = PlexImages(server.plex_url, server.plex_token) if server.plex_token else None
+    changed: list[Path] = []
+
+    def _told_plex(folder: Path) -> bool:
+        """Tell Plex that a folder changed, and keep it for the pages.
+
+        Args:
+            folder: The media folder.
+
+        Returns:
+            Whether Plex took it.
+        """
+        changed.append(folder)
+        return plex is not None and plex.changed(folder)
+
     services = build_app_services(config, settings, event_bus=event_bus)
     try:
         with job_boundary(
@@ -89,7 +106,7 @@ def run(
                     journal=build_engine_ports(config).destruction,
                 ),
                 writer_runs=lambda: hold.excludes(writer()),
-                told_plex=plex.changed if plex is not None else lambda _folder: False,
+                told_plex=_told_plex,
                 episode_images=EpisodeImages(plex, services.app_store.owed, config, clock=clock, sleep=sleep)
                 if plex is not None
                 else None,
@@ -97,6 +114,7 @@ def run(
                 clock=clock,
                 sleep=sleep,
             ).run()
+            _tell_the_pages(config, app_context.event_bus, len(changed))
             looked = services.app_store.owed.looked_at(OwedKindId.TRAILER)
             if counts["obtained"] or (looked is not None and looked >= started):
                 say_trailers_came(services.app_store.tunnels)
@@ -109,3 +127,23 @@ def run(
     if row is not None:
         row.record_counts(counts)
     return JobResult(0, counts)
+
+
+def _tell_the_pages(config: Config, event_bus: EventBus, changed: int) -> None:
+    """Have the index hold what the pass put in the folders, then tell the pages that show it.
+
+    The images wait beside the index: the supervisor applies them each hour, and a poster obtained was drawn then.
+
+    Args:
+        config: Loaded configuration.
+        event_bus: Hears what the job emits.
+        changed: How many folders the pass changed.
+    """
+    from personalscraper.dispatch.post_maintenance import drain_outbox  # noqa: PLC0415 — loads only when the job runs
+
+    try:
+        changed += drain_outbox(config)
+    except sqlite3.Error as exc:  # a scan holds the index: the supervisor applies them, and tells
+        log.info("owed.index_told_later", error=str(exc))
+    if changed:
+        event_bus.emit(LibraryEpisodesCorrected(source="app.jobs.owed_retry", files=changed))

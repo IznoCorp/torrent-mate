@@ -72,6 +72,7 @@ from personalscraper.indexer.destructive_journal import (
     PARTIAL_PREFIX,
     AppDestructionJournal,
 )
+from personalscraper.indexer.events import LibraryEpisodesCorrected
 from personalscraper.lock import (
     acquire_tunnel_lock,
     library_folders_lock,
@@ -407,6 +408,7 @@ class Quarantine:
                 raise AppConflict("What is kept cannot be listed.", code=RefusalCode.LIBRARY_FOLDER_UNREADABLE) from exc
         self._bus.emit(StagingChanged(media_id=entry_id))
         if done.back:
+            self._bus.emit(LibraryEpisodesCorrected(source="app.tunnels.quarantine", files=len(done.back)))
             # Plex keeps the images it read: the one given back would not show over the one it replaced.
             self._told_plex(folder)
         log.info(
