@@ -142,6 +142,9 @@ class LeftKept(StrEnum):
     NAMES_ANOTHER = "names_another"
     #: It is an episode's, and the folder holds no video of that episode any more: beside none, nothing would read it.
     EPISODE_GONE = "episode_gone"
+    #: It is an episode's of which the folder holds several videos, or a special whose words are not its own: nothing
+    #: says which one it goes beside, and the wrong one's own file would give way to it.
+    EPISODE_UNSURE = "episode_unsure"
     #: The disk refused its move, or the journal its line: it is where it was.
     NOT_MOVED = "not_moved"
 
@@ -1090,6 +1093,9 @@ def _held_back(names: Iterable[str], kind: str, videos: Sequence[Path], *, same:
         elif kind == "tvshow" and _episode_gone(name, videos):
             log.warning("former_files.episode_gone", file=name)
             held.append((name, LeftKept.EPISODE_GONE))
+        elif kind == "tvshow" and _episode_unsure(name, videos):
+            log.warning("former_files.episode_unsure", file=name)
+            held.append((name, LeftKept.EPISODE_UNSURE))
     return held
 
 
@@ -1211,6 +1217,23 @@ def _episode_gone(name: str, videos: Sequence[Path]) -> bool:
     )
 
 
+def _episode_unsure(name: str, videos: Sequence[Path]) -> bool:
+    """Whether a kept file is an episode's, and nothing says which of the show's videos of that number it goes beside.
+
+    Args:
+        name: The name it had.
+        videos: The show's episodes now.
+
+    Returns:
+        True when it is.
+    """
+    path = PurePosixPath(name)
+    if len(path.parts) != 2 or _is_trailers(path.parts[0]) or _video_today(path, videos) is not None:
+        return False
+    numbers = _episode_numbers(path.name)
+    return numbers is not None and any(_episode_numbers(one.name) == numbers for one in videos)
+
+
 def _beside_video(path: PurePosixPath) -> tuple[str, str]:
     """Tell the video an episode's file was beside, from its name.
 
@@ -1267,13 +1290,24 @@ def _video_today(path: PurePosixPath, videos: Sequence[Path]) -> Path | None:
         videos: The show's episodes now.
 
     Returns:
-        The one it was beside when it is still there, else the one of its episode; ``None`` when there is none.
+        The one it was beside when it is still there, else the one of its episode; ``None`` when there is none, or
+        several. A special's is the one of its words: its number names no one special.
     """
+    from personalscraper.scraper.episode_manager import may_be_another_special  # noqa: PLC0415 — idem
+
     stem, _ending = _beside_video(path)
     numbers = _episode_numbers(path.name)
     same = [one for one in videos if one.parent.name == path.parts[0] and fold_text(one.stem) == fold_text(stem)]
-    alike = [one for one in videos if numbers is not None and _episode_numbers(one.name) == numbers]
-    return next(iter([*same, *alike]), None)
+    if same:
+        return same[0]
+    alike = [
+        one
+        for one in videos
+        if numbers is not None
+        and _episode_numbers(one.name) == numbers
+        and not may_be_another_special(one.name, f"{stem}{one.suffix}")
+    ]
+    return alike[0] if len(alike) == 1 else None
 
 
 def may_be_kept(name: str) -> bool:

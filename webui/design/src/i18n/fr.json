@@ -2749,6 +2749,8 @@
         "formerRight": "Ces fichiers sont ceux d'un dossier de la médiathèque : votre compte peut les rendre, pas les supprimer.",
         "episodeGone_one": "{{count}} fichier reste gardé : son épisode n'est plus dans le dossier.",
         "episodeGone_other": "{{count}} fichiers restent gardés : leurs épisodes ne sont plus dans le dossier.",
+        "episodeUnsure_one": "{{count}} fichier reste gardé : rien ne dit de quelle vidéo de son numéro il est.",
+        "episodeUnsure_other": "{{count}} fichiers restent gardés : rien ne dit de quelle vidéo de leur numéro ils sont.",
         "notMoved_one": "{{count}} fichier n'a pas pu être déplacé : il est toujours gardé. Vérifiez son disque, puis rendez-le à nouveau.",
         "notMoved_other": "{{count}} fichiers n'ont pas pu être déplacés : ils sont toujours gardés. Vérifiez leur disque, puis rendez-les à nouveau."
       },
@@ -5452,6 +5454,7 @@
       "returnKept": {
         "names_another": "« {{title}} » : les fichiers qui nomment l'ancien média restent gardés. Tout le reste est de retour dans le dossier.",
         "episode_gone": "« {{title}} » : des images d'épisodes qui ne sont plus dans le dossier restent gardées. Tout ce qui pouvait revenir est de retour dans le dossier.",
+        "episode_unsure": "« {{title}} » : des images d'épisodes restent gardées, car rien ne dit de quelle vidéo de leur numéro elles sont. Tout ce qui pouvait revenir est de retour dans le dossier.",
         "not_moved": "« {{title}} » : tous les fichiers n'ont pas pu être déplacés. La quarantaine montre ceux qu'elle garde encore ; vérifiez leur disque, puis rendez-les à nouveau."
       }
     },

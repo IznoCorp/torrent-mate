@@ -7332,9 +7332,10 @@
                             "enum": [
                               "names_another",
                               "episode_gone",
+                              "episode_unsure",
                               "not_moved"
                             ],
-                            "description": "`names_another`: it names a medium the folder is not; `episode_gone`: it is an episode's whose video the folder does not hold any more; `not_moved`: the disk refused its move, or the journal its line"
+                            "description": "`names_another`: it names a medium the folder is not; `episode_gone`: it is an episode's whose video the folder does not hold any more; `episode_unsure`: it is an episode's and nothing says which of the folder's videos of that number it goes beside; `not_moved`: the disk refused its move, or the journal its line"
                           }
                         },
                         "required": [
@@ -19825,7 +19826,7 @@
               "string",
               "null"
             ],
-            "description": "on `kept`, a `LibraryDeletion` reason, or for `delete_quarantined` a `QuarantineKept`, or for `return_quarantined` why some of the files are still kept, the others being back (`not_moved`, else `episode_gone`, else `names_another`); on `refused`, a refusal code; on `interrupted`, `internal` when it failed on the way; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise"
+            "description": "on `kept`, a `LibraryDeletion` reason, or for `delete_quarantined` a `QuarantineKept`, or for `return_quarantined` why some of the files are still kept, the others being back (`not_moved`, else `episode_gone`, else `episode_unsure`, else `names_another`); on `refused`, a refusal code; on `interrupted`, `internal` when it failed on the way; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise"
           },
           "owedUntil": {
             "type": [

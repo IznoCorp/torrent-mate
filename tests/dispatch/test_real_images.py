@@ -666,3 +666,29 @@ def test_a_special_s_image_given_back_never_replaces_another_s(tmp_path: Path) -
 
     assert (library / _BRIDE_THUMB).read_bytes() == jpeg()
     assert (library / _OPENING_THUMB).read_bytes() == stand_in()
+
+
+@pytest.mark.parametrize("name", ["S00E03", "S00E03 - Episode 3", "Show.S00E03.1080p.WEB-GRP", "S00E03 - Opening"])
+def test_a_special_filed_again_under_its_very_name_keeps_its_real_image(tmp_path: Path, name: str) -> None:
+    """One name is one file, whatever it says: read as another special, its real image went with the backup."""
+    library = _folder(tmp_path / "library", {f"Saison 00/{name}.mkv": b"old", f"Saison 00/{name}-thumb.jpg": jpeg()})
+    staged = _folder(tmp_path / "staged", {f"Saison 00/{name}.mkv": b"new", f"Saison 00/{name}-thumb.jpg": stand_in()})
+
+    keep_real_images(staged, library)
+
+    assert (staged / f"Saison 00/{name}-thumb.jpg").read_bytes() == jpeg()
+
+    backup = _folder(tmp_path / "backup", {f"Saison 00/{name}-thumb.jpg": jpeg()})
+    (library / f"Saison 00/{name}-thumb.jpg").write_bytes(stand_in())
+    assert real_images.restore_real_images(backup, library, brought=real_images.images_brought(library))
+    assert (library / f"Saison 00/{name}-thumb.jpg").read_bytes() == jpeg()
+
+
+def test_a_special_s_image_moved_away_is_kept_at_a_doubt(tmp_path: Path) -> None:
+    """The one file of its number says other words, or none: the image may be of neither, and was thrown away."""
+    backup = _folder(tmp_path / "backup", {_BRIDE_THUMB: jpeg()})
+    library = _folder(tmp_path / "library", {"Saison 00/S00E02.mkv": b"which"})
+
+    assert real_images.restore_real_images(backup, library)
+
+    assert (library / _BRIDE_THUMB).read_bytes() == jpeg()

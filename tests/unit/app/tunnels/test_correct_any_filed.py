@@ -1012,6 +1012,67 @@ class TestTheWayBack:
         assert not list(medium.now.glob("Saison 01/*"))
         assert "Saison 01/S01E01 - Arrivals-thumb.jpg" in medium.kept()
 
+    def test_an_episode_s_image_follows_its_video_into_a_season_s_folder_renamed(
+        self, filed: Callable[[str], _Unrecorded]
+    ) -> None:
+        """« Saison 01 » became « Season 1 »: the image came back alone in a folder of the former name.
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = filed("tvshow")
+        medium.correct()
+        assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+        (medium.now / "Saison 01").rename(medium.now / "Season 1")
+        mine = medium.kept()["Saison 01/S01E01 - Arrivals-thumb.jpg"]
+
+        done = medium.give_back()
+
+        assert "Season 1/S01E01 - Arrivals-thumb.jpg" in done.back
+        assert (medium.now / "Season 1/S01E01 - Arrivals-thumb.jpg").read_bytes() == mine
+        assert not (medium.now / "Saison 01").exists()
+
+    @pytest.mark.parametrize("beside", [("The Bride", "Opening"), ("The Bride",), ("The Bride", "Opening", "Arrivals")])
+    def test_a_special_s_image_never_goes_beside_another_of_its_number(
+        self, filed: Callable[[str], _Unrecorded], beside: tuple[str, ...]
+    ) -> None:
+        """It took the first video of its number, whose own image gave way: it returns beside its own words, or stays.
+
+        Args:
+            filed: What files a medium.
+            beside: The words of the specials of that number the folder holds now.
+        """
+        medium = filed("tvshow")
+        specials = medium.folder / "Saison 00"
+        specials.mkdir()
+        mine, theirs = (jpeg(size=(90, 60), comment=one) for one in (b"mine", b"theirs"))
+        (specials / "S00E02 - Arrivals.mkv").write_bytes(b"special")
+        (specials / "S00E02 - Arrivals-thumb.jpg").write_bytes(mine)
+        (specials / "S00E02 - Arrivals.nfo").write_text("<episodedetails><title>Arrivals</title></episodedetails>")
+        medium.index(medium.folder)
+        medium.correct()
+        assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+        kept = "Saison 00/S00E02 - Arrivals-thumb.jpg"
+        assert medium.kept()[kept] == mine
+        now = medium.now / "Saison 00"
+        for one in list(now.iterdir()):
+            one.unlink()
+        for words in beside:
+            (now / f"S00E02 - {words}.mkv").write_bytes(words.encode())
+            (now / f"S00E02 - {words}-thumb.jpg").write_bytes(theirs)
+
+        done = medium.give_back()
+
+        others = [one for one in beside if one != "Arrivals"]
+        assert all((now / f"S00E02 - {one}-thumb.jpg").read_bytes() == theirs for one in others)
+        if "Arrivals" in beside:
+            assert kept in done.back
+            assert (now / "S00E02 - Arrivals-thumb.jpg").read_bytes() == mine
+        else:
+            assert dict(done.kept)[kept] == LeftKept.EPISODE_UNSURE
+            assert medium.kept()[kept] == mine
+            assert len(list(now.glob("*-thumb.jpg"))) == len(beside)
+
     @pytest.mark.parametrize(
         ("kept", "today", "goes_to"),
         [

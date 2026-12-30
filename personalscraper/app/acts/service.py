@@ -859,7 +859,7 @@ class HandActs:
                 given = self._quarantine.give_back(actor, said["entry"], seen=said["state"])
             left = {why for _, why in given.kept}
             # A FILE THE DISK REFUSED IS THE ONE TO SAY, then one with no episode left: a sheet stays by design.
-            order = (LeftKept.NOT_MOVED, LeftKept.EPISODE_GONE, LeftKept.NAMES_ANOTHER)
+            order = (LeftKept.NOT_MOVED, LeftKept.EPISODE_GONE, LeftKept.EPISODE_UNSURE, LeftKept.NAMES_ANOTHER)
             why = next((one for one in order if one in left), None)
             return ActEnd(ActResult.DONE) if why is None else ActEnd(ActResult.KEPT, why.value)
         return self._perform_staged(actor, act, begin)

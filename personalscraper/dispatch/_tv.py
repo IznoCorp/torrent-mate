@@ -365,7 +365,7 @@ def purge_episode_conflicts(
     covers (row 645): a double episode ``S01E01E02`` or a season pack ``S02E01-E10`` met by a
     single ``S01E01`` stays, or its other episodes would be in no copy once the backup is cleared.
 
-    For season 0 the number is not the key: a special is moved only when a staged one says the same words
+    For season 0 the number is not the key: a special is moved only when a staged one that is filed says the same words
     (:mod:`personalscraper.dispatch.specials`), and what lies beside it only with it.
 
     On rsync failure ``restore_merge_backup`` puts the moved files
@@ -433,7 +433,7 @@ def purge_episode_conflicts(
                 src_filenames_for_keys.setdefault((s, e), set()).add(f.name)
 
         filed = list(dest_season.iterdir())
-        staged_videos = videos_of(src_season.iterdir())
+        staged_videos = videos_of(f for f in src_season.iterdir() if not is_unplaced(f.relative_to(source), leave))
         for f in filed:
             if not f.is_file():
                 continue

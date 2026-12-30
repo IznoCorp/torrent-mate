@@ -500,6 +500,10 @@ def _contents(folder: Path) -> dict[str, str]:
             {"Saison 00/S00E02 - The Bride.mkv": "S00E02 - the bride!.mkv"},
         ),
         (
+            ("Saison 00/S00E02.mkv", "S00E02.mkv"),
+            {"Saison 00/S00E02.mkv": "Saison 00/S00E02.mkv", "Saison 00/S00E02 - The Bride.mkv": "S00E02.mkv"},
+        ),
+        (
             ("S00E02 - The Bride.mkv", "S00E02 - the bride!.mkv"),
             {"Saison 00/S00E02 - The Bride.mkv": "S00E02 - the bride!.mkv"},
         ),
@@ -508,7 +512,15 @@ def _contents(folder: Path) -> dict[str, str]:
             {"Saison 01/S01E01 - A Study in Pink.mkv": "S01E01 - Another.mkv"},
         ),
     ],
-    ids=["two-at-the-root", "one-filed", "a-doubt", "one-filed-again", "twice-at-the-root", "an-ordinary-episode"],
+    ids=[
+        "two-at-the-root",
+        "one-filed",
+        "a-doubt",
+        "one-filed-again",
+        "one-name-two-sizes",
+        "twice-at-the-root",
+        "an-ordinary-episode",
+    ],
 )
 def test_a_special_is_replaced_only_by_one_of_its_words(
     scraper: Scraper, tmp_path: Path, videos: tuple[str, ...], after: dict[str, str]
@@ -534,7 +546,9 @@ def test_a_special_is_replaced_only_by_one_of_its_words(
         ("S00E02 - The Bride.mkv", "S00E02 - the  bride !.avi", False),
         ("S00E02 - The Bride.mkv", "Show.S00E02.1080p.mkv", True),
         ("Show.S00E02.1080p.mkv", "Show.S00E02.720p.mkv", True),
-        ("S00E02 - Episode 2.mkv", "S00E02 - Episode 2.mkv", True),
+        ("S00E02.mkv", "S00E02.mkv", False),
+        ("S00E02.mkv", "S00E02.mp4", True),
+        ("S00E02 - Episode 2.mkv", "s00e02 - episode 2.mkv", False),
         ("S00E01-E02 - Opening.mkv", "S00E01E02 - opening.mkv", False),
         ("S00E01-E02 - Opening.mkv", "S00E01-E02 - Ending.mkv", True),
         ("S00E01 - \u6700\u7d42\u56de.mkv", "S00E01 - \u524d\u7de8.mkv", True),

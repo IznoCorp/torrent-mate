@@ -66,8 +66,7 @@ def replaced_by(filed: str, staged: Collection[str]) -> bool:
     """
     covered = _covered_episodes(filed)
     return bool(covered) and any(
-        set(covered or ()) <= set(_covered_episodes(one) or ())
-        and (fold_text(filed) == fold_text(one) or not may_be_another_special(filed, one))
+        set(covered or ()) <= set(_covered_episodes(one) or ()) and not may_be_another_special(filed, one)
         for one in staged
     )
 
@@ -104,11 +103,7 @@ def another_beside(special: str, filed: Collection[str]) -> tuple[str, ...]:
     covered = set(_covered_episodes(special) or ())
     return tuple(
         sorted(
-            one
-            for one in filed
-            if covered & set(_covered_episodes(one) or ())
-            and fold_text(one) != fold_text(special)
-            and may_be_another_special(special, one)
+            one for one in filed if covered & set(_covered_episodes(one) or ()) and may_be_another_special(special, one)
         )
     )
 

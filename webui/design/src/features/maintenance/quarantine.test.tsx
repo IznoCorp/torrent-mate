@@ -203,6 +203,7 @@ describe("giving a corrected folder its files back", () => {
       kept: [
         { name: "movie.nfo", reason: "names_another" }, { name: "trailer.mp4", reason: "not_moved" },
         ...["1", "2"].map((one) => ({ name: `Saison 01/S01E0${one}-thumb.jpg`, reason: "episode_gone" })),
+        { name: "Saison 00/S00E02 - A-thumb.jpg", reason: "episode_unsure" },
       ],
     };
     askToReturn(kept);
@@ -211,6 +212,8 @@ describe("giving a corrected folder its files back", () => {
     expect(seen.toasts.at(-1)).toContain("1 fichier n'a pas pu être déplacé"); // french-ok: the words of the catalogue
     // french-ok: the words of the catalogue
     expect(seen.toasts.at(-1)?.replace(/\u00a0/g, " ")).toContain("2 fichiers restent gardés : leurs épisodes ne sont plus dans le dossier");
+    // french-ok: the words of the catalogue
+    expect(seen.toasts.at(-1)?.replace(/\u00a0/g, " ")).toContain("1 fichier reste gardé : rien ne dit de quelle vidéo de son numéro il est");
     expect(seen.toasts.at(-1)).toContain("1 fichier reste gardé"); // french-ok: the words of the catalogue
   });
 

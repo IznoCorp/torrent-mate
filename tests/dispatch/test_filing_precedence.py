@@ -31,7 +31,7 @@ from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.config import Settings
 from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.event_bus import Event, EventBus
-from personalscraper.dispatch import _item, _transfer
+from personalscraper.dispatch import _item, _transfer, _tv
 from personalscraper.dispatch._types import DispatchResult
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.events import ItemDispatched
@@ -1296,3 +1296,20 @@ def test_a_special_is_filed_where_its_show_s_folder_is_gone(config: Config, disk
     assert result.action in ("moved", "merged"), result.reason
     assert result.destination is not None
     assert _specials_in(result.destination) == {f"{_OPENING}.mkv": b"opening"}
+
+
+def test_a_library_special_stays_when_the_staged_one_of_its_words_is_not_filed(tmp_path: Path) -> None:
+    """The release kept back in the staging sent the library's special away, and nothing took its place."""
+    source = _folder(
+        tmp_path / "staging",
+        "Silo (2023)",
+        {f"{_SPECIALS}/S00E02 - the bride.mkv": b"left", f"{_SPECIALS}/{_OPENING}.mkv": b"opening"},
+    )
+    library = _folder(tmp_path / "library", "Silo (2023)", {f"{_SPECIALS}/{_BRIDE}.mkv": b"bride"})
+    leave = frozenset({Path(_SPECIALS) / "S00E02 - the bride.mkv"})
+
+    impact = _item._merge_impact(source, library, leave)
+    _tv.purge_episode_conflicts(source, library, tmp_path / "backup", leave)
+
+    assert impact == ([], frozenset())
+    assert _specials_in(library) == {f"{_BRIDE}.mkv": b"bride"}

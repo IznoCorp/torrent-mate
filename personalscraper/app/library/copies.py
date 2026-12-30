@@ -36,7 +36,7 @@ from personalscraper.core.units import ByteSize
 from personalscraper.indexer.duplicates import IndexCopy, IndexFile
 from personalscraper.indexer.library_view import audio_language
 from personalscraper.indexer.release_linker import parse_episode_span
-from personalscraper.scraper.episode_manager import may_be_another_special
+from personalscraper.scraper.episode_manager import is_untitled_special, may_be_another_special
 
 __all__ = [
     "CopyReport",
@@ -885,7 +885,10 @@ def _specials_apart(copies: Sequence[CopyReport]) -> str | None:
             for copy in copies[1:]
             for one in copy.files
             if one.episode is not None
-            and may_be_another_special(PurePosixPath(first[one.episode]).name, PurePosixPath(one.name).name)
+            and (
+                may_be_another_special(PurePosixPath(first[one.episode]).name, PurePosixPath(one.name).name)
+                or is_untitled_special(PurePosixPath(one.name).name)
+            )
         ),
         None,
     )

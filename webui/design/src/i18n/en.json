@@ -2749,6 +2749,8 @@
         "formerRight": "These files are those of a library folder: your account may give them back, not delete them.",
         "episodeGone_one": "{{count}} file is still kept: its episode is no longer in the folder.",
         "episodeGone_other": "{{count}} files are still kept: their episodes are no longer in the folder.",
+        "episodeUnsure_one": "{{count}} file is still kept: nothing says which video of its number it belongs to.",
+        "episodeUnsure_other": "{{count}} files are still kept: nothing says which videos of their numbers they belong to.",
         "notMoved_one": "{{count}} file could not be moved: it is still kept. Check its disk, then give it back again.",
         "notMoved_other": "{{count}} files could not be moved: they are still kept. Check their disk, then give them back again."
       },
@@ -5452,6 +5454,7 @@
       "returnKept": {
         "names_another": "“{{title}}”: the files that name the former medium are still kept. All the rest is back in the folder.",
         "episode_gone": "“{{title}}”: images of episodes no longer in the folder are still kept. All that could return is back in the folder.",
+        "episode_unsure": "“{{title}}”: episode images are still kept, as nothing says which video of their number they belong to. All that could return is back in the folder.",
         "not_moved": "“{{title}}”: not every file could be moved. The quarantine shows those it still keeps; check their disk, then give them back again."
       }
     },

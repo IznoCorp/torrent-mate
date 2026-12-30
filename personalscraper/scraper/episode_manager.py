@@ -443,8 +443,9 @@ def may_be_another_special(one: str, other: str) -> bool:
     """Whether two files of one number may be two different specials: neither may then be taken for a copy.
 
     NOBODY NUMBERS THE SPECIALS ALIKE: for season 0 one number is not one episode. Every step that replaces a video, or
-    removes one as a copy, asks this first. Two specials are copies only when both names say the same words; a name that
-    says none is a doubt, and a doubt never deletes a video. An ordinary episode is its number.
+    removes one as a copy, asks this first. ONE NAME IS ONE FILE, whatever it says: that is answered before the words.
+    Two names are copies only when both say the same words; one that says none is a doubt, and a doubt never deletes a
+    video. An ordinary episode is its number.
 
     Args:
         one: A file's name.
@@ -453,11 +454,28 @@ def may_be_another_special(one: str, other: str) -> bool:
     Returns:
         ``True`` when either is a special and the words of both are not known to be the same.
     """
+    if fold_text(one) == fold_text(other):
+        return False
     numbers = [_extract_season_episode(name) for name in (one, other)]
     if all(season != 0 for season, _ in numbers):
         return False
     said = [_words_of_special(name, episode or 0) for name, (_, episode) in zip((one, other), numbers, strict=True)]
     return said[0] is None or said[1] is None or _one_spelling(said[0]) != _one_spelling(said[1])
+
+
+def is_untitled_special(name: str) -> bool:
+    """Whether a file is a special whose name says no words: two of that one name may still be two specials.
+
+    Asked where both files can stay: at the filing, a folder holds one file of a name.
+
+    Args:
+        name: The file's name.
+
+    Returns:
+        Whether it is.
+    """
+    season, episode = _extract_season_episode(name)
+    return season == 0 and _words_of_special(name, episode or 0) is None
 
 
 def bears_title(name: str, title: str) -> bool:

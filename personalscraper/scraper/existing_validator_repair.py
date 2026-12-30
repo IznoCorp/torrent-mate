@@ -16,6 +16,7 @@ from personalscraper.scraper.episode_manager import (
     _episode_facts,
     episode_file_stem,
     episode_name_span,
+    is_untitled_special,
     may_be_another_special,
     own_special_title,
 )
@@ -183,7 +184,7 @@ def group_by_words(files: list[Path]) -> list[list[Path]]:
             alike.append(file)
     # One that says its title is filed before one that would be given that title by its number alone. A name that says
     # none is the only one not even known to be a copy of itself.
-    return sorted(groups, key=lambda group: may_be_another_special(group[0].name, group[0].name))
+    return sorted(groups, key=lambda group: is_untitled_special(group[0].name))
 
 
 def _dedup_and_move_root_episode(

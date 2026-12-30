@@ -68,6 +68,7 @@ from personalscraper.scraper.episode_manager import (
     LEFT_BY_A_RENAME,
     _extract_season_episode,
     create_season_dirs,
+    is_untitled_special,
     match_episode_files,
     may_be_another_special,
     rename_episodes,
@@ -243,7 +244,7 @@ class ExistingValidatorMixin:
             for key, copies in root_copies.items():
                 for filed in organized_files[key] if key[0] == 0 else organized_files[key][-1:]:
                     # A special of other words is another one: it is filed beside, never in its place.
-                    alike = [one for one in copies if not may_be_another_special(filed.name, one.name)]
+                    alike = [one for one in copies if not _another_special(filed, one)]
                     # Only the newest root copy replaces the organised one, once (R-3): the listing order is no
                     # date, and a second replace would set aside the copy just filed. The others stay at the root.
                     newest = _newest_root_copy(alike) if alike else None
@@ -293,7 +294,7 @@ class ExistingValidatorMixin:
             key = (int(m.group(1)), int(m.group(2)))
             if key in organized:
                 beside = _filed_specials(show_dir, *key) if key[0] == 0 else []
-                if not beside or any(not may_be_another_special(one.name, f.name) for one in beside):
+                if not beside or any(not _another_special(one, f) for one in beside):
                     continue
                 _say_kept_beside(f, beside, reasons)
             root_new.setdefault(key, []).append(f)
@@ -764,6 +765,29 @@ def _filed_specials(show_dir: Path, season: int, episode: int) -> list[Path]:
     )
 
 
+def _another_special(filed: Path, root_file: Path) -> bool:
+    """Whether a root file may be another special than one filed under its number.
+
+    Both can stay here, one at the root and one in its season: of two files of one name that says no words, only those
+    of one size are taken for copies.
+
+    Args:
+        filed: The one filed.
+        root_file: The one at the root.
+
+    Returns:
+        Whether it may; ``True`` when a size cannot be read.
+    """
+    if may_be_another_special(filed.name, root_file.name):
+        return True
+    if not is_untitled_special(filed.name):
+        return False
+    try:
+        return filed.stat().st_size != root_file.stat().st_size
+    except OSError:
+        return True
+
+
 def _say_kept_beside(special: Path, beside: list[Path], reasons: list[StepReason] | None) -> None:
     """Say that a special stays beside those of its number: their words are not the same.
 
@@ -861,7 +885,7 @@ def _replace_organised_episode(
     from personalscraper.process._journal import journaled  # noqa: PLC0415 — process imports the scraper
 
     old_covered, root_covered = _covered_episodes(old_file.name), _covered_episodes(root_file.name)
-    if may_be_another_special(old_file.name, root_file.name):
+    if _another_special(old_file, root_file):
         log.warning("special_kept_beside_another", kept=old_file.name, filed=root_file.name)
         return False
     # An empty coverage of the organised episode is a name no reader parses: what it holds is unknown, so
