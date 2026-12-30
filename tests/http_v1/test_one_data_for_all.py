@@ -161,7 +161,11 @@ def _pose(config: Config, services: AppServices) -> None:
         store.seed.mark_breached(owed, 500)
         store.seed.mark_absent(owed, 500)
         store.suggestions.replace_deck(
-            [SuggestionRow("tmdb", "42", "movie", "An Invented Film", 2020, 7.0, None, "similar_to_owned", "tmdb:603", 1)]
+            [
+                SuggestionRow(
+                    "tmdb", "42", "movie", "An Invented Film", 2020, 7.0, None, "similar_to_owned", "tmdb:603", 1
+                )
+            ]
         )
     movies = folder_name(next(one for one in config.staging_dirs if one.file_type == "movie"))
     folder = config.paths.staging_dir / movies / "Dune (2021)"
@@ -229,7 +233,8 @@ def _items(body: Any, at: str = "") -> set[tuple[str, str]]:
         The items.
     """
     if isinstance(body, dict):
-        return {one for key, value in body.items() for one in _items(value, f"{at}.{key}")}
+        # ``keptGoingBy`` leaves its own reader out: whom it names is one of ``requesters``, which the Admin reads.
+        return {one for key, value in body.items() if key != "keptGoingBy" for one in _items(value, f"{at}.{key}")}
     if not isinstance(body, list):
         return set()
     found: set[tuple[str, str]] = set()

@@ -659,9 +659,7 @@ class Suggestions:
         ref = media_ref_of(row.provider, row.provider_id, row.external_ids)
         if ref is None:
             return False
-        return any(
-            _stands(f) and self._asks(actor, store, f) for f in store.follow.find_all_by_ref(ref, kind=row.kind)
-        )
+        return any(_stands(f) and self._asks(actor, store, f) for f in store.follow.find_all_by_ref(ref, kind=row.kind))
 
     def _asks(self, actor: Actor, store: AcquireStore, row: FollowedSeries) -> bool:
         """Whether the reader is one of a follow's own requesters.

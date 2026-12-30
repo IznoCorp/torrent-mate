@@ -194,6 +194,7 @@ function sharedWithOthers(title: string): boolean {
 }
 
 // Why a follow nothing identifies is refused, in the problem body's own words.
+const NOT_ASKED = "that account is not among the follow's requesters";
 const NO_QUALITY = "this role does not choose the quality of an acquisition";
 const NO_IDENTITY = "a follow with no provider identity has no sheet";
 
@@ -357,6 +358,8 @@ export function acquisitionRoutes(): MockRoute[] {
         // A REQUEST DROPPED WHERE A FOLLOW STANDS would end the follow: refused, as the server does.
         if (request.query.get("requestOnly") === "1") return refused(CONFLICT, NOW_FOLLOWED, "acquisition.now_followed");
         const title = standing.title;
+        // A FOLLOW THE CALLER NEVER ASKED FOR IS NOT ITS OWN TO LEAVE, whatever its role pilots.
+        if (!requestersOf(title).some((one) => one.id === signedInId())) return refused(FORBIDDEN, NOT_ASKED, "acquisition.not_requester");
         // A FOLLOW OTHERS ASKED FOR TOO STAYS FOR THEM: the caller alone
         // leaves its requesters; it goes with its last one (round 9 Q16).
         if (requestersOf(title).length > 1

@@ -24,7 +24,7 @@ import { HELD, quietWhenCancelled, read, sharedQueryClient } from "../../lib/que
 import type { Schemas } from "../../lib/contract-schemas";
 import { keptReason } from "../../lib/kept-reason";
 import { sayQueued, sayQueuedMany } from "../../lib/queued-acts";
-import { broughtTitles, dialog, followedTitles, readFollowedTitles, searchScheduled, stopFollow, toast, redraw } from "../../lib/shell-doors";
+import { broughtTitles, dialog, followedTitles, othersFollowing, readFollowedTitles, searchScheduled, stopFollow, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { deleteLibraryItems, libraryIncompleteQuery, type LibraryDeletion } from "./queries";
 import { currentPathname, currentSearch, go } from "../../lib/navigate";
@@ -568,6 +568,12 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
   const broughtNow = broughtTitles?.() ?? [];
   const brought = followed.filter((title) => followedAs(broughtNow, title) !== undefined);
   const comesBack = brought.length < followed.length;
+  // A FOLLOW OTHERS HOLD TOO IS NOT STOPPED BY A DELETION (operator, 2026-12-30): each leaves it alone, and what is
+  // deleted is searched again for them. Said by its name, and « et arrêter le suivi » is not offered. // french-ok: the button's words
+  const shared = followed.flatMap((title) => {
+    const names = othersFollowing?.(followedAs(followingNow, title) ?? title) ?? null;
+    return names === null ? [] : [say("followedByOthers", { title, names })];
+  });
   // A MEDIUM ONE OF WHOSE FOLDERS STAYS WAS MEASURED WITH IT: its figures are not what goes, and none is stated.
   const counts = going.map((one) => ((verdictOf(one)?.foldersOfAnotherMedium.length ?? 0) > 0 ? null : filesOf(one, measured)));
   const files = counts.reduce<number>((total, count) => total + (count ?? 0), 0);
@@ -649,6 +655,7 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
         ...(comesBack ? [searched()] : []),
         ...(brought.length === 0 ? []
           : [say(comesBack ? "followedBroughtNamed" : "followedBrought", { count: brought.length, titles: brought.join(", ") })]),
+        ...shared,
       ].join(" "),
     });
 
@@ -684,13 +691,13 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
     }, control, asideToo && coming !== null ? settable(coming) : []);
   const actions: DialogDescriptor["actions"] = [];
   if (followed.length > 0) {
-    actions.push({
+    if (shared.length === 0) actions.push({
       text: say("deleteAndStop"),
       tone: "danger",
       run: removeSaying(say("followStopped"), true),
     });
     // NO FOLLOW IS KEPT THAT ENDS WITH ITS FILM: the choice is offered only where one stays.
-    if (comesBack) actions.push({ text: say("deleteAndKeep"), run: removeSaying(say("followKept")) });
+    if (comesBack || shared.length > 0) actions.push({ text: say("deleteAndKeep"), run: removeSaying(say("followKept")) });
   } else {
     actions.push({ text: say("delete"), tone: "danger", run: removeSaying() });
   }

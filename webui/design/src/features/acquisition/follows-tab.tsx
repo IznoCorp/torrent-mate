@@ -20,7 +20,10 @@ import { escapeHtml, svgIcon } from "../../lib/markup-text";
 import { dayOf } from "../../lib/clock";
 import { useRights } from "../../lib/account";
 import { actOffered, offeredFeet } from "./act-rights";
-import { FOLLOW_KEY, carriedId } from "../../lib/act-ids";
+import { followedByOthers, followedWith } from "../../lib/co-followers";
+import { ownPauses } from "./follow-pause";
+import { joinAct } from "./join-follow";
+import { FOLLOW_KEY, carriedId, idOffered } from "../../lib/act-ids";
 import { followKeyOf } from "../../lib/follow-key";
 import { identityAttributes, providerAddress } from "../../lib/held-identity";
 import { mediumAddress } from "../../lib/medium-address";
@@ -107,7 +110,10 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
     return day === null ? null : t("screens.acquisition.nextEpisodeOn", { date: day });
   };
 
-  const descriptorOf = (follow: Follow, showStatus: boolean) => ({
+  const descriptorOf = (follow: Follow, showStatus: boolean) => {
+    const theirs = followedByOthers(follow, rights);
+    const together = followedWith(follow, rights);
+    return {
     title: follow.title,
     ids: follow.ids,
     // The row draws the poster the follow carries; without it the card falls
@@ -173,10 +179,14 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
         follow.subtitlesAccepted === true ? t("surfaces.card.subtitlesAccepted") : null,
         follow.profileOverride === undefined ? null : t("surfaces.card.profileOverridden"),
         nextEpisodeOf(follow),
+        // WHO FOLLOWS IT, where it is not the account alone.
+        theirs !== null ? t("surfaces.card.followedBy", { names: theirs })
+          : together !== null ? t("surfaces.card.followedWith", { names: together }) : null,
       ]
         .filter(Boolean)
         .join(" · ") || undefined,
-  });
+    };
+  };
 
   // THE WAY OUT OF A SEARCH THAT REFUSED EVERY RELEASE, one tap away (row 857): the setting where a cost limit of the
   // configuration did, his profile where one of its demands did — the profile lifts no ceiling.
@@ -194,6 +204,17 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
       : undefined;
   };
 
+  // A FOLLOW OF SOMEBODY ELSE'S IS FOLLOWED TOO from its own row (operator, 2026-12-30), beside its way out.
+  const feetOf = (follow: Follow): MediumCardFoot[] => {
+    const act = followedByOthers(follow, rights) === null || !idOffered(followKeyOf(follow)) ? null : joinAct(follow);
+    const wayOut = wayOutOf(follow);
+    return [
+      ...(act === null ? [] : [{ label: act.text, solid: true, attributes: Object.fromEntries(
+        Object.entries(act.target ?? {}).map(([key, value]) => [`data-${key}`, String(value)])) }]),
+      ...(wayOut === undefined ? [] : [wayOut]),
+    ];
+  };
+
   const rowOf = (follow: Follow, showStatus: boolean) => {
     const offered = (verb: string, markup: string) => (actOffered(verb, follow, rights) ? markup : "");
     const title = escapeHtml(follow.title);
@@ -207,9 +228,12 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
     const pauseLabel = paused
       ? "screens.acquisition.swipeResume"
       : follow.kind === "movie" ? "screens.acquisition.swipeStopSearching" : "screens.acquisition.swipePause";
+    // ITS OWN PAUSE, where others follow it too: the one for everybody is in its panel.
+    const [own] = ownPauses(follow, rights);
+    const ownMarkup = own === undefined ? null : keyed("pause-own", `<button class="${swipeAction({ tone: "pause" })}" data-part="swipe/action" data-action="pause" data-swipeact="pause-own" data-pause-own="${escapeHtml(String(own.target?.["pause-own"] ?? ""))}" data-${FOLLOW_KEY}="${key}">${svgIcon(follow.ownPaused === true ? icons.play : icons.pause)}${t(follow.ownPaused === true ? "screens.acquisition.swipeResumeOwn" : "screens.acquisition.swipePauseOwn")}</button>`);
     return swipeRowMarkup(
-      mediumCardMarkup(descriptorOf(follow, showStatus), offeredFeet(wayOutOf(follow), follow, rights)),
-      keyed("pause", `<button class="${swipeAction({ tone: "pause" })}" data-part="swipe/action" data-action="pause" data-swipeact="pause" data-pause="${title}" data-${FOLLOW_KEY}="${key}">${svgIcon(paused ? icons.play : icons.pause)}${t(pauseLabel)}</button>`)
+      mediumCardMarkup(descriptorOf(follow, showStatus), offeredFeet(feetOf(follow), follow, rights)),
+      (ownMarkup ?? keyed("pause", `<button class="${swipeAction({ tone: "pause" })}" data-part="swipe/action" data-action="pause" data-swipeact="pause" data-pause="${title}" data-${FOLLOW_KEY}="${key}">${svgIcon(paused ? icons.play : icons.pause)}${t(pauseLabel)}</button>`))
         + keyed("remove", `<button class="${swipeAction({ tone: "remove" })}" data-part="swipe/action" data-action="remove" data-swipeact="remove" data-remove="${title}" data-${FOLLOW_KEY}="${key}">${svgIcon(icons.trash)}${t("screens.acquisition.swipeRemove")}</button>`),
       follow.status === "pending" || follow.status === "to_grab"
         ? keyed("search-again", `<button class="${swipeAction({ tone: "resume" })}" data-part="swipe/action" data-action="resume" data-swipeact="${SEARCH_AGAIN}" data-search-again="${title}" data-${FOLLOW_KEY}="${key}">${svgIcon(icons.refresh)}${t("screens.acquisition.swipeSearch")}</button>`)

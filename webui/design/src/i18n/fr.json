@@ -1373,6 +1373,8 @@
         "followKept": "Suivi en attente d'envoi"
       },
       "alreadyRequested": "Déjà demandé",
+      "followedBy": "Suivi par {{names}}",
+      "alreadyFollowedWith": "Déjà suivi, avec {{names}}",
       "alreadyFollowed": "Déjà suivi",
       "idChoice_one": "L'identifiant {{prov}} « {{typed}} » désigne un seul média : vérifiez que c'est le bon.",
       "idChoice_other": "L'identifiant {{prov}} « {{typed}} » désigne {{count}} médias : choisissez le bon.",
@@ -2452,6 +2454,8 @@
       "emptyOnlyPaused": "Seuls des suivis en pause correspondent.",
       "emptyAllPaused": "Tous les suivis sont en pause.",
       "emptyAllPausedBody": " Ils sont repliés plus bas, sous « En pause » : aucun n'est cherché tant qu'il n'est pas repris.",
+      "swipePauseOwn": "Pause pour moi",
+      "swipeResumeOwn": "Reprendre pour moi",
       "swipePause": "Pause",
       "swipeStopSearching": "Ne plus chercher",
       "swipeResume": "Reprendre",
@@ -3857,6 +3861,8 @@
       "subject": "l'identification de ce média"
     },
     "card": {
+      "followedBy": "suivi par {{names}}",
+      "followedWith": "suivi avec {{names}}",
       "subtitlesAccepted": "VOSTFR acceptée",
       "takenInstead": "Téléchargé : {{taken}}. Ce n'est pas le film demandé.",
       "wholeSeason": "Saison entière demandée pour {{episodes}}, faute d'autre release.",
@@ -4880,6 +4886,21 @@
       "series": "Série",
       "episodesSuffix": " épisodes",
       "resolve": "Résoudre →",
+      "followToo": "Suivre aussi",
+      "followedBy": "Suivi par {{names}}.",
+      "followedWith": "Vous le suivez avec {{names}}.",
+      "joinNote": "Le suivre aussi ne relance aucune recherche déjà faite : les recherches continuent tant que l'un de vous ne le met pas en pause.",
+      "joinWakes": "En pause pour ceux qui le suivent : si vous le suivez aussi, les recherches reprennent.",
+      "goesOnShow_one": "{{names}} la suit encore : les recherches continuent.",
+      "goesOnShow_other": "{{names}} la suivent encore : les recherches continuent.",
+      "goesOnFilm_one": "{{names}} le suit encore : les recherches continuent.",
+      "goesOnFilm_other": "{{names}} le suivent encore : les recherches continuent.",
+      "lastToPause": "Personne d'autre ne garde ce suivi actif : les recherches s'arrêtent.",
+      "leave": "Ne plus suivre",
+      "leaveFilm_one": "{{names}} le suit encore.",
+      "leaveFilm_other": "{{names}} le suivent encore.",
+      "leaveShow_one": "{{names}} la suit encore.",
+      "leaveShow_other": "{{names}} la suivent encore.",
       "offerFollow": "Suivre",
       "takeNow": "Récupérer maintenant",
       "complete": "Chercher ce qui manque",
@@ -5034,6 +5055,7 @@
           "nothingDeleted": "La nouvelle version n'a pas pu être mise en quarantaine : rien n'a été supprimé de la médiathèque. {{why}}"
         },
         "followedTextStopped": "La recherche automatique est arrêtée : sans action de votre part, ce qui est suivi sera re-téléchargé quand elle reprendra.",
+        "followedByOthers": "« {{title}} » est suivi par {{names}} aussi.",
         "deleteAndStop": "Supprimer et arrêter le suivi",
         "followStopped": "Le suivi est arrêté.",
         "deleteAndKeep": "Supprimer, garder le suivi",
@@ -5303,6 +5325,8 @@
     "follows": {
       "added": "« {{title}} » ajouté à votre liste — il apparaît en tête de « Suivis », marqué Nouveau.",
       "followed": "« {{title}} » ajouté à vos suivis — il apparaît en tête de « Suivis », marqué Nouveau.",
+      "joined": "Vous suivez aussi « {{title}} », avec {{names}}.",
+      "left": "Vous ne suivez plus « {{title}} ».",
       "resumed": "« {{title}} » réactivé.",
       "searchStopped": "« {{title}} » ne sera plus cherché.",
       "paused": "« {{title}} » mis en pause.",
@@ -5393,6 +5417,7 @@
     },
     "acquisitionSettings": {
       "paused": "Pause notée pour vous.",
+      "stopped": "Plus personne ne garde ce suivi actif : les recherches s'arrêtent.",
       "resumed": "Pause levée pour vous.",
       "refused": "Ce réglage a été refusé."
     },

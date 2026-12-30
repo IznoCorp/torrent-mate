@@ -27,7 +27,6 @@ import type { ActOutcome, Follow, FollowOutcome } from "./types";
 import type { Schemas } from "../../lib/contract-schemas";
 import { registerVerb } from "../../lib/verbs";
 import { store } from "../../lib/store-access";
-import { collapseOpenRow, openRow } from "../../lib/swipe-arbitration";
 import { forgetDraft } from "../../lib/screen-draft";
 import { panel, toast } from "../../lib/shell-doors";
 import { sayWriteHeld } from "../../lib/say-write-failure";
@@ -37,7 +36,11 @@ import { spend } from "./rejection-verb";
 import { redrawReserve } from "./reserve-positions";
 import { baseTitle } from "../../lib/titles";
 import { followTurned } from "./follow-pause";
-import { followedAlready } from "./followed-already";
+import { followedAlready, followedByOthersOnly } from "./followed-already";
+import { joinedWords } from "./join-follow";
+import { othersOf, stillFollowed } from "../../lib/co-followers";
+import { heldRights } from "../../lib/account";
+import { settleSwipeRow } from "./settle-swipe-row";
 import { followKeyOf } from "../../lib/follow-key";
 import { idOn } from "../../lib/act-ids";
 import { addKept, addLeft, isAddKept, isAddOut } from "../../lib/adds-out";
@@ -229,7 +232,9 @@ async function follow(title: string, kind: string,
     return "already";
   }
   // ALREADY FOLLOWED IS NOT A REFUSAL: what the caller drew for the act stands.
-  if (followedAlready(followActions?.all() ?? [], medium)) {
+  // NOR IS ONE OTHERS FOLLOW, which this account follows too: the server adds it to the same follow.
+  const joined = followedByOthersOnly(followActions?.all() ?? [], medium);
+  if (joined === null && followedAlready(followActions?.all() ?? [], medium)) {
     forgetAddDraft(ids);
     sayFollowed(title);
     return "already";
@@ -295,7 +300,8 @@ async function follow(title: string, kind: string,
     return "held";
   }
   store.touch();
-  toast?.show({ message: addedWords(title, film, profile, answeredFollow) });
+  toast?.show({ message: joined !== null ? joinedWords(title, answeredFollow?.requesters ? answeredFollow as Follow : joined.follow)
+    : addedWords(title, film, profile, answeredFollow) });
   return "added";
 }
 
@@ -455,10 +461,13 @@ function removeFollow(key: string): Promise<void> | undefined {
   const removed = (followActions?.all() ?? []).find(
     (follow) => followKeyOf(follow) === key);
   if (!removed) return undefined;
+  // LEAVING TAKES ONLY ONESELF OFF: who still follows it is said (operator, 2026-12-30).
+  const others = othersOf(removed, heldRights());
   const answered = followActions?.remove(key);
   store.touch();
   return said(answered, removed.title, () => ({
-    message: i18next.t("verbs.follows.removed", { title: removed.title }),
+    message: others.length === 0 ? i18next.t("verbs.follows.removed", { title: removed.title })
+      : `${i18next.t("verbs.follows.left", { title: removed.title })} ${stillFollowed(others, removed.kind)}`,
     undo: undoOf(() => {
       const answered = followActions?.restore(removed);
       store.touch();
@@ -506,27 +515,6 @@ type FollowVerbs = {
 // why the registry hands the element to the act rather than the value alone.
 export const followVerbs: FollowVerbs = { follow, pause, removeFollow };
 
-/**
- * Puts a swipe row back at rest after one of its actions is tapped.
- *
- * Exactly what the delegation did: the open card collapses, any other card
- * loses its drag offset. A tap from the panel has no row, and nothing moves.
- *
- * IT ASKS THE GESTURE DIRECTLY NOW. The row's state was the engine's and this
- * module reached it through `window.openCard` / `window.collapseCard` — two
- * reaches the gesture's move takes away (ruling 79-bis's owed): the arbitration
- * is `lib/`'s, and a feature may read `lib/`.
- *
- * @param element The action tapped.
- */
-export function settleSwipeRow(element: HTMLElement): void {
-  const card = element
-    .closest('[data-part="swipe"]')
-    ?.querySelector<HTMLElement>('[data-part="card"]');
-  if (!card) return;
-  if (openRow() === card) collapseOpenRow();
-  else card.style.transform = "";
-}
 registerVerb("follow", (title, element) => {
   const id = element.dataset.sugid;
   const reserve = (suggestions?.() ?? []) as Suggestion[];
@@ -536,7 +524,10 @@ registerVerb("follow", (title, element) => {
   // it rather than after a wait: the 240 ms the engine spent here is B-249's
   // shape, and a panel that is still on screen while the follows move is a
   // reader watching two things happen in the wrong order.
-  panel.close();
+  // A FOLLOW JOINED FROM ITS OWN PANEL KEEPS IT OPEN, drawn again: it is where the person sees that they follow it.
+  const kind = isFilmKind(element.dataset.fkind) ? "movie" : "show";
+  const joins = suggestion === null && followedByOthersOnly(followActions?.all() ?? [], { title, ids: identityOn(element), kind }) !== null;
+  if (!joins) panel.close();
   if (suggestion !== null) takeSuggestionOutOfTheDeck(suggestion.id, at);
   // AN ABSENT KIND IS SPELLED AS ONE, not as the series' own word: the test
   // below asks whether it is a film, so the empty string answers « series »
@@ -547,6 +538,7 @@ registerVerb("follow", (title, element) => {
     // until the page was loaded again.
     .then((outcome) => {
       const stood = outcome !== "refused";
+      if (joins) panel.redraw();
       if (!stood && suggestion !== null && spend(suggestion.id, false)) redrawReserve();
       return stood;
     });
@@ -554,6 +546,7 @@ registerVerb("follow", (title, element) => {
   // the cache in place, so without this the button never learns the follow
   // happened and stays « Suivre » under the finger that pressed it.
   store.touch();
+  if (joins) panel.redraw();
   return followed;
 }, (_title, element) => followTurned(followKeyOf({ ids: identityOn(element), kind: isFilmKind(element.dataset.fkind) ? "movie" : "show" })));
 

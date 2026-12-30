@@ -349,6 +349,26 @@ class FollowRuleRefModel(ContractModel):
     automatic: bool
 
 
+def _set_apart(view: FollowView) -> dict[str, Any]:
+    """What an acquisition changes for itself, and who else keeps it going; each left out where there is nothing.
+
+    Args:
+        view: The service's view.
+
+    Returns:
+        The fields to assign, by name.
+    """
+    # Left out, not false, where the acquisition keeps the common rule: the same reading.
+    exception: dict[str, Any] = {"subtitles_accepted": True} if view.subtitles_accepted else {}
+    if not view.profile_override.empty:
+        exception["profile_override"] = ProfileOverrideModel(**view.profile_override.to_dict())
+    if view.refused_by_profile > 0:
+        exception["refused_by_profile"] = view.refused_by_profile
+    if view.kept_going_by:
+        exception["kept_going_by"] = [AccountRefModel.from_ref(one) for one in view.kept_going_by]
+    return exception
+
+
 class FollowModel(ContractModel):
     """The contract's ``Follow``: a medium followed, as the signed-in account reads it.
 
@@ -502,14 +522,7 @@ class FollowModel(ContractModel):
             awaited["filed_since_asked"] = True
         if view.answered_by is not None:
             awaited["answered_by"] = view.answered_by
-        # Left out, not false, where the acquisition keeps the common rule: the same reading.
-        exception: dict[str, Any] = {"subtitles_accepted": True} if view.subtitles_accepted else {}
-        if not view.profile_override.empty:
-            exception["profile_override"] = ProfileOverrideModel(**view.profile_override.to_dict())
-        if view.refused_by_profile > 0:
-            exception["refused_by_profile"] = view.refused_by_profile
-        if view.kept_going_by:
-            exception["kept_going_by"] = [AccountRefModel.from_ref(one) for one in view.kept_going_by]
+        exception = _set_apart(view)
         return cls(
             **held,
             **awaited,

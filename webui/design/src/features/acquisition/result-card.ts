@@ -4,7 +4,9 @@ import { mediumCardMarkup } from "./card-markup";
 import { addVerb, followedWords, resultLine } from "./add-label";
 import { identifying, isAdded, isAsking } from "./add-visit";
 import { replacesHeld } from "./add-held";
-import { followedAlready } from "./followed-already";
+import { followedAlready, followedByOthersOnly } from "./followed-already";
+import { followedWith } from "../../lib/co-followers";
+import { heldRights } from "../../lib/account";
 import { requestedAlready, requestUnread } from "./requested-already";
 import type { Follow, SearchResult } from "./types";
 
@@ -12,14 +14,27 @@ import type { Follow, SearchResult } from "./types";
  * Whether the reader already follows a result.
  *
  * THE FOLLOWS HELD SAY IT, not the search's own flag, which was true when the search was answered: a follow removed
- * since would still be called followed. The flag speaks while the follows are unread.
+ * since would still be called followed. The flag speaks while the follows are unread. ONE ONLY OTHERS FOLLOW is not
+ * the reader's: it is followed too (operator, 2026-12-30).
  *
  * @param result The result.
  * @param follows The follows held, undefined while unread.
  * @returns True when it is followed.
  */
 export function isFollowed(result: SearchResult, follows: readonly Follow[] | undefined): boolean {
-  return follows === undefined ? result.followed : followedAlready(follows, result) !== undefined;
+  return follows === undefined ? result.followed
+    : followedAlready(follows, result) !== undefined && followedByOthersOnly(follows, result) === null;
+}
+
+/**
+ * Who follows a result the reader does not.
+ *
+ * @param result The result.
+ * @param follows The follows held, undefined while unread.
+ * @returns Their names, or null.
+ */
+export function othersFollow(result: SearchResult, follows: readonly Follow[] | undefined): string | null {
+  return follows === undefined || replacesHeld(result) ? null : followedByOthersOnly(follows, result)?.names ?? null;
 }
 
 /**
@@ -37,7 +52,12 @@ function chipOf(result: SearchResult, follows: readonly Follow[] | undefined): {
   if (isAdded(result)) return { tone: "success", text: addVerb(result) };
   // THE ASK IS OUT: the follows held already list it, optimistically, and « already followed » would be its answer.
   if (isAsking(result)) return { tone: "info", text: addVerb(result) };
-  if (!identify && isFollowed(result, follows)) return { tone: "info", text: followedWords(result) };
+  if (!identify && isFollowed(result, follows)) {
+    const names = followedWith(followedAlready(follows ?? [], result), heldRights());
+    return { tone: "info", text: names === null ? followedWords(result) : i18next.t("screens.add.alreadyFollowedWith", { names }) };
+  }
+  const names = identify ? null : othersFollow(result, follows);
+  if (names !== null) return { tone: "neutral", text: i18next.t("screens.add.followedBy", { names }) };
   if (!identify && requestedAlready(result) !== null) return { tone: "info", text: i18next.t("screens.add.alreadyRequested") };
   if (result.owned) return { tone: identify ? "success" : "warning", text: i18next.t("screens.add.alreadyInLibrary") };
   return null;
@@ -56,8 +76,9 @@ function chipOf(result: SearchResult, follows: readonly Follow[] | undefined): {
 export function resultCard(
   result: SearchResult, position: string, follows: readonly Follow[] | undefined, withAct = false,
 ): string {
+  const joins = !identifying() && othersFollow(result, follows) !== null;
   const spent = isAdded(result) || isAsking(result)
-    || (!identifying() && (isFollowed(result, follows) || replacesHeld(result) || requestedAlready(result) !== null || requestUnread(result)));
+    || (!identifying() && !joins && (isFollowed(result, follows) || replacesHeld(result) || requestedAlready(result) !== null || requestUnread(result)));
   return mediumCardMarkup({
     title: result.title,
     k: result.kind,
@@ -67,5 +88,5 @@ export function resultCard(
     panel: `add:${position}`,
     poster: result.poster,
     ids: result.ids,
-  }, withAct && !spent ? { label: addVerb(result), solid: true, attributes: { "data-add": position } } : undefined);
+  }, withAct && !spent ? { label: joins ? i18next.t("panels.follow.followToo") : addVerb(result), solid: true, attributes: { "data-add": position } } : undefined);
 }

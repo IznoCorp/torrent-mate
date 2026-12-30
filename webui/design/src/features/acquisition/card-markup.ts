@@ -37,6 +37,7 @@ import { tracksSaid } from "../../lib/real-tracks";
 import { withheldSince } from "../../lib/replacement-withheld";
 import type { Right, Rights } from "../../lib/rights";
 import { CLOSED_TONE, closureMarkup, closureWords } from "./closure-markup";
+import { requesterName } from "../../lib/co-followers";
 import type { Schemas } from "../../lib/contract-schemas";
 import { lacksSentences } from "../../lib/lacks";
 import { asksAudio, isStop, namesArchives, namesFolderTaken, reasonInWords, shortReasonInWords, stopInWords } from "../../lib/reasons";
@@ -524,16 +525,6 @@ const ASKED = "asked";
 
 // What the answer's own `via` on each requester is read against.
 const KNOWN_VIA = new Set(["follow", "followRemoved", "qbittorrent", "request", "requestRemoved"]);
-
-/**
- * How a requester is named: a deleted account keeps the name it had, said to be removed (§ 17).
- *
- * @param one The requester.
- * @returns Its name, in words.
- */
-export function requesterName(one: { name: string; removed?: boolean }): string {
-  return one.removed ? i18next.t("surfaces.card.requester.removedAccount", { name: one.name }) : one.name;
-}
 
 /**
  * The line saying where an acquisition came from — ONE composition, read by its

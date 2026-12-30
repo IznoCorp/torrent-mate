@@ -16258,6 +16258,7 @@
         },
         "required": [
           "arrivals",
+          "closed",
           "blocked",
           "inFlight",
           "lostSeeds",

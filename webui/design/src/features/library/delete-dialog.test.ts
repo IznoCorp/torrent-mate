@@ -20,6 +20,7 @@ const removedRefs: string[][] = [];
 const ROWS: Record<string, number> = { "tvdb:78804": 2, "tvdb:gone": 0 };
 const stopped: string[] = [];
 let followed: string[] = [];
+let others: string | null = null;
 /** Whether they were read, and how many times the dialog had them read. */
 let followsRead = true;
 let asked = 0;
@@ -77,6 +78,7 @@ vi.mock("../../lib/shell-doors", () => ({
   readFollowedTitles: async () => { asked += 1; },
   broughtTitles: () => brought,
   stopFollow: (title: string) => stopped.push(title),
+  othersFollowing: () => others,
   get searchScheduled() {
     return () => scheduled;
   },
@@ -139,6 +141,7 @@ describe("the library's delete flow", () => {
     removedRefs.length = 0;
     stopped.length = 0;
     followed = [];
+    others = null;
     brought = [];
     scheduled = undefined;
     kept = {};
@@ -182,6 +185,17 @@ describe("the library's delete flow", () => {
     stopped.length = 0;
     await keep.run?.();
     expect(stopped).toEqual([]);
+  });
+
+  // ONE FOLLOW, SEVERAL FOLLOWERS (operator, 2026-12-30): the deletion stops nobody else's.
+  it("offers to stop no follow others hold too, and names them", async () => {
+    followed = ["Silo"];
+    others = "Laura";
+    await openDeleteDialog(rows("Silo"));
+    expect(opened[0].actions.filter((action) => action.run).map((action) => action.text))
+      .toEqual([i18next.t("verbs.library.delete.deleteAndKeep")]);
+    expect(JSON.stringify(opened[0].body)).toContain(
+      JSON.stringify(i18next.t("verbs.library.delete.followedByOthers", { title: "Silo", names: "Laura" })).slice(1, -1));
   });
 
   // The rehearsal's screen reading (finding 4): « re-téléchargés à la prochaine recherche » beside

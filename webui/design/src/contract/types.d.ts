@@ -4042,7 +4042,7 @@ export interface components {
             /** @description ONE CARD PER TRACKER THAT DOES NOT ANSWER, in « À traiter » (ruling A of 2026-12-10: « Une seule carte pour la panne (« C411 injoignable — 9 recherches en attente »), avec sa cause, où la régler, et la reprise automatique ; les médias touchés restent dans « En cours » avec la raison sur leur carte. »). Each acquisition its outage holds stays where it is, its reason `tracker_unreachable` on its card: a search it left inconclusive in `inFlight`, its « searched » rung waiting, a tunnel it blocked in `arrivals`; the card leaves once the engine sees the tracker answer. */
             outages: components["schemas"]["TrackerOutage"][];
             /** @description THE CLOSED JOURNEYS SOMEBODY ALREADY MARKED SEEN (`dismissClosure`), the latest closed first, at most a hundred: nobody has anything left to do about them, so no card of « À traiter » or « En cours » draws them; their journey stays to be read, from the show, the film or a link. Filtered as every other list. Absent reads as none */
-            closed?: components["schemas"]["QueueCard"][];
+            closed: components["schemas"]["QueueCard"][];
         };
         /** @description a Plex check under way: what the card says of it while nothing can be answered */
         PlexCheck: {

@@ -1373,6 +1373,8 @@
         "followKept": "Follow waiting to be sent"
       },
       "alreadyRequested": "Already requested",
+      "followedBy": "Followed by {{names}}",
+      "alreadyFollowedWith": "Already followed, with {{names}}",
       "alreadyFollowed": "Already followed",
       "idChoice_one": "The {{prov}} ID “{{typed}}” names a single title: check it is the right one.",
       "idChoice_other": "The {{prov}} ID “{{typed}}” names {{count}} titles: choose the right one.",
@@ -2452,6 +2454,8 @@
       "emptyOnlyPaused": "Only paused follows match.",
       "emptyAllPaused": "Every follow is paused.",
       "emptyAllPausedBody": " They are folded below, under “Paused”: none is searched until it is resumed.",
+      "swipePauseOwn": "Pause for me",
+      "swipeResumeOwn": "Resume for me",
       "swipePause": "Pause",
       "swipeStopSearching": "Stop searching",
       "swipeResume": "Resume",
@@ -3857,6 +3861,8 @@
       "subject": "the identification of this medium"
     },
     "card": {
+      "followedBy": "followed by {{names}}",
+      "followedWith": "followed with {{names}}",
       "subtitlesAccepted": "VOSTFR accepted",
       "takenInstead": "Downloaded: {{taken}}. This is not the film asked for.",
       "wholeSeason": "Whole season asked for {{episodes}}, as no other release was found.",
@@ -4880,6 +4886,21 @@
       "series": "Series",
       "episodesSuffix": " episodes",
       "resolve": "Resolve →",
+      "followToo": "Follow too",
+      "followedBy": "Followed by {{names}}.",
+      "followedWith": "You follow it with {{names}}.",
+      "joinNote": "Following it too asks again for nothing already searched: the searches go on for as long as one of you has not paused it.",
+      "joinWakes": "Paused by those who follow it: if you follow it too, the searches start again.",
+      "goesOnShow_one": "{{names}} still follows it: the searches go on.",
+      "goesOnShow_other": "{{names}} still follow it: the searches go on.",
+      "goesOnFilm_one": "{{names}} still follows it: the searches go on.",
+      "goesOnFilm_other": "{{names}} still follow it: the searches go on.",
+      "lastToPause": "Nobody else keeps this follow going: the searches stop.",
+      "leave": "Stop following",
+      "leaveFilm_one": "{{names}} still follows it.",
+      "leaveFilm_other": "{{names}} still follow it.",
+      "leaveShow_one": "{{names}} still follows it.",
+      "leaveShow_other": "{{names}} still follow it.",
       "offerFollow": "Follow",
       "takeNow": "Grab now",
       "complete": "Search for what is missing",
@@ -5034,6 +5055,7 @@
           "nothingDeleted": "The new version could not be set aside: nothing was deleted from the library. {{why}}"
         },
         "followedTextStopped": "Automatic search is stopped: unless you act, what is followed will be downloaded again once it resumes.",
+        "followedByOthers": "“{{title}}” is followed by {{names}} too.",
         "deleteAndStop": "Delete and stop following",
         "followStopped": "The follow is stopped.",
         "deleteAndKeep": "Delete, keep following",
@@ -5303,6 +5325,8 @@
     "follows": {
       "added": "“{{title}}” added to your list — it appears at the top of “Follows”, marked New.",
       "followed": "“{{title}}” added to your follows — it appears at the top of “Follows”, marked New.",
+      "joined": "You follow “{{title}}” too, with {{names}}.",
+      "left": "You no longer follow “{{title}}”.",
       "resumed": "“{{title}}” reactivated.",
       "searchStopped": "“{{title}}” will no longer be searched for.",
       "paused": "“{{title}}” paused.",
@@ -5393,6 +5417,7 @@
     },
     "acquisitionSettings": {
       "paused": "Pause noted for you.",
+      "stopped": "Nobody keeps this follow going any more: the searches stop.",
       "resumed": "Pause lifted for you.",
       "refused": "This setting was refused."
     },

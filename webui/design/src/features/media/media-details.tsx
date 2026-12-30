@@ -7,7 +7,8 @@ import { sheetHeadingPlace } from "./variants";
 import { NoInfo } from "./no-info";
 import { Icon } from "../../ui/icon";
 import { SkeletonLine } from "../../ui/state-surfaces";
-import { actionButton, factKey, factsPanel, keyValueRow, sectionHeading, sheetActions } from "../../ui/variants";
+import { actionButton, actionDetail, factKey, factsPanel, keyValueRow, mentionedAction, sectionHeading, sheetActions } from "../../ui/variants";
+import { followedByOthers, followedWith, type Shared } from "../../lib/co-followers";
 import { dateLabel } from "./format";
 import { readsTheMocksSample } from "../../lib/mock-sample";
 import { useRights } from "../../lib/account";
@@ -32,6 +33,7 @@ export function MediaDetails({
   owns,
   followed,
   standing,
+  follow,
   pauses = [],
   prov,
   inFlight,
@@ -54,6 +56,8 @@ export function MediaDetails({
   followed: boolean;
   /** Where the follow stands — a paused follow reads « en pause », as in Suivis. */
   standing: FollowStanding;
+  /** The medium's follow, whoever holds it. */
+  follow?: Shared;
   /** The pauses the account is offered on the show's follow. */
   pauses?: Action[];
   prov: Record<string, string | number>;
@@ -92,6 +96,8 @@ export function MediaDetails({
   // greyed, for an account that does not hold them — the library is whole to
   // read, so nothing missing needs explaining (§ 3.0).
   const rights = useRights();
+  const theirs = followedByOthers(follow, rights);
+  const together = followedWith(follow, rights);
   const rescrape = rights.holds("library.rescrape");
   const remove = rights.holds("library.delete");
   // THE REMOVAL IS HANDED THE SHEET'S OWN IDENTITY — the one its address names,
@@ -127,9 +133,25 @@ export function MediaDetails({
     // KEYED BY ITS VERB, never by its words: they change at the tap, and the button drawn anew was no longer held.
     <button key={Object.keys(act.target ?? {})[0]} className={actionButton({ kind: "panelAction" })} data-part="sheet/action" {...attributesOf(act)}>
       <Icon paths={act.icone ?? icons.pause} />
-      {act.text}
+      {act.detail === undefined ? act.text : (
+        <span className={mentionedAction()}>{act.text}<span className={actionDetail()}>{act.detail}</span></span>
+      )}
     </button>
   ));
+  // OTHERS FOLLOW IT, and the account may too (operator, 2026-12-30): said whatever else the sheet offers, since the
+  // seasons on their way are theirs. NOT FOR A FILM THE LIBRARY HOLDS, which is replaced and never followed again.
+  const joins = theirs !== null && asked === null && request && identified && !settling && isFilm !== null
+    && !(isFilm && owns) && Object.keys(prov).length > 0;
+  const join = theirs === null ? null : (<>
+    <NoInfo>{t("panels.follow.followedBy", { names: theirs })}</NoInfo>
+    {joins ? (
+      <button className={actionButton({ kind: "panelAction", tone: "primary" })} data-part="sheet/action" data-follow={title}
+        data-fkind={isFilm ? "movie" : "show"} data-follow-ids={JSON.stringify(prov)}>
+        <Icon paths={icons.plus} />
+        {t("panels.follow.followToo")}
+      </button>
+    ) : null}
+  </>);
   const replaceId = isFilm === true && !requestUnread && remove && request && Number.isInteger(tmdb) && tmdb > 0 ? String(tmdb) : null;
   return (
     <>
@@ -196,6 +218,8 @@ export function MediaDetails({
             {journeys.text}
           </button>
         )}
+        {join}
+        {together === null ? null : <NoInfo>{t("panels.follow.followedWith", { names: together })}</NoInfo>}
         {settling ? <SkeletonLine width="half" /> : !identified ? (
           // NOTHING IS OFFERED FOR A MEDIUM NOBODY HAS IDENTIFIED. Not the
           // destructive pair, which would act on an ownership nobody knows, and
@@ -291,7 +315,7 @@ export function MediaDetails({
         ) : asked !== null ? asked : followUnread || (isFilm && requestUnread) ? (
           // ASKED FOR ALREADY, OR NOT: nobody read it, and the surface above reads it again.
           request ? <NoInfo>{t("screens.media.askWaitsForRead")}</NoInfo> : null
-        ) : followed && answeredBy === undefined ? (
+        ) : theirs !== null && answeredBy === undefined ? null : followed && answeredBy === undefined ? (
           <button className={actionButton({ kind: "add", tone: "done" })} data-part="media/add" disabled>
             <Icon paths={icons.check} />
             {isFilm ? t("screens.media.added") : t("screens.media.followed")}

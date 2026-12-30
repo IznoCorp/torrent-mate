@@ -9,6 +9,7 @@
 // sees everyone's reads the others' cards, it does not act on them.
 import type { Right, Rights } from "../../lib/rights";
 import { isOwn } from "../../lib/rights";
+import { followsIt, type Named } from "../../lib/co-followers";
 import type { MediumCardFoot } from "./card-markup";
 import { sharedQueryClient } from "../../lib/query-client";
 import i18next from "i18next";
@@ -20,9 +21,10 @@ import type { Action } from "../../ui/panel/contract";
 /**
  * What one verb asks for. `sole` adds « and nobody else asked for it »: an act on
  * the WHOLE acquisition, which a co-requester may not take for the others
- * (round 10 Q6) — `acquisition.pilot.any` lifts it, as it lifts `own`.
+ * (round 10 Q6) — `acquisition.pilot.any` lifts it, as it lifts `own`. `asker` is an act on the account's OWN ask,
+ * which nothing lifts: whoever does not follow it has no pause of its own there, and no follow to leave.
  */
-type Asked = { /** One of these; empty, none is asked. */ rights: readonly Right[]; own?: true; sole?: true };
+type Asked = { /** One of these; empty, none is asked. */ rights: readonly Right[]; own?: true; sole?: true; asker?: true };
 
 // Piloting a tunnel: one's own acquisition, or any.
 const PILOT: Asked = { rights: ["acquisition.pilot.own", "acquisition.pilot.any"], own: true };
@@ -58,13 +60,13 @@ const ACTS: Readonly<Record<string, Asked>> = {
   complete: { rights: ["acquisition.request"] },
   follow: { rights: ["acquisition.request"] },
   profile: { rights: ["acquisition.quality.own"], own: true },
-  "pause-own": { rights: ["acquisition.pause.own"], own: true },
+  "pause-own": { rights: ["acquisition.pause.own"], own: true, asker: true },
   "search-again": PILOT,
   // THE GENERIC PAUSE STOPS THE FOLLOW FOR EVERY REQUESTER, so a co-requester is
   // offered its own pause instead (`pause-own`); « Retirer » takes the caller
   // off the requesters, which is its own to do.
   pause: { ...FOLLOW, sole: true },
-  remove: FOLLOW,
+  remove: { ...FOLLOW, asker: true },
   // « ABANDONNER LA DEMANDE » LEAVES A ONE-OFF REQUEST (the follow's leave, `acquisition.follow`): the server refuses any
   // caller who did not ask for it, a pilot of every acquisition included — `request-drop.ts` draws it for its asker.
   "request-drop": { rights: ["acquisition.follow"] },
@@ -90,6 +92,7 @@ export function actOffered(verb: string, subject: { requesters?: readonly { id: 
   if (asked === undefined) return true;
   if (asked.rights.length > 0 && !rights.holdsAny(asked.rights)) return false;
   if (asked.own === true && !isOwn(subject, rights)) return false;
+  if (asked.asker === true && !followsIt(subject as { requesters?: readonly Named[] }, rights)) return false;
   return asked.sole !== true || rights.holds("acquisition.pilot.any")
     || (subject.requesters ?? []).every((one) => one.id === rights.id);
 }

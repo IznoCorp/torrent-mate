@@ -16,10 +16,23 @@ import { registerVerb } from "../../lib/verbs";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { Rights } from "../../lib/rights";
 import { followTurned } from "./follow-pause";
+import { goesOnWords, othersOf, type Named, type Shared } from "../../lib/co-followers";
+import { settleSwipeRow } from "./settle-swipe-row";
 import { followsQuery, NOT_FOUND } from "./queries";
 
 // What separates a title from the value a verb carries: a title may carry a colon, never this.
 const PART = "|";
+
+/**
+ * What an account's own pause comes to: the searches go on for whoever still follows, or stop with the last one.
+ *
+ * @param follow The follow.
+ * @returns The sentence.
+ */
+export function pauseComesTo(follow: Shared): string {
+  const going = follow.keptGoingBy ?? [];
+  return going.length > 0 ? goesOnWords(going, follow.kind) : i18next.t("panels.follow.lastToPause");
+}
 
 /**
  * The pause act a follow's panel carries, and the note that says where the pause stands.
@@ -29,7 +42,8 @@ const PART = "|";
  * @returns The act (its verb gated by `act-rights`), and the note, or null when nothing is paused.
  */
 export function pauseOffer(
-  follow: Pick<Schemas["Follow"], "title" | "ownPaused" | "paused"> & { ids?: Record<string, string | number> | null; kind?: string },
+  follow: Pick<Schemas["Follow"], "title" | "ownPaused" | "paused"> & { ids?: Record<string, string | number> | null; kind?: string }
+    & { requesters?: readonly Named[]; keptGoingBy?: readonly Named[] },
   rights: Rights,
 ) {
   // A PAUSE OF ONE'S OWN EXISTS ONLY UNDER THE RIGHT: a setting left from a role
@@ -41,6 +55,8 @@ export function pauseOffer(
       text: i18next.t(own ? "panels.follow.resumeOwn" : "panels.follow.pauseOwn"),
       // THE ICON FLIPS WITH THE ACT, like its label: « pause » to pause, « play » to resume.
       icone: own ? icons.play : icons.pause,
+      // WHAT FOLLOWS IS SAID BEFORE THE TAP, wherever somebody else follows it (operator, 2026-12-30).
+      ...(own || othersOf(follow, rights).length === 0 ? {} : { detail: pauseComesTo(follow) }),
       // THE FOLLOW'S KEY RIDES BESIDE THE VERB (served-state P1); the caller offers the act only where it holds one.
       target: { "pause-own": [follow.title, String(!own)].join(PART), [FOLLOW_KEY]: carriedId(followKeyOf(follow)) },
     },
@@ -59,13 +75,14 @@ export function pauseOffer(
  */
 export function installAcquisitionSettingVerbs(client: QueryClient): void {
   registerVerb("pause-own", (value, element) => {
+    settleSwipeRow(element);
     const paused = value.slice(value.lastIndexOf(PART) + 1) === "true";
     return (async () => {
       // THE FOLLOW IS ADDRESSED BY ITS MEDIUM'S KEY (K3-G1), the one its act carried; an act that
       // carried none is refused, never found again by the title.
       const key = idOn(element, "followKey");
       if (key === null) return void toast?.show({ message: i18next.t("verbs.acquisitionSettings.refused") });
-      const sent = await sendVerb("PUT", `/api/v1/acquisition/followed/${followSegment(key)}/pause`, { paused });
+      const sent = await sendVerb<Schemas["Follow"]>("PUT", `/api/v1/acquisition/followed/${followSegment(key)}/pause`, { paused });
       // HELD: the outbox keeps the pause, the follow is not paused yet, and the list is not read over it.
       if (sent.kind === "held") return void toast?.show({ message: i18next.t("verbs.acquisition.held") });
       if (sent.kind === "failed") return void toast?.show({ message: i18next.t("verbs.acquisition.failed") });
@@ -79,7 +96,12 @@ export function installAcquisitionSettingVerbs(client: QueryClient): void {
       if (sent.kind === "refused") return void toast?.show({ message: i18next.t("verbs.acquisitionSettings.refused") });
       await client.refetchQueries({ queryKey: followsQuery().queryKey });
       panel?.redraw();
-      toast?.show({ message: i18next.t(paused ? "verbs.acquisitionSettings.paused" : "verbs.acquisitionSettings.resumed") });
+      // WHAT IT CAME TO, as the server answered: the searches stop with the last one to pause, and go on otherwise.
+      const noted = i18next.t(paused ? "verbs.acquisitionSettings.paused" : "verbs.acquisitionSettings.resumed");
+      const now = sent.answer;
+      const then = !paused || now === undefined ? null : now.paused === true ? i18next.t("verbs.acquisitionSettings.stopped")
+        : (now.keptGoingBy ?? []).length > 0 ? pauseComesTo(now) : null;
+      toast?.show({ message: [noted, then].filter(Boolean).join(" ") });
     })();
   }, (_value, element) => followTurned(idOn(element, "followKey")));
 }
