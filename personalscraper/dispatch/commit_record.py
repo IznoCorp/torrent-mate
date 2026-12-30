@@ -24,6 +24,7 @@ record does not name stays, and so does one whose new video is not found.
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import hashlib
 import json
@@ -86,6 +87,8 @@ _SETTLED: Final = b'"settled"\n'
 
 #: The line that ends the record of a dispatch about to have its journey save the filed folder: all else is done.
 _ENDED: Final = b'"ended"\n'
+#: The state of a commit saved and told whose former files could not be tidied away, its disk being gone.
+_TOLD: Final = b'"told"\n'
 
 #: How long a settled record of the batch waits for its staged folder to come back, in seconds.
 _KEPT_S: Final = 30 * 86400.0
@@ -154,6 +157,7 @@ class Commit:
         at: When it was written (epoch seconds).
         settled: Whether its library side is over.
         ended: Whether nothing was left of it but its journey's save, and what tells of it.
+        told: Whether that is over too, the library alone being left to tidy: no journey waits for it.
     """
 
     kind: str
@@ -172,6 +176,7 @@ class Commit:
     at: float = 0.0
     settled: bool = False
     ended: bool = False
+    told: bool = False
 
     @property
     def media_type(self) -> str:
@@ -185,7 +190,7 @@ class Commit:
             The JSON text, ended.
         """
         said = asdict(self)
-        del said["settled"], said["ended"]
+        del said["settled"], said["ended"], said["told"]
         said["leave"] = sorted(map(str, self.leave))
         said["brought"] = sorted(digest.hex() for digest in self.brought)
         return json.dumps(said, default=str).encode() + b"\n"
@@ -209,7 +214,8 @@ class Commit:
             said["leave"] = frozenset(map(Path, said["leave"]))
             said["brought"] = frozenset(map(bytes.fromhex, said["brought"]))
             over = rest.endswith(_ENDED)
-            return cls(**said, settled=over or rest == _SETTLED, ended=over) if ended else None
+            told = rest.endswith(_TOLD)
+            return cls(**said, settled=over or rest == _SETTLED, ended=over, told=told) if ended else None
         except (ValueError, TypeError, KeyError):
             return None
 
@@ -425,11 +431,13 @@ class Filing:
     def known(self) -> None:
         """Let go of the record, the journey knowing its medium filed: at once, or once what tells of it is over."""
         kept = _KEPT.get()
-        if kept is None or self._held is None:
-            self.forget()
+        if self._held is None:
+            return
+        held, self._held = self._held, None
+        if kept is None:
+            _end(*held)
         else:
-            kept.append(self._held)
-            self._held = None
+            kept.append(held)
 
     def forget(self) -> None:
         """Remove the record: nothing was renamed, or nothing is left to tell."""
@@ -437,6 +445,11 @@ class Filing:
             fd, record = self._held
             self._held = None
             _drop(fd, record)
+
+    @property
+    def waits(self) -> bool:
+        """Whether its commit is written down and not over: its files may be placed in part."""
+        return self._held is not None
 
     @property
     def journey(self) -> str | None:
@@ -507,7 +520,7 @@ def keeping_until_told(filed_in: Callable[[str], str | None] | None = None) -> I
         told = ended_on is None or any(ended_on is one for one in of_the_body)
         for fd, record in kept:
             if told and _is_saved(fd, filed_in):
-                _drop(fd, record)
+                _end(fd, record)
             else:
                 log.warning("filing_record_kept", record=str(record))
                 os.close(fd)
@@ -688,6 +701,41 @@ def _drop(fd: int, record: Path) -> None:
         os.close(fd)
 
 
+def _end(fd: int, record: Path) -> None:
+    """Let go of the record of a filing saved and told: removed, or left to whoever comes next when its disk went.
+
+    A disk lost once the renames were done leaves the former files beside the new ones, and the record is what proves
+    them replaced: without it the show's next merge is refused.
+
+    Args:
+        fd: Its descriptor, locked.
+        record: Its file.
+    """
+    try:
+        commit = Commit.read(os.pread(fd, os.fstat(fd).st_size, 0))
+        if commit is None or (_disk_there(commit) and not _left_beside(commit)):
+            _drop(fd, record)
+            return
+        os.pwrite(fd, _TOLD, os.fstat(fd).st_size)
+        os.fsync(fd)
+        log.warning("cut_filing_to_tidy", folder=str(commit.dest))
+    except OSError:
+        log.warning("filing_record_left", record=str(record), exc_info=True)
+    os.close(fd)
+
+
+def _left_beside(commit: Commit) -> bool:
+    """Whether the former files of a commit, or its stage, are still on its disk.
+
+    Args:
+        commit: The commit, its disk mounted.
+
+    Returns:
+        Whether they are.
+    """
+    return any(one is not None and one.exists() for one in (commit.parked, commit.stage))
+
+
 def _records(data_dir: Path) -> list[tuple[Path, Commit]]:
     """Read every record, whoever holds it.
 
@@ -717,7 +765,7 @@ def _is_of(commit: Commit, source: Path, journey: str | None) -> bool:
     Returns:
         Whether it is.
     """
-    return commit.source == source and commit.journey == journey
+    return commit.source == source and commit.journey == journey and not commit.told
 
 
 def _still_of(commit: Commit) -> bool:
@@ -863,7 +911,7 @@ def is_to_take_up(data_dir: Path, journey: str) -> bool:
     Returns:
         Whether it is.
     """
-    return any(commit.journey == journey for _record, commit in _records(data_dir))
+    return any(commit.journey == journey and not commit.told for _record, commit in _records(data_dir))
 
 
 def held_by_commits(data_dir: object) -> frozenset[str]:
@@ -958,7 +1006,12 @@ def _settle(commit: Commit, fd: int, record: Path) -> None:
     }
     said = {"kind": commit.kind, "folder": str(commit.dest)}
     try:
-        finish[commit.kind](commit)
+        try:
+            finish[commit.kind](commit)
+        except (NotBegun, NotProven) as exc:
+            if not _disk_there(commit):  # gone meanwhile: what is missing on it proves nothing
+                raise OSError(errno.ENXIO, "the disk went", str(commit.dest)) from exc
+            raise
     except NotBegun:
         log.info("cut_filing_not_begun", **said)
         record.unlink(missing_ok=True)
@@ -975,6 +1028,9 @@ def _settle(commit: Commit, fd: int, record: Path) -> None:
             # The show is filed without them: the episodes set aside never go back into it.
             (Path(aside) / NOT_MERGED_MARK).unlink()
     log.warning("cut_filing_finished", **said)
+    if commit.told:
+        record.unlink(missing_ok=True)
+        return
     os.pwrite(fd, _SETTLED, os.fstat(fd).st_size)
     os.fsync(fd)
 

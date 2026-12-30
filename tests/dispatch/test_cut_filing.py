@@ -181,6 +181,8 @@ class World:
         """
         self.root, self.disk, self.config = root, disk, config
         self.said = root / "said.jsonl"
+        #: The command that takes the disk away, and the one that brings it back.
+        self.unmounting: tuple[list[str], list[str]] = ([], [])
         (root / "config").write_bytes(pickle.dumps(config))
         self._workers = subprocess.Popen(
             [sys.executable, "-m", "tests.dispatch._cut_worker"],
@@ -272,6 +274,7 @@ class World:
         later: dict[str, str] | None = None,
         refused_from: int = 0,
         die_in: str | None = None,
+        lose: bool = False,
     ) -> int:
         """Have a worker file a staged medium.
 
@@ -284,6 +287,7 @@ class World:
             later: The units a later choice holds (``film``, ``1x2``), each with its release.
             refused_from: The rename from which the disk refuses every one; ``0`` for none.
             die_in: The function at whose call it is killed; ``None`` for none.
+            lose: Whether the disk is unmounted at that rename, in place of refusing it.
 
         Returns:
             How it ended: its exit code, or minus the signal.
@@ -299,6 +303,7 @@ class World:
             "later": later,
             "refused_from": refused_from,
             **({} if die_in is None else {"die_in": die_in}),
+            **({} if not lose else {"lose": self.unmounting[0]}),
             "under": [str(self.disk), str(self.root / "staging"), str(self.config.paths.data_dir / "filings")],
         }
         assert self._workers.stdin is not None and self._workers.stdout is not None
@@ -369,7 +374,13 @@ def world(request: pytest.FixtureRequest, tmp_path: Path, test_config: Config) -
             ),
         }
     )
+    (disk / ".here").touch()
     one = World(tmp_path, disk, config)
+    away = str(tmp_path / "away")
+    one.unmounting = (["mv", str(disk), away], ["mv", away, str(disk)])
+    if image:
+        attach = ["hdiutil", "attach", "-quiet", "-nobrowse", "-mountpoint", str(disk), str(made)]
+        one.unmounting = (["hdiutil", "detach", "-quiet", "-force", str(disk)], attach)
     try:
         yield one
     finally:
@@ -479,6 +490,45 @@ def test_a_disk_lost_among_the_renames_is_finished_at_its_return(world: World, n
         assert world.file(source, case.category) == 0, where
         _filed_once(world, case, source, filed, where)
     assert refused > 1, "the disk refused nothing"
+
+
+@pytest.mark.parametrize(
+    ("name", "later"),
+    [
+        ("a new film", None),
+        ("a film replaced", None),
+        ("a season pack", None),
+        ("an episode replaced", None),
+        ("an episode replaced", {"1x1": "Later.Release"}),
+    ],
+)
+def test_a_disk_unmounted_at_any_rename_is_finished_at_its_return(
+    world: World, name: str, later: dict[str, str] | None
+) -> None:
+    """Nothing of it can be read any more: that is no proof that the renames were undone, nor that all is tidied."""
+    case = CASES[name]
+    kept = {rel: data for rel, data in case.library.items() if later and "S01E01" in rel}
+    case = case._replace(after={**case.after, **kept})
+    for lost in range(1, 60):
+        source, filed = world.lay(case)
+        assert world.file(source, case.category, refused_from=lost, lose=True, later=later) == 0
+        if not world.told("refused"):
+            break
+        where = f"unmounted at rename {lost}, {world.told('refused')[0]}"
+        subprocess.run(world.unmounting[1], check=True)
+
+        if world.told("saved"):
+            # Nothing is left to its journey: any other dispatch tidies the library.
+            other = world.stage(CID.MOVIES, "Un autre film (2005)", {"other.mkv": _video("other")}, where="two")
+            assert world.file(other, CID.MOVIES, journey="journey-2") == 0, where
+        else:
+            assert world.file(source, case.category, later=later) == 0, where
+        videos = {rel: digest for rel, digest in _digests(filed).items() if rel.endswith(_VIDEOS)}
+        assert videos == {rel: one for rel, one in _expected(case.after).items() if rel.endswith(_VIDEOS)}, where
+        assert not (filed / MERGE_BACKUP_NAME).exists() and world.records() == [], where
+        assert not [left for left in world.left_on_disk() if not left.startswith(".tmp_copy")], where
+        assert not source.exists(), where
+    assert lost > 1, "the disk was never lost"
 
 
 @pytest.mark.parametrize("name", ["the next episode", "an episode replaced"])

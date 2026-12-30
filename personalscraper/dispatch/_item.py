@@ -1048,8 +1048,9 @@ def _merge_beside(
     """Run the family's transfer while the held episodes wait aside, then settle the aside.
 
     Filed, the aside goes with the staged show (:func:`_drop_aside`). Not filed (the transfer returned a failure, the
-    library as it was), the episodes go back into the show. A transfer that raised leaves the aside: the record of its
-    commit says whether it filed, and the next pass removes the aside or puts it back (:func:`_recover_aside`).
+    library as it was), the episodes go back into the show. A transfer that raised, or that its disk left among its
+    renames, leaves the aside: the record of its commit says whether it filed, and the next pass removes the aside or
+    puts it back (:func:`_recover_aside`).
 
     Args:
         spec: The family.
@@ -1071,6 +1072,8 @@ def _merge_beside(
     except BaseException as transfer_error:
         transfer_error.add_note(f"the episodes set aside in {aside} were left there: the merge may have filed")
         raise
+    if not outcome.success and current_filing().waits:
+        return outcome  # its renames could not be undone: its record says which way the episodes set aside go
     if not outcome.success:
         with suppress(OSError):
             # As in the recovery: a stop during the put-back leaves an aside without proof, which holds its show.

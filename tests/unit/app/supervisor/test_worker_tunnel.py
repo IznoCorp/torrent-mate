@@ -1290,6 +1290,7 @@ def test_a_worker_killed_outright_once_the_film_is_in_the_library_is_taken_up_as
         "journey saved": "personalscraper.dispatch._item.announce_filing_complete",
     }[before]
     (tmp_path / "config").write_bytes(pickle.dumps(config))
+    (tmp_path / "Disk1" / ".here").touch()  # mounted, for the worker
     order = {
         "config": str(tmp_path / "config"),
         "source": str(medium),

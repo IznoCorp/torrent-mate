@@ -11,6 +11,7 @@ import json
 import os
 import pickle
 import signal
+import subprocess
 import sys
 import traceback
 from pathlib import Path
@@ -57,14 +58,19 @@ def _refuse_from(order: dict[str, Any]) -> None:
     """Have the disk refuse every rename from the Nth on, as one pulled out does.
 
     Args:
-        order: The order: ``refused_from`` is the N, and the first of ``under`` the disk.
+        order: The order: ``refused_from`` is the N, the first of ``under`` the disk, and ``lose`` the command that
+            takes the disk away at that rename; without it the disk stays and refuses each.
     """
     real, met = os.rename, 0
 
     def rename(old: Any, new: Any, **kwargs: Any) -> None:
         nonlocal met
         met += str(new).startswith(order["under"][0])
-        if met >= order["refused_from"]:
+        if "lose" in order:
+            if met == order["refused_from"]:
+                _say(order, refused=str(new))
+                subprocess.run(order["lose"], check=True, stdout=subprocess.DEVNULL)
+        elif met >= order["refused_from"]:
             _say(order, refused=str(new))
             raise OSError(errno.ENXIO, "Device not configured", str(new))
         real(old, new, **kwargs)
@@ -92,8 +98,8 @@ def _file(order: dict[str, Any]) -> None:
     config = pickle.loads(Path(order["config"]).read_bytes())
     source, bus = Path(order["source"]), EventBus()
     real, disk = _fs_probe._is_mount_root, order["under"][0]
-    # The library disk is a mounted one, a folder standing in for it or not.
-    _fs_probe._is_mount_root = lambda path: path == disk or real(path)
+    # The library disk is a mounted one, a folder standing in for it or not, as long as its own file is there.
+    _fs_probe._is_mount_root = lambda path: Path(disk, ".here").exists() if path == disk else real(path)
     # A stand-in of a video lasts as long as it weighs.
     doubles.seconds_of = lambda video, **_: float(video.stat().st_size)
     _whole.played_minutes = _whole.video_minutes = lambda video: float(video.stat().st_size)

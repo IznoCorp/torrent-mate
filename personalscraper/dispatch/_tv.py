@@ -458,7 +458,9 @@ def _undo(commit: Commit) -> bool:
                 os.rename(commit.dest / rel, commit.stage / rel)
         backup = commit.dest / MERGE_BACKUP_NAME
         _transfer.restore_merge_backup(commit.dest, backup)
-        return not backup.exists()
+        # Seen again whole in the stage: of a disk that is no more mounted, nothing is said to be missing.
+        whole = set(map(spelled, commit.files)) <= files_below(commit.stage).keys()
+        return whole and commit.dest.is_dir() and not backup.exists()
     except OSError as e:
         log.error("merge_not_undone", show=commit.dest.name, error=str(e), exc_info=True)
         return False

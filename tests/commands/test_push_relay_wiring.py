@@ -288,8 +288,10 @@ def test_a_journey_killed_after_its_filing_gives_exactly_one_notice(
     tunnels: Any = SimpleNamespace(get=lambda _one: tunnel)
     told: list[list[str]] = []
     for execution in range(2):
+        context = _context()
+        context.config, context.settings = test_config, Settings()
         with (
-            patch(_BUILD, return_value=_context()),
+            patch(_BUILD, return_value=context),
             patch("personalscraper.dispatch.commit_record.is_mounted", return_value=True),
             patch("personalscraper.app.tunnels.filed_index.settle_filing"),
             open_engine_kernels(test_config, Settings(), filings=tunnels) as kernels,
@@ -327,6 +329,7 @@ def test_the_record_of_a_filing_goes_only_once_it_was_told_and_saved(
     from personalscraper.dispatch.commit_record import Commit, filing_for_journey, following_commit
 
     dest = tmp_path / "disk" / "films" / "Silo (2023)"
+    dest.mkdir(parents=True)
     data_dir = test_config.paths.data_dir
     tunnels: Any = SimpleNamespace(get=lambda _one: SimpleNamespace(filed_path=str(dest) if saved else None))
 
@@ -338,6 +341,7 @@ def test_the_record_of_a_filing_goes_only_once_it_was_told_and_saved(
     expected = closing or body
     with (
         patch(_BUILD, return_value=_context()),
+        patch("personalscraper.dispatch.commit_record.is_mounted", return_value=True),
         patch("personalscraper.app.notifications.wiring.attach_push_relay", return_value=SimpleNamespace(close=close)),
         nullcontext() if expected is None else pytest.raises(expected),
         open_engine_kernels(test_config, Settings(), filings=tunnels),
