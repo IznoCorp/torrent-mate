@@ -22,6 +22,7 @@ import pytest
 from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.acquire.events import SeasonEscalatedAfterEpisodeFailures
 from personalscraper.acquire.orchestrator import GrabOrchestrator, SearchVerdict
+from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.tracker._base import TrackerResult
@@ -184,6 +185,18 @@ class TestEscalatesOnConcludedFailures:
 
         assert store.wanted.find(followed_id=_FOLLOWED_ID, kind="season", season=3, episode=None) is None
         assert orch.search.call_count == 1, "no season probe may run below the threshold"
+
+    def test_a_release_already_tried_never_brings_the_whole_season(self, store: ConcreteAcquireStore) -> None:
+        """An episode removed by hand: its only release is refused as tried, and no pack is asked for."""
+        _seed_follow_and_catalog(store)
+        store.wanted.add(_starved_episode())
+        tried = SearchVerdict(
+            disposition="not_found", outcome="all_filtered", found=0, raw_count=1, refusals={RefusalCause.TRIED: 1}
+        )
+
+        orch, _ = _run(store, [tried, _PACK_AVAILABLE])
+
+        assert orch.search.call_count == 1
 
     def test_season_not_fully_aired_does_not_escalate(self, store: ConcreteAcquireStore) -> None:
         """A future episode means no pack can cover it — do not probe, do not escalate."""

@@ -82,6 +82,7 @@ from personalscraper.acquire._filters import (
     takeable_films,
     undersized,
     unmarked_language,
+    was_tried,
     without_shows,
 )
 from personalscraper.acquire._query import build_glued_search_query, build_search_query, search_spellings
@@ -1779,7 +1780,10 @@ class GrabOrchestrator:
             # releases the identity filter dropped for naming another film are the ``title`` cause,
             # present only when there was one (row 970).
             screened = self._screened(item, profile, results, original_language, exclude_hashes)
-            refusals = screened.refusals
+            refusals = dict(screened.refusals)
+            # What the hard filters kept, with nothing left to rank, was tried already and publishes no hash.
+            if unhashed := sum(was_tried(survivor, exclude_hashes) for survivor in screened.survivors):
+                refusals[RefusalCause.TRIED] = unhashed
             if chosen.identity_dropped:
                 refusals = {RefusalCause.TITLE: chosen.identity_dropped, **refusals}
             return _SearchChainResult(
@@ -1801,16 +1805,20 @@ class GrabOrchestrator:
             # the replacement's search said « no seeders » of a release eighty people shared.
             in_place = self._held_among(item, screened.survivors)
             others = [survivor for survivor in screened.survivors if survivor not in in_place]
-            starved = sum(1 for survivor in others if survivor.seeders < self._ranking.min_seeders)
+            dead_swarms = [survivor for survivor in others if survivor.seeders < self._ranking.min_seeders]
+            # Nor is one a former grab took: removed by hand and shared by fifty, it was said shared by nobody.
+            taken = sum(was_tried(survivor, exclude_hashes) for survivor in others if survivor not in dead_swarms)
             refusals = dict(screened.refusals)
-            if starved:
-                refusals[RefusalCause.SEEDERS] = starved
+            if dead_swarms:
+                refusals[RefusalCause.SEEDERS] = len(dead_swarms)
+            if taken:
+                refusals[RefusalCause.TRIED] = taken
             if in_place:
                 refusals[RefusalCause.HELD_COPY] = len(in_place)
             if chosen.identity_dropped:
                 refusals = {RefusalCause.TITLE: chosen.identity_dropped, **refusals}
             return _SearchChainResult(
-                exit_path="all_filtered" if in_place and not others else "no_seeders",
+                exit_path="all_filtered" if (in_place or taken) and not dead_swarms else "no_seeders",
                 ranked=[],
                 top=None,
                 raw_count=chosen.own_hits,
@@ -2350,6 +2358,8 @@ class GrabOrchestrator:
                     return self._retryable(media_ref, refused_by)
                 if picked and not self._above_held(item, [(one, 0) for one in picked])[0]:
                     return self._retryable(media_ref, CHOSEN_RELEASE_NOT_BETTER)
+                if RefusalCause.TRIED in result.refusals:
+                    return self._retryable(media_ref, "all_filtered")  # still offered: the pick failed, it is not gone
             return self._not_found(media_ref, "all_filtered", self._verdict_of(item, result))
         if result.exit_path == "no_seeders":
             return self._retryable(media_ref, "no_seeders")

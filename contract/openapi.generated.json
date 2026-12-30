@@ -10597,6 +10597,7 @@
           "not_better",
           "better_off_profile",
           "held_copy",
+          "tried",
           "year"
         ],
         "title": "RefusalCause",

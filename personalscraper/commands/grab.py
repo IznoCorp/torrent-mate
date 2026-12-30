@@ -252,10 +252,10 @@ def _run_dry(
         console.print("[yellow]" + msg + "[/yellow]")
         return
 
-    from personalscraper.acquire._filters import screen, takeable_films  # noqa: PLC0415
+    from personalscraper.acquire._filters import screen, takeable_films, was_tried  # noqa: PLC0415
     from personalscraper.acquire.cost_limits import NO_COST_LIMITS  # noqa: PLC0415
     from personalscraper.acquire.desired import held_copy_of  # noqa: PLC0415
-    from personalscraper.acquire.held_copy import serving_trackers  # noqa: PLC0415
+    from personalscraper.acquire.held_copy import is_held_release, serving_trackers  # noqa: PLC0415
     from personalscraper.acquire.namesake_shows import ShowJudge  # noqa: PLC0415
     from personalscraper.acquire.orchestrator import (  # noqa: PLC0415
         DEFAULT_ACCEPTED_AUDIO,
@@ -490,21 +490,25 @@ def _run_dry(
             accepted_audio=accepted,
             cost_limits=cost_limits,
         )
-        refused = _refused_line(
-            screen(
-                results,
-                profile,
-                item.media_ref,
-                original_language=original_language,
-                accepted_audio=accepted,
-                cost_limits=cost_limits,
-                takeable=takeable,
-            ),
-            cost_limits,
+        screened = screen(
+            results,
+            profile,
+            item.media_ref,
+            original_language=original_language,
+            accepted_audio=accepted,
+            cost_limits=cost_limits,
+            takeable=takeable,
         )
+        refused = _refused_line(screened, cost_limits)
         if refused is not None:
             console.print("  " + t("cli_acquisition.grab.refused_line", causes=refused))
         console.print("  " + t("cli_acquisition.grab.after_filter", candidates=len(representatives)))
+        held = held_copy_of(item.criteria_json)
+        others = [one for one in screened.survivors if held is None or not is_held_release(one, held)]
+        starved = any(one.seeders < registry.ranking.min_seeders for one in others)
+        if not ranked and not starved and any(was_tried(one, tried) for one in others):
+            console.print("  [yellow]" + t("cli_acquisition.grab.already_tried") + "[/yellow]")
+            continue
         if not representatives:
             console.print("  [yellow]" + t("cli_acquisition.grab.all_filtered") + "[/yellow]")
             continue

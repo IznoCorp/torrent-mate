@@ -16,7 +16,7 @@ exclusion, the language, what the acquisition's own override keeps to (``source`
 (``title``, row 970), the season and episode filters (``not_the_season``, ``not_the_episode``: they count when nothing
 else came back), the ranking's seeders minimum (``seeders``) and a replacement's floor (``not_better``,
 row 1012: no release the ranking scores strictly above the copy in place), the copy in place itself
-(``held_copy``), and a film whose title another film
+(``held_copy``), a release a former grab already took (``tried``), and a film whose title another film
 bears, when no release states a year (``year``). Every cause has its words in the
 catalogue (a test walks the enum). The two cost causes are worded with a figure the client cannot guess:
 the ceiling in force and the trackers that refused, kept beside the counts as the accepted audio is.
@@ -114,6 +114,10 @@ class RefusalCause(StrEnum):
     #: another tracker. It says nothing of its quality nor of its seeders: there is nothing to take from it.
     HELD_COPY = "held_copy"
 
+    #: Every filter kept the release and people share it, but a former grab of this request took it already: it was
+    #: removed by hand, or it failed. It is not taken again.
+    TRIED = "tried"
+
     #: Nothing left states a year, and the catalogue knows another film of the wanted film's very title: which of
     #: the two a release is, its name does not tell. The search keeps them for a person to pick from.
     YEAR = "year"
@@ -181,18 +185,28 @@ class SearchRefusals:
         return not PICK_CAUSES.isdisjoint(self.causes)
 
     @property
+    def only_tried(self) -> bool:
+        """Whether all that was found of the medium was taken before, and is not taken again (``tried``).
+
+        Returns:
+            ``True`` when nothing else was refused, but releases of another film.
+        """
+        return self.causes.keys() - {RefusalCause.TITLE} == {RefusalCause.TRIED}
+
+    @property
     def demand(self) -> str | None:
         """What a person can change for a search that took nothing, as the push names it (``RefusedBy``).
 
         Returns:
             ``pick`` when the releases wait for their choice; the demand of the profile, or the cost limit, that alone
             refused every release of the medium; ``several`` when it shares them with another cause. ``None`` when no
-            such demand refused one, or when a release passed them all and is no better than the copy in place.
+            such demand refused one, or when a release passed them all: no better than the copy in place, or already
+            tried.
         """
         if self.leaves_a_pick:
             return "pick"
         causes = self.causes.keys() - {RefusalCause.TITLE, RefusalCause.IDENTITY}
-        if causes & {RefusalCause.NOT_BETTER, RefusalCause.HELD_COPY} or not causes & _DEMANDS:
+        if causes & {RefusalCause.NOT_BETTER, RefusalCause.HELD_COPY, RefusalCause.TRIED} or not causes & _DEMANDS:
             return None
         sole = next(iter(causes))
         return "several" if len(causes) > 1 or sole is RefusalCause.BETTER_OFF_PROFILE else sole.value

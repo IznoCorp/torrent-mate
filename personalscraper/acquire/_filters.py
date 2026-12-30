@@ -313,6 +313,19 @@ _SUSPECT_BYTES: Final = {
 _TIMES_HEAVIER: Final = 6
 
 
+def was_tried(release: TrackerResult, exclude_hashes: frozenset[str]) -> bool:
+    """Tell whether a former grab of an item took a release.
+
+    Args:
+        release: The release.
+        exclude_hashes: What those grabs took: hashes, and the tokens of the releases with none, lower-case.
+
+    Returns:
+        Whether one did.
+    """
+    return (release.info_hash or unhashable_token(release.provider, release.tracker_id)).lower() in exclude_hashes
+
+
 def takeable_films(
     media_kind: str | None, min_seeders: int, exclude_hashes: frozenset[str] = frozenset()
 ) -> Callable[[TrackerResult], bool] | None:
@@ -329,10 +342,7 @@ def takeable_films(
     if media_kind != "movie":
         return None
     asked = max(min_seeders, 1)
-    return lambda one: (
-        one.seeders >= asked
-        and (one.info_hash or unhashable_token(one.provider, one.tracker_id)).lower() not in exclude_hashes
-    )
+    return lambda one: one.seeders >= asked and not was_tried(one, exclude_hashes)
 
 
 def _is_a_remux(release: TrackerResult) -> bool:
