@@ -245,6 +245,25 @@ def test_what_was_begun_on_a_disk_away_goes_at_a_later_filing(
     assert not cut.exists() and _left(disk) == []
 
 
+def test_the_records_of_the_copies_that_are_over_go_at_the_next_filing(
+    cut: Path, second: Path, free: dict[str, float], run: Callable[..., TunnelRunOutcome]
+) -> None:
+    """A worker killed once its files were placed left one: the batch alone, run by hand, ever took it away."""
+    free["disk1"] = 1e-9
+    over = second / ".tmp_copy_0123abcd"
+    over.write_text('{"stage": ".tmp_dispatch_3_tv_Elsewhere (2020)", "files": {"a.mkv": [1, 2, 3]}}')
+    resumable = cut.parent / ".tmp_copy_4567abcd"
+    resumable.write_text(over.read_text().replace(".tmp_dispatch_3_tv_Elsewhere (2020)", "a stage"))
+    (cut.parent / "a stage").mkdir()
+
+    with holding_copy(second / ".tmp_dispatch_3_tv_Written (2021)"):
+        [_, written] = sorted(second.glob(".tmp_copy_*"), key=lambda one: one != over)
+        assert run("a") is TunnelRunOutcome.DONE
+        assert _left(second) == [written.name], "a copy that begins has no stage yet"
+
+    assert _left(second) == [] and _left(cut.parent) == [resumable.name]
+
+
 @pytest.mark.parametrize("doubt", ["no-record", "another-release", "being-written", "being-placed"])
 def test_a_half_copy_nothing_proves_is_kept(
     cut: Path,

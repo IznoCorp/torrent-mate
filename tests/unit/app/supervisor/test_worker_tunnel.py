@@ -1339,6 +1339,7 @@ def test_a_worker_killed_outright_once_the_film_is_in_the_library_is_taken_up_as
     assert checked == [tunnel.filed_path]
     assert verified == [], "the medium was read again in the staging"
     assert list((config.paths.data_dir / "filings").iterdir()) == []
+    assert [left.name for left in (tmp_path / "Disk1").iterdir() if left.name.startswith(".tmp")] == []
 
 
 @pytest.mark.usefixtures("sigterm_net")

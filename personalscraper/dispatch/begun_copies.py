@@ -17,11 +17,11 @@ from typing import TYPE_CHECKING, Final
 
 from personalscraper.conf import resolver
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox
-from personalscraper.core.dispatch_marks import DISPATCH_TMP_PREFIX
+from personalscraper.core.dispatch_marks import COPY_RECORD_PREFIX, DISPATCH_TMP_PREFIX
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.dispatch._transfer import dir_size_gb, force_rmtree
 from personalscraper.dispatch.commit_record import held_by_commits, spelled
-from personalscraper.dispatch.copy_hold import files_copied, recorded_stage
+from personalscraper.dispatch.copy_hold import files_copied, forget_ended_copy, recorded_stage
 from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir
 from personalscraper.dispatch.disk_scanner import get_disk_status
 from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.disks import DiskConfig
     from personalscraper.core.destruction_port import DestructionPort
 
-__all__ = ["begun_on", "drop_filed_copies", "videos_of"]
+__all__ = ["begun_on", "drop_ended_records", "drop_filed_copies", "videos_of"]
 
 log = get_logger("dispatcher.begun")
 
@@ -127,6 +127,26 @@ def drop_filed_copies(
                 assert destruction is not None
                 removed += _drop(config, stage, destruction)
     return removed
+
+
+def drop_ended_records(config: Config) -> None:
+    """Remove the records of the copies that are over: no process writes them, and their stage is gone.
+
+    A worker killed once its files are placed leaves its own: a few hundred bytes, which nothing reads again.
+
+    Args:
+        config: The configuration, which names the disks; one that is not mounted is left for a later filing.
+    """
+    for disk in config.disks:
+        if not get_disk_status(disk).is_mounted:
+            continue
+        try:
+            records = [one for one in disk.path.iterdir() if one.name.startswith(COPY_RECORD_PREFIX)]
+        except OSError as exc:
+            log.warning("dispatch.copy_records_unread", disk=disk.id, error=str(exc))
+            continue
+        for record in records:
+            forget_ended_copy(record)
 
 
 def _drop(config: Config, stage: Path, destruction: DestructionPort) -> bool:
