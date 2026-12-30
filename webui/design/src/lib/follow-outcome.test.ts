@@ -41,7 +41,7 @@ function expected(pair: readonly string[]): Said {
   // french-ok: idem
   if (has("year")) return { word: "année non dite", says: /ne dit (pas )?l'année/ };
   // french-ok: idem
-  if (has("undersized")) return { word: "trop légère pour ce film", says: /à vous de juger/ };
+  if (has("undersized")) return { word: "trop légère pour sa durée", says: /à vous de juger/ };
   const left = pair.filter((cause) => cause !== "held_copy" && cause !== "title");
   if (left.length === 0) {
     return has("held_copy") ? { word: "rien de mieux", says: /la version déjà en place/i } // french-ok: idem

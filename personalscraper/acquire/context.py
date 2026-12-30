@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.cross_seed import CrossSeedService
     from personalscraper.acquire.delete_authority import DeleteAuthority
     from personalscraper.acquire.service import GrabCore
+    from personalscraper.acquire.show_length import SeasonLength
     from personalscraper.api.torrent.qbittorrent import QBitClient
     from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.api.tracker._registry import TrackerRegistry
@@ -106,6 +107,9 @@ class AcquireContext:
             BORROWED like ``film_year``, and handed on the same way.
         film_length: Reads a followed film's minutes (:class:`~personalscraper.acquire.film_length.ProviderFilmLength`),
             or ``None``. BORROWED like ``film_year``, and handed on the same way.
+        show_length: Reads how long the episodes of a followed show's season last
+            (:class:`~personalscraper.acquire.show_length.ProviderShowLength`), or ``None``. BORROWED like
+            ``film_year``, and handed on the same way.
     """
 
     tracker_registry: TrackerRegistry
@@ -121,6 +125,7 @@ class AcquireContext:
     other_film_named: Callable[[MediaRef, str], bool | None] | None = None
     known_titles: Callable[[MediaRef, Literal["movie", "show"], str], tuple[str, ...]] | None = None
     film_length: Callable[[MediaRef], int | None] | None = None
+    show_length: Callable[[MediaRef, int], SeasonLength | None] | None = None
     namesake_shows: Callable[[MediaRef, Sequence[str | None], int], tuple[int | None, ...] | None] | None = None
 
     def close(self) -> None:

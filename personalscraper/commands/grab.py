@@ -521,10 +521,16 @@ def _run_dry(
             # no_seeders (retryable), so there is no candidate to act on today.
             console.print("  [yellow]" + t("cli_acquisition.grab.no_seeders") + "[/yellow]")
             continue
-        # Mirror the real grab: a release too light for the film's length goes last, and is never taken alone.
-        length_of = getattr(acquire, "film_length", None)
-        if item.kind == "movie" and row is not None and length_of is not None:
-            light = light_ones(ranked, partial(length_of, row.media_ref))
+        # Mirror the real grab: a release too light for the length of what it is to hold is left, and never taken alone.
+        ask_length = getattr(acquire, "film_length" if item.kind == "movie" else "show_length", None)
+        if row is not None and ask_length is not None:
+            season = () if item.kind == "movie" else (item.season,)
+            aired_count = None
+            if item.kind == "season" and item.season is not None:
+                from personalscraper.acquire.domain import aired_of_season  # noqa: PLC0415
+
+                aired_count = len(aired_of_season(store.aired.list_for_followed(item.followed_id), item.season)) or None
+            light = light_ones(ranked, item.kind, partial(ask_length, row.media_ref, *season), aired_count)
             if light is None or len(light) == len(ranked):
                 unknown = light is None
                 said = t("cli_acquisition.grab.length_unread") if unknown else t("cli_acquisition.grab.undersized")

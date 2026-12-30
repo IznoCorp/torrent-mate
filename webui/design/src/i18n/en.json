@@ -1007,7 +1007,7 @@
       "yearUnsaid": "the name does not state the year",
       "yearUnsaidAll": "None is taken automatically: another film or show has this title, and none of these names states the year. The choice is yours.",
       "pickThis": "Take this one",
-      "undersizedAll": "None is taken automatically: each is too light for the film's length at the quality stated, and may be a fake. The choice is yours."
+      "undersizedAll": "None is taken automatically: each is too light for its length at the quality stated, and may be a fake. The choice is yours."
     },
     "error": {
       "message": "This screen failed to render. Details in the console."
@@ -2390,8 +2390,8 @@
           "not_the_episode_other": "{{count}} of another episode"
         },
         "undersized": {
-          "kept_one": "{{count}} found, too light for the film's length at the quality stated: yours to judge",
-          "kept_other": "{{count}} found, too light for the film's length at the quality stated: yours to judge"
+          "kept_one": "{{count}} found, too light for its length at the quality stated: yours to judge",
+          "kept_other": "{{count}} found, too light for their length at the quality stated: yours to judge"
         }
       },
       "setAsideByLastSearch": "Left aside by the last search: {{causes}}.",
@@ -4109,7 +4109,7 @@
       "verifiedEpisode": "episode verified in Plex",
       "verifiedSeason": "episodes verified in Plex",
       "yearUnsaid": "year not stated",
-      "undersized": "too light for this film"
+      "undersized": "too light for its length"
     },
     "filing": {
       "share": "{{percent}}%",

@@ -530,7 +530,9 @@ the freeleech-only trackers (`not_freeleech`). Last, over what is left: a film f
 (`too_small`: under 350 MB for a 1080p, when its other releases weigh six times that; they are those a grab could take
 now, no sharper, no remux, of the same source when there is one, so a short film is kept and one is always left). A film's
 release with no other to compare it with is judged by the film's length, read from TMDB only when the release is small
-enough to be doubted (`undersized`, `film_length.py`): under 600 kb/s in 1080p, 400 in 720p and 1 800 in 2160p, a quarter
+enough to be doubted (`undersized`, `film_length.py`), and an episode's or a season's pack by the lengths of the episodes
+it holds, read from the show's own provider for the same doubt (`show_length.py`: each episode's, else the show's figure;
+a provider that gives none judges nothing, one that does not answer has the search run again): under 600 kb/s in 1080p, 400 in 720p and 1 800 in 2160p, a quarter
 more when the name states H.264, a quarter less for AV1 and VP9, and half more when it states no codec, which no real
 film release was seen to do. The engine takes none of those, and keeps them for a
 person's pick, as it does the names that state no year (`PICK_CAUSES`). A film's release whose title is

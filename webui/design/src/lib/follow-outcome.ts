@@ -28,7 +28,7 @@ const HELD_COPY_CAUSE = "held_copy";
 /** The cause a film's search names when no release left states a year and another film bears its title. */
 const YEAR_CAUSE = "year";
 
-/** The cause a film's search names when every release left is too light for the film's length. */
+/** The cause a search names when every release left is too light for the length of what it is to hold. */
 const UNDERSIZED_CAUSE = "undersized";
 
 /** The causes whose releases are kept for a person's pick, the engine taking none. */
@@ -225,7 +225,7 @@ export function costDoorBesideProfile(
 }
 
 /**
- * Whether the releases a search kept for a person are so for their size: each is too light for the film's length.
+ * Whether the releases a search kept for a person are so for their size: each is too light for its length.
  *
  * @param refusals What the search stored, if it stored anything.
  * @returns True when the picker says so of its list.
@@ -236,7 +236,7 @@ export function keptForTheirSize(refusals: SearchRefusals | null | undefined): b
 
 /**
  * Whether a search kept releases for a person alone: none of their names states the year and another film bears the
- * title, or each is too light for the film's length. The release picker lists them, and the engine takes none.
+ * title, or each is too light for its length. The release picker lists them, and the engine takes none.
  *
  * @param refusals What the search stored, if it stored anything.
  * @returns True when the way out is the release picker.

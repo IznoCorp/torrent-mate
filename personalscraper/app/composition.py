@@ -305,6 +305,7 @@ def _finish_app_context(
     from personalscraper.acquire.known_titles import ProviderKnownTitles  # noqa: PLC0415 — same
     from personalscraper.acquire.other_film import ProviderOtherFilm  # noqa: PLC0415 — same
     from personalscraper.acquire.other_series import ProviderOtherSeries  # noqa: PLC0415 — same
+    from personalscraper.acquire.show_length import ProviderShowLength  # noqa: PLC0415 — same
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — keeps --help / init-config network-light (see above)
     from personalscraper.app.trackers.wiring import (  # noqa: PLC0415 — same
         build_tracker_health,
@@ -339,6 +340,8 @@ def _finish_app_context(
         known_titles=ProviderKnownTitles(provider_registry),
         # A release alone for its film, too light for the film's length, is left to a person.
         film_length=ProviderFilmLength(provider_registry),
+        # An episode or a season's pack alone, too light for the length of its episodes, is too.
+        show_length=ProviderShowLength(provider_registry),
     )
 
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module

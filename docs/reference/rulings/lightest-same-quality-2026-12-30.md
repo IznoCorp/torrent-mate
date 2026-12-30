@@ -21,7 +21,9 @@ How it is read:
 - A size the tracker does not state is never a light one: it comes after the known ones.
 - Two trackers' copies of ONE release have the same size: his ranking picks the tracker, as before.
 - The rule chooses among what a search found. It never replaces a copy held by a lighter one of the same quality.
-- What refuses still refuses, before: the quality profile, the minimum of seeders, the maximum sizes, a film too light for
-  its length.
+- What refuses still refuses, before: the quality profile, the minimum of seeders, the maximum sizes, a film, an episode
+  or a season's pack too light for its length, which would else be the lightest and go first.
+- A download that never starts is replaced by the lightest of the releases left.
 
-The code: `personalscraper/api/tracker/_ranking.py` (`_lightest_first`, `_sound_place`).
+The code: `personalscraper/api/tracker/_ranking.py` (`_lightest_first`, `_sound_place`) and
+`personalscraper/acquire/show_length.py`.
