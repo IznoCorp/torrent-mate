@@ -176,6 +176,7 @@ const DIALS = [
   { parameter: "topic", field: "maintTopic", default: "", of: "maint" },
   { parameter: "list", field: "trackersTab", default: "torrents", of: "trackers" },
   { parameter: "tracker", field: "trackersFilter", default: "", of: "trackers" },
+  { parameter: "obligation", field: "trackersObligation", default: "", of: "trackers", values: ["done", "open"] },
 ] as const;
 
 /** The parameter the addressed panel travels under — D1's second tier. It

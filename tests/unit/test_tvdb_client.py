@@ -465,7 +465,7 @@ class TestGetSeriesAndMovie:
         md = client.get_series(81189)
         assert md.title == "Translated Invented Name"
         assert md.default_title == default_name
-        assert md.original_title == "", "the NFO's originaltitle path is not fed"
+        assert md.original_title == "", "TVDB gives no original title of its own"
 
     def test_get_series_default_title_without_translation_is_the_name(
         self, client: TVDBClient, transport: MagicMock
