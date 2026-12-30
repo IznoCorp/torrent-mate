@@ -778,6 +778,7 @@ def _rescrape_item(
                 provider,
                 preferred_language="fr-FR",
                 fallback_language="en-US",
+                registry=registry,
             )
             report_tmdb_id = str(xref_tmdb) if xref_tmdb else None
         # A stored id is trusted by nothing but itself: before anything is written for it (NFO,

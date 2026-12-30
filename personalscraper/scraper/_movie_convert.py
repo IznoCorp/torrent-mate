@@ -13,9 +13,40 @@ at the boundary, leaving the consumers untouched until they migrate.
 from __future__ import annotations
 
 from itertools import zip_longest
-from typing import Any
+from typing import Any, Final
 
 from personalscraper.api.metadata._base import MediaDetails
+from personalscraper.api.metadata._tmdb_parsers import PROFILE_SIZE
+
+#: The most actors a sheet holds, the first named first: a provider may list a hundred, each walk-on included.
+CAST_KEPT: Final = 30
+
+
+def credits_of(details: MediaDetails) -> dict[str, list[dict[str, Any]]]:
+    """Render the people a provider names, already read with the details, as the sheets are written from.
+
+    Args:
+        details: The provider's details.
+
+    Returns:
+        ``cast``, bounded to :data:`CAST_KEPT`, each person once with their first role, in the provider's order; and
+        ``crew``, the directors.
+    """
+    first = {member.name: member for member in reversed(details.cast)}
+    kept = list(dict.fromkeys(member.name for member in details.cast))[:CAST_KEPT]
+    return {
+        "cast": [
+            {
+                "name": name,
+                "character": first[name].role,
+                "order": order,
+                # A sheet names the whole picture, as it always did; a screen asks for a small one.
+                "profile_path": (first[name].portrait_url or "").replace(f"/{PROFILE_SIZE}/", "/original/"),
+            }
+            for order, name in enumerate(kept)
+        ],
+        "crew": [{"name": name, "job": "Director"} for name in details.directors],
+    }
 
 
 def _media_details_to_movie_data(details: MediaDetails) -> dict[str, Any]:
@@ -37,6 +68,7 @@ def _media_details_to_movie_data(details: MediaDetails) -> dict[str, Any]:
     - external_ids → ``external_ids: {"imdb_id", "tvdb_id", ...}``
     - images (curated ArtworkItem list) split by type into ``posters``
       and ``backdrops`` arrays under ``images: {posters, backdrops}``
+    - cast / directors → ``credits`` (:func:`credits_of`)
     - primary_backdrop_url surfaces as top-level ``backdrop_path`` for
       the legacy fallback path in ``ArtworkDownloader``.
 
@@ -92,7 +124,7 @@ def _media_details_to_movie_data(details: MediaDetails) -> dict[str, Any]:
         "imdb_id": details.external_ids.get("imdb", ""),
         "images": {"posters": posters, "backdrops": backdrops, "logos": logos},
         "backdrop_path": details.primary_backdrop_url,
-        "credits": {"cast": [], "crew": []},
+        "credits": credits_of(details),
         "release_dates": {"results": []},
     }
 

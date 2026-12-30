@@ -4,6 +4,7 @@
     "more_other": "and {{count}} more reasons",
     "crashed": "The step crashed ({{errorClass}})",
     "folder_lost": "“{{name}}” is no longer in the staging area under this name since a step was cut short. The folder may have been renamed or removed, nothing proves which: look for it in the staging area, then give it this name back and relaunch, or abandon this journey.",
+    "not_a_medium": "“{{name}}” was left as it is in “{{directory}}”: nothing says it is a film or a show, no file was touched. If it is one, put it, in a folder of its own, under “{{movies}}” (film) or “{{shows}}” (show): it will be taken up by itself. Either way, abandon this journey.",
     "skipped": "Step skipped: nothing to work on",
     "ingest": {
       "copied": "{{name}}: copied",
@@ -228,6 +229,9 @@
     "step": {
       "folder_lost": {
         "unknown": "folder not found since a step was cut short"
+      },
+      "not_a_medium": {
+        "unknown": "neither a film nor a show, left as it is"
       },
       "verify": {
         "blocked": {

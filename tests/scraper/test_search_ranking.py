@@ -27,7 +27,6 @@ from personalscraper.api.metadata._tvdb_parsers import unwrap
 from personalscraper.scraper._match_score import _score_result
 from personalscraper.scraper.search_ranking import (
     TvProvidersFailed,
-    _correlation_keys,
     gather_tv_candidates,
     merge_tv_results,
     rank_search_results,
@@ -132,11 +131,13 @@ class TestReportedRegressions:
     def test_spiderman_surfaces_brand_new_day(self) -> None:
         """RC1: the target scored exactly 0.000 and sat at rank 19/81.
 
-        The film called « Spider-Man » (2002) goes before it, an exact title coming first (2026-12-29).
+        The film called « Spider-Man » (2002) goes before it, an exact title coming first (2026-12-29), and
+        « No Way Home », that twenty times as many people voted for, may (2026-12-30).
         """
         ranked = rank_search_results("spiderman", _load("tmdb-search-movie-spiderman"), kind="movie", now_year=NOW_YEAR)
-        assert [one.result.provider_id for one in ranked[:2]] == ["557", "969681"]
-        assert ranked[1].score > 0.0
+        first = [one.result.provider_id for one in ranked[:3]]
+        assert first[0] == "557"
+        assert "969681" in first
 
     def test_no_mass_zero_score_tie_block(self) -> None:
         """RC1's real damage: 63/81 candidates tied at exactly 0.000.
@@ -584,8 +585,8 @@ class TestAnExactTitleComesFirst:
         assert order == ["Heat-1986", f"Heat-{NOW_YEAR}"]
 
 
-class TestDisplayTitleLeavesMatchingAlone:
-    """``display_title`` is for the add screen only: scoring, ranking and correlation never read it."""
+class TestDisplayTitleIsAName:
+    """The title the screen shows is one of the names of a row: what is read there is what is typed (2026-12-30)."""
 
     @staticmethod
     def _pair() -> tuple[SearchResult, SearchResult]:
@@ -601,24 +602,117 @@ class TestDisplayTitleLeavesMatchingAlone:
         return plain, SearchResult(**{**plain.__dict__, "display_title": "Quillon Landing"})
 
     @pytest.mark.parametrize("query", ["Quillon Reach", "Quillon Landing"])
-    def test_scoring_matches_the_original_and_the_displayed_name_alike(self, query: str) -> None:
+    def test_the_scrape_scoring_does_not_read_it(self, query: str) -> None:
         """A query in either name scores the same with and without the display title, and matches."""
         plain, shown = self._pair()
         assert _score_result(query, 2020, shown) == _score_result(query, 2020, plain)
         assert _score_result(query, 2020, shown) > 0.9
 
-    @pytest.mark.parametrize("query", ["Quillon Reach", "Quillon Landing"])
-    def test_ranking_is_the_same_with_and_without_the_display_title(self, query: str) -> None:
-        """The interactive ranking scores identically: the display title is not a ranking input."""
+    def test_the_title_shown_ranks_before_an_alias(self) -> None:
+        """The person reads « Quillon Landing » and types it: that row is called so, the other only elsewhere."""
         plain, shown = self._pair()
-        ranked_plain = rank_search_results(query, [plain], kind="tv", now_year=NOW_YEAR)
-        ranked_shown = rank_search_results(query, [shown], kind="tv", now_year=NOW_YEAR)
-        assert [r.score for r in ranked_shown] == [r.score for r in ranked_plain]
-        unrelated = rank_search_results("Zorvak Plains", [shown], kind="tv", now_year=NOW_YEAR)
-        assert ranked_shown[0].score > unrelated[0].score, "the row still ranks on the name that was typed"
+        alone, named = (
+            rank_search_results("Quillon Landing", [row], kind="tv", now_year=NOW_YEAR)[0].score
+            for row in (plain, shown)
+        )
+        assert named > alone
 
-    def test_correlation_keys_ignore_the_display_title(self) -> None:
-        """The TVDB↔TMDB dedup key is built from ``title``: swapping it would correlate rows that do not today."""
-        plain, shown = self._pair()
-        assert _correlation_keys(shown) == _correlation_keys(plain)
-        assert "title:quillon reach:2020" in _correlation_keys(shown)
+    def test_two_providers_are_joined_by_the_title_shown(self) -> None:
+        """TVDB titles in English where TMDB answers in French: the show was listed twice."""
+        _plain, shown = self._pair()
+        at_tmdb = SearchResult(
+            provider="tmdb", provider_id="9", title="Quillon Landing", year=2020, media_type="tv", popularity=4.0
+        )
+        merged = merge_tv_results([shown], [at_tmdb])
+        assert [(one.provider, one.popularity) for one in merged] == [("tvdb", 4.0)]
+
+
+class TestNamesJoinOneShowOnly:
+    """A name and a year join two rows only when nothing else is called so."""
+
+    @staticmethod
+    def _row(provider: str, provider_id: str, title: str, year: int, **more: Any) -> SearchResult:
+        """A show row."""
+        more = {"overview": "x", **more}
+        return SearchResult(provider=provider, provider_id=provider_id, title=title, year=year, media_type="tv", **more)
+
+    def test_an_id_is_read_before_any_name(self) -> None:
+        """TVDB names the second TMDB row: the first, called the same, is another show and stays."""
+        merged = merge_tv_results(
+            [self._row("tvdb", "1", "Split", 2023, external_ids={"tmdb": "20"})],
+            [self._row("tmdb", "10", "Split", 2023), self._row("tmdb", "20", "Split", 2023)],
+        )
+        assert [(one.provider, one.external_ids.get("tmdb", one.provider_id)) for one in merged] == [
+            ("tvdb", "20"),
+            ("tmdb", "10"),
+        ]
+
+    def test_two_of_that_name_that_year_are_left_apart(self) -> None:
+        """Which is which cannot be told."""
+        merged = merge_tv_results(
+            [self._row("tvdb", "1", "Split", 2023), self._row("tvdb", "2", "Split (2023)", 2023)],
+            [self._row("tmdb", "10", "SPLIT", 2023)],
+        )
+        assert len(merged) == 3
+
+    @pytest.mark.parametrize(
+        ("title", "votes", "overview", "left"),
+        [("Heist", 2, "", 1), ("Heist", 2, "x", 2), ("Heist", 40, "", 2), ("Heist II", 2, "", 2)],
+    )
+    def test_an_empty_entry_of_a_show_already_joined_is_its_double(
+        self, title: str, votes: int, overview: str, left: int
+    ) -> None:
+        """« La casa de papel » (2017) is twice at TMDB; one with a text, voted for or called otherwise is a show."""
+        merged = merge_tv_results(
+            [self._row("tvdb", "1", "Heist", 2017, external_ids={"tmdb": "10"})],
+            [
+                self._row("tmdb", "10", "Heist", 2017),
+                self._row("tmdb", "11", title, 2017, vote_count=votes, overview=overview),
+            ],
+        )
+        assert len(merged) == left
+
+
+class TestWholeWords:
+    """A word typed is a word of the title, not some of its letters."""
+
+    def test_the_letters_of_a_longer_word_come_after_the_word(self) -> None:
+        """« flow » listed « The Nokdu Flower » before the film of that name."""
+        lot = [
+            SearchResult(
+                provider="tmdb",
+                provider_id="flower",
+                title="The Nokdu Flower",
+                year=2019,
+                popularity=26.5,
+                vote_count=8,
+            ),
+            SearchResult(
+                provider="tmdb",
+                provider_id="flow",
+                title="Flow, le chat qui n'avait plus peur de l'eau",
+                year=2024,
+                popularity=6.0,
+                vote_count=1100,
+            ),
+        ]
+        ranked = rank_search_results("flow", lot, kind="all", now_year=NOW_YEAR)
+        assert [one.result.provider_id for one in ranked] == ["flow", "flower"]
+
+    def test_a_title_with_another_number_is_another_film(self) -> None:
+        """« shrek 3 » listed « Shrek 2 » first: the third one carries no number in French."""
+        lot = [
+            SearchResult(
+                provider="tmdb", provider_id="2", title="Shrek 2", year=2004, popularity=20.0, vote_count=14000
+            ),
+            SearchResult(
+                provider="tmdb",
+                provider_id="3",
+                title="Shrek le troisième",
+                year=2007,
+                popularity=15.0,
+                vote_count=10000,
+            ),
+        ]
+        ranked = rank_search_results("shrek 3", lot, kind="all", now_year=NOW_YEAR)
+        assert [one.result.provider_id for one in ranked] == ["3", "2"]

@@ -18,6 +18,7 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any
 
 from personalscraper.app.tunnels.model import (
@@ -40,10 +41,10 @@ from personalscraper.app.tunnels.model import (
     TunnelKind,
     TunnelState,
 )
-from personalscraper.core.sqlite import safe_rollback, serialised
+from personalscraper.core.sqlite import connect_read_only, safe_rollback, serialised
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
-__all__ = ["TunnelRepository"]
+__all__ = ["TunnelRepository", "media_filed_at"]
 
 _COLUMNS = (
     "id, info_hash, wanted_id, followed_id, media_key, kind, season, episode, release_name, chosen_at,"
@@ -148,6 +149,31 @@ def _lacks(kept: str | None) -> tuple[StepReason, ...]:
         for one in json.loads(kept or "[]")
         if one["code"] in known
     )
+
+
+def media_filed_at(app_db: Path) -> dict[tuple[str, str], float]:
+    """Read when a journey last filed something of each medium.
+
+    Args:
+        app_db: Path of ``app.db``, opened read-only for this read.
+
+    Returns:
+        The instant by kind and ``<provider>:<id>``: one number names a film and a show.
+
+    Raises:
+        sqlite3.Error: The store could not be read.
+    """
+    conn = connect_read_only(app_db)
+    try:
+        return {
+            (str(kind), str(key)): float(at)
+            for kind, key, at in conn.execute(
+                "SELECT CASE WHEN season IS NULL THEN 'movie' ELSE 'show' END AS kind, media_key, MAX(filed_at)"
+                " FROM filed_release GROUP BY kind, media_key"
+            )
+        }
+    finally:
+        conn.close()
 
 
 def _filed(row: tuple[Any, ...]) -> FiledRelease:

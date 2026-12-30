@@ -1676,7 +1676,7 @@ def test_the_staging_buckets_hold_the_staged_tunnels_by_media_id(
 ) -> None:
     """Stuck, moving and settled: each staged tunnel once, keyed by ``media_id_for`` of its folder."""
     for episode in (5, 6, 7):
-        folders.held.append(StagedFolder(f"/staging/001-TV Shows/Silo S02E0{episode}"))
+        folders.held.append(StagedFolder(f"/staging/001-TV Shows/Silo S02E0{episode}", series=True))
     acquisitions.add(_acquisition(1, ALICE))
     acquisitions.add(_acquisition(2, ALICE, episode=6, grabbed_hash="b" * 40))
     acquisitions.add(_acquisition(3, ALICE, episode=7, grabbed_hash="c" * 40))
@@ -1739,7 +1739,7 @@ def test_a_tunnel_card_names_its_staged_medium_only_while_the_staging_lists_its_
     acquisitions.add(_acquisition(1, ALICE))
     repository.save(_tunnel("t-1", rung=Rung.VERIFY, state=TunnelState.RUNNING))
     if staged:
-        folders.held.append(StagedFolder("/staging/001-TV Shows/Silo"))
+        folders.held.append(StagedFolder("/staging/001-TV Shows/Silo", series=True))
 
     arrival = _only(reads.queue(_actor(ALICE)).arrivals)
     moving = _only(reads.staging(_actor(ALICE)).moving)
@@ -1781,7 +1781,7 @@ def test_an_older_tunnel_names_no_medium_once_a_later_one_takes_its_path(
             release_name="Silo.S02E06",
         )
     )
-    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo"))
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo", series=True))
     staged = media_id_for("001-TV Shows/Silo")
 
     arrivals = {card.journey_id: card.media_id for card in reads.queue(_actor(ALICE)).arrivals}
@@ -1822,7 +1822,7 @@ def test_each_journey_waiting_on_a_folder_s_one_decision_names_that_folder(
     )
     repository.save(first)
     repository.save(_beside(first, "Silo.S01E02"))
-    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo"))
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo", series=True))
     staged = media_id_for("001-TV Shows/Silo")
     reader = _actor(ALICE, Right.ACQUISITION_SEE_OTHERS)
 
@@ -1967,7 +1967,7 @@ def test_a_tunnel_whose_folder_was_seen_gone_names_no_medium_listed_at_its_name(
             folder_left_at=160,
         )
     )
-    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo"))
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo", series=True))
 
     assert _only(reads.queue(_actor(ALICE)).arrivals).media_id is None
 
@@ -2395,8 +2395,8 @@ def test_a_staged_folder_no_tunnel_carries_is_in_the_staging(
     reads: CardReads, repository: TunnelRepository, folders: FakeFolders
 ) -> None:
     """A folder in the staging with no open tunnel: a card of its own, dropped by hand, keyed by its ``mediaId``."""
-    folders.held.append(StagedFolder("/staging/001-TV Shows/Dropped"))
-    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo"))
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Dropped", series=True))
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo", series=True))
     repository.save(_tunnel("t-carried", rung=Rung.SORT, state=TunnelState.RUNNING))
 
     staging = reads.staging(_actor(OWNER))
@@ -2470,8 +2470,8 @@ def test_the_media_id_is_v0s_for_a_decomposed_name_and_a_relative_path(
     acquisitions.add(_acquisition(1, ALICE))
     acquisitions.add(_acquisition(2, ALICE, episode=6, grabbed_hash="b" * 40))
     decomposed = unicodedata.normalize("NFD", "/staging/Séries/Am\u00e9lie")
-    folders.held.append(StagedFolder(decomposed))
-    folders.held.append(StagedFolder(f"{STAGING_ROOT}/001-TV Shows/Silo"))
+    folders.held.append(StagedFolder(decomposed, series=True))
+    folders.held.append(StagedFolder(f"{STAGING_ROOT}/001-TV Shows/Silo", series=True))
     repository.save(_tunnel("t-nfd", rung=Rung.SORT, state=TunnelState.RUNNING, staging_path=decomposed))
     repository.save(
         _tunnel(
@@ -2627,8 +2627,8 @@ def test_a_staged_torrent_no_tunnel_carries_reads_its_acquisition(
 ) -> None:
     """A torrent's folder waiting for its tunnel: its acquisition's asker and rungs, or the owner for a direct add."""
     acquisitions.add(_acquisition(1, ALICE))
-    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo", info_hash="a" * 40, wanted_id=1))
-    folders.held.append(StagedFolder("/staging/001-TV Shows/Direct", info_hash="b" * 40))
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo", info_hash="a" * 40, wanted_id=1, series=True))
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Direct", info_hash="b" * 40, series=True))
 
     asked = _only(reads.staging(_actor(ALICE)).moving)
     direct = _only(reads.staging(_actor(OWNER)).moving)
@@ -2721,8 +2721,10 @@ def test_a_staged_folder_its_tunnel_carries_under_another_spelling_is_one_card(
             staging_path="001-TV Shows/Silo",
         )
     )
-    folders.held.append(StagedFolder(unicodedata.normalize("NFD", f"{STAGING_ROOT}/001-TV Shows/Am\u00e9lie")))
-    folders.held.append(StagedFolder(f"{STAGING_ROOT}/001-TV Shows/Silo"))
+    folders.held.append(
+        StagedFolder(unicodedata.normalize("NFD", f"{STAGING_ROOT}/001-TV Shows/Am\u00e9lie"), series=True)
+    )
+    folders.held.append(StagedFolder(f"{STAGING_ROOT}/001-TV Shows/Silo", series=True))
 
     moving = reads.staging(_actor(OWNER, Right.ACQUISITION_SEE_OTHERS)).moving
 
@@ -2737,7 +2739,9 @@ def test_every_card_its_acquisition_names_carries_its_wanted_row(
     acquisitions.add(_acquisition(2, ALICE, episode=6, grabbed_hash="b" * 40))
     acquisitions.add(_acquisition(3, ALICE, episode=7, grabbed_hash="e" * 40))
     repository.save(_tunnel("t-1"))
-    folders.held.append(StagedFolder(f"{STAGING_ROOT}/001-TV Shows/Silo E7", info_hash="e" * 40, wanted_id=3))
+    folders.held.append(
+        StagedFolder(f"{STAGING_ROOT}/001-TV Shows/Silo E7", info_hash="e" * 40, wanted_id=3, series=True)
+    )
 
     queue = reads.queue(_actor(ALICE))
     staged = _only([card for card in reads.staging(_actor(ALICE)).moving if card.journey_id is None])
@@ -3329,10 +3333,14 @@ def test_a_not_found_block_serves_a_match_not_found(
 def test_a_reclassified_folder_has_no_staging_card(
     reads: CardReads, repository: TunnelRepository, folders: FakeFolders
 ) -> None:
-    """A folder moved aside as no medium leaves the staging read, never a hand-dropped one waiting in « moving »."""
+    """A folder moved aside as no medium has no card, like any other beside it: nothing there is taken for a release.
+
+    A film dropped by hand in the films' directory keeps its own: it waits there for its journey.
+    """
     moved_to = f"{STAGING_ROOT}/098-AUTRES/Old Film (2000)"
     folders.held.append(StagedFolder(moved_to))
-    folders.held.append(StagedFolder(f"{STAGING_ROOT}/098-AUTRES/Dropped (2020)"))
+    folders.held.append(StagedFolder(f"{STAGING_ROOT}/098-AUTRES/Someone's Own"))
+    folders.held.append(StagedFolder(f"{STAGING_ROOT}/001-MOVIES/Dropped (2020)", kind=TunnelKind.MOVIE))
     repository.record_reclassification(
         Reclassification(
             medium="medium-1",

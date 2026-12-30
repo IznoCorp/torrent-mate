@@ -60,8 +60,8 @@ class SearchResult:
         display_title: The title the screens offer (the add screen, the candidates of a decision) when
             the provider holds a translation in the client's language, else in English (TVDB
             ``translations``); empty when it holds neither, and ``title`` is shown.
-            DISPLAY ONLY: no matcher reads it (scoring, ranking, correlation and dedup
-            keys all stay on ``title``, ``original_title`` and ``aliases``).
+            No scrape matcher reads it: it stays on ``title``, ``original_title`` and ``aliases``. The
+            interactive search does, what is read on the screen being what is typed.
     """
 
     provider: str
@@ -194,7 +194,7 @@ class MediaDetails:
             when the cross-provider lookup fails — never an empty string
             (operator arbitration 2026-08-04: cross TMDB for TVDB series).
         cast: The cast in the provider's order (TMDB ``order``, TVDB ``sort``).
-            Empty when the provider lists none. The NFO writer does not read it.
+            Empty when the provider lists none. The sheet written beside the medium holds the first ones.
         trailer_name: The title of the trailer ``trailer_url`` points to, or
             ``None`` when there is no trailer or the provider names it not.
         trailer_language: That trailer's language code as the provider gives it
@@ -211,8 +211,10 @@ class MediaDetails:
             « Released », « Post Production »…), or ``None`` for a show or when unknown.
         default_title: The provider's DEFAULT-language name of the medium, read before the
             configured-language translation replaces ``title`` (TVDB ``name``); empty when the
-            provider has no such distinction. Kept apart from ``original_title``, which the NFO
-            writes: the acquisition heal reads it to keep the name releases may carry.
+            provider has no such distinction. A show's sheet says it as its original title, and the
+            acquisition heal reads it to keep the name releases may carry.
+        directors: Everyone the provider names as its director, in its order; empty for a show TMDB answers,
+            which names its creator only (``creator``).
         overview_localized: Whether ``overview`` is in the configured language: TMDB answers that
             language or nothing, TVDB only where it holds the translation (else its default-language
             text stands in, usually English).
@@ -247,6 +249,7 @@ class MediaDetails:
     release_date: str | None = None
     release_status: str | None = None
     overview_localized: bool = False
+    directors: list[str] = field(default_factory=list)
 
 
 def original_language_of(value: object) -> str | None:

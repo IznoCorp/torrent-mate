@@ -26,7 +26,7 @@ from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import MAX_CONSECUTIVE_TICK_FAILURES, Arrivals, Supervisor
 from personalscraper.app.supervisor.sweeps import read_sweep
 from personalscraper.app.tunnels.arrivals import ArrivalWatch
-from personalscraper.app.tunnels.model import TunnelId
+from personalscraper.app.tunnels.model import TunnelId, TunnelKind
 from personalscraper.app.tunnels.read_model import StagedFolder
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.models.config import Config
@@ -370,7 +370,7 @@ class _OneFolder:
         Returns:
             The one folder.
         """
-        return [StagedFolder("/staging/001-MOVIES/Dropped (2020)")]
+        return [StagedFolder("/staging/001-MOVIES/Dropped (2020)", kind=TunnelKind.MOVIE)]
 
 
 class _NoGrabs:

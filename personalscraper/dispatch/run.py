@@ -12,6 +12,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.staging import media_folder_names
 from personalscraper.config import Settings
 from personalscraper.core.delete_permit import AllowAllPermit, DeletePermit, SeedObligationRecorder
 from personalscraper.core.destruction_port import DestructionPort
@@ -83,7 +84,7 @@ def _sweep_dispatch_orphans(
     """
     if not recover_orphans:
         return 0
-    roots = [SweepRoot(staging_dir, RootKind.MEDIA_TREE, DryRunPolicy.SKIP)]
+    roots = [SweepRoot(staging_dir, RootKind.MEDIA_TREE, DryRunPolicy.SKIP, media_folder_names(config))]
     roots.extend(SweepRoot(disk.path, RootKind.MEDIA_TREE, DryRunPolicy.REPORT) for disk in get_disk_configs(config))
     return sweep_orphans(
         roots, dry_run=dry_run, config=config, resumable_from=staging_dir, destruction=destruction, left=left

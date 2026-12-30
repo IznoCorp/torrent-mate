@@ -1061,6 +1061,7 @@ def _build_tunnel_services(
     from personalscraper.app.tunnels.decisions import DecisionService  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
         AcquireFacts,
+        AcquireRequests,
         AcquireTrackers,
         ProvenanceGrabDates,
         SharedTorrentClient,
@@ -1089,7 +1090,13 @@ def _build_tunnel_services(
     acquire_db = config.acquire.db_path
     index_db = config.indexer.db_path
     assert acquire_db is not None and index_db is not None  # resolved by the config loader
-    tunnels = TunnelService(store=app_store, event_bus=event_bus, requesters=AcquireRequesters(acquire_db), plex=plex)
+    tunnels = TunnelService(
+        store=app_store,
+        event_bus=event_bus,
+        requesters=AcquireRequesters(acquire_db),
+        plex=plex,
+        requests=AcquireRequests(lambda: build_acquire_store(config.acquire)),
+    )
     # A match the operator confirms ends its journey here: its follow ends with it (2026-09-15, 2026-12-29).
     FollowEnding(
         app_store.tunnels,
@@ -1297,7 +1304,7 @@ def _build_tracker_services(
     from personalscraper.app.trackers.corrected import CorrectedMediaRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.cross_seed import CrossSeedService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.downloads import DownloadsRead  # noqa: PLC0415 — idem
-    from personalscraper.app.trackers.held_poster import held_poster_of  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.held_poster import held_poster_of, media_in  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.ledger import LedgerRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.obligations import ObligationsRead  # noqa: PLC0415 — idem
@@ -1371,6 +1378,7 @@ def _build_tracker_services(
             switches=switches,
             held_poster=lambda ref, kind: held_poster_of(LibraryIndex(index_db), acquire_db, ref, kind),
             corrected=corrected,
+            media_in=lambda folders: media_in(LibraryIndex(index_db), folders),
         ),
         ObligationsRead(
             open_store,
@@ -1845,6 +1853,9 @@ def _build_library_services(
         read_synopses,
     )
     from personalscraper.app.configuration.switches import LiveEconomies  # noqa: PLC0415 — the library tree loads when these services are built (see above)
+    from personalscraper.app.library.arrivals import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
+        arrivals_of,
+    )
     from personalscraper.app.library.completeness import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         CatalogueView,
     )
@@ -1880,7 +1891,7 @@ def _build_library_services(
     # obligations are unreadable is refused rather than allowed.
     # The rules as the files say them at each deletion, never the map of this process's start (row 868).
     delete_permit = StrictDeletePermit(acquire_db, economies=LiveEconomies(resolve_config_path(), config).read)
-    index = LibraryIndex(index_db)
+    index = LibraryIndex(index_db, arrivals_of(config.app_db_path))
     view = CatalogueView(catalogue=CatalogueStore.read_only(acquire_db), ownership=IndexerOwnershipChecker(index_db))
 
     # The posters the follows hold, in the metadata language: read at each listing, never kept.
