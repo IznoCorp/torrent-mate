@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import subprocess
 import unicodedata
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -37,12 +37,12 @@ from rich.table import Table
 
 from personalscraper import cli_helpers
 from personalscraper.app.composition import build_app_context
-from personalscraper.app.notifications.wiring import attach_push_relay
+from personalscraper.app.notifications.wiring import AttachedRelay, attach_push_relay
 from personalscraper.conf.ids import TV_CATEGORY_IDS
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox
 from personalscraper.conf.staging import media_folder_names
 from personalscraper.core.event_bus import current_correlation_id
-from personalscraper.core.media_types import trailer_folders_in
+from personalscraper.core.media_types import film_trailers, find_trailer, trailer_folders_in
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.i18n import t
 from personalscraper.logger import get_logger
@@ -62,7 +62,7 @@ if TYPE_CHECKING:
 
 
 @contextmanager
-def _trailers_boundary(config: Any):  # type: ignore[no-untyped-def]
+def _trailers_boundary(config: Any, *, trial: bool = False):  # type: ignore[no-untyped-def]
     """Build :class:`AppContext` + bind ``current_correlation_id`` for a trailers command.
 
     Yields the :class:`AppContext` so the command body can pass
@@ -74,6 +74,7 @@ def _trailers_boundary(config: Any):  # type: ignore[no-untyped-def]
 
     Args:
         config: The typed JSON5 ``Config`` loaded by ``cli.main``.
+        trial: A dry run: what it meets is pushed to nobody.
 
     Yields:
         The freshly-built :class:`AppContext` carrying ``config``,
@@ -82,7 +83,7 @@ def _trailers_boundary(config: Any):  # type: ignore[no-untyped-def]
     settings = cli_helpers.get_settings()
     app_context = build_app_context(config, settings)
     # A provider's or YouTube's breaker opening during the command is pushed to the accounts that receive it (K5).
-    push_relay = attach_push_relay(config, settings, app_context.event_bus)
+    push_relay = AttachedRelay(None) if trial else attach_push_relay(config, settings, app_context.event_bus)
     token = current_correlation_id.set(str(uuid4()))
     try:
         yield app_context
@@ -485,7 +486,7 @@ def download(
     config = ctx.obj.config
     console = Console()
 
-    with _trailers_boundary(config) as app_context:
+    with _trailers_boundary(config, trial=dry_run) as app_context:
         seasons_enabled = _seasons_enabled_from_config(config)
         resolved_level, resolved_season = _resolve_level_and_season(level, season, seasons_enabled)
         since_dt = _parse_since(since)
@@ -584,8 +585,6 @@ def _audit_impl(
 
     from personalscraper.indexer.db import open_db  # noqa: PLC0415
     from personalscraper.trailers.placement import (  # noqa: PLC0415
-        find_existing_trailer,
-        find_show_trailer,
         trailer_path_for,
         trailer_path_for_season,
     )
@@ -640,10 +639,9 @@ def _audit_impl(
                 # The SAME rule the download decision uses. When these two
                 # disagree the audit reports "missing" for exactly the shows
                 # the runner answers "already present" for.
-                found = (
-                    find_show_trailer(item.path, 0)
-                    if item.media_type == "tvshow"
-                    else find_existing_trailer(item.path, media_name, media_type=item.media_type)
+                is_show = item.media_type == "tvshow"
+                found = find_trailer(item.path, is_show=is_show, minimum_size_bytes=min_size) or find_trailer(
+                    item.path, is_show=is_show
                 )
                 trailer_p = (
                     found if found is not None else trailer_path_for(item.path, media_name, media_type=item.media_type)
@@ -908,8 +906,8 @@ def _trailers_in_media_dir(media_dir: Path) -> list[Path]:
 
     found: list[Path] = []
     # Flat movie-style trailers next to the media file.
-    for ext in _KNOWN_TRAILER_EXTENSIONS:
-        found.extend(p for p in media_dir.glob(f"*-trailer.{ext}") if p.is_file())
+    with suppress(OSError):
+        found.extend(film_trailers(media_dir))
     # Show-level trailer subfolder and per-season Saison NN/ ones. Matched
     # case-insensitively, like every other trailer probe: naming one spelling
     # here while `_media_dir_has_content` skips both means a legacy-layout dir
@@ -1080,7 +1078,7 @@ def purge(
     config = ctx.obj.config
     console = Console()
 
-    with _trailers_boundary(config) as app_context:
+    with _trailers_boundary(config, trial=dry_run) as app_context:
         seasons_enabled = _seasons_enabled_from_config(config)
         _resolve_level_and_season(level, season, seasons_enabled)  # validate args eagerly
         _parse_since(since)  # validate date format eagerly

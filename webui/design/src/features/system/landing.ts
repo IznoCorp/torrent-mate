@@ -6,6 +6,7 @@
 // THE TRACKERS DOOR'S SHAPE, for a page without tabs: no dial is stored, the
 // page has none to keep; the section is found once the page has drawn it.
 import { fillLandingDoor } from "../../lib/shell-doors";
+import { registerVerb } from "../../lib/verbs";
 
 // The page this door answers for.
 const SYSTEM_PAGE = "sys";
@@ -62,6 +63,12 @@ function landOnSection(section: string): void {
   };
   window.setTimeout(round, 0);
 }
+
+/* A ROW OF « À REGARDER » goes down to its section, on the page itself: no entry, Retour still leaves the page. */
+registerVerb("system-section", (section) => {
+  (document.activeElement as HTMLElement | null)?.blur();
+  landOnSection(section);
+});
 
 fillLandingDoor((page, dial) => {
   if (page !== SYSTEM_PAGE || !dial) return;

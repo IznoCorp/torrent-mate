@@ -377,8 +377,8 @@
         "line": "The disks, the folders, and the category each medium lands in."
       },
       "nommage": {
-        "title": "File quality and sorting folders",
-        "line": "The codecs, resolution, sizes and tracks wanted in the library, and the sub-folders of the sorting area."
+        "title": "Encoding recommendations and sorting folders",
+        "line": "What makes re-encoding a file recommended, and the sub-folders of the sorting area. What is downloaded follows the quality profile and the ranking of releases."
       },
       "acquisition": {
         "title": "What we go and get",
@@ -941,6 +941,15 @@
       "selectorCountOff": "{{count}} · {{state}}",
       "legendBreached": "In breach",
       "selectorMeta": "Each tracker with the number of its torrents in the client.",
+      "obligationFilter": {
+        "title": "Show the torrents by their obligation",
+        "meta": "The number of torrents and the room they take.",
+        "all": "All obligations",
+        "done": "Obligation fulfilled",
+        "open": "Obligation not fulfilled",
+        "empty": "No torrent in this case.",
+        "emptyBody": "“All obligations” lifts the filter."
+      },
       "crossSeedOf": "cross-seed of {{title}}",
       "crossSeedActive_one": "cross-seed active on {{count}} tracker",
       "crossSeedActive_other": "cross-seed active on {{count}} trackers",
@@ -1399,7 +1408,7 @@
       "former": {
         "heading_one": "{{count}} file will be set aside",
         "heading_other": "{{count}} files will be set aside",
-        "note": "They bear names the application gives itself, and nothing says whether they come from it or from you. Your choice takes them out of the folder and deletes none: the Maintenance page gives them back.",
+        "note": "These are the former medium's sheet, images, tune or trailers, and nothing says whether they come from the application or from you. Your choice takes them out of the folder and deletes none: the Maintenance page gives them back.",
         "none": "The choice writes the sheet and the images again, and renames the folder and its files after the new title. No video and no subtitle is deleted.",
         "several_one": "This medium is in {{count}} folder.",
         "several_other": "This medium is in {{count}} folders: your choice corrects them all.",
@@ -1419,6 +1428,7 @@
     },
     "system": {
       "errorSubject": "the machine's state",
+      "attention": "To look at",
       "services": "Services",
       "schedulers": "Schedulers",
       "schedulerLead": "A scheduler between two passes is not stopped.",
@@ -1469,6 +1479,7 @@
       "lockStaleLine": "The process that took it is no longer running; the supervisor notices at its next pass.",
       "pauseSentinel": "Pause",
       "tmpOrphans": "Temporary entries",
+      "orphansCounting": "being counted",
       "orphansNone": "none",
       "orphansFound_one": "one entry was left behind",
       "orphansFound_other": "{{count}} entries were left behind",
@@ -1855,7 +1866,13 @@
         "grabbed": "grabbed",
         "rc": "exit code",
         "skipped_covered": "covered by a requested season",
-        "unverified": "searches not concluded (tracker unreachable)",
+        "unverified": "searches not concluded",
+        "unverified_no_seeders": "searches with no source for the releases found",
+        "unverified_key_refused": "searches refused, tracker key to replace",
+        "unverified_not_asked": "searches with no tracker to ask",
+        "unverified_silent": "searches the trackers did not answer",
+        "unverified_partly": "searches some trackers did not answer",
+        "unverified_failed": "searches stopped by another error",
         "abandoned": "seasons taken episode by episode",
         "skipped": "left as they were",
         "absorbed": "episodes covered by a requested season",
@@ -2296,6 +2313,7 @@
       "askNotSearched_one": "not searched yet",
       "askNotSearched_other": "not searched yet",
       "followedSince": "followed since ",
+      "nextEpisodeOn": "next episode on {{date}}",
       "paused": "paused",
       "emptyNoFollows": "No follows.",
       "emptyNoFollowsBodyBefore": "The ",
@@ -4644,6 +4662,7 @@
       "searchNow": "Search now",
       "seeSheet": "See the sheet",
       "seeJourney": "See the journey",
+      "nextEpisode": "Next episode on {{date}}.",
       "noSeasonData": "No season data known for this series.",
       "catalogueAiredUnknown": "Known catalogue: {{catalogue}}. How many episodes have aired is not known.",
       "otherRelease": "Search for another release",

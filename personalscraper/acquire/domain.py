@@ -256,6 +256,10 @@ def grab_failure_of(grab_reason: str | None) -> str | None:
     return _GRAB_FAILURE.get(grab_reason, "failed")
 
 
+#: What begins the name of a release with no hash.
+_UNHASHABLE = "nohash:"
+
+
 def unhashable_token(provider: str, tracker_id: str) -> str:
     """Name a release with no hash at all in a row's ``tried_hashes`` ([reading of torrent-mate#1527]).
 
@@ -270,7 +274,19 @@ def unhashable_token(provider: str, tracker_id: str) -> str:
     Returns:
         The token, lower-case as ``tried_hashes`` stores its entries; never a hash's shape.
     """
-    return f"nohash:{provider}:{tracker_id}".lower()
+    return f"{_UNHASHABLE}{provider}:{tracker_id}".lower()
+
+
+def is_unhashable_token(tried: str) -> bool:
+    """Tell a release named by its tracker's id (:func:`unhashable_token`) from an info-hash.
+
+    Args:
+        tried: One entry of a row's ``tried_hashes``.
+
+    Returns:
+        Whether it is such a token.
+    """
+    return tried.startswith(_UNHASHABLE)
 
 
 def release_handle(wanted_id: int, *, provider: str, title: str, info_hash: str | None, size_bytes: int) -> str:

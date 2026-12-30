@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from personalscraper.trailers.cli import _trailers_in_media_dir
 from personalscraper.trailers.purge_fs import _media_dir_has_content
 
 
@@ -68,3 +69,17 @@ class TestMediaDirHasContent:
     def test_an_absent_directory_is_not_media(self, tmp_path: Path) -> None:
         """An unmounted or moved dir answers False rather than raising."""
         assert _media_dir_has_content(tmp_path / "nothing here") is False
+
+
+def test_the_film_is_never_listed_among_its_own_trailers(tmp_path: Path) -> None:
+    """A film titled « …-trailer » the index does not know: the purge takes its trailers, under any name, never it."""
+    film = tmp_path / "The Long-trailer (1954)"
+    _make_file(film / "The Long-trailer.mkv")
+    trailers = {
+        film / "The Long-trailer (1954) - trailer #1 -trailer.mp4",
+        film / "The Long-trailer (1954)-trailer.mp4",
+    }
+    for one in trailers:
+        _make_file(one)
+
+    assert set(_trailers_in_media_dir(film)) == trailers

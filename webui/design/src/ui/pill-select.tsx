@@ -20,8 +20,8 @@ import { filterPill, filterPillCount } from "./variants";
 export type PillSelectProps = {
   /** The choice in force, in words. */
   label: string;
-  /** For a filter, the number of entries it shows; nothing for a sort. */
-  count?: number;
+  /** For a filter, the number of entries it shows, with what they weigh where that is what is looked for; nothing for a sort. */
+  count?: number | string;
   /** Whether the list is narrowed or reordered from its default. */
   pressed: boolean;
   /** The verb a tap raises, as the delegation reads it: `{ "data-<verb>": "" }`. */

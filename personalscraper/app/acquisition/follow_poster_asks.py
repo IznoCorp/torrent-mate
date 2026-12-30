@@ -256,9 +256,9 @@ class FollowPosterAsks:
                     row.id or 0,
                     poster_url=found.poster_url,
                     overview=None,
-                    # A film's year rides with the poster when the row has none: it tells a sequel from its first
-                    # (row 851). A stored year wins in the enrichment.
-                    year=found.year if row.kind == "movie" else None,
+                    # The year rides with the poster when the row has none: it tells a sequel from its first film
+                    # (row 851), and two shows of one name apart. A stored year wins in the enrichment.
+                    year=found.year,
                     # So does the original language, which tells whether an untagged release is French (row 857).
                     original_language=found.original_language,
                 )

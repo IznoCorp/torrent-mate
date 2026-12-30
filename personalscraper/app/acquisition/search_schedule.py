@@ -105,6 +105,7 @@ def next_search(
     *,
     now: int,
     search_fire: Callable[[float], int | None] | None,
+    released_at: int | None = None,
 ) -> int | None:
     """When a search pass takes the first of some waiting rows: the pass whose own gate lets one through.
 
@@ -117,13 +118,14 @@ def next_search(
         now: The instant the date is asked at, epoch seconds.
         search_fire: The first pass at or after a due time (:meth:`ScheduledPasses.first_from`); ``None`` to answer
             the due time itself, read without a schedule.
+        released_at: The release of the film the rows ask for, epoch seconds; ``None`` for a show's rows.
 
     Returns:
         The instant, epoch seconds; ``None`` where the job is not scheduled.
     """
     at = now
-    # A pass that takes none of them met a row that had just left its tier, which a row does once per tier.
-    for _ in range(len(rows) * len(cadence.tiers) + 1):
+    # A pass that takes none of them met a row that had just left its tier, or its film's first months: once each.
+    for _ in range(len(rows) * (len(cadence.tiers) + 1) + 1):
         due = min(
             next_search_at(
                 cadence,
@@ -132,6 +134,7 @@ def next_search(
                 last_search_at=row.last_search_at,
                 last_outcome=row.last_search_outcome,
                 outage_streak=row.outage_streak,
+                released_at=released_at,
             )
             for row in rows
         )
@@ -149,6 +152,7 @@ def next_search(
                 last_search_at=row.last_search_at,
                 last_outcome=row.last_search_outcome,
                 outage_streak=row.outage_streak,
+                released_at=released_at,
             )
             for row in rows
         ):

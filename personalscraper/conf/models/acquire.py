@@ -51,7 +51,7 @@ class CadenceConfig(_StrictModel):
     Attributes:
         tiers: Ordered list of :class:`CadenceTierConfig` (ascending max_age_hours).
             Defaults to the canonical Hot/Warm/Cold policy (DESIGN §3).
-        cutoff_days: Age in days at which a wanted item is abandoned. Must exceed
+        cutoff_days: Age in days at which a season not found is split into its episodes. Must exceed
             the last tier's max_age_hours / 24. Default: 30.
     """
 

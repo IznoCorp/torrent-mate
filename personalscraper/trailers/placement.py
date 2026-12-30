@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Literal
 from xml.etree import ElementTree as ET
 
-from personalscraper.core.media_types import TV_TRAILER_SUBFOLDER, find_trailer_in_media_dir
+from personalscraper.core.media_types import TV_TRAILER_SUBFOLDER, find_trailer
 from personalscraper.io_utils import atomic_write_text
 from personalscraper.logger import get_logger
 
@@ -103,37 +103,6 @@ def trailer_path_for_season(show_dir: Path, season_number: int, extension: str) 
     return season_dir / _TV_TRAILER_SUBFOLDER / f"{show_dir.name} - Saison {season_number:02d}.{ext_clean}"
 
 
-def find_existing_trailer(
-    media_dir: Path,
-    media_name: str,
-    *,
-    media_type: MediaTypeLiteral = "movie",
-) -> Path | None:
-    """Locate an existing trailer file across known extensions.
-
-    Iterates through ``_KNOWN_TRAILER_EXTENSIONS`` in Plex-preference order
-    and returns the first candidate that exists. The location scanned depends
-    on ``media_type``: flat ``{name}-trailer.{ext}`` for movies, subfolder
-    ``Trailers/{name}.{ext}`` for TV shows.
-
-    Args:
-        media_dir: Absolute path to the media directory.
-        media_name: Folder name of the media directory.
-        media_type: Selects between movie (flat) and tvshow (subfolder)
-            placement.
-
-    Returns:
-        Absolute Path to the existing trailer file, or ``None`` when none
-        of the candidates exist.
-    """
-    for ext in _KNOWN_TRAILER_EXTENSIONS:
-        candidate = trailer_path_for(media_dir, media_name, media_type=media_type, ext=ext)
-        if candidate.is_file():
-            return candidate
-
-    return None
-
-
 def trailer_exists(path: Path, min_size_bytes: int) -> bool:
     """Check whether a trailer file exists and meets the minimum size requirement.
 
@@ -155,34 +124,6 @@ def trailer_exists(path: Path, min_size_bytes: int) -> bool:
         return path.stat().st_size >= min_size_bytes
     except OSError:
         return False
-
-
-def find_show_trailer(media_dir: Path, min_size_bytes: int) -> Path | None:
-    """Return a show-level trailer already on disk, whatever layout wrote it.
-
-    Thin alias over :func:`~personalscraper.core.media_types.find_trailer_in_media_dir`,
-    which is the SINGLE rule shared with the derived ``trailer_found`` index,
-    the audit command and the orphan classifier. It is kept as a name in this
-    module because this is where trailer placement is owned and read.
-
-    :func:`trailer_path_for` names one exact path: the right target to WRITE
-    to, and the wrong question to ask before downloading. A show whose trailer
-    was placed by an earlier release keeps it in a lowercase ``trailers/``
-    under a different file name, and the mounts are case-sensitive, so that
-    folder is a directory of its own. Asking only for the canonical path reads
-    such a show as trailer-less and lands a second copy beside the first.
-
-    Season trailers are out of scope: they live under ``Saison NN/``, are
-    opt-in, and no earlier layout wrote them elsewhere.
-
-    Args:
-        media_dir: Absolute path to the show directory on disk.
-        min_size_bytes: Minimum size for a file to count as a trailer.
-
-    Returns:
-        The trailer found, or ``None`` when the show has none.
-    """
-    return find_trailer_in_media_dir(media_dir, min_size_bytes)
 
 
 def write_trailer_url_to_nfo(nfo_path: Path, youtube_url: str) -> bool:
@@ -259,16 +200,10 @@ def trailer_already_on_disk(
 ) -> bool:
     """Report whether this item already has its trailer, in any layout.
 
-    The canonical placement answers first. When it does not, a show-level TV
-    item asks again through :func:`find_show_trailer`, which reads the trailer
-    folder rather than one exact file name — a show whose trailer was placed
-    by an earlier release keeps it under a lowercase ``trailers/`` that the
-    canonical path never names, and calling such a show trailer-less
-    re-downloads a trailer it already owns, beside the one it has.
-
-    Movies keep the exact check: their placement is flat, has never changed,
-    and there is no folder to read. Season items keep it too — their layout is
-    opt-in and was never written any other way.
+    A film and a show are asked by the shared rule (:func:`~personalscraper.core.media_types.find_trailer`),
+    never by the canonical path: a trailer an earlier release placed bears another name, and calling its
+    medium trailer-less downloads a second one beside it. Season items keep the exact check — their layout
+    is opt-in and was never written any other way.
 
     Args:
         media_dir: The media directory on disk (the show root for TV items).
@@ -280,8 +215,6 @@ def trailer_already_on_disk(
     Returns:
         True when a trailer is already on disk for this item.
     """
-    if trailer_exists(expected_path, min_size_bytes):
-        return True
-    if media_type == "tvshow" and season_number is None:
-        return find_show_trailer(media_dir, min_size_bytes) is not None
-    return False
+    if season_number is not None:
+        return trailer_exists(expected_path, min_size_bytes)
+    return find_trailer(media_dir, is_show=media_type == "tvshow", minimum_size_bytes=min_size_bytes) is not None

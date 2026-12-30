@@ -43,7 +43,7 @@ def run(
         Code 0 with the pass's figures; 1 when ``indexer.db_path`` is not configured.
     """
     from personalscraper.app.composition import build_app_context  # noqa: PLC0415 — loads only when a pass runs
-    from personalscraper.app.notifications.wiring import attach_push_relay  # noqa: PLC0415
+    from personalscraper.app.notifications.wiring import AttachedRelay, attach_push_relay  # noqa: PLC0415
     from personalscraper.indexer import migrations as _migrations_pkg  # noqa: PLC0415
     from personalscraper.indexer.db import apply_migrations, open_db  # noqa: PLC0415
     from personalscraper.indexer.scanner import run_backfill_ids  # noqa: PLC0415
@@ -59,7 +59,7 @@ def run(
     # Open DB in writer mode, apply migrations, then run the backfill pass.
     conn = open_db(Path(config.indexer.db_path), event_bus=app_context.event_bus)
     apply_migrations(conn, Path(_migrations_pkg.__file__).parent)
-    push_relay = attach_push_relay(config, settings, app_context.event_bus)
+    push_relay = AttachedRelay(None) if dry_run else attach_push_relay(config, settings, app_context.event_bus)
 
     try:
         stats = run_backfill_ids(

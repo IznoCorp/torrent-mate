@@ -1584,8 +1584,21 @@ def test_with_no_supervisor_every_job_is_offline(config: Config, store: AppStore
     """No live lease: nothing fires."""
     facts = _reads(config, store, clock).schedulers()
 
-    assert [fact.id for fact in facts] == [job.value for job in JobId]
+    assert [fact.id for fact in facts] == [job.value for job in JobId if job is not JobId.SEED_PURGE]
     assert {fact.state for fact in facts} == {"offline"}
+
+
+@pytest.mark.parametrize("environment", list(Environment))
+def test_a_job_the_environment_never_runs_is_not_listed(
+    config: Config, store: AppStore, clock: _Clock, environment: Environment
+) -> None:
+    """The purge of the sandbox's torrents is no job of production, switched off: production has none."""
+    assert config.indexer.db_path is not None
+    system = SystemReads(config, store, library_db=Path(config.indexer.db_path), environment=environment, clock=clock)
+
+    listed = "seed-purge" in {fact.id for fact in system.schedulers()}
+
+    assert listed is (environment is not Environment.PROD)
 
 
 def test_a_job_turned_off_has_no_next_pass_and_is_never_late(config: Config, store: AppStore, clock: _Clock) -> None:
@@ -1620,7 +1633,6 @@ def test_a_job_says_its_command_and_which_switch_turned_it_off(config: Config, s
         "grab": "grab",
         "health-check": "health-check",
         "seed-sweep": "seed-sweep",
-        "seed-purge": "seed-purge",
         "library-catalogue-refresh": "library-catalogue-refresh",
         "cross-seed-sweep": "cross-seed-sweep",
         "owed-retry": "owed-retry",

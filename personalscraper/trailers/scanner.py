@@ -15,6 +15,7 @@ from personalscraper.indexer.repos import item_repo
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import extract_nfo_metadata, parse_title_year
 from personalscraper.trailers.placement import (
+    trailer_already_on_disk,
     trailer_exists,
     trailer_path_for,
     trailer_path_for_season,
@@ -361,7 +362,9 @@ class Scanner:
         )
         items: list[ScanItem] = []
         expected = trailer_path_for(media_dir, media_name, media_type=media_type)
-        if not trailer_exists(expected, self._min_size):
+        if not trailer_already_on_disk(
+            media_dir, expected, media_type=media_type, season_number=None, min_size_bytes=self._min_size
+        ):
             items.append(show_item)
         if self._seasons_enabled and is_tvshow:
             items.extend(self._scan_seasons(media_dir, show_item, skip_existing_trailer=True))

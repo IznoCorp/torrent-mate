@@ -13,6 +13,8 @@ import { registerProducer, type Choice, type PanelCache, type PanelDescriptor } 
 import { choicesDescriptor } from "../../ui/pill-select";
 import { downloadsKey, trackersKey, type Tracker } from "./queries";
 import { trackerName } from "../../lib/tracker-name";
+import { sizeOf } from "../../lib/byte-size";
+import { OBLIGATION_FILTERS, torrentFilters, torrentsInView, weightOf } from "./torrents-in-view";
 
 /**
  * Builds the selector's descriptor.
@@ -66,6 +68,38 @@ export function offWord(tracker: Tracker): string | null {
     reason: i18next.t(`screens.trackers.failureReasons.${off.reason ?? "other"}`),
   });
 }
+
+/**
+ * Builds the obligation selector's descriptor: each choice with its torrents and what they weigh, on the tracker in force.
+ *
+ * @param _subject Unused: the panel has one subject, the page's filter.
+ * @param cache What the query cache holds.
+ * @returns The descriptor, or null while the entries have not landed.
+ */
+function obligationPanel(_subject: string, cache: PanelCache): PanelDescriptor | null {
+  const downloads = cache.held<Schemas["Downloads"]>(downloadsKey)?.downloads;
+  if (downloads === undefined) return null;
+  const { tracker, obligation: current } = torrentFilters(store.read().state);
+  return choicesDescriptor(
+    i18next.t("screens.torrents.obligationFilter.title"),
+    i18next.t("screens.torrents.obligationFilter.meta"),
+    OBLIGATION_FILTERS.map((obligation) => {
+      const kept = torrentsInView(downloads, { tracker, obligation });
+      return {
+        text: i18next.t(`screens.torrents.obligationFilter.${obligation || "all"}`),
+        hint: [i18next.t("screens.torrents.selectorCount", { count: kept.length }),
+          ...(kept.length === 0 ? [] : [sizeOf(weightOf(kept))])].join(" · "),
+        checked: current === obligation,
+        target: { "obligation-choose": obligation },
+      };
+    }),
+  );
+}
+
+registerProducer("obligation-selector", {
+  produce: obligationPanel,
+  needs: () => [{ queryKey: downloadsKey, queryFn: async () => read<Schemas["Downloads"]>(downloadsKey[0]) }],
+});
 
 registerProducer("trackers-selector", {
   produce: selectorPanel,

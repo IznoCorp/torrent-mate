@@ -548,3 +548,43 @@ export function lockHolderLine(lock: Schemas["LockState"]): string | undefined {
   }
   return i18next.t(`screens.system.lockHolder.${lock.holder}`);
 }
+
+/**
+ * The row of a pipeline lock whose process is gone.
+ *
+ * @returns The row.
+ */
+export const staleLockRow = (): FactRow => ({
+  label: i18next.t("screens.system.pipelineLock"),
+  value: i18next.t("screens.system.lockStale"),
+  tone: "alert",
+  secondaryLine: i18next.t("screens.system.lockStaleLine"),
+});
+
+/**
+ * The row that counts what a crash left behind.
+ *
+ * @param sweep The sweep, which says nothing of its entries before it has finished.
+ * @returns The row.
+ */
+export function leftoversRow(sweep: Schemas["Locks"]["sweep"]): FactRow {
+  const label = i18next.t("screens.system.tmpOrphans");
+  if (sweep.status === "pending") return { label, value: i18next.t("screens.system.orphansCounting"), tone: "info" };
+  const count = sweep.orphans.length;
+  return count === 0
+    ? { label, value: i18next.t("screens.system.orphansNone"), tone: "success" }
+    : { label, value: i18next.t("screens.system.orphansFound", { count }), tone: "warning" };
+}
+
+/**
+ * The one row of a section whose read failed.
+ *
+ * @param section The section.
+ * @returns The row.
+ */
+export const unavailableRow = (section: string): FactRow => ({
+  label: i18next.t("screens.system.unavailableLabel"),
+  tone: "alert",
+  value: i18next.t("screens.system.unavailable"),
+  secondaryLine: i18next.t(`screens.system.unavailableLine.${section}`),
+});
