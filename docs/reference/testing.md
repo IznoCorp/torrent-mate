@@ -10,7 +10,7 @@ Three-tier test taxonomy, decision tree, runtime budgets, run commands, and fixt
 | **Integration** | `tests/integration/` | Module interactions, real filesystem, real subprocesses            | Network and external services mocked                |
 | **Manual E2E**  | `tests/e2e/`         | Full pipeline with real qBit, real torrents, real APIs, real disks | Nothing mocked — requires live environment          |
 
-Unit and integration tests run automatically in CI (related tests on a pull request, the whole suite on `develop`; see [CI: the related tests](#ci-the-related-tests)) and via `make test`.
+Unit and integration tests run automatically in CI (related tests on a pull request, the whole suite at the entry into `develop`; see [CI: the related tests](#ci-the-related-tests)) and via `make test`.
 Manual E2E tests are excluded from the default suite — they require a live qBittorrent instance and API keys.
 
 ## Decision Tree — Where Does My New Test Go?
@@ -105,7 +105,7 @@ python -m pytest -m roundtrip -v -s    # 2 tests (movie + tvshow roundtrip match
 each shard of the plan; `test`, the required check, is red unless every shard passed. The plan's line
 in the log says which folders ran and why, or `whole suite: <path>`.
 
-- **Whole suite**: every push to `develop` (four shards balanced on `scripts/test-durations.json`,
+- **Whole suite**: every push to `develop`, save « One run per tree » below (four shards balanced on `scripts/test-durations.json`,
   the coverage threshold judged on their combined coverage), a pull request into `prod` or `main`,
   the label `full-suite`, an empty diff, and any path the map cannot answer for (below).
 - **The switch**: the repository variable `CI_WHOLE_SUITE` set to `true` (Settings → Secrets and
@@ -142,6 +142,16 @@ in the log says which folders ran and why, or `whole suite: <path>`.
   all: a required check reads the latest check suite of the workflow at the head, and a skipped job
   counts as passed, so a label's run skipped on the event alone would turn a red head green. Any doubt
   (no proof, a red or cancelled run, a re-run) leaves `relied` empty or stale and every job runs.
+
+### One run per tree
+
+Work gathers on a wave branch, drafts run no CI, and the wave gets one whole CI: its pull request
+into `develop` carries `full-suite`, which makes it run every test and read every scope, as a push
+does. The push to `develop` then stops after `changes` when `scripts/ci-tree-proof.py` finds that
+this very git tree already passed it (the run is named in the log), still writing the shared caches.
+It runs whole otherwise: no merged pull request, a tree that differs from the head or from what the
+run tested, no label, a job skipped or red, a later red run, an answer it cannot read, a re-run, or
+`CI_WHOLE_SUITE`. `scripts/promote.sh` reads the same proof again before a deployment.
 
 `python3 scripts/choose-tests.py plan --out /tmp/plan --base origin/develop --head HEAD` prints the plan
 of a branch; `durations --out scripts/test-durations.json junit-*.xml` rewrites the table from a whole

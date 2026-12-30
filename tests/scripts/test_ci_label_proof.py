@@ -333,7 +333,9 @@ def test_a_relied_head_filters_nothing_and_every_step_stands_down() -> None:
     for step in filters:
         assert step["if"] == "github.event_name == 'pull_request' && steps.proof.outputs.proof == ''"
         assert ids.index("proof") < ids.index(step["id"])
-    assert jobs["changes"]["outputs"]["relied"] == "${{ steps.proof.outputs.proof && github.run_attempt || '' }}"
+    assert jobs["changes"]["outputs"]["relied"] == (
+        "${{ (steps.proof.outputs.proof || steps.tree_proof.outputs.proof) && github.run_attempt || '' }}"
+    )
     for name, job in jobs.items():
         if name == "changes":
             continue
