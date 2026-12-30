@@ -256,8 +256,7 @@ def check_media_owed(config: Config) -> list[str]:
     found: list[str] = []
     if count:
         line = (
-            f"{count} thing(s) the filed media miss have been failing to come, or to show in Plex, "
-            "for more than a day"
+            f"{count} thing(s) the filed media miss have been failing to come, or to show in Plex, for more than a day"
         )
         anomaly = _Anomaly(line, _MEDIA_OWED)
         anomaly.owed = count
