@@ -308,15 +308,16 @@ def _push(config: Config, settings: Settings, anomalies: list[str]) -> None:
         anomalies: The run's anomaly lines.
     """
     memory = push_memory_of(config)
-    told = {
-        app
-        for component, app in service_apps(current_environment()).items()
-        if memory.recall(component_entry(component))
-    }
+    components = {app: component for component, app in service_apps(current_environment()).items()}
+    told = {app for app, component in components.items() if memory.recall(component_entry(component))}
     found = [line for line in anomalies if isinstance(line, _Anomaly) and line.params.get("service") not in told]
     if not found:
         return
-    down = [str(line.params["service"]) for line in found if line.code == _SERVICE_DOWN]
+    # The component's id, never its PM2 app's name: the device names it as the System screen does.
+    down = [
+        components.get(service, service)
+        for service in (str(line.params["service"]) for line in found if line.code == _SERVICE_DOWN)
+    ]
     if down:
         push_health_finding(config, settings, _SERVICE_DOWN, {"service": ", ".join(down)})
     elif disks := [line for line in found if line.code in (_DISK_UNMOUNTED, _DISKS_UNMOUNTED)]:

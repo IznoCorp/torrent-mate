@@ -190,7 +190,7 @@ export function whatItDid(run: RunSummary,
 }
 
 /**
- * What one passage was: a medium's title, a command, or what started it — and that it was dry, when it was.
+ * What one passage was: a medium's title, a command and its medium, or what started it — and that it was dry, when it was.
  *
  * A DRY RUN SAYS SO WHEREVER A PASSAGE IS NAMED: its page alone did, and the history read as if it had acted.
  *
@@ -204,13 +204,17 @@ export function whatRan(run: Pick<RunSummary, "subject" | "kind" | "command" | "
 }
 
 /**
- * A medium's title with its season, a command, or what started the passage.
+ * A medium's title with its season, a command and its medium, or what started the passage.
  *
  * @param run The run.
  * @param say The translator.
  * @returns The phrase.
  */
 function whoRan(run: Parameters<typeof whatRan>[0], say: Parameters<typeof whatRan>[1]): string {
+  // A COMMAND ABOUT ONE MEDIUM says both: the title alone read as that medium's passage through the pipeline.
+  if (run.subject && run.kind === MAINTENANCE && run.command) {
+    return `${commandName(run.command)} · ${run.subject}`;
+  }
   if (run.subject) {
     // THE SEASON BESIDE THE TITLE: each season of a show is its own tunnel, and its own line.
     const season = run.season === null || run.season === undefined

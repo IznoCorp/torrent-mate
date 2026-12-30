@@ -24,7 +24,7 @@ from personalscraper.app.notifications.push_events import (
     job_failed_entry,
 )
 from personalscraper.app.notifications.push_memory import HEALTH_FINDING, push_memory_of
-from personalscraper.app.notifications.titles import disk_name, medium_title
+from personalscraper.app.notifications.titles import disk_name, medium_title, shown_title
 from personalscraper.app.store.store import build_app_store
 from personalscraper.logger import get_logger
 from personalscraper.push.dispatch import PushChannel, UnconfiguredPush, build_push_channel
@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.detect import DetectAction
     from personalscraper.api.notify.fcm import PushMessage
     from personalscraper.api.torrent._contracts import TorrentLister
+    from personalscraper.app.library.one_title import OneTitle
     from personalscraper.app.store.store import AppStore
     from personalscraper.app.trackers.corrected import CorrectedMediaRead
     from personalscraper.conf.models.config import Config
@@ -118,6 +119,22 @@ def _corrected_of(config: Config, store: AppStore) -> CorrectedMediaRead:
     return CorrectedMediaRead(store.tunnels, held_key, identification_under(config.paths.staging_dir))
 
 
+def _library_titles(config: Config) -> OneTitle:
+    """Give the reader of the titles the library says; its index is opened at a push.
+
+    Args:
+        config: The typed configuration; ``config.indexer`` names ``library.db``.
+
+    Returns:
+        The reader; every title reads its fallback where no index is configured.
+    """
+    from personalscraper.app.library.one_title import OneTitle  # noqa: PLC0415 — every command imports this module
+    from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
+
+    index_db = config.indexer.db_path
+    return OneTitle(None if index_db is None else LibraryIndex(index_db))
+
+
 def build_push_relay(
     config: Config, store: AppStore, channel: PushChannel, *, torrent_client: TorrentLister | None = None
 ) -> PushRelay:
@@ -147,6 +164,7 @@ def build_push_relay(
         disk_name_of=partial(disk_name, config),
         notices=AppStoreNotices(store),
         asked_by=partial(askers_of, lambda: build_acquire_store(config.acquire)),
+        shown_title=partial(shown_title, _library_titles(config)),
     )
 
 

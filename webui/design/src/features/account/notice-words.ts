@@ -6,12 +6,25 @@
 // (`push.<code>`), the ones the device showed. A STATE (a disk full, a service down) is not: the push speaks in the
 // present as it rings, and the notice is read long after, so it has a line of its own in the past (`notices.<code>`).
 import i18next from "i18next";
+import { PUSH_NAMES } from "../../../worker-source.mjs";
 import type { components } from "../../contract/types";
 
 type Notice = Pick<components["schemas"]["Notice"], "code" | "params">;
 
-/** The parameter that names a scheduled job by its id: worded from the push catalogue's `jobs`. */
-const JOB = "job";
+/**
+ * A notice's parameters, each id said by the name the screens give it, as the worker says it in the push.
+ *
+ * @param params The parameters, as the notice carries them.
+ * @returns Them; an id nothing names stays as it came.
+ */
+function named(params: Notice["params"]): Notice["params"] {
+  const nameOf = (paths: readonly string[], id: string): string =>
+    i18next.t(paths.map((path) => `${path}.${id}`), { defaultValue: id });
+  return Object.fromEntries(Object.entries(params).map(([param, value]) => {
+    const paths = PUSH_NAMES[param];
+    return [param, paths === undefined ? value : value.split(", ").map((id) => nameOf(paths, id)).join(", ")];
+  }));
+}
 
 /**
  * The push words a code is said with: its own, else its type's (a variant the catalogue does not word).
@@ -37,13 +50,10 @@ export function noticeInWords(notice: Notice): string {
   const own = [`notices.${notice.code}`, `notices.${notice.code}.line`].find(
     (path) => i18next.exists(path) && typeof i18next.t(path, { returnObjects: true }) === "string",
   );
-  if (own !== undefined) return i18next.t(own, notice.params);
+  const params = named(notice.params);
+  if (own !== undefined) return i18next.t(own, params);
   const path = pushPath(notice.code);
   if (path === null) return i18next.t("push.generic.body");
-  const job = notice.params[JOB];
-  const params = job === undefined
-    ? notice.params
-    : { ...notice.params, [JOB]: i18next.t(`push.jobs.${job}`, { defaultValue: job }) };
   return i18next.t("screens.accountPage.sessions.notices.pushLine", {
     title: i18next.t(`${path}.title`, params),
     body: i18next.t(`${path}.body`, params),

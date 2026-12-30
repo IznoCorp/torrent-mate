@@ -128,7 +128,7 @@
       "cross_seed": "Cross-seed",
       "accepts_uploads": "Accepte les uploads",
       "verify_seed_pure": "Vérifier qu'un partage reste intact",
-      "cutoff_days": "Ancienneté au-delà de laquelle on n'insiste plus",
+      "cutoff_days": "Délai avant de chercher autrement : une saison par ses épisodes, des épisodes par leur saison",
       "budget_seconds": "Temps accordé à une recherche",
       "language": "Langue des métadonnées",
       "languages": "Langues acceptées",
@@ -557,7 +557,7 @@
       "tiers_empty": "Ce réglage n'a pas été enregistré : il faut au moins un palier de recherche.",
       "tier_not_positive": "Ce réglage n'a pas été enregistré : un palier de recherche a une durée nulle ou négative.",
       "tiers_not_increasing": "Ce réglage n'a pas été enregistré : chaque palier de recherche doit aller plus loin que le précédent.",
-      "cutoff_before_last_tier": "Ce réglage n'a pas été enregistré : l'arrêt des recherches ne peut pas tomber avant la fin du dernier palier."
+      "cutoff_before_last_tier": "Ce réglage n'a pas été enregistré : ce délai ne peut pas se terminer avant la fin du dernier palier."
     },
     "structure": {
       "keys": {
@@ -1103,7 +1103,7 @@
       "information": "Informations",
       "metadataRefreshed": "Métadonnées rafraîchies",
       "metadataRefreshedValue": "10 août, 04 h 12",
-      "rescrape": "Re-scraper les métadonnées",
+      "rescrape": "Actualiser les métadonnées",
       "delete": "Supprimer de la médiathèque",
       "added": "Ajouté",
       "followed": "Suivi",
@@ -1288,7 +1288,7 @@
       "back": "Retour",
       "identifyFolder": "identifier un dossier",
       "identifyTitle": "Identifier « {{titre}} »",
-      "identifyBody": "Vous ne créez PAS un suivi : vous dites au pipeline quel média est ce dossier. Il reprendra son scrape — renommage, métadonnées, affiches — puis le rangera en médiathèque.",
+      "identifyBody": "Vous ne créez PAS un suivi : vous dites au pipeline quel média est ce dossier. Il le reprendra — renommage, métadonnées, affiches — puis le rangera en médiathèque.",
       "searchPlaceholder": "Titre du film ou de la série",
       "searchAria": "Chercher un média à ajouter",
       "search": "Chercher",
@@ -1414,9 +1414,9 @@
         "superseded": "Remplacée depuis"
       },
       "decisionStateDetail": {
-        "resolved": "Un candidat a été choisi, et un re-scrapage ciblé a été lancé.",
-        "dismissed": "Le dossier a été laissé tel quel : le résultat automatique est conservé, rien n'a été re-scrapé.",
-        "superseded": "Une version plus récente du dossier a été re-scrapée depuis. Cette décision ne veut plus rien dire."
+        "resolved": "Un candidat a été choisi, et l'identification de ce dossier a été relancée.",
+        "dismissed": "Le dossier a été laissé tel quel : le résultat automatique est conservé, rien n'a été identifié de nouveau.",
+        "superseded": "Une version plus récente du dossier a été identifiée depuis. Cette décision ne veut plus rien dire."
       },
       "via": {
         "auto_match": "reconnu automatiquement",
@@ -1501,7 +1501,7 @@
       "lockFree": "libre",
       "lockHeld": "pris — {{age}}",
       "lockStale": "verrou obsolète",
-      "lockStaleLine": "Le processus qui l'a pris ne tourne plus ; le superviseur le constate à son prochain passage.",
+      "lockStaleLine": "Le processus qui l'a pris ne tourne plus ; le moteur le constate à son prochain passage.",
       "pauseSentinel": "Pause",
       "tmpOrphans": "Entrées temporaires",
       "orphansCounting": "comptage en cours",
@@ -1756,7 +1756,7 @@
       "watchSeeRun": "Voir ce passage →",
       "lockHolder": {
         "pipeline": "tenu par un passage du pipeline",
-        "rescrape": "tenu par une nouvelle identification",
+        "rescrape": "tenu par l'actualisation d'une fiche",
         "maintenance": "tenu par la maintenance",
         "decision": "tenu par une reprise d'identification",
         "unknown": "tenu par un processus inconnu"
@@ -1789,7 +1789,7 @@
         "scrape-resolve": "Reprise d'identification",
         "library-search": "Recherche dans la médiathèque",
         "library-show": "Fiche d'un titre",
-        "library-rescrape-item": "Nouvelle identification d'un titre",
+        "library-rescrape-item": "Actualisation des métadonnées",
         "library-refresh-path": "Relecture de dossiers",
         "acquisition-rescrape": "Nouvelle identification",
         "acquisition-requeue": "Remise en file",
@@ -1805,7 +1805,9 @@
         ".ingest_tmp_": "reste d'une arrivée interrompue",
         "_tmp_dispatch_": "reste d'un rangement interrompu"
       },
-      "runsSubject": "les exécutions du pipeline"
+      "runsSubject": "les exécutions du pipeline",
+      "indexNamedMore_one": "{{titles}} et {{figure}} autre",
+      "indexNamedMore_other": "{{titles}} et {{figure}} autres"
     },
     "run": {
       "back": "Retour",
@@ -3293,7 +3295,7 @@
         "several": "{{name}}, {{count}} fois",
         "kinds": {
           "pipeline": "Un passage du pipeline",
-          "rescrape": "Une nouvelle identification",
+          "rescrape": "L'actualisation d'une fiche",
           "acquisition": "Une recherche d'acquisition",
           "tunnel": "Le rangement d'un média",
           "maintenance": "Une commande de maintenance",
@@ -4641,7 +4643,7 @@
         "behindCommand": "En attente : la commande « {{command}} » écrit en ce moment. Elle démarrera ensuite.",
         "holder": {
           "pipeline": "un passage du pipeline",
-          "rescrape": "une nouvelle identification",
+          "rescrape": "l'actualisation d'une fiche",
           "maintenance": "une autre commande de maintenance",
           "decision": "une reprise d'identification",
           "unknown": "une autre opération"
@@ -4739,7 +4741,7 @@
       "requeue": "Remettre en file",
       "abandon": "Abandonner",
       "queuedAct": "{{state}} — {{line}}.",
-      "rescrape": "Re-scraper ce passage",
+      "rescrape": "Refaire l'identification",
       "absorbedBy": "Cet épisode est couvert par la récupération de la saison {{season}}.",
       "absorbedEnded": "La saison {{season}} est arrivée en médiathèque.",
       "seeSeasonCard": "Voir la carte de la saison",
@@ -4780,7 +4782,8 @@
       "seeSheet": "Voir la fiche",
       "replace": "Remplacer…",
       "replacementAsked": "Remplacement demandé",
-      "chooseProfile": "Choisir son profil de qualité"
+      "chooseProfile": "Choisir son profil de qualité",
+      "unownedShow": "La suivre cherche toutes ses saisons déjà sorties et les épisodes à venir."
     },
     "follow": {
       "film": "Film",
@@ -4789,7 +4792,7 @@
       "resolve": "Résoudre →",
       "offerFollow": "Suivre",
       "takeNow": "Récupérer maintenant",
-      "complete": "Compléter → Acquisitions",
+      "complete": "Chercher ce qui manque",
       "searchNow": "Chercher maintenant",
       "seeSheet": "Voir la fiche",
       "seeJourney": "Voir le parcours",
@@ -4798,7 +4801,7 @@
       "catalogueAiredUnknown": "Catalogue connu : {{catalogue}}. Le nombre d'épisodes diffusés n'est pas connu.",
       "otherRelease": "Chercher une autre release",
       "qualityProfile": "Profil de qualité",
-      "rescrape": "Re-scraper les métadonnées",
+      "rescrape": "Actualiser les métadonnées",
       "stopSearchingFilm": "Ne plus chercher",
       "pauseSeries": "Mettre en pause",
       "resumeSearchingFilm": "Reprendre la recherche",
@@ -5005,7 +5008,7 @@
       "searchNone": "« {{title}} » : aucun tracker n'a été interrogé.",
       "completionNotOffered": "« {{title}} » : la recherche de cette série n'est pas lancée depuis votre compte, rien n'est cherché.",
       "tmdbConnected": "Compte TMDB connecté — la réserve se remplit, vos notes sont lues.",
-      "identified": "« {{target}} » identifié comme {{medium}} — le scrape reprend, aucun suivi créé.",
+      "identified": "« {{target}} » est identifié comme {{medium}} : son rangement dans la médiathèque reprend.",
       "identifyRefused": "« {{target}} » n'a pas pu être identifié : le serveur a refusé, rien n'a changé.",
       "continuedNotIdentified": "« {{target}} » reprend sans identification : aucune décision n'attendait ce dossier, « {{title}} » n'a pas été appliqué.",
       "decisionsUnread": "« {{target}} » reprend sans identification : les décisions en attente n'ont pas pu être lues, « {{title}} » n'a pas été appliqué.",
@@ -5140,18 +5143,18 @@
       "seasonHeld": "Saison {{season}} de « {{title}} » demandée — en attente du réseau, elle partira au retour.",
       "seasonRefused": "Saison {{season}} de « {{title}} » : la demande n'a pas abouti.",
       "rescrapeAsked": "Métadonnées de « {{title}} » re-demandées aux fournisseurs.",
-      "rescrapeQueued": "Re-scrape de « {{title}} » en file : il partira dès que le pipeline sera disponible.",
-      "rescrapeHeld": "Re-scrape de « {{title}} » demandé — en attente du réseau, il partira au retour.",
-      "rescrapeRefused": "Le re-scrape de « {{title}} » n'a pas abouti.",
-      "rescrapeTaken": "Re-scrape de « {{title}} » pris en compte : la demande part.",
-      "rescrapeRefreshed": "Re-scrape de « {{title}} » terminé : ses métadonnées sont rafraîchies.",
-      "rescrapeUnchanged": "Re-scrape de « {{title}} » terminé : rien n'a été modifié, le média a été laissé tel quel.",
-      "rescrapeUnchangedFor": "Re-scrape de « {{title}} » terminé, rien n'a été modifié : {{reason}}.",
-      "rescrapeGone": "« {{title}} » n'est plus dans la médiathèque : il a été supprimé avant son re-scrape, il n'y avait plus rien à re-scraper.",
-      "rescrapeFailed": "Le re-scrape de « {{title}} » a échoué. Son passage est dans l'historique de Système.",
-      "rescrapeFailedFor": "Le re-scrape de « {{title}} » a échoué : {{reason}}.",
-      "rescrapeFailedSaid": "Le re-scrape de « {{title}} » a échoué. {{reason}}",
-      "rescrapeUnidentified": "« {{title}} » n'a aucune identité fournisseur : il n'y a rien à re-scraper tant qu'il n'est pas identifié.",
+      "rescrapeQueued": "Actualisation de « {{title}} » en file : elle partira dès que le pipeline sera disponible.",
+      "rescrapeHeld": "Actualisation de « {{title}} » demandée — en attente du réseau, elle partira au retour.",
+      "rescrapeRefused": "L'actualisation de « {{title}} » n'a pas abouti.",
+      "rescrapeTaken": "Actualisation de « {{title}} » prise en compte : la demande part.",
+      "rescrapeRefreshed": "Actualisation de « {{title}} » terminée : ses métadonnées sont à jour.",
+      "rescrapeUnchanged": "Actualisation de « {{title}} » terminée : rien n'a été modifié, le média a été laissé tel quel.",
+      "rescrapeUnchangedFor": "Actualisation de « {{title}} » terminée, rien n'a été modifié : {{reason}}.",
+      "rescrapeGone": "« {{title}} » n'est plus dans la médiathèque : il a été supprimé entre-temps, il n'y avait plus rien à actualiser.",
+      "rescrapeFailed": "L'actualisation de « {{title}} » a échoué. Son passage est dans l'historique de Système.",
+      "rescrapeFailedFor": "L'actualisation de « {{title}} » a échoué : {{reason}}.",
+      "rescrapeFailedSaid": "L'actualisation de « {{title}} » a échoué. {{reason}}",
+      "rescrapeUnidentified": "« {{title}} » n'a aucune identité fournisseur : il n'y a rien à actualiser tant qu'il n'est pas identifié.",
       "seasonForbidden": "Saison {{season}} de « {{title}} » : votre rôle ne vous donne pas le droit de la récupérer.",
       "seasonUnknown": "Saison {{season}} de « {{title}} » : la liste des épisodes de cette série n'est pas encore connue."
     },
@@ -5172,10 +5175,10 @@
       "plexPassed": "Vérification Plex terminée : Plex a bien reconnu « {{title}} ».",
       "stoppedThere": "« {{title}} » s'est arrêté à l'étape « {{step}} ». {{why}}",
       "wentThrough": "« {{title}} » est allé jusqu'au bout : rangé, et bien reconnu par Plex.",
-      "rescrapeAsked": "Passage re-scrapé — le pipeline reprend depuis le scrape.",
-      "rescrapeQueued": "Re-scrape demandé : il partira dès que le pipeline sera disponible.",
-      "rescrapeHeld": "Re-scrape demandé — en attente du réseau.",
-      "rescrapeRefused": "Le re-scrape n'a pas abouti."
+      "rescrapeAsked": "Identification refaite — le pipeline reprend à cette étape.",
+      "rescrapeQueued": "Nouvelle identification demandée : elle partira dès que le pipeline sera disponible.",
+      "rescrapeHeld": "Nouvelle identification demandée — en attente du réseau.",
+      "rescrapeRefused": "La nouvelle identification n'a pas abouti."
     },
     "audio": {
       "keepAsked": "Gardé tel quel : le passage reprend vers la médiathèque.",
@@ -5637,7 +5640,7 @@
       "library": {
         "read": "voir la médiathèque",
         "delete": "supprimer de la médiathèque",
-        "rescrape": "re-scraper un média"
+        "rescrape": "actualiser les métadonnées d'un média"
       },
       "acquisition": {
         "request": "demander un média",
@@ -5817,7 +5820,7 @@
     "media": {
       "not_found": "Ce média est inconnu : la médiathèque ne le tient plus, ou son fournisseur ne le connaît pas.",
       "ambiguous": "Ce média est présent plusieurs fois dans la médiathèque sous un même identifiant : rien n'est supprimé.",
-      "outside_sandbox": "Re-scrape refusé : ce média est hors des dossiers de cet environnement."
+      "outside_sandbox": "Actualisation refusée : ce média est hors des dossiers de cet environnement."
     },
     "provider": {
       "unavailable": "Le fournisseur de métadonnées ne répond pas : réessayez dans un instant.",
@@ -5889,7 +5892,7 @@
     },
     "journey": {
       "ended": "Ce parcours est terminé : rien ne peut plus le relancer.",
-      "filed": "Ce média est déjà rangé dans la médiathèque : il n'est pas re-scrapé ici.",
+      "filed": "Ce média est déjà rangé dans la médiathèque : il n'est pas identifié de nouveau ici.",
       "not_at_plex": "Ce parcours n'attend plus de réponse sur le match Plex.",
       "not_closed": "Ce parcours n'est pas clos : il n'y a rien à marquer comme vu.",
       "running": "Ce parcours est en cours : il pourra être abandonné une fois arrêté.",
@@ -5905,7 +5908,7 @@
       "not_found": "Cette décision n'existe plus.",
       "not_pending": "Cette décision est déjà réglée.",
       "not_settled": "Cette décision ne peut pas être reprise : aucun choix de votre part ne l'a réglée.",
-      "started": "Trop tard pour annuler : le scrape a commencé. Utilisez « Corriger ».",
+      "started": "Trop tard pour annuler : l'identification a commencé. Utilisez « Corriger ».",
       "filing": "Ce média est en train d'être rangé : rien n'a été changé. Corrigez-le depuis sa fiche une fois qu'il est dans la médiathèque.",
       "folder_taken": "La correction n'a pas été faite : une autre décision tient déjà le dossier de ce média dans la médiathèque.",
       "medium_gone": "Rien n'a été fait : le média de cette décision n'est plus dans la zone de tri ni porté par un tunnel."
@@ -5966,21 +5969,6 @@
     }
   },
   "push": {
-    "jobs": {
-      "index-full": "Indexer la médiathèque · analyse complète",
-      "index-enrich": "Indexer la médiathèque · enrichissement",
-      "backfill-ids": "Complétion des identifiants",
-      "suggestions-refresh": "Rafraîchissement des suggestions",
-      "follow-detect": "Détection des suivis",
-      "search": "Recherche de releases",
-      "grab": "Récupération des releases",
-      "health-check": "Contrôle de santé",
-      "seed-sweep": "Suivi des obligations de seed",
-      "seed-purge": "Purge des torrents de la préproduction",
-      "library-catalogue-refresh": "Rafraîchir le catalogue diffusé",
-      "cross-seed-sweep": "Rattrapage du cross-seed",
-      "owed-retry": "Rattrapage de ce qui manque aux médias"
-    },
     "generic": {
       "title": "TorrentMate",
       "body": "Du nouveau vous attend dans l'application."
@@ -6081,7 +6069,23 @@
         "body": "{{title}} est disponible.",
         "follows_ended": {
           "title": "Suivis terminés",
-          "body": "Complets dans votre médiathèque, retirés de vos suivis : {{count}}."
+          "body": "Complets dans votre médiathèque, retirés de vos suivis : {{titles}}."
+        },
+        "episode": {
+          "title": "Rangé dans la médiathèque",
+          "body": "{{title}} — {{episode}} est disponible."
+        },
+        "episodes": {
+          "title": "Rangés dans la médiathèque",
+          "body": "{{title}} — {{first}} à {{last}} sont disponibles."
+        },
+        "episode_count": {
+          "title": "Rangés dans la médiathèque",
+          "body": "{{title}} — {{count}} épisodes sont disponibles."
+        },
+        "follows_ended_more": {
+          "title": "Suivis terminés",
+          "body": "Complets dans votre médiathèque, retirés de vos suivis : {{titles}} et {{others}} autres."
         }
       },
       "to_handle": {
@@ -6136,7 +6140,7 @@
     "system": {
       "run_failed": {
         "title": "Étape du pipeline en échec",
-        "body": "L'étape {{step}} a échoué. Voir Système.",
+        "body": "L'étape « {{step}} » a échoué. Voir Système.",
         "job": {
           "title": "Tâche planifiée en échec",
           "body": "La tâche « {{job}} » a échoué. Voir Système."
@@ -6187,8 +6191,8 @@
         }
       },
       "supervisor_down": {
-        "title": "Superviseur arrêté",
-        "body": "Le superviseur est arrêté, ou il refuse de démarrer parce que sa base de la médiathèque ou sa base des acquisitions est refusée. Voir Système."
+        "title": "Moteur arrêté",
+        "body": "Le moteur est arrêté, ou il refuse de démarrer parce que sa base de la médiathèque ou sa base des acquisitions est refusée. Voir Système."
       }
     },
     "account": {
@@ -6260,8 +6264,8 @@
           "description": "Un fournisseur ou un service ne répond plus, ou le journal signale un problème."
         },
         "supervisor_down": {
-          "label": "Superviseur arrêté",
-          "description": "Le superviseur est arrêté, ou il refuse de démarrer : sa base de la médiathèque ou sa base des acquisitions est refusée."
+          "label": "Moteur arrêté",
+          "description": "Le moteur est arrêté, ou il refuse de démarrer : sa base de la médiathèque ou sa base des acquisitions est refusée."
         }
       },
       "account": {
@@ -6281,7 +6285,7 @@
     },
     "system": {
       "supervisor": {
-        "boot_refused": "Le superviseur n'a pas démarré ce jour-là : sa base de la médiathèque ou sa base des acquisitions avait été refusée. Cause à lire dans le journal du serveur."
+        "boot_refused": "Le moteur n'a pas démarré ce jour-là : sa base de la médiathèque ou sa base des acquisitions avait été refusée. Cause à lire dans le journal du serveur."
       },
       "disk_full": {
         "line": "Disque presque plein : {{disk}} était sous son seuil d'espace libre.",
@@ -6298,7 +6302,7 @@
         "media_owed": "Médias incomplets : une bande-annonce, des titres ou des images n'arrivaient pas, ou Plex ne les montrait pas, depuis plus d'un jour.",
         "plex_gone": "Médias supprimés encore dans Plex : prévenu depuis plus d'un jour, il les affichait toujours."
       },
-      "supervisor_down": "Superviseur arrêté : il ne tournait plus, ou avait refusé de démarrer parce que sa base de la médiathèque ou sa base des acquisitions était refusée."
+      "supervisor_down": "Moteur arrêté : il ne tournait plus, ou avait refusé de démarrer parce que sa base de la médiathèque ou sa base des acquisitions était refusée."
     }
   },
   "noticeEnded": {
@@ -6528,7 +6532,7 @@
         "episode_coverage_unknown": "{{name}} : fichier(s) gardé(s) sous leur nom — les épisodes qu'ils contiennent n'ont pas pu être lus dans ce nom : {{filesSaid}}",
         "piece_held": "{{name}} : {{file}} {{causeSaid}} ({{minutesSaid}}). Ce fichier n'est pas rangé et n'a rien remplacé.",
         "names_another": "{{name}} : fichier(s) gardé(s) sous leur nom — il dit une autre œuvre de ce titre (une autre année ou une autre partie) : {{filesSaid}}",
-        "medium_gone": "{{name}} : supprimé de la médiathèque entre-temps, il n'y avait plus rien à re-scraper",
+        "medium_gone": "{{name}} : supprimé de la médiathèque entre-temps, il n'y avait plus rien à actualiser",
         "folder_unreadable": "{{name}} : son dossier n'a pas pu être lu sur les disques (disque absent, ou dossier manquant). Rien n'a été modifié.",
         "folder_removed": "{{name}} : son dossier n'est plus sur les disques, et la médiathèque l'a donc retiré de sa liste. Rien n'a été modifié.",
         "row_replaced": "{{name}} : cette fiche n'existe plus, le média a été réuni à un autre ou identifié à nouveau. Ouvrez sa fiche actuelle et relancez.",
@@ -6628,7 +6632,7 @@
       }
     },
     "identityCause": {
-      "old_style_nfo": "le fichier NFO du dossier déjà en place dans la médiathèque est d'un ancien format, sans identifiant lisible. Ouvrez sa fiche dans la médiathèque et touchez « Re-scraper les métadonnées » ; le rangement pourra ensuite être relancé.",
+      "old_style_nfo": "le fichier NFO du dossier déjà en place dans la médiathèque est d'un ancien format, sans identifiant lisible. Ouvrez sa fiche dans la médiathèque et touchez « Actualiser les métadonnées » ; le rangement pourra ensuite être relancé.",
       "no_id": "le dossier déjà en place dans la médiathèque n'a pas de fichier NFO lisible avec un identifiant (absent ou mal formé). Rien n'a été touché.",
       "unreadable": "un fichier NFO n'a pas pu être lu (celui du dossier à ranger ou celui du dossier déjà en place). Rien n'a été touché ; ce qui l'empêche se règle en dehors de l'application.",
       "staged_no_id": "le fichier NFO du dossier à ranger n'a pas d'identifiant lisible. Rien n'a été touché ; son identification est à refaire avant le rangement.",

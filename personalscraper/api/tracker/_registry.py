@@ -227,7 +227,7 @@ class TrackerRegistry:
           the grab orchestrator applies hard-filters + dedup + ranking itself;
         - counts how many trackers were queried vs how many errored, so the
           caller can tell a transient outage (``all_errored`` → retryable) from
-          a clean zero-hit search (→ terminal ``no_candidates``). See DESIGN §6.2.
+          a clean zero-hit search (→ concluded, ``no_candidates``).
 
         Trackers are asked in priority order. Operational failures are logged and
         swallowed, each under its failure TAXON; programming errors propagate.
