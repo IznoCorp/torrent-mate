@@ -1058,8 +1058,24 @@
       "synopsisUnknown": "Synopsis unknown — the provider does not supply one.",
       "castHeadingFilm": "Direction and cast",
       "castHeadingSeries": "Creation and cast",
-      "director": "Director",
-      "creator": "Creator",
+      "directors_one": "Director",
+      "directors_other": "Directors",
+      "creators_one": "Creator",
+      "creators_other": "Creators",
+      "roleMarks": {
+        "voice": "voice",
+        "singing_voice": "singing",
+        "uncredited": "uncredited",
+        "archive_footage": "archive footage",
+        "archive_sound": "archive sound"
+      },
+      "roleSelf": "Self",
+      "roleSelfAs": "Self - {{as}}",
+      "roleSelfParts": {
+        "host": "Host",
+        "guest": "Guest",
+        "narrator": "Narrator"
+      },
       "unknown": "unknown",
       "unknownFeminine": "unknown",
       "roleUnknown": "role unknown",

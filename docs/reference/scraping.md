@@ -45,8 +45,12 @@ ffprobe returns ISO 639-2/B codes (`fre`); a Kodi NFO expects 639-2/T (`fra`). C
   still passes; both missing is an ERROR) and for a TVDB or a TMDB id on a show (both missing is an ERROR, there is no
   WARNING tier). See [`pipeline-internals.md`](pipeline-internals.md#verify).
 
-- A sheet names who made the medium: its first thirty actors with their role, its directors, and its original title, all
+- A sheet names who made the medium: its first thirty actors with their role, all its directors, and its original title, all
   read in the answer the scrape already had (`_movie_convert.credits_of`). A show's creator is not written as its director.
+- The directors and the creators are named in alphabetical order, the providers returning them in another from day to day.
+  Someone TMDB names in another script than Latin (it answers the native name when it holds none in the language asked)
+  takes the name of its English answer, asked for that medium alone (`TMDBClient._name_in_latin`); the native name stands
+  when English has none. The media's own page reads this live, with no rescrape.
 - A synopsis is in the configured language wherever one exists: TVDB's, else TMDB's (one call, only then), else the
   English one. Plex reads none of this: it asks its own providers. The sheets already filed keep what they hold until
   their medium is rescraped by itself; a rescrape of the whole library leaves a complete sheet alone.

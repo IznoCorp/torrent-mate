@@ -15,6 +15,7 @@
 import { escapeMarkup } from "./markup";
 import { posterArtworkMarkup, type Artwork } from "./poster";
 import { selectionCheck, tile, tileBadge, tilePoster, tileSubtitle, tileTitle, type TileBadgeTone } from "./variants";
+import { marksUnbroken } from "../lib/unbroken";
 
 /** The attributes an element carries for its reader, written out as given; an undefined one is left out. */
 export type MarkupAttributes = Record<string, string | number | boolean | undefined>;
@@ -66,7 +67,7 @@ export function tileMarkup({
   return `<button class="tile ${tile({ muted })}" data-part="tile"${attributesMarkup(attributes)}>
       <span class="${tilePoster({ muted })}">${posterArtworkMarkup(artwork)}</span>
       ${overlay}
-      <span class="${tileTitle({ muted })}" data-part="tile/title">${escapeMarkup(title)}</span>
+      <span class="${tileTitle({ muted })}" data-part="tile/title">${escapeMarkup(marksUnbroken(title))}</span>
       <span class="fr ${tileSubtitle()}" data-part="tile/subtitle">${escapeMarkup(subtitle)}</span>
     </button>`;
 }
