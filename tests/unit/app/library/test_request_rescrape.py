@@ -408,5 +408,6 @@ def test_the_composition_hands_the_rescrape_its_config(test_config: Config) -> N
         event_bus=EventBus(),
         app_store=MagicMock(),
         owed=MagicMock(),
+        on_its_way=MagicMock(),
     )
     assert services[3]._config is test_config
