@@ -52,6 +52,7 @@ from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_wit
 from personalscraper.core.delete_permit import ALLOW, FilingBreak, ObligationsUnreadable, PermitDecision
 from personalscraper.core.listed_absent import listed_absent
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_trailers_folder
+from personalscraper.core.video_length import each_length_read_once
 from personalscraper.dispatch import _transfer
 from personalscraper.dispatch._identity import conflicting_ids, media_ref_from_nfo, unverified_cause
 from personalscraper.dispatch._types import (
@@ -61,6 +62,7 @@ from personalscraper.dispatch._types import (
     FilingPrecedencePort,
     GuardVeto,
 )
+from personalscraper.dispatch.begun_copies import begun_on
 from personalscraper.dispatch.disk_scanner import get_disk_status
 from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.filing_progress import announce_destination, following_item
@@ -1229,6 +1231,8 @@ def _dispatch_item(
         A :class:`DispatchResult` describing the operation.
     """
     with ExitStack() as held:
+        # The guard, the seeding, the journal and the removal go by the same lengths.
+        held.enter_context(each_length_read_once())
         hold_disk: Callable[[str, Callable[[], None]], None] | None = None
         hold_folder: Callable[[Path], None] | None = None
         if disk_lock:
@@ -1632,12 +1636,20 @@ def _dispatch_item_holding(
             # No copy in place: nothing a later choice holds is here, every episode files.
             result.episodes_filed = _episodes_of(src, leave)
         # New media — move to the most-free eligible disk via the resolver.
-        target_disk = resolver.pick_disk_for(
-            dispatcher.config,
-            category_id,
-            free_space_by_id,
-            dispatcher.config.thresholds.min_free_space_disk_gb,
-            item_size_gb,
+        pick_threshold = max(dispatcher.config.thresholds.min_free_space_disk_gb, item_size_gb * 1.5)
+        # The disk an attempt that was cut had begun to copy it onto comes first: what is there is not copied again.
+        begun = begun_on(dispatcher.config, src, category_id, free_space_by_id, pick_threshold)
+        copied_gb = 0.0 if begun is None else begun[1]
+        target_disk = (
+            begun[0]
+            if begun is not None
+            else resolver.pick_disk_for(
+                dispatcher.config,
+                category_id,
+                free_space_by_id,
+                dispatcher.config.thresholds.min_free_space_disk_gb,
+                item_size_gb,
+            )
         )
         if not target_disk:
             result.action = "skipped"
@@ -1645,12 +1657,7 @@ def _dispatch_item_holding(
             result.step_reason = StepReason(
                 StepReasonCode.DISPATCH_NO_DISK_WITH_ROOM, {"name": src.name, "category": category_id}
             )
-            _lacks_room(
-                result,
-                item_size_gb,
-                max(dispatcher.config.thresholds.min_free_space_disk_gb, item_size_gb * 1.5),
-                None,
-            )
+            _lacks_room(result, item_size_gb, pick_threshold, None)
             return result
 
         dest = resolver.folder_for(dispatcher.config, target_disk, category_id) / src.name
@@ -1672,8 +1679,7 @@ def _dispatch_item_holding(
         if hold_disk is not None:
             # The disk was picked on free space read before its lock: another tunnel may have
             # filed onto it meanwhile. The pick's own threshold, read again under the lock.
-            pick_threshold = max(dispatcher.config.thresholds.min_free_space_disk_gb, item_size_gb * 1.5)
-            if _free_space_gb_now(dispatcher, target_disk.id) < pick_threshold:
+            if _free_space_gb_now(dispatcher, target_disk.id) + copied_gb < pick_threshold:
                 result.action = "skipped"
                 result.reason = f"Disk {target_disk.id} full, cannot move"
                 result.step_reason = _disk_full_reason(src, target_disk.id)

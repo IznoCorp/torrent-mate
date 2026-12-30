@@ -103,3 +103,34 @@ describe("the short form of a reason", () => {
     );
   });
 });
+
+describe("a file that is not the whole work", () => {
+  const plain = (text: string | null) => text?.replace(/[\u00a0\u202f]/g, " ");
+
+  it("says what it is and both lengths, and that nothing was replaced", () => {
+    const params = { name: "1917 (2019)", file: "1917.2019.BONUS.mkv", cause: "bonus", minutes: 24, expected: 119 };
+    const reason = { code: "step.scrape.piece_held" as const, params };
+    expect(plain(reasonInWords(reason))).toBe(
+      "1917 (2019) : 1917.2019.BONUS.mkv est un bonus, pas l'œuvre elle-même (24 min au lieu de 119 min). Ce fichier n'est pas rangé et n'a rien remplacé.", // french-ok: the words of the catalogue
+    );
+    expect(shortReasonInWords(reason)).toBe("un bonus, pas l'œuvre elle-même"); // french-ok: the words of the catalogue
+  });
+
+  it("names the library's file it did not replace, with both lengths", () => {
+    const params = { name: "Luther (2010)", file: "S01E01.mkv", minutes: 26, expected: 52 };
+    const reason = { code: "step.dispatch.shorter_kept" as const, params };
+    expect(plain(reasonInWords(reason))).toContain("S01E01.mkv, déjà dans la médiathèque (26 min au lieu de 52 min)"); // french-ok: the words of the catalogue
+    expect(shortReasonInWords(reason)).toBe("arrivée bien plus courte que la copie déjà en place"); // french-ok: the words of the catalogue
+  });
+
+  it.each([
+    ["arrival", "la copie qui arrive (S01E01.mkv) s'arrête avant la fin", "Cherchez une autre version."], // french-ok: the words of the catalogue
+    ["arrival_unmeasured", "la copie qui arrive (S01E01.mkv) n'a pas pu être mesurée", "Relancez quand son disque répond."], // french-ok: the words of the catalogue
+    ["held", "la copie de la médiathèque (S01E01.mkv) n'a pas pu être lue", "Relancez quand son disque répond."], // french-ok: the words of the catalogue
+  ])("says which copy nothing could read, and what to do: %s", (cause, which, next) => {
+    const reason = { code: "step.dispatch.length_unread" as const, params: { name: "Luther (2010)", file: "S01E01.mkv", cause } };
+    expect(plain(reasonInWords(reason))).toContain(which);
+    expect(plain(reasonInWords(reason))).toContain(next);
+    expect(shortReasonInWords(reason)).not.toBe(shortReasonInWords({ ...reason, params: {} }));
+  });
+});

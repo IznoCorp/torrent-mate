@@ -1035,6 +1035,7 @@ class TestRescrapeEpisodes:
         ep = MagicMock()
         ep.episode_number = 1
         ep.title = "Pilot"
+        ep.original_title = ""
         season_data = MagicMock()
         season_data.episodes = [ep]
         tmdb.get_tv_season.return_value = season_data
@@ -1074,6 +1075,7 @@ class TestRescrapeEpisodes:
             ep = MagicMock()
             ep.episode_number = number
             ep.title = f"Invented {number}"
+            ep.original_title = ""
             episodes.append(ep)
         season_data = MagicMock()
         season_data.episodes = episodes

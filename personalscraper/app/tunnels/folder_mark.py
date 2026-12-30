@@ -6,6 +6,7 @@ where the medium is.
 
 THE PROOF IS THE DISK'S OWN: a rename keeps a folder's inode and its files'. Both are asked, because a freed inode is
 given again on some file systems: another folder never holds the same file. No name, title or size alone is a proof.
+A medium that is a lone file, as the ingest may leave one, is proven by its own inode, size and date.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from pathlib import Path
 from personalscraper.app.tunnels.model import Tunnel
 from personalscraper.logger import get_logger
 
-__all__ = ["bears", "find_marked", "interrupted_marks", "mark_of"]
+__all__ = ["bears", "find_marked", "find_marked_in", "find_moved", "holds_marked", "interrupted_marks", "mark_of"]
 
 log = get_logger(__name__)
 
@@ -34,7 +35,7 @@ def _files(folder: Path) -> Iterator[tuple[int, str]]:
     Raises:
         OSError: Part of the folder cannot be read.
     """
-    for entry in folder.rglob("*"):
+    for entry in [folder] if not folder.is_dir() else folder.rglob("*"):
         found = entry.lstat()
         if stat.S_ISREG(found.st_mode):
             yield found.st_size, f"{found.st_ino}:{found.st_size}:{found.st_mtime_ns}"
@@ -65,13 +66,13 @@ def bears(folder: Path, mark: str) -> bool:
         mark: The mark.
 
     Returns:
-        ``True`` when it has the same inode and holds the same file; ``False`` too when it cannot be read.
+        ``True`` when it has the same inode and holds the same file, or is it; ``False`` too when it cannot be read.
     """
     inode, _, file = mark.partition("/")
     try:
         found = folder.lstat()
         return (
-            stat.S_ISDIR(found.st_mode)
+            not stat.S_ISLNK(found.st_mode)
             and str(found.st_ino) == inode
             and any(identity == file for _, identity in _files(folder))
         )
@@ -98,11 +99,49 @@ def find_marked(former: Path, marks: Iterable[str]) -> Path | None:
     except OSError:
         return None
     found = next((folder for folder in beside if any(bears(folder, mark) for mark in wanted)), None)
-    return found or next((folder for folder in beside if _holds_marked(folder, wanted)), None)
+    return found or next((folder for folder in beside if holds_marked(folder, wanted)), None)
 
 
-def _holds_marked(folder: Path, marks: tuple[str, ...]) -> bool:
-    """Say whether a folder directly in another bears one of the marks.
+def find_moved(categories: Iterable[Path], mark: str) -> Path | None:
+    """Find a medium a sort moved, in its category's folder or one level inside a folder there.
+
+    Args:
+        categories: The categories' folders.
+        mark: What proves the medium.
+
+    Returns:
+        The medium; ``None`` when none there is proven to be it.
+    """
+    for category in categories:
+        try:
+            there = sorted(one for one in category.iterdir() if not one.name.startswith("."))
+        except OSError:
+            continue
+        for one in there:
+            if (found := find_marked_in(one, mark)) is not None:
+                return found
+    return None
+
+
+def find_marked_in(folder: Path, mark: str) -> Path | None:
+    """Find a medium that is a folder, or lies directly in it.
+
+    Args:
+        folder: The folder.
+        mark: What proves the medium.
+
+    Returns:
+        The medium; ``None`` when neither is proven to be it.
+    """
+    if bears(folder, mark):
+        return folder
+    if not holds_marked(folder, (mark,)):
+        return None
+    return next((inner for inner in folder.iterdir() if bears(inner, mark)), None)
+
+
+def holds_marked(folder: Path, marks: tuple[str, ...]) -> bool:
+    """Say whether a folder or a file directly in a folder bears one of the marks.
 
     Args:
         folder: The other folder.

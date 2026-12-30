@@ -173,16 +173,22 @@ def whole_still(address: str) -> str:
     return address.replace("/t/p/w300/", "/t/p/original/")
 
 
-def told_of(ep: EpisodeInfo) -> dict[str, str]:
-    """What a provider tells of an episode, for its sheet: its plot and its air date.
+def told_of(ep: EpisodeInfo) -> dict[str, Any]:
+    """What a provider tells of an episode: its plot and air date for its sheet, its length and its first title.
 
     Args:
         ep: The episode, as the provider's client parsed it.
 
     Returns:
-        ``overview`` and ``air_date``, those it gives.
+        ``overview``, ``air_date``, ``runtime_minutes`` and ``original_title``, those it gives.
     """
-    return {key: value for key, value in (("overview", ep.overview), ("air_date", ep.air_date)) if value}
+    told = {
+        "overview": ep.overview,
+        "air_date": ep.air_date,
+        "runtime_minutes": ep.runtime_minutes,
+        "original_title": ep.original_title,
+    }
+    return {key: value for key, value in told.items() if value}
 
 
 @dataclass

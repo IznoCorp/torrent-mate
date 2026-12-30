@@ -17,6 +17,7 @@ from personalscraper.dispatch._item import (
     replace_transfer,
 )
 from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort, GuardVeto
+from personalscraper.dispatch._whole import shorter_replace
 from personalscraper.dispatch.copy_hold import holding_copy
 from personalscraper.dispatch.crash_recovery import replace_tmp_dirs
 from personalscraper.dispatch.filing_signal import announce_filed
@@ -50,7 +51,7 @@ def _movie_journal_detail(source_dir: Path) -> str:
 
 
 def _replace_guard(staging_dir: Path, target_dir: Path) -> str | None:
-    """Block a replace over a disk folder holding a merge landing, then apply the §7 identity guard.
+    """Block a replace over a disk folder holding a merge landing, then apply the §7 identity and whole-work guards.
 
     A replace removes the old folder whole: a landing an interrupted merge left there may hold the only copy
     (wave 3, W3).
@@ -76,7 +77,7 @@ def _replace_guard(staging_dir: Path, target_dir: Path) -> str | None:
             f"Not replaced: {target_dir} holds a merge landing, to check by hand: {', '.join(map(str, landings))}",
             StepReason(StepReasonCode.DISPATCH_MERGE_LANDING_KEPT, {"name": staging_dir.name, "path": str(target_dir)}),
         )
-    return replace_identity_conflict(staging_dir, target_dir)
+    return replace_identity_conflict(staging_dir, target_dir) or shorter_replace(staging_dir, target_dir)
 
 
 #: Movie specialisation of the shared dispatch template: supersede an existing

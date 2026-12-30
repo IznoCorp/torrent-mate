@@ -163,6 +163,26 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   holds now; the rest is removed, and a stage without a record starts again. That costs one `lstat` per file, never a
   read. A merge holds the same lock on its show, and waits for a leftover instead of stopping it: it writes into the
   library itself. The sweep leaves a stage, or a `.merge_backup/`, that a living rsync writes.
+- **A new medium's copy goes on where it was begun (`begun_copies.py`).** Before the disk with the most room is picked, a
+  disk that holds a stage whose record names this very medium's videos is taken, when what is copied there and what is
+  free make the room needed. Otherwise the medium is copied whole to the disk picked, and once a tunnel has filed it the
+  stage left behind is removed, journalled, intent first. The proof is the record: every video it names is one a filing
+  just took out of the staging, or one a filed journey brought (`Tunnel.brought_files`: inode, size, date) and whose
+  size a file of its library folder still has, so a disk that was away is cleaned at the first filing after its return. A stage with no record, one being written, or one with
+  a video nobody filed stays, counted in System.
+- **A journey cut in its ingest or its sort goes on.** The ingest's copy keeps a note beside its temporary place,
+  `.ingest_copy_<digest>`, locked while it runs: the next copy removes the place the note names and starts again, and
+  leaves any other leftover, copying beside it. Killed after the ingest was recorded, the journey takes the folder
+  recorded once it matches the torrent's files path by path, or, those moved away, once the provenance names it too
+  (`landed_before`). Killed after the sort's rename, it finds its medium in the category folders by the mark it kept
+  before the move (`folder_mark.py`), and the provenance and the ingest's record follow it (`follow_sorted`).
+  A sibling's step on the same show's folder first says where such an episode is, on its journey and in the provenance
+  (`_take_in_cut_sorts`), before it puts it in its season's folder or files it.
+- **A tunnel's worker that ends before its work** (a settings file cut while it was written: each worker reads them
+  again) is started again, each try waiting longer than the last (five minutes at most), for an hour; then its
+  journey is blocked by hand, once, with the reason
+  (`step.settings_unread`, `step.not_started`). A journey on its way that no request will run, left so by an earlier
+  version, is asked again at the engine's start and at each look of the watcher (`ask_left_behind`).
 - **TV merge (`_tv.merge`).** First the episode conflicts are resolved on the `(season, episode)` key, not the file
   name: a re-scrape can change the title part of a name, and plain rsync would keep two copies of an episode; the
   destination's copy under another name goes to the backup, only when the staged files cover every episode it covers
@@ -194,6 +214,22 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   a side with no id, an NFO that cannot be read (never taken for « no id »), or no provider in common
   (`step.dispatch.identity_unverified`, whose `cause` says which: `old_style_nfo`, `no_id`, `unreadable`, `staged_no_id`,
   `no_common_provider`; no `cause` when none can be told, a merge landing to check by hand for one; `_identity.unverified_cause`, computed after the veto, never decides it). The medium stays staged.
+- **Only a whole work replaces.** An identity proves WHICH work a release is of, never that its file IS that work: a
+  bonus, a trailer, one disc of two carry the same ids. Two signs, and never the size nor the quality (the last arrival
+  is kept). THE NAME, read by the scrape before it renames anything (`scraper/_pieces.py`): what follows the year or the
+  episode's number, less what the work's own titles say, and corrected by the length (a « BONUS » as long as the film is
+  the film with its extras). A piece keeps its name and stays in the staging (`step.scrape.piece_held`); the parts of a
+  work are filed when all are there, under the names Plex joins (see [`naming.md`](naming.md#works-in-several-files)).
+  THE LENGTH, read by both families' guard (`dispatch/_whole.py`, ffprobe): each arriving file on its own, against what
+  it takes the place of (its fair share of a double, the parts of one work added up). Under 0.7 of it and of the sheet's
+  runtime nothing is filed, both stay, and the card gives both lengths (`step.dispatch.shorter_kept`). A Matroska or MP4
+  file about to replace another is also read near the end it announces: one that stops before is not whole. A length
+  nothing could read (no ffprobe, a slow disk) is a doubt, not a fact: nothing is replaced, unless the runtime judges the
+  arrival (`step.dispatch.length_unread`). In the staging the same judgement (`doubt_of`) guards the second copy of a
+  film or of an episode, a repair of a placed episode, and the joining of two folders. A whole episode takes the place of
+  no part, nor a part that of a whole one. The rules and their one word list, shared with the automatic search, are
+  `core/whole_work.py`. `library-doctor` finds what the library held before (`short_works`: a film under 0.6 of its
+  runtime, an episode under 0.4 of its season's median).
 - **Locks.** The batch dispatch runs as the writer its admission makes (`app/supervisor/hold.py`). A tunnel's dispatch (a filing started from the interface)
   holds the disk lock of the destination (`dispatch_disk_lock`) and the library folder lock of the folder it files into,
   so two tunnels onto one disk serialise and a library deletion waits for a tunnel filing into the folder it deletes. The

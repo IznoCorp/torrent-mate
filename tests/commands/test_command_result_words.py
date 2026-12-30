@@ -186,5 +186,5 @@ def test_every_check_of_the_diagnosis_has_words(language: str) -> None:
     checks = set(re.findall(r'name="(\w+)"', source))
     resource = json.loads((ROOT / f"webui/design/src/i18n/{language}.json").read_text(encoding="utf-8"))
     words = resource["panels"]["maintenance"]["result"]["check"]
-    assert len(checks) == 15
+    assert len(checks) == 16
     assert set(words) == checks

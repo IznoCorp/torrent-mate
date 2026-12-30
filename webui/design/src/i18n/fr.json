@@ -4610,6 +4610,10 @@
             "name": "NFO des médias",
             "found": "médias sans NFO valide : {{count}}. « Identifier à nouveau toute la médiathèque » les refait"
           },
+          "short_works": {
+            "name": "Vidéos aussi longues que leur œuvre",
+            "found": "vidéos bien plus courtes que leur œuvre : {{count}}. Un bonus, une partie seule ou une copie coupée : regardez-les, puis redemandez-les"
+          },
           "acquire_quarantine": {
             "name": "Base des acquisitions",
             "found": "une base est en quarantaine ou illisible : restaurez une sauvegarde"
@@ -6408,6 +6412,8 @@
       "crashed": "L'étape a planté ({{errorClass}})",
       "stopped": "Arrêté volontairement. Rien n'a échoué : une relance le reprend où il en était.",
       "stoppedBy": "Arrêté volontairement par {{by}}. Rien n'a échoué : une relance le reprend où il en était.",
+      "not_started": "Le programme chargé de ce travail s'est arrêté avant de commencer, à chaque essai. Aucun fichier n'a été touché. Vérifiez que l'application fonctionne dans « Système », puis relancez.",
+      "settings_unread": "Le travail n'a pas pu commencer : les réglages de l'application sont illisibles ou refusés. Aucun fichier n'a été touché. Corrigez-les, puis relancez.",
       "folder_lost": "« {{name}} » n'est plus dans la zone de tri sous ce nom depuis qu'une étape a été coupée. Le dossier a pu être renommé ou retiré, rien ne le prouve : cherchez-le dans la zone de tri, puis redonnez-lui ce nom et relancez, ou abandonnez ce parcours.",
       "not_a_medium": "« {{name}} » est resté tel quel dans « {{directory}} » : rien ne dit que c'est un film ou une série, aucun fichier n'a été touché. Si c'en est un, placez-le, dans son propre dossier, sous « {{movies}} » (film) ou « {{shows}} » (série) : il sera repris tout seul. Dans tous les cas, abandonnez ce parcours.",
       "skipped": "Étape sautée : rien à traiter",
@@ -6527,6 +6533,7 @@
         "episodes_not_renamed_other": "{{name}} : {{count}} épisodes non renommés",
         "episodes_unmatched": "{{name}} : épisodes non reconnus — {{filesSaid}}",
         "episode_coverage_unknown": "{{name}} : fichier(s) gardé(s) sous leur nom — les épisodes qu'ils contiennent n'ont pas pu être lus dans ce nom : {{filesSaid}}",
+        "piece_held": "{{name}} : {{file}} {{causeSaid}} ({{minutesSaid}}). Ce fichier n'est pas rangé et n'a rien remplacé.",
         "names_another": "{{name}} : fichier(s) gardé(s) sous leur nom — il dit une autre œuvre de ce titre (une autre année ou une autre partie) : {{filesSaid}}",
         "medium_gone": "{{name}} : supprimé de la médiathèque entre-temps, il n'y avait plus rien à actualiser",
         "folder_unreadable": "{{name}} : son dossier n'a pas pu être lu sur les disques (disque absent, ou dossier manquant). Rien n'a été modifié.",
@@ -6598,6 +6605,8 @@
         "replace_identity_conflict": "{{name}} : pas remplacé, l'identifiant {{provider}} diffère ({{sourceId}} contre {{targetId}})",
         "merge_identity_conflict": "{{name}} : pas fusionné, l'identifiant {{provider}} diffère ({{sourceId}} contre {{targetId}})",
         "identity_unverified": "{{name}} : pas rangé, {{causeSaid}}",
+        "length_unread": "{{name}} : pas rangé, {{causeSaid}}",
+        "shorter_kept": "{{name}} : pas rangé, l'arrivée est bien plus courte que {{file}}, déjà dans la médiathèque ({{minutesSaid}}). Les deux sont gardés. Pour prendre l'arrivée, supprimez l'autre depuis sa fiche, puis relancez.",
         "merge_landing_kept": "{{name}} : pas rangé, {{path}} contient un reste d'une fusion interrompue, peut-être la seule copie : à vérifier à la main",
         "folder_unlisted": "{{name}} : pas rangé, {{path}} n'a pas pu être lu en entier : ce qu'il contient est inconnu",
         "existing_copy_unknown": "{{name}} : pas rangé, le disque {{disk}} n'a pas pu être lu et une copie existante s'y trouve peut-être",
@@ -6625,8 +6634,34 @@
       "no_common_provider": "le dossier à ranger et celui déjà en place n'ont aucun identifiant fournisseur en commun, donc rien ne prouve que c'est le même titre. Rien n'a été touché.",
       "unknown": "l'identité du dossier en place n'a pas pu être vérifiée"
     },
+    "pieceCause": {
+      "bonus": "est un bonus, pas l'œuvre elle-même",
+      "part": "n'est qu'une partie de l'œuvre ; elle sera rangée quand toutes ses parties seront là",
+      "short": "est bien trop court pour être l'œuvre entière",
+      "unread": "n'a pas pu être lu jusqu'au bout : rien ne dit qu'il est entier",
+      "beside": "attend : le même épisode est déjà là, découpé autrement, en plusieurs parties ou en un seul fichier",
+      "unknown": "est bien trop court pour être l'œuvre entière"
+    },
+    "lengthCause": {
+      "arrival": "la copie qui arrive ({{file}}) s'arrête avant la fin ou ne peut pas être lue. Celle de la médiathèque est gardée. Cherchez une autre version.",
+      "arrival_unmeasured": "la copie qui arrive ({{file}}) n'a pas pu être mesurée : rien n'est remplacé. Relancez quand son disque répond.",
+      "held": "la copie de la médiathèque ({{file}}) n'a pas pu être lue : rien n'est remplacé. Relancez quand son disque répond.",
+      "unknown": "une des deux copies ({{file}}) n'a pas pu être lue jusqu'au bout : rien n'est remplacé."
+    },
+    "lengths": {
+      "both": "{{minutes}} min au lieu de {{expected}} min",
+      "minutes": "{{minutes}} min, durée de l'œuvre inconnue",
+      "expected": "durée illisible, au lieu de {{expected}} min",
+      "none": "durées inconnues"
+    },
     "short": {
       "step": {
+        "not_started": {
+          "unknown": "arrêté avant de commencer ; vérifiez Système, puis relancez"
+        },
+        "settings_unread": {
+          "unknown": "réglages illisibles ou refusés ; corrigez-les, puis relancez"
+        },
         "folder_lost": {
           "unknown": "dossier introuvable depuis une étape coupée"
         },
@@ -6684,6 +6719,14 @@
           },
           "library_folder_taken": {
             "unknown": "un autre dossier porte déjà ce nom ; réglez-le d'abord, ou changez d'identité"
+          },
+          "piece_held": {
+            "bonus": "un bonus, pas l'œuvre elle-même",
+            "part": "une partie seule, les autres manquent",
+            "short": "bien trop court pour être l'œuvre entière",
+            "unread": "impossible de lire ce fichier jusqu'au bout",
+            "beside": "le même épisode est déjà là, découpé autrement",
+            "unknown": "ce fichier n'est pas l'œuvre entière"
           }
         },
         "verify": {
@@ -6710,6 +6753,15 @@
             "staged_no_id": "dossier à ranger sans identifiant lisible",
             "no_common_provider": "aucun identifiant commun avec le dossier en place",
             "unknown": "identité du dossier en place non vérifiée"
+          },
+          "length_unread": {
+            "arrival": "l'arrivée s'arrête avant la fin ou ne peut pas être lue",
+            "arrival_unmeasured": "l'arrivée n'a pas pu être mesurée",
+            "held": "la copie de la médiathèque n'a pas pu être lue",
+            "unknown": "une des deux copies n'a pas pu être lue jusqu'au bout"
+          },
+          "shorter_kept": {
+            "unknown": "arrivée bien plus courte que la copie déjà en place"
           }
         }
       }

@@ -14,7 +14,7 @@ from typing import Final
 from personalscraper.core.image_file import marked_stand_in
 from personalscraper.logger import get_logger
 
-__all__ = ["frame_of", "seconds_of"]
+__all__ = ["frame_of"]
 
 log = get_logger("scraper.video_frame")
 
@@ -40,7 +40,7 @@ def frame_of(video: Path, *, upright: bool) -> bytes | None:
     """
     command = [
         "ffmpeg", "-nostdin", "-v", "error", "-threads", "2",
-        "-ss", f"{seconds_of(video) * _HOW_FAR:.2f}", "-i", str(video),
+        "-ss", f"{_duration(video) * _HOW_FAR:.2f}", "-i", str(video),
         "-map", "0:V:0", "-frames:v", "1", "-vf", f"thumbnail={_COMPARED},{_UPRIGHT if upright else _WIDE}",
         "-pix_fmt", "yuvj420p", "-q:v", "3", "-f", "image2pipe", "-c:v", "mjpeg", "-",
     ]  # fmt: skip
@@ -55,7 +55,7 @@ def frame_of(video: Path, *, upright: bool) -> bytes | None:
     return marked_stand_in(done.stdout)
 
 
-def seconds_of(video: Path) -> float:
+def _duration(video: Path) -> float:
     """How long a video lasts.
 
     Args:

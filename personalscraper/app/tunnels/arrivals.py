@@ -70,7 +70,7 @@ from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, scoped, triage_s
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.supervisor.model import Lane, RunTrigger
 from personalscraper.app.tunnels.blocks import volume_of
-from personalscraper.app.tunnels.folder_mark import bears, interrupted_marks
+from personalscraper.app.tunnels.folder_mark import bears, holds_marked, interrupted_marks
 from personalscraper.app.tunnels.model import (
     ClosureReason,
     Reclassification,
@@ -709,8 +709,9 @@ class ArrivalWatch:
         for folder, media_id in zip(folders, media_ids, strict=True):
             if media_id in skipped or not folder.is_medium:
                 continue
-            if any(bears(Path(self._staging_root) / folder.path, mark) for mark in marks):
-                continue  # the medium of a journey cut short, under the name its step gave it: not a new one
+            here = Path(self._staging_root) / folder.path
+            if any(bears(here, mark) for mark in marks) or holds_marked(here, tuple(marks)):
+                continue  # the medium of a journey cut short, where its step put it: not a new one
             if media_id in filed_at and self._untouched(folder.path, filed_at[media_id]):
                 still.append(folder)
                 continue

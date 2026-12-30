@@ -21,7 +21,7 @@ import requests
 from personalscraper.api._contracts import MediaType
 from personalscraper.conf.classifier import _read_nfo_category
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
-from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_trailers_folder, is_sample_path
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_trailers_folder, is_extras_path, is_sample_path
 from personalscraper.logger import get_logger
 from personalscraper.namesakes import aired_years, of_another_show, stated_show_year
 from personalscraper.naming_patterns import SEASON_DIR_RE
@@ -47,6 +47,7 @@ from personalscraper.scraper.rename_service import (
     apply_canonical_dir_rename,
 )
 from personalscraper.text_utils import canonical_name
+from personalscraper.verify.unplaced import placed_videos
 from personalscraper.written_files import WrittenFiles, sheet_held
 
 if TYPE_CHECKING:
@@ -356,6 +357,7 @@ class TvServiceWriteMixin:
             and (drift_rescrape_episode_nfo or not _is_in_season_dir(f))
             and not in_trailers_folder(show_dir, f)
             and not is_sample_path(show_dir, f)
+            and not is_extras_path(show_dir, f)
         )
 
         if video_files:
@@ -433,6 +435,15 @@ class TvServiceWriteMixin:
                 files = reason.params.get("files")
                 if reason.code is StepReasonCode.SCRAPE_EPISODE_COVERAGE_UNKNOWN and isinstance(files, list):
                     kept_unknown.update(files)
+                if reason.code is StepReasonCode.SCRAPE_PIECE_HELD:
+                    kept_unknown.add(str(reason.params["file"]))
+            pieces = [one for one in episode_reasons if one.code is StepReasonCode.SCRAPE_PIECE_HELD]
+            if pieces and not placed_videos(show_dir):
+                # Nothing of the show is whole: its card says that, not that no episode is placed.
+                result.refusal = StepReason(pieces[0].code, {"name": show_dir.name, **pieces[0].params})
+                result.error = f"No whole episode: {pieces[0].params['file']} ({pieces[0].params['cause']})"
+                result.action = "error"
+                return result
             loose = [f.name for f in video_files if f.name not in kept_unknown]
             if total_renamed == 0 and loose:
                 result.warnings.append(
