@@ -215,6 +215,26 @@ def test_a_namesake_of_the_year_asked_hides_not_the_other_years(kind: str) -> No
     assert [(one.provider_id, one.year) for one in found[2:]] == [(3, 2024)]
 
 
+def test_one_called_as_asked_is_offered_after_the_five_best() -> None:
+    """« Primer » of 2019 is shown under films of 2004 whose title only holds the word, not cut with the rest."""
+    others = [_row(f"Primer {word}", 2004, str(number)) for number, word in enumerate("abcdefgh", start=10)]
+    listed: Any = _Catalogue(_row("Primer", 2004, "1"), *others, _row("Primer", 2019, "2"), _row("Primers", 2018, "3"))
+
+    found = v1_candidate_search(_CONFIG, _SETTINGS, ProviderClients(tvdb=_none(), tmdb=listed))("movie", "Primer", 2004)
+
+    assert (found[0].provider_id, found[-1].provider_id, len(found)) == (1, 2, 6)
+
+
+def test_the_namesakes_offered_are_ten_at_most() -> None:
+    """A title many films bear stays a choice, not a list."""
+    listed: Any = _Catalogue(*(_row("Heat", 1990 + number, str(number)) for number in range(1, 20)))
+
+    found = v1_candidate_search(_CONFIG, _SETTINGS, ProviderClients(tvdb=_none(), tmdb=listed))("movie", "Heat", 1995)
+
+    assert found[0].year == 1995
+    assert len(found) == 10
+
+
 def test_nothing_found_while_a_provider_is_silent_is_no_answer() -> None:
     """« The providers have nothing » is said only when each was heard."""
     down: Any = _Down()
