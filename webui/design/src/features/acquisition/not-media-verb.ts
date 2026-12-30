@@ -27,8 +27,10 @@ import { bridge, icons, panel, toast } from "../../lib/shell-doors";
 import { STAGED_MEDIUM, carriedMedium, heldMediaIdOf, stagedMediaAddress, stagedMediumOf } from "../../lib/queue";
 import { store } from "../../lib/store-access";
 import { heldCards, searchesOn } from "./abandon-verb";
+import { JOURNEY_ID, carriedId, idOn } from "../../lib/act-ids";
+import { sharedFolderQuery, type FolderPart } from "../../lib/staged-removal";
 import { DECISIONS_KEY } from "../../lib/decision-resolution";
-import { CHOICES_STAND, registerProducer, type PanelDescriptor } from "../../ui/panel/contract";
+import { CHOICES_STAND, registerProducer, type PanelBlock, type PanelDescriptor } from "../../ui/panel/contract";
 import type { Schemas } from "../../lib/contract-schemas";
 
 type Destination = Schemas["StagingDestination"];
@@ -54,6 +56,36 @@ async function readAgain(): Promise<void> {
 }
 
 /**
+ * The journeys that share a staged folder, as the choice read them.
+ *
+ * @param mediaId The staged medium.
+ * @returns Them; none for a folder of one.
+ */
+function partsOf(mediaId: string): FolderPart[] {
+  const read = sharedQueryClient?.getQueryData<{ parts?: FolderPart[] }>(sharedFolderQuery(mediaId).queryKey);
+  return read?.parts ?? [];
+}
+
+/**
+ * What the choice offers: the destinations, or, where several journeys share the folder, each of them with its own.
+ *
+ * @param parts The journeys.
+ * @param destinations Builds the actions, for one journey or for the folder.
+ * @returns The blocks.
+ */
+function choices(parts: FolderPart[], destinations: (part: FolderPart | null) => PanelBlock): PanelBlock[] {
+  if (parts.length === 0) return [destinations(null)];
+  return parts.flatMap((part): PanelBlock[] => [
+    { type: "note", text: part.label },
+    ...(part.staying.length === 0 ? [] : [{
+      type: "note" as const,
+      text: `${i18next.t("verbs.acquisition.stagedRemoval.staying")} ${part.staying.map((one) => one.split("/").pop()).join(", ")}`,
+    }]),
+    destinations(part),
+  ]);
+}
+
+/**
  * Builds the choice: one action per destination the configuration declares.
  *
  * @param subject The staged medium and the folder, as `openNotMediaChoice` joins them.
@@ -66,23 +98,23 @@ function choicePanel(subject?: string): PanelDescriptor | null {
   const mediaId = subject.slice(0, at);
   const folder = subject.slice(at + SEPARATOR.length);
   const goesOn = heldCards().some((card) => card.mediaId === mediaId && searchesOn(card));
+  const parts = partsOf(mediaId);
   return {
     title: i18next.t("panels.notMedia.title"),
-    meta: i18next.t("panels.notMedia.meta", { folder: folderTitle(folder) })
+    meta: i18next.t(`panels.notMedia.${parts.length === 0 ? "meta" : "metaShared"}`, { folder: folderTitle(folder) })
       + (goesOn ? i18next.t("verbs.acquisition.abandon.bodyFollow") : ""),
-    blocs: [
-      {
-        type: "actions",
-        actions: offered.map((destination) => ({
-          text: destination.name,
-          icone: icons.folder,
-          target: {
-            reclassify: `${folder}${SEPARATOR}${destination.name}`,
-            [STAGED_MEDIUM]: carriedMedium(mediaId),
-          },
-        })),
-      },
-    ],
+    blocs: choices(parts, (part) => ({
+      type: "actions",
+      actions: offered.map((destination) => ({
+        text: destination.name,
+        icone: icons.folder,
+        target: {
+          reclassify: `${folder}${SEPARATOR}${destination.name}`,
+          [STAGED_MEDIUM]: carriedMedium(mediaId),
+          ...(part === null ? {} : { [JOURNEY_ID]: carriedId(part.journeyId) }),
+        },
+      })),
+    })),
   };
 }
 
@@ -113,20 +145,23 @@ function refuseUnnamed(): void {
  * @param folder The folder.
  * @param destination The destination's name.
  * @param mediaId The staged medium the choice carried.
+ * @param journeyId The journey said to be no medium, where several share the folder.
  */
-async function reclassify(folder: string, destination: string, mediaId: string): Promise<void> {
+async function reclassify(folder: string, destination: string, mediaId: string, journeyId: string | null): Promise<void> {
+  // ONE SEASON OF THE FOLDER IS NAMED BY WHAT IT IS, never by the folder the others stay in.
+  const title = partsOf(mediaId).find((one) => one.journeyId === journeyId)?.label ?? folderTitle(folder);
   const path = stagedMediaAddress(mediaId, "reclassify");
-  const sent = await sendVerb<{ destination?: string; mediaId?: string }>("POST", path, { destination });
+  const sent = await sendVerb<{ destination?: string; mediaId?: string }>("POST", path, journeyId === null ? { destination } : { destination, journeyId });
   // HELD: the outbox keeps the filing, the folder has not moved, and there is nothing to undo yet.
   if (sent.kind === "held") return void toast?.show({ message: i18next.t("verbs.acquisition.held") });
   if (sent.kind === "refused") return void toast?.show({ message: refusalWords(sent.failure, "verbs.acquisition.refused") });
   if (sent.kind === "failed") return void toast?.show({ message: i18next.t("verbs.acquisition.failed") });
   // A RUN IS AT WORK (§ 6): the folder is filed once it is over, and its end is said then.
   const queued = queuedAct(sent.answer);
-  if (queued !== null) return sayQueued("reclassify_staged", folderTitle(folder), queued);
+  if (queued !== null) return sayQueued("reclassify_staged", title, queued);
   await readAgain();
   toast?.show(undoable({
-    said: i18next.t("verbs.acquisition.reclassified", { title: folderTitle(folder), destination: sent.answer?.destination ?? destination }),
+    said: i18next.t("verbs.acquisition.reclassified", { title, destination: sent.answer?.destination ?? destination }),
     // THE UNDO IS ADDRESSED BY THE ID THE FILING ANSWERED (row 106): the medium is no longer at
     // the folder's old address, and its id where it was filed hashes a path the client cannot compose.
     // An answer that names none leaves nothing to address, and the undo says it failed.
@@ -137,13 +172,15 @@ async function reclassify(folder: string, destination: string, mediaId: string):
       if (undone.kind === "failed") return { refused: i18next.t("verbs.acquisition.failed") };
       const waits = queuedAct(undone.answer);
       if (waits !== null) {
-        sayQueued("restore_reclassified", folderTitle(folder), waits);
+        sayQueued("restore_reclassified", title, waits);
         return "queued";
       }
       await readAgain();
-      return "done";
+      // BACK IN PART: another file has the place of the rest, which the same undo brings once it is free.
+      const left = undone.answer?.left?.length ?? 0;
+      return left === 0 ? "done" : { refused: i18next.t("verbs.acquisition.reclassifyPartUndone", { title, count: left }) };
     },
-    undone: i18next.t("verbs.acquisition.reclassifyUndone", { title: folderTitle(folder) }),
+    undone: i18next.t("verbs.acquisition.reclassifyUndone", { title }),
   }));
 }
 
@@ -153,7 +190,7 @@ async function reclassify(folder: string, destination: string, mediaId: string):
  * @param mediaId The id the filing answered, if any.
  * @returns How the restore ended; failed, and nothing sent, without an id.
  */
-function undoAt(mediaId: string | undefined): Promise<VerbOutcome<unknown>> {
+function undoAt(mediaId: string | undefined): Promise<VerbOutcome<{ left?: string[] }>> {
   if (mediaId === undefined) return Promise.resolve({ kind: "failed" });
   return sendVerb("DELETE", stagedMediaAddress(mediaId, "reclassify"));
 }
@@ -161,7 +198,7 @@ function undoAt(mediaId: string | undefined): Promise<VerbOutcome<unknown>> {
 registerProducer("not-media", { produce: choicePanel, followsEvents: false, because: CHOICES_STAND });
 
 /**
- * Reads the destinations, then offers them for one folder.
+ * Reads the destinations and who shares the folder, then offers them for one folder.
  *
  * A read CANCELLED — the cache cleared under it — opens nothing and says
  * nothing; any other failure is left to surface.
@@ -171,9 +208,11 @@ registerProducer("not-media", { produce: choicePanel, followsEvents: false, beca
  */
 function openNotMediaChoice(folder: string, mediaId: string | null): void {
   if (mediaId === null) return refuseUnnamed();
-  void sharedQueryClient
-    ?.fetchQuery({ queryKey: DESTINATION_READ, queryFn: () => read<Destination[]>(DESTINATION_READ[0]) })
-    .then(() => panel.produce("not-media", `${mediaId}${SEPARATOR}${folder}`), (failure: unknown) => {
+  if (sharedQueryClient === undefined) return;
+  void Promise.all([
+    sharedQueryClient.fetchQuery({ queryKey: DESTINATION_READ, queryFn: () => read<Destination[]>(DESTINATION_READ[0]) }),
+    sharedQueryClient.fetchQuery({ ...sharedFolderQuery(mediaId), staleTime: 0 }),
+  ]).then(() => panel.produce("not-media", `${mediaId}${SEPARATOR}${folder}`), (failure: unknown) => {
       if (!(failure instanceof CancelledError)) throw failure;
     });
 }
@@ -188,10 +227,11 @@ registerVerb("not-media", (folder, element) => openNotMediaChoice(folder, tapped
 registerVerb("reclassify", (target, element) => {
   // READ BEFORE THE CHOICE CLOSES, off the act tapped.
   const mediaId = stagedMediumOf(element) ?? null;
+  const journeyId = idOn(element, "journeyId");
   const at = target.lastIndexOf(SEPARATOR);
   const entries = (panel.isOpen() ? 1 : 0) + 1;
   panel.close(true);
   bridge.rewind(entries);
   if (mediaId === null) return refuseUnnamed();
-  return reclassify(target.slice(0, at), target.slice(at + SEPARATOR.length), mediaId);
+  return reclassify(target.slice(0, at), target.slice(at + SEPARATOR.length), mediaId, journeyId);
 });

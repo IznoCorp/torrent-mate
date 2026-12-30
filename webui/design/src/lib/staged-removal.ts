@@ -84,6 +84,36 @@ export function absentWords(failure: RequestFailure, title: string): string | un
   return said === undefined ? undefined : i18next.t(`verbs.acquisition.stagedRemoval.${said}`, { title });
 }
 
+/** One journey of a staged folder others use: what its own files are, as a person names them. */
+export type FolderPart = { journeyId: string; label: string; staying: string[] };
+
+/**
+ * The read of a staged folder shared by several journeys: each with its own files.
+ *
+ * WHAT CANNOT BE READ IS NOT SHARED FOR THIS READ: the server refuses an act that names none of several journeys.
+ *
+ * @param mediaId The staged medium; null where none is named.
+ * @returns The query: the whole folder's label and its journeys; no journey for a folder of one.
+ */
+export function sharedFolderQuery(mediaId: string | null) {
+  return {
+    queryKey: ["/api/v1/staging/media", mediaId, "shared"],
+    enabled: mediaId !== null,
+    queryFn: async (): Promise<{ label: string; parts: FolderPart[] }> => {
+      const whole = mediaId === null ? { failed: true as const } : await readStagedFolder(mediaId);
+      const journeys = "folder" in whole ? whole.folder.journeys ?? [] : [];
+      if (mediaId === null || !("folder" in whole) || journeys.length < 2) return { label: "", parts: [] };
+      const parts = await Promise.all(journeys.map(async (journeyId): Promise<FolderPart[]> => {
+        const own = await readStagedFolder(mediaId, journeyId);
+        // ONE WITH NO FILE SURELY ITS OWN has nothing to file: it is not offered.
+        return "folder" in own && own.folder.videos?.length
+          ? [{ journeyId, label: own.folder.label, staying: own.folder.staying ?? [] }] : [];
+      }));
+      return { label: whole.folder.label, parts: parts.flat() };
+    },
+  };
+}
+
 /** What reading a staged folder answered: it, the server's refusal, or nothing at all. */
 export type FolderRead = { folder: StagedFolder } | { refusal: RequestFailure } | { failed: true };
 

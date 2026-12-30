@@ -10687,11 +10687,22 @@
       },
       "ReclassifyAsk": {
         "additionalProperties": false,
-        "description": "``reclassifyStagedMedia``'s ask.\n\nAttributes:\n    destination: The label of a destination ``readStagingDestinations`` lists.",
+        "description": "``reclassifyStagedMedia``'s ask.\n\nAttributes:\n    destination: The label of a destination ``readStagingDestinations`` lists.\n    journey_id: The journey said to be no medium: while others use the folder, its own files go alone. Left out,\n        the folder goes whole, and is refused while several journeys use it.",
         "properties": {
           "destination": {
             "title": "Destination",
             "type": "string"
+          },
+          "journeyId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journeyid"
           }
         },
         "required": [
@@ -11510,6 +11521,29 @@
         ],
         "title": "RestartFate",
         "type": "string"
+      },
+      "RestoredModel": {
+        "additionalProperties": false,
+        "description": "``restoreReclassifiedMedia``'s answer.\n\nAttributes:\n    ok: True.\n    left: The files that stay where they were filed, by path: another file has their place.",
+        "properties": {
+          "left": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Left",
+            "type": "array"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "left"
+        ],
+        "title": "RestoredModel",
+        "type": "object"
       },
       "ReturnQuarantinedResult": {
         "additionalProperties": false,
@@ -31901,7 +31935,7 @@
     },
     "/staging/media/{mediaId}/reclassify": {
       "delete": {
-        "description": "Put a reclassified medium back where it came from, its journeys, their requests and its question as they were.\n\nArgs:\n    media_id: The medium, where it was reclassified to.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement; 202 while a run or another writer is at work: the act waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_reclassified``, ``staging.place_taken``, or ``staging.in_tunnel`` while a\n        tunnel on its way carries it where it is.\n    AppForbidden: ``right.missing`` for a folder holding files of requesters the actor does not see.",
+        "description": "Put a reclassified medium back where it came from, its journeys, their requests and its question as they were.\n\nArgs:\n    media_id: The medium, where it was reclassified to.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The files that stay where they were filed, another having their place in the folder; 202 while a run or another\n    writer is at work: the act waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_reclassified``, ``staging.place_taken``, or ``staging.in_tunnel`` while a\n        tunnel on its way carries it where it is.\n    AppForbidden: ``right.missing`` for a folder holding files of requesters the actor does not see.",
         "operationId": "restoreReclassifiedMedia",
         "parameters": [
           {
@@ -31942,7 +31976,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Acknowledged"
+                  "$ref": "#/components/schemas/RestoredModel"
                 }
               }
             },
@@ -32032,7 +32066,7 @@
         "summary": "Restore Reclassified Media"
       },
       "post": {
-        "description": "File a staged medium into a non-medium directory (\u00ab Ce n'est pas un m\u00e9dia \u00bb).\n\nThe journey waiting on it ends, its request searched again without that release, and its decision is dismissed.\n\nArgs:\n    media_id: The staged medium.\n    ask: The destination.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was filed, and the medium's ``mediaId`` there: its restore's address. 202 while a run or another\n    writer is at work: the act waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppBadRequest: ``request.invalid`` naming ``destination``.\n    AppConflict: ``staging.place_taken``, or ``staging.in_tunnel`` while a tunnel carrying it runs.\n    AppForbidden: ``right.missing`` for a folder holding files of requesters the actor does not see.",
+        "description": "File a staged medium into a non-medium directory (\u00ab Ce n'est pas un m\u00e9dia \u00bb).\n\nThe journey waiting on it ends, its request searched again without that release, and its decision is dismissed.\nWhile several journeys use the folder, the files of the one named go alone.\n\nArgs:\n    media_id: The staged medium.\n    ask: The destination, and the journey said to be no medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was filed, and the medium's ``mediaId`` there: its restore's address. 202 while a run or another\n    writer is at work: the act waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppBadRequest: ``request.invalid`` naming ``destination``.\n    AppConflict: ``staging.place_taken``, ``staging.in_tunnel`` while a tunnel carrying it runs, or\n        ``library.folders_changed`` when several journeys use the folder and none that does is named.\n    AppForbidden: ``right.missing`` for a folder holding files of requesters the actor does not see.",
         "operationId": "reclassifyStagedMedia",
         "parameters": [
           {

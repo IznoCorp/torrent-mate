@@ -205,6 +205,7 @@ export function endWords(act: QueuedAct): string {
   if (state === "kept" && verb === "return_quarantined") {
     return say(`end.returnKept.${RETURN_KEPT.find((one) => one === reason) ?? "not_moved"}`, { title });
   }
+  if (state === "kept" && verb === "restore_reclassified") return say("end.restoredInPart", { title });
   if (state === "kept") {
     const kept = keptReason({
       reason: reason as Schemas["LibraryDeletion"]["reason"], owedUntil: act.owedUntil, tracker: act.tracker,

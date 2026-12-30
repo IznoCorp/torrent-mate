@@ -362,9 +362,12 @@ class ReclassifyAsk(ContractModel):
 
     Attributes:
         destination: The label of a destination ``readStagingDestinations`` lists.
+        journey_id: The journey said to be no medium: while others use the folder, its own files go alone. Left out,
+            the folder goes whole, and is refused while several journeys use it.
     """
 
     destination: str
+    journey_id: str | None = None
 
 
 class ReclassifiedModel(ContractModel):
@@ -380,6 +383,18 @@ class ReclassifiedModel(ContractModel):
     ok: bool
     destination: str
     media_id: str
+
+
+class RestoredModel(ContractModel):
+    """``restoreReclassifiedMedia``'s answer.
+
+    Attributes:
+        ok: True.
+        left: The files that stay where they were filed, by path: another file has their place.
+    """
+
+    ok: bool
+    left: list[str]
 
 
 class EnqueueAsk(ContractModel):

@@ -1451,6 +1451,7 @@
         "search_override": "found by a manual search"
       },
       "subject": "the pending decisions",
+      "wholeFolder": "This choice applies to the whole folder: {{label}}.",
       "correctHint": "Choose what this medium really is.",
       "identitySubject": "what this folder holds",
       "cardsSubject": "the state of this folder",
@@ -4846,7 +4847,8 @@
     },
     "notMedia": {
       "title": "This is not a title",
-      "meta": "Where should “{{folder}}” be shelved? It leaves the acquisitions."
+      "meta": "Where should “{{folder}}” be shelved? It leaves the acquisitions.",
+      "metaShared": "Several seasons or episodes share “{{folder}}”: choose where to file what is not a medium. The rest keeps its place and goes on."
     },
     "standby": {
       "title": "New-release detection",
@@ -5230,6 +5232,8 @@
       "held": "Offline: the action is kept and will go out when the network is back.",
       "failed": "The network did not answer: the action was not done.",
       "refused": "The server refused: the action was not done.",
+      "reclassifyPartUndone_one": "“{{title}}” is back, except {{count}} file: another took its place. It stays where it was filed.",
+      "reclassifyPartUndone_other": "“{{title}}” is back, except {{count}} files: others took their place. They stay where they were filed.",
       "reclassifyUndone": "“{{title}}” is back in the acquisitions.",
       "choiceUndone": "Choice undone: “{{title}}” still waits for your answer.",
       "choiceGone": "Too late to undo: your choice for “{{title}}” has already been sent.",
@@ -5664,6 +5668,7 @@
       "delete_quarantined": "“{{title}}” deleted from the quarantine.",
       "plexFollows": " Plex updates apart: it may still show it for a while.",
       "nothingLeft": "“{{title}}”: there was nothing left to do.",
+      "restoredInPart": "“{{title}}” is back, except files whose place another took: they stay where they were filed.",
       "nothingLeftStaged": "“{{title}}” is no longer in the sorting area: filed or removed meanwhile, there was nothing left to do.",
       "kept": "“{{title}}” is kept. {{reason}}",
       "refused": "“{{title}}”: request refused, nothing was done. {{reason}}",
