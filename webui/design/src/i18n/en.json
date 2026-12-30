@@ -4611,7 +4611,9 @@
           "wouldRename": "“{{from}}” would be renamed to “{{to}}”",
           "disksAway_one": "disk not connected, its folders were not checked: {{disks}}",
           "disksAway_other": "disks not connected, their folders were not checked: {{disks}}",
-          "checkUnread": "could not be read: nothing was counted. Run the diagnosis again"
+          "checkUnread": "could not be read: nothing was counted. Run the diagnosis again",
+          "filesUnread_one": "{{count}} video could not be read: nothing is said of it. Run the diagnosis again",
+          "filesUnread_other": "{{count}} videos could not be read: nothing is said of them. Run the diagnosis again"
         },
         "check": {
           "integrity_check": {

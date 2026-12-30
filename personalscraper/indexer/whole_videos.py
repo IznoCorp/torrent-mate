@@ -7,7 +7,10 @@ episode is never said for being short, only for being damaged; a film is, agains
 
 Three things point at a file: a Matroska whose tracks have different lengths in the index, which its reader measured
 by going through it, when few of its season have that length and the file announces more; an episode far lighter than
-its season's; a film whose length or weight is far under its runtime. A reading of every video needs none of them.
+its season's; a film whose length, or the weight of one of its files, is far under its runtime. A video with no track
+known is read too. A reading of every video needs none of them; it does not go through each from end to end, which would
+take two days and not some hours, but only through those of the first kind: a small damage in the middle of another is
+not seen.
 
 The first fades: a Matroska read again for its track titles (migration 022) takes the length of its header. After that,
 only the weight, and the reading of every video, find an old damage.
@@ -15,11 +18,13 @@ only the weight, and the reading of every video, find an old damage.
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 from enum import StrEnum
+from itertools import groupby
 from pathlib import Path
 from statistics import median
 from typing import Final
@@ -33,9 +38,10 @@ __all__ = ["Fault", "NotWhole", "videos_not_whole"]
 
 #: Under this share of its sheet's runtime a film is no whole film: none of the operator's library is under 0.71.
 _FILM_SHARE: Final = 0.6
-#: Under this many bytes for a minute of its runtime, a film's own length is read.
+#: Under this many bytes for a minute of its runtime, a film's own files are read.
 _FILM_BYTES: Final = 3_000_000
-#: Under this share of its season's median weight an episode is read, in a season of so many files.
+#: Under this share of its season's median weight an episode is read, in a season of so many files; a film's files too,
+#: when one weighs under this share of another.
 _EPISODE_WEIGHT: Final = 0.3
 _SEASON_LEAST: Final = 3
 #: Under this share of what the file announces, the length of the index is that of a reader stopped on its way.
@@ -52,7 +58,7 @@ _FILES: Final = """
 SELECT d.mount_path, p.rel_path, f.filename, f.size_bytes,
        (SELECT MAX(s.duration_ms) FROM media_stream s WHERE s.file_id = f.id),
        (SELECT COUNT(DISTINCT s.duration_ms) FROM media_stream s WHERE s.file_id = f.id),
-       r.item_id, e.season_id
+       EXISTS (SELECT 1 FROM media_stream s WHERE s.file_id = f.id), r.item_id, e.season_id, d.label
   FROM media_file f
   JOIN path p ON p.id = f.path_id
   JOIN disk d ON d.id = p.disk_id
@@ -80,10 +86,12 @@ class NotWhole:
     Attributes:
         faults: The videos that are not whole, each once, with what is wrong with it, in the order of the library.
         unread: How many of the videos to read could not be.
+        away: The disks that are not there, by name.
     """
 
     faults: dict[Path, Fault] = field(default_factory=dict)
     unread: int = 0
+    away: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -95,20 +103,26 @@ class _Held:
         size: Its bytes.
         minutes: Its length, ``None`` when not known.
         measured: That length was measured by going through a Matroska, not read from its header.
+        tracks: Whether the index holds a track of it.
         film: Its film, ``None`` for any other video.
         season: Its season, ``None`` for any other video.
+        disk: The name of its disk.
+        mount: Where that disk is.
     """
 
     path: Path
     size: int
     minutes: float | None
     measured: bool
+    tracks: bool
     film: int | None
     season: int | None
+    disk: str
+    mount: str
 
 
 def videos_not_whole(conn: sqlite3.Connection, *, every: bool = False) -> NotWhole:
-    """Find them on the disks that are there; nothing is done to them.
+    """Find them; nothing is done to them. No file and no disk that fails stops the reading of the others.
 
     Args:
         conn: The library's database.
@@ -118,30 +132,53 @@ def videos_not_whole(conn: sqlite3.Connection, *, every: bool = False) -> NotWho
         Them.
     """
     held = _held(conn)
-    pointed = _light_episodes(held)
+    pointed = _light_episodes(held) | {one.path for one in held if not one.tracks}
     alone = _alone_in_length(held)
-    films = _short_films(held)
+    films = _films_to_read(held, every)
     faults: dict[Path, Fault] = {}
     unread = 0
-    for one in held:
-        if not (every or one.path in alone or one.path in pointed or one.path in films):
-            continue
-        if not one.path.exists():  # its disk is away, or the index late: other checks say it
-            continue
+    for folder, group in groupby(held, key=lambda one: one.path.parent):
+        files = list(group)
         with each_length_read_once():
-            stopped = one.measured and _stopped(one)
-            if not (every or stopped or one.path in pointed or one.path in films):
-                continue
-            damage = damage_of(one.path, thorough=stopped)
-        if damage is Damage.UNREAD:
-            unread += 1
-        elif damage is not None:
-            faults[one.path] = Fault(damage.value)
-        elif one.path in films:
-            faults[one.path] = Fault.SHORT_FILM
-        if every:
-            time.sleep(_REST_SECONDS)
-    return NotWhole(faults, unread)
+            for one in files:
+                asked = every or folder in films or one.path in pointed
+                if not asked and one.path not in alone:
+                    continue
+                there = _is_there(one)
+                stopped = bool(there) and one.measured and _stopped(one)
+                if there is False or (there and not asked and not stopped):
+                    continue
+                damage = damage_of(one.path, thorough=stopped) if there else Damage.UNREAD
+                if damage is Damage.UNREAD:
+                    unread += 1
+                elif damage is not None:
+                    faults[one.path] = Fault(damage.value)
+                if every and there:
+                    time.sleep(_REST_SECONDS)
+            short = _short_film(files, films[folder]) if folder in films else None
+        if short is not None:
+            faults.setdefault(short, Fault.SHORT_FILM)
+    away = sorted({one.disk for one in held if not os.path.isdir(one.mount)})
+    return NotWhole(faults, unread, tuple(away))
+
+
+def _is_there(one: _Held) -> bool | None:
+    """Whether a video is where the index says.
+
+    Args:
+        one: The video.
+
+    Returns:
+        ``False`` when it is gone from a disk that is there, which other checks say; ``None`` when nothing can tell:
+        its disk is away, or fails.
+    """
+    try:
+        one.path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False if os.path.isdir(one.mount) else None
+    except OSError:
+        return None
+    return True
 
 
 def _held(conn: sqlite3.Connection) -> list[_Held]:
@@ -154,7 +191,7 @@ def _held(conn: sqlite3.Connection) -> list[_Held]:
         Them, in the order of the disks.
     """
     held = []
-    for mount, below, name, size, length, lengths, film, season in conn.execute(_FILES):
+    for mount, below, name, size, length, lengths, tracks, film, season, disk in conn.execute(_FILES):
         folder = Path(mount) / below
         video = folder / name
         if video.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS:
@@ -164,7 +201,8 @@ def _held(conn: sqlite3.Connection) -> list[_Held]:
             continue
         # A header gives one length to every track.
         measured = bool(length) and lengths > 1 and video.suffix.lower() == ".mkv"
-        held.append(_Held(video, size, length / 60_000 if length else None, measured, film, season))
+        minutes = length / 60_000 if length else None
+        held.append(_Held(video, size, minutes, measured, bool(tracks), film, season, disk, mount))
     return held
 
 
@@ -226,33 +264,59 @@ def _light_episodes(held: list[_Held]) -> set[Path]:
     }
 
 
-def _short_films(held: list[_Held]) -> set[Path]:
-    """Find the films whose files, read, are far shorter than their sheet's runtime.
+def _films_to_read(held: list[_Held], every: bool) -> dict[Path, float]:
+    """Find the films whose length, or the weight of one of their files, is far under the runtime of their sheet.
 
     Args:
         held: The library's videos.
+        every: Take every film.
 
     Returns:
-        The longest file of each.
+        Their folders, each with that runtime, 0 when the sheet says none.
     """
     folders: dict[Path, list[_Held]] = defaultdict(list)
     for one in held:
         if one.film is not None:
             folders[one.path.parent].append(one)
-    short = set()
+    found = {}
     for folder, files in folders.items():
-        runtime = film_runtime(folder)
-        if not runtime:
-            continue
-        together = same_parts([one.path.stem for one in files]) is not None
+        runtime = film_runtime(folder) or 0.0
+        sizes = [one.size for one in files]
         known = [one.minutes for one in files if one.minutes]
-        light = sum(one.size for one in files) < _FILM_BYTES * runtime
-        if not light and (len(known) < len(files) or (sum(known) if together else max(known)) >= _FILM_SHARE * runtime):
-            continue
-        read = {one.path: video_minutes(one.path) for one in files}
-        lengths = {path: minutes for path, minutes in read.items() if minutes is not None}
-        if len(lengths) < len(read):
-            continue
-        if (sum(lengths.values()) if together else max(lengths.values())) < _FILM_SHARE * runtime:
-            short.add(max(lengths, key=lambda path: lengths[path]))
-    return short
+        parts = _in_parts(files)
+        light = min(sizes) < _FILM_BYTES * runtime / (len(files) if parts else 1)
+        uneven = min(sizes) < _EPISODE_WEIGHT * max(sizes)
+        short = len(known) == len(files) and (sum(known) if parts else max(known)) < _FILM_SHARE * runtime
+        if every or light or uneven or short:
+            found[folder] = runtime
+    return found
+
+
+def _in_parts(files: list[_Held]) -> bool:
+    """Whether the files of a film are the parts of one work.
+
+    Args:
+        files: They.
+
+    Returns:
+        Whether they are.
+    """
+    return same_parts([one.path.stem for one in files]) is not None
+
+
+def _short_film(files: list[_Held], runtime: float) -> Path | None:
+    """Tell whether a film's files, read, are far shorter than its runtime.
+
+    Args:
+        files: They.
+        runtime: That of its sheet, 0 when it says none.
+
+    Returns:
+        The longest, when they are; ``None`` too when the length of one could not be read, which is counted as unread.
+    """
+    lengths = {one.path: video_minutes(one.path) for one in files}
+    read = {path: minutes for path, minutes in lengths.items() if minutes is not None}
+    if not runtime or len(read) < len(lengths):
+        return None
+    length = sum(read.values()) if _in_parts(files) else max(read.values())
+    return max(read, key=lambda path: read[path]) if length < _FILM_SHARE * runtime else None

@@ -4611,7 +4611,9 @@
           "wouldRename": "« {{from}} » serait renommé en « {{to}} »",
           "disksAway_one": "disque non branché, ses dossiers n'ont pas été vérifiés : {{disks}}",
           "disksAway_other": "disques non branchés, leurs dossiers n'ont pas été vérifiés : {{disks}}",
-          "checkUnread": "n'a pas pu être lu : rien n'a été compté. Relancez le diagnostic"
+          "checkUnread": "n'a pas pu être lu : rien n'a été compté. Relancez le diagnostic",
+          "filesUnread_one": "{{count}} vidéo n'a pas pu être lue : rien n'en est dit. Relancez le diagnostic",
+          "filesUnread_other": "{{count}} vidéos n'ont pas pu être lues : rien n'en est dit. Relancez le diagnostic"
         },
         "check": {
           "integrity_check": {

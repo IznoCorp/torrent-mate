@@ -174,15 +174,17 @@ const labelOf = (key: string, trial: boolean): string =>
 /**
  * What a check found. WHAT IT COULD NOT READ IS SAID AS SUCH, never as a count of zero, and a disk away by its name.
  *
- * @param check The check, its count, the disks it could not read, and whether it could read nothing.
+ * @param check The check, its count, the disks and how many files it could not read, and whether it could read nothing.
  * @returns Its lines.
  */
 function foundBy(check: Named): string[] {
   if (check.unread === true) return [said("checkUnread")];
   const disks = Array.isArray(check.disks) ? check.disks : [];
   const count = Number(check.count ?? 0);
+  const filesUnread = Number(check.filesUnread ?? 0);
   return [
-    ...(count > 0 || disks.length === 0 ? [i18next.t(`${WORDS}.check.${String(check.check)}.found`, { count })] : []),
+    ...(count > 0 || (disks.length === 0 && filesUnread === 0) ? [i18next.t(`${WORDS}.check.${String(check.check)}.found`, { count })] : []),
+    ...(filesUnread > 0 ? [said("filesUnread", { count: filesUnread })] : []),
     ...(disks.length > 0 ? [said("disksAway", { count: disks.length, disks: disks.join(", ") })] : []),
   ];
 }

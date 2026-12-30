@@ -51,6 +51,11 @@ LIBRARY_BLOCKS: Final = 200
 _HOLE_BYTES: Final = 512 * 1024
 _ZERO_SHARE: Final = 0.01
 
+#: By how much the last subtitle may outlast the pictures of a whole file, both at once: 85 seconds and 0.945 of the
+#: length, 2 seconds and 0.942, on the two whole files met. Beyond it, a file is cut: a doubt only asks a person.
+_OUTLASTED_SECONDS: Final = 90
+_OUTLASTED_SHARE: Final = 0.94
+
 #: How long a Matroska may take to be gone through from end to end, and what its reader says where the file is damaged.
 _THROUGH_SECONDS: Final = 900
 _DAMAGE_WORDS: Final = (
@@ -325,6 +330,8 @@ def _reaches_its_end(video: Path, minutes: float) -> bool | None:
     last = max(_numbers(answer), default=0.0)
     if last >= _WHOLE_SHARE * seconds:
         return True
+    if last < max(_OUTLASTED_SHARE * seconds, seconds - _OUTLASTED_SECONDS):
+        return _said_cut(video, seconds, last)
     # A subtitle shown past the last picture makes the length announced longer than the film. It is still there, at
     # that end, and a cut file holds nothing there; the sound must stop with the pictures.
     others = _answer(video, *tail, "-show_entries", "packet=codec_type,pts_time,duration_time")
@@ -337,5 +344,19 @@ def _reaches_its_end(video: Path, minutes: float) -> bool | None:
             ends[kind] = max(ends[kind], sum(_numbers(times)))
     if ends["subtitle"] >= _WHOLE_SHARE * seconds and ends["audio"] <= last + (1 - _WHOLE_SHARE) * seconds:
         return True
-    log.warning("video_cut_off", path=str(video), minutes=round(minutes, 1), ends_at=round(last / 60, 1))
+    return _said_cut(video, seconds, last)
+
+
+def _said_cut(video: Path, seconds: float, last: float) -> bool:
+    """Log a video that stops before its end.
+
+    Args:
+        video: The file.
+        seconds: The length it announces.
+        last: Where its pictures stop.
+
+    Returns:
+        ``False``: it does not reach its end.
+    """
+    log.warning("video_cut_off", path=str(video), minutes=round(seconds / 60, 1), ends_at=round(last / 60, 1))
     return False

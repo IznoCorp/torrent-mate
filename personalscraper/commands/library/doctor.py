@@ -83,6 +83,7 @@ class CheckResult:
             the finding has no count.
         disks: The disks the check could not read, by name.
         unread: Whether what the check reads could not be read at all: nothing was counted.
+        files_unread: How many of the files it had to read could not be.
     """
 
     name: str
@@ -92,6 +93,7 @@ class CheckResult:
     count: int | None = None
     disks: tuple[str, ...] = ()
     unread: bool = False
+    files_unread: int = 0
 
     def as_dict(self) -> dict[str, str]:
         """Serialise to a plain dict for JSON output.
@@ -148,13 +150,14 @@ class DoctorReport:
 
         Returns:
             Dict with the ``checks`` alone, each a name, a status and what it counted; the disks it could not
-            read, and that it read nothing, when so.
+            read, that it read nothing, and how many files it could not read, when so.
         """
         return {
             "checks": [
                 {"check": c.name, "status": c.status.value, "count": c.count}
                 | ({"disks": list(c.disks)} if c.disks else {})
                 | ({"unread": True} if c.unread else {})
+                | ({"filesUnread": c.files_unread} if c.files_unread else {})
                 for c in self.checks
             ]
         }
@@ -771,12 +774,11 @@ def _check_whole_videos(conn: sqlite3.Connection, read_videos: bool) -> CheckRes
     """
     from personalscraper.indexer.whole_videos import videos_not_whole  # noqa: PLC0415 — keeps --help light
 
-    name = "whole_videos"
     try:
         found = videos_not_whole(conn, every=read_videos)
     except sqlite3.OperationalError:
         return CheckResult(
-            name=name, status=CheckStatus.SKIP, message=t("cli_library.doctor.whole_videos.table_missing")
+            name="whole_videos", status=CheckStatus.SKIP, message=t("cli_library.doctor.whole_videos.table_missing")
         )
     said = (
         t("cli_library.doctor.whole_videos.found", number=len(found.faults))
@@ -785,13 +787,17 @@ def _check_whole_videos(conn: sqlite3.Connection, read_videos: bool) -> CheckRes
     )
     if found.unread:
         said += " " + t("cli_library.doctor.whole_videos.unread", number=found.unread)
+    if found.away:
+        said += " " + t("cli_library.doctor.whole_videos.away", disks=", ".join(found.away))
     if not read_videos:
         said += " " + t("cli_library.doctor.whole_videos.not_all")
     return CheckResult(
-        name=name,
-        status=CheckStatus.WARN if found.faults or found.unread else CheckStatus.OK,
+        name="whole_videos",
+        status=CheckStatus.WARN if found.faults or found.unread or found.away else CheckStatus.OK,
         message=said,
         count=len(found.faults),
+        disks=found.away,
+        files_unread=found.unread,
         detail="\n".join(
             t(
                 "cli_library.doctor.whole_videos.one",

@@ -234,7 +234,8 @@
       "cut": "s'arrête avant la fin",
       "broken": "abîmée en cours de route",
       "no_video": "ce n'est pas une vidéo lisible",
-      "short_film": "bien plus courte que le film"
+      "short_film": "bien plus courte que le film",
+      "away": "{{disks}} : disque non branché, ses vidéos n'ont pas été lues."
     },
     "repair_queue": {
       "table_missing": "Table repair_queue absente (base antérieure aux migrations)",
@@ -260,7 +261,7 @@
       "found": "{{number}} ligne(s) scan_run bloquée(s) en 'running' depuis plus de {{threshold}} s",
       "found_detail": "échantillon (id, mode, started_at) : {{sample}}"
     },
-    "read_videos_help": "Lire chaque vidéo de la médiathèque, pour trouver toutes celles qui sont coupées ou abîmées. Plusieurs heures.",
+    "read_videos_help": "Lire chaque vidéo de la médiathèque, pour trouver celles qui s'arrêtent avant la fin ou dont une grande partie est vide. Un petit dégât au milieu d'un fichier peut rester inaperçu. Plusieurs heures.",
     "stuck_scan_threshold_help": "Délai en secondes au-delà duquel un scan_run en cours est considéré comme bloqué.",
     "table_title": "Rapport de santé de la médiathèque"
   },

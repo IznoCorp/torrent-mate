@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import sqlite3
+import subprocess
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 
-from personalscraper.commands.library.doctor import CheckStatus, _check_whole_videos
+from personalscraper.commands.library.doctor import CheckStatus, DoctorReport, _check_whole_videos
 from personalscraper.core.video_length import Damage
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.whole_videos import Fault, NotWhole, videos_not_whole
@@ -67,7 +68,9 @@ def files(monkeypatch: pytest.MonkeyPatch) -> _Files:
         found = said.damages.get(video.name)
         return found if thorough or found is not Damage.BROKEN else None
 
-    monkeypatch.setattr("personalscraper.indexer.whole_videos.video_minutes", lambda video: said.minutes[video.name])
+    monkeypatch.setattr(
+        "personalscraper.indexer.whole_videos.video_minutes", lambda video: said.minutes.get(video.name, 0)
+    )
     monkeypatch.setattr("personalscraper.indexer.whole_videos.damage_of", damage)
     monkeypatch.setattr("personalscraper.indexer.whole_videos._REST_SECONDS", 0)
     return said
@@ -114,6 +117,7 @@ def _video(
     size: int = 700_000_000,
     minutes: float | None = None,
     measured: bool = False,
+    tracks: bool = True,
 ) -> None:
     """Put a video on the disk and in the index.
 
@@ -125,6 +129,7 @@ def _video(
         size: Its weight, for the index.
         minutes: The length the index holds.
         measured: By a reader that went through the file: its two tracks do not quite agree.
+        tracks: Whether the index holds a track of it.
     """
     video = disk / below
     video.parent.mkdir(parents=True, exist_ok=True)
@@ -142,13 +147,23 @@ def _video(
         scan_generation=1,
         last_verified_at=1,
     )
-    if minutes is not None:
-        length = int(minutes * 60_000)
+    length = None if minutes is None else int(minutes * 60_000)
+    if tracks:
         _insert(conn, "media_stream", file_id=file, idx=0, kind="video", duration_ms=length)
+    if length is not None:
         _insert(conn, "media_stream", file_id=file, idx=1, kind="audio", duration_ms=length + 40 * measured)
 
 
-def _film(conn: sqlite3.Connection, disk: Path, title: str, runtime: int, *names: str, size: int) -> None:
+def _film(
+    conn: sqlite3.Connection,
+    disk: Path,
+    title: str,
+    runtime: int,
+    *names: str,
+    size: int,
+    minutes: float | None = None,
+    sizes: dict[str, int] | None = None,
+) -> None:
     """Put a film in the library.
 
     Args:
@@ -158,10 +173,12 @@ def _film(conn: sqlite3.Connection, disk: Path, title: str, runtime: int, *names
         runtime: What its sheet says; 0 for nothing.
         names: Its videos.
         size: The weight of each.
+        minutes: The length the index holds of each.
+        sizes: Another weight, by name.
     """
     release = _insert(conn, "media_release", item_id=_item(conn, "movie", title))
     for name in names:
-        _video(conn, disk, f"{title}/{name}", release, size=size)
+        _video(conn, disk, f"{title}/{name}", release, size=(sizes or {}).get(name, size), minutes=minutes)
     said = f"<runtime>{runtime}</runtime>" if runtime else ""
     (disk / title / f"{title}.nfo").write_text(f"<movie><title>{title}</title>{said}</movie>", encoding="utf-8")
 
@@ -222,6 +239,78 @@ def test_a_bonus_held_as_the_film_is_found_and_the_two_parts_of_one_are_not(
     assert videos_not_whole(index).faults == {tmp_path / "1917/1917.mkv": Fault.SHORT_FILM}
 
 
+def test_a_film_far_shorter_by_the_index_is_read_whatever_its_weight(
+    index: sqlite3.Connection, tmp_path: Path, files: _Files
+) -> None:
+    """A bonus in high quality weighs as much as a film; one whole at 0.72 of its runtime is never named."""
+    _film(index, tmp_path, "Snow", 119, "Snow.mkv", size=2_000_000_000, minutes=24)
+    _film(index, tmp_path, "Extended", 100, "Extended.mkv", size=2_000_000_000, minutes=72)
+    files.minutes = {"Snow.mkv": 24, "Extended.mkv": 72}
+
+    assert videos_not_whole(index) == NotWhole({tmp_path / "Snow/Snow.mkv": Fault.SHORT_FILM})
+    assert videos_not_whole(index, every=True) == NotWhole({tmp_path / "Snow/Snow.mkv": Fault.SHORT_FILM})
+
+
+def test_a_light_film_that_is_cut_is_read_though_it_announces_its_whole_length(
+    index: sqlite3.Connection, tmp_path: Path, files: _Files
+) -> None:
+    """And one whose length cannot be read is counted, never left out in silence."""
+    _film(index, tmp_path, "Cut", 119, "Cut.mkv", size=200_000_000)
+    _film(index, tmp_path, "Slow", 119, "Slow.mkv", size=200_000_000)
+    files.minutes = {"Cut.mkv": 119, "Slow.mkv": None}
+    files.damages = {"Cut.mkv": Damage.CUT, "Slow.mkv": Damage.UNREAD}
+
+    assert videos_not_whole(index) == NotWhole({tmp_path / "Cut/Cut.mkv": Fault.CUT}, unread=1)
+
+
+def test_a_part_or_a_copy_that_is_no_video_is_named_beside_a_sound_one(
+    index: sqlite3.Connection, tmp_path: Path, files: _Files
+) -> None:
+    """Too light beside the other, or with no track known: the sound one hid it."""
+    parts = ("Two - cd1.avi", "Two - cd2.avi")
+    _film(index, tmp_path, "Two", 0, *parts, size=700_000_000, sizes={"Two - cd2.avi": 4000})
+    release = _insert(index, "media_release", item_id=_item(index, "movie", "Copy"))
+    for name, tracks in (("Copy.mkv", True), ("Copy 720p.mkv", False)):
+        _video(index, tmp_path, f"Copy/{name}", release, tracks=tracks)
+    files.damages = {"Two - cd2.avi": Damage.NO_VIDEO, "Copy 720p.mkv": Damage.NO_VIDEO}
+
+    assert videos_not_whole(index).faults == {
+        tmp_path / "Copy/Copy 720p.mkv": Fault.NO_VIDEO,
+        tmp_path / "Two/Two - cd2.avi": Fault.NO_VIDEO,
+    }
+
+
+def test_a_file_that_fails_or_a_disk_that_leaves_is_counted_and_loses_nothing_of_the_rest(
+    index: sqlite3.Connection, tmp_path: Path, files: _Files, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The report was lost whole at the first error of the disk, and the videos of a disk gone were said by nobody."""
+    away = tmp_path / "away"
+    _insert(index, "disk", id=2, uuid="v", label="gone", mount_path=str(away), is_mounted=1)
+    _season(index, tmp_path, "S", [{}, {}, {}])
+    release = _insert(index, "media_release", item_id=_item(index, "movie", "F"))
+    path = _insert(index, "path", disk_id=2, rel_path="F")
+    seen = {"scan_generation": 1, "last_verified_at": 1, "mtime_ns": 1}
+    _insert(index, "media_file", release_id=release, path_id=path, filename="F.mkv", size_bytes=9, **seen)
+    files.damages = {"S E3.mkv": Damage.CUT}
+    real = Path.stat
+
+    def stat(self: Path, **how: bool) -> object:
+        if self.name == "S E1.mkv":
+            raise OSError(5, "Input/output error")
+        return real(self, **how)
+
+    monkeypatch.setattr(Path, "stat", stat)
+
+    found = videos_not_whole(index, every=True)
+    result = _check_whole_videos(index, True)
+
+    assert found == NotWhole({tmp_path / "S/Saison 01/S E3.mkv": Fault.CUT}, unread=2, away=("gone",))
+    assert "gone" in result.message
+    assert DoctorReport([result]).for_interface() == {
+        "checks": [{"check": "whole_videos", "status": "warn", "count": 1, "disks": ["gone"], "filesUnread": 2}]
+    }
+
+
 def test_a_sheet_in_an_unknown_encoding_says_nothing_and_stops_nothing(
     index: sqlite3.Connection, tmp_path: Path, files: _Files
 ) -> None:
@@ -262,3 +351,22 @@ def test_a_whole_library_is_ok_and_an_old_database_is_skipped(
     old = sqlite3.connect(":memory:")
     assert _check_whole_videos(old, False).status is CheckStatus.SKIP
     old.close()
+
+
+@pytest.mark.real_lengths
+def test_a_real_file_with_an_empty_part_is_named(ffmpeg: None, index: sqlite3.Connection, tmp_path: Path) -> None:
+    """Its size, its header and its end are right."""
+    _season(index, tmp_path, "S", [{}, {}, {}])
+    source = "testsrc=size=640x360:rate=5:duration=120,noise=alls=60:allf=t"
+    made = tmp_path / "S/Saison 01/S E1.mkv"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", source, "-c:v", "mpeg4", "-q:v", "3", str(made)],
+        check=True,
+    )
+    data = made.read_bytes()
+    hole = len(data) // 3
+    for name in ("S E2.mkv", "S E3.mkv"):
+        made.with_name(name).write_bytes(data)
+    made.write_bytes(data[:hole] + bytes(3 * 1024 * 1024) + data[hole + 3 * 1024 * 1024 :])
+
+    assert videos_not_whole(index, every=True) == NotWhole({made: Fault.EMPTY_PART})

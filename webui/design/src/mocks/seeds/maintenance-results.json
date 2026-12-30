@@ -88,7 +88,8 @@
         {
           "check": "whole_videos",
           "status": "warn",
-          "count": 1
+          "count": 1,
+          "filesUnread": 2
         },
         {
           "check": "phantom_paths",

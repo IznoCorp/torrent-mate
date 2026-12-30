@@ -132,6 +132,15 @@ describe("a diagnosis that could not read everything", () => {
     expect(both).toContain("Films");
   });
 
+  it("counts the files it could not read, and never says it found none", () => {
+    const text = said({ checks: [{ check: "whole_videos", status: "warn", count: 0, filesUnread: 3 }] });
+    expect(text).toContain(i18next.t("panels.maintenance.result.entry.filesUnread", { count: 3 }));
+    expect(text).not.toContain(line("whole_videos.found", { count: 0 }));
+    const both = said({ checks: [{ check: "whole_videos", status: "warn", count: 2, filesUnread: 1 }] });
+    expect(both).toContain(line("whole_videos.found", { count: 2 }));
+    expect(both).toContain(i18next.t("panels.maintenance.result.entry.filesUnread", { count: 1 }));
+  });
+
   it("says a store it could not read, never that it holds nothing", () => {
     const text = said({ checks: [{ check: "index_outbox_failed", status: "warn", count: null, unread: true }] });
     expect(text).toContain(i18next.t("panels.maintenance.result.entry.checkUnread"));
