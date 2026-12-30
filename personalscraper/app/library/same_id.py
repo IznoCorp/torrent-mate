@@ -434,7 +434,9 @@ class SameIdFolders:
                     folders_of_another=(kept.copy.folder,),
                 )
             decided = _Decided.read(permit, plans)
-            done = self._deletion._delete_together(actor, plans, decided)
+            assert kept.copy.mount_path is not None  # it can be acted on
+            stays = (kept.copy.disk_label, str(Path(kept.copy.mount_path) / kept.copy.spellings[0]))
+            done = self._deletion._delete_together(actor, plans, decided, kept=stays)
         log.info(
             "app.library.same_id_kept_one",
             provider=provider,

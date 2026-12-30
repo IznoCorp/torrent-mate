@@ -46,10 +46,13 @@ function servedId(kind: string): Opener {
  * One of them refused by a typed address is SAID on the screen (auditor, 2026-12-23): the reader typed or
  * reloaded a medium, and a silent nothing would read as a medium the interface lost.
  */
-const MEDIUM_KINDS: ReadonlySet<string> = new Set(["follow", "journey", "acquisition", "dossier", "ladder", "media", "reassign"]);
+const MEDIUM_KINDS: ReadonlySet<string> = new Set(["follow", "journey", "journeys", "acquisition", "dossier", "ladder", "media", "reassign"]);
 
-/** What `media:` carries in an address: a kind, then a provider and its id. */
+/** What `media:` and `journeys:` carry in an address: a kind, then a provider and its id. */
 const MEDIUM_ID = /^(movie|show):(tvdb|tmdb):[^:]+$/;
+
+/** The kinds whose subject a tap may name by a title, which no address opens. */
+const BY_MEDIUM: ReadonlySet<string> = new Set(["media", "journeys"]);
 
 const REOPEN: Readonly<Record<string, Opener | undefined>> = {
   /* BY THE ID A SERVED ANSWER CARRIES, never a title (served-state P2, DESIGN § 3.2): a follow by the
@@ -61,6 +64,7 @@ const REOPEN: Readonly<Record<string, Opener | undefined>> = {
      (`reassign:follow:show:tvdb:1`). */
   follow: servedId("follow"),
   journey: servedId("journey"),
+  journeys: servedId("journeys"),
   acquisition: servedId("acquisition"),
   dossier: servedId("dossier"),
   ladder: servedId("ladder"),
@@ -123,7 +127,7 @@ export function reopenAddressedPanel(
   const subject = separator > 0 ? asked.panel.slice(separator + 1) : "";
   /* A TITLE IS NO ID, and no read to come makes one of it: `media:<title>`, which a tap inside the application
      may produce, is refused from an address at once, as a kind the table does not carry. */
-  const entry = kind === "media" && !MEDIUM_ID.test(subject) ? undefined : REOPEN[kind];
+  const entry = BY_MEDIUM.has(kind) && !MEDIUM_ID.test(subject) ? undefined : REOPEN[kind];
   /* NOT YET IS NOT NO, and telling them apart is what a cold load needs. Every
      entry of `REOPEN` answers « does this interface HOLD the subject », and
      those answers come from the query cache — the follows, the acquisitions in

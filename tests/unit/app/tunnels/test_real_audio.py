@@ -19,6 +19,7 @@ from personalscraper.acquire.domain import SeedObligation, WantedItem, WantedKin
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app.errors import AppConflict, RefusalCode
 from personalscraper.app.store.store import AppStore
+from personalscraper.app.tunnels import real_audio
 from personalscraper.app.tunnels.blocks import step_reason_kept
 from personalscraper.app.tunnels.model import AudioVerdict, BlockReason, FilingUnit, Tunnel, TunnelState
 from personalscraper.app.tunnels.real_audio import (
@@ -29,6 +30,7 @@ from personalscraper.app.tunnels.real_audio import (
     may_look_again,
     read_videos,
     search_asked,
+    unplace,
 )
 from personalscraper.app.tunnels.steps import TunnelRunOutcome
 from personalscraper.app.tunnels.video_owners import videos_brought
@@ -155,7 +157,11 @@ def acquire(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
 
 
 def _grabbed(
-    acquire: ConcreteAcquireStore, info_hash: str, kind: WantedKind = "episode", episode: int | None = 2
+    acquire: ConcreteAcquireStore,
+    info_hash: str,
+    kind: WantedKind = "episode",
+    episode: int | None = 2,
+    of_season: int = 1,
 ) -> int:
     """A request whose release was grabbed, with what it owes its tracker.
 
@@ -164,11 +170,12 @@ def _grabbed(
         info_hash: The release.
         kind: The request's kind.
         episode: Its episode, if any.
+        of_season: Its season, for a show.
 
     Returns:
         The request's id.
     """
-    season = None if kind == "movie" else 1
+    season = None if kind == "movie" else of_season
     wanted = acquire.wanted.add(
         WantedItem(
             media_ref=_SHOW,
@@ -459,6 +466,67 @@ def test_the_episode_left_is_answered_after_the_others_were_filed(
     assert not list(shared.rglob("*.mkv"))
     aside = list((config.paths.staging_dir / "_quarantine").rglob("*.mkv"))
     assert bool(aside) is not kept
+
+
+@pytest.mark.parametrize("cut_short", [False, True], ids=["whole", "cut-before-the-folder-went"])
+@pytest.mark.parametrize("answer", [AudioAnswer.KEEP, AudioAnswer.REPLACE])
+@pytest.mark.parametrize("order", ["ab", "ba"])
+def test_a_wrong_season_holds_no_other_season_back(
+    config: Config,
+    disk: Path,
+    store: AppStore,
+    acquire: ConcreteAcquireStore,
+    run: Run,
+    monkeypatch: pytest.MonkeyPatch,
+    order: str,
+    answer: AudioAnswer,
+    cut_short: bool,
+) -> None:
+    """Set apart whole, it leaves no empty season folder, for which the verification refused the sound one beside it."""
+    second = "Saison 02/S02E01 - Three.mkv"
+    show = _staged(config, second)
+    write_matroska(show / _ONE, _BOTH)
+    write_matroska(show / second, _ENGLISH)
+    for name, season in (("a", 1), ("b", 2)):
+        wanted = _grabbed(acquire, name * 40, episode=1, of_season=season)
+        release = f"Drift.S0{season}E01.FRENCH.1080p.WEB-GRP"
+        store.tunnels.save(_journey(name, release, show, wanted_id=wanted, carried=((season, 1),)))
+    lobe = SimpleNamespace(store=acquire, delete_authority=None)
+    if cut_short:
+        # Its files went apart in an earlier pass, which stopped before the folder they left.
+        with monkeypatch.context() as patched:
+            patched.setattr(real_audio, "_drop_emptied", lambda *_: None)
+            unplace(_read(store, "b"), show, [Path(second)])
+        assert (show / "Saison 02").is_dir()
+
+    outcomes = {name: run(name, lobe) for name in order}
+
+    assert outcomes == {"a": TunnelRunOutcome.DONE, "b": TunnelRunOutcome.BLOCKED}
+    filed = Path(_read(store, "a").filed_path or "")
+    assert [one.name for one in filed.rglob("*.mkv")] == ["S01E01 - Pilot.mkv"]
+    assert not (filed / "Saison 02").exists()
+    assert _asked(_read(store, "b"))["episodes"] == ["S02E01"]
+    assert len(list(show.rglob("S02E01*.mkv"))) == 1
+
+    _answer(store, "b", answer)
+    assert run("b", lobe) is TunnelRunOutcome.DONE
+    assert (filed / second).exists() is (answer is AudioAnswer.KEEP) and (filed / _ONE).exists()
+
+
+def test_a_season_folder_that_still_holds_a_file_stays(tmp_path: Path) -> None:
+    """Only what the episodes set apart left empty goes: a file of somebody else keeps its folder."""
+    for name in ("Saison 02/S02E01 - Three.mkv", "Saison 02/notes.txt", "Saison 03/S03E01 - Four.mkv"):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text("1")
+
+    unplace(
+        _journey("b", "Drift.S02-S03.FRENCH", tmp_path),
+        tmp_path,
+        [Path("Saison 02/S02E01 - Three.mkv"), Path("Saison 03/S03E01 - Four.mkv")],
+    )
+
+    assert (tmp_path / "Saison 02/notes.txt").exists() and not (tmp_path / "Saison 03").exists()
+    assert len(list((tmp_path / "Drift.S02-S03.FRENCH").rglob("*.mkv"))) == 2
 
 
 def test_one_episode_set_aside_leaves_the_others_of_its_folder(

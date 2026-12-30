@@ -30,7 +30,7 @@ import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { registerProducer, type Action, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
 import { askFor, read } from "../../lib/query-client";
-import { ladderIdOf, heldUp, leftByTheTriage, seasonCode, tabHolding, triageWait } from "../../lib/arrival-slots";
+import { isBlock, ladderIdOf, heldUp, leftByTheTriage, plexCheckOwed, seasonCode, tabHolding, triageWait } from "../../lib/arrival-slots";
 import { STAGED_MEDIUM, carriedMedium, currentQueueQuery, currentStagingQuery, everyCard, heldCardWhere, heldRead, journeyAddress, liveFirst, servedCardWhere, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { QueueCard } from "../../lib/engine-queue";
@@ -38,6 +38,7 @@ import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
 import { identityTarget } from "../../lib/held-identity";
 import { filingDetails, filingLine } from "../../lib/filing-progress";
 import { withheldSentences } from "../../lib/replacement-withheld";
+import { plexCheckSaid } from "./card-markup";
 import { closureWords } from "./closure-markup";
 import { failureInWords, isStop, asksAudio, asksYear, abandonedInPlace, mayKeep, mayLeaveBroken, mayLookAgain, reasonInWords, videoBroken } from "../../lib/reasons";
 import { isOpenAct, lineWords, queuedActsQuery, type QueuedAct } from "../../lib/queued-acts";
@@ -520,6 +521,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       // A JOURNEY HELD UP SAYS BY WHAT, in its card's own sentence: the pipeline's pause, or its folder held.
       // ITS CARD'S LADDER ANSWERS where a card serves it: the journey's own read is kept from before the pause.
       ...(held === null ? [] : [{ type: "note" as const, text: translate(`surfaces.ladder.reasons.${held}`) }]),
+      // FILED, AND PLEX IS ASKED: nothing is wrong, and it says so, since when and until when (operator, 2026-12-30:
+      // « on peut pas savoir est-ce qu'il y a vraiment un problème »). A check that found something says that instead. // french-ok: operator verbatim
+      ...(own === undefined || own.closure != null || own.plexMatch != null || own.failedStep != null || isBlock(own) || !plexCheckOwed(own) ? []
+        : [{ type: "note" as const, text: translate("panels.journey.plexFine", { check: plexCheckSaid(own.plexCheck) }) }]),
       ...(pointer === null ? [] : [{ type: "note" as const, text: pointer.note }]),
       // WHAT WAS ASKED OF THIS MEDIUM AND WAITS ITS TURN, in the words the list of acts says it.
       ...(waiting === undefined ? [] : [{ type: "note" as const, text: translate("panels.journey.queuedAct", {

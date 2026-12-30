@@ -23,6 +23,9 @@ A deletion takes no global lock. It holds the library folder lock of every folde
 tunnel's dispatch filing into one of them, and only then reads who writes
 (:func:`~personalscraper.app.supervisor.hold.writer`): a run, a rescrape or a maintenance write alive refuses it
 at once. A tunnel filing another medium refuses nothing. The locks are held until Plex is told.
+
+A deletion is WRITTEN DOWN before its first file goes, with what Plex will be owed, and forgotten once its index rows
+are gone: what a process that died half way leaves is settled by :meth:`LibraryDeletion.settle_cut_short`.
 """
 
 from __future__ import annotations
@@ -34,8 +37,8 @@ import socket
 import sqlite3
 import time
 import unicodedata
-from collections.abc import Callable, Mapping, Sequence
-from contextlib import ExitStack
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -48,7 +51,9 @@ from personalscraper.app.library.copies import (
     CopyVerdict,
     GroupReport,
     KeptWhole,
+    holds_video,
     indexed_videos,
+    is_disposable,
     names_on_disk,
     read_folder,
     settle,
@@ -68,6 +73,7 @@ from personalscraper.app.library.deletion import (
 from personalscraper.app.library.identity import Provider, ref_key
 from personalscraper.app.library.listing import deletable_folder, held_of, on_a_mounted_volume, open_reader
 from personalscraper.app.library.plex_gone import PlexGone
+from personalscraper.app.store.begun_deletion_repository import BegunDeletion, BegunEntry, BegunFolder
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.ids import RunUid
@@ -265,6 +271,19 @@ def _sparing(plan: _DeletionPlan) -> _DeletionPlan:
     )
 
 
+def _who(actor: Actor, plan: _DeletionPlan) -> str:
+    """Who the journal names for a deletion.
+
+    Args:
+        actor: Who deletes.
+        plan: What it touches.
+
+    Returns:
+        Where it was asked, and the account.
+    """
+    return f"{plan.origin if isinstance(plan, _CopyPlan) else 'web'}:{actor.account_id}"
+
+
 def _files_gone(plan: _CopyPlan, deleted: Sequence[Path]) -> list[int]:
     """The index files of the lesser copies that are no longer on disk.
 
@@ -297,12 +316,14 @@ class _Deleted:
         folders: Its deleted folders.
         item_id: Its index row, naming it in the log.
         spelled: Its folders as the index spells them, beside the resolved ones; none when no folder went.
+        rows_stay: Its index rows could not be written: what is written down of the deletion retires them later.
     """
 
     deletion: MediaDeletion
     folders: tuple[Path, ...]
     item_id: int
     spelled: tuple[str, ...] = ()
+    rows_stay: bool = False
 
 
 class _Decided:
@@ -448,6 +469,35 @@ def _copy_folder(copy: IndexCopy) -> tuple[Path, Path] | None:
             return None
         found[identity] = resolved
     return next(iter(found.values())) if len(found) == 1 else None
+
+
+def _begun_folder(item_id: ItemId, label: str, root: Path, folder: Path) -> BegunFolder:
+    """Read what a folder holds as its deletion begins; what cannot be read is left out.
+
+    Args:
+        item_id: The index row it is of.
+        label: Its disk's name.
+        root: Its disk's root.
+        folder: It.
+
+    Returns:
+        Its videos and its other files, for whoever finds the deletion cut short.
+    """
+    videos: set[str] = set()
+    others: set[str] = set()
+    for current, _folders, names in os.walk(folder):
+        for one in names:
+            path = Path(current) / one
+            name = unicodedata.normalize("NFC", path.relative_to(folder).as_posix())
+            if is_disposable(name):
+                continue
+            try:
+                size = path.lstat().st_size
+            except OSError:
+                size = 0
+            (videos if holds_video(name, size) else others).add(name)
+    name = unicodedata.normalize("NFC", f"{label}:{folder.parent.name}/{folder.name}")
+    return BegunFolder(int(item_id), name, root, folder, frozenset(videos), frozenset(others))
 
 
 def _folder_identity(folder: Path) -> tuple[int, int] | None:
@@ -994,8 +1044,7 @@ class LibraryDeletion:
             ``True`` when one excludes this deletion.
         """
         uid = os.environ.get(RUN_UID_ENV) or None
-        store = self._store if self._store is not None else AppStore(store_path(self._data_dir, StoreName.APP))
-        try:
+        with self._opened_store() as store:
             found = hold.writer(
                 store,
                 time.time(),
@@ -1003,13 +1052,149 @@ class LibraryDeletion:
                 this_host=socket.gethostname(),
                 but=RunUid(uid) if uid else None,
             )
-        finally:
-            if self._store is None:
-                store.close()
         if hold.excludes(found):
             log.info("app.library.delete_refused_writer", kind=found.kind if found else None)
             return True
         return False
+
+    @contextmanager
+    def _opened_store(self) -> Iterator[AppStore]:
+        """The environment's ``app.db``.
+
+        Yields:
+            The store given, or one opened from the data directory and closed after.
+        """
+        if self._store is not None:
+            yield self._store
+            return
+        store = AppStore(store_path(self._data_dir, StoreName.APP))
+        try:
+            yield store
+        finally:
+            store.close()
+
+    @requires("deleteLibraryItems")
+    def settle_cut_short(self, actor: Actor) -> int:
+        """Settle the deletions whose process died half way, by what the disks show (:mod:`~.cut_short`).
+
+        Args:
+            actor: The system; authorised by ``@requires``: an instance that deletes nothing settles nothing.
+
+        Returns:
+            How many were settled. It never raises: what cannot be settled now waits for the next look.
+        """
+        from personalscraper.app.library.cut_short import settle_cut_short  # noqa: PLC0415 — it uses this module
+
+        del actor  # authorised by ``@requires``; each line names who asked its deletion
+        try:
+            with self._opened_store() as store:
+                return settle_cut_short(self, store, store_path(self._data_dir, StoreName.APP))
+        except Exception:  # a housekeeping look never stops its caller
+            log.exception("app.library.settle_cut_short_failed")
+            return 0
+
+    def _begin(
+        self,
+        actor: Actor,
+        plans: Sequence[_DeletionPlan],
+        going: Sequence[Sequence[tuple[Path, Path]]],
+        run_uid: str | None,
+        kept: tuple[str, str] | None,
+    ) -> tuple[int | None, Sequence[tuple[Path, Path]]]:
+        """Write a medium's deletion down WHOLE, and what Plex will be owed, before its first file goes.
+
+        Args:
+            actor: Who deletes.
+            plans: What the deletion touches, one plan an index row; the first names the medium.
+            going: Each plan's folders that go.
+            run_uid: The run its journal lines are tied to, if any.
+            kept: The disk's label and the folder that stays, when only a medium's other folders go.
+
+        Returns:
+            The row to forget once it ended, ``None`` without one; and the folders that may not go, all of them when
+            it could not be written: what a process that died half way left could not be found again.
+        """
+        targets = [target for some in going for target in some]
+        if not targets:
+            return None, ()
+        plan = plans[0]
+        provider, provider_id = ref_key(plan.ref)
+        # THE MOMENT IS READ BEFORE THE FOLDERS: a file written from here on came after.
+        begun_at = time.time()
+        labels: dict[Path, str] = {}
+        try:
+            with open_reader(self._index) as reader:
+                title = self._title_of(reader, plan)
+                for one in plans:
+                    for copy in reader.item_copies(one.item_id):
+                        if copy.mount_path is not None:
+                            labels[Path(copy.mount_path).resolve()] = copy.disk_label
+        except (AppUnavailable, OSError, sqlite3.Error):
+            title = next(iter(plan.named), "")
+        begun = BegunDeletion(
+            id=None,
+            begun_at=begun_at,
+            provider=provider.value,
+            provider_id=provider_id,
+            kind=plan.kind,
+            entries=tuple(
+                BegunEntry(int(one.item_id), dict(one.ids), stays=isinstance(one, _CopyPlan)) for one in plans
+            ),
+            title=title or targets[0][1].name,
+            account_id=str(actor.account_id),
+            actor=_who(actor, plan),
+            folders=tuple(
+                _begun_folder(one.item_id, labels.get(root.resolve(), root.name), root, folder)
+                for one, some in zip(plans, going, strict=True)
+                for root, folder in some
+            ),
+            spelled=tuple(str(folder) for one in plans for folder in one.spelled),
+            act_uid=os.environ.get(RUN_UID_ENV) or None,
+            run_uid=run_uid,
+            kept=kept,
+        )
+        try:
+            with self._opened_store() as store:
+                row = store.begun_deletions.insert(begun)
+        except Exception:
+            log.error("app.library.delete_not_written_down", item_id=plan.item_id, exc_info=True)
+            return None, targets
+        # HARMLESS WHEN NOTHING GOES IN THE END: the retry forgets a folder that is still there.
+        self._owe_plex([folder for _root, folder in targets])
+        return row, ()
+
+    def _ended(self, row: int | None) -> None:
+        """Forget a deletion written down: its process saw it to its end.
+
+        Args:
+            row: Its row, if any; one that stays is settled at the next look, which finds nothing left to do.
+        """
+        if row is None:
+            return
+        try:
+            with self._opened_store() as store:
+                store.begun_deletions.forget(row)
+        except Exception:  # never the deletion's failure
+            log.warning("app.library.begun_deletion_not_forgotten", exc_info=True)
+
+    def _owe_plex(self, gone: Sequence[Path]) -> None:
+        """Write down what Plex is to be told of.
+
+        Args:
+            gone: The folders, or the files.
+        """
+        if self._plex is not None:
+            self._plex_gone(self._plex).owe(gone)
+
+    def _tell_plex_apart(self, gone: Sequence[Path]) -> None:
+        """Tell Plex what went without waiting for it; with nobody to do it apart, the hourly retry tells it.
+
+        Args:
+            gone: The folders, or the files.
+        """
+        plex = self._plex
+        if plex is not None and gone and self._follow_ups is not None:
+            self._follow_ups.start(lambda: self._plex_gone(plex).tell(gone))
 
     def _deletion_plans(
         self, refs: Sequence[MediaRef], known_folders: Mapping[tuple[str, str], int] | None
@@ -1361,7 +1546,13 @@ class LibraryDeletion:
         return refused, 0
 
     def _delete_one(
-        self, actor: Actor, plan: _DeletionPlan, permit: _Decided, *, run_uid: str | None = None
+        self,
+        actor: Actor,
+        plan: _DeletionPlan,
+        permit: _Decided,
+        *,
+        run_uid: str | None = None,
+        written_down: bool = False,
     ) -> _Deleted:
         """Delete one validated medium's folders and, when nothing was kept, its rows.
 
@@ -1381,13 +1572,14 @@ class LibraryDeletion:
                 folder's deletion consults.
             run_uid: The ``pipeline_run`` uid each folder's journal row is tied to, ``None``
                 outside a run (a web request).
+            written_down: The caller wrote the deletion down, this plan among others, and forgets it.
 
         Returns:
             What was done, and its deleted folders (for Plex).
         """
         # READ AGAIN, under the folder's lock, just before it would go: a plan's reading spares, it never condemns.
         plan = _sparing(plan)
-        who = f"{plan.origin if isinstance(plan, _CopyPlan) else 'web'}:{actor.account_id}"
+        who = _who(actor, plan)
         provider, provider_id = ref_key(plan.ref)
         deleted = vetoed = partial = 0
         failed = plan.unresolved
@@ -1409,7 +1601,12 @@ class LibraryDeletion:
         unwritten.extend(permit.rules_unwritten_tracker(directory) for directory in vetoed_first)
         unrecorded.extend(permit.state_unrecorded(directory) for directory in vetoed_first)
         unplaced.extend(permit.filing_unknown(directory) for directory in vetoed_first)
-        for _root, directory in plan.targets if refused + judged == 0 and not held_back else ():
+        going = plan.targets if refused + judged == 0 and not held_back else ()
+        allowed = [target for target in going if permit.may_delete(target[1]) == ALLOW]
+        kept = (plan.kept_disk, str(plan.kept_folder)) if isinstance(plan, _CopyPlan) else None
+        begun, undone = (None, ()) if written_down else self._begin(actor, [plan], [allowed], run_uid, kept)
+        failed += len(undone)
+        for _root, directory in [target for target in going if target not in undone]:
             try:
                 result = delete_media_folder(
                     directory,
@@ -1446,6 +1643,7 @@ class LibraryDeletion:
                 folders.append(directory)
         unreachable = plan.unreachable
         rows = 0
+        rows_stay = False
         # A folder of another medium does not keep this one, whose own folders went: its row goes, and the next
         # indexing files that folder under the medium it names. Where nothing went, the row stays with it.
         nothing_went = bool(plan.of_another) and not folders
@@ -1472,9 +1670,9 @@ class LibraryDeletion:
                         reason=TOMBSTONE_REASON,
                     )
             except sqlite3.Error as exc:
-                # The folders are gone already: the request goes on, the rows stay live
-                # (the indexer's next scan sees the files gone) and the medium is reported
-                # not deleted.
+                # The folders are gone already: the request goes on, the rows stay live and the
+                # medium is reported not deleted. Its line stays: the next look retires them.
+                rows_stay = True
                 log.error(
                     "app.library.delete_rows_failed",
                     provider=provider.value,
@@ -1482,6 +1680,7 @@ class LibraryDeletion:
                     error=type(exc).__name__,
                     detail=str(exc),
                 )
+        self._ended(None if rows_stay else begun)
         # The latest moment its vetoed folders' seeding is met; unknown when any one's is.
         known = [moment for moment in owed if moment is not None]
         owed_until = max(known) if owed and len(known) == len(owed) else None
@@ -1521,6 +1720,7 @@ class LibraryDeletion:
             plan.item_id,
             # A folder the plan could not delete is still there: whoever is told reads the disk.
             tuple(str(one) for one in (*plan.spelled, *folders)) if folders else (),
+            rows_stay,
         )
 
     def _read_kept(self, plan: _CopyPlan) -> None:
@@ -1538,7 +1738,9 @@ class LibraryDeletion:
         except (OSError, sqlite3.Error):
             log.warning("app.library.kept_folder_unread", item_id=plan.item_id, exc_info=True)
 
-    def _delete_together(self, actor: Actor, plans: Sequence[_DeletionPlan], permit: _Decided) -> MediaDeletion:
+    def _delete_together(
+        self, actor: Actor, plans: Sequence[_DeletionPlan], permit: _Decided, *, kept: tuple[str, str]
+    ) -> MediaDeletion:
         """Delete several plans as one act, all of them or none, and tell Plex once.
 
         A folder vetoed or refused by the sandbox's guard keeps every folder of every plan: the operator asked
@@ -1550,6 +1752,7 @@ class LibraryDeletion:
             actor: Who deletes.
             plans: What goes, at least one; their first names the medium.
             permit: The decisions read for every folder.
+            kept: The disk's label and the folder that stays.
 
         Returns:
             What was done over all the plans, as one medium's deletion.
@@ -1580,11 +1783,16 @@ class LibraryDeletion:
         if vetoed or refused or unjudged:
             log.info("app.library.delete_together_kept", plans=len(plans), reason=whole.kept_reason)
             return whole
+        # ONE LINE FOR THE WHOLE ACT: cut short at the first row, the next ones were to go too, and are said to remain.
+        begun, undone = self._begin(actor, plans, [plan.targets for plan in plans], None, kept)
+        if undone:
+            return replace(whole, folders_failed=len(undone))
         done: list[_Deleted] = []
         for plan in plans:
-            done.append(self._delete_one(actor, plan, permit))
+            done.append(self._delete_one(actor, plan, permit, written_down=True))
             if done[-1].deletion.kept_reason not in (None, KeptReason.ANOTHER_MEDIUM):
                 break
+        self._ended(None if any(one.rows_stay for one in done) else begun)
         self._drain_outbox()
         if any(one.deletion.folders_deleted or one.deletion.rows_removed for one in done):
             self._bus.emit(LibraryItemsDeleted(media_count=1))
@@ -1662,8 +1870,8 @@ class LibraryDeletion:
         """
         self._tell_deleted(done)
         if self._plex is not None:
-            # Written down before anything is asked: a process stopped on the way leaves it to the retry.
-            self._plex_gone(self._plex).owe([folder for one in done for folder in one.folders])
+            # Written down again as it went: a retry that came while the folder stood forgot it.
+            self._owe_plex([folder for one in done for folder in one.folders])
         if apart and self._follow_ups is not None and self._plex is not None and any(one.folders for one in done):
             self._follow_ups.start(lambda: self._with_plex(done))
             media = tuple(

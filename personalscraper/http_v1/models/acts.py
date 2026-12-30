@@ -73,13 +73,21 @@ class QueuedActModel(ContractModel):
             was confirmed, nothing was touched; ``interrupted``, it began and its end is not known, or it failed on
             the way. ``None`` before.
         reason: Why it was kept (a ``LibraryDeletion`` reason) or refused (a refusal's code); on ``interrupted``,
-            ``internal`` when it failed on the way; on ``done``, a code when there was nothing left to do. ``None``
-            otherwise.
+            ``internal`` when it failed on the way, ``library.deletion_cut_short`` for a deletion whose process
+            stopped with something of what was to go still there; on ``done``, a code when there was nothing left to do.
+            ``None`` otherwise.
         correction_block: On ``library.correction_refused``, why the file cannot be renamed, as its preview says it.
         owed_until: On ``seed_owed``, when the seeding is met.
         tracker: On ``seed_rules_unwritten``, the tracker.
         folders_deleted: On ``kept``, how many of its folders went all the same.
         folders_partly_deleted: On ``kept``, how many of its folders are still there with part of their files gone.
+        videos_left: On ``library.deletion_cut_short``, how many of the videos that were to go are still there, none
+            when only ``folders_left`` are; ``None`` otherwise.
+        videos_before: On the same, how many there were.
+        folders_left: On the same, the folders that stay with files the application does not delete, each named
+            ``<disk>:<category>/<media folder>``; empty otherwise.
+        folder_kept: On the same, for a ``keep_folder``, the folder kept, named so; ``None`` otherwise.
+        filed_again: On the same, whether files came in those folders since: deleting them again would take them too.
         plex_follows: Whether folders went that Plex is told of apart, after the act ended.
         ref: The library medium it acts on; ``None`` for any other act.
         folder: The library folder a ``correct_identity`` writes in; ``None`` for any other act.
@@ -105,6 +113,11 @@ class QueuedActModel(ContractModel):
     tracker: str | None
     folders_deleted: int
     folders_partly_deleted: int
+    videos_left: int | None
+    videos_before: int | None
+    folders_left: list[str]
+    folder_kept: str | None
+    filed_again: bool
     plex_follows: bool
     ref: MediaRefModel | None
     folder: str | None
@@ -131,8 +144,10 @@ class QueuedActModel(ContractModel):
         settled = request.state is RequestState.SETTLED or (view.end is not None and view.end.said)
         end = view.end if settled else None
         params = {} if end is None else end.params
-        provider = said.get("provider")
-        ref = None if provider is None else MediaRefModel(provider=provider, provider_id=said["provider_id"])
+        provider, provider_id = said.get("provider"), said.get("provider_id")
+        ref = None
+        if provider is not None and provider_id is not None:
+            ref = MediaRefModel(provider=provider, provider_id=provider_id)
         reason = None if end is None else end.code
         if settled and end is None:
             # A worker that ended before it could say anything did nothing: its failure is the server's.
@@ -152,6 +167,11 @@ class QueuedActModel(ContractModel):
             tracker=params.get("tracker"),
             folders_deleted=params.get("foldersDeleted", 0),
             folders_partly_deleted=params.get("foldersPartlyDeleted", 0),
+            videos_left=params.get("videosLeft"),
+            videos_before=params.get("videosBefore"),
+            folders_left=params.get("foldersLeft", []),
+            folder_kept=params.get("folderKept"),
+            filed_again=params.get("filedAgain", False),
             plex_follows=params.get("plexFollows", False),
             ref=ref,
             folder=None,
@@ -188,6 +208,11 @@ class QueuedActModel(ContractModel):
             tracker=None,
             folders_deleted=0,
             folders_partly_deleted=0,
+            videos_left=None,
+            videos_before=None,
+            folders_left=[],
+            folder_kept=None,
+            filed_again=False,
             plex_follows=False,
             ref=None if view.ref is None else MediaRefModel(provider=view.ref[0], provider_id=view.ref[1]),
             folder=view.folder,

@@ -3895,6 +3895,7 @@
         }
       },
       "sheetOf": "Sheet for {{title}}",
+      "journeyOf": "See the journey of {{named}}: {{where}}",
       "folderActions": "Actions for the {{title}} folder",
       "folder": "Folder",
       "freshTag": "New",
@@ -4808,7 +4809,13 @@
         }
       }
     },
+    "journeys": {
+      "meta": "Journeys under way",
+      "stopped": "Stopped: {{state}}",
+      "none": "No journey under way any more."
+    },
     "journey": {
+      "plexFine": "All is well. {{check}}",
       "metaBefore": "Acquisition journey · release ",
       "metaAlone": "Acquisition journey",
       "yearLabel": "Release year of the film",
@@ -4878,6 +4885,8 @@
       "searchNow": "Search now",
       "seeSheet": "See the sheet",
       "seeJourney": "See the journey",
+      "seeJourneys": "See the journeys ({{total}})",
+      "ofItem": "{{item}}: {{said}}",
       "nextEpisode": "Next episode on {{date}}.",
       "noSeasonData": "No season data known for this series.",
       "catalogueAiredUnknown": "Known catalogue: {{catalogue}}. How many episodes have aired is not known.",
@@ -5645,6 +5654,17 @@
       "refusedPlain": "The server refused it when its turn came.",
       "changed": "Its content is no longer what you confirmed: read it again, then decide.",
       "interrupted": "“{{title}}”: request interrupted part-way, with no known end. Look at this medium before trying again.",
+      "cutShort": {
+        "delete_library_one": "“{{title}}”: the deletion was cut short. {{count}} video of {{before}} is still there. Delete this medium again to finish.",
+        "delete_library_other": "“{{title}}”: the deletion was cut short. {{count}} videos of {{before}} are still there. Delete this medium again to finish.",
+        "keep_folder_one": "“{{title}}”: the folder “{{folder}}” is kept, but the deletion of the others was cut short. {{count}} of their {{before}} videos is still there. To finish, tap “{{button}}” again on “{{folder}}”, in the Library.",
+        "keep_folder_other": "“{{title}}”: the folder “{{folder}}” is kept, but the deletion of the others was cut short. {{count}} of their {{before}} videos are still there. To finish, tap “{{button}}” again on “{{folder}}”, in the Library.",
+        "filedAgain_one": "“{{title}}”: the deletion was cut short, and files have arrived since. {{count}} of the {{before}} former videos is still there. Look at what the folder holds before deleting again.",
+        "filedAgain_other": "“{{title}}”: the deletion was cut short, and files have arrived since. {{count}} of the {{before}} former videos are still there. Look at what the folder holds before deleting again.",
+        "noVideo": "“{{title}}”: the deletion was cut short.",
+        "folders_one": "The folder “{{folders}}” is still on the disk, with files the application did not delete. Look at it, then delete it by hand.",
+        "folders_other": "These folders are still on the disk, with files the application did not delete: {{folders}}. Look at them, then delete them by hand."
+      },
       "return_quarantined": "The files of “{{title}}” are back in their folder.",
       "reclassify_staged": "“{{title}}” is filed outside the media: it leaves the acquisitions.",
       "restore_reclassified": "“{{title}}” is back in the acquisitions.",

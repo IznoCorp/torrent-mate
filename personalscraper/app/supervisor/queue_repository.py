@@ -366,6 +366,21 @@ class QueueRepository:
         return cursor.rowcount == 1
 
     @serialised
+    def say_end_again(self, uid: RunUid, outcome_json: str, settlement: Settlement, now: float) -> None:
+        """Put right the end of an act already settled: its worker died, and what became of it was found since.
+
+        Args:
+            uid: The request's key.
+            outcome_json: What became of it.
+            settlement: How it settles.
+            now: The epoch it was found, from which its end is listed.
+        """
+        self._conn.execute(
+            "UPDATE run_request SET outcome_json = ?, settlement = ?, settled_at = ? WHERE uid = ? AND state = ?",
+            (outcome_json, settlement.value, now, uid, RequestState.SETTLED.value),
+        )
+
+    @serialised
     def open_act(self, asked_by: str, verb: str, target: str) -> RunRequest | None:
         """The act of this account, verb and target still queued or running, the oldest first.
 

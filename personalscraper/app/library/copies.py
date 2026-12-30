@@ -247,6 +247,9 @@ _DISPOSABLE_EXTENSIONS: Final[frozenset[str]] = _SUBTITLE_EXTENSIONS | frozenset
     {"nfo", "txt", "jpg", "jpeg", "png", "gif", "webp", "bmp", "tbn"}
 )
 
+#: From what size a file of an unknown kind may be the medium's video.
+_MAY_BE_A_VIDEO_BYTES: Final[int] = 50 * 1024 * 1024
+
 #: A video codec id (casefolded) and the release spellings it answers to, the shown one first.
 _HEVC: Final[tuple[str, ...]] = ("HEVC", "x265", "H265", "H.265")
 _AVC: Final[tuple[str, ...]] = ("x264", "H264", "H.264")
@@ -314,7 +317,7 @@ def _is_extra(path: PurePosixPath) -> bool:
     return is_trailer_path(PurePath(), path) or is_sample_path(PurePath(), path)
 
 
-def _is_disposable(name: str) -> bool:
+def is_disposable(name: str) -> bool:
     """Whether a file below a media folder, not one of its videos, may go with the copy.
 
     Args:
@@ -328,6 +331,21 @@ def _is_disposable(name: str) -> bool:
     if path.name == ".DS_Store" or path.name.startswith("._") or extension in _DISPOSABLE_EXTENSIONS:
         return True
     return extension in VIDEO_EXTENSIONS and _is_extra(path)
+
+
+def holds_video(name: str, size: int) -> bool:
+    """Whether a file below a media folder is, or may be, the medium's video: never deleted on a guess.
+
+    Args:
+        name: The path below the media folder.
+        size: Its size: a large file of an unknown kind (a disc image, an archive) may be the film.
+
+    Returns:
+        Whether it may be.
+    """
+    if is_disposable(name):
+        return False
+    return PurePosixPath(name).suffix.lstrip(".").casefold() in VIDEO_EXTENSIONS or size >= _MAY_BE_A_VIDEO_BYTES
 
 
 def is_video(name: str) -> bool:
@@ -357,7 +375,7 @@ def indexed_videos(copy: IndexCopy) -> dict[str, int]:
     return {one.name: one.size_bytes for one in copy.files if is_video(one.name)}
 
 
-def _listed(directory: Path) -> Iterator[tuple[str, Path]]:
+def listed(directory: Path) -> Iterator[tuple[str, Path]]:
     """List every file below a media folder.
 
     Args:
@@ -397,7 +415,7 @@ def read_folder(directory: Path) -> FolderContent | None:
     others: list[str] = []
     files: dict[str, tuple[int, int]] = {}
     try:
-        for relative, path in _listed(directory):
+        for relative, path in listed(directory):
             if path.name != ".DS_Store" and not path.name.startswith("._"):
                 found = path.lstat()
                 files[relative] = (found.st_size, found.st_mtime_ns // 1_000_000_000)
@@ -407,7 +425,7 @@ def read_folder(directory: Path) -> FolderContent | None:
                 videos[relative], modified[relative] = files[relative]
             elif not path.name.startswith(".") and path.suffix.lstrip(".").casefold() in _SUBTITLE_EXTENSIONS:
                 subtitles.append(relative)
-            elif not _is_disposable(relative):
+            elif not is_disposable(relative):
                 others.append(relative)
     except OSError:
         return None
