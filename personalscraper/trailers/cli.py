@@ -37,7 +37,7 @@ from rich.table import Table
 
 from personalscraper import cli_helpers
 from personalscraper.app.composition import build_app_context
-from personalscraper.app.notifications.wiring import attach_push_relay
+from personalscraper.app.notifications.wiring import AttachedRelay, attach_push_relay
 from personalscraper.conf.ids import TV_CATEGORY_IDS
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox
 from personalscraper.conf.staging import media_folder_names
@@ -62,7 +62,7 @@ if TYPE_CHECKING:
 
 
 @contextmanager
-def _trailers_boundary(config: Any):  # type: ignore[no-untyped-def]
+def _trailers_boundary(config: Any, *, trial: bool = False):  # type: ignore[no-untyped-def]
     """Build :class:`AppContext` + bind ``current_correlation_id`` for a trailers command.
 
     Yields the :class:`AppContext` so the command body can pass
@@ -74,6 +74,7 @@ def _trailers_boundary(config: Any):  # type: ignore[no-untyped-def]
 
     Args:
         config: The typed JSON5 ``Config`` loaded by ``cli.main``.
+        trial: A dry run: what it meets is pushed to nobody.
 
     Yields:
         The freshly-built :class:`AppContext` carrying ``config``,
@@ -82,7 +83,7 @@ def _trailers_boundary(config: Any):  # type: ignore[no-untyped-def]
     settings = cli_helpers.get_settings()
     app_context = build_app_context(config, settings)
     # A provider's or YouTube's breaker opening during the command is pushed to the accounts that receive it (K5).
-    push_relay = attach_push_relay(config, settings, app_context.event_bus)
+    push_relay = AttachedRelay(None) if trial else attach_push_relay(config, settings, app_context.event_bus)
     token = current_correlation_id.set(str(uuid4()))
     try:
         yield app_context
@@ -485,7 +486,7 @@ def download(
     config = ctx.obj.config
     console = Console()
 
-    with _trailers_boundary(config) as app_context:
+    with _trailers_boundary(config, trial=dry_run) as app_context:
         seasons_enabled = _seasons_enabled_from_config(config)
         resolved_level, resolved_season = _resolve_level_and_season(level, season, seasons_enabled)
         since_dt = _parse_since(since)
@@ -1080,7 +1081,7 @@ def purge(
     config = ctx.obj.config
     console = Console()
 
-    with _trailers_boundary(config) as app_context:
+    with _trailers_boundary(config, trial=dry_run) as app_context:
         seasons_enabled = _seasons_enabled_from_config(config)
         _resolve_level_and_season(level, season, seasons_enabled)  # validate args eagerly
         _parse_since(since)  # validate date format eagerly

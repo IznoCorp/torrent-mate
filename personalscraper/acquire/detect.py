@@ -671,17 +671,22 @@ class DetectService:
                     error=str(exc),
                 )
 
-    def _undated(self, followed_id: int) -> bool:
-        """Tell whether a follow's stored row holds no year.
+    def _year_owed(self, followed_id: int, details: object) -> int | None:
+        """Read from a provider's answer the year a follow lacks.
+
+        A film's is the identity filter's discriminator (row 851); a show's tells two shows of one name apart on
+        its card. The row is read whole: the active listing omits the year.
 
         Args:
             followed_id: The follow's id.
+            details: The provider's answer for the medium.
 
         Returns:
-            ``True`` when the row exists and its year is unknown.
+            The year to store, or ``None`` when the row holds one or the answer names none.
         """
         row = self._store.follow.get(followed_id)
-        return row is not None and row.year is None
+        year = getattr(details, "year", None)
+        return year if row is not None and row.year is None and isinstance(year, int) else None
 
     def _backfill_original_titles(self, follows: list[FollowedSeries], *, now: int) -> _Asked:
         """Resolve + persist the missing original title of follows (#435).
@@ -780,17 +785,12 @@ class DetectService:
                     # would refetch this row on every detect run forever.
                     original = mf.title
                 assert mf.id is not None  # filtered above; narrows for mypy
-                # The film's year comes with the same answer: stored when the follow has
-                # none, it is the identity filter's discriminator (row 851). The row is read
-                # whole: the active listing omits the year.
-                year = getattr(details, "year", None)
-                stored_year = year if mf.kind == "movie" and isinstance(year, int) and self._undated(mf.id) else None
                 language = _healed_language(details)
                 self._store.follow.merge_metadata(
                     mf.id,
                     poster_url=None,
                     overview=None,
-                    year=stored_year,
+                    year=self._year_owed(mf.id, details),
                     original_title=original,
                     original_language=language,
                 )
@@ -920,7 +920,11 @@ class DetectService:
             details = cast("TVDBClient", self._registry.get("tvdb")).get_tv(mf.media_ref.tvdb_id)
             language = _healed_language(details)
             self._store.follow.merge_metadata(
-                mf.id, poster_url=None, overview=None, year=None, original_language=language
+                mf.id,
+                poster_url=None,
+                overview=None,
+                year=self._year_owed(mf.id, details),
+                original_language=language,
             )
             if mf.original_title is not None:
                 log.info("acquire.detect.original_language_healed", followed_id=mf.id, original_language=language)

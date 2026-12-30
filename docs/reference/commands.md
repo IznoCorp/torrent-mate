@@ -162,7 +162,7 @@ commands are the manual door.
 | `follow detect` | Detects the aired episodes of the followed series and queues them as wanted (`--dry-run`, `--series`). |
 | `follow backfill-metadata` | Fills the poster, overview and year of follows added before those fields existed (`--dry-run`). |
 | `search` | The search pass: states the availability of the pending wanted items at the trackers (`--dry-run`, `--limit`/`-n`, `--followed-id`). |
-| `grab` | The grab loop: searches the trackers and adds the top-ranked exact-episode torrents (`--dry-run`, `--limit`/`-n`, `--followed-id`). |
+| `grab` | The grab loop: searches the trackers and adds the top-ranked exact-episode torrents (`--dry-run`, `--limit`/`-n`, `--followed-id`). `--dry-run` asks the trackers for the requests the grab would take, those a search found a release for, and nothing else. |
 | `acquisition-requeue` | Sends the `wanted` row of an item back to `pending` according to its journey state (`--hash`, `--dry-run`). |
 | `acquisition-rescrape` | Re-scrapes a precise grab (`--hash`, `--path`) or resumes the stuck items (`--stuck`, `--older-than` seconds, default 7200), seeded from the provenance registry (`--dry-run`). |
 | `acquisition-follow-duplicates` | Reports the provider ids held by two or more `followed_series` rows. |
