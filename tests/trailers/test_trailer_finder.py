@@ -289,3 +289,47 @@ def test_titles_unread_refuse_nothing(sources: _Sources) -> None:
         sources.finder.refusal(_YT + "one", "War Witch (2012)", 106)
     sources.tmdb.titles_of.side_effect = ApiError(provider="tmdb", http_status=404)
     assert sources.finder.refusal(_YT + "one", "War Witch (2012)", 106) is not None
+
+
+def _planet_earth(sources: _Sources, *known: tuple[str, str]) -> None:
+    """« Planet Earth II », whose TMDB list holds a video; ``known`` are the shows TMDB's search answers."""
+    sources.videos["fr-FR"] = [_video("one")]
+    sources.tmdb.titles_of.return_value = ("Planet Earth II", "Planet Earth 2")
+    sources.tmdb.search_movie.return_value = []
+    sources.tmdb.search_tv.return_value = [
+        SimpleNamespace(provider_id=number, title=title, original_title=title) for number, title in known
+    ]
+    sources.candidates(68595, "tv", title="Planète Terre II", year=2016)  # french-ok: the show's French title
+
+
+def test_a_trailer_that_names_another_show_is_refused(sources: _Sources) -> None:
+    """« Blue Planet II », listed by TMDB under « Planet Earth II », is the trailer of the other one."""
+    _planet_earth(sources, ("74313", "Blue Planet II"))
+    assert sources.finder.refusal(_YT + "one", "Blue Planet II Official Trailer 2 | BBC Earth", 177) is not None
+    sources.tmdb.search_tv.assert_called_once_with("blue planet ii", max_pages=1)
+
+
+@pytest.mark.parametrize(
+    ("title", "known"),
+    [
+        ("Planet Earth II: Official Extended Trailer | BBC Earth", ()),
+        ("Official Trailer | 2016", ()),
+        ("Planete Earth II Trailer", ()),
+        ("Plante Earth II Trailer", (("1", "Plants of the Earth"),)),
+    ],
+    ids=["in English", "names nothing", "misspelt", "near another"],
+)
+def test_a_trailer_that_names_no_other_show_passes(
+    sources: _Sources, title: str, known: tuple[tuple[str, str], ...]
+) -> None:
+    """Another language's title, no title, or a misspelt one refuses nothing."""
+    _planet_earth(sources, *known)
+    assert sources.finder.refusal(_YT + "one", title, 177) is None
+
+
+def test_a_show_that_could_not_be_looked_up_is_no_refusal(sources: _Sources) -> None:
+    """An outage of TMDB is not an answer about the video."""
+    _planet_earth(sources)
+    sources.tmdb.search_tv.side_effect = ApiError(provider="tmdb", http_status=503)
+    with pytest.raises(ApiError):
+        sources.finder.refusal(_YT + "one", "Blue Planet II Official Trailer", 177)
