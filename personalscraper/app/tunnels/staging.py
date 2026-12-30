@@ -1213,13 +1213,12 @@ class StagedMedia:
             self._move(folder, target, media_id)
         except StagingMoveFailed as exc:
             # A failed removal of the source leaves the whole copy at the target: its records stay, and what remains
-            # here waits for a person, its journeys blocked.
-            if not isinstance(exc, SourceNotRemoved):
-                self._settle(media_id, lambda: self._give_back(claim))
-            if target.exists():
+            # here waits for a person, its journeys blocked. Any other failure leaves the folder whole where it is.
+            if isinstance(exc, SourceNotRemoved):
                 self._grabs.move_path(str(folder), str(target))
                 self._announce_moved(media_id)
             else:
+                self._settle(media_id, lambda: self._give_back(claim))
                 with self._store.immediate():
                     self._store.tunnels.undo_reclassification(medium)
                     for one in taken:
