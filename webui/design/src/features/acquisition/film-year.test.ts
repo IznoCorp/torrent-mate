@@ -138,6 +138,13 @@ describe("the journey of a film no source dates", () => {
     expect(secondaryActions(facts as unknown as FollowFacts).some((one) => one?.target?.["lost-abandon"] === TITLE)).toBe(true);
   });
 
+  it("offers a journey held before its copy its own way out: nothing of it is in the staging", () => {
+    const params = { name: TITLE, file: "film.mkv" };
+    const cut = { failedStep: "arrived", failedReason: { code: "step.ingest.size_differs", params }, mediaId: null, acquisitionId: "wanted-7" };
+    expect(verbsOver(cut)).toContain("lost-abandon");
+    expect(verbsOver(cut)).not.toContain("journey-abandon");
+  });
+
   it("offers what is neither a film nor a show its journey's end alone, which moves nothing on the disk", () => {
     const params = { name: "Rally Masters", directory: "098-AUTRES", movies: "001-MOVIES", shows: "002-TVSHOWS" };
     const game = { failedReason: { code: "step.not_a_medium", params }, mediaId: "other-1", acquisitionId: null };

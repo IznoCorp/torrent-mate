@@ -81,7 +81,7 @@ class _World:
         self.store = AppStore(tmp_path / "app.db")
         self.acquire: ConcreteAcquireStore = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
         self.torrent = SimpleNamespace(
-            hash=_HASH, name=name, category=None, ratio=2.0, tags=[], content_path=str(self.download)
+            hash=_HASH, name=name, category=None, ratio=2.0, tags=[], content_path=str(self.download), progress=1.0
         )
         self.listed = [self.torrent]
         self.client = MagicMock()

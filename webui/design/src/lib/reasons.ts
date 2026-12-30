@@ -40,7 +40,8 @@ const NOT_EXTRACTED = "step.clean.extract_failed";
 const IMAGES: readonly string[] = ["step.scrape.image_missing", "step.scrape.image_stand_in", "step.scrape.image_unread"];
 
 /** The codes that say how long a file is, beside the work it was taken for. */
-const LENGTHS: readonly string[] = ["step.scrape.piece_held", "step.dispatch.shorter_kept"];
+const SHORTER_KEPT = "step.dispatch.shorter_kept";
+const LENGTHS: readonly string[] = ["step.scrape.piece_held", SHORTER_KEPT];
 
 /** The code of a copy whose length nothing could read: its `cause` says which copy, the arriving one or the one held. */
 const LENGTH_UNREAD = "step.dispatch.length_unread";
@@ -174,11 +175,17 @@ export function reasonInWords(reason: StepReason): string {
     values.acceptedSaid = audioAskedInWords(listOf(reason.params.accepted));
     values.foundSaid = languagesInWords(listOf(reason.params.found));
   }
+  if (videoBroken(reason)) values.causeSaid = damageOf(reason);
   // STOPPED BY A HAND, named where the server knows whose. REFUSED FOR A YEAR NO SOURCE GIVES: it asks for it.
   const key = isStop(reason) && typeof reason.params.by === "string" ? `${reason.code}By`
     : asksAudio(reason) ? `${reason.code}${listOf(reason.params.episodes).length > 0 ? "Episodes" : ""}${NO_OTHER[String(reason.params.request)] ?? ""}`
+    // THE COPY HELD IS DAMAGED TOO: neither is whole, and the words lead to another version.
+    : reason.code === SHORTER_KEPT && reason.params.held === "damaged" ? `${reason.code}Damaged`
     : !asksYear(reason) ? reason.code : beside.length > 0 ? `${reason.code}UndatedAmong` : `${reason.code}Undated`;
-  return i18next.t(`reasons.${key}`, { ...values, defaultValue: reason.code });
+  if (videoBroken(reason) && !mayKeep(reason)) return brokenOverHeld(reason, values);
+  const said = i18next.t(`reasons.${key}`, { ...values, defaultValue: reason.code });
+  // THE WHOLE EPISODES OF A PACK do not wait for its broken one: an answer files them without it.
+  return otherEpisodes(reason) ? `${said} ${i18next.t(`reasons.${VIDEO_BROKEN}Others`)}` : said;
 }
 
 /**
@@ -215,17 +222,31 @@ export function asksYear(reason: StepReason | null | undefined): boolean {
 /** What a verification asks when the files hold, for certain, none of the audio their request accepts. */
 const AUDIO_MISSING = "step.verify.audio_missing";
 
+/** What it asks when a video is empty, unreadable or cut short: the same choice, and a relaunch reads the file again. */
+const VIDEO_BROKEN = "step.verify.video_broken";
+
 /** Why no other release can be looked for, by what the server says of it: the ending of the sentence that says so. */
 const NO_OTHER: Record<string, string> = { closed: "Closed", shared: "Shared", given_up: "GivenUp", unnumbered: "Unnumbered" };
 
 /**
- * Whether a journey waits on a choice about its audio: kept as it is, or set aside for another release.
+ * Whether a journey waits on a choice about its files, their audio or a broken video: kept as they are, or set aside
+ * for another release.
  *
  * @param reason The step's own reason, if it served one.
  * @returns True where that is what is asked.
  */
 export function asksAudio(reason: StepReason | null | undefined): boolean {
-  return reason?.code === AUDIO_MISSING;
+  return reason?.code === AUDIO_MISSING || videoBroken(reason);
+}
+
+/**
+ * Whether a journey stopped on a video that is empty, unreadable or cut short.
+ *
+ * @param reason The step's own reason, if it served one.
+ * @returns True for one.
+ */
+export function videoBroken(reason: StepReason | null | undefined): boolean {
+  return reason?.code === VIDEO_BROKEN;
 }
 
 /**
@@ -236,6 +257,63 @@ export function asksAudio(reason: StepReason | null | undefined): boolean {
  */
 export function mayLookAgain(reason: StepReason | null | undefined): boolean {
   return asksAudio(reason) && reason?.params.request === undefined;
+}
+
+/**
+ * Whether the files can be filed as they are: not a broken video whose work the library holds.
+ *
+ * @param reason The reason of a journey that waits on that choice.
+ * @returns True where that answer is taken.
+ */
+export function mayKeep(reason: StepReason | null | undefined): boolean {
+  return asksAudio(reason) && reason?.params.held === undefined;
+}
+
+/**
+ * Says a broken video whose work the library holds: why it cannot be kept, then what can be done of it.
+ *
+ * @param reason The reason.
+ * @param values Its worded parameters.
+ * @returns The sentences.
+ */
+function brokenOverHeld(reason: StepReason, values: Record<string, unknown>): string {
+  return [
+    listOf(reason.params.episodes).length > 0
+      ? i18next.t("reasons.step.verify.video_brokenEpisodesHeld", values) : i18next.t("reasons.step.verify.video_brokenHeld", values),
+    mayLookAgain(reason) ? i18next.t("reasons.step.verify.video_brokenHeldAgain") : i18next.t("reasons.step.verify.video_brokenHeldNoOther"),
+    ...(otherEpisodes(reason) ? [i18next.t("reasons.step.verify.video_brokenOthers")] : []),
+  ].join(" ");
+}
+
+/**
+ * What is wrong with a broken video, in words.
+ *
+ * @param reason The reason of a journey stopped on one.
+ * @returns A part of it that never came, where the server says so; else that it is empty, unreadable or cut short.
+ */
+const damageOf = (reason: StepReason): string => {
+  const own = `reasons.videoDamage.${String(reason.params.cause)}`;
+  return i18next.t(i18next.exists(own) ? own : "reasons.videoDamage.unknown");
+};
+
+/**
+ * Whether an answer files the whole episodes of a pack without its broken one.
+ *
+ * @param reason The reason of a journey that waits on that choice.
+ * @returns True where some are whole.
+ */
+export function otherEpisodes(reason: StepReason | null | undefined): boolean {
+  return videoBroken(reason) && Number(reason?.params.others ?? 0) > 0;
+}
+
+/**
+ * Whether they are filed by an answer of their own: where another release can be looked for, looking for it files them.
+ *
+ * @param reason The reason of a journey that waits on that choice.
+ * @returns True where that answer is taken.
+ */
+export function mayLeaveBroken(reason: StepReason | null | undefined): boolean {
+  return otherEpisodes(reason) && !mayLookAgain(reason);
 }
 
 /** A parameter that is a list, as one: empty for any other. */
@@ -258,6 +336,9 @@ export function folderLost(reason: StepReason | null | undefined): boolean {
 /** What a journey says when what it carries is neither a film nor a show: a game, a disc image. */
 const NOT_A_MEDIUM = "step.not_a_medium";
 
+/** What a journey says when a video was cut in the download: it is held before its copy, its torrent in the client. */
+const SIZE_DIFFERS = "step.ingest.size_differs";
+
 /** What a card says of its journey, for {@link abandonedInPlace}. */
 interface Stopped {
   failedReason?: StepReason | null;
@@ -266,15 +347,15 @@ interface Stopped {
 }
 
 /**
- * Whether « Abandonner » ends the card's journey and moves nothing on the disk: its folder is not found, or what it
- * carries is no medium, which stays where it is. A release a request brought in a folder is set aside with it. Either
+ * Whether « Abandonner » ends the card's journey and moves nothing on the disk: its folder is not found, nothing of it
+ * was copied yet, or what it carries is no medium, which stays where it is. A release a request brought in a folder is set aside with it. Either
  * way the request goes on: the server searches another release.
  *
  * @param card The card.
  * @returns True when nothing is to be moved.
  */
 export function abandonedInPlace(card: Stopped): boolean {
-  if (folderLost(card.failedReason)) return true;
+  if (folderLost(card.failedReason) || card.failedReason?.code === SIZE_DIFFERS) return true;
   return card.failedReason?.code === NOT_A_MEDIUM && (card.mediaId == null || card.acquisitionId == null);
 }
 
@@ -376,10 +457,10 @@ export function shortReasonInWords(reason: StepReason): string | null {
     return i18next.t(`${group}.${beside.length > 0 ? "undatedAmong" : "undated"}`, { othersSaid: worded("checks", beside) });
   }
   const episodes = listOf(reason.params.episodes);
-  if (asksAudio(reason) && episodes.length > 0) return i18next.t(`${group}.episodes`, { episodesSaid: episodes.join(", ") });
+  if (asksAudio(reason) && episodes.length > 0) return i18next.t(`${group}.episodes`, { episodesSaid: episodes.join(", "), causeSaid: damageOf(reason) });
   if (cause !== "" && i18next.exists(`${group}.${cause}`)) return i18next.t(`${group}.${cause}`);
   const checksSaid = worded("checks", reason.params.checks ?? []);
-  return i18next.exists(`${group}.unknown`) ? i18next.t(`${group}.unknown`, { ...reason.params, checksSaid }) : null;
+  return i18next.exists(`${group}.unknown`) ? i18next.t(`${group}.unknown`, { ...reason.params, checksSaid, ...(videoBroken(reason) ? { causeSaid: damageOf(reason) } : {}) }) : null;
 }
 
 /**

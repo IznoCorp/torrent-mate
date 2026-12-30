@@ -4670,6 +4670,10 @@
             "name": "NFO des médias",
             "found": "médias sans NFO valide : {{count}}. « Identifier à nouveau toute la médiathèque » les refait"
           },
+          "empty_parts": {
+            "name": "Vidéos sans partie vide",
+            "found": "vidéos dont une partie est vide : {{count}}. Un téléchargement copié avant la fin : redemandez-les"
+          },
           "short_works": {
             "name": "Vidéos aussi longues que leur œuvre",
             "found": "vidéos bien plus courtes que leur œuvre : {{count}}. Un bonus, une partie seule ou une copie coupée : regardez-les, puis redemandez-les"
@@ -4796,6 +4800,7 @@
       "yearCorrect": "Corriger l'année",
       "audioKeep": "Garder tel quel",
       "audioReplace": "Chercher une autre version",
+      "audioLeave": "Ranger les autres épisodes",
       "provenanceNote": "Une étape non encore atteinte affiche « à venir ».",
       "noStage": "Aucune étape n'est enregistrée pour ce parcours.",
       "seeSheet": "Voir la fiche",
@@ -5247,6 +5252,10 @@
     },
     "audio": {
       "keepAsked": "Gardé tel quel : le passage reprend vers la médiathèque.",
+      "leaveAsked": "Les autres épisodes sont rangés ; la vidéo abîmée est mise en quarantaine, rien n'est supprimé.",
+      "leaveQueued": "Les autres épisodes seront rangés dès que le pipeline sera disponible ; la vidéo abîmée ira en quarantaine, rien n'est supprimé.",
+      "leaveHeld": "Réponse enregistrée sur cet appareil — en attente du réseau.",
+      "leaveRefused": "La réponse n'a pas été enregistrée : rien n'a changé.",
       "keepQueued": "Gardé tel quel : le passage reprendra dès que le pipeline sera disponible.",
       "keepHeld": "Réponse enregistrée sur cet appareil — en attente du réseau.",
       "keepRefused": "La réponse n'a pas été enregistrée : rien n'a changé.",
@@ -5257,6 +5266,7 @@
       "replaceHeading": "Chercher une autre version de « {{title}} » ?",
       "replaceFiles": "Les fichiers reçus sont mis en quarantaine dans la zone de tri. Rien n'est supprimé, et le torrent reste en partage.",
       "replaceEpisodes": "Les fichiers de {{episodes}} sont mis en quarantaine dans la zone de tri. Rien n'est supprimé, et le torrent reste en partage.",
+      "replaceOthers": "Les autres épisodes reçus sont rangés.",
       "replaceNext": "Une autre version est cherchée aussitôt, sans « {{release}} », comme avec « Chercher maintenant ». Ce que la recherche donne est dit ici.",
       "searchNotStarted": "« {{title}} » : version écartée, mais la recherche n'est pas partie. {{why}}",
       "searchNext": "Prochaine recherche automatique : {{when}}.",
@@ -5963,7 +5973,7 @@
       "running": "Ce parcours est en cours : il pourra être abandonné une fois arrêté.",
       "not_filed": "Ce titre n'est pas encore rangé dans la médiathèque : écartez plutôt son dossier de la zone de tri.",
       "year_not_awaited": "Ce parcours n'attend pas d'année : une autre cause le bloque, ou il a déjà repris.",
-      "audio_not_awaited": "Ce parcours ne pose aucune question sur sa bande son, ou n'en pose plus.",
+      "audio_not_awaited": "Ce parcours ne pose aucune question sur ses fichiers, ou n'en pose plus.",
       "nothing_to_confirm": "Rien à confirmer : Plex ne montre pas ce qui a été rangé."
     },
     "tunnel": {
@@ -6494,6 +6504,7 @@
         "transfer_failed": "{{name}} : transfert échoué",
         "transfer_refused": "{{name}} : transfert refusé sur {{path}}, rien n'a été modifié et la source est conservée",
         "symlink_refused": "{{name}} : non transféré, {{path}} est un lien symbolique : rien n'a été modifié et la source est conservée",
+        "size_differs": "{{name}} : {{file}} n'a pas, sur le disque, la taille que le client de téléchargement lui donne : la vidéo est sans doute coupée. Rien n'a été rangé ni supprimé. Tout reprendra seul dès que la taille sera bonne : vérifiez ce torrent dans le client, ou abandonnez ce parcours.",
         "dest_collision": "{{name}} : une copie différente est déjà dans {{dest}} (première différence : {{path}}), rien n'a été modifié et les fichiers de {{source}} sont conservés",
         "source_left": "{{name}} : déplacé, mais ses fichiers n'ont pas pu être retirés de {{path}} : le torrent reste dans le client",
         "item_failed": "{{name}} : arrivée échouée ({{errorClass}})",
@@ -6637,6 +6648,19 @@
         "blocked": "{{name}} : bloqué par la vérification — points non remplis : {{checksSaid}}",
         "blockedUndated": "{{name}} : bloqué par la vérification, aucune source ne donne l'année du film. Indiquez-la pour qu'il continue.",
         "blockedUndatedAmong": "{{name}} : bloqué par la vérification, aucune source ne donne l'année du film : indiquez-la. Autres points non remplis : {{othersSaid}}.",
+        "video_broken": "{{name}} : la vidéo {{causeSaid}}. Cherchez une autre version, relancez si elle a été remplacée, ou gardez-la telle quelle pour la ranger quand même.",
+        "video_brokenOthers": "Les autres épisodes reçus peuvent être rangés sans attendre.",
+        "video_brokenClosed": "{{name}} : la vidéo {{causeSaid}}. Aucune demande ne permet d'en chercher une autre d'ici : relancez si elle a été remplacée, gardez-la telle quelle pour la ranger quand même, ou abandonnez-la.",
+        "video_brokenEpisodes": "{{name}} : la vidéo de {{episodesSaid}} {{causeSaid}}. Cherchez une autre version, relancez si elle a été remplacée, ou gardez-la telle quelle pour la ranger quand même.",
+        "video_brokenEpisodesClosed": "{{name}} : la vidéo de {{episodesSaid}} {{causeSaid}}. Aucune demande ne permet d'en chercher une autre d'ici : relancez si elle a été remplacée, gardez-la telle quelle pour la ranger quand même, ou abandonnez-la.",
+        "video_brokenHeld": "{{name}} : la vidéo {{causeSaid}}. La médiathèque a déjà ce titre et une vidéo abîmée n'en prend jamais la place : celle-ci ne peut pas être gardée telle quelle.",
+        "video_brokenEpisodesHeld": "{{name}} : la vidéo de {{episodesSaid}} {{causeSaid}}. La médiathèque a déjà un de ces épisodes et une vidéo abîmée n'en prend jamais la place : elle ne peut pas être gardée telle quelle.",
+        "video_brokenHeldAgain": "Cherchez une autre version, relancez si elle a été remplacée, ou abandonnez-la.",
+        "video_brokenHeldNoOther": "Aucune autre version ne peut être cherchée d'ici : relancez si elle a été remplacée, ou abandonnez-la.",
+        "video_brokenShared": "{{name}} : la vidéo {{causeSaid}}. Plusieurs versions sont dans ce dossier et rien ne dit laquelle a apporté ce fichier, aucune ne peut donc être écartée seule : gardez-la telle quelle, ou abandonnez-la.",
+        "video_brokenEpisodesShared": "{{name}} : la vidéo de {{episodesSaid}} {{causeSaid}}. Plusieurs versions sont dans ce dossier et rien ne dit laquelle a apporté ce fichier, aucune ne peut donc être écartée seule : gardez-la telle quelle, ou abandonnez-la.",
+        "video_brokenEpisodesGivenUp": "{{name}} : la vidéo de {{episodesSaid}} {{causeSaid}}. L'un de ces épisodes n'est plus attendu, aucune autre version ne sera donc cherchée : gardez-la telle quelle, ou abandonnez-la.",
+        "video_brokenEpisodesUnnumbered": "{{name}} : la vidéo de {{episodesSaid}} {{causeSaid}}. Le nom d'un de ces fichiers ne dit pas son épisode, aucune autre version ne peut donc être cherchée : gardez-la telle quelle, ou abandonnez-la.",
         "audio_missing": "{{name}} : la bande son demandée ({{acceptedSaid}}) n'est pas dans le fichier reçu, qui contient : {{foundSaid}}. Gardez-le tel quel, ou cherchez une autre version.",
         "audio_missingClosed": "{{name}} : la bande son demandée ({{acceptedSaid}}) n'est pas dans le fichier reçu, qui contient : {{foundSaid}}. Sa demande est close, aucune autre version ne sera cherchée : gardez-le tel quel, ou abandonnez-le.",
         "audio_missingEpisodes": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. Gardez ces fichiers tels quels, ou cherchez une autre version.",
@@ -6670,6 +6694,7 @@
         "merge_identity_conflict": "{{name}} : pas fusionné, l'identifiant {{provider}} diffère ({{sourceId}} contre {{targetId}})",
         "identity_unverified": "{{name}} : pas rangé, {{causeSaid}}",
         "length_unread": "{{name}} : pas rangé, {{causeSaid}}",
+        "shorter_keptDamaged": "{{name}} : pas rangé, l'arrivée est bien plus courte que {{file}}, déjà dans la médiathèque ({{minutesSaid}}). Cette copie en place est abîmée elle aussi : une partie de son fichier est vide. Les deux sont gardées. Cherchez une autre version, entière.",
         "shorter_kept": "{{name}} : pas rangé, l'arrivée est bien plus courte que {{file}}, déjà dans la médiathèque ({{minutesSaid}}). Les deux sont gardés. Pour prendre l'arrivée, supprimez l'autre depuis sa fiche, puis relancez.",
         "merge_landing_kept": "{{name}} : pas rangé, {{path}} contient un reste d'une fusion interrompue, peut-être la seule copie : à vérifier à la main",
         "folder_unlisted": "{{name}} : pas rangé, {{path}} n'a pas pu être lu en entier : ce qu'il contient est inconnu",
@@ -6707,6 +6732,10 @@
       "beside": "attend : le même épisode est déjà là, découpé autrement, en plusieurs parties ou en un seul fichier",
       "unknown": "est bien trop court pour être l'œuvre entière"
     },
+    "videoDamage": {
+      "unknown": "est vide, illisible ou coupée",
+      "empty_part": "est incomplète : une partie de ce fichier est vide"
+    },
     "lengthCause": {
       "arrival": "la copie qui arrive ({{file}}) s'arrête avant la fin ou ne peut pas être lue. Celle de la médiathèque est gardée. Cherchez une autre version.",
       "arrival_unmeasured": "la copie qui arrive ({{file}}) n'a pas pu être mesurée : rien n'est remplacé. Relancez quand son disque répond.",
@@ -6729,6 +6758,11 @@
         },
         "folder_lost": {
           "unknown": "dossier introuvable depuis une étape coupée"
+        },
+        "ingest": {
+          "size_differs": {
+            "unknown": "la vidéo n'a pas sa taille entière sur le disque ; reprend seul quand elle l'aura"
+          }
         },
         "not_a_medium": {
           "unknown": "ni film ni série reconnu, laissé tel quel"
@@ -6799,6 +6833,10 @@
             "undated": "l'année du film est inconnue",
             "undatedAmong": "l'année du film est inconnue ; autres points non remplis : {{othersSaid}}",
             "unknown": "points non remplis, {{checksSaid}}"
+          },
+          "video_broken": {
+            "unknown": "la vidéo {{causeSaid}}",
+            "episodes": "la vidéo de {{episodesSaid}} {{causeSaid}}"
           },
           "audio_missing": {
             "unknown": "la bande son demandée n'est pas dans le fichier",

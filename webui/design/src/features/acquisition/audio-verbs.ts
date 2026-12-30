@@ -1,6 +1,8 @@
-// The two answers to « the audio asked is not in the file » — « Garder tel quel » and « Chercher une autre version ».
+// The answers to « the audio asked is not in the file » or « the video is broken » — « Garder tel quel », « Chercher une
+// autre version » and, for a pack, « Ranger les autres épisodes ».
 //
-// A FILE OF ITS OWN beside the tunnel's other verbs (`journey-verbs.ts`): an answer is no relaunch. Kept, the journey goes
+// A FILE OF ITS OWN beside the tunnel's other verbs (`journey-verbs.ts`): an answer is no relaunch. Kept, or its other
+// episodes filed, the journey goes
 // on and its end is watched as a relaunch's is; set aside, its card leaves, and the search it asks is what is watched for.
 import i18next from "i18next";
 import type { QueryClient } from "@tanstack/react-query";
@@ -12,14 +14,14 @@ import { journeyAddress, servedCardOfJourney } from "../../lib/queue";
 import { idOn } from "../../lib/act-ids";
 import { ladderIdOf } from "../../lib/arrival-slots";
 import { failureWords, refusalCode } from "../../lib/refusal";
-import { asksAudio, listOf } from "../../lib/reasons";
+import { asksAudio, listOf, otherEpisodes } from "../../lib/reasons";
 import { stoppedAt } from "./todo-order";
 import { stopOf, watchRelaunch } from "./relaunch-watch";
 import { followReplacement } from "./replace-watch";
 import { keepAsked } from "../../lib/asked-outcomes";
 
 /** What a person answers. */
-type Answer = "keep" | "replace";
+type Answer = "keep" | "replace" | "leave";
 
 /**
  * Sends an answer, and says what became of it.
@@ -43,7 +45,7 @@ async function sendAnswer(
     if (answered === HELD) return void toast?.show({ message: say(answer + "Held") });
     const queued = (answered as { queued: boolean } | undefined)?.queued === true;
     toast?.show({ message: queued ? say(answer + "Queued") : say(answer + "Asked") });
-    if (answer === "keep") {
+    if (answer !== "replace") {
       watchRelaunch(client, journeyId, before === undefined ? asked : (stoppedAt(before) ?? asked), before?.title ?? subject, before);
       const ladderId = before === undefined ? journeyId : (ladderIdOf(before) ?? journeyId);
       await client.refetchQueries({ queryKey: ["/api/v1/acquisition/journeys", ladderId] });
@@ -86,6 +88,7 @@ async function confirmReplace(client: QueryClient, subject: string, journeyId: s
     heading: say("replaceHeading", { title: subject }),
     body: [
       line(episodes === "" ? say("replaceFiles") : say("replaceEpisodes", { episodes })),
+      ...(otherEpisodes(reason) ? [line(say("replaceOthers"))] : []),
       line(say("replaceNext", { release: String(reason?.params.release ?? subject) })),
     ],
     actions: [
@@ -96,12 +99,13 @@ async function confirmReplace(client: QueryClient, subject: string, journeyId: s
 }
 
 /**
- * Declares the two answers to the tap registry.
+ * Declares the answers to the tap registry.
  *
  * @param client The cache the surfaces read.
  */
 export function installAudioVerbs(client: QueryClient): void {
   // EACH HANDS ITS PROMISE BACK: the control tapped is held until the server answered (`runVerb`).
   registerVerb("audio-keep", (subject, element) => sendAnswer(client, "keep", subject, idOn(element, "journeyId"), null));
+  registerVerb("audio-leave", (subject, element) => sendAnswer(client, "leave", subject, idOn(element, "journeyId"), null));
   registerVerb("audio-replace", (subject, element) => confirmReplace(client, subject, idOn(element, "journeyId")));
 }

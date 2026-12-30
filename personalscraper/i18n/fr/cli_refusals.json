@@ -160,7 +160,7 @@
     "running": "Ce parcours est en cours : il s'abandonne une fois arrêté.",
     "not_filed": "Ce média n'est pas rangé dans la bibliothèque : c'est son dossier du staging qui s'écarte.",
     "year_not_awaited": "Ce parcours n'attend pas d'année : une autre cause le bloque, ou il a repris.",
-    "audio_not_awaited": "Ce parcours ne pose aucune question sur sa bande son, ou n'en pose plus.",
+    "audio_not_awaited": "Ce parcours ne pose aucune question sur ses fichiers, ou n'en pose plus.",
     "nothing_to_confirm": "Plex ne montre aucun élément pour le dossier de ce parcours : il n'y a pas de match à confirmer."
   },
   "tunnel": {

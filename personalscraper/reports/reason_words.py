@@ -31,7 +31,11 @@ _CAUSE_GROUPS = {
     StepReasonCode.SCRAPE_IMAGE_MISSING: "imageCause",
     StepReasonCode.SCRAPE_IMAGE_STAND_IN: "imageCause",
     StepReasonCode.TRAILERS_MISSING: "trailerCause",
+    StepReasonCode.VERIFY_VIDEO_BROKEN: "videoDamage",
 }
+
+#: The ending of the key a code takes where its reason says something of the library's copy (``held``).
+_HELD_ENDINGS = {StepReasonCode.DISPATCH_SHORTER_KEPT: "Damaged", StepReasonCode.VERIFY_VIDEO_BROKEN: "Held"}
 
 #: The codes naming one image, by its part.
 _IMAGE_CODES = frozenset(
@@ -186,6 +190,8 @@ def reason_in_words(reason: StepReason) -> str:
         values["errorClassSaid"] = _error_class_in_words(reason.params.get("errorClass"))
     if reason.code is StepReasonCode.SCRAPE_SCRAPED:
         values["found"] = _found_in_words(reason.params)
+    if "held" in reason.params and (ending := _HELD_ENDINGS.get(reason.code)) is not None:
+        return t(f"{NAMESPACE}.{reason.code}{ending}", **values)
     if reason.code is StepReasonCode.TRAILERS_MISSING:
         return _trailer_in_words(reason, values)
     return t_code(NAMESPACE, reason.code, **values)

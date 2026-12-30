@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.commands.library.doctor import CheckStatus, _check_short_works
+from personalscraper.commands.library.doctor import CheckStatus, _check_empty_parts, _check_short_works
 from personalscraper.indexer.db import apply_migrations
-from personalscraper.indexer.short_works import short_works
+from personalscraper.indexer.short_works import _VIDEOS, short_works, with_empty_parts
 from tests.indexer.test_enrich_optimizations import MIGRATIONS_DIR
 
 
@@ -161,3 +161,24 @@ def test_a_whole_library_is_ok_and_an_old_database_is_skipped(index: sqlite3.Con
     old = sqlite3.connect(":memory:")
     assert _check_short_works(old).status is CheckStatus.SKIP
     old.close()
+
+
+def test_the_videos_with_an_empty_part_are_named_only_when_asked(index: sqlite3.Connection, tmp_path: Path) -> None:
+    """Every one of them, and what could not be read is counted; the files stay as they are."""
+    for number in (1, 2, 3):
+        film = _item(index, "movie", f"Film {number}")
+        release = _insert(index, "media_release", item_id=film)
+        _video(index, f"Film {number}", f"film {number}.mkv", 90, release)
+    held = [Path(mount) / below / name for mount, below, name in index.execute(_VIDEOS)]
+    block = 1024 * 1024
+    for one in held:
+        one.parent.mkdir(parents=True, exist_ok=True)
+        one.write_bytes(b"\7" * 4 * block)
+    held[0].write_bytes(b"\7" * 2 * block + bytes(block) + b"\7" * block)
+    held[1].unlink()
+
+    assert _check_empty_parts(index, read_videos=False).status is CheckStatus.SKIP
+    said = _check_empty_parts(index, read_videos=True)
+    assert (said.status, said.count, said.detail) == (CheckStatus.WARN, 1, str(held[0]))
+    assert with_empty_parts(index) == ([held[0]], 1)
+    assert held[0].stat().st_size == 4 * block

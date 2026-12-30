@@ -47,6 +47,7 @@ const ACTS: Readonly<Record<string, Asked>> = {
   "journey-year": PILOT,
   "audio-keep": PILOT,
   "audio-replace": PILOT,
+  "audio-leave": PILOT,
   // « closure-seen » is NOT here: the account's own seen mark on a closed tunnel is a
   // session write, offered to any signed-in account as the server serves it (K4b-G11).
   "journey-rescrape": PILOT,

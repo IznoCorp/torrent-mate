@@ -62,7 +62,7 @@ from personalscraper.app.supervisor.model import (
     TunnelJob,
 )
 from personalscraper.app.supervisor.service import ANSWERS, RequesterLookup, RunAsked
-from personalscraper.app.tunnels.blocks import is_folder_lost, is_no_medium, stopped_on_archives
+from personalscraper.app.tunnels.blocks import is_folder_lost, is_no_medium, stopped_on_archives, waits_for_its_size
 from personalscraper.app.tunnels.closures import held_folder
 from personalscraper.app.tunnels.events import (
     TunnelBlocked,
@@ -99,6 +99,8 @@ from personalscraper.app.tunnels.real_audio import (
     AudioAnswer,
     answer_details,
     awaits_audio,
+    may_keep,
+    may_leave,
     may_look_again,
 )
 from personalscraper.app.tunnels.staged_contents import same_stop
@@ -453,7 +455,7 @@ class TunnelService:
         The watch reads the blocked tunnels, then probes, which can wait out a dead service's
         timeouts: meanwhile the tunnel may have been resumed by hand, run and blocked again. Under
         one transaction, the stored block is compared to the one seen — its cause, its time, still
-        ``resumes`` auto — and the tunnel resumed only when they are the same block.
+        ``resumes`` auto, or waiting for a video to be whole — and the tunnel resumed only when they are the same block.
 
         Args:
             actor: Who asks: the lift watch, as the system.
@@ -473,7 +475,7 @@ class TunnelService:
                 tunnel.state is TunnelState.BLOCKED
                 and tunnel.block_reason is seen.block_reason
                 and tunnel.blocked_since == seen.blocked_since
-                and tunnel.resumes is Resumes.AUTO
+                and (tunnel.resumes is Resumes.AUTO or waits_for_its_size(tunnel))
             )
             if not same:
                 log.info(
@@ -565,7 +567,8 @@ class TunnelService:
         """Keep a person's answer about files without the audio asked, and send the journey on.
 
         Its verification does what is answered, under the medium's lock: the files go on, or they are set aside and the
-        request goes back to the search without this release, a search of it asked at once in the actor's name.
+        request goes back to the search without this release, a search of it asked at once in the actor's name; or the
+        broken episodes of a pack alone are set aside, and its others go on.
 
         Args:
             actor: Who asks; as for :meth:`requeue`.
@@ -578,7 +581,7 @@ class TunnelService:
         Raises:
             TunnelNotFound: No such tunnel.
             JourneyEnded: The tunnel has ended.
-            AudioNotAwaited: It waits on no such answer, or its request is closed and another release cannot be asked.
+            AudioNotAwaited: It waits on no such answer, or its question does not offer that one.
             AppForbidden: ``right.missing`` for a tunnel not its own, before anything moves.
         """
         self._authorise_target(actor, tunnel_id)
@@ -586,7 +589,12 @@ class TunnelService:
             tunnel = self._read(tunnel_id)
             if tunnel.state in _ENDED:
                 raise JourneyEnded(f"audio of tunnel {tunnel_id} refused: it is {tunnel.state}")
-            if not awaits_audio(tunnel) or (answer is AudioAnswer.REPLACE and not may_look_again(tunnel)):
+            offered = {
+                AudioAnswer.KEEP: may_keep,
+                AudioAnswer.REPLACE: may_look_again,
+                AudioAnswer.LEAVE: may_leave,
+            }
+            if not awaits_audio(tunnel) or not offered[answer](tunnel):
                 raise AudioNotAwaited(f"audio of tunnel {tunnel_id} refused: it waits on no such answer")
             # KEPT IN THE BLOCK THE RESUME LIFTS: the trace of the answer beside the question.
             tunnel.block_details = {**tunnel.block_details, **answer_details(answer, str(actor.account_id))}
@@ -799,13 +807,14 @@ class TunnelService:
 
     @requires("abandonJourney")
     def abandon_filed(self, actor: Actor, tunnel_id: TunnelId) -> Tunnel:
-        """End a tunnel whose medium is filed, not found, or no medium: nothing on disk moves (DOIT-7).
+        """End a tunnel whose medium is filed, not found, no medium or not copied yet: nothing on disk moves (DOIT-7).
 
         The journey verb of a card Plex shows no item for, of one whose folder nothing proves since a step was cut
-        short (it has no folder to set aside), and of one that carries neither a film nor a show, which stays where
-        it is. Its card leaves « À traiter ». A medium still in the staging is
-        refused: it is abandoned by its folder (:meth:`abandon`, through ``discardStagedMedia``), which quarantines
-        it. The other journeys that lost the same folder end with it: one card said them all.
+        short (it has no folder to set aside), of one that carries neither a film nor a show, which stays where it is,
+        and of one held before its copy, whose torrent stays in the client. Its card leaves « À traiter ». A medium
+        still in the staging is refused: it is abandoned by its folder (:meth:`abandon`, through
+        ``discardStagedMedia``), which quarantines it. The other journeys that lost the same folder end with it: one
+        card said them all.
 
         Args:
             actor: Who asks.
@@ -818,7 +827,7 @@ class TunnelService:
             TunnelNotFound: No such tunnel.
             JourneyEnded: The tunnel has ended.
             JourneyRunning: Its worker is on it, or its request is admitted.
-            JourneyNotFiled: Its medium is not filed, its folder is not lost, and it is a medium.
+            JourneyNotFiled: Its medium is in the staging, or still to be copied there.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
         seen = self._store.tunnels.get(tunnel_id)
@@ -852,7 +861,7 @@ class TunnelService:
             TunnelNotFound: No such tunnel.
             JourneyEnded: ``filed_only``, and the tunnel has ended.
             JourneyRunning: Its worker is on it, or its request is admitted.
-            JourneyNotFiled: ``filed_only``, and its medium is neither filed nor lost, and is one.
+            JourneyNotFiled: ``filed_only``, and its medium is in the staging, or still to be copied there.
             IllegalMove: The tunnel has ended.
         """
         now = self._clock()
@@ -864,7 +873,9 @@ class TunnelService:
             # A request admitted is a worker on its way to the tunnel, even before its first rung moves it.
             if runs(tunnel, requests):
                 raise JourneyRunning(f"abandon of tunnel {tunnel_id} refused: it is running")
-            if filed_only and not (tunnel.filed or is_folder_lost(tunnel) or is_no_medium(tunnel)):
+            # Held before its copy, it has nothing in the staging either: its torrent stays as it is.
+            nothing_staged = is_folder_lost(tunnel) or is_no_medium(tunnel) or waits_for_its_size(tunnel)
+            if filed_only and not (tunnel.filed or nothing_staged):
                 raise JourneyNotFiled(f"abandon of tunnel {tunnel_id} refused: its medium is not filed")
             for request in requests:
                 request.abandon(now)

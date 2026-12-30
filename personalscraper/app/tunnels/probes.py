@@ -217,6 +217,29 @@ class EngineLiftProbes:
             min_free_staging_gb=float(self._config.thresholds.min_free_space_staging_gb),
         )
 
+    def whole(self, info_hash: str) -> bool:
+        """Say whether a torrent is complete and its videos proven to have the sizes the client gives them.
+
+        A client that checks the files again lists none as whole: its silence is no proof, and the ingest would refuse
+        a torrent not completed for good.
+
+        Args:
+            info_hash: The torrent.
+
+        Returns:
+            Whether they do; ``False`` too for a torrent not completed, or whose files are not listed or not there.
+        """
+        from personalscraper.ingest.ingest import videos_proven_whole  # noqa: PLC0415 — the engine loads lazily
+
+        client = self._client
+        if client is None:
+            return False
+        torrent = next((one for one in client.get_completed() if one.hash == info_hash), None)
+        # Checked again, a torrent may still be listed among the completed: its progress says it is not.
+        if torrent is None or torrent.progress < 1:
+            return False
+        return videos_proven_whole(client, info_hash, client.get_content_path(torrent))
+
     def ratio_floor(self, tracker: str | None) -> float:
         """Read the ratio floor the config holds now for a torrent of a tracker.
 

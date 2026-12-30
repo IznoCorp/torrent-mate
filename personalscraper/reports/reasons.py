@@ -57,6 +57,7 @@ class StepReasonCode(StrEnum):
     INGEST_TRANSFER_REFUSED = "step.ingest.transfer_refused"  # name, path: the place taken or the file not verified
     INGEST_SYMLINK_REFUSED = "step.ingest.symlink_refused"  # name, path, kind: a link refused, LinkKind
     INGEST_DEST_COLLISION = "step.ingest.dest_collision"  # name, source, dest, path: a copy that does not match
+    INGEST_SIZE_DIFFERS = "step.ingest.size_differs"  # name, file: a video cut in the download, waited for
     INGEST_SOURCE_LEFT = "step.ingest.source_left"  # name, path: the verified move could not remove its source
     INGEST_ITEM_FAILED = "step.ingest.item_failed"  # name, errorClass
     INGEST_ABORTED = "step.ingest.aborted"  # count, errorClass
@@ -191,6 +192,7 @@ class StepReasonCode(StrEnum):
     VERIFY_BLOCKED = "step.verify.blocked"  # name, checks: list of check names
     # name, release, accepted: the audio tiers asked, found: the languages held, episodes: those concerned (none for a
     # film), request: why no other release can be looked for
+    VERIFY_VIDEO_BROKEN = "step.verify.video_broken"  # name, release, episodes, request, others, cause, held
     VERIFY_AUDIO_MISSING = "step.verify.audio_missing"  # name, release, accepted, found, episodes, request
 
     # The cause: ``refused`` (YouTube refuses this machine), ``none`` (nothing found), ``unanswered``, ``waiting``
@@ -218,7 +220,7 @@ class StepReasonCode(StrEnum):
     # The one of the two copies that could not be read to its end. Both files stay.
     DISPATCH_LENGTH_UNREAD = "step.dispatch.length_unread"  # name, file, cause: which copy, and why
     # The lengths in minutes. Both files stay.
-    DISPATCH_SHORTER_KEPT = "step.dispatch.shorter_kept"  # name, file: the library's, minutes, expected: its length
+    DISPATCH_SHORTER_KEPT = "step.dispatch.shorter_kept"  # name, file: the library's, minutes, expected, held: damaged
     DISPATCH_MERGE_LANDING_KEPT = "step.dispatch.merge_landing_kept"  # name, path: the folder holding a landing
     DISPATCH_FOLDER_UNLISTED = "step.dispatch.folder_unlisted"  # name, path: a folder that cannot be listed whole
     DISPATCH_EXISTING_COPY_UNKNOWN = "step.dispatch.existing_copy_unknown"  # name, disk
@@ -257,6 +259,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.INGEST_TRANSFER_REFUSED,
         StepReasonCode.INGEST_SYMLINK_REFUSED,
         StepReasonCode.INGEST_DEST_COLLISION,
+        StepReasonCode.INGEST_SIZE_DIFFERS,
         StepReasonCode.INGEST_SOURCE_LEFT,
         StepReasonCode.INGEST_ITEM_FAILED,
         StepReasonCode.INGEST_ABORTED,
@@ -335,6 +338,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.ENFORCE_COLLISION_KEPT,
         StepReasonCode.ENFORCE_INCOHERENT,
         StepReasonCode.VERIFY_BLOCKED,
+        StepReasonCode.VERIFY_VIDEO_BROKEN,
         StepReasonCode.VERIFY_AUDIO_MISSING,
         StepReasonCode.TRAILERS_STATE_LOCKED,
         StepReasonCode.TRAILERS_STATE_WRITE_FAILED,

@@ -85,6 +85,7 @@ def test_doctor_clean_db_overall_ok(tmp_path, test_config) -> None:
         "canonical_provider_populated",
         "phantom_paths",
         "short_works",
+        "empty_parts",
         "acquire_quarantine",
         "videos_without_tracks",
     }
@@ -93,6 +94,18 @@ def test_doctor_clean_db_overall_ok(tmp_path, test_config) -> None:
         chk = _get_check(data, name)
         assert chk is not None
         assert chk["status"] != "fail", f"Check '{name}' FAIL on clean DB: {chk}"
+
+
+def test_doctor_reads_the_videos_only_when_asked(tmp_path, test_config) -> None:
+    """``--read-videos`` reaches the check, which is skipped without it."""
+    cfg = make_test_config_with_db(test_config, make_synthetic_db(tmp_path))
+    said = []
+    for asked in ([], ["--read-videos"]):
+        with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
+            result = run_cli(["--format", "json", "library-doctor", *asked])
+        said.append(_get_check(json_from_result(result, source_attr="stdout"), "empty_parts")["status"])
+
+    assert said == ["skip", "ok"]
 
 
 # ── 2. Realistic scenarios ────────────────────────────────────────────────────
@@ -339,11 +352,11 @@ def test_doctor_json_schema_valid(tmp_path, test_config) -> None:
     assert result.exit_code == 0
     data = assert_json_schema(result, required_keys=["overall_status", "checks", "elapsed_s"])
     assert isinstance(data["checks"], list)
-    # 16 checks: the 11 core health checks (index_outbox_failed included) + the
+    # 17 checks: the 11 core health checks (index_outbox_failed included) + the
     # proactive nfo_missing check (lib-fold Phase 5, DESIGN decision #3) + the
     # acquire store's quarantine (row 696) + the filings the library was not told of + the videos with no track read +
-    # the videos far shorter than their work.
-    assert len(data["checks"]) == 16
+    # the videos far shorter than their work + those with an empty part.
+    assert len(data["checks"]) == 17
 
 
 def test_doctor_error_exits_nonzero(test_config) -> None:

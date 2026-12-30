@@ -8,6 +8,7 @@ staging_dir is passed explicitly from Config.paths; Settings no longer
 carries disk paths.
 """
 
+import sqlite3
 from dataclasses import asdict
 from pathlib import Path
 
@@ -18,7 +19,8 @@ from personalscraper.core.delete_permit import AllowAllPermit, DeletePermit, See
 from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite import refuse_newer_schema
-from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort
+from personalscraper.dispatch._types import DispatchError, DispatchResult, ExistingCopyUnknown, FilingPrecedencePort
+from personalscraper.dispatch._whole import replacing
 from personalscraper.dispatch.crash_recovery import (
     DryRunPolicy,
     RootKind,
@@ -311,6 +313,35 @@ def dispatch_one(
     return result
 
 
+def replacing_library_videos(
+    staged: Path, settings: Settings, config: "Config", *, event_bus: EventBus
+) -> frozenset[Path]:
+    """The videos of a staged medium a filing would put in the place of library ones, looked for as the filing does.
+
+    Args:
+        staged: The staged medium's folder.
+        settings: Pipeline configuration.
+        config: Config with the disk layout and the indexer database.
+        event_bus: The bus of the index's own warnings.
+
+    Returns:
+        Them, by path below the folder; none where nothing can tell: the filing itself then refuses.
+    """
+    index_path = config.indexer.db_path
+    assert index_path is not None, "indexer.db_path must be resolved"
+    show = (staged / "tvshow.nfo").is_file()
+    try:
+        with MediaIndex(index_path, config=config, auto_rebuild=False, event_bus=event_bus) as index:
+            dispatcher = Dispatcher(config=config, settings=settings, index=index, dry_run=True, event_bus=event_bus)
+            held = dispatcher._resolve_existing_on_filesystem(
+                staged.name, "tvshow" if show else "movie", media_dir=staged
+            )
+        return frozenset() if held is None else replacing(staged, Path(held.path), show=show)
+    except (ExistingCopyUnknown, DispatchError, OSError, sqlite3.Error) as exc:
+        log.warning("dispatch.held_copy_unread", staged=str(staged), error=str(exc))
+        return frozenset()
+
+
 def _build_dispatch_details(results: list[DispatchResult]) -> DispatchDetails:
     """Build the typed :class:`DispatchDetails` payload from dispatch results.
 
@@ -421,8 +452,6 @@ def _drain_dispatch_outbox(config: Config) -> None:
     Args:
         config: Validated Config with a resolved ``indexer.db_path``.
     """
-    import sqlite3
-
     from personalscraper.indexer.db import _apply_pragmas
     from personalscraper.indexer.outbox._drain import drain_if_present
     from personalscraper.indexer.repos.disk_repo import update_merkle_root
@@ -466,8 +495,6 @@ def _enrich_after_dispatch(config: Config, results: list[DispatchResult], *, eve
             ``scan`` call so its breaker emits + ``LibraryScanCompleted``
             event reach subscribers (Sub-phase 5.2).
     """
-    import sqlite3
-
     from personalscraper.indexer.db import _apply_pragmas
     from personalscraper.indexer.repos import disk_repo
     from personalscraper.indexer.scanner import ScanMode, ScanRequest, scan_with

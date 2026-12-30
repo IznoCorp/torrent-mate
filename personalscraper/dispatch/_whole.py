@@ -24,14 +24,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path, is_trailer_path
-from personalscraper.core.video_length import played_minutes, video_minutes
+from personalscraper.core.video_length import LIBRARY_BLOCKS, empty_part, played_minutes, video_minutes
 from personalscraper.core.whole_work import Doubt, doubt_of, is_named_part, part_suffix, same_parts
 from personalscraper.dispatch._types import GuardVeto
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import film_runtime
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 
-__all__ = ["shorter_merge", "shorter_replace"]
+__all__ = ["replacing", "shorter_merge", "shorter_replace"]
 
 log = get_logger("dispatcher.whole")
 
@@ -112,6 +112,8 @@ def _veto(staged: Path, doubt: Doubt, arriving: Path, held: Path, new: float | N
         **{"name": staged.name, "file": held.name},
         **{"minutes": max(1, round(new)), "expected": max(1, round(old))},
     }
+    if empty_part(held, blocks=LIBRARY_BLOCKS):  # neither is whole: another version is what is needed
+        params["held"] = "damaged"
     return GuardVeto(
         f"Not filed: what arrives is much shorter than {held.name} ({params['minutes']} min against "
         f"{params['expected']})",
@@ -230,15 +232,15 @@ def _expected(episodes: frozenset[_Episode], rivals: Sequence[tuple[_Work, float
     return sum(known) / len(known) * len(episodes) if known else 0.0
 
 
-def shorter_merge(staging_dir: Path, target_dir: Path) -> GuardVeto | None:
-    """Refuse a show's merge when one of its videos is not known to be as whole as what it would destroy.
+def _rivalries(staging_dir: Path, target_dir: Path) -> list[tuple[_Work, list[_Work]]]:
+    """Tell which arriving episode files take the place of library ones.
 
     Args:
         staging_dir: The staged show.
         target_dir: The library folder the merge would write into.
 
     Returns:
-        The refusal, of the first such video; ``None`` when the merge may proceed.
+        Each such work with those it takes the place of.
     """
     from personalscraper.dispatch._item import (  # noqa: PLC0415 — as above
         _covered_episodes,
@@ -251,7 +253,7 @@ def shorter_merge(staging_dir: Path, target_dir: Path) -> GuardVeto | None:
     leave = unplaced_entries(staging_dir)
     destroyed, _ = _merge_impact(staging_dir, target_dir, leave)
     if not destroyed:
-        return None
+        return []
     below = [one.relative_to(staging_dir) for one in sorted(staging_dir.rglob("*")) if one.is_file()]
     arriving = [staging_dir / one for one in below if _is_library_content(one) and not is_unplaced(one, leave)]
     brought: frozenset[_Episode] = frozenset().union(*map(_episodes_in, arriving))
@@ -274,10 +276,21 @@ def shorter_merge(staging_dir: Path, target_dir: Path) -> GuardVeto | None:
             and not may_be_another_special(at.name, held_at.name)
         )
 
-    for new in _works(arriving):
-        rivals = [old for old in going if takes_the_place(new, old)]
-        if not rivals:
-            continue
+    met = ((new, [old for old in going if takes_the_place(new, old)]) for new in _works(arriving))
+    return [(new, rivals) for new, rivals in met if rivals]
+
+
+def shorter_merge(staging_dir: Path, target_dir: Path) -> GuardVeto | None:
+    """Refuse a show's merge when one of its videos is not known to be as whole as what it would destroy.
+
+    Args:
+        staging_dir: The staged show.
+        target_dir: The library folder the merge would write into.
+
+    Returns:
+        The refusal, of the first such video; ``None`` when the merge may proceed.
+    """
+    for new, rivals in _rivalries(staging_dir, target_dir):
         first, held = new.files[0], [one for old in rivals for one in old.files]
         length = _together(new.files, played_minutes)
         expected = _expected(new.episodes, [(old, _together(old.files, video_minutes)) for old in rivals])
@@ -287,3 +300,24 @@ def shorter_merge(staging_dir: Path, target_dir: Path) -> GuardVeto | None:
         if doubt is not None:
             return _veto(staging_dir, doubt, first, held[0], length, expected)
     return None
+
+
+def replacing(staging_dir: Path, target_dir: Path, *, show: bool) -> frozenset[Path]:
+    """The arriving videos that take the place of library ones: a broken one among them is never filed.
+
+    Args:
+        staging_dir: The staged medium.
+        target_dir: Its library folder.
+        show: Whether it is a show.
+
+    Returns:
+        Them, by path below the staged folder.
+
+    Raises:
+        OSError: A folder cannot be listed.
+    """
+    if show:
+        videos = [one for new, _ in _rivalries(staging_dir, target_dir) for one in new.files]
+    else:
+        videos = _films_in(staging_dir) if _films_in(target_dir) else []
+    return frozenset(one.relative_to(staging_dir) for one in videos)

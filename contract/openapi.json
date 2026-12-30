@@ -4183,7 +4183,7 @@
           }
         ],
         "x-unseeded": "an acknowledgement: the answer is applied by the journey, at its verification",
-        "description": "the answer to a journey whose verification read the files and found, for certain, none of the audio its request accepts (`failedReason.code` `step.verify.audio_missing`). `keep` files them as they are. `replace` sets this release's files aside in the quarantine, puts the request back to wait on a search and excludes this release from it; once they are set aside, the search `searchForFollow` asks is asked by the same service in the caller's name, and the journey's lifted block says in `search` which run it is, or why none started. That run is followed as that operation's is. Of a season held in one release, only the episodes named are set aside and asked again, the others are filed. The torrent, and what it owes its tracker, are not touched. `replace` is refused where `failedReason.params.request` says why no other release can be looked for: `closed`, the request is over; `shared`, several releases may have brought the file and nothing says which; `given_up`, one of the season's episodes is no longer awaited; `unnumbered`, nothing says the episode of one of its files. Any other journey is refused 409 `journey.audio_not_awaited`",
+        "description": "the answer to a journey whose verification read the files and found, for certain, none of the audio its request accepts (`failedReason.code` `step.verify.audio_missing`), or a video that is empty, unreadable or cut short (`step.verify.video_broken`, asked of a release added by hand too). `keep` files them as they are: refused where `failedReason.params.held` says that the library holds the work of a broken video, which never takes its place. A release that raises both questions is asked the second once the first is answered, and nothing moves before both are. `replace` sets this release's files aside in the quarantine, puts the request back to wait on a search and excludes this release from it; once they are set aside, the search `searchForFollow` asks is asked by the same service in the caller's name, and the journey's lifted block says in `search` which run it is, or why none started. That run is followed as that operation's is. Of a season held in one release, only the episodes named are set aside and asked again, the others are filed. `leave` sets the broken episodes of a pack aside in the quarantine and files its others, no search being asked: taken where `failedReason.params` names `others`, how many they are, and a `request` that says why no other release can be looked for. The torrent, and what it owes its tracker, are not touched. `replace` is refused where `failedReason.params.request` says why no other release can be looked for: `closed`, the request is over; `shared`, several releases may have brought the file and nothing says which; `given_up`, one of the season's episodes is no longer awaited; `unnumbered`, nothing says the episode of one of its files. Any other journey is refused 409 `journey.audio_not_awaited`",
         "requestBody": {
           "required": true,
           "content": {
@@ -4195,9 +4195,10 @@
                     "type": "string",
                     "enum": [
                       "keep",
-                      "replace"
+                      "replace",
+                      "leave"
                     ],
-                    "description": "file it as it is, or set it aside and look for another release"
+                    "description": "file it as it is, set it aside and look for another release, or file the others of its pack without it"
                   }
                 },
                 "required": [
@@ -7510,7 +7511,7 @@
         "operationId": "abandonJourney",
         "x-rights": "pipeline.control",
         "summary": "Abandon one journey whose medium is filed, is not found, or is no medium: its tunnel ends, nothing on disk moves",
-        "description": "« Abandonner » on a card Plex shows no item for (the operator, 2026-11-30; DOIT-7): « Corriger » is refused while Plex shows nothing and `requeueJourney` blocks again when nothing changed. The journey's tunnel ends, an ask still queued for it given up, and its card leaves « À traiter ». NOTHING ON DISK MOVES: the medium stays filed where it is, nothing is quarantined nor deleted, and of a medium filed no other release is asked for and the follow is left as it is. Asked too of a journey stopped on `step.folder_lost`: its folder is not found since a step was cut short, so there is none to set aside; it ends with the others that lost the same folder, and a folder still in the staging stays there. Asked too of a journey stopped on `step.not_a_medium`: what it carries is neither a film nor a show, and stays where it is. In both cases the acquisition the release answered goes back to the search with that release excluded; the replacement of a film the library holds ends instead. Any other journey, ended or with its medium in the staging, is refused 409 — a medium still in the staging is abandoned by `discardStagedMedia`, which quarantines its folder. While its Plex check runs, 202: the act waits its turn. The interface asks it after a confirmation that names the medium.",
+        "description": "« Abandonner » on a card Plex shows no item for (the operator, 2026-11-30; DOIT-7): « Corriger » is refused while Plex shows nothing and `requeueJourney` blocks again when nothing changed. The journey's tunnel ends, an ask still queued for it given up, and its card leaves « À traiter ». NOTHING ON DISK MOVES: the medium stays filed where it is, nothing is quarantined nor deleted, and of a medium filed no other release is asked for and the follow is left as it is. Asked too of a journey stopped on `step.folder_lost`: its folder is not found since a step was cut short, so there is none to set aside; it ends with the others that lost the same folder, and a folder still in the staging stays there. Asked too of a journey stopped on `step.not_a_medium`: what it carries is neither a film nor a show, and stays where it is. Asked too of a journey stopped on `step.ingest.size_differs`: nothing of it was copied yet, and its torrent stays in the client. In these cases the acquisition the release answered goes back to the search with that release excluded; the replacement of a film the library holds ends instead. Any other journey, ended or with its medium in the staging, is refused 409 — a medium still in the staging is abandoned by `discardStagedMedia`, which quarantines its folder. While its Plex check runs, 202: the act waits its turn. The interface asks it after a confirmation that names the medium.",
         "tags": [
           "acquisition"
         ],
@@ -20797,6 +20798,7 @@
           "step.ingest.transfer_refused",
           "step.ingest.symlink_refused",
           "step.ingest.dest_collision",
+          "step.ingest.size_differs",
           "step.ingest.source_left",
           "step.ingest.item_failed",
           "step.ingest.aborted",
@@ -20914,6 +20916,7 @@
           "step.verify.valid",
           "step.verify.fixed",
           "step.verify.blocked",
+          "step.verify.video_broken",
           "step.verify.audio_missing",
           "step.trailers.missing",
           "step.trailers.state_locked",
