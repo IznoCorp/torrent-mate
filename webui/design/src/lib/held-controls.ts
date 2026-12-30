@@ -10,7 +10,7 @@
 //
 // THE PAGE IS WATCHED ONLY WHILE SOMETHING IS HELD. The control is dimmed, not disabled: it keeps the focus.
 import { followHolds, isHeld, nextRelease, TURNS } from "./one-gesture";
-import { subjectData } from "./tap-guard";
+import { subjectData, type Refusing } from "./tap-guard";
 
 /** The attribute a control wears while a tap on it would do nothing: dimmed by `styles/base.css`. */
 export const GESTURE_HELD = "data-gesture-held";
@@ -26,6 +26,21 @@ export type VerbCarriers = {
   readonly subjectOf: (element: HTMLElement) => string | null;
 };
 
+/** What the tap guard would refuse now (`tap-guard.ts`), and what draws the holds again. */
+let refusing: () => Refusing | null = () => null;
+let redraw = (): void => undefined;
+
+/**
+ * Draws as held, beside the acts held here, what the tap guard would refuse.
+ *
+ * @param read Reads the controls that would refuse a tap now.
+ * @returns What draws them again, once the reading may have changed.
+ */
+export function drawRefusing(read: () => Refusing | null): () => void {
+  refusing = read;
+  return () => redraw();
+}
+
 /**
  * Draws as held, from now on, every control whose tap would do nothing.
  *
@@ -39,7 +54,7 @@ export function installHeldControls(verbs: VerbCarriers): void {
   /** The controls that asked an act, by its subject, with what they said they act on. */
   const asked = new Map<string, { control: HTMLElement; says: string }>();
   let drawn = new Set<HTMLElement>();
-  let release = 0;
+  let again = 0;
   const watch = new MutationObserver(draw);
 
   /** What a control says it acts on, on one line. */
@@ -64,22 +79,26 @@ export function installHeldControls(verbs: VerbCarriers): void {
 
   /** Draws what is held, and looks again when the page changes or when the next hold ends. */
   function draw(): void {
-    clearTimeout(release);
-    const next = nextRelease();
+    clearTimeout(again);
+    const release = nextRelease();
+    const refused = refusing();
+    const next = release === null && refused === null ? null : Math.min(release ?? Infinity, refused?.milliseconds ?? Infinity);
     const names = [TURNS, ...verbs.names()];
-    const held = next === null ? new Set<HTMLElement>() : heldNow(names);
+    const held = release === null ? new Set<HTMLElement>() : heldNow(names);
+    for (const control of refused?.controls ?? []) held.add(control);
     for (const control of drawn) if (!held.has(control)) control.removeAttribute(GESTURE_HELD);
     for (const control of held) if (!control.hasAttribute(GESTURE_HELD)) control.setAttribute(GESTURE_HELD, "");
     drawn = held;
     if (next === null) return watch.disconnect();
     watch.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: names });
-    if (next !== Infinity) release = window.setTimeout(draw, next);
+    if (next !== Infinity) again = window.setTimeout(draw, Math.ceil(next));
   }
 
   window.addEventListener("click", (event) => {
     tapped = (event.target as Element | null)?.closest?.<HTMLElement>(PRESSED) ?? null;
     setTimeout(() => { tapped = null; }, 0);
   }, { capture: true });
+  redraw = draw;
   followHolds((subject) => {
     if (subject !== undefined && tapped !== null) asked.set(subject, { control: tapped, says: saidBy(tapped) });
     draw();

@@ -150,8 +150,8 @@ The category ids and the move rules each family follows are in [`storage.md`](st
 | `library.video.fallback_codecs` | list | `["av1"]` | Codecs accepted without a flag. |
 | `library.video.rejected_codecs` | list | `["mpeg2", "mpeg4"]` | Codecs always flagged. |
 | `library.video.preferred_resolution` | string | `1080p` | The target resolution label. |
-| `library.video.max_size_movie_gb` | float | 4.0 | The largest movie file wanted. |
-| `library.video.max_size_episode_gb` | float | 2.0 | The largest episode file wanted. |
+| `library.video.max_size_movie_gb` | float | 4.0 | Above this size, re-encoding the movie is advised; it does not limit a download (`acquire.max_film_size_gb` does). |
+| `library.video.max_size_episode_gb` | float | 2.0 | Above this size, re-encoding the episode is advised; it does not limit a download (`acquire.max_episode_size_gb` does). |
 | `library.audio.profile_priority` | list | `["multi", "vf", "vostfr", "vo"]` | The order of preference of audio profiles. |
 | `library.subtitles.required_languages` | list | `["fra"]` | Languages that must be present, as ISO 639-2/T codes (`fra`, `eng`, `jpn`; not `fre`). |
 | `library.encoding_rules[]` | list | `[]` | Overrides for specific media. |

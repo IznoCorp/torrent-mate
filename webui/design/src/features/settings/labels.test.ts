@@ -42,6 +42,20 @@ describe("the search's cadence", () => {
     });
 });
 
+describe("what only advises", () => {
+  // « Taille maximale d'un film » named the re-encoding advice and the ceiling of a download alike (dev, 2026-12-30).
+  it.each(["fr", "en"])("never shares its name with a limit of what is downloaded, in %s", async (language) => {
+    await i18next.changeLanguage(language);
+    try {
+      const named = (file: string, key: string) => settingLabels.label({ file, key, type: "number", raw: 1 }).replace(/ \(.*\)$/, "");
+      for (const [advice, ceiling] of [["max_size_movie_gb", "max_film_size_gb"], ["max_size_episode_gb", "max_episode_size_gb"]])
+        expect(named("encoding", `library.video.${advice}`)).not.toContain(named("acquire", `acquire.${ceiling}`));
+    } finally {
+      await i18next.changeLanguage("fr");
+    }
+  });
+});
+
 describe("a setting's words, in the interface's language", () => {
   it("labels and explains in English once the interface reads English", async () => {
     await i18next.changeLanguage("en");
