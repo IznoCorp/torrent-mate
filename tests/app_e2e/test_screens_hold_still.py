@@ -10,13 +10,15 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from playwright.sync_api import Browser, BrowserContext, Page, Route, expect
 
 from personalscraper.conf.models.config import Config
 from tests.app_e2e.conftest import PAGE_TIMEOUT_MS, AppServer
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Browser, BrowserContext, Page, Route
 
 pytestmark = pytest.mark.app_e2e
 
@@ -159,6 +161,8 @@ def test_a_card_keeps_its_height_at_every_step(
     test_config: Config, app_server: AppServer, signed_in_page: Page
 ) -> None:
     """A sentence, a bar and an act come and go: the card under it stays where it was, in the longer language."""
+    from playwright.sync_api import expect  # noqa: PLC0415 — absent from the jobs that run no browser
+
     with closing(sqlite3.connect(test_config.app_db_path)) as database, database:
         database.execute("UPDATE account SET language = 'fr'")
     page, queue = signed_in_page, {"takeable": [], "arrivals": [], "blocked": [], "outages": [], "lostSeeds": []}
@@ -179,6 +183,8 @@ def test_a_card_keeps_its_height_at_every_step(
 
 def test_the_sheet_opens_without_moving_what_it_drew(app_server: AppServer, signed_in_page: Page) -> None:
     """Its reads land one after the other: nothing already drawn is pushed (0.45 at 390 px before)."""
+    from playwright.sync_api import expect  # noqa: PLC0415 — absent from the jobs that run no browser
+
     page, numbers = signed_in_page, list(range(1, 9))
     seasons = [{"number": one, "episodes": 8, "airDate": "2021-01-01", "offCatalogue": []} for one in (1, 2, 3)]
     follow = {
@@ -233,6 +239,8 @@ def test_the_sheet_opens_without_moving_what_it_drew(app_server: AppServer, sign
 
 def test_a_follow_keeps_its_height_from_its_ask_to_its_downloads(app_server: AppServer, signed_in_page: Page) -> None:
     """Its line of asks and its chip change: the follow under it stays where it was."""
+    from playwright.sync_api import expect  # noqa: PLC0415 — absent from the jobs that run no browser
+
     page, follows = signed_in_page, [{}, {}]
     _answer(page, {"/acquisition/followed": follows})
     asks = {"foundNothing": 0, "allFiltered": 0, "inconclusive": 0, "notSearched": 5, "foundOthers": 0}
