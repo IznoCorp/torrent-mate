@@ -886,11 +886,30 @@ def _read_and_tell(config: Config, scopes: list[_Scope], event_bus: EventBus, bu
     return _FilesRead(read, left, exhausted[0])
 
 
-def drain_outbox(config: Config) -> None:
+def drain_and_tell(config: Config, event_bus: EventBus) -> None:
+    """Apply the changes still waiting for the index, then tell the pages that show them when there were any.
+
+    An image or a trailer obtained for a filed medium waits here, and nothing else says the index holds it.
+
+    Args:
+        config: Validated application Config.
+        event_bus: Where the pages that show the library are told to read it again.
+
+    Raises:
+        sqlite3.Error: The index cannot be read or written.
+    """
+    if applied := drain_outbox(config):
+        event_bus.emit(LibraryEpisodesCorrected(source="dispatch.post_maintenance", files=applied))
+
+
+def drain_outbox(config: Config) -> int:
     """Apply the changes still waiting for the index, when some do: those of a medium it has just learnt.
 
     Args:
         config: Validated application Config.
+
+    Returns:
+        How many were applied.
 
     Raises:
         sqlite3.Error: The index cannot be read or written.
@@ -900,12 +919,13 @@ def drain_outbox(config: Config) -> None:
 
     db_path = config.indexer.db_path
     if not isinstance(db_path, Path) or not db_path.exists():
-        return
+        return 0
     with closing(sqlite3.connect(str(db_path), isolation_level=None, check_same_thread=False)) as conn:
         refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
         _apply_pragmas(conn)
-        if conn.execute("SELECT 1 FROM index_outbox WHERE status = 'pending' LIMIT 1").fetchone() is not None:
-            drain_if_present(conn, config.indexer)
+        if conn.execute("SELECT 1 FROM index_outbox WHERE status = 'pending' LIMIT 1").fetchone() is None:
+            return 0
+        return drain_if_present(conn, config.indexer)
 
 
 def _announce_scan_skipped(event_bus: EventBus, disks: set[str], reason: ScanSkipReason) -> None:
@@ -998,12 +1018,11 @@ def run_post_dispatch_maintenance(
             _log.warning("post_maintenance_scan_exception", disk=disk, error=str(exc))
     _announce_scan_skipped(event_bus, set(scan_failures), ScanSkipReason.FAILED)
 
-    # What the filing replaced leaves the index, and the pages that show it read again: the scan's own event came
-    # before it left.
+    # What the filing replaced leaves the index.
+    retired = 0
     try:
         scanned = touched_disks - set(scan_failures)
-        if retired := _retire_replaced(config, disks=scanned, scopes=_scopes_of(config, destinations or {})):
-            event_bus.emit(LibraryEpisodesCorrected(source="dispatch.post_maintenance", files=retired))
+        retired = _retire_replaced(config, disks=scanned, scopes=_scopes_of(config, destinations or {}))
     except Exception as exc:  # noqa: BLE001 — the rows stay until the full scans have missed them
         incomplete = True
         _log.warning("post_maintenance_retire_replaced_exception", error=str(exc))
@@ -1045,6 +1064,10 @@ def run_post_dispatch_maintenance(
         _run_repair_drain(config)
     except Exception as exc:  # noqa: BLE001 — a drain failure must not fail dispatch
         _log.warning("post_maintenance_repair_drain_exception", error=str(exc))
+
+    # ONCE FOR THE WHOLE OF IT: the scans' own events came before a new medium had its files and its images, and
+    # before what it replaced left.
+    event_bus.emit(LibraryEpisodesCorrected(source="dispatch.post_maintenance", files=retired))
 
     # Print manual fallback if anything failed.
     # DESIGN Decision #2: surface manual fallback on ANY maintenance error,

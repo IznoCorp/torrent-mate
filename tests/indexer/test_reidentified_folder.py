@@ -15,6 +15,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch.post_maintenance import run_scoped_refresh
 from personalscraper.indexer.db import indexer_lock
 from personalscraper.indexer.duplicates import find_provider_id_duplicates
+from personalscraper.indexer.events import LibraryEpisodesCorrected
 from personalscraper.indexer.library_view import LibraryIndex, ListingOrder
 from personalscraper.indexer.merkle import DiskMountStatus
 from personalscraper.indexer.repos.item_repo import _ATTR_DISPATCH_PATH
@@ -469,7 +470,8 @@ def test_a_medium_an_earlier_version_left_leaves_the_library(
     _scan(config, ScanMode.full)
     db_path = config.indexer.db_path
     assert db_path is not None
-    index = OwedIndex(config, EventBus())
+    bus, seen = _pages(config)
+    index = OwedIndex(config, bus)
 
     with indexer_lock(db_path):
         index.tell()
@@ -478,9 +480,47 @@ def test_a_medium_an_earlier_version_left_leaves_the_library(
     index.tell()
     assert "79168" in _held(config)
     verified.append(DiskMountStatus.MOUNTED_AND_VERIFIED)
+    seen.clear()
     index.tell()
 
     assert _held(config) == {
         "70000": {"Gracepoint (2014)/S01E01", "Gracepoint (2014)/S01E02"},
         "79169": {"Friends (1994)/S01E01"},
     }
+    assert seen == [_held(config)], "the pages read the library again once it left"
+
+
+def _pages(config: Config) -> tuple[EventBus, list[dict[str, set[str]]]]:
+    """Read the library as an open page does: when it is told that the index holds something new.
+
+    Args:
+        config: The configuration.
+
+    Returns:
+        The bus, and what each read found.
+    """
+    bus, seen = EventBus(), list[dict[str, set[str]]]()
+    bus.subscribe(LibraryEpisodesCorrected, lambda _event: seen.append(_held(config)))
+    return bus, seen
+
+
+def test_the_list_reads_the_new_medium_of_a_correction(config: Config, mounted: list[bool]) -> None:
+    """The dev replay of 2026-12-30: the sheet said « C'est fait », the list behind it still showed the former film.
+
+    Killed by: saying it only when a file was left to read, which a folder read already has not; or before the index
+    holds the new medium, the page then keeping the former one.
+    """
+    folder = _show(config, "Friends (1994)", "79168", (1, 2))
+    _index(config, folder)
+    _nfo(folder, "70000")
+    bus, seen = _pages(config)
+    told = {"70000": {"Friends (1994)/S01E01", "Friends (1994)/S01E02"}}
+
+    with patch("personalscraper.dispatch.post_maintenance.read_filed_files"):
+        with indexer_lock(Path(str(config.indexer.db_path))):
+            refresh_corrected(config, folder, folder, "tvshow", event_bus=bus)
+        assert seen == [], "a scan holds the index: it says nothing new yet"
+
+        tell_owed(config, event_bus=bus)
+
+    assert seen == [told]

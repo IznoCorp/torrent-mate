@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -20,6 +21,7 @@ from personalscraper.dispatch.post_maintenance import (
     collect_touched_disks,
     run_post_dispatch_maintenance,
 )
+from personalscraper.indexer.events import LibraryEpisodesCorrected
 from personalscraper.models import StepReport
 from tests._doubles.write_hold import free_hold
 
@@ -637,3 +639,28 @@ def test_both_paths_route_through_single_owner_identically(test_config) -> None:
     assert set(captured_step) == set(captured_cli) == {"config", "results", "dry_run", "no_post_maintenance"}
     assert captured_step["dry_run"] == captured_cli["dry_run"]
     assert captured_step["no_post_maintenance"] == captured_cli["no_post_maintenance"]
+
+
+def test_the_pages_are_told_once_at_the_end_whatever_was_replaced(mock_config: MagicMock) -> None:
+    """A new film gets its files at the relink and its images at the drain, after the scan's own event.
+
+    Killed by: telling only when the filing replaced files, before the relink: the new film stayed out of the list.
+    """
+    done: list[str] = []
+    module = "personalscraper.dispatch.post_maintenance"
+    bus = EventBus()
+    bus.subscribe(LibraryEpisodesCorrected, lambda _event: done.append("told"))
+
+    def step(name: str, answer: object) -> Callable[..., object]:
+        """A step that says it ran."""
+        return lambda *_a, **_k: (done.append(name), answer)[1]
+
+    with (
+        patch(f"{module}._scan_disk_incremental", step("scan", 0)),
+        patch(f"{module}._run_relink", step("relink", {"linked": 1, "unmatched": 0, "errors": 0})),
+        patch(f"{module}._run_fix_season_counts", step("seasons", 0)),
+        patch(f"{module}.drain_outbox", step("images", 1)),
+    ):
+        run_post_dispatch_maintenance(mock_config, {"disk_1"}, event_bus=bus, enabled=True)
+
+    assert done == ["scan", "relink", "seasons", "images", "told"]
