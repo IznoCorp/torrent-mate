@@ -380,16 +380,14 @@ def test_a_search_asked_of_one_follow_is_made_at_once(asked: bool) -> None:
 
 @pytest.mark.parametrize(
     ("ceiling", "freeleech_only", "due"),
-    [(2.0, ["c411"], False), (1.0, ["c411"], False), (5.0, ["c411"], True), (None, ["c411"], True), (2.0, [], True)],
-    ids=["unchanged", "lowered", "raised", "lifted", "tracker-freed"],
+    [(2.0, ["c411"], False), (1.0, ["c411"], False), (5.0, ["c411"], True), (2.0, [], True)],
+    ids=["unchanged", "lowered", "raised", "tracker-freed"],
 )
-def test_a_raised_cost_limit_makes_what_it_refused_due(
-    ceiling: float | None, freeleech_only: list[str], due: bool
-) -> None:
+def test_a_raised_cost_limit_makes_what_it_refused_due(ceiling: float, freeleech_only: list[str], due: bool) -> None:
     """A row the size ceiling or the freeleech-only limit refused is searched by the next pass once it is raised.
 
     Args:
-        ceiling: The size ceiling now; the search ran under 2 GB.
+        ceiling: The size ceiling of an episode now; the search ran under 2 GB. A film's, higher, changes nothing.
         freeleech_only: The freeleech-only trackers now; the search refused one of c411's.
         due: Whether the schedule's pass searches it before its cadence.
     """
@@ -401,7 +399,7 @@ def test_a_raised_cost_limit_makes_what_it_refused_due(
     )
     item = replace(_pending_item(ENQUEUED_RECENT, last_search_at=NOW - 60), last_search_refusals=refused)
     svc, _store, orchestrator, _bus = _make_service([item])
-    svc._config.acquire = AcquireConfig(max_release_size_gb=ceiling, freeleech_only_trackers=freeleech_only)
+    svc._config.acquire = AcquireConfig(max_episode_size_gb=ceiling, freeleech_only_trackers=freeleech_only)
     orchestrator.search.return_value = SearchVerdict(disposition="not_found", outcome="no_candidates", found=0)
 
     with patch("personalscraper.acquire.service.time.time", return_value=NOW):

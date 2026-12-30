@@ -175,10 +175,10 @@ def _pass(
             else None
         ),
         bandwidth=BandwidthConfig(),
-        cost_limits=CostLimits(max_size_gb=15),
+        cost_limits=CostLimits(15, 15, 15),
     )
     config = MagicMock()
-    config.acquire = AcquireConfig(max_release_size_gb=15)
+    config.acquire = AcquireConfig(max_episode_size_gb=15, max_season_size_gb=15)
     service = AcquisitionService(
         store=store,
         orchestrator=orchestrator,

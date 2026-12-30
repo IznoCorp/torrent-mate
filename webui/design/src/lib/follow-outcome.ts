@@ -90,6 +90,21 @@ const KNOWN_CAUSES: ReadonlySet<string> =
 const countOf = (refusals: SearchRefusals, cause: string): number =>
   refusals.causes.find((one) => one.cause === cause)?.count ?? 0;
 
+/** What a request asks: each has its own size ceiling. */
+type AskedKind = NonNullable<SearchRefusals["maxReleaseSizeFor"]>;
+
+/**
+ * What the size ceiling of a search was the ceiling of.
+ *
+ * @param refusals What the search stored.
+ * @returns The kind; for a search of before the three ceilings, the one its row tells, null where it tells none.
+ */
+function askedKind(refusals: SearchRefusals): AskedKind | null {
+  if (refusals.maxReleaseSizeFor !== undefined) return refusals.maxReleaseSizeFor;
+  if (refusals.episode !== undefined) return "episode";
+  return refusals.season === undefined ? null : "season";
+}
+
 /**
  * What one cost limit of the configuration says of the releases it refused.
  *
@@ -106,7 +121,9 @@ function costSentence(refusals: SearchRefusals, cause: string, count: number, t:
   if (cause === OVER_SIZE_CAUSE) {
     const ceiling = refusals.maxReleaseSizeGigabytes;
     if (ceiling === undefined) return null;
-    return t("screens.acquisition.refused.over_size.aboveCeiling", { count, size: String(ceiling).replace(".", ",") });
+    const said = { count, size: String(ceiling).replace(".", ",") };
+    const kind = askedKind(refusals);
+    return t(kind === null ? "screens.acquisition.refused.over_size.aboveCeiling" : `screens.acquisition.refused.over_size.${kind}`, said);
   }
   if (cause === NOT_FREELEECH_CAUSE) {
     const trackers = refusals.freeleechOnlyTrackers ?? [];
@@ -161,7 +178,7 @@ function eachCause(refusals: SearchRefusals, t: TFunction): string | null {
   const explained = left.reduce((sum, one) => sum + one.count, 0);
   if (explained !== refusals.rawCount - countOf(refusals, TITLE_CAUSE)) return null;
   const parts = left.map(({ cause, count }) => {
-    if (cause in COST_SETTINGS) return costSentence(refusals, cause, count, t);
+    if (cause === OVER_SIZE_CAUSE || cause === NOT_FREELEECH_CAUSE) return costSentence(refusals, cause, count, t);
     if (!KNOWN_CAUSES.has(cause)) return null;
     // FRENCH ALONE is the common case, and says it plainly: any other set is the profile's.
     const french = cause === LANGUAGE_CAUSE && refusals.acceptedAudio.join() === "VF";
@@ -170,10 +187,11 @@ function eachCause(refusals: SearchRefusals, t: TFunction): string | null {
   return parts.includes(null) ? null : parts.join(", ");
 }
 
-// The setting each cost limit is written in, by its key in the configuration.
-const COST_SETTINGS: Readonly<Record<string, string>> = {
-  [OVER_SIZE_CAUSE]: "acquire.max_release_size_gb",
-  [NOT_FREELEECH_CAUSE]: "acquire.freeleech_only_trackers",
+// The setting each size ceiling is written in, by its key in the configuration.
+const CEILINGS: Readonly<Record<AskedKind, string>> = {
+  episode: "acquire.max_episode_size_gb",
+  movie: "acquire.max_film_size_gb",
+  season: "acquire.max_season_size_gb",
 };
 
 /**
@@ -251,7 +269,11 @@ function doorOf(
 ): { label: string; setting: string } | null {
   const reason = refusals == null ? null : reasonOf(refusals);
   if (reason?.limit === undefined || reason.is !== wanted) return null;
-  return { label: t(`screens.acquisition.costDoor.${reason.limit}`), setting: COST_SETTINGS[reason.limit] };
+  if (refusals == null || reason.limit === NOT_FREELEECH_CAUSE)
+    return { label: t("screens.acquisition.costDoor.not_freeleech"), setting: "acquire.freeleech_only_trackers" };
+  // Only a film's row tells neither season nor episode.
+  const kind = askedKind(refusals) ?? "movie";
+  return { label: t(`screens.acquisition.costDoor.over_size.${kind}`), setting: CEILINGS[kind] };
 }
 
 /**

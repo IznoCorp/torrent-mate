@@ -410,7 +410,7 @@ def test_a_pack_among_an_episode_s_answers_is_judged_by_the_season_s_own_search(
         title_resolver=lambda _item: "Test Show",
         original_language_resolver=lambda _item: "en",
         accepted_audio=frozenset({"VF"}),
-        cost_limits=CostLimits(max_size_gb=15),
+        cost_limits=CostLimits(max_episode_gb=3, max_season_gb=15),
         bandwidth=BandwidthConfig(),
     )
     row = WantedItem(media_ref=_REF, kind="episode", status="pending", enqueued_at=enqueued_at, followed_id=1, season=3)

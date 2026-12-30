@@ -585,6 +585,7 @@ def test_a_follow_serves_the_ceiling_and_the_trackers_of_a_cost_refusal(
             causes={RefusalCause.OVER_SIZE: 2, RefusalCause.NOT_FREELEECH: 1},
             accepted_audio=("VF",),
             max_release_size_gb=1.5,
+            max_release_size_for="season",
             freeleech_only_trackers=("c411",),
         )
         store.wanted.record_search_outcome(row.id, "all_filtered", 0, refusals=refused)
@@ -595,7 +596,7 @@ def test_a_follow_serves_the_ceiling_and_the_trackers_of_a_cost_refusal(
 
     assert served["causes"] == [{"cause": "over_size", "count": 2}, {"cause": "not_freeleech", "count": 1}]
     # The ceiling is stored in decimal gigabytes and served in the binary ones every size is shown in.
-    assert served["maxReleaseSizeGigabytes"] == 1.4
+    assert (served["maxReleaseSizeGigabytes"], served["maxReleaseSizeFor"]) == (1.4, "season")
     assert served["freeleechOnlyTrackers"] == ["c411"]
 
 

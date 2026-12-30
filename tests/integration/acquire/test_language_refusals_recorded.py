@@ -194,12 +194,16 @@ def test_a_search_that_takes_the_one_release_under_the_ceiling_stores_the_ceilin
             _result("Quiet.Harbour.2021.MULTi.2160p.WEB-DL.x265-NOGRP", "h2"),
             small,
         ],
-        CostLimits(max_size_gb=1.5),
+        CostLimits(max_film_gb=1.5),
     )
 
     assert (row.status, row.last_search_outcome, row.last_search_found) == ("available", "available", 1)
     assert row.last_search_refusals == SearchRefusals(
-        raw=3, causes={RefusalCause.OVER_SIZE: 2}, accepted_audio=("VF",), max_release_size_gb=1.5
+        raw=3,
+        causes={RefusalCause.OVER_SIZE: 2},
+        accepted_audio=("VF",),
+        max_release_size_gb=1.5,
+        max_release_size_for="movie",
     )
 
 
@@ -220,7 +224,7 @@ def test_a_search_whose_every_release_a_cost_limit_refuses_stores_what_the_card_
     large = replace(
         _result("Quiet.Harbour.2021.MULTi.1080p.WEB-DL.x264-NOGRP", "h1"), is_freeleech=True, freeleech_stated=True
     )
-    row = _search(store, "en", [large, counted], CostLimits(max_size_gb=1.5, freeleech_only=frozenset({"c411"})))
+    row = _search(store, "en", [large, counted], CostLimits(max_film_gb=1.5, freeleech_only=frozenset({"c411"})))
 
     assert (row.status, row.last_search_outcome) == ("pending", "all_filtered")
     assert row.last_search_refusals == SearchRefusals(
@@ -228,6 +232,7 @@ def test_a_search_whose_every_release_a_cost_limit_refuses_stores_what_the_card_
         causes={RefusalCause.OVER_SIZE: 1, RefusalCause.NOT_FREELEECH: 1},
         accepted_audio=("VF",),
         max_release_size_gb=1.5,
+        max_release_size_for="movie",
         freeleech_only_trackers=("c411",),
     )
 

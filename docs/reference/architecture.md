@@ -458,7 +458,7 @@ readings apart do not list, has its obligation withdrawn; one it holds after a f
 | --- | --- |
 | `desired.py` | `Resolution`, `QualityProfile`, `SourceCriteria`, `effective_quality` |
 | `_dedup.py`, `_filters.py` | raw search seam and dedup; hard filters |
-| `cost_limits.py`, `refusals.py` | the two cost limits (size ceiling, freeleech-only trackers); the cause each hard filter names and what a search stores of its refusals |
+| `cost_limits.py`, `refusals.py` | the cost limits (size ceilings, freeleech-only trackers); the cause each hard filter names and what a search stores of its refusals |
 | `orchestrator.py`, `_search_pass.py`, `_grab_pass.py`, `_pass_gates.py` | the passes |
 | `service.py` | `AcquisitionService`, `GrabCore`, `RunSummary` |
 | `detect.py`, `airing.py`, `cadence.py`, `catalogue.py` | what is wanted: aired-episode detection, the catalogue, the re-search cadence |
@@ -525,7 +525,7 @@ parses the language markers of the release **title** (`\b(VFF|VFQ|VFI|VF2|VOF|TR
 **The hard filters, in order** (`_filters.py`, `_screen_one`): the tracker's TMDB identifier (`identity`), a category
 that is no video (`not_video`), the medium's extras alone (`extras`), a disc image or a disc's folders (`disc`), adult content (`adult`), a cinema
 recording, by its picture or its sound (`recorded`: CAM, HDCAM, TS, HDTS, TELESYNC, TC, TELECINE, MD), the resolution floor (`resolution`), the 3D exclusion
-(`stereo_3d`), the audio (`language`), what the acquisition alone keeps to (`source`, `codec`, `track`), then the two cost limits (`cost_limits.py`): the size ceiling (`over_size`) and
+(`stereo_3d`), the audio (`language`), what the acquisition alone keeps to (`source`, `codec`, `track`), then the two cost limits (`cost_limits.py`): the size ceiling of what is asked (`over_size`) and
 the freeleech-only trackers (`not_freeleech`). Last, over what is left: a film far too small for the resolution it states
 (`too_small`: under 350 MB for a 1080p, when its other releases weigh six times that; they are those a grab could take
 now, no sharper, no remux, of the same source when there is one, so a short film is kept and one is always left). A film's
@@ -573,8 +573,10 @@ by that pass: a search it refused is searched again, and a grab reads the profil
 for a release a person picked is let go by that person's change alone (`FollowService._own_picks`), and a film still to
 come out is made due without a pass being asked.
 
-**Cost limits.** Neither is set by default. `acquire.max_release_size_gb` refuses a release above the ceiling, and one
-whose size the tracker does not state (zero). `acquire.freeleech_only_trackers` refuses, on a tracker it lists, a release
+**Cost limits.** An episode, a film and a season each have a size ceiling (`acquire.max_episode_size_gb`,
+`acquire.max_film_size_gb`, `acquire.max_season_size_gb`; `CostLimits.asked`), which refuses a release above it, and one
+whose size the tracker does not state (zero). What weighs is the whole torrent; a release that names several episodes is
+allowed an episode's for each, a season's at most. `acquire.freeleech_only_trackers` refuses, on a tracker it lists, a release
 the tracker does not state freeleech: a tracker client sets `TrackerResult.freeleech_stated` when its answer carried the
 field, and `TrackerResult.freeleech` reads `True`, `False`, or `None` when it did not say; `None` is refused (unknown is
 never free). A search they refuse whole is `all_filtered` with the cause counted: the row stays pending and is searched

@@ -1642,7 +1642,6 @@ def _build_acquisition_services(
         registry = providers.registry()
         return None if registry is None else seasons_out(ref, title, registry, today=today)
 
-    ceiling = config.acquire.max_release_size_gb
     return AcquisitionServices(
         follows=follows,
         seasons=SeasonAsk(
@@ -1709,7 +1708,8 @@ def _build_acquisition_services(
             actor_of=sessions.current_actor,
             owner=owner,
             bus=event_bus,
-            max_release_bytes=None if ceiling is None else ceiling * BYTES_PER_GIGABYTE,
+            max_film_bytes=config.acquire.max_film_size_gb * BYTES_PER_GIGABYTE,
+            max_episode_bytes=config.acquire.max_episode_size_gb * BYTES_PER_GIGABYTE,
         ),
     )
 

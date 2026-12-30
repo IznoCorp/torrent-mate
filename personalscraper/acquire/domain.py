@@ -20,7 +20,7 @@ from enum import IntEnum
 from typing import Final, Literal
 
 from personalscraper.acquire.ratio_cost import RatioCost
-from personalscraper.acquire.refusals import SearchRefusals
+from personalscraper.acquire.refusals import SearchRefusals, WantedKind
 from personalscraper.core.identity import MediaRef
 
 #: Hex digits of a release's digest kept in its handle: 64 bits, far past a collision among the few
@@ -30,7 +30,6 @@ _HANDLE_DIGEST_LENGTH: Final = 16
 #: Separates a handle's wanted row from its digest.
 RELEASE_HANDLE_SEPARATOR: Final = ":"
 
-WantedKind = Literal["movie", "episode", "season"]
 WantedStatus = Literal[
     "pending",
     "searching",
@@ -151,9 +150,9 @@ CHOSEN_RELEASE_GONE = "chosen_release_gone"
 #: an add failure, a cost limit that refuses it): the person's choice is still unmet, so the row is held as
 #: for a gone release.
 CHOSEN_RELEASE_FAILED = "chosen_release_failed"
-#: The grab reason of a person's named release that is still offered and that the size ceiling refuses
-#: (``acquire.max_release_size_gb``): it is not gone, the configuration forbids it. The row is held as for any
-#: pick that was not taken, and keeps THIS reason: the screens say which limit refused the pick.
+#: The grab reason of a person's named release that is still offered and that the size ceiling of what is
+#: asked refuses (``acquire/cost_limits.py``): it is not gone, the configuration forbids it. The row is held
+#: as for any pick that was not taken, and keeps THIS reason: the screens say which limit refused the pick.
 CHOSEN_RELEASE_OVER_SIZE = "chosen_release_over_size"
 #: The same for a release its tracker, listed freeleech-only (``acquire.freeleech_only_trackers``), does not
 #: state freeleech.

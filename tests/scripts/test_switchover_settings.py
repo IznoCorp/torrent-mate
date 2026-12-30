@@ -123,7 +123,7 @@ class Machine:
             _git(folder, "commit", "-q", "-m", "copied")
             _git(folder, "config", "user.name", "t")
             _git(folder, "config", "user.email", "t@t")
-        wanted = '{ acquire: { accepted_audio: ["VF"], max_release_size_gb: 15 } }\n'
+        wanted = '{ acquire: { accepted_audio: ["VF"], max_release_size_gb: 15, max_film_size_gb: 12 } }\n'
         (self.staging / "acquire.json5").write_text(wanted, encoding="utf-8")
         _git(self.staging, "commit", "-q", "-a", "-m", "config_edit: acquire.json5 (web-UI)")
         names = ("PLEX_TOKEN_KEYS", "PLEX_URL", "PLEX_TOKEN", "QBIT_USERNAME", "QBIT_PASSWORD", "TMDB_API_KEY")
@@ -217,7 +217,10 @@ def test_the_comparison_tells_the_kinds_apart_and_writes_nothing(
     assert machine.run() == 1  # V3X_API_KEY is missing
     printed = capsys.readouterr()
     lines = printed.out.splitlines()
-    assert "→ [carried, set in the interface] acquire.max_release_size_gb: absent ⇐ 15" in lines
+    assert "→ [carried, set in the interface] acquire.max_film_size_gb: absent ⇐ 12" in lines
+    assert any(line.startswith("  [retired, set in the interface] acquire.max_release_size_gb") for line in lines), (
+        lines
+    )
     assert "  [stays] web.port: 8710 ⇐ 8711" in lines
     assert any(line.startswith("  [stays] paths.data_dir") for line in lines)
     assert "  [asked] tracker.providers.c411.cross_seed: false ⇐ true" in lines
@@ -369,7 +372,7 @@ def test_what_was_carried_is_read_back(machine: Machine, capsys: pytest.CaptureF
     lines = capsys.readouterr().out.splitlines()
     assert "✓ tracker.providers.c411.economy.account_min_ratio: 0.8" in lines
     assert "✓ tracker.providers.c411.economy.min_ratio: absent" in lines
-    assert "✓ acquire.max_release_size_gb: 15" in lines
+    assert "✓ acquire.max_film_size_gb: 12" in lines
     assert "✓ production loads c411's account_min_ratio: 0.8" in lines
     assert any(line.startswith("5 of 5 keys carried are in") for line in lines), lines
     assert not any("priority" in line for line in lines)
@@ -386,7 +389,7 @@ def test_a_key_lost_since_is_said(machine: Machine, capsys: pytest.CaptureFixtur
     tracker, secrets = machine.prod / "tracker.json5", machine.prod_env
     if lost == "a key":
         (machine.prod / "acquire.json5").write_text('{ acquire: { accepted_audio: ["VF"] } }\n', encoding="utf-8")
-        expected = "✗ acquire.max_release_size_gb: absent, expected 15"
+        expected = "✗ acquire.max_film_size_gb: absent, expected 12"
     elif lost == "the floor":
         text = tracker.read_text(encoding="utf-8")
         assert "account_min_ratio: 0.8" in text.replace('"', "")

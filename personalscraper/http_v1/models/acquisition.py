@@ -217,6 +217,7 @@ class SearchRefusalsModel(ContractModel):
             sentence that names the language cause says what the profile accepts.
         max_release_size_gigabytes: The size ceiling the search ran under, in binary gigabytes;
             left out when no release was refused for its size.
+        max_release_size_for: What that ceiling is the ceiling of; left out with it.
         freeleech_only_trackers: The trackers whose releases were refused for not being freeleech;
             left out when none was.
         unanswered_trackers: The trackers that did not answer the search that kept a release: what they hold was
@@ -230,6 +231,7 @@ class SearchRefusalsModel(ContractModel):
     causes: list[RefusalCountModel]
     accepted_audio: list[AudioTierName]
     max_release_size_gigabytes: float | None = None
+    max_release_size_for: Literal["movie", "episode", "season"] | None = None
     freeleech_only_trackers: list[str] | None = None
     unanswered_trackers: list[str] | None = None
     season: int | None = None
@@ -257,6 +259,7 @@ class SearchRefusalsModel(ContractModel):
                     # Stored in decimal gigabytes, told in the binary ones every size of the interface is in.
                     None if refusals.max_release_size_gb is None else binary_gigabytes(refusals.max_release_size_gb),
                 ),
+                ("max_release_size_for", refusals.max_release_size_for),
                 ("freeleech_only_trackers", list(refusals.freeleech_only_trackers) or None),
                 ("unanswered_trackers", list(refusals.unanswered_trackers) or None),
                 ("season", refused.season),

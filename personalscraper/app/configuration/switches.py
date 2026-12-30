@@ -34,7 +34,14 @@ _ACQUIRE_KEY: Final = "acquire"
 #: What only a search or a grab reads, each in a process of its own that loads the files as it starts:
 #: saved, it is in force at the next pass, and no long-running process holds an older one. The search
 #: cadence is not one: the next search's date is computed by the web.
-_READ_BY_EACH_PASS: Final = ("max_release_size_gb", "freeleech_only_trackers", "accepted_audio", "bandwidth")
+_READ_BY_EACH_PASS: Final = (
+    "max_episode_size_gb",
+    "max_film_size_gb",
+    "max_season_size_gb",
+    "freeleech_only_trackers",
+    "accepted_audio",
+    "bandwidth",
+)
 
 #: The switches of each tracker's own block.
 _PROVIDER_SWITCHES: Final = ("cross_seed", "accepts_uploads")

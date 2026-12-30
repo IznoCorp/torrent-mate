@@ -88,7 +88,7 @@ from personalscraper.acquire._filters import (
 )
 from personalscraper.acquire._query import build_glued_search_query, build_search_query, search_spellings
 from personalscraper.acquire._resolve_walk import resolve_first_available
-from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits
+from personalscraper.acquire.cost_limits import NO_ASK_LIMITS, NO_COST_LIMITS, AskLimits, CostLimits
 from personalscraper.acquire.desired import ProfileOverride, held_copy_of
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_GONE,
@@ -104,7 +104,7 @@ from personalscraper.acquire.film_year import FilmYearUnresolved
 from personalscraper.acquire.held_copy import above_held, is_held_release, serving_trackers
 from personalscraper.acquire.namesake_shows import ShowJudge
 from personalscraper.acquire.profile_override import language_scored, ranking_for
-from personalscraper.acquire.refusals import TAKEN_CAUSES, RefusalCause
+from personalscraper.acquire.refusals import TAKEN_CAUSES, RefusalCause, WantedKind
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.torrent._base import TorrentLimits, category_refusal, in_sandbox, lookup_scoped, whole_hashes
 from personalscraper.api.torrent._contracts import GlobalRateLimiter, HeldCategoryReader, TorrentLimiter, TorrentLister
@@ -320,10 +320,12 @@ class _CostContext(TypedDict):
 
     Attributes:
         max_release_size_gb: The size ceiling, when it refused a release; ``None`` otherwise.
+        max_release_size_for: What it is the ceiling of.
         not_freeleech_on: The trackers the freeleech-only limit refused a release of, sorted.
     """
 
     max_release_size_gb: float | None
+    max_release_size_for: WantedKind | None
     not_freeleech_on: tuple[str, ...]
 
 
@@ -353,6 +355,7 @@ class _SearchChainResult:
         refusals: How many results each cause refused; empty on ``"no_candidates"`` when the trackers returned none.
         accepted_audio: The audio the hard filters accepted (the profile's, else the overlay's).
         max_release_size_gb: The size ceiling, when it refused a release; ``None`` otherwise.
+        max_release_size_for: What it is the ceiling of.
         not_freeleech_on: The trackers the freeleech-only limit refused a release of, sorted.
         sure: How many of the ranked releases say which film they are, the first ones (:func:`sure_first`).
         unread_cause: What kept the trackers from being read, where the exit path alone does not say it.
@@ -367,6 +370,7 @@ class _SearchChainResult:
     refusals: Mapping[RefusalCause, int] = field(default_factory=dict)
     accepted_audio: frozenset[str] = frozenset()
     max_release_size_gb: float | None = None
+    max_release_size_for: WantedKind | None = None
     not_freeleech_on: tuple[str, ...] = ()
     sure: int = 0
     unread_cause: UnreadCause | None = None
@@ -529,6 +533,8 @@ class SearchVerdict:
     """The audio the search accepted, the profile's or the overlay's: what the refusal's sentence names."""
     max_release_size_gb: float | None = None
     """The size ceiling the search ran under, when it refused a release for its size; ``None`` otherwise."""
+    max_release_size_for: WantedKind | None = None
+    """What that ceiling is the ceiling of: an episode, a film or a season."""
     not_freeleech_on: tuple[str, ...] = ()
     """The trackers whose releases the freeleech-only limit refused, sorted; empty when it refused none."""
     unread_cause: UnreadCause | None = None
@@ -570,7 +576,7 @@ def rank_candidates(
     tracker_ratio_state_of: Callable[[str], str | None] | None = None,
     original_language: str | None = None,
     accepted_audio: frozenset[str] = DEFAULT_ACCEPTED_AUDIO,
-    cost_limits: CostLimits = NO_COST_LIMITS,
+    cost_limits: AskLimits = NO_ASK_LIMITS,
     seed_time_of: Callable[[str], int | None] | None = None,
 ) -> tuple[list[TrackerResult], list[tuple[TrackerResult, int]]]:
     """Run the hard-filter → dedup → rank tail of the grab chain (DESIGN §15).
@@ -622,7 +628,7 @@ def rank_candidates(
         original_language: The medium's original language, ``None`` when unknown: the
             audio filter takes an untagged release only for a French-original medium.
         accepted_audio: The overlay's accepted audio, in force when the profile lists none.
-        cost_limits: The size ceiling and the freeleech-only trackers (``acquire/cost_limits.py``),
+        cost_limits: The size ceiling of what is asked and the freeleech-only trackers (``acquire/cost_limits.py``),
             hard filters like the others; none by default.
         seed_time_of: Tracker name → the seeding time its written rule asks, in seconds
             (:func:`personalscraper.acquire.standing.seed_time_resolver`): between two copies
@@ -1152,8 +1158,8 @@ class GrabOrchestrator:
                 is unknown, which is not French.
             accepted_audio: The overlay's ``acquire.accepted_audio``, the audio a follow
                 whose profile lists none accepts. French alone by default.
-            cost_limits: The overlay's size ceiling and freeleech-only trackers
-                (``acquire.max_release_size_gb``, ``acquire.freeleech_only_trackers``): hard
+            cost_limits: The overlay's size ceilings and freeleech-only trackers
+                (``acquire/cost_limits.py``): hard
                 filters of the search, of the grab's own choice and of a release a person
                 names. None by default.
             other_film_named_resolver: Tells, for a claimed FILM ``WantedItem`` and a release's parsed title, whether
@@ -1688,7 +1694,7 @@ class GrabOrchestrator:
                 tracker_ratio_state_of=self._tracker_ratio_state_resolver,
                 original_language=original_language,
                 accepted_audio=self._accepted_audio,
-                cost_limits=self._cost_limits,
+                cost_limits=self._cost_limits.asked(item.kind),
                 seed_time_of=self._seed_time_resolver,
             )
 
@@ -1703,7 +1709,7 @@ class GrabOrchestrator:
                 media_ref,
                 original_language=original_language,
                 accepted_audio=self._accepted_audio,
-                cost_limits=self._cost_limits,
+                cost_limits=self._cost_limits.asked(item.kind),
                 takeable=takeable_films(item.kind, self._ranking.min_seeders, exclude_hashes),
             )
             return serving_trackers(
@@ -1813,7 +1819,7 @@ class GrabOrchestrator:
                 raw_count=chosen.own_hits,
                 refusals=refusals,
                 accepted_audio=accepted_audio,
-                **self._cost_context(screened),
+                **self._cost_context(item, screened),
             )
         if not ranked:
             # A dead swarm says so, with its count (row 857): the releases the hard filters kept and the
@@ -1842,7 +1848,7 @@ class GrabOrchestrator:
                 raw_count=chosen.own_hits,
                 refusals=refusals,
                 accepted_audio=accepted_audio,
-                **self._cost_context(screened),
+                **self._cost_context(item, screened),
             )
 
         # A REPLACEMENT TAKES ONLY WHAT IS BETTER THAN THE COPY IN PLACE (row 1012): its want carries the held
@@ -1871,7 +1877,7 @@ class GrabOrchestrator:
                 raw_count=chosen.own_hits,
                 refusals=refusals,
                 accepted_audio=accepted_audio,
-                **self._cost_context(screened),
+                **self._cost_context(item, screened),
             )
 
         # A FAKE ALONE FOR ITS FILM is told by the film's length, no other release being there to compare it with. The
@@ -1944,7 +1950,7 @@ class GrabOrchestrator:
             raw_count=chosen.own_hits,
             refusals=refusals,
             accepted_audio=accepted_audio,
-            **self._cost_context(screened),
+            **self._cost_context(item, screened),
         )
 
     def _screened(
@@ -1987,7 +1993,7 @@ class GrabOrchestrator:
                 item.media_ref,
                 original_language=original_language,
                 accepted_audio=self._accepted_audio,
-                cost_limits=self._cost_limits,
+                cost_limits=self._cost_limits.asked(item.kind),
                 takeable=takeable_films(item.kind, self._ranking.min_seeders, exclude_hashes),
             )
 
@@ -2006,7 +2012,7 @@ class GrabOrchestrator:
                 item.media_ref,
                 original_language=original_language,
                 accepted_audio=self._accepted_audio,
-                cost_limits=self._cost_limits,
+                cost_limits=self._cost_limits.asked(item.kind),
             )
 
         screened = screened_under(profile)
@@ -2024,19 +2030,21 @@ class GrabOrchestrator:
         causes = {cause: count for cause, count in refusals.items() if count > 0}
         return replace(screened, refusals={**causes, RefusalCause.BETTER_OFF_PROFILE: len(better)})
 
-    def _cost_context(self, screened: Screened) -> _CostContext:
+    def _cost_context(self, item: WantedItem, screened: Screened) -> _CostContext:
         """Say what words the cost refusals of one screening: the ceiling in force, the trackers that refused.
 
         Args:
+            item: The wanted item, whose kind has its own ceiling.
             screened: The hard filters' answer over the releases found.
 
         Returns:
             The ceiling when a release was refused for its size, and the trackers the
             freeleech-only limit refused a release of; neither when no cost limit refused any.
         """
-        over_size = RefusalCause.OVER_SIZE in screened.refusals
+        over_size, asked = RefusalCause.OVER_SIZE in screened.refusals, self._cost_limits.asked(item.kind)
         return {
-            "max_release_size_gb": self._cost_limits.max_size_gb if over_size else None,
+            "max_release_size_gb": asked.max_size_gb if over_size else None,
+            "max_release_size_for": asked.kind if over_size else None,
             "not_freeleech_on": tuple(sorted(screened.not_freeleech_on)),
         }
 
@@ -2063,7 +2071,7 @@ class GrabOrchestrator:
                 item.media_ref,
                 original_language=self._original_language_of(item),
                 accepted_audio=self._accepted_audio,
-                cost_limits=self._cost_limits,
+                cost_limits=self._cost_limits.asked(item.kind),
             )
             for one in named
         }
@@ -2254,6 +2262,7 @@ class GrabOrchestrator:
             refusals=dict(result.refusals),
             accepted_audio=result.accepted_audio,
             max_release_size_gb=result.max_release_size_gb,
+            max_release_size_for=result.max_release_size_for,
             not_freeleech_on=result.not_freeleech_on,
             unread_cause=result.unread_cause or CAUSE_OF_OUTCOME.get(outcome),
             unanswered_on=result.unanswered_on,
@@ -2411,7 +2420,7 @@ class GrabOrchestrator:
                 tracker_ratio_state_of=self._tracker_ratio_state_resolver,
                 original_language=self._original_language_of(item),
                 accepted_audio=self._accepted_audio,
-                cost_limits=self._cost_limits,
+                cost_limits=self._cost_limits.asked(item.kind),
                 seed_time_of=self._seed_time_resolver,
             )
             # A person's pick meets the replacement's floor as the engine's own choice does (row 1012).

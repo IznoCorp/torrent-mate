@@ -167,7 +167,9 @@
       "schedules.enabled": "Passes scheduled by the application",
       "acquire.db_path": "Acquisitions database location",
       "acquire.accepted_audio": "Accepted soundtrack languages",
-      "acquire.max_release_size_gb": "Maximum size of a release (GB)",
+      "acquire.max_episode_size_gb": "Maximum size of an episode (GB)",
+      "acquire.max_film_size_gb": "Maximum size of a film (GB)",
+      "acquire.max_season_size_gb": "Maximum size of a season (GB)",
       "acquire.freeleech_only_trackers": "Trackers taken in freeleech only",
       "per_torrent_down": "Download cap per torrent (bytes/s)",
       "per_torrent_up": "Upload cap per torrent (bytes/s)",
@@ -461,7 +463,9 @@
       "scraper.artwork_language": "The language of the posters of films, shows and seasons. “The medium's original language”: a French poster for a French film, an American one for an American film; failing that, and for backgrounds: English, then French, then no text. A poster already in place is not replaced.",
       "acquire.db_path": "The acquisitions database. Empty: it lives in the data folder.",
       "acquire.accepted_audio": "The soundtrack a release must carry to be taken, when the quality profile sets none. Only three words are accepted: VF, French track (VF, MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH, FRENCH); VOSTFR, French subtitles; VO, original version.",
-      "acquire.max_release_size_gb": "No heavier release is taken, by the engine or when you pick one yourself. A release whose tracker states no size is refused too. In decimal gigabytes: 15 GB is 13.97 GiB, the unit sizes are shown in. Empty: no limit.",
+      "acquire.max_episode_size_gb": "No heavier release is taken for an episode, by the engine or when you pick one yourself. A release that holds several episodes is allowed that much for each, never more than a season. A release whose tracker states no size is refused too. In decimal gigabytes: 3 GB is 2.79 GiB, the unit sizes are shown in.",
+      "acquire.max_film_size_gb": "No heavier release is taken for a film, by the engine or when you pick one yourself. A release whose tracker states no size is refused too. In decimal gigabytes: 15 GB is 13.97 GiB, the unit sizes are shown in.",
+      "acquire.max_season_size_gb": "No heavier release is taken for a whole season, by the engine or when you pick one yourself. A release whose tracker states no size is refused too. In decimal gigabytes: 50 GB is 46.57 GiB, the unit sizes are shown in.",
       "acquire.freeleech_only_trackers": "On these trackers, only a release the tracker states freeleech is taken, by the engine and by hand. If the tracker says nothing, the release is refused. Write the tracker's name as the configuration holds it, c411 for instance. Empty: no tracker is limited.",
       "acquire.cadence.tiers": "The search retry steps, from the most frequent to the most spaced.",
       "tracker.providers.*.enabled": "Searches ask this tracker. Switched on without its key, it keeps the service from starting.",
@@ -2196,7 +2200,11 @@
       "blockedFoot": "Resolve →",
       "notReleasedYet": "Not released yet",
       "costDoor": {
-        "over_size": "Open the size ceiling →",
+        "over_size": {
+          "episode": "Open the maximum size of an episode →",
+          "movie": "Open the maximum size of a film →",
+          "season": "Open the maximum size of a season →"
+        },
         "not_freeleech": "Open the freeleech rule →"
       },
       "inflight": "In flight",
@@ -2322,7 +2330,13 @@
         },
         "over_size": {
           "aboveCeiling_one": "{{count}} release above the maximum size ({{size}} GiB)",
-          "aboveCeiling_other": "{{count}} releases above the maximum size ({{size}} GiB)"
+          "aboveCeiling_other": "{{count}} releases above the maximum size ({{size}} GiB)",
+          "episode_one": "{{count}} release above the maximum size of an episode ({{size}} GiB)",
+          "episode_other": "{{count}} releases above the maximum size of an episode ({{size}} GiB)",
+          "movie_one": "{{count}} release above the maximum size of a film ({{size}} GiB)",
+          "movie_other": "{{count}} releases above the maximum size of a film ({{size}} GiB)",
+          "season_one": "{{count}} release above the maximum size of a season ({{size}} GiB)",
+          "season_other": "{{count}} releases above the maximum size of a season ({{size}} GiB)"
         },
         "not_freeleech": {
           "onTrackers_one": "{{count}} release not freeleech on {{trackers}}",
@@ -2411,7 +2425,7 @@
         "failed": "A release was found, but it could not be taken."
       },
       "pickHeld": {
-        "over_size": "The release you picked is above the maximum size of the settings: it was not taken. Pick another, or raise the limit.",
+        "over_size": "The release you picked is above the maximum size the settings allow (episode, film or season): it was not taken. Pick another, or raise the limit.",
         "not_freeleech": "The release you picked is not freeleech on a tracker set to freeleech only: it was not taken. Pick another.",
         "not_better": "The release you picked is no better than the version in place, or is the same release: it was not taken. Pick another.",
         "gone": "The release you picked is no longer offered by the trackers: it was not taken. Pick another.",

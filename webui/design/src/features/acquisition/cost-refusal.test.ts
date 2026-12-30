@@ -25,7 +25,7 @@ const refusals = (causes: Record<string, number>): Refusals => ({
   acceptedAudio: ["VF"], maxReleaseSizeGigabytes: 13.97, freeleechOnlyTrackers: ["c411"],
 }) as Refusals;
 
-const CEILING = "acquire.max_release_size_gb";
+const CEILING = "acquire.max_film_size_gb";
 const FREELEECH = "acquire.freeleech_only_trackers";
 
 beforeAll(async () => {
@@ -41,6 +41,17 @@ describe("the word of a search that kept nothing", () => {
   ])("%j is worded by its limit, and opens it", (causes, word, setting) => {
     expect(filteredWord(refusals(causes), i18next.t)).toBe(word);
     expect(costDoor(refusals(causes), i18next.t)?.setting).toBe(setting);
+  });
+
+  it.each([
+    ["episode", { maxReleaseSizeFor: "episode" }, "d'un épisode", "acquire.max_episode_size_gb"], // french-ok: the rendered word, asserted
+    ["movie", { maxReleaseSizeFor: "movie" }, "d'un film", CEILING], // french-ok: the rendered word, asserted
+    ["season", { maxReleaseSizeFor: "season" }, "d'une saison", "acquire.max_season_size_gb"], // french-ok: the rendered word, asserted
+    ["episode of a former search", { season: 1, episode: 2 }, "d'un épisode", "acquire.max_episode_size_gb"], // french-ok: the rendered word, asserted
+  ])("names the ceiling of what was asked, and opens that one: %s", (_asked, told, word, setting) => {
+    const held = { ...refusals({ over_size: 2 }), ...told } as Refusals;
+    expect(refusalVerdict(held, i18next.t)).toContain(word);
+    expect(costDoor(held, i18next.t)).toMatchObject({ setting, label: expect.stringContaining(word) });
   });
 
   it.each([

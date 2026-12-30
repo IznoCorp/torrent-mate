@@ -20,13 +20,18 @@
     accepted_audio: ["VF"],
     // ── Cost limits: what a release may cost at most ─────────────────
     // Hard filters of the search, of the grab's own choice and of a release a
-    // person picks. Neither is set by default.
-    // max_release_size_gb: no release above this size is taken (decimal
-    // gigabytes). Omit the key (or set null) for no ceiling.
+    // person picks.
+    // max_episode_size_gb, max_film_size_gb, max_season_size_gb: no release of
+    // an episode, a film or a whole season above its own size is taken (decimal
+    // gigabytes). A release that names several episodes may weigh the first for
+    // each, never more than a season. The defaults hold
+    // where a key is left out.
     // freeleech_only_trackers: on these trackers (their tracker.providers name),
     // only a release the tracker states freeleech is taken; one it says nothing
     // of is refused.
-    // max_release_size_gb: 1.5,
+    // max_episode_size_gb: 3,
+    // max_film_size_gb: 15,
+    // max_season_size_gb: 50,
     // freeleech_only_trackers: ["c411"],
     // ── Bandwidth caps (O4 seed safety) ──────────────────────────────
     // Per-torrent AND global limits, in bytes/s. Humanized strings
