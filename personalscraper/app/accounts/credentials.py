@@ -456,6 +456,7 @@ class CredentialService:
             now = self._clock()
             store.accounts.set_password_hash(current.id, new_hash, now=now)
             revoked = store.sessions.revoke_sessions_of(current.id, except_id=kept, now=now)
+        self._sessions.tell_moved(account.id)
         log.info("account_password_changed", account_id=account.id, sessions_revoked=revoked)
 
     @requires("signOut")

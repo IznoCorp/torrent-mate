@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Final
 
 from personalscraper.api.notify.fcm import PushMessage, urgency_of
-from personalscraper.app.accounts.events import PlexSessionOpened
+from personalscraper.app.accounts.events import OwnAccountMoved, PlexSessionOpened
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.notice_repository import NoticeParam
 from personalscraper.app.store.store import AppStore
@@ -59,6 +59,7 @@ class SignInNotifier:
         *,
         clock: Callable[[], float] = time.time,
         defer: Callable[[Callable[[], None]], None] | None = None,
+        bus: EventBus | None = None,
     ) -> None:
         """Build the notifier; nothing is opened until the first event.
 
@@ -68,7 +69,9 @@ class SignInNotifier:
             clock: The epoch clock.
             defer: Runs a send apart from the caller; by default a single worker thread of the
                 notifier's own. A test passes a direct call to read the push at once.
+            bus: Where the notice written is published (``OwnAccountMoved``); ``None`` publishes nothing.
         """
+        self._bus = bus
         self._store = store
         self._push = push
         self._clock = clock
@@ -121,6 +124,8 @@ class SignInNotifier:
         else:
             code = SIGN_IN_UNKNOWN_DEVICE_CODE
         store.notices.insert_notice(account.id, code, params, now=self._clock())
+        if self._bus is not None:
+            self._bus.emit(OwnAccountMoved(account_ids=(account.id,)))
         if not store.preferences.enabled(account.id, SIGN_IN_NOTIFICATION_TYPE):
             log.info("sign_in_notice.push_switched_off", account_id=account.id)
             return

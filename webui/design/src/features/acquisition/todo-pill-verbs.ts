@@ -10,7 +10,7 @@ import { store } from "../../lib/store-access";
 import { TODO_FILTERS, TODO_SORTS, todoCounts, type TodoFilter, type TodoSort } from "./todo-order";
 import { PIPELINE_STATUS_KEY, triggerHolds, triggerOff, type PipelineStatus } from "./trigger-wait";
 import { registerVerb } from "../../lib/verbs";
-import { registerProducer, type PanelCache } from "../../ui/panel/contract";
+import { CHOICES_STAND, registerProducer, type PanelCache } from "../../ui/panel/contract";
 import { choicesDescriptor, closeThenApply } from "../../ui/pill-select";
 import { FILTER_MEMORY, SORT_MEMORY, TODO_SEARCH_KEY, todoFilterInForce, todoSortInForce } from "./todo-pills";
 
@@ -26,6 +26,7 @@ function heldQueue(cache: PanelCache): AcquisitionQueue | undefined {
 }
 
 registerProducer("todo-filter", {
+  followsEvents: false, because: CHOICES_STAND,
   produce: (_subject, cache) => {
     const queue = heldQueue(cache);
     if (queue === undefined) return null;
@@ -51,6 +52,7 @@ registerProducer("todo-filter", {
 });
 
 registerProducer("todo-sort", {
+  followsEvents: false, because: CHOICES_STAND,
   produce: () => {
     const current = todoSortInForce(store.read().state);
     return choicesDescriptor(

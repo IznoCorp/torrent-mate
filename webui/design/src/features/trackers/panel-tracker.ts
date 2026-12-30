@@ -264,6 +264,7 @@ function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
 }
 
 registerProducer("tracker", {
+  followsEvents: true,
   produce: trackerPanel,
   holds: (name, cache) => cache.held<Tracker[]>(trackersKey)?.some((one) => one.name === name) ?? false,
   needs: () => [

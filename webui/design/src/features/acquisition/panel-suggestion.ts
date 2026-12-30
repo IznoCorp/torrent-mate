@@ -29,16 +29,17 @@ type Suggestion = Schemas["Suggestion"];
  * Builds a suggestion's descriptor.
  *
  * Args:
- *     position: The suggestion's index into the reserve.
+ *     id: The suggestion's id. NEVER ITS PLACE in the reserve: read again while the panel is open, the reserve holds
+ *         another title there.
  *     cache: What the query cache holds.
  *
  * Returns:
- *     The descriptor, or null while the reserve has not landed or does not
- *     reach that far.
+ *     The descriptor, or null while the reserve has not landed or holds it
+ *     no more.
  */
-function suggestionPanel(position: string, cache: PanelCache): PanelDescriptor | null {
+function suggestionPanel(id: string, cache: PanelCache): PanelDescriptor | null {
   const reserve = cache.held<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey)?.suggestions;
-  const suggestion = reserve?.[Number(position)];
+  const suggestion = reserve?.find((one) => one.id === id);
   if (suggestion === undefined) return null;
   const translate = i18next.t.bind(i18next);
   const isFilm = suggestion.kind === "movie";
@@ -93,6 +94,7 @@ function suggestionPanel(position: string, cache: PanelCache): PanelDescriptor |
 }
 
 registerProducer("suggestion", {
+  followsEvents: true,
   produce: suggestionPanel,
   needs: [suggestionsQuery],
 });

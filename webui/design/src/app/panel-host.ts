@@ -6,6 +6,7 @@
 // doors was meant.
 import { installArtworkArrival } from "./artwork-arrival";
 import { flushSync } from "react-dom";
+import i18next from "i18next";
 import {
   holderFor,
   needsFor,
@@ -21,7 +22,7 @@ import { fillPanelDoor, bridge, toast } from "../lib/shell-doors";
 import { panelRecord } from "../lib/navigation-entry";
 import { panelLeft, panelOpened } from "../lib/panel-opening";
 import { registerLayer, unwindLayer } from "./layers";
-import { followStaleReads } from "./panel-stale-read";
+import { followStaleReads, standAgain } from "./panel-stale-read";
 import { askPanel, interfaceMoved, lastAsk, stillAsked, watchLandings } from "./panel-moves";
 import { isOnItsOwnEntry, notOpenedWords, panelAddress } from "./panel-readers";
 
@@ -283,10 +284,11 @@ function producePanel(kind: string, subject = ""): Promise<void> | undefined {
 }
 
 /* A READ AN EVENT MADE STALE is asked again, and the open panel put back on it (`panel-stale-read.ts`). */
-const readStaleNeeds = followStaleReads(queryClient, {
+const onScreen = {
   open: () => (openKind === null || !isPanelOpen() ? null : { kind: openKind, subject: openSubject }),
   redraw: redrawPanel,
-});
+};
+const readStaleNeeds = followStaleReads(queryClient, onScreen);
 
 /* WHAT A PRODUCER SEES OF THE CACHE, and all it sees. `getQueryData` answers
    what has landed and `undefined` where nothing has — synchronously, which is
@@ -373,6 +375,10 @@ fillPanelDoor({
   openOnCurrentEntry: openPanelOnCurrentEntry,
   produce: producePanel,
   redraw: redrawPanel,
+  standAgain: () => void standAgain(queryClient, onScreen, () => {
+    closePanel();
+    toast?.show({ message: i18next.t("navigation.panelWithdrawn") });
+  }),
   holds: panelHolds,
   /* WHICH KINDS HAVE A PRODUCER, for the rule that reads the seam from
      outside. It is a reading rather than an assertion: the rule compares it

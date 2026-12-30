@@ -4329,6 +4329,7 @@
     "followEndedHeld": "This medium is no longer followed: your library holds it.",
     "followEndedAsked": "This medium is no longer followed, but its request still stands in Acquisition.",
     "followEnded": "This medium is no longer followed.",
+    "panelWithdrawn": "Your rights have changed: this panel is no longer available.",
     "panelNotReopened": "This panel does not reopen from the address: open it from its card.",
     "appearance": {
       "system": "System",

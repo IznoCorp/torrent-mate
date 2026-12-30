@@ -20,9 +20,11 @@ import { createStore } from "./store";
 
 const server = { at: "09:00", reads: 0 };
 const read = { queryKey: ["checks"], queryFn: async () => { server.reads += 1; return server.at; }, staleTime: () => Infinity };
-for (const [kind, followsEvents] of [["facts", true], ["form", false]] as const) {
+const FOLLOWS = { followsEvents: true } as const;
+const STANDS = { followsEvents: false, because: "a test's own" } as const;
+for (const [kind, follows] of [["facts", FOLLOWS], ["form", STANDS]] as const) {
   registerProducer(kind, {
-    needs: [read], followsEvents,
+    needs: [read], ...follows,
     produce: (_subject, cache) => ({ title: String(cache.held(read.queryKey)), blocs: [] }) as never,
   });
 }
@@ -92,6 +94,7 @@ const slow = {
   queryFn: () => new Promise<string>((land) => { gate.open = () => land("landed"); }),
 };
 registerProducer("door", {
+  ...STANDS,
   needs: () => [slow],
   produce: (_subject, cache) => {
     const landed = cache.held(slow.queryKey);
