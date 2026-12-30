@@ -92,6 +92,9 @@ class KeptWhole(StrEnum):
     """A lesser copy holds an audio language the best one lacks."""
     FRENCH_SUBTITLE_LOST = "french_subtitle_lost"
     """A lesser copy may hold a French subtitle the best one, without French audio, lacks."""
+    LESSER_HEAVIER = "lesser_heavier"
+    """A lesser copy's film, or one of its episodes, weighs more than the best one's: that a lighter download is
+    preferred deletes nothing."""
     SEED_OWED = "seed_owed"
     """A lesser copy still owes seeding to a tracker."""
 
@@ -970,7 +973,8 @@ def settle(copies: Sequence[CopyReport], kind: str) -> tuple[int | None, KeptWho
 
     A copy is chosen when its total is the one highest, it scores at least as much as every
     other on each episode, and no other holds an audio language it lacks, nor (when it has no
-    French audio) a French subtitle it lacks.
+    French audio) a French subtitle it lacks, nor a heavier film or episode: the ranking says what to
+    download, and a heavier video is not deleted on its word alone.
 
     Args:
         copies: The group's copies, translated.
@@ -990,4 +994,10 @@ def settle(copies: Sequence[CopyReport], kind: str) -> tuple[int | None, KeptWho
         loss = None if index == best else _would_lose(copies[best], other)
         if loss is not None:
             return None, *loss
+    # File by file: the size gave points to the heavier one, so none is deleted that was kept for them.
+    weights = {one.episode: one.size_bytes for one in copies[best].files}
+    for other in copies:
+        for one in other.files:
+            if one.size_bytes > weights[one.episode]:
+                return None, KeptWhole.LESSER_HEAVIER, f"{other.folder}/{one.name}"
     return best, None, None

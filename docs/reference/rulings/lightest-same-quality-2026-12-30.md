@@ -12,7 +12,8 @@ How it is read:
 
 - The size gives no point. A `size` criterion an older `ranking.json5` still holds is left out when the file is read.
 - Releases stand together when they have the same picture (resolution, codec, container, source), the same language and
-  the same freeleech state: a free one costs no ratio, and keeps its bonus. These groups are in the order of his ranking.
+  the same freeleech state: a free one costs no ratio, and keeps its bonus. A group stands at the score, seeders and
+  tracker counted, of the release it would itself put forward: another of it never lifts it.
 - Inside a group, in this order: a release that states more than two channels, one that states none, one that states a
   stereo; the audio codecs in the order of his ranking, two it gives the same points being one quality; the lightest; at
   one weight, his ranking, where the seeders and the tracker count.
@@ -22,7 +23,9 @@ How it is read:
   refused.
 - A size the tracker does not state is never a light one: it comes after the known ones.
 - Two trackers' copies of ONE release have the same size: his ranking picks the tracker, as before.
-- The rule chooses among what a search found. It never replaces a copy held by a lighter one of the same quality.
+- The rule chooses among what a search found. It never replaces a copy held by a lighter one of the same quality, and
+  deletes nothing: `library-keep-best-copy` keeps both copies when the lesser one, or one of its episodes, is the
+  heavier, or when their size alone tells them apart.
 - What refuses still refuses, before: the quality profile, the minimum of seeders, the maximum sizes, a film, an episode
   or a season's pack too light for its length, which would else be the lightest and go first.
 - A download that never starts is replaced by the lightest of the releases left.

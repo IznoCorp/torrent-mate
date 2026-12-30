@@ -202,8 +202,9 @@ def _lightest_first(
     The operator's ruling of 2026-12-30 (``docs/reference/rulings/lightest-same-quality-2026-12-30.md``). A quality is
     a picture (resolution, codec, container, source), a language, a freeleech state (a free one costs no ratio) and a
     sound. The releases of one picture, one language and one freeleech state stand together, at the place of their
-    best scored one; among them :func:`_sound_place` decides first, then the ranking's points for the audio codec, then
-    the weight, then the ranking. The points are the codec's own, never the total of the release that carries it: the
+    first one, the release they put forward: one that is not never lifts a picture by the many who share it. Among them
+    :func:`_sound_place` decides first, then the ranking's points for the audio codec, then the weight, then the
+    ranking. The points are the codec's own, never the total of the release that carries it: the
     order of two releases owes nothing to a third, nor to who shares them. Two codecs of the same points are one
     quality, and so are all of them for a ranking that marks none; a codec it does not know, and none stated, have no
     point, as in the score.
@@ -216,8 +217,7 @@ def _lightest_first(
     Returns:
         The same pairs, reordered.
     """
-    places: dict[object, int] = {}
-    keyed = []
+    pictures: dict[object, list[tuple[tuple[int, int, bool, int, int], tuple[TrackerResult, int]]]] = {}
     for place, (release, score) in enumerate(scored):
         picture = (
             *(_mark(release, field) for field in ("resolution", "codec", "format", "source")),
@@ -229,7 +229,6 @@ def _lightest_first(
         )
         size = release.size.bytes
         key = (
-            places.setdefault(picture, place),
             _sound_place(release),
             -audio_points(release),
             # A size the tracker does not state is never a light one.
@@ -238,9 +237,11 @@ def _lightest_first(
             # At one weight the ranking decides, its seeders and its tracker counted: their place says it.
             place,
         )
-        keyed.append((key, (release, score)))
-    keyed.sort(key=lambda one: one[0])
-    return [pair for _key, pair in keyed]
+        pictures.setdefault(picture, []).append((key, (release, score)))
+    standing = [sorted(one, key=lambda keyed: keyed[0]) for one in pictures.values()]
+    # Each picture at the place its first release has in the ranking, the last part of its key.
+    standing.sort(key=lambda one: one[0][0][-1])
+    return [pair for one in standing for _key, pair in one]
 
 
 def rank(
@@ -266,9 +267,9 @@ def rank(
 
     A MULTI whose name states which French it holds scores by it (:func:`_multi_scored_as`).
 
-    THE SIZE GIVES NO POINT. The qualities are in the order of their best score, a tie broken by the
-    seeders, then the name, then the tracker, never by the input order; inside one, the lightest comes
-    first (:func:`_lightest_first`), so a release may stand before one that scores more.
+    THE SIZE GIVES NO POINT. The pictures are in the order of the score of the release each puts
+    forward, a tie broken by the seeders, then the name, then the tracker, never by the input order;
+    inside one, the lightest comes first (:func:`_lightest_first`), so a release may stand before one that scores more.
 
     Args:
         results: Tracker results to score.

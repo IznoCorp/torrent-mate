@@ -221,6 +221,54 @@ def test_the_order_of_two_releases_owes_nothing_to_the_others(releases: list[Tra
         assert _order(*rest) == [name for name in whole if name != gone.tracker_id]
 
 
+def test_a_release_not_put_forward_never_lifts_its_picture() -> None:
+    """An x264 of 8 GB that a hundred and twenty share put a lighter one that one shares before a lighter x265."""
+    shared = _release("MULTi.VFF.1080p.WEB.EAC3.5.1.x264", 8, 120)
+    alone = _release("MULTi.VFF.1080p.WEB.EAC3.5.1.x264", 5, 1)
+    better = _release("MULTi.VFF.1080p.WEB.EAC3.5.1.x265", 3, 20)
+
+    assert _order(shared, alone, better) == ["3GB/20", "5GB/1", "8GB/120"]
+
+
+def test_the_seeders_still_choose_between_two_pictures() -> None:
+    """A picture stands at the score of the release it puts forward, its seeders counted."""
+    shared = _release("MULTi.VFF.1080p.WEB.EAC3.5.1.x264", 4, 120)
+    rare = _release("MULTi.VFF.1080p.WEB.EAC3.5.1.x265", 5, 1)
+
+    assert _order(rare, shared) == ["4GB/120", "5GB/1"]
+
+
+_ANY_PICTURE = st.builds(
+    lambda picture, audio, gigabytes, seeders, free: _release(
+        f"MULTi.VFF.{picture}",
+        gigabytes,
+        seeders,
+        audio=audio,
+        is_freeleech=free,
+        tracker_id=f"{picture}/{audio}/{gigabytes}/{seeders}/{free}",
+    ),
+    st.sampled_from(["1080p.WEB.5.1.x265", "1080p.WEB.5.1.x264", "1080p.BluRay.2.0.x264", "720p.WEB.5.1.x265"]),
+    st.sampled_from(["TrueHD", "AC3", None]),
+    st.integers(0, 9),
+    st.sampled_from([1, 5, 20, 100]),
+    st.booleans(),
+)
+
+
+@given(st.lists(_ANY_PICTURE, min_size=3, max_size=8, unique_by=lambda one: one.tracker_id))
+def test_a_release_first_of_no_picture_changes_neither_the_pictures_nor_the_pick(releases: list[TrackerResult]) -> None:
+    """Taking away one its picture does not put forward leaves every other release in order, the first included."""
+    whole = [one for one, _score in rank(releases, RANKING)]
+    pictures = [(one.resolution, one.codec, one.source, one.is_freeleech) for one in whole]
+
+    for at, gone in enumerate(whole):
+        if pictures.index(pictures[at]) == at:
+            continue
+        assert [one for one, _score in rank([one for one in releases if one is not gone], RANKING)] == [
+            one for one in whole if one is not gone
+        ]
+
+
 def test_a_stereo_is_taken_when_nothing_else_is_there() -> None:
     """Nothing is refused for its sound."""
     assert _order(_release("MULTi.VFF.1080p.WEB.AAC2.0.x265", 1)) == ["1GB/20"]
