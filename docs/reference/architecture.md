@@ -495,6 +495,14 @@ neither touches the torrent nor its seeding obligation. The same look closes wha
 torrent behind it, the episodes absorbed by a season that ended included: no pass takes those rows, and no screen shows
 them.
 
+**A torrent removed from the client** (`app/acquisition/removed_downloads.py`). The supervisor reads it as removed at a
+second answer without it, a minute after the first (`acquire/download_readings.py`): its card says so, `on_its_way.py`
+no longer counts it as coming, and the reconciliation's count starts from that first answer; its second reading, thirty
+minutes later, still requeues the request by itself. A person's ask of the season, or a search of the follow, does it
+at once: the client is asked once more, and only an answer without the torrent requeues the request, the release
+remembered as tried. A client that is silent, or holds it again, refuses. A torrent a journey stands for is left to it,
+and no seeding obligation is touched.
+
 **A one-off request, then a follow.** A season asked once is a follow of scope `request`, its asker `via` `request`. The
 asker who then follows the show follows it: its `via` becomes `follow`. A stored follow of scope `follow` that no
 requester follows is read as followed by them all, and the watch cycle writes it so. « Abandonner la demande » sends
