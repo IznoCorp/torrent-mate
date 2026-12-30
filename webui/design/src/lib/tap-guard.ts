@@ -52,6 +52,12 @@
 // finger: none has a place, none is ever refused. A scroll, a swipe and a drag are never refused either; each ends
 // the watch, since it is the finger itself that brought something else under it.
 //
+// A CONTROL THAT WOULD REFUSE THE TAP LOOKS HELD FOR EXACTLY AS LONG: « Relancer » back where another card had been
+// stood at full strength and dropped a tap for 450 ms (dev, 2026-12-30). What acts and has just come under the last
+// tap, and what a new message offers, are drawn held (`held-controls.ts`) until a tap on them is taken. What only
+// shows something is not: a card would fade under each finger that has just closed a panel. Nor is a layer that slides
+// in: its movement says it.
+//
 // A REFUSED TAP LEAVES NO SIGN OF HAVING BEEN TAKEN. The browser wears a button `:active` under any finger, so a tap
 // refused while its panel was still sliding dimmed « Retirer de la liste » and asked nothing (2026-12-27). The page's
 // root says it for as long as that finger's `:active` may last (`TAP_REFUSED`), and the pressed state is not drawn
@@ -126,6 +132,10 @@ export type TapGuard = {
   readonly landed: (point: Point) => boolean;
   /** The last tap's place is looked at again; false once there is nothing left to watch. */
   readonly look: () => boolean;
+  /** What acts at the last tap's place and would refuse a tap now, with how long it will; null when none does. */
+  readonly refusing: () => { readonly control: Control; readonly milliseconds: number } | null;
+  /** How long a message just appeared still refuses a tap, in milliseconds: zero when it takes them. */
+  readonly messageRefuses: () => number;
   /** A layer began to move, for so long: it opens (or shows something else), or it closes; which one, when it closes. */
   readonly layerMoves: (milliseconds: number, opens: boolean, layer?: string) => void;
   /** A message appeared over the page, or another took its place. */
@@ -253,30 +263,48 @@ export function createTapGuard(page: TapGuardPage): TapGuard {
    *
    * @param chain The chain it goes on with, or null.
    * @param control What the tap lands on.
+   * @param now When it lands.
    * @returns The chain, or null when it refuses the tap: it lands in what a tap of the chain opened, after another
    *   one had acted, or it would act on what took the place of what the last one acted on.
    */
-  function goOn(chain: Chain | null, control: Control | null): Chain | null {
+  function goOn(chain: Chain | null, control: Control | null, now: number): Chain | null {
     const next = { aimed: control, page: page.pageShown(), layerOpened: false, left: false, uncoveredAt: Number.NEGATIVE_INFINITY };
     if (chain === null) return { ...next, acted: false };
     if (sameControl(chain.aimed, control)) return { ...next, acted: chain.acted };
     // GOING BACK OPENS NOTHING, though the page's name changes with it: a panel that closes gives its address back,
     // and an act made on a page of its own returns to the list.
     const opened = chain.layerOpened || (next.page !== chain.page && !chain.left);
-    const uncovered = page.now() - chain.uncoveredAt < CHAIN_MILLISECONDS;
+    const uncovered = now - chain.uncoveredAt < CHAIN_MILLISECONDS;
     if (!opened && uncovered && chain.aimed?.acts === true && control !== null) return null;
     if (!opened) return actsOnAnother(chain.aimed, control) ? null : { ...next, acted: true };
     return chain.acted ? null : { ...next, acted: false };
   }
 
+  function refusing(): { control: Control; milliseconds: number } | null {
+    look();
+    if (last === null || last.control?.acts !== true) return null;
+    const { point, control, changedAt, since, chain } = last;
+    const refusedAt = (at: number) => onNewcomer(point, at) || goOn(running(point, at), control, at) === null
+      || [...leaving.values()].some((goneAt) => at < goneAt);
+    const now = page.now();
+    // WHAT THE SLIDE OF AN ARRIVING LAYER ALONE REFUSES is said by the slide.
+    if (!refusedAt(Math.max(now, arrivedStillAt))) return null;
+    const ends = [changedAt + SETTLE_MILLISECONDS, since + CHAIN_MILLISECONDS + 1, (chain?.uncoveredAt ?? now) + CHAIN_MILLISECONDS, ...leaving.values()]
+      .filter((end) => end > now).sort((one, other) => one - other);
+    const end = ends.find((at) => !refusedAt(at)) ?? ends[ends.length - 1];
+    return { control, milliseconds: end - now };
+  }
+
   return {
     look,
+    refusing,
+    messageRefuses: () => Math.max(0, messageAt + SETTLE_MILLISECONDS - page.now()),
     landed: (point) => {
       look();
       const now = page.now();
       const control = page.controlAt(point);
       const chain = running(point, now);
-      const after = goOn(chain, control);
+      const after = goOn(chain, control, now);
       const onNewMessage = control?.inMessage === true && now - messageAt < SETTLE_MILLISECONDS;
       const onLeavingLayer = [...leaving].some(([layer, goneAt]) => now < goneAt && (control?.layer === layer || atLastPlace(point)));
       const taken = now >= arrivedStillAt && !onLeavingLayer && !onNewMessage && !onNewcomer(point, now) && after !== null;
@@ -426,15 +454,20 @@ function layerReading(state: LayerState, slide: LayerSlide): string | null {
   return shown?.address ?? shown?.title ?? "";
 }
 
+/** The controls on the page that would refuse a tap now, and for how long at least. */
+export type Refusing = { readonly controls: readonly HTMLElement[]; readonly milliseconds: number };
+
 /**
  * Installs the guard on the page, before anything else answers a tap.
  *
  * @param readState The state holding which layers are open.
  * @param followState Calls back at each change of that state.
  * @param followMessages Calls back each time a message appears over the page.
+ * @param drawRefusing Told how to read what would refuse a tap now, it returns what draws it again.
  */
 export function installTapGuard(
   readState: () => LayerState, followState: (changed: () => void) => void, followMessages: (appeared: () => void) => void,
+  drawRefusing: (read: () => Refusing | null) => () => void = () => () => undefined,
 ): void {
   // THE CLOCK AND ITS TIMERS ARE TAKEN ONCE: a clock swapped under the page restarts at zero and knows none of the
   // timers already set, and a layer would never be still again.
@@ -446,6 +479,16 @@ export function installTapGuard(
     pageShown: () => window.location.pathname,
     now,
   });
+  const redraw = drawRefusing(() => {
+    const there = guard.refusing();
+    const message = guard.messageRefuses();
+    if (there === null && message === 0) return null;
+    const offered = message === 0 ? [] : Array.from(document.querySelectorAll<HTMLElement>(`${MESSAGE} button`));
+    return {
+      controls: there === null ? offered : [there.control.element as HTMLElement, ...offered],
+      milliseconds: Math.min(there?.milliseconds ?? Infinity, message || Infinity),
+    };
+  });
   let readings = LAYER_SLIDES.map((slide) => layerReading(readState(), slide));
   followState(() => {
     const before = readings;
@@ -455,7 +498,10 @@ export function installTapGuard(
     });
   });
 
-  followMessages(guard.messageAppears);
+  followMessages(() => {
+    guard.messageAppears();
+    redraw();
+  });
 
   // WHAT THE FINGER LANDED ON GETS THE CLICK, though the page is drawn again before it lifts (`aimed-press.ts`).
   const aimed = createAimedPress({
@@ -471,6 +517,20 @@ export function installTapGuard(
   });
 
   let watch = 0;
+  // WHAT TAKES THE LAST TAP'S PLACE IS SEEN BEFORE IT IS PAINTED: looked for on the beat alone, it stood ready until then.
+  const arrivals = typeof MutationObserver === "undefined" ? null : new MutationObserver(redraw);
+  const lookAgain = () => {
+    if (!guard.look()) {
+      stopRepeating(watch);
+      arrivals?.disconnect();
+    }
+    redraw();
+  };
+  /** The last tap's place no longer counts. */
+  const letGo = () => {
+    guard.letGo();
+    redraw();
+  };
   let landing: Point | null = null;
   let refused = false;
   /** Says on the page's root whether the press under way is refused. */
@@ -480,7 +540,7 @@ export function installTapGuard(
     landing = null;
     refused = false;
     showRefused(false);
-    guard.letGo();
+    letGo();
     aimed.letGo();
   };
   const refuse = (event: Event) => {
@@ -499,9 +559,9 @@ export function installTapGuard(
     showRefused(refused);
     if (!refused) aimed.landed(controlOf((event.target as Element | undefined) ?? null));
     stopRepeating(watch);
-    watch = repeat(() => {
-      if (!guard.look()) stopRepeating(watch);
-    }, LOOK_MILLISECONDS);
+    watch = repeat(lookAgain, LOOK_MILLISECONDS);
+    arrivals?.observe(document.documentElement, { subtree: true, childList: true });
+    redraw();
   }, { capture: true, passive: true });
   // A FINGER THAT TRAVELS IS NOT TAPPING: what it brings under itself is what it wants there.
   window.addEventListener("pointermove", (event) => {
@@ -513,10 +573,10 @@ export function installTapGuard(
     aimed.lifted();
   }, { capture: true });
   window.addEventListener("popstate", guard.wentBack, { capture: true });
-  window.addEventListener("wheel", guard.letGo, { capture: true, passive: true });
+  window.addEventListener("wheel", letGo, { capture: true, passive: true });
   window.addEventListener("keydown", () => {
     showRefused(false);
-    guard.letGo();
+    letGo();
   }, { capture: true, passive: true });
   // THE PRESS ITSELF IS REFUSED TOO: it moves the focus, and a field left commits what it holds.
   window.addEventListener("mousedown", (event) => {
