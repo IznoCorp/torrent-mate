@@ -17,6 +17,7 @@ from personalscraper.dispatch._item import (
 )
 from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort, GuardVeto
 from personalscraper.dispatch.copy_hold import holding_copy
+from personalscraper.dispatch.doubles import Singles, singles_met
 from personalscraper.dispatch.filing_signal import announce_filed
 from personalscraper.dispatch.real_images import (
     holds_images_alone,
@@ -178,6 +179,7 @@ def merge(
     dest: Path,
     capability: FilesystemCapability = NTFS_MACFUSE,
     leave: frozenset[Path] = frozenset(),
+    singles: Singles | None = None,
 ) -> bool:
     """Merge TV show with backup-based rollback for existing files.
 
@@ -211,6 +213,7 @@ def merge(
             byte-identical to the legacy behaviour.
         leave: What stays in the staging, by path below *source*: the merge neither copies nor removes it, and
             moves no library file away for it.
+        singles: What the staged doubles replace, as the filing decided it; read here when ``None``.
 
     Returns:
         True if successful.
@@ -224,14 +227,19 @@ def merge(
 
     try:
         with holding_copy(dest, resumes=False):
-            return _merge_held(source, dest, backup_dir, capability, leave)
+            return _merge_held(source, dest, backup_dir, capability, leave, singles)
     except OSError as e:
         log.error("merge_not_started", show=dest.name, error=str(e), exc_info=True)
         return False
 
 
 def _merge_held(
-    source: Path, dest: Path, backup_dir: Path, capability: FilesystemCapability, leave: frozenset[Path]
+    source: Path,
+    dest: Path,
+    backup_dir: Path,
+    capability: FilesystemCapability,
+    leave: frozenset[Path],
+    singles: Singles | None,
 ) -> bool:
     """Merge once no rsync of an earlier merge writes the show (:func:`merge`).
 
@@ -241,6 +249,7 @@ def _merge_held(
         backup_dir: The merge's ``.merge_backup``.
         capability: Filesystem capability for the destination volume.
         leave: What stays in the staging, by path below *source*.
+        singles: As :func:`merge`'s.
 
     Returns:
         True if successful.
@@ -260,7 +269,7 @@ def _merge_held(
         # Resolve filename conflicts on (season, episode) key BEFORE
         # the rsync. Files moved to backup_dir here are restored on
         # rsync failure by _restore_merge_backup, same as overwrites.
-        purge_episode_conflicts(source, dest, backup_dir, leave, stay)
+        purge_episode_conflicts(source, dest, backup_dir, leave, stay, singles)
 
         # rsync with backup for overwritten files
         if not _transfer.rsync_merge(source, dest, backup_dir, capability=capability, leave=leave):
@@ -344,6 +353,7 @@ def purge_episode_conflicts(
     backup_dir: Path,
     leave: frozenset[Path] = frozenset(),
     stay: frozenset[Path] = frozenset(),
+    singles: Singles | None = None,
 ) -> None:
     """Move dest files that conflict with source on (season, episode) key.
 
@@ -364,6 +374,8 @@ def purge_episode_conflicts(
     A destination file is moved only when the source files of its season cover EVERY episode it
     covers (row 645): a double episode ``S01E01E02`` or a season pack ``S02E01-E10`` met by a
     single ``S01E01`` stays, or its other episodes would be in no copy once the backup is cleared.
+    The other way round, a staged double long enough to hold them all takes every single it names, else it takes none
+    (:mod:`personalscraper.dispatch.doubles`).
 
     For season 0 the number is not the key: a special is moved only when a staged one that is filed says the same words
     (:mod:`personalscraper.dispatch.specials`), and what lies beside it only with it.
@@ -378,6 +390,7 @@ def purge_episode_conflicts(
             relocated to. Created on demand.
         leave: What stays in the staging, by path below *source*: no library file goes for it.
         stay: Library files left where they are: images nothing could read, so nothing replaces them.
+        singles: What the staged doubles replace, as the filing decided it; read here when ``None``.
     """
     # Lazy-import to avoid circular module load between dispatcher
     # and scraper at package init.
@@ -404,6 +417,8 @@ def purge_episode_conflicts(
 
     if not source_keys:
         return
+    if singles is None:
+        singles = singles_met(source, dest, leave)
 
     # Build the inverse lookup: for each season, which (season,
     # episode) keys does the source provide? Reduces per-file work
@@ -444,7 +459,7 @@ def purge_episode_conflicts(
             s, e = _extract_season_episode(f.name)
             if s is None or e is None:
                 continue
-            if (s, e) not in keys:
+            if ((s, e) not in keys and not singles.go(f)) or f in singles.apart:
                 continue
             if f in stay:
                 log.warning("dispatch.merge_unread_image_kept", path=str(f))

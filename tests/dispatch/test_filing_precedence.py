@@ -1263,8 +1263,8 @@ def test_a_special_of_other_words_is_news_for_the_library(config: Config, disk: 
     spec = cast(Any, SimpleNamespace(existing_action="merged"))
     in_place = _folder(disk, "Silo (2023)", names)
 
-    assert _item._adds_media(spec, _folder(tmp_path / "a", "Silo", {f"{_SPECIALS}/{_OPENING}.mkv": b""}), in_place)
-    assert not _item._adds_media(spec, _folder(tmp_path / "b", "Silo", names), in_place)
+    assert _item._what_arrives(spec, _folder(tmp_path / "a", "Silo", {f"{_SPECIALS}/{_OPENING}.mkv": b""}), in_place)[0]
+    assert not _item._what_arrives(spec, _folder(tmp_path / "b", "Silo", names), in_place)[0]
 
 
 @pytest.mark.parametrize(("chosen_at", "after"), [(100, b"newer"), (300, b"staged")])

@@ -161,3 +161,9 @@ def test_what_tmdb_lists_and_is_no_trailer(title: str, duration_s: float, titles
 def test_what_tmdb_lists_and_is_a_trailer(title: str, duration_s: float | None, titles: list[str]) -> None:
     """Real ones, kept whatever their language, their year or the words they lack (the last one is made up)."""
     assert other_than_the_trailer(title, duration_s, titles) is None
+
+
+def test_an_excerpt_said_in_another_language_is_no_trailer() -> None:
+    """« La Luna - Trecho do novo curta » is thirty seconds of the film in Portuguese."""
+    title = "La Luna - Trecho do novo curta da Pixar - Disney Mania"
+    assert other_than_the_trailer(title, 30, ["La luna"]) is not None

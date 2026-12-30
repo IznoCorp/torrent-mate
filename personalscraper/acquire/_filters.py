@@ -616,7 +616,7 @@ def apply_hard_filters(
     5. A film far too small for its resolution beside the ones left (:func:`_too_small`).
 
     A result must pass **all** filters to survive.  An empty survivor list
-    signals ``all_filtered`` → ``WantedAbandoned`` in the orchestrator.
+    signals ``all_filtered`` in the orchestrator; the request stays queued.
 
     Args:
         results: Candidate results from the search stage.

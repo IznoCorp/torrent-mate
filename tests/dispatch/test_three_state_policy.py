@@ -913,6 +913,50 @@ class TestTvMergeBreachScope:
 
         assert (first, again) == ("skipped", "merged")
 
+    def test_the_merge_removes_what_the_seeding_was_asked_about(
+        self,
+        test_config: object,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        acquire_store: ConcreteAcquireStore,
+    ) -> None:
+        """A length read at the second try only: one reading for the whole filing, and E01 stays."""
+        read: list[str] = []
+
+        def seconds_of(video: Path) -> float:
+            """Fail the first read, then say the double is long enough."""
+            read.append(video.name)
+            return 0.0 if len(read) == 1 else 60.0 * (50 if "E02" in video.name else 25)
+
+        monkeypatch.setattr("personalscraper.dispatch.doubles.seconds_of", seconds_of)
+        action, _ = self._merge(
+            test_config, tmp_path, monkeypatch, acquire_store, {"Season 01/Fallout S01E01-E02.mkv": "new"}
+        )
+
+        assert action == "merged"
+        decided = _tv.merge.call_args.kwargs["singles"]  # type: ignore[attr-defined]
+        assert [one.name for one in decided.apart] == ["Fallout S01E01.mkv"]
+        assert not decided.held
+        assert read == ["Fallout S01E01.mkv"]
+
+    def test_a_filed_show_numbers_its_bonus_beside_another_of_that_name(
+        self,
+        test_config: object,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        acquire_store: ConcreteAcquireStore,
+    ) -> None:
+        """The merge writes over the same path: the bonus staged takes its number before."""
+        held = tmp_path / "drive_a" / "cat_tv_shows" / "Fallout (2024)" / "Bonus"
+        held.mkdir(parents=True)
+        (held / "Making.of.mkv").write_text("season 1")
+        staged = {"Season 02/Fallout S02E01.mkv": "new", "Bonus/Making.of.mkv": "season 2"}
+        action, _ = self._merge(test_config, tmp_path, monkeypatch, acquire_store, staged)
+
+        assert action == "merged"
+        bonuses = tmp_path / "staging" / "Fallout (2024)" / "Bonus"
+        assert [one.name for one in bonuses.iterdir()] == ["Making.of (2).mkv"]
+
     def test_an_episode_renamed_by_a_rescrape_waits_as_a_supersede_does(
         self,
         test_config: object,

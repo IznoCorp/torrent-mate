@@ -90,7 +90,7 @@ describe("the five reads answer facts, never sentences (K8-G1)", () => {
     ["/system/services", "checkedAt,id,since,state"],
     ["/system/dependencies", "checkedAt,id,since,state"],
     ["/maintenance/disks", "floorBytes,freeBytes,id,state,totalBytes"],
-    ["/maintenance/index-health", "at,count,id,mode,parts,state"],
+    ["/maintenance/index-health", "at,count,id,mode,parts,state,titles"],
     ["/maintenance/schedulers", "command,cron,enabled,id,lastAt,lastOutcome,lastRunUid,nextAt,offBy,state"],
   ])("%s answers every row in one shape", (path, keys) => {
     expect(shapes(path)).toEqual([keys]);
