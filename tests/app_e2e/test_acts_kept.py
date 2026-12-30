@@ -102,6 +102,8 @@ def test_a_follow_kept_through_a_cut_is_drawn_and_said_after_a_reload(
 
     page.locator('[data-part="sheet/actions"] :is([data-pause], [data-pause-own])').first.wait_for()
     page.get_by_text("“Outer Range” added to your follows").first.wait_for()
+    # The late read lands before anything is concluded: left in flight, it failed in the test that came next.
+    page.unroute_all(behavior="wait")
     assert page.locator("[data-follow]").count() == 0
     assert len({one.headers["idempotency-key"] for one in asked}) == 1
     assert len(asked) == 2
