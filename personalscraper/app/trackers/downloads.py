@@ -1,9 +1,10 @@
 """``readDownloads``: one row per client entry, with DESIGN § 2.5's fields (T3).
 
 The client is listed once. Each entry's medium comes from the acquisition that grabbed it, else its
-tunnel, else its name; its tracker from its tag, else its announce host. A finished torrent the
-ingest leaves says why, by the ingest's own predicate (``classify_deferrals``) and the floor the
-tunnel applies (the global ``ingest.min_ratio``). An origin carries its cross-seed tracker by tracker
+tunnel, else the library folder it was filed in, else its name; its tracker from its tag, else its
+announce host. A finished torrent the ingest leaves says why, by the ingest's own predicate
+(``classify_deferrals``) and the floor the tunnel applies (the global ``ingest.min_ratio``). An origin
+carries its cross-seed tracker by tracker
 (:class:`~personalscraper.app.trackers.pairs.PairsRead`); a cross-seed's own entry carries none, and
 takes its medium from its pair's origin, whose files it shares. An entry built here to be published
 says so from its publication, not its pair (K7 DESIGN § 2.10). The quota is served from the
@@ -13,7 +14,7 @@ configuration and ``cross_seed_quota``.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from enum import StrEnum
@@ -47,6 +48,7 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.api_config import TrackerEconomyConfig
     from personalscraper.conf.models.config import Config
     from personalscraper.core.identity import MediaRef
+    from personalscraper.indexer.library_view import IndexItem
 
 __all__ = [
     "CrossSeedQuota",
@@ -341,6 +343,7 @@ class DownloadsRead:
         clock: Callable[[], float] = time.time,
         held_poster: Callable[[MediaRef, Literal["movie", "show"]], HeldPoster | None] | None = None,
         corrected: CorrectedMediaRead | None = None,
+        media_in: Callable[[Iterable[str]], Mapping[str, IndexItem]] | None = None,
     ) -> None:
         """Wire the read.
 
@@ -354,7 +357,9 @@ class DownloadsRead:
             clock: Unix epoch seconds now.
             held_poster: Reads what the library holds to draw a medium with; ``None`` reads nothing.
             corrected: Reads which torrents hold another medium than their request's; ``None`` reads nothing.
+            media_in: Reads which medium each library folder holds; ``None`` reads nothing.
         """
+        self._media_in = media_in
         self._corrected = corrected
         self._held_poster = held_poster
         self._config = config
@@ -385,8 +390,10 @@ class DownloadsRead:
             origins = self._pairs.origins(store)
             owed: dict[str, list[SeedObligation]] = {}
             released: set[str] = set()
+            filed_in: dict[str, set[str]] = {}
             for record in store.seed.list_records():
                 obligation = record.obligation
+                filed_in.setdefault(obligation.info_hash.lower(), set()).add(obligation.dispatched_path or "")
                 if obligation.released_at is None:
                     owed.setdefault(obligation.info_hash.lower(), []).append(obligation)
                 else:
@@ -404,6 +411,7 @@ class DownloadsRead:
             economies = tracker_economies(self._config.tracker.providers)
             costs = store.grab_costs.by_hashes(held)
             corrected = CorrectedMedia() if self._corrected is None else self._corrected.read(store, held)
+            filed = self._filed({hash_: filed_in[hash_] for hash_ in held if hash_ in filed_in and hash_ not in wanted})
             rows = tuple(
                 self._download(
                     store,
@@ -417,6 +425,7 @@ class DownloadsRead:
                     held_back,
                     costs,
                     corrected,
+                    filed.get(source.hash.lower()),
                     copy=item.hash.lower() in origins,
                 )
                 for item in client.entries
@@ -455,6 +464,7 @@ class DownloadsRead:
         held_back: dict[str, ReplacementWithheld],
         costs: dict[str, GrabCost],
         corrected: CorrectedMedia,
+        filed: IndexItem | None,
         *,
         copy: bool = False,
     ) -> Download:
@@ -472,13 +482,14 @@ class DownloadsRead:
             held_back: The grabbed downloads the last reswitch pass held the replacement of back, by hash.
             costs: What each recorded grab cost in ratio, by hash.
             corrected: The torrents whose folder holds another medium since.
+            filed: The medium of the library folder *source* was filed in, if one is known.
             copy: Whether a cross-seed pair names the entry as its copy.
 
         Returns:
             The row.
         """
         info_hash = item.hash.lower()
-        medium = self._medium(store, source, wanted, corrected)
+        medium = self._medium(store, source, wanted, corrected, filed)
         tracker = self._entry_tracker.of(item)
         obligations = owed.unreleased.get(info_hash, [])
         deadline_state, rules_tracker = self._deadline_state(
@@ -607,16 +618,36 @@ class DownloadsRead:
         record = store.provenance.by_hash(info_hash)
         return "downloaded" if record is not None and record.grabbed_at is not None else "crossSeed"
 
+    def _filed(self, filed_in: Mapping[str, set[str]]) -> dict[str, IndexItem]:
+        """Read the medium of the library folder each torrent was filed in, as its seeding records say it.
+
+        Args:
+            filed_in: The folder of each of a torrent's records, by lower-case hash; ``""`` for one that says none.
+
+        Returns:
+            The medium by hash. A torrent whose records do not all say one folder has none: it was filed as several
+            media, or part of it is known by nothing.
+        """
+        folders = {hash_: next(iter(said)) for hash_, said in filed_in.items() if len(said) == 1 and "" not in said}
+        media = self._media_in(set(folders.values())) if self._media_in is not None and folders else {}
+        return {hash_: media[folder] for hash_, folder in folders.items() if folder in media}
+
     def _medium(
-        self, store: AcquireStore, item: TorrentItem, wanted: WantedItem | None, corrected: CorrectedMedia
+        self,
+        store: AcquireStore,
+        item: TorrentItem,
+        wanted: WantedItem | None,
+        corrected: CorrectedMedia,
+        filed: IndexItem | None,
     ) -> _Medium:
-        """Name the medium an entry carries: its wanted row's, else its tunnel's, else its name's.
+        """Name the medium an entry carries: its wanted row's, else its tunnel's, its folder's, or its name's.
 
         Args:
             store: The open store.
             item: The client's entry.
             wanted: The acquisition that grabbed it, if any.
             corrected: The torrents whose folder holds another medium since.
+            filed: The medium of the library folder it was filed in, if one is known.
 
         Returns:
             What is known of it.
@@ -659,6 +690,7 @@ class DownloadsRead:
         season: int | None
         episode: int | None
         ids: MediaRef | None
+        named: str | None = None
         if wanted is not None:
             kind, season, episode = wanted.kind, wanted.season, wanted.episode
             ids = wanted.media_ref if since is None else ids_of(since)
@@ -668,8 +700,16 @@ class DownloadsRead:
         else:
             kind, season, episode = _kind_of_name(item.name)
             ids = ids_of(since or tunnel.media_key) if tunnel is not None else None
+            # A FILM'S FOLDER AND A NAME THAT NUMBERS A SEASON contradict each other: nothing is said.
+            if ids is None and filed is not None and (filed.kind == "show" or kind == "movie"):
+                ids, named = filed.media_ref(), filed.title
+                kind = "season" if filed.kind == "show" and kind == "movie" else kind
         medium_kind: Literal["movie", "show"] = "movie" if kind == "movie" else "show"
-        title = (follow_title(store, followed_id) if since is None else library_title(since, medium_kind)) or item.name
+        title = (
+            (follow_title(store, followed_id) if since is None else library_title(since, medium_kind))
+            or named
+            or item.name
+        )
         asked = follow_title(store, wanted.followed_id) if wanted is not None and since is not None else None
         poster = None if card is None else card.poster_url
         # NO POSTER ON ITS FOLLOW: the card draws what the library's tile of the same medium draws, so one

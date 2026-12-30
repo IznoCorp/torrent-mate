@@ -14,15 +14,22 @@ raw-dict branch.
 
 from __future__ import annotations
 
+from dataclasses import replace
+from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, cast
 
-from personalscraper.api._contracts import MediaType
+from requests import RequestException
+
+from personalscraper.api._contracts import ApiError, CircuitOpenError, MediaType
 from personalscraper.api.metadata._base import MediaDetails
 from personalscraper.api.metadata._tvdb_parsers import map_language, parse_origin_countries
+from personalscraper.api.metadata.registry._errors import UnknownProviderError
 from personalscraper.logger import get_logger
+from personalscraper.scraper._movie_convert import credits_of
 from personalscraper.scraper.models import ScraperExternalIds
 
 if TYPE_CHECKING:
+    from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.api.metadata.tmdb import TMDBClient
     from personalscraper.api.metadata.tvdb import TVDBClient
 
@@ -36,6 +43,7 @@ def fetch_show_data(
     *,
     preferred_language: str,
     fallback_language: str,
+    registry: ProviderRegistry | None = None,
 ) -> tuple[dict[str, Any], int | None]:
     """Fetch full TV-show metadata honouring the source-of-match invariant.
 
@@ -53,6 +61,7 @@ def fetch_show_data(
         provider: The registry-resolved metadata client for ``source``.
         preferred_language: Primary language for the TVDB → show_data conversion.
         fallback_language: Fallback language for the conversion.
+        registry: The providers, to ask TMDB for the synopsis TVDB does not hold in the configured language.
 
     Returns:
         ``(show_data, tmdb_id)``. ``tmdb_id`` is the cross-referenced TMDB id
@@ -67,6 +76,8 @@ def fetch_show_data(
         imdb_id = remote_ids.get("imdb") or ""
         if not tmdb_id:
             log.info("show_tvdb_only", tvdb_id=api_id)
+        elif registry is not None and not tvdb_data.overview_localized:
+            tvdb_data = replace(tvdb_data, overview=_tmdb_synopsis(registry, tmdb_id) or tvdb_data.overview)
         show_data = _tvdb_series_to_show_data(
             tvdb_data,
             api_id,
@@ -82,6 +93,26 @@ def fetch_show_data(
 
     show_data = _coerce_to_show_data(cast("TMDBClient", provider).get_tv(api_id))
     return show_data, api_id
+
+
+def _tmdb_synopsis(registry: ProviderRegistry, tmdb_id: int) -> str | None:
+    """Ask TMDB for a show's synopsis in the configured language, which TVDB does not hold: one call, for that alone.
+
+    Args:
+        registry: The providers.
+        tmdb_id: The show, as TMDB numbers it.
+
+    Returns:
+        It; ``None`` when TMDB has none either, is not configured or does not answer: the scrape goes on without it.
+    """
+    try:
+        found = cast("TMDBClient", registry.get("tmdb")).get_synopsis(str(tmdb_id), MediaType.TV)
+    except (UnknownProviderError, ApiError, CircuitOpenError, RequestException) as exc:
+        # A 404 is an answer: TVDB names an id TMDB does not hold.
+        unknown = isinstance(exc, ApiError) and exc.http_status == HTTPStatus.NOT_FOUND
+        (log.info if unknown else log.warning)("show_synopsis_unread", tmdb_id=tmdb_id, error=str(exc))
+        return None
+    return found if isinstance(found, str) else None
 
 
 def _tvdb_series_to_show_data(
@@ -145,7 +176,7 @@ def _tvdb_series_to_show_data(
     if isinstance(tvdb_data, MediaDetails):
         # api-unify path — read the typed model directly.
         display_name = tvdb_data.title
-        original_name = tvdb_data.original_title or tvdb_data.title
+        original_name = tvdb_data.original_title or tvdb_data.default_title or tvdb_data.title
         overview_text = tvdb_data.overview
         status_name = ""  # MediaDetails does not preserve TVDB ``status.name``.
         content_ratings_results: list[dict[str, str]] = []
@@ -257,5 +288,5 @@ def _tvdb_series_to_show_data(
         "content_ratings": {"results": content_ratings_results},
         "seasons": seasons,
         "images": {"posters": posters, "backdrops": backdrops},
-        "aggregate_credits": {"cast": []},
+        "aggregate_credits": credits_of(tvdb_data) if isinstance(tvdb_data, MediaDetails) else {"cast": []},
     }

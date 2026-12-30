@@ -45,6 +45,12 @@ ffprobe returns ISO 639-2/B codes (`fre`); a Kodi NFO expects 639-2/T (`fra`). C
   still passes; both missing is an ERROR) and for a TVDB or a TMDB id on a show (both missing is an ERROR, there is no
   WARNING tier). See [`pipeline-internals.md`](pipeline-internals.md#verify).
 
+- A sheet names who made the medium: its first thirty actors with their role, its directors, and its original title, all
+  read in the answer the scrape already had (`_movie_convert.credits_of`). A show's creator is not written as its director.
+- A synopsis is in the configured language wherever one exists: TVDB's, else TMDB's (one call, only then), else the
+  English one. Plex reads none of this: it asks its own providers. The sheets already filed keep what they hold until
+  their medium is rescraped by itself; a rescrape of the whole library leaves a complete sheet alone.
+
 ## Corrected identity
 
 A folder identified as another medium keeps nothing the application wrote for the former one. Each sheet, image,
