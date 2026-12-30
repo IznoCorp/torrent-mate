@@ -6,7 +6,7 @@
 // what the profile or the general setting accepts.
 import type { TFunction } from "i18next";
 import type { components } from "../contract/types";
-import { momentOf } from "./clock";
+import { dayOf, isToday, momentOf, timeOfDay } from "./clock";
 
 type Follow = components["schemas"]["Follow"];
 
@@ -509,6 +509,36 @@ export function refusedByProfile(follow: Pick<Follow, "searchRefusals">): boolea
   if (countOf(refusals, BETTER_OFF_PROFILE_CAUSE) > 0) return true;
   const cause = soleCause(refusals);
   return cause !== null && PROFILE_CAUSES.includes(cause);
+}
+
+/**
+ * Whether the trackers hold nothing of what a follow waits for: every ask was searched, and none met a release.
+ *
+ * THE COUNTS SPEAK WHERE NO SEARCH OF THIS VERSION STORED ITS REFUSALS: a follow carried from the version before
+ * serves its asks alone. One ask filtered, inconclusive or never searched, and nothing is claimed of them all.
+ *
+ * @param follow The follow.
+ * @returns True when no profile, however wide, would list a release.
+ */
+export function nothingOnTrackers(follow: Pick<Follow, "askCounts" | "searchRefusals" | "searchInconclusive">): boolean {
+  const { askCounts: asks, searchRefusals: refusals } = follow;
+  if (follow.searchInconclusive === true || (refusals !== undefined && refusals.rawCount > 0)) return false;
+  if (asks === undefined) return refusals !== undefined;
+  return asks.foundNothing > 0 && asks.allFiltered + asks.inconclusive + asks.notSearched === 0;
+}
+
+/**
+ * When a follow is searched next, in a sentence, for the screens that do not read the scheduler.
+ *
+ * @param follow The follow.
+ * @param t The translation function.
+ * @returns The sentence, or null when the server gives no date.
+ */
+export function ownNextSearchSentence(follow: Pick<Follow, "nextSearchAt">, t: TFunction): string | null {
+  const at = follow.nextSearchAt;
+  if (at === undefined) return null;
+  return isToday(at) ? t("screens.acquisition.nextSearch", { at: timeOfDay(at) })
+    : t("screens.acquisition.nextSearchOn", { day: dayOf(at) });
 }
 
 /**

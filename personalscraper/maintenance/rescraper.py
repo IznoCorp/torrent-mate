@@ -219,10 +219,13 @@ def _detect_needs(
 
     # Every image of the medium, whatever its NFO says, by the rule its sheet and the retry read: the poster alone was
     # looked at, and a rescrape called a success left a season's broken poster in place.
+    from personalscraper.scraper.found_poster import misses_poster  # noqa: PLC0415
     from personalscraper.scraper.lacks import images_to_repair  # noqa: PLC0415
 
+    show = media_type == "tvshow"
     try:
-        needs_artwork = bool(images_to_repair(media_dir, show=media_type == "tvshow"))
+        # A poster Plex does not find is there, and lacks its name only.
+        needs_artwork = bool(images_to_repair(media_dir, show=show)) or misses_poster(media_dir, show=show)
     except OSError:
         needs_artwork = True
 
@@ -778,6 +781,7 @@ def _rescrape_item(
                 provider,
                 preferred_language="fr-FR",
                 fallback_language="en-US",
+                registry=registry,
             )
             report_tmdb_id = str(xref_tmdb) if xref_tmdb else None
         # A stored id is trusted by nothing but itself: before anything is written for it (NFO,
@@ -976,13 +980,8 @@ def _rescrape_item(
                         downloaded += _repair_episode_images(media_dir, repair_episode, lacking)
                 failures.extend(StepReason(one.code, {"name": title, **one.params}) for one in lacking)
             # An image that exists nowhere is said among the reasons and fails nothing; one that may exist and is not
-            # there does. The specials are listed nowhere: nobody can be asked for theirs.
-            refused = [
-                one
-                for one in lacking
-                if one.params.get("cause") != "none"
-                and not (one.params.get("cause") == "unasked" and one.params.get("season") == 0)
-            ]
+            # there does.
+            refused = [one for one in lacking if one.params.get("cause") != "none"]
             if dry_run or downloaded:
                 actions.append(ACTION_ARTWORK_DOWNLOADED)
                 log.info("library_rescrape_artwork", title=title, dry_run=dry_run, files=downloaded)

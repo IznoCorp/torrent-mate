@@ -9,12 +9,12 @@ and by the detection (for the rows that never had them, and again while the film
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
-    from personalscraper.acquire.domain import FollowCard, FollowedSeries
+    from personalscraper.acquire.domain import FollowCard, FollowedSeries, WantedItem
 
 __all__ = [
     "RELEASED_STATUS",
@@ -24,8 +24,10 @@ __all__ = [
     "awaited_of",
     "film_release_of",
     "followed_film_can_exist",
+    "followed_film_released_at",
     "other_film_taken",
     "release_can_exist",
+    "released_at",
 ]
 
 #: The provider's status of a film that is out (TMDB ``status``). Any other named status (« Rumored »,
@@ -164,6 +166,39 @@ def release_can_exist(
     if awaited.release_date is None:
         return False
     return date.fromisoformat(awaited.release_date) <= today + timedelta(days=lead_days)
+
+
+def released_at(card: FollowCard | None) -> int | None:
+    """Read the instant of a film's release from its follow's card: the day's first, in local time.
+
+    The date kept is often a cinema's: the copies come out in the months after it.
+
+    Args:
+        card: The follow's card.
+
+    Returns:
+        Unix epoch seconds; ``None`` when no date is kept, a show's case too.
+    """
+    kept = card.release_date if card is not None else None
+    if not isinstance(kept, str):
+        return None
+    try:
+        return int(datetime.combine(date.fromisoformat(kept), time.min).timestamp())
+    except ValueError:
+        return None
+
+
+def followed_film_released_at(store: AcquireStore, item: WantedItem) -> int | None:
+    """Read the release of the film a wanted row asks for (:func:`released_at`).
+
+    Args:
+        store: The acquire store.
+        item: The row.
+
+    Returns:
+        Unix epoch seconds; ``None`` for an episode or a season, and for a film with no date kept.
+    """
+    return released_at(store.follow.card(item.followed_id)) if item.kind == "movie" else None
 
 
 def followed_film_can_exist(store: AcquireStore, followed_id: int, today: date, *, lead_days: int = 0) -> bool:

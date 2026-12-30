@@ -102,9 +102,9 @@ def search(
     # orchestrator + service inline — see _build_search_service.
     with (
         cli_run_row(config, "search", dry_run=dry_run) as run_rec,
-        per_step_boundary(config, settings, build_torrent_client=False) as app_context,
+        per_step_boundary(config, settings, build_torrent_client=False, trial=dry_run) as app_context,
     ):
-        redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="cli")
+        redis_publisher = None if dry_run else build_redis_publisher(app_context.event_bus, config.web, origin="cli")
         try:
             acquire = app_context.acquire
             if acquire is None:
@@ -210,9 +210,9 @@ def _run_dry(
         limit: Max items to preview.
         followed_id: When set, restrict to one followed series' pending items.
     """
-    from personalscraper.acquire.cadence import is_due_by_cadence, is_past_cutoff  # noqa: PLC0415
+    from personalscraper.acquire.cadence import is_due_by_cadence  # noqa: PLC0415
     from personalscraper.acquire.desired import cadence_from_config  # noqa: PLC0415
-    from personalscraper.acquire.film_release import SEARCH_LEAD_DAYS  # noqa: PLC0415
+    from personalscraper.acquire.film_release import SEARCH_LEAD_DAYS, followed_film_released_at  # noqa: PLC0415
 
     store = acquire.store
     if store is None:
@@ -261,10 +261,7 @@ def _run_dry(
         # Past the cutoff only a season pack changes course (it falls back to its
         # episodes); any other item is searched at the coldest tier, never abandoned.
         # So does a season holding an episode set aside, whatever its age (``_apply_cutoff_gate``).
-        if item.kind == "season" and (
-            is_past_cutoff(cadence, now=now, enqueued_at=item.enqueued_at)
-            or (item.season is not None and store.set_aside.holds(item.followed_id, item.season, None))
-        ):
+        if service._falls_back(item, now, cadence=cadence):
             would_fall_back.append(label)
         elif not is_due_by_cadence(
             cadence,
@@ -273,6 +270,7 @@ def _run_dry(
             last_search_at=item.last_search_at,
             last_outcome=item.last_search_outcome,
             outage_streak=item.outage_streak,
+            released_at=followed_film_released_at(store, item),
         ):
             would_skip.append(label)
         else:

@@ -217,10 +217,10 @@ The scan modes, the drift policy and the budgets are in [`indexer.md`](indexer.m
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `acquire.db_path` | path | derived | The acquisition database (`paths.data_dir / acquire[-<env>].db`). A WAL-unsafe filesystem is refused. |
-| `acquire.cadence.tiers[]` | list | Hot / Warm / Cold | The search cadence by age of a wanted item. |
+| `acquire.cadence.tiers[]` | list | Hot / Warm / Cold | The search cadence by age of a wanted item. Past the last tier the item keeps its interval. A film out for less than 180 days is searched every day at least, whatever its tier. |
 | `acquire.cadence.tiers[].max_age_hours` | int | required | The age up to which the tier applies, ascending. |
-| `acquire.cadence.tiers[].interval_minutes` | int | required | The minutes between two searches in this tier. |
-| `acquire.cadence.cutoff_days` | int | 30 | The age at which a wanted item is abandoned; it must exceed the last tier's age in days. |
+| `acquire.cadence.tiers[].interval_minutes` | int | required | The minutes between two searches in this tier. From twelve hours on, an item is due an hour before the interval ends, so that the pass of the same minute a day or a week later takes it. |
+| `acquire.cadence.cutoff_days` | int | 30 | The age at which a season still not found is split into its episodes, each searched by itself; no request is abandoned for its age. It must exceed the last tier's age in days. |
 | `acquire.bandwidth.per_torrent_down`, `.per_torrent_up` | bytes/s, or a string such as `"5MB"` | none | Per-torrent caps. Zero is refused: it is not the "unlimited" sentinel. |
 | `acquire.bandwidth.global_down`, `.global_up` | bytes/s | none | Caps applied to the client as a whole; none leaves the client's own setting alone. |
 | `acquire.accepted_audio` | list of `"VF"`, `"VOSTFR"`, `"VO"`, at least one | `["VF"]` | The audio a release must carry to be taken, for a follow whose quality profile lists none. `VF` is French audio: a French mark in the name (MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH, FRENCH, a bare VF), a tracker label proven French, or, for an untagged release, a medium whose original language is French. `VOSTFR` is French subtitles only (VOSTFR, SUBFRENCH), `VO` the original version (VO, a bare VOST). Anything else is refused by the hard filter, and a search that refuses every release on it says so. |

@@ -590,7 +590,7 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
     # TVDB v4 character records vary in shape across API revisions — the
     # ``personType`` / ``peopleType`` field naming has changed. We try both
     # known keys and fall back to ``None`` rather than guessing (D4/D9).
-    director: str | None = None
+    directors: list[str] = []
     characters = raw.get("characters") or []
     if isinstance(characters, list):
         for char in characters:
@@ -599,9 +599,8 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
             person_type = char.get("peopleType") or char.get("personType") or ""
             if isinstance(person_type, str) and person_type.lower() == "director":
                 person_name = char.get("personName") or char.get("name") or ""
-                if person_name:
-                    director = person_name
-                    break
+                if person_name and person_name not in directors:
+                    directors.append(person_name)
 
     # Episode count: derived from the episodes array (not a single top-level
     # field — TVDB extended does not carry ``number_of_episodes``).  When the
@@ -632,7 +631,8 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
         origin_countries=origin_countries,
         production_countries=[],
         primary_backdrop_url=primary_backdrop_url,
-        director=director,
+        director=directors[0] if directors else None,
+        directors=directors,
         series_status=series_status,
         episode_count=episode_count,
         trailer_url=trailer_url,

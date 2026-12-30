@@ -38,8 +38,16 @@ from personalscraper.indexer.destructive_journal import (
 from personalscraper.indexer.drift import _soft_delete_file_row
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.indexer.phantom_rows import tombstone_item
-from personalscraper.indexer.repos.item_repo import _ATTR_DISPATCH_DISK, _ATTR_DISPATCH_PATH, forget_second_folder
+from personalscraper.indexer.repos.item_repo import (
+    _ATTR_DISPATCH_DISK,
+    _ATTR_DISPATCH_PATH,
+    dispatch_path_key,
+    forget_second_folder,
+    get_attr,
+    name_by_folder,
+)
 from personalscraper.logger import get_logger
+from personalscraper.nfo_utils import parse_title_year
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
@@ -428,7 +436,8 @@ def forget_copy_files(
 
     The medium's row stays. Its ``dispatch_disk`` / ``dispatch_path`` attributes, when it
     has them, are repointed in the same transaction: left on a deleted folder, the next
-    dispatch would file the medium somewhere new.
+    dispatch would file the medium somewhere new. A row whose folder changes is named by the one it takes:
+    « Friends [UNCUT] » stayed the title of « Friends (1994) », kept, once its own folder was deleted.
 
     Args:
         db_path: Path of ``library.db``.
@@ -463,6 +472,13 @@ def forget_copy_files(
             for row in live:
                 _soft_delete_file_row(conn, row, now, COPY_TOMBSTONE_REASON)
             forgotten = len(live)
+            recorded = get_attr(conn, item_id, _ATTR_DISPATCH_PATH)
+            if (
+                recorded is not None
+                and recorded.value
+                and dispatch_path_key(recorded.value) != dispatch_path_key(str(kept_folder))
+            ):
+                name_by_folder(conn, item_id, *parse_title_year(kept_folder.name))
             conn.executemany(
                 "UPDATE item_attribute SET value = ? WHERE item_id = ? AND key = ?",
                 [(kept_disk, item_id, _ATTR_DISPATCH_DISK), (str(kept_folder), item_id, _ATTR_DISPATCH_PATH)],

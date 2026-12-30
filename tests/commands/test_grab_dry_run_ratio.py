@@ -25,7 +25,7 @@ from personalscraper.acquire.domain import RatioState, WantedItem
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._ranking import RankingConfig, RankingCriterion
 from personalscraper.commands.grab import _run_dry
-from personalscraper.conf.models.acquire import BandwidthConfig
+from personalscraper.conf.models.acquire import BandwidthConfig, CadenceConfig
 from personalscraper.conf.models.api_config import TrackerEconomyConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
@@ -87,6 +87,7 @@ def _acquire(tmp_path: Path) -> tuple[AcquireContext, dict[str, SimpleNamespace]
     config = MagicMock()
     config.acquire.db_path = tmp_path / "acquire.db"
     config.acquire.bandwidth = BandwidthConfig()
+    config.acquire.cadence = CadenceConfig()
     config.acquire.accepted_audio = ["VF"]
     config.acquire.max_release_size_gb = None
     config.acquire.freeleech_only_trackers = []
@@ -127,7 +128,7 @@ def test_dry_run_top_is_the_one_the_real_grab_picks(tmp_path: Path) -> None:
         assert ctx.store is not None
         assert ctx.grab is not None
         item = WantedItem(
-            media_ref=_MEDIA_REF, kind="movie", status="pending", enqueued_at=int(time.time()), followed_id=1
+            media_ref=_MEDIA_REF, kind="movie", status="available", enqueued_at=int(time.time()), followed_id=1
         )
         follow_of(ctx.store, _MEDIA_REF, "movie", "Alpha", 2024)  # type: ignore[arg-type]
         ctx.store.wanted.add(item)
@@ -137,7 +138,7 @@ def test_dry_run_top_is_the_one_the_real_grab_picks(tmp_path: Path) -> None:
         assert real_top.provider == "draupnirr", "fixture: the standing must sink the 800-seeder c411 release"
 
         out = io.StringIO()
-        _run_dry(ctx, Console(file=out, width=300), limit=None, tracker_providers=providers)
+        _run_dry(ctx, ctx.grab.service, Console(file=out, width=300), limit=None, tracker_providers=providers)
 
         assert real_top.title in out.getvalue(), f"the preview must show the real Top; got:\n{out.getvalue()}"
         assert _STARVED.title not in out.getvalue(), (

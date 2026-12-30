@@ -184,6 +184,7 @@ def _build_bundle(
     *,
     build_torrent_client: bool,
     stream_events: bool,
+    trial: bool,
     run_uid: str | None,
     stack: ExitStack,
 ) -> CommandContext:
@@ -203,6 +204,7 @@ def _build_bundle(
         stream_events: Forwarded to ``per_step_boundary`` on the ``"app"`` tier
             (wire the fail-soft Redis publisher for the universal run journal).
             Ignored on read-only tiers.
+        trial: Forwarded to ``per_step_boundary`` on the ``"app"`` tier (a dry run pushes nothing).
         run_uid: The journal row id to stamp onto the bundle (or ``None``).
         stack: The boundary's :class:`~contextlib.ExitStack` for tier teardown.
 
@@ -216,6 +218,7 @@ def _build_bundle(
                 settings,
                 build_torrent_client=build_torrent_client,
                 stream_events=stream_events,
+                trial=trial,
             )
         )
         return CommandContext(
@@ -362,6 +365,8 @@ def boundary(
                     settings,
                     build_torrent_client=build_torrent_client,
                     stream_events=stream_events,
+                    # A command that writes with ``--apply`` alone is a dry run without it.
+                    trial=dry_run or kwargs.get("apply") is False,
                     run_uid=run_uid,
                     stack=stack,
                 )

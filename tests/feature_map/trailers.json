@@ -44,6 +44,13 @@
         "tests/trailers/test_orchestrator.py::TestEveryAddressIsTried::test_a_refused_address_goes_to_the_next",
         "tests/trailers/test_upload_judge.py::test_another_upload_is_refused"
       ]
+    },
+    "which-trailers-a-medium-already-holds": {
+      "tests": [
+        "tests/dispatch/test_replace_keeps_trailer.py::test_every_trailer_an_earlier_version_wrote_is_carried",
+        "tests/trailers/test_placement.py::TestFilmTrailers::test_every_name_production_holds_is_seen",
+        "tests/unit/app/tunnels/test_correct_any_filed.py::test_every_trailer_of_the_former_medium_goes"
+      ]
     }
   },
   "skip_audit": [

@@ -42,8 +42,10 @@ log = get_logger("written_files")
 
 #: What the destructive journal says of a former medium's file removed.
 _REMOVAL_DETAIL: Final = "written for {}, the folder is now {}"
-_SIDECARS: Final = frozenset({".nfo", ".jpg", ".png"})
+_SIDECARS: Final = frozenset({".nfo", ".jpg", ".jpeg", ".png"})
 _PLEX_HINT: Final = ".plexmatch"
+#: The tune Plex plays on a show's page, which an older tool put there.
+THEME: Final = "theme.mp3"
 #: The name a sheet keeps its content under while its medium is searched again: no reader takes it for a sheet.
 _ASIDE: Final = "tvshow.nfo.former"
 _HASHED_AT_ONCE: Final = 1 << 20
@@ -101,7 +103,7 @@ def _sha256(path: Path) -> str:
 
 
 def may_be_ours(path: Path) -> bool:
-    """Whether a file is of a sort the application writes: a sheet, an image, Plex's hint or a trailer.
+    """Whether a file is of a sort the application writes: a sheet, an image, Plex's hint, a trailer, or a theme tune.
 
     Args:
         path: The file.
@@ -112,6 +114,8 @@ def may_be_ours(path: Path) -> bool:
     if path.is_symlink() or not path.is_file() or is_merge_landing(path):
         return False
     if path.name == _PLEX_HINT or path.name.startswith(_ASIDE) or path.suffix.lower() in _SIDECARS:
+        return True
+    if path.name.casefold() == THEME:
         return True
     return is_trailer_filename(path.name) or path.parent.name.casefold() == TV_TRAILER_SUBFOLDER.casefold()
 

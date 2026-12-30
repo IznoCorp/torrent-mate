@@ -548,6 +548,7 @@ class TvServiceMixin:
                 provider,
                 preferred_language=self._scraper_language,
                 fallback_language=self._scraper_fallback_language,
+                registry=self._registry,
             )
 
         def _is_source(provider: Any) -> bool:

@@ -40,7 +40,7 @@ from xml.etree import ElementTree as ET
 from personalscraper.core.artwork_naming import ArtworkStatus, artwork_status
 from personalscraper.core.media_types import (
     VIDEO_EXTENSIONS,
-    find_trailer_in_media_dir,
+    find_trailer,
 )
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.nfo_utils import is_nfo_complete, parse_title_year
@@ -50,13 +50,6 @@ from personalscraper.nfo_utils import is_nfo_complete, parse_title_year
 NfoState = Literal["missing", "invalid", "valid"]
 
 MediaType = Literal["movie", "tvshow"]
-
-# Trailer placement rule mirrored from ``personalscraper.trailers.placement``
-# (the canonical owner — DESIGN P6). Kept as a local read-only copy because
-# ``core/`` must not import ``trailers/`` (layering guard). Movies use the flat
-# ``{name}-trailer.{ext}`` form; TV shows use the ``Trailers/{name}.{ext}``
-# subfolder. Extensions mirror ``_KNOWN_TRAILER_EXTENSIONS`` in that module.
-_TRAILER_EXTENSIONS: tuple[str, ...] = ("mp4", "mkv", "webm")
 
 
 @dataclass(frozen=True)
@@ -281,30 +274,19 @@ def _renamed_video_present(directory: Path, media_type: MediaType) -> bool | Non
 def trailer_present(directory: Path, media_type: MediaType) -> bool:
     """Return whether a trailer file exists on disk for this media directory.
 
-    Filesystem read only (no size/content validation): the Plex-conformant
-    placement — flat ``{name}-trailer.{ext}`` for movies, ``Trailers/{name}.{ext}``
-    for TV shows — mirrored from ``trailers.placement`` (ownership stays P6).
+    Filesystem read only (no size/content validation), by the SHARED rule and not a copy of it
+    (:func:`~personalscraper.core.media_types.find_trailer`): this predicate derives the ``trailer_found``
+    attribute and the owed trailers, which must agree with the downloader's own check. Did it answer a
+    narrower question, a medium the downloader refuses to download for would read as missing forever.
 
     Args:
         directory: The media directory.
         media_type: ``"movie"`` or ``"tvshow"``.
 
     Returns:
-        ``True`` iff a trailer file exists at the expected placement.
+        ``True`` iff the medium holds a trailer.
     """
-    if media_type == "tvshow":
-        # The SHARED rule, not a fourth copy of it. This predicate derives the
-        # ``trailer_found`` attribute, which must agree with the downloader's own check: if it answered a
-        # narrower question, a show the downloader refuses to download would
-        # read as missing forever.
-        return find_trailer_in_media_dir(directory) is not None
-
-    name = directory.name
-    for ext in _TRAILER_EXTENSIONS:
-        candidate = directory / f"{name}-trailer.{ext}"
-        if candidate.is_file():
-            return True
-    return False
+    return find_trailer(directory, is_show=media_type == "tvshow") is not None
 
 
 def media_completeness(directory: Path, media_type: MediaType) -> Completeness:

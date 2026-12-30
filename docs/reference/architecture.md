@@ -147,7 +147,7 @@ writers (`pipeline_history.py`, `scraper/decision_writer.py`, `indexer/destructi
 - `media_processor()`, `sanitize_filename()` — `personalscraper/text_utils.py`: accent stripping for titles; the
   characters illegal in a file name (`<>:"/\|?*`) and the non-breaking space leave every artwork and NFO name.
 - `SortResult`, `StepReport`, `PipelineReport` — `personalscraper/models.py`.
-- Media-type constants (`VIDEO_EXTENSIONS`, `FileType`, `is_trailer_filename`) — `personalscraper/core/media_types.py`.
+- Media-type constants (`VIDEO_EXTENSIONS`, `FileType`, `is_trailer_filename`) and the one rule of the trailer a medium holds (`find_trailer`) — `personalscraper/core/media_types.py`.
 - TV show folders: the sorter creates `Show Name/`; the scraper renames it `Show Name (Year)/` once the API has
   matched it (idempotent).
 - Tags (`seed-only`, the instance tag) — `core/tags.py`: the one seam between triage and acquisition.
@@ -430,8 +430,11 @@ acquisition lane (`personalscraper grab` runs the same code by hand).
 
 **Search pass** (`AcquisitionService.run_search`): read the pending and stale-searching wanted rows → apply the cadence
 gates (tier interval, 30-day cutoff) → `claim_for_search` → resolve the quality profile → search the trackers → hard
-filters → dedup → rank → persist the verdict (`available`, `pending` or `abandoned`). It never touches the torrent
-client.
+filters → dedup → rank → persist the verdict (`available` or `pending`). It never touches the torrent
+client. An episode searched twice in vain (nothing found, or every release of it refused) asks its season once per pass:
+a usable pack turns the request into the season's, and reopens a season that had been split into its episodes, unless
+the library holds more than half of it, one of its episodes is under way, a person's own pick for it still awaits their
+answer, or the pack is one it already took (by its hash, or by its release name where the tracker publishes none).
 
 **Grab pass** (`AcquisitionService.run`): read the `available` rows → cutoff gate only (no cadence, no attempts cap)
 → claim → search again → resolve the best candidate's source (fetch the `.torrent`) → write the intent and the seeding
@@ -493,7 +496,8 @@ absorbed or deleted meanwhile stays as it is (the torrent it added still gets it
 grab's intent hook raises `GrabClaimLost` when the claim is lost, so the add never runs. A rerun finding the same hash
 returns without emitting `GrabSucceeded` again, which closes the window between `add()` and the status write. Every failure branch moves the row out of `searching`; a row stuck there for over an hour (a
 process killed mid-grab) is folded into the next run. There is no attempts cap: `attempts` counts cadence-paced
-searches, and the 30-day cutoff, applied at both passes, ages a permanently unavailable item out.
+searches. No request is dropped for its age: the 30-day cutoff, applied at both passes, splits a season never found into
+its episodes, and any other item goes on at the last tier's interval.
 
 **Hard-filter defaults are permissive.** `min_resolution = None` is no floor, and a release whose resolution cannot
 be parsed passes (`rank()` sorts it softly); a French-only or 1080p policy is a per-follow opt-in. The audio filter

@@ -38,7 +38,7 @@ def _fake_boundary(app_ctx: AppContext):
     """Return a context manager that yields app_ctx (replaces per_step_boundary)."""
 
     @contextmanager
-    def _boundary(config, settings, *, build_torrent_client=False):
+    def _boundary(config, settings, *, build_torrent_client=False, trial=False):
         yield app_ctx
 
     return _boundary

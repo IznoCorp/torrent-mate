@@ -265,6 +265,8 @@ class NFOGenerator:
         release_date = movie_data.get("release_date") or ""
         movie_title = _strip_title_year(movie_data.get("title", ""), release_date)
         _sub(root, "title", movie_title)
+        if original := _strip_title_year(movie_data.get("original_title") or "", release_date):
+            _sub(root, "originaltitle", original)
         # Multi-source ratings (phase 6) : forward optional ``notations``
         # + ``canonical_source`` keys so callers that resolved
         # IMDb / Rotten Tomatoes ratings via _resolve_external_ids get a
@@ -314,7 +316,8 @@ class NFOGenerator:
 
         # --- Country ---
         for country in movie_data.get("production_countries", []):
-            _sub(root, "country", country.get("name", ""))
+            if named := country.get("name"):
+                _sub(root, "country", named)
 
         # --- Credits (writers) ---
         credits_data = movie_data.get("credits", {})
@@ -484,6 +487,9 @@ class NFOGenerator:
 
         # --- Actors (aggregate_credits for TMDB TV) ---
         credits_data = show_data.get("aggregate_credits", show_data.get("credits", {}))
+        for person in credits_data.get("crew", []):
+            if person.get("job") == "Director":
+                _sub(root, "director", person.get("name", ""))
         for actor in credits_data.get("cast", []):
             self._add_actor(root, actor, tv=True)
 
@@ -849,8 +855,7 @@ class NFOGenerator:
         _sub(actor_elem, "role", character)
         _sub(actor_elem, "order", str(actor.get("order", 0)))
         profile = actor.get("profile_path", "")
-        thumb_url = f"{IMAGE_BASE}/{ACTOR_THUMB_SIZE}{profile}" if profile else ""
-        _sub(actor_elem, "thumb", thumb_url)
+        _sub(actor_elem, "thumb", _image_url(profile, ACTOR_THUMB_SIZE) if profile else "")
 
     @staticmethod
     def _extract_fr_rating(data: dict[str, Any], *, tv: bool = False) -> str:

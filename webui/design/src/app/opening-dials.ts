@@ -9,7 +9,9 @@ export const OPENING_DIALS = {
   libLens: "cat",
   libCat: "all",
   libMode: "grid",
-  /* « Trackers »: its open tab, and the tracker « Torrents » is filtered to. */
+  /* « Trackers »: its open tab, the tracker « Torrents » is filtered to, and
+     whether its obligation is over. */
   trackersTab: "torrents",
   trackersFilter: "",
+  trackersObligation: "",
 } as const;
