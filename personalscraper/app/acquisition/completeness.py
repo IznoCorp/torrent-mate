@@ -52,6 +52,7 @@ __all__ = [
     "CompletenessSource",
     "EpisodeCompleteness",
     "FollowCompleteness",
+    "HeldReader",
     "OwnershipReader",
     "SeasonCompleteness",
     "episode_states",
@@ -98,6 +99,21 @@ class OwnershipReader(Protocol):
 
     def close(self) -> None:
         """Release the reader's connection."""
+        ...
+
+
+class HeldReader(OwnershipReader, Protocol):
+    """The same checker, for a reader who is only told whether a show is held."""
+
+    def holds_show(self, media_ref: MediaRef) -> bool:
+        """Whether the library holds a show: its folder is enough, as its sheet says.
+
+        Args:
+            media_ref: The show's provider ids.
+
+        Returns:
+            Whether it does; False on a read error.
+        """
         ...
 
 

@@ -62,6 +62,31 @@ function TrackRows({ files }: { files: { isError: boolean; data: MediaFiles | un
 }
 
 /**
+ * The videos of the folder that count as nothing held, in their row: those that are no known episode's, and the empty.
+ *
+ * @param props.files The files read.
+ * @returns The row; nothing while they are unread, nor when every video counts.
+ */
+function UncountedVideosRow({ files }: { files: { data: MediaFiles | undefined } | undefined }): ReactNode {
+  const { t } = useTranslation();
+  if (files?.data === undefined) return null;
+  const { videos, unplacedVideos } = files.data;
+  const empty = videos.filter((one) => one.sizeBytes === 0).length;
+  // A FILE IS SAID ONCE: an empty one is empty, whatever its name says.
+  const noEpisode = videos.filter((one) => one.sizeBytes > 0 && unplacedVideos.includes(one.name)).length;
+  const said = [
+    ...(noEpisode > 0 ? [t("screens.media.uncountedVideos.noEpisode", { count: noEpisode })] : []),
+    ...(empty > 0 ? [t("screens.media.uncountedVideos.empty", { count: empty })] : []),
+  ];
+  return said.length === 0 ? null : (
+    <div className={keyValueRow()} data-part="key-value" data-line="uncounted-videos">
+      <span>{t("screens.media.uncountedVideos.label")}</span>
+      <span>{said.join(", ")}</span>
+    </div>
+  );
+}
+
+/**
  * Whether the release taken for a film was freeleech, in its row.
  *
  * @param props.stated What its tracker stated; « unread » when the downloads that hold it could not be read.
@@ -278,6 +303,7 @@ export function MediaLibraryFacts({
               </span>
             </div>
             <TrackRows files={files} />
+            <UncountedVideosRow files={files} />
             <FreeleechRow stated={releaseFreeleech} />
           </>
         ) : (
@@ -342,6 +368,7 @@ export function MediaLibraryFacts({
               </div>
             ) : null}
             <TrackRows files={files} />
+            <UncountedVideosRow files={files} />
           </>
         )
       )}

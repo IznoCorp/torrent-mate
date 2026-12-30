@@ -94,9 +94,9 @@ class _Library:
         """No film is held."""
         return False
 
-    def owned_pairs(self, media_ref: MediaRef) -> set[tuple[int, int]]:
-        """One episode of each show, by its TVDB id."""
-        return {(1, 1)} if media_ref.tvdb_id in self.shows else set()
+    def holds_show(self, media_ref: MediaRef) -> bool:
+        """Each show, by its TVDB id."""
+        return media_ref.tvdb_id in self.shows
 
     def shows_of(self, year: int) -> list[HeldShow]:
         """The shows of a year."""

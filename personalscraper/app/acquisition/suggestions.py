@@ -57,7 +57,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.domain import FollowedSeries, FollowKind, SuggestionReason, SuggestionRow
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
-    from personalscraper.app.acquisition.completeness import OwnershipReader
+    from personalscraper.app.acquisition.completeness import HeldReader
     from personalscraper.app.library.one_title import OneTitle
     from personalscraper.core.event_bus import EventBus
     from personalscraper.indexer.library_view import IndexItem
@@ -410,7 +410,7 @@ class Suggestions:
         self,
         *,
         open_store: Callable[[], AcquireStore],
-        open_ownership: Callable[[], OwnershipReader],
+        open_ownership: Callable[[], HeldReader],
         open_index: Callable[[], AbstractContextManager[_IndexReader]],
         cursor_key: Callable[[], bytes],
         rejections: RejectionStore,
@@ -533,7 +533,7 @@ class Suggestions:
             return False
 
     def _left(
-        self, actor: Actor, store: AcquireStore, ownership: OwnershipReader, rows: Sequence[SuggestionRow]
+        self, actor: Actor, store: AcquireStore, ownership: HeldReader, rows: Sequence[SuggestionRow]
     ) -> list[SuggestionRow]:
         """The rows the reader neither owns, follows nor rejected, in deck order: what a page may serve.
 
@@ -719,7 +719,7 @@ def _split_seed(seed_key: str) -> tuple[str, str]:
     return provider, provider_id
 
 
-def _is_owned(ownership: OwnershipReader, row: SuggestionRow) -> bool:
+def _is_owned(ownership: HeldReader, row: SuggestionRow) -> bool:
     """Whether the library holds the title, by its provider id, live files only.
 
     Args:
@@ -727,13 +727,13 @@ def _is_owned(ownership: OwnershipReader, row: SuggestionRow) -> bool:
         row: The deck row.
 
     Returns:
-        ``True`` for a film a live file holds, or a show with any live episode file; ``False``
+        ``True`` for a film a live file holds, or a show with a folder in the library; ``False``
         for an id the library cannot be asked by.
     """
     ref = media_ref_of(row.provider, row.provider_id, row.external_ids)
     if ref is None:
         return False
-    return ownership.owns(ref, kind="movie") if row.kind == "movie" else len(ownership.owned_pairs(ref)) > 0
+    return ownership.owns(ref, kind="movie") if row.kind == "movie" else ownership.holds_show(ref)
 
 
 def _medium_of(row: SuggestionRow, key: bytes, seed_title: str | None) -> SuggestedMedium:
