@@ -21,7 +21,7 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import worker
 from personalscraper.app.supervisor.ids import RunUid
-from personalscraper.app.supervisor.launcher import RUN_UID_ENV
+from personalscraper.app.supervisor.launcher import RUN_UID_ENV, SETTINGS_EXIT
 from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger, ScheduledJob
 from personalscraper.conf.models.api_config import TorrentClientEntry, TorrentConfig
 from personalscraper.conf.models.config import Config
@@ -409,7 +409,21 @@ class TestMain:
             patch("personalscraper.app.supervisor.worker.build_app_store", return_value=store),
             patch("personalscraper.app.supervisor.worker.run_request", return_value=0) as run_request,
         ):
-            assert worker.main() == worker.FAILED_EXIT
+            assert worker.main() == SETTINGS_EXIT
+
+        run_request.assert_not_called()
+
+    def test_settings_that_cannot_be_read_are_said_by_the_exit_code(
+        self, store: AppStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A file cut while it was edited: the supervisor kept the settings it had read, its worker reads them again."""
+        monkeypatch.setenv(RUN_UID_ENV, _running(store).uid)
+        with (
+            patch("personalscraper.app.supervisor.worker.load_config", side_effect=ValueError("unexpected end")),
+            patch("personalscraper.app.supervisor.worker.configure_logging"),
+            patch("personalscraper.app.supervisor.worker.run_request", return_value=0) as run_request,
+        ):
+            assert worker.main() == SETTINGS_EXIT
 
         run_request.assert_not_called()
 

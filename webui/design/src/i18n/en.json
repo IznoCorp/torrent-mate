@@ -6411,6 +6411,8 @@
       "crashed": "The step crashed ({{errorClass}})",
       "stopped": "Stopped on purpose. Nothing failed: a relaunch takes it up where it was.",
       "stoppedBy": "Stopped on purpose by {{by}}. Nothing failed: a relaunch takes it up where it was.",
+      "not_started": "The program in charge of this work stopped before it began, at every try. No file was touched. Check in “System” that the application works, then relaunch.",
+      "settings_unread": "The work could not begin: the application's settings cannot be read or are refused. No file was touched. Correct them, then relaunch.",
       "folder_lost": "“{{name}}” is no longer in the sorting area under this name since a step was cut short. The folder may have been renamed or removed, nothing proves which: look for it in the sorting area, then give it this name back and relaunch, or abandon this journey.",
       "not_a_medium": "“{{name}}” was left as it is in “{{directory}}”: nothing says it is a film or a show, no file was touched. If it is one, put it, in a folder of its own, under “{{movies}}” (film) or “{{shows}}” (show): it will be taken up by itself. Either way, abandon this journey.",
       "skipped": "Step skipped: nothing to work on",
@@ -6653,6 +6655,12 @@
     },
     "short": {
       "step": {
+        "not_started": {
+          "unknown": "stopped before it began; check System, then relaunch"
+        },
+        "settings_unread": {
+          "unknown": "settings unreadable or refused; correct them, then relaunch"
+        },
         "folder_lost": {
           "unknown": "folder not found since a step was cut short"
         },

@@ -1386,6 +1386,31 @@ class TunnelService:
         return correction
 
     @requires("runPipeline")
+    def ask_left_behind(self, actor: Actor) -> int:
+        """Ask again the run of the tunnels still on their way that nothing would ever run (``left_unasked``).
+
+        Args:
+            actor: The system.
+
+        Returns:
+            How many were asked; none when the store does not answer, which is logged: the next look tries again.
+
+        Raises:
+            AppForbidden: ``instance.forbidden_write`` or ``instance.read_only``.
+        """
+        try:
+            with self._store.immediate():
+                left = self._store.tunnels.left_unasked()
+                for tunnel in left:
+                    self._ask(actor, tunnel.id, TunnelAction.RESUME, RunTrigger.SYSTEM)
+        except Exception:  # a housekeeping look never stops the supervisor's loop
+            log.exception("app.tunnels.left_behind_failed")
+            return 0
+        if left:
+            log.warning("app.tunnels.left_behind_asked", tunnel_ids=[tunnel.id for tunnel in left])
+        return len(left)
+
+    @requires("runPipeline")
     def take_up_stranded_corrections(self, actor: Actor) -> int:
         """Take up again the corrections an earlier version closed over a library folder it had renamed.
 
