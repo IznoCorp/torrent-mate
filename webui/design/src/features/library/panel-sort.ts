@@ -13,7 +13,7 @@
 // reads the sort in force from the store, which is where invariant 4 puts
 // ephemeral interface state.
 import i18next from "i18next";
-import { registerProducer, type PanelDescriptor } from "../../ui/panel/contract";
+import { CHOICES_STAND, registerProducer, type PanelDescriptor } from "../../ui/panel/contract";
 import { choicesDescriptor } from "../../ui/pill-select";
 import { SORT_DIRECTIONS, SORT_KEYS, sortWays } from "./sorting";
 import { store } from "../../lib/store-access";
@@ -53,4 +53,4 @@ function sortPanel(): PanelDescriptor {
   );
 }
 
-registerProducer("sort", { produce: sortPanel });
+registerProducer("sort", { produce: sortPanel, followsEvents: false, because: CHOICES_STAND });

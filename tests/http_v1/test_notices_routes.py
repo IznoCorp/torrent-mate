@@ -12,7 +12,7 @@ from collections.abc import Callable
 import pytest
 from fastapi.testclient import TestClient
 
-from personalscraper.app.accounts.events import PlexSessionOpened
+from personalscraper.app.accounts.events import OwnAccountMoved, PlexSessionOpened
 from personalscraper.app.accounts.model import Account
 from personalscraper.app.services import AppServices
 from personalscraper.http_v1.session_cookie import SESSION_COOKIE
@@ -171,6 +171,23 @@ class TestMarkNoticesRead:
         read_at = {row.id: row.read_at for row in notices.notices_of(caller, limit=10)}
         assert read_at[seen] is not None
         assert read_at[later] is None
+
+    def test_a_notice_written_or_marked_is_told_to_its_account_alone(
+        self, v1_client: Callable[..., TestClient]
+    ) -> None:
+        """The account's other open pages hear of both; marking nothing tells nothing."""
+        client = v1_client(role="household")
+        services, caller = _services(client), _caller_id(client)
+        told: list[OwnAccountMoved] = []
+        services.event_bus.subscribe(OwnAccountMoved, told.append)
+
+        services.event_bus.emit(PlexSessionOpened(account_id=caller, device="Firefox · macOS"))
+        (notice,) = client.get("/notices").json()["notices"]
+        assert len(told) == 1
+        for _ in range(2):
+            client.post("/notices/read", json={"upTo": notice["id"]})
+
+        assert [event.account_ids for event in told] == [(caller,), (caller,)]
 
     def test_never_marks_another_accounts_notice(self, v1_client: Callable[..., TestClient]) -> None:
         """A notice of another account, named by its id, stays unread and nothing is marked."""

@@ -5,7 +5,9 @@
 // what is held, the stale read is asked, and the panel is drawn again when it lands.
 import { hashKey, type QueryClient } from "@tanstack/react-query";
 
-import { followsEvents, furtherReadsOf, needsFor, type PanelNeed } from "../ui/panel/contract";
+import { accountQuery } from "../lib/account";
+import { isRequestFailure } from "../lib/query-client";
+import { followsEvents, furtherReadsOf, needsFor, producerFor, type PanelNeed } from "../ui/panel/contract";
 
 /** How long a read that failed is left alone by a panel drawn again, in milliseconds. */
 const FAILED_REST_MS = 60_000;
@@ -70,13 +72,63 @@ export function followStaleReads(queryClient: QueryClient, host: OpenPanel): (ki
     });
   }
 
+  // ONCE THE EVENT HAS MARKED EVERY READ IT MOVES, never at the first: a journey is read off its card, and asked before
+  // the queue was marked it answered the step before.
+  let waiting = false;
+  const readOnceMarked = () => {
+    if (waiting) return;
+    waiting = true;
+    queueMicrotask(() => {
+      waiting = false;
+      const open = host.open();
+      if (open !== null && followsEvents(open.kind)) readStaleNeeds(open.kind, open.subject, true);
+    });
+  };
+
   queryClient.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" || event.action.type !== "invalidate") return;
     const open = host.open();
     if (open === null || !followsEvents(open.kind)) return;
     const moved = event.query.queryHash;
-    if (drawn(open.kind, open.subject).some((required) => hashKey(required.queryKey) === moved))
-      readStaleNeeds(open.kind, open.subject, true);
+    if (drawn(open.kind, open.subject).some((required) => hashKey(required.queryKey) === moved)) readOnceMarked();
   });
   return readStaleNeeds;
+}
+
+/** The first status of a server's own failure: under it, the server answered about the read itself. */
+const SERVER_FAILURE = 500;
+
+/**
+ * Asks everything the open panel reads again, a right of the account having moved, and closes it where the server
+ * serves its subject no more: it named what the right hid for as long as it stayed open (2026-12-30).
+ *
+ * A READ REFUSED IS FORGOTTEN: the cache keeps the former answer beside a refusal. One that met no answer (the network,
+ * a server that failed) proves nothing, and the panel stays.
+ *
+ * @param queryClient The cache the producers read.
+ * @param host The panel on screen.
+ * @param close Closes it, and says why.
+ */
+export async function standAgain(queryClient: QueryClient, host: OpenPanel, close: () => void): Promise<void> {
+  const asked = host.open();
+  if (asked === null) return;
+  const held = <Result>(key: readonly unknown[]) => queryClient.getQueryData<Result>(key as unknown[]);
+  // Whether each was answered, a refusal being an answer.
+  const askAgain = (reads: readonly PanelNeed[]) => Promise.all(reads.map(async (required) => {
+    try {
+      await queryClient.fetchQuery({ ...required, staleTime: 0 } as Parameters<QueryClient["fetchQuery"]>[0]);
+    } catch (failure) {
+      if (!isRequestFailure(failure) || failure.status >= SERVER_FAILURE) return false;
+      queryClient.removeQueries({ queryKey: required.queryKey, exact: true, type: "inactive" });
+    }
+    return true;
+  }));
+  const unknown = (await askAgain([accountQuery, ...needsFor(asked.kind, asked.subject)])).includes(false);
+  // WHAT IT DRAWS BEYOND ITS NEEDS is known from them, so asked after: one that failed is a line kept as it was, and
+  // never what decides whether the panel stands.
+  await askAgain(furtherReadsOf(asked.kind, asked.subject, { held }));
+  const open = host.open();
+  if (unknown || open?.kind !== asked.kind || open.subject !== asked.subject) return;
+  if ((producerFor(asked.kind)?.(asked.subject, { held }) ?? null) === null) close();
+  else if (followsEvents(asked.kind) && !isTypingInPanel()) host.redraw();
 }

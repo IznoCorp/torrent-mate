@@ -171,7 +171,8 @@ def test_event_registry_has_all_v1_events() -> None:
     The ``episode-correction`` feature adds ``LibraryEpisodesCorrected`` — an episode file renamed by hand (→ 85).
     The ``sweep-said`` fix adds ``RosterChanged`` — an account or a role written (→ 86).
     The ``small-gaps`` fix adds ``OwedTried`` — one try of what a filed medium misses (→ 87).
-    The ``download-says-its-state`` fix adds ``DownloadsMoved`` — what the queue says of the downloads moved (→ 88).
+    The ``screens-left-open`` fix adds ``OwnAccountMoved`` — an account's sessions or notices moved (→ 88).
+    The ``download-says-its-state`` fix adds ``DownloadsMoved`` — what the queue says of the downloads moved (→ 89).
     The literal count guards against silent
     additions that bypass the documented event catalog in
     ``docs/reference/event-bus.md``.
@@ -184,12 +185,12 @@ def test_event_registry_has_all_v1_events() -> None:
     import personalscraper.app.tunnels.events  # registers the tunnel events and PipelineStateChanged
     import personalscraper.events  # noqa: F401 — eager-import side effect
 
-    assert len(_EVENT_CLASS_REGISTRY) == 88, (
-        f"Expected 88 events (56 existing + the seven tunnel events + PipelineStateChanged + the two E7 events "
+    assert len(_EVENT_CLASS_REGISTRY) == 89, (
+        f"Expected 89 events (56 existing + the seven tunnel events + PipelineStateChanged + the two E7 events "
         f"+ DownloadRates + TorrentRemoved + RatioAlertRaised + ServiceStateChanged + ConfigurationChanged "
         f"+ CrossSeedSearched + the six writes made by hand + CrossSeedExclusionChanged + CrossSeedDraftChanged "
         f"+ RunProgressed + FilingProgressed + OffCatalogueAnswered "
-        f"+ LostSeedMoved + LibraryEpisodesCorrected + RosterChanged + OwedTried), "
+        f"+ LostSeedMoved + LibraryEpisodesCorrected + RosterChanged + OwedTried + OwnAccountMoved), "
         f"found {len(_EVENT_CLASS_REGISTRY)}: {sorted(_EVENT_CLASS_REGISTRY)}"
     )
 

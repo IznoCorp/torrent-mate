@@ -363,6 +363,7 @@ function torrentPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
 }
 
 registerProducer("torrent", {
+  followsEvents: true,
   produce: torrentPanel,
   // A FUNCTION, NOT A LIST: resolved when a panel is asked for, never prefilled at
   // boot.

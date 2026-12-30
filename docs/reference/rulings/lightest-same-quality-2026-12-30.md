@@ -11,6 +11,9 @@
   version normale ? », verbatim: « A : Oui, la même qualité : la plus légère gagne, donc le plus souvent la HDLight.
   Gain : 3 à 6 fois moins de ratio et de place, dans les poids que vous avez déjà. Coût : une image un peu moins fine sur
   grand écran. »
+- **2026-12-30, 23:07 Paris**, asked « Parmi les 5.1 : la plus légère, ou le meilleur son ? », verbatim: « A : Oui, la
+  plus légère des 5.1, quel que soit le format. Gain : beaucoup moins de ratio et de place, comme « L'Odyssée » à 3,1 Go
+  au lieu de 13,3. Coût : le plus souvent un son 5.1 compressé au lieu d'un son sans perte. »
 
 How it is read:
 
@@ -19,14 +22,13 @@ How it is read:
 - The size gives no point. A `size` criterion an older `ranking.json5` still holds is left out when the file is read.
 - Releases stand together when they have the same picture (resolution, codec, container, source), the same language and
   the same freeleech state: a free one costs no ratio, and keeps its bonus. A group stands at the score, seeders and
-  tracker counted, of the release it would itself put forward: another of it never lifts it.
+  tracker counted, of its release of the best codec, the lightest of those. The release taken is then of the picture his
+  ranking puts first, and never heavier than that one.
 - Inside a group, in this order: a release that states more than two channels, one that states none, one that states a
-  stereo; the audio codecs in the order of his ranking, two it gives the same points being one quality; the lightest; at
-  one weight, his ranking, where the seeders and the tracker count.
-- The audio codecs are placed by the points he gives them, never by the seeders of the release that carries them. A codec
-  his ranking does not name has those of the nearest one it names (`_AUDIO_KIN`: an E-AC3, an AAC or an Opus those of
-  the AC3, a FLAC or a PCM those of the DTS-HD); one near none, and a name that states no sound, have none. With no
-  audio criterion, the weight decides.
+  stereo; the lightest, whatever its audio codec; at one weight, his ranking, where the seeders and the tracker count.
+- His points for the audio codecs still help place a group among the others: a codec his ranking does not name has those
+  of the nearest one it names (`_AUDIO_KIN`: an E-AC3, an AAC or an Opus those of the AC3, a FLAC or a PCM those of the
+  DTS-HD); one near none, and a name that states no sound, have none.
 - A 7.1 is no better than a 5.1. A name that states no channels is taken for neither a 5.1 nor a stereo. Nothing is
   refused.
 - A size the tracker does not state is never a light one: it comes after the known ones.

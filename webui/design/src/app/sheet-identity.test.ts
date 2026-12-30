@@ -83,7 +83,7 @@ function cache(): PanelCache {
   world.client = held;
   const follow = (one: object) => ({ ...one, status: "up_to_date", year: 2031 });
   held.setQueryData(followsQuery().queryKey, [follow(OTHER), follow(MINE)] as never);
-  held.setQueryData(suggestionsQuery.queryKey, { suggestions: [suggestion(OTHER), suggestion(MINE)], nextCursor: null } as never);
+  held.setQueryData(suggestionsQuery.queryKey, { suggestions: [{ ...suggestion(OTHER), id: "a" }, { ...suggestion(MINE), id: "b" }], nextCursor: null } as never);
   held.setQueryData(queueKey(""), { takeable: [], inFlight: [], blocked: [], arrivals: [card(OTHER, "1"), card(MINE, "2")], outages: [] });
   held.setQueryData(stagingKey(""), { stuck: [], moving: [], settled: [] });
   held.setQueryData(incompleteShowsQuery.queryKey, []);
@@ -136,7 +136,7 @@ describe("an act that opens a sheet", () => {
     ["a follow's panel", () => act("follow", "tmdb:2002")],
     ["a queue card's panel", () => act("journey", "tunnel-2")],
     ["a queue card's poster", () => opener(mediumCardMarkup(card(MINE, "2") as never))],
-    ["a suggestion's panel", () => act("suggestion", "1")],
+    ["a suggestion's panel", () => act("suggestion", "b")],
     ["a suggestion's row", () => opener(suggestionRow(suggestion(MINE) as never, 1))],
     ["a suggestion's tile", () => opener(suggestionTile(suggestion(MINE) as never, 1))],
     ["a suggestion's deck card", () => opener(deckCard(suggestion(MINE) as never, 1, 0))],

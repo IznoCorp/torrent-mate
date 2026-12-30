@@ -42,8 +42,7 @@ const say = (key: string, values?: Record<string, unknown>) =>
  *
  * Args:
  *     suggestion: The suggestion.
- *     position: Its index into the reserve — what the panel and both acts
- *         address it by.
+ *     position: Its index into the reserve — what both acts address it by.
  *
  * Returns:
  *     The row's markup.
@@ -57,7 +56,7 @@ export function suggestionRow(suggestion: Suggestion, position: number): string 
       // NO RATING CAME, NONE IS DRAWN (row 940): an unknown is never a value.
       note: suggestion.rating === null ? undefined : ratingOf(suggestion.rating),
       reason: reasonPieces(suggestion.why),
-      panel: `sug:${position}`,
+      panel: `sug:${suggestion.id}`,
       poster: suggestion.poster,
       ids: suggestion.ids,
     }),
@@ -94,7 +93,7 @@ export function suggestionTile(suggestion: Suggestion, position: number): string
       "data-dismissable": position,
       "data-mediasheet": suggestion.title,
       ...identityAttributes(suggestion.ids, suggestion.kind),
-      "data-panel": `sug:${position}`,
+      "data-panel": `sug:${suggestion.id}`,
     },
   });
 }
@@ -133,7 +132,7 @@ export function deckCard(
       ? `<span class="${deckHint({ side: "left" })}">${say("skip")}</span>` +
         `<span class="${deckHint({ side: "right" })}">${say("notInterested")}</span>`
       : "";
-  return `<article class="${deckCardFrame()}" data-part="deck/card" data-deck="${position}" data-depth="${depth}" data-panel="sug:${position}">
+  return `<article class="${deckCardFrame()}" data-part="deck/card" data-deck="${position}" data-depth="${depth}" data-panel="sug:${suggestion.id}">
       <button class="p ${deckPoster()}" data-mediasheet="${escape(suggestion.title)}"${attributesMarkup(identityAttributes(suggestion.ids, suggestion.kind))} aria-label="Fiche de ${escape(suggestion.title)}">
         ${poster}
         <span class="cap ${deckCaption()}">
