@@ -943,10 +943,12 @@
       "selectorMeta": "Chaque tracker avec le nombre de ses torrents dans le client.",
       "obligationFilter": {
         "title": "Afficher les torrents selon leur obligation",
-        "meta": "Le nombre de torrents et la place qu'ils occupent.",
+        "meta": "Le nombre de torrents et la place qu'ils occupent, ou qu'ils libèrent une fois l'obligation terminée.",
         "all": "Toutes les obligations",
         "done": "Obligation terminée",
         "open": "Obligation non terminée",
+        "owedElsewhere_one": "{{count}} encore dû à un autre tracker",
+        "owedElsewhere_other": "{{count}} encore dus à un autre tracker",
         "empty": "Aucun torrent dans ce cas.",
         "emptyBody": "« Toutes les obligations » lève le filtre."
       },

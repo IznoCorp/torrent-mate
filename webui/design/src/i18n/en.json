@@ -943,10 +943,12 @@
       "selectorMeta": "Each tracker with the number of its torrents in the client.",
       "obligationFilter": {
         "title": "Show the torrents by their obligation",
-        "meta": "The number of torrents and the room they take.",
+        "meta": "The number of torrents and the room they take, or give back once the obligation is fulfilled.",
         "all": "All obligations",
         "done": "Obligation fulfilled",
         "open": "Obligation not fulfilled",
+        "owedElsewhere_one": "{{count}} still owed to another tracker",
+        "owedElsewhere_other": "{{count}} still owed to another tracker",
         "empty": "No torrent in this case.",
         "emptyBody": "“All obligations” lifts the filter."
       },
