@@ -11,6 +11,9 @@ short, a kill during the move as an error after it, the supervisor takes the rec
 growing intervals and also after a restart. After :data:`ATTEMPTS` failures it goes on once a day; ``library-doctor``
 counts what waits for more than a day.
 
+THE INDEX IS TOLD OF A FOLDER ONCE IT HAS ITS ROW WITH ITS FILES (:func:`_told`), whatever the refresh answered, for the
+filing as for every try after it. A folder no provider id names waits for a person, who sees it listed.
+
 AN ACT THAT PUTS FILES IN A FILED MEDIUM'S FOLDER, no filing beside it, owes the index the same record
 (:func:`owe_written`): an image or a trailer obtained later, files given back, a rescrape. The folder is read again as
 it is then, so nothing says which files came. ``tests/architecture/test_filed_folder_writers.py`` lists those acts.
@@ -272,10 +275,13 @@ def settle_filing(
     destinations = post_maintenance.collect_touched_destinations(results)
     records = _write_down(config, destinations) if refreshes and not dry_run else []
 
-    def _index() -> bool:
+    def _maintain() -> bool:
         return post_maintenance.maybe_run_post_dispatch_maintenance(
             config, results, dry_run=dry_run, event_bus=event_bus, no_post_maintenance=no_post_maintenance
         )
+
+    def _index() -> bool:
+        return _told(config, destinations, _maintain) if refreshes and not dry_run else _maintain()
 
     def _catalogue() -> bool:
         return _filled(catalogue.fill_after_dispatch(config, registry, results, dry_run=dry_run), event_bus)
@@ -471,20 +477,52 @@ def _index_folder(config: Config, label: str, folder: Path, event_bus: EventBus)
         Exception: Whatever the refresh raised.
     """
     from personalscraper.dispatch.post_maintenance import drain_outbox, run_scoped_refresh  # noqa: PLC0415
-    from personalscraper.indexer.reidentify import stage_unknown_folder  # noqa: PLC0415
 
-    disk = next(one for one in config.disks if one.id == label)
-    try:
-        stage_unknown_folder(config, disk, folder)
+    def _refresh() -> bool:
         report = run_scoped_refresh(config, label, [folder])
         drain_outbox(config)
+        event_bus.emit(LibraryEpisodesCorrected(source="app.tunnels.filed_index", files=report.files_scanned))
+        return not report.failed_steps and not report.unreadable
+
+    try:
+        return _told(config, {label: {folder}}, _refresh)
     except (SqliteLockError, sqlite3.OperationalError) as exc:
         if isinstance(exc, SqliteLockError) or "locked" in str(exc).lower():
             log.info("tunnel.filing_index_held", folder=str(folder), error=str(exc))
             raise _IndexHeld from exc
         raise
-    event_bus.emit(LibraryEpisodesCorrected(source="app.tunnels.filed_index", files=report.files_scanned))
-    return not report.failed_steps and not report.unreadable
+
+
+def _told(config: Config, destinations: dict[str, set[Path]], refresh: Callable[[], bool]) -> bool:
+    """Give each filed folder its row, refresh the index, then judge by what the index holds of them.
+
+    The one rule of the filing and of the retries. The dispatch writes the row as it files, and an index locked at
+    that moment had none: a refresh scans and links only, so every file stayed no one's and the page without the medium.
+
+    Args:
+        config: The configuration.
+        destinations: The filed folders per disk.
+        refresh: What scans and links their files; it answers whether it did all of it.
+
+    Returns:
+        ``True`` once it did and nothing is missing of any folder.
+
+    Raises:
+        Exception: Whatever the index or the refresh raised. A row that cannot be written stops the refresh: linked
+            before it, the files could be given to a medium of the same title.
+    """
+    from personalscraper.indexer.reidentify import missing_of, stage_unknown_folder  # noqa: PLC0415 — idem
+
+    disks = {one.id: one for one in config.disks}
+    folders = [(disks[label], folder) for label, paths in sorted(destinations.items()) for folder in sorted(paths)]
+    for disk, folder in folders:
+        stage_unknown_folder(config, disk, folder)
+    done = refresh()
+    for _, folder in folders:
+        if (missing := missing_of(config, folder)) is not None:
+            log.warning("tunnel.filing_not_in_the_library", folder=str(folder), missing=missing)
+            done = False
+    return done
 
 
 def _done(part: str, step: Callable[[], bool] | None, destinations: dict[str, set[Path]]) -> bool:

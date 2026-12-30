@@ -12,7 +12,7 @@ from collections.abc import Callable
 from contextlib import closing, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import DEFAULT, MagicMock
 from uuid import uuid4
 
 import pytest
@@ -39,6 +39,7 @@ from personalscraper.dispatch.filing_signal import announce_filing_begins
 from personalscraper.dispatch.post_maintenance import run_scoped_refresh
 from personalscraper.indexer.db import indexer_lock
 from personalscraper.indexer.merkle import DiskMountStatus
+from personalscraper.indexer.reidentify import missing_of, stage_unknown_folder
 from personalscraper.indexer.scanner import ScanMode, scan
 from personalscraper.pipeline_protocol import StepContext
 from personalscraper.pipeline_steps import DispatchStep
@@ -138,18 +139,34 @@ def _titles(config: Config) -> list[tuple[str, int]]:
 
 
 @pytest.fixture
-def parts(monkeypatch: pytest.MonkeyPatch) -> dict[str, MagicMock]:
-    """Stand in for the parts of a filing, all done.
+def parts(config: Config, monkeypatch: pytest.MonkeyPatch) -> dict[str, MagicMock]:
+    """Stand in for the parts of a filing, all done: the index part reads the folder, and answers what a test says.
 
     Args:
+        config: The configuration.
         monkeypatch: The test's patches.
 
     Returns:
         Each by its name.
     """
     maintenance = "personalscraper.dispatch.post_maintenance"
+
+    def told(_config: Config, results: list[DispatchResult], **_options: object) -> object:
+        """Read the folders filed, as the maintenance does.
+
+        Args:
+            _config: The configuration.
+            results: What the dispatch filed.
+            _options: What the caller asks.
+
+        Returns:
+            What leaves the answer to the stand-in.
+        """
+        run_scoped_refresh(config, config.disks[0].id, [Path(str(one.destination)) for one in results])
+        return DEFAULT
+
     fakes = {
-        "index": MagicMock(return_value=True),
+        "index": MagicMock(return_value=True, side_effect=told),
         "catalogue": MagicMock(return_value=None),
         "acquisition": MagicMock(return_value=True),
         "quality": MagicMock(return_value=True),
@@ -261,7 +278,7 @@ def test_a_filing_cut_short_after_its_move_is_owed(config: Config) -> None:
 def test_a_filing_told_whole_takes_its_own_record_away(config: Config, parts: dict[str, MagicMock]) -> None:
     """Begun, filed and told: the record written before the copy goes with the last part, and no second one is made."""
     folder = _film(config)
-    parts["index"].side_effect = lambda *_a, **_k: len(_records(config)) == 1
+    parts["quality"].side_effect = lambda *_a, **_k: len(_records(config)) == 1
 
     with owing_filings(config):
         announce_filing_begins(config.disks[0].id, folder)
@@ -715,9 +732,7 @@ def test_a_filing_whose_row_the_index_refused_has_it_by_the_refresh(
     """
     folder = make(scanned)
 
-    settle_filing(
-        scanned, _filed(scanned, folder), event_bus=EventBus(), registry=MagicMock(), reconcile=lambda: True
-    )
+    settle_filing(scanned, _filed(scanned, folder), event_bus=EventBus(), registry=MagicMock(), reconcile=lambda: True)
 
     assert _held(scanned, folder) == (1, 2, 0)
     assert _records(scanned) == []
@@ -779,7 +794,7 @@ def test_a_refresh_is_done_only_once_the_folder_has_its_row_and_its_files(
 
 @pytest.mark.parametrize("path", ["filing", "retry"])
 def test_a_folder_no_id_names_is_left_to_a_person_and_not_tried_for_ever(scanned: Config, path: str) -> None:
-    """No pass can give it a row: « À identifier » lists it, and only what a person says of it can change that."""
+    """No pass can give it a row: the library lists it as unidentified: a person says what it is."""
     folder = _film(scanned)
     (folder / "Amélie.nfo").write_text("<movie><title>Amélie</title></movie>", encoding="utf-8")
 
@@ -813,15 +828,55 @@ def test_a_folder_whose_sheet_cannot_be_read_now_is_tried_again(scanned: Config)
 
 @pytest.mark.parametrize("make", [_film, _show])
 def test_files_already_no_ones_have_their_medium_by_the_weekly_scan(
-    config: Config, make: Callable[[Config], Path]
+    config: Config, monkeypatch: pytest.MonkeyPatch, make: Callable[[Config], Path]
 ) -> None:
     """Left so before the refresh judged by the row, nothing owed: the full scan stages the folder and links them."""
     folder = make(config)
     run_scoped_refresh(config, config.disks[0].id, [folder])
     assert _held(config, folder) == (0, 2, 2)
+    mounted = DiskMountStatus.MOUNTED_AND_VERIFIED
+    monkeypatch.setattr("personalscraper.indexer.scanner.verify_disk_mounted", lambda _disk: mounted)
+    monkeypatch.setattr("personalscraper.indexer.scanner.guard_disk_mounted", lambda _disk: None)
 
     with closing(sqlite3.connect(str(config.indexer.db_path), isolation_level=None)) as conn:
         disks = [disk for disk in corrected_index._disk_rows(conn) if disk.label == config.disks[0].id]
         scan(disks, ScanMode.full, generation=2, conn=conn, config=config, event_bus=EventBus())
 
     assert _held(config, folder) == (1, 2, 0)
+
+
+def test_a_folder_emptied_of_its_videos_is_owed_nothing(scanned: Config) -> None:
+    """Its medium is recorded and the disk has no video left: there is no file to wait for."""
+    folder = _film(scanned)
+    run_scoped_refresh(scanned, scanned.disks[0].id, [folder])
+    stage_unknown_folder(scanned, scanned.disks[0], folder)
+    for one in folder.iterdir():
+        one.unlink()
+    owe_written(scanned, [folder])
+
+    assert settle_owed(scanned, event_bus=EventBus(), registry=None, reconcile=None) == 1
+    assert missing_of(scanned, folder) is None
+
+
+def test_files_another_medium_holds_are_not_the_folders(scanned: Config) -> None:
+    """Linked by their title to a homonym, the page shows the new film without them."""
+    folder, heat = _film(scanned), _film(scanned, "Heat (1995)", "949")
+    for one in (folder, heat):
+        stage_unknown_folder(scanned, scanned.disks[0], one)
+        run_scoped_refresh(scanned, scanned.disks[0].id, [one])
+    assert (missing_of(scanned, folder), missing_of(scanned, heat)) == (None, None)
+
+    with closing(sqlite3.connect(str(scanned.indexer.db_path))) as conn, conn:
+        conn.execute("UPDATE media_file SET release_id = (SELECT MIN(release_id) FROM media_file)")
+
+    assert {missing_of(scanned, folder), missing_of(scanned, heat)} == {None, "links"}
+
+
+def test_the_second_folder_of_a_medium_has_its_row(scanned: Config) -> None:
+    """One film in two folders: the second is its medium's as surely, and is not owed for ever."""
+    first, second = _film(scanned), _film(scanned, "Amelie (2001)")
+    stage_unknown_folder(scanned, scanned.disks[0], first)
+    owe_written(scanned, [first, second])
+
+    assert settle_owed(scanned, event_bus=EventBus(), registry=None, reconcile=None) == 2
+    assert _records(scanned) == []

@@ -203,6 +203,15 @@ back. The supervisor does what is left, that folder alone, at growing intervals 
 six hours, then once a day after 12 failures), also after a restart; an index held by a scan counts for no failure.
 `library-doctor` counts what has waited for more than a day (`filings_unindexed`), corrections included.
 
+**The index part is done once the folder has its row with every file of it linked**, for the filing as for each try
+after it (`filed_index._told`): the folder no medium records is staged from its NFO, its files are scanned and linked,
+then `reidentify.missing_of` reads what the index holds, whatever the scan answered. What is missing is logged
+(`tunnel.filing_not_in_the_library`: `row`, `files` or `links`) and stays owed. A folder no provider id names can be
+given a row by no pass: the library page lists it as unidentified (`unidentified_folder`) and it is no longer owed,
+until a person's correction tells the index of it. One whose NFO could not be read is tried again. A folder left with
+files and no medium while nothing owes it is put right by the weekly full scan, which stages every folder, then links
+its files.
+
 **An act that puts files in a filed folder with no filing beside it owes the same record** (`owe_written`): an image or a
 trailer the hourly pass obtained, « Rendre au dossier », a rescrape. The next cycle (one minute) reads that folder again,
 files and images included, and the pages are told; a cycle settles for 60 s, the rest waits for the next one.

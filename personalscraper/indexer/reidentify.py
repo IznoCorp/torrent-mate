@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING
 
 from personalscraper.conf.ids import TV_CATEGORY_IDS
 from personalscraper.core.identity import ItemId
+from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.sqlite import apply_pragmas, refuse_newer_schema
 from personalscraper.indexer.deletion import forget_copy_files, remove_items
 from personalscraper.indexer.duplicates import item_copies
@@ -36,11 +37,17 @@ from personalscraper.indexer.repos.item_repo import (
     _ATTR_REIDENTIFIED_AT,
     dispatch_path_key,
     find_id_by_dispatch_path,
+    find_id_by_second_folder,
     get_attr,
+    ids_by_dispatch_path,
     upsert_attr,
 )
 from personalscraper.indexer.repos.unidentified_repo import forget
-from personalscraper.indexer.scanner._modes._item_stage import _category_dirs_on_disk, scan_and_stage_dir
+from personalscraper.indexer.scanner._modes._item_stage import (
+    REASON_NFO_UNREADABLE,
+    _category_dirs_on_disk,
+    scan_and_stage_dir,
+)
 from personalscraper.indexer.schema import ItemAttributeRow
 from personalscraper.logger import get_logger
 
@@ -51,7 +58,14 @@ if TYPE_CHECKING:
 
 log = get_logger("indexer.reidentify")
 
-__all__ = ["owners_of", "retire_emptied", "stage_corrected_folder", "stage_kept_folder", "stage_unknown_folder"]
+__all__ = [
+    "missing_of",
+    "owners_of",
+    "retire_emptied",
+    "stage_corrected_folder",
+    "stage_kept_folder",
+    "stage_unknown_folder",
+]
 
 #: ``deleted_item.reason`` of a row whose one folder was given to another medium.
 RETIRED_REASON = "reidentified"
@@ -285,6 +299,40 @@ def stage_unknown_folder(config: Config, disk: DiskConfig, folder: Path) -> None
         if find_id_by_dispatch_path(conn, str(folder)) is None:
             kind: MediaItemKind = "show" if category in TV_CATEGORY_IDS else "movie"
             scan_and_stage_dir(conn, folder, disk, category, kind, disks=config.disks)
+
+
+def missing_of(config: Config, folder: Path) -> str | None:
+    """Say what the index still lacks of a media folder, once it was staged and refreshed.
+
+    A FOLDER NO PROVIDER ID NAMES LACKS NOTHING A PASS CAN GIVE: it is listed among the unidentified ones, for a person
+    to say what it is. One whose NFO could not be read is not: the next try may read it.
+
+    Args:
+        config: The configuration, naming ``library.db``.
+        folder: The media folder.
+
+    Returns:
+        ``None`` when a medium records it and holds every file of it, or when it waits for a person; else ``"row"``
+        (no medium records it), ``"files"`` (the index knows none of its files) or ``"links"`` (some are no one's, or
+        another medium's).
+
+    Raises:
+        OSError: When the folder cannot be read.
+        sqlite3.Error: When the index cannot be read.
+    """
+    db_path = config.indexer.db_path
+    assert db_path is not None  # resolved by the config loader
+    key = dispatch_path_key(str(folder))
+    with closing(_connected(db_path)) as conn:
+        own = {*ids_by_dispatch_path(conn, str(folder)), find_id_by_second_folder(conn, str(folder))} - {None}
+        if not own:
+            refused = conn.execute("SELECT reason FROM unidentified_folder WHERE folder_key = ?", (key,)).fetchone()
+            return "row" if refused is None or refused[0] == REASON_NFO_UNREADABLE else None
+        holders = [item_id for _file_id, item_id, _path in _files_of(conn, [folder])]
+    if not holders:
+        empty = not any(one.suffix.lower().lstrip(".") in VIDEO_EXTENSIONS for one in folder.rglob("*"))
+        return None if empty else "files"
+    return None if own.issuperset(holders) else "links"
 
 
 def retire_emptied(db_path: Path, owners: Sequence[int]) -> int:
