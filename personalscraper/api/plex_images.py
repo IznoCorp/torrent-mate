@@ -54,9 +54,26 @@ class PlexImage:
     provider: str | None
     selected: bool
 
+    @property
+    def is_frame(self) -> bool:
+        """Whether Plex took it from the video."""
+        return self.key.startswith(_FRAME)
+
 
 class PlexImages(PlexClient):
     """The Plex client, with what it takes to give an episode its image."""
+
+    def answers(self) -> bool:
+        """Say whether the server answers now, whatever became of one question: asked anew each time.
+
+        Returns:
+            Whether it does.
+        """
+        try:
+            return self._get("/identity").status_code == 200  # noqa: PLR2004 — HTTP's OK
+        except Exception as exc:  # noqa: BLE001 — fail-soft, and no token-bearing frame escapes
+            log.warning("plex.away", error=type(exc).__name__)
+            return False
 
     def episodes_under(self, folder: Path) -> list[PlexItem] | None:
         """List the episodes Plex holds under a folder.
@@ -80,7 +97,7 @@ class PlexImages(PlexClient):
             ``None`` when Plex did not say.
         """
         frames = self._images(rating_key, "thumbs")
-        return None if frames is None else any(one.selected and one.key.startswith(_FRAME) for one in frames)
+        return None if frames is None else any(one.selected and one.is_frame for one in frames)
 
     def images(self, rating_key: str) -> list[PlexImage] | None:
         """List every image an episode may show. Plex asks its online sources for it: once per image given, no more.

@@ -3087,9 +3087,9 @@
         "stoppedNext": "Undo it to put everything back, then correct the file again."
       },
       "owed": {
-        "heading_one": "{{count}} medium missing something",
-        "heading_other": "{{count}} media missing something",
-        "note": "What could not be fetched when they were filed is asked for again automatically, a few media an hour.",
+        "heading_one": "{{count}} medium missing something, here or in Plex",
+        "heading_other": "{{count}} media missing something, here or in Plex",
+        "note": "What could not be fetched when they were filed, or shown by Plex, is asked for again automatically, a few media an hour.",
         "errorSubject": "what the media are missing",
         "sheet": "Open the sheet",
         "stillInPlex": {
@@ -6002,7 +6002,7 @@
         },
         "media_owed": {
           "title": "Some media stay incomplete",
-          "body": "A trailer, titles or images have not come for more than a day. See Maintenance."
+          "body": "A trailer, titles or images have not come, or Plex has not shown them, for more than a day. See Maintenance."
         },
         "plex_gone": {
           "title": "Plex still shows deleted media",
@@ -6118,7 +6118,7 @@
         "log_unreadable": "Unreadable log: the health check could not read it.",
         "disk_unmounted": "Disk not mounted: {{disk}} was not mounted.",
         "disks_unmounted": "Disks not mounted: {{disk}} were not mounted.",
-        "media_owed": "Incomplete media: a trailer, titles or images had not come for more than a day.",
+        "media_owed": "Incomplete media: a trailer, titles or images had not come, or Plex had not shown them, for more than a day.",
         "plex_gone": "Deleted media still in Plex: told for more than a day, it still showed them."
       },
       "supervisor_down": "Supervisor stopped: it was no longer running, or had refused to start because its library or its acquisition database was refused."
@@ -6612,6 +6612,18 @@
       "noneFound": "No image found for an episode, next try {{when}}.",
       "noneFoundEnded": "No image found for an episode.",
       "failedEnded": "An episode image could not be fetched."
+    },
+    "poster_untold": {
+      "coming": "Filed poster Plex does not show yet, next try {{when}}.",
+      "noneFound": "Filed poster Plex does not show yet, next try {{when}}.",
+      "noneFoundEnded": "Plex does not take the poster filed with the movie.",
+      "failedEnded": "Plex does not take the poster filed with the movie."
+    },
+    "episode_images_untold": {
+      "coming": "Episode image Plex does not show yet, next try {{when}}.",
+      "noneFound": "Episode image Plex does not show yet, next try {{when}}.",
+      "noneFoundEnded": "Plex refuses an episode's image: it is given again if the file changes.",
+      "failedEnded": "Plex refuses an episode's image: it is given again if the file changes."
     },
     "episode_nfo": {
       "coming": "Episode sheet to come, next try {{when}}.",

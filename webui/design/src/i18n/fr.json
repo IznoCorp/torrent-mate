@@ -3087,9 +3087,9 @@
         "stoppedNext": "Annulez-la pour tout remettre en place, puis corrigez de nouveau le fichier."
       },
       "owed": {
-        "heading_one": "{{count}} média auquel il manque quelque chose",
-        "heading_other": "{{count}} médias auxquels il manque quelque chose",
-        "note": "Ce qui n'a pas pu être récupéré au rangement est redemandé automatiquement, quelques médias par heure.",
+        "heading_one": "{{count}} média auquel il manque quelque chose, ici ou dans Plex",
+        "heading_other": "{{count}} médias auxquels il manque quelque chose, ici ou dans Plex",
+        "note": "Ce qui n'a pas pu être récupéré au rangement, ou montré par Plex, est redemandé automatiquement, quelques médias par heure.",
         "errorSubject": "ce qui manque aux médias",
         "sheet": "Voir la fiche",
         "stillInPlex": {
@@ -6002,7 +6002,7 @@
         },
         "media_owed": {
           "title": "Des médias restent incomplets",
-          "body": "Une bande-annonce, des titres ou des images n'arrivent pas depuis plus d'un jour. Voir Maintenance."
+          "body": "Une bande-annonce, des titres ou des images n'arrivent pas, ou Plex ne les montre pas, depuis plus d'un jour. Voir Maintenance."
         },
         "plex_gone": {
           "title": "Plex affiche encore des médias supprimés",
@@ -6118,7 +6118,7 @@
         "log_unreadable": "Journal illisible : la vérification de santé n'avait pas pu le lire.",
         "disk_unmounted": "Disque non monté : {{disk}} n'était pas monté.",
         "disks_unmounted": "Disques non montés : {{disk}} n'étaient pas montés.",
-        "media_owed": "Médias incomplets : une bande-annonce, des titres ou des images n'arrivaient pas depuis plus d'un jour.",
+        "media_owed": "Médias incomplets : une bande-annonce, des titres ou des images n'arrivaient pas, ou Plex ne les montrait pas, depuis plus d'un jour.",
         "plex_gone": "Médias supprimés encore dans Plex : prévenu depuis plus d'un jour, il les affichait toujours."
       },
       "supervisor_down": "Superviseur arrêté : il ne tournait plus, ou avait refusé de démarrer parce que sa base de la médiathèque ou sa base des acquisitions était refusée."
@@ -6612,6 +6612,18 @@
       "noneFound": "Aucune image trouvée pour un épisode, nouvel essai {{when}}.",
       "noneFoundEnded": "Aucune image trouvée pour un épisode.",
       "failedEnded": "Une image d'épisode n'a pas pu être récupérée."
+    },
+    "poster_untold": {
+      "coming": "Affiche rangée que Plex ne montre pas encore, prochain essai {{when}}.",
+      "noneFound": "Affiche rangée que Plex ne montre pas encore, prochain essai {{when}}.",
+      "noneFoundEnded": "Plex ne prend pas l'affiche rangée avec le film.",
+      "failedEnded": "Plex ne prend pas l'affiche rangée avec le film."
+    },
+    "episode_images_untold": {
+      "coming": "Image d'épisode que Plex ne montre pas encore, prochain essai {{when}}.",
+      "noneFound": "Image d'épisode que Plex ne montre pas encore, prochain essai {{when}}.",
+      "noneFoundEnded": "Plex refuse l'image d'un épisode : elle lui sera redonnée si le fichier change.",
+      "failedEnded": "Plex refuse l'image d'un épisode : elle lui sera redonnée si le fichier change."
     },
     "episode_nfo": {
       "coming": "Fiche d'épisode à venir, prochain essai {{when}}.",

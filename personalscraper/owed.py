@@ -20,6 +20,7 @@ from personalscraper.logger import get_logger
 
 __all__ = [
     "EPISODE_IMAGES_GIVEN",
+    "EPISODE_IMAGES_UNTOLD",
     "PLEX_ITSELF",
     "POSTER_UNTOLD",
     "OwedKindId",
@@ -29,10 +30,6 @@ __all__ = [
 ]
 
 log = get_logger("owed")
-
-#: What a film is owed when its poster was written under a name Plex finds: that Plex be told. The film lacks nothing,
-#: so it is no kind of :class:`OwedKindId`, and no screen lists it.
-POSTER_UNTOLD: Final = "poster_untold"
 
 #: What the images given to the episodes in Plex are remembered under (:mod:`personalscraper.app.owed.episode_images`):
 #: one row, of Plex itself and of no medium, which no screen lists.
@@ -44,7 +41,8 @@ class OwedKindId(StrEnum):
     """What a filed medium may miss, by the name the store and the contract give it.
 
     ``EPISODE_TITLES`` is a show whose episodes were filed under another language's titles because the list in the
-    client's language did not answer.
+    client's language did not answer. The last two are images the folder holds and Plex does not show: the medium lacks
+    nothing, and a screen lists them only once Plex failed to take them.
     """
 
     TRAILER = "trailer"
@@ -54,6 +52,14 @@ class OwedKindId(StrEnum):
     SEASON_POSTER = "season_poster"
     EPISODE_IMAGE = "episode_image"
     EPISODE_NFO = "episode_nfo"
+    POSTER_UNTOLD = "poster_untold"
+    EPISODE_IMAGES_UNTOLD = "episode_images_untold"
+
+
+#: What a film is owed when its poster was written under a name Plex finds: that Plex be told.
+POSTER_UNTOLD: Final = OwedKindId.POSTER_UNTOLD
+#: What a show is owed when Plex does not take the image of one of its episodes.
+EPISODE_IMAGES_UNTOLD: Final = OwedKindId.EPISODE_IMAGES_UNTOLD
 
 
 def note_owed(app_db: Path | None, medium: str, kind: str, detail: str) -> None:
@@ -65,7 +71,7 @@ def note_owed(app_db: Path | None, medium: str, kind: str, detail: str) -> None:
     Args:
         app_db: ``app.db``; ``None``, or a file not there, remembers nothing.
         medium: The medium's key, ``"<movie|tvshow>:<provider>:<id>"``.
-        kind: What it is owed, an :class:`OwedKindId` or :data:`POSTER_UNTOLD`.
+        kind: What it is owed, an :class:`OwedKindId`.
         detail: Why, technical.
     """
     if app_db is None or not app_db.exists():

@@ -11,12 +11,16 @@ import pytest
 
 from personalscraper.api.plex import PlexItem
 from personalscraper.api.plex_images import PlexImage, PlexImages
+from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.owed.episode_images import EpisodeImages
 from personalscraper.conf import sandbox_guard
 from personalscraper.conf.environment import Environment
-from personalscraper.owed import EPISODE_IMAGES_GIVEN, PLEX_ITSELF
+from personalscraper.owed import EPISODE_IMAGES_GIVEN, PLEX_ITSELF, OwedKindId
 from tests._images import jpeg, stand_in
 from tests.unit.app.owed.conftest import DAY, HOUR, Library
+
+_ADMIN = Actor.system(InstanceCeiling(forbidden=frozenset(), read_only=False), account_id="owner", name="Owner")
 
 _FRAME = PlexImage("media://a/b.bundle/Contents/Thumbnails/thumb1.jpg", None, True)
 _PROVIDED = PlexImage("metadata://posters/tv.plex.agents.series_1", "tmdb", True)
@@ -38,20 +42,24 @@ class _Plex:
         files: Each episode's file.
         listed: The images each one lists.
         locked: Those whose image is locked.
-        answers: Whether it answers.
+        up: Whether it answers.
         unlocks: Whether it takes a lock off.
         takes: Whether it shows what it accepts.
+        accepts: Whether it accepts an image sent.
         dumb: The episodes it fails on.
+        unlisted: The shows it fails to list, by their folder's name.
         asked: The acts and the lists its online sources are asked for.
     """
 
     files: dict[str, Path] = field(default_factory=dict)
     listed: dict[str, list[PlexImage]] = field(default_factory=dict)
     locked: set[str] = field(default_factory=set)
-    answers: bool = True
+    up: bool = True
     unlocks: bool = True
     takes: bool = True
+    accepts: bool = True
     dumb: set[str] = field(default_factory=set)
+    unlisted: set[str] = field(default_factory=set)
     asked: list[tuple[str, str]] = field(default_factory=list)
 
     def shown(self, key: str) -> str:
@@ -63,9 +71,13 @@ class _Plex:
         others = [replace(one, selected=False) for one in self.listed[key] if one.key != image.key]
         self.listed[key] = [*others, replace(image, selected=True)]
 
+    def answers(self) -> bool:
+        """Say whether it answers at all."""
+        return self.up
+
     def episodes_under(self, folder: Path) -> list[PlexItem] | None:
         """List a show's episodes."""
-        if not self.answers:
+        if not self.up or folder.name in self.unlisted:
             return None
         return [
             PlexItem(key, "", [], [str(file)], [], grandparent_key="70")
@@ -75,20 +87,20 @@ class _Plex:
 
     def shows_frame(self, key: str) -> bool | None:
         """Say whether a frame is shown."""
-        return self.shown(key).startswith("media://") if self.answers and key not in self.dumb else None
+        return self.shown(key).startswith("media://") if self.up and key not in self.dumb else None
 
     def images(self, key: str) -> list[PlexImage] | None:
         """List the images."""
         self.asked.append(("list", key))
-        return self.listed[key] if self.answers else None
+        return self.listed[key] if self.up else None
 
     def image_locked(self, key: str) -> bool | None:
         """Say whether it is locked."""
-        return key in self.locked if self.answers else None
+        return key in self.locked if self.up else None
 
     def lists_item(self, key: str) -> bool | None:
         """Say whether it holds an episode."""
-        return key in self.files if self.answers else None
+        return key in self.files if self.up else None
 
     @staticmethod
     def may_send() -> bool:
@@ -98,6 +110,8 @@ class _Plex:
     def send_image(self, key: str, content: bytes) -> bool:
         """Take an image, show it and lock it."""
         self.asked.append(("send", key))
+        if not self.accepts:
+            return False
         if self.takes:
             self.show(key, PlexImage(_sent(content), None, True))
         self.locked.add(key)
@@ -222,8 +236,8 @@ def test_a_sandbox_chooses_a_listed_image_and_leaves_the_sending_to_production(
     assert world.run() == {"episode_images_for_plex": 1, "episode_images_production_only": 1}
     assert (world.plex.shown("7"), world.plex.shown("8")) == (_FRAME.key, _LOCAL.key)
     assert not {("send", "7"), ("send", "8")} & set(world.plex.asked)
-    row = next(row for row in world.library.store.owed.rows([PLEX_ITSELF]) if row.kind == EPISODE_IMAGES_GIVEN)
-    assert row.failing_since is None
+    world.library.now += 2 * DAY
+    assert world.library.reads().overdue() == 0
 
 
 def test_an_image_plex_has_not_read_yet_beside_a_plain_name_is_left_to_it(world: _World) -> None:
@@ -328,12 +342,26 @@ def test_an_image_that_did_not_hold_is_said_once_and_given_again_only_when_it_ch
 
 
 def test_an_image_plex_accepts_and_does_not_show_is_not_counted_as_shown(world: _World) -> None:
-    """It answers 200 to an image it does not hold."""
+    """It answers 200 to an image it does not hold, and locks the field all the same: that lock is no person's."""
     world.episode("7")
     world.plex.takes = False
 
     assert world.run() == {"episode_images_not_kept": 1}
+    assert (world.plex.shown("7"), world.plex.locked) == (_FRAME.key, set())
     assert world.next_day() == {}
+
+
+def test_the_lock_of_an_image_never_shown_is_taken_off_by_a_later_pass(world: _World) -> None:
+    """Left on, it would pass for a person's choice, and the episode would keep its frame for ever."""
+    world.episode("7")
+    world.plex.takes = world.plex.unlocks = False
+    assert world.run() == {}
+    assert world.plex.locked == {"7"}
+
+    world.plex.takes = world.plex.unlocks = True
+    world.library.now += HOUR
+    assert world.run() == {"episode_images_for_plex": 1}
+    assert world.plex.locked == set()
 
 
 @pytest.mark.parametrize("image", [jpeg(shade=200, size=(90, 60)), stand_in()])
@@ -345,6 +373,60 @@ def test_an_episode_that_became_another_does_not_keep_the_former_s_image(world: 
 
     assert world.next_day() == {"episode_images_for_plex": 1}
     assert (world.plex.shown("7"), world.plex.locked) == (_sent(image), set())
+
+
+@pytest.mark.parametrize("way", ["accepts", "takes"])
+def test_a_former_image_is_known_as_ours_until_the_new_one_is_shown(world: _World, way: str) -> None:
+    """One refused send does not leave the former episode's image there for ever, nor untold."""
+    video = world.episode("7")
+    world.run()
+    image = jpeg(shade=200, size=(90, 60))
+    video.with_name(f"{_ACCENTED}-thumb.jpg").write_bytes(image)
+    setattr(world.plex, way, False)
+    assert world.next_day() == {}
+    assert (world.plex.shown("7"), world.plex.locked) == (_sent(_OURS), set())
+    world.library.now += DAY + HOUR
+    assert world.library.reads().overdue() == 1
+
+    setattr(world.plex, way, True)
+    assert world.run() == {"episode_images_for_plex": 1}
+    assert (world.plex.shown("7"), world.library.reads().overdue()) == (_sent(image), 0)
+
+
+def test_an_image_always_refused_is_tried_less_and_less_then_said_until_it_changes(world: _World) -> None:
+    """An hour, three, twelve, a day; then no more, and the failure stays said."""
+    video = world.episode("7")
+    world.plex.accepts = False
+    sent: list[int] = []
+    for hour in range(5 * 24):
+        before = world.plex.asked.count(("send", "7"))
+        world.run()
+        if world.plex.asked.count(("send", "7")) > before:
+            sent.append(hour)
+        assert world.library.reads().overdue() == (1 if hour > 24 else 0)
+        world.library.now += HOUR
+
+    assert sent == [0, 1, 4, 16, 40]
+    (medium,) = world.library.reads().read(_ADMIN)
+    assert [(thing.kind, thing.next_try_at) for thing in medium.things] == [(OwedKindId.EPISODE_IMAGES_UNTOLD, None)]
+
+    world.plex.accepts = True
+    assert world.next_day() == {}
+    video.with_name(f"{_ACCENTED}-thumb.jpg").write_bytes(jpeg(shade=200, size=(90, 60)))
+    assert world.next_day() == {"episode_images_for_plex": 1}
+    assert world.library.reads().overdue() == 0
+
+
+def test_a_failure_no_longer_needed_is_said_no_more(world: _World) -> None:
+    """Its agent found an image since."""
+    world.episode("7")
+    world.plex.accepts = False
+    world.run()
+    world.plex.show("7", _PROVIDED)
+    world.next_day()
+
+    world.library.now += 2 * DAY
+    assert world.library.reads().overdue() == 0
 
 
 def test_the_agent_s_image_that_replaced_ours_stays(world: _World) -> None:
@@ -363,10 +445,10 @@ def test_a_plex_that_is_away_is_asked_later_and_nothing_is_counted(world: _World
     world.episode("7")
     world.library.plex_answers = False
     assert world.run() == {}
-    world.library.plex_answers, world.plex.answers = True, False
+    world.library.plex_answers, world.plex.up = True, False
     assert world.run() == {}
 
-    world.plex.answers = True
+    world.plex.up = True
     assert world.run() == {"episode_images_for_plex": 1}
 
 
@@ -380,6 +462,56 @@ def test_an_episode_plex_fails_on_keeps_no_other_show_waiting(world: _World) -> 
     assert world.plex.shown("8") == _sent(_OURS)
     world.library.now += DAY + HOUR
     assert world.library.reads().overdue() == 1
+
+
+def test_an_image_waiting_for_its_lock_keeps_no_show_waiting(world: _World) -> None:
+    """Plex fails on the one episode a former pass left half done; the others are looked at all the same."""
+    world.episode("7", show="1")
+    world.plex.unlocks = False
+    world.run()
+    world.plex.unlocks, world.plex.dumb = True, {"7"}
+    world.plex.images = lambda key: None if key in world.plex.dumb else world.plex.listed[key]  # type: ignore[method-assign]
+    world.episode("8", show="2")
+    world.library.now += HOUR
+
+    assert world.run() == {"episode_images_for_plex": 1}
+    assert world.plex.shown("8") == _sent(_OURS)
+
+
+def test_shows_plex_never_lists_keep_no_other_waiting(world: _World) -> None:
+    """Four of them come first, and each is said."""
+    for show in "1234":
+        world.episode(show, show=show)
+    world.plex.unlisted = {f"Show {show}" for show in "1234"}
+    world.episode("9", show="9")
+
+    assert world.run() == {"episode_images_for_plex": 1}
+    world.library.now += DAY + HOUR
+    assert world.library.reads().overdue() == 4
+    world.plex.unlisted.clear()
+    assert world.run() == {"episode_images_for_plex": 4}
+    assert world.library.reads().overdue() == 0
+
+
+def test_silent_episodes_keep_no_other_of_their_show_waiting(world: _World) -> None:
+    """A show is left after three in a row; the next pass begins with the others."""
+    for number in range(1, 6):
+        world.episode(str(number), f"S01E0{number} - \u00c9t\u00e9")
+    world.plex.dumb = {"1", "2", "3"}
+
+    assert world.run() == {}
+    world.library.now += HOUR
+    assert world.run() == {"episode_images_for_plex": 2}
+
+
+def test_a_plex_that_leaves_on_the_way_is_no_failure_of_a_medium(world: _World) -> None:
+    """Its own absence is said by the health check's look at the services."""
+    world.episode("7")
+    world.plex.up = False
+    world.run()
+
+    world.library.now += 2 * DAY
+    assert world.library.reads().overdue() == 0
 
 
 def test_a_pass_gives_a_few_and_the_next_goes_on(world: _World, monkeypatch: pytest.MonkeyPatch) -> None:

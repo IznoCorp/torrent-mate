@@ -13,7 +13,8 @@
     "year": 2016,
     "things": [
       { "kind": "episode_titles", "cause": "failed", "nextTryAt": 1786344300 },
-      { "kind": "trailer", "cause": "none_found", "nextTryAt": 1798974000 }
+      { "kind": "trailer", "cause": "none_found", "nextTryAt": 1798974000 },
+      { "kind": "episode_images_untold", "cause": "failed", "nextTryAt": 1786344300 }
     ]
   },
   {

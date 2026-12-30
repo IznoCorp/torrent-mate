@@ -91,6 +91,17 @@ def test_an_image_is_sent_as_a_body_and_the_token_in_a_header() -> None:
     assert call.kwargs["allow_redirects"] is False
 
 
+@pytest.mark.parametrize(
+    ("answer", "there"), [(_answer(), True), (_answer(status=503), False), (OSError("down"), False)]
+)
+def test_whether_the_server_is_there_is_asked_each_time(answer: Any, there: bool) -> None:
+    """Kept from an earlier answer, it would take a server gone since for one that fails on a single medium."""
+    client, session = _client(get=answer)
+
+    assert (client.answers(), client.answers()) == (there, there)
+    assert [call.args for call in session.get.call_args_list] == [("http://plex.test/identity",)] * 2
+
+
 @pytest.mark.parametrize("environment", ["dev", "staging"])
 def test_a_sandbox_never_sends_an_image(monkeypatch: pytest.MonkeyPatch, environment: str) -> None:
     """Plex keeps what is sent for the show, server-wide: it would be listed in production's own sections."""
