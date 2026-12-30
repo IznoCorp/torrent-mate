@@ -38,7 +38,6 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import TYPE_CHECKING, Literal, Protocol
 
-from personalscraper.acquire.cost_limits import binary_gigabytes
 from personalscraper.acquire.desired import (
     ProfileOverride,
     accepts_subtitles,
@@ -141,8 +140,7 @@ if TYPE_CHECKING:
 log = get_logger("app.follows")
 
 # ``RefusalCause`` and ``SearchRefusals`` are the types :class:`FollowView` serves (row 857): the routes read them here,
-# ``ProfileOverride`` as well, and ``binary_gigabytes`` with them, to tell the ceiling a search ran under in the unit
-# of the sizes shown.
+# and ``ProfileOverride`` as well.
 __all__ = [
     "AccountRef",
     "AskCounts",
@@ -157,7 +155,6 @@ __all__ = [
     "RuleAsk",
     "SearchRefusals",
     "account_rights",
-    "binary_gigabytes",
     "prime",
     "requester_name",
 ]

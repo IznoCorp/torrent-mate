@@ -6,6 +6,7 @@
 // what the profile or the general setting accepts.
 import type { TFunction } from "i18next";
 import type { components } from "../contract/types";
+import { written } from "./byte-size";
 import { dayOf, isToday, momentOf, timeOfDay } from "./clock";
 
 type Follow = components["schemas"]["Follow"];
@@ -28,7 +29,7 @@ const HELD_COPY_CAUSE = "held_copy";
 /** The cause a film's search names when no release left states a year and another film bears its title. */
 const YEAR_CAUSE = "year";
 
-/** The cause a film's search names when every release left is too light for the film's length. */
+/** The cause a search names when every release left is too light for the length of what it is to hold. */
 const UNDERSIZED_CAUSE = "undersized";
 
 /** The causes whose releases are kept for a person's pick, the engine taking none. */
@@ -90,6 +91,25 @@ const KNOWN_CAUSES: ReadonlySet<string> =
 const countOf = (refusals: SearchRefusals, cause: string): number =>
   refusals.causes.find((one) => one.cause === cause)?.count ?? 0;
 
+/** A size ceiling as it was set, spelled as the interface's language does. */
+const ceilingFigure = (ceiling: number): string =>
+  written(ceiling, String(ceiling).split(".")[1]?.length ?? 0);
+
+/** What a request asks: each has its own size ceiling. */
+type AskedKind = NonNullable<SearchRefusals["maxReleaseSizeFor"]>;
+
+/**
+ * What the size ceiling of a search was the ceiling of.
+ *
+ * @param refusals What the search stored.
+ * @returns The kind; for a search of before the three ceilings, the one its row tells, null where it tells none.
+ */
+function askedKind(refusals: SearchRefusals): AskedKind | null {
+  if (refusals.maxReleaseSizeFor !== undefined) return refusals.maxReleaseSizeFor;
+  if (refusals.episode !== undefined) return "episode";
+  return refusals.season === undefined ? null : "season";
+}
+
 /**
  * What one cost limit of the configuration says of the releases it refused.
  *
@@ -104,9 +124,11 @@ const countOf = (refusals: SearchRefusals, cause: string): number =>
  */
 function costSentence(refusals: SearchRefusals, cause: string, count: number, t: TFunction): string | null {
   if (cause === OVER_SIZE_CAUSE) {
-    const ceiling = refusals.maxReleaseSizeGigabytes;
+    const ceiling = refusals.maxReleaseSizeDecimalGigabytes;
     if (ceiling === undefined) return null;
-    return t("screens.acquisition.refused.over_size.aboveCeiling", { count, size: String(ceiling).replace(".", ",") });
+    const said = { count, size: ceilingFigure(ceiling) };
+    const kind = askedKind(refusals);
+    return t(kind === null ? "screens.acquisition.refused.over_size.aboveCeiling" : `screens.acquisition.refused.over_size.${kind}`, said);
   }
   if (cause === NOT_FREELEECH_CAUSE) {
     const trackers = refusals.freeleechOnlyTrackers ?? [];
@@ -161,7 +183,7 @@ function eachCause(refusals: SearchRefusals, t: TFunction): string | null {
   const explained = left.reduce((sum, one) => sum + one.count, 0);
   if (explained !== refusals.rawCount - countOf(refusals, TITLE_CAUSE)) return null;
   const parts = left.map(({ cause, count }) => {
-    if (cause in COST_SETTINGS) return costSentence(refusals, cause, count, t);
+    if (cause === OVER_SIZE_CAUSE || cause === NOT_FREELEECH_CAUSE) return costSentence(refusals, cause, count, t);
     if (!KNOWN_CAUSES.has(cause)) return null;
     // FRENCH ALONE is the common case, and says it plainly: any other set is the profile's.
     const french = cause === LANGUAGE_CAUSE && refusals.acceptedAudio.join() === "VF";
@@ -170,10 +192,11 @@ function eachCause(refusals: SearchRefusals, t: TFunction): string | null {
   return parts.includes(null) ? null : parts.join(", ");
 }
 
-// The setting each cost limit is written in, by its key in the configuration.
-const COST_SETTINGS: Readonly<Record<string, string>> = {
-  [OVER_SIZE_CAUSE]: "acquire.max_release_size_gb",
-  [NOT_FREELEECH_CAUSE]: "acquire.freeleech_only_trackers",
+// The setting each size ceiling is written in, by its key in the configuration.
+const CEILINGS: Readonly<Record<AskedKind, string>> = {
+  episode: "acquire.max_episode_size_gb",
+  movie: "acquire.max_film_size_gb",
+  season: "acquire.max_season_size_gb",
 };
 
 /**
@@ -225,7 +248,7 @@ export function costDoorBesideProfile(
 }
 
 /**
- * Whether the releases a search kept for a person are so for their size: each is too light for the film's length.
+ * Whether the releases a search kept for a person are so for their size: each is too light for its length.
  *
  * @param refusals What the search stored, if it stored anything.
  * @returns True when the picker says so of its list.
@@ -236,7 +259,7 @@ export function keptForTheirSize(refusals: SearchRefusals | null | undefined): b
 
 /**
  * Whether a search kept releases for a person alone: none of their names states the year and another film bears the
- * title, or each is too light for the film's length. The release picker lists them, and the engine takes none.
+ * title, or each is too light for its length. The release picker lists them, and the engine takes none.
  *
  * @param refusals What the search stored, if it stored anything.
  * @returns True when the way out is the release picker.
@@ -251,7 +274,11 @@ function doorOf(
 ): { label: string; setting: string } | null {
   const reason = refusals == null ? null : reasonOf(refusals);
   if (reason?.limit === undefined || reason.is !== wanted) return null;
-  return { label: t(`screens.acquisition.costDoor.${reason.limit}`), setting: COST_SETTINGS[reason.limit] };
+  if (refusals == null || reason.limit === NOT_FREELEECH_CAUSE)
+    return { label: t("screens.acquisition.costDoor.not_freeleech"), setting: "acquire.freeleech_only_trackers" };
+  // Only a film's row tells neither season nor episode.
+  const kind = askedKind(refusals) ?? "movie";
+  return { label: t(`screens.acquisition.costDoor.over_size.${kind}`), setting: CEILINGS[kind] };
 }
 
 /**
@@ -278,7 +305,7 @@ type Reason = {
  * The reason that matters of a search that took nothing: THE ONE CHOICE its short word, its sentence and its door follow.
  *
  * Each picked by itself, a card said « pas meilleure que la version en place » beside « hors profil et au-dessus de
- * 0,18 Gio » (dev, 2026-12-30).
+ * 0,18 Go » (dev, 2026-12-30).
  *
  * A better release the title's profile set aside speaks first: « none better » beside it is false, and hides the way
  * out. Then a release that passed every demand and is no better than the copy in place: that is why nothing was taken,
@@ -364,8 +391,8 @@ export function nothingToTakeWord(
 
 /** The word of a cost limit; null without one, or where the ceiling it names is not served. */
 function limitWord(cause: string | null, refusals: SearchRefusals | null | undefined, t: TFunction): string | null {
-  if (cause === OVER_SIZE_CAUSE && refusals?.maxReleaseSizeGigabytes !== undefined)
-    return t("surfaces.ladder.overSize", { size: String(refusals.maxReleaseSizeGigabytes).replace(".", ",") });
+  if (cause === OVER_SIZE_CAUSE && refusals?.maxReleaseSizeDecimalGigabytes !== undefined)
+    return t("surfaces.ladder.overSize", { size: ceilingFigure(refusals.maxReleaseSizeDecimalGigabytes) });
   return cause === NOT_FREELEECH_CAUSE ? t("surfaces.ladder.notFreeleech") : null;
 }
 

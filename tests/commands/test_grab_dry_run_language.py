@@ -55,7 +55,7 @@ def _preview(tmp_path: Path, original_language: str) -> str:
     config.acquire.bandwidth = BandwidthConfig()
     config.acquire.cadence = CadenceConfig()
     config.acquire.accepted_audio = ["VF"]
-    config.acquire.max_release_size_gb = None
+    config.acquire.max_episode_size_gb = config.acquire.max_film_size_gb = config.acquire.max_season_size_gb = 1000.0
     config.acquire.freeleech_only_trackers = []
     config.ranking = RankingConfig(min_seeders=1)
     config.tracker.providers = {}

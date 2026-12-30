@@ -33,7 +33,7 @@ profile-passing variant.  Two filters are active at RP5b:
 
 6. **What was recorded in a cinema**, picture or sound, and a film far too small
    for the resolution its name states beside its other releases. Off for nobody.
-   Alone, it is told by the film's length (:func:`undersized`), and kept for a
+   Alone, it is told by its length (:func:`undersized`), as an episode or a season's pack is, and kept for a
    person's pick: the search asks it, not this chain.
 
 Import direction: ``acquire/desired.py`` + ``api/tracker/_base.py`` +
@@ -53,7 +53,7 @@ from statistics import median
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from personalscraper.acquire._query import DOLLAR_AS_S, show_year_of
-from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits
+from personalscraper.acquire.cost_limits import NO_ASK_LIMITS, AskLimits
 from personalscraper.acquire.desired import QualityProfile, Resolution
 from personalscraper.acquire.domain import unhashable_token
 from personalscraper.acquire.profile_override import refused_by_override
@@ -386,7 +386,7 @@ def _too_small(releases: Sequence[TrackerResult], takeable: Callable[[TrackerRes
 
 #: The least a film of a resolution weighs, in kilobits a second: under it, its name lies or its picture is worthless.
 #: Half of the lightest film of a library of 461 (1 300 in 1080p, 1 172 in 720p, 3 257 in 2160p, read 2026-12-30), and
-#: under the lightest of its 9 771 episodes, animation and short formats included.
+#: under each of its 10 919 episodes, animation and short formats included, but two damaged files of a megabyte.
 _FLOOR_KBPS: Final = {Resolution.R720P: 400, Resolution.R1080P: 600, Resolution.R2160P: 1_800}
 #: What a codec weighs against HEVC: H.264 needs more, AV1 and VP9 less. A NAME THAT STATES NONE is a doubt by itself
 #: (none of the 62 films in 1080p the trackers offered, read 2026-12-30), and a fake of 600 MB of an hour and a half
@@ -402,11 +402,11 @@ _LONGEST_MINUTES: Final = 240
 
 
 def _least_bytes(release: TrackerResult, minutes: int) -> int:
-    """Say what a film of a length weighs at the least, for what a release's name states.
+    """Say what a video of a length weighs at the least, for what a release's name states.
 
     Args:
         release: The release.
-        minutes: The film's length.
+        minutes: The length of what it is to hold.
 
     Returns:
         The bytes; 0 for a resolution that is not judged, or that the name does not state.
@@ -420,17 +420,18 @@ def _least_bytes(release: TrackerResult, minutes: int) -> int:
 
 
 def undersized(release: TrackerResult, minutes: int | None = None) -> bool:
-    """Tell whether a release is too light to be its whole film, by the film's length.
+    """Tell whether a release is too light to be whole, by the length of what it is to hold: a film, its episodes.
 
     What :func:`_too_small` cannot say of a release alone for its film. A short film, an old one, an animation or a
-    modern codec passes: the floor is half of what the lightest real ones weigh.
+    modern codec passes: the floor is half of what the lightest real ones weigh. So does every real episode of the
+    library it was read on, the lightest a cartoon of ten minutes at 1.09 times the floor.
 
     Args:
-        release: The release of a film.
-        minutes: The film's length; ``None`` asks whether it is worth reading, 0 is unknown.
+        release: The release.
+        minutes: The length of what it is to hold; ``None`` asks whether a film's is worth reading, 0 is unknown.
 
     Returns:
-        ``True`` when it weighs less than the least a film of that length does. A size of zero is unknown.
+        ``True`` when it weighs less than the least a video of that length does. A size of zero is unknown.
     """
     return 0 < release.size.bytes < _least_bytes(release, _LONGEST_MINUTES if minutes is None else minutes)
 
@@ -597,7 +598,7 @@ def apply_hard_filters(
     *,
     original_language: str | None = None,
     accepted_audio: frozenset[str] = DEFAULT_ACCEPTED_AUDIO,
-    cost_limits: CostLimits = NO_COST_LIMITS,
+    cost_limits: AskLimits = NO_ASK_LIMITS,
     takeable: Callable[[TrackerResult], bool] | None = None,
 ) -> list[TrackerResult]:
     """Apply eliminatory hard-filters; return surviving results.
@@ -618,7 +619,7 @@ def apply_hard_filters(
        a 2D library never wants a 3D encode.
     3. Audio language (:func:`audio_tier_of`), on for every follow (row 857).
     3b. What this acquisition's own override keeps to: its sources, codecs and French tracks.
-    4. Cost limits (:meth:`CostLimits.refusal_of`): the size ceiling, then the
+    4. Cost limits (:meth:`AskLimits.refusal_of`): the size ceiling, then the
        freeleech-only trackers. None by default.
     5. A film far too small for its resolution beside the ones left (:func:`_too_small`).
 
@@ -637,7 +638,7 @@ def apply_hard_filters(
             when it is ``fr``.
         accepted_audio: The overlay's accepted audio (``acquire.accepted_audio``),
             in force when the profile lists none.
-        cost_limits: The size ceiling and the freeleech-only trackers; none by default.
+        cost_limits: The size ceiling of what is asked and the freeleech-only trackers; none by default.
         takeable: :func:`takeable_films`' test, for the last filter; ``None`` judges no size.
 
     Returns:
@@ -661,7 +662,7 @@ def screen(
     *,
     original_language: str | None = None,
     accepted_audio: frozenset[str] = DEFAULT_ACCEPTED_AUDIO,
-    cost_limits: CostLimits = NO_COST_LIMITS,
+    cost_limits: AskLimits = NO_ASK_LIMITS,
     takeable: Callable[[TrackerResult], bool] | None = None,
 ) -> Screened:
     """Apply the hard filters, and count the refusals per profile demand.
@@ -672,7 +673,7 @@ def screen(
         media_ref: The wanted item's provider IDs, or ``None``.
         original_language: The medium's original language, ``None`` when unknown.
         accepted_audio: The overlay's accepted audio, for a profile that lists none.
-        cost_limits: The size ceiling and the freeleech-only trackers; none by default.
+        cost_limits: The size ceiling of what is asked and the freeleech-only trackers; none by default.
         takeable: :func:`takeable_films`' test, for the last filter; ``None`` judges no size.
 
     Returns:
@@ -705,7 +706,7 @@ def refusal_of(
     *,
     original_language: str | None = None,
     accepted_audio: frozenset[str] = DEFAULT_ACCEPTED_AUDIO,
-    cost_limits: CostLimits = NO_COST_LIMITS,
+    cost_limits: AskLimits = NO_ASK_LIMITS,
 ) -> RefusalCause | None:
     """Name the profile demand that refuses one release.
 
@@ -715,7 +716,7 @@ def refusal_of(
         media_ref: The wanted item's provider IDs, or ``None``.
         original_language: The medium's original language, ``None`` when unknown.
         accepted_audio: The overlay's accepted audio, for a profile that lists none.
-        cost_limits: The size ceiling and the freeleech-only trackers; none by default.
+        cost_limits: The size ceiling of what is asked and the freeleech-only trackers; none by default.
 
     Returns:
         The cause; ``None`` when the release is kept.
@@ -729,7 +730,7 @@ def _screen_one(
     media_ref: MediaRef | None,
     original_language: str | None,
     accepted_audio: frozenset[str],
-    cost_limits: CostLimits = NO_COST_LIMITS,
+    cost_limits: AskLimits = NO_ASK_LIMITS,
 ) -> tuple[bool, RefusalCause | None]:
     """Run the hard filters over one release, in :func:`apply_hard_filters`' order.
 
@@ -739,7 +740,7 @@ def _screen_one(
         media_ref: The wanted item's provider IDs, or ``None``.
         original_language: The medium's original language, ``None`` when unknown.
         accepted_audio: The overlay's accepted audio, for a profile that lists none.
-        cost_limits: The size ceiling and the freeleech-only trackers; none by default.
+        cost_limits: The size ceiling of what is asked and the freeleech-only trackers; none by default.
 
     Returns:
         ``(kept, cause)``: the cause of the first filter that refuses it, ``None`` when

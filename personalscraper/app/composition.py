@@ -305,6 +305,7 @@ def _finish_app_context(
     from personalscraper.acquire.known_titles import ProviderKnownTitles  # noqa: PLC0415 — same
     from personalscraper.acquire.other_film import ProviderOtherFilm  # noqa: PLC0415 — same
     from personalscraper.acquire.other_series import ProviderOtherSeries  # noqa: PLC0415 — same
+    from personalscraper.acquire.show_length import ProviderShowLength  # noqa: PLC0415 — same
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — keeps --help / init-config network-light (see above)
     from personalscraper.app.trackers.wiring import (  # noqa: PLC0415 — same
         build_tracker_health,
@@ -339,6 +340,8 @@ def _finish_app_context(
         known_titles=ProviderKnownTitles(provider_registry),
         # A release alone for its film, too light for the film's length, is left to a person.
         film_length=ProviderFilmLength(provider_registry),
+        # An episode or a season's pack alone, too light for the length of its episodes, is too.
+        show_length=ProviderShowLength(provider_registry),
     )
 
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
@@ -1642,7 +1645,6 @@ def _build_acquisition_services(
         registry = providers.registry()
         return None if registry is None else seasons_out(ref, title, registry, today=today)
 
-    ceiling = config.acquire.max_release_size_gb
     return AcquisitionServices(
         follows=follows,
         seasons=SeasonAsk(
@@ -1709,7 +1711,8 @@ def _build_acquisition_services(
             actor_of=sessions.current_actor,
             owner=owner,
             bus=event_bus,
-            max_release_bytes=None if ceiling is None else ceiling * BYTES_PER_GIGABYTE,
+            max_film_bytes=config.acquire.max_film_size_gb * BYTES_PER_GIGABYTE,
+            max_episode_bytes=config.acquire.max_episode_size_gb * BYTES_PER_GIGABYTE,
         ),
     )
 

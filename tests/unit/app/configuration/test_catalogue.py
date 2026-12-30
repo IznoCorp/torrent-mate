@@ -175,7 +175,9 @@ def test_the_types_and_precisions_follow_the_model(config_dir: Path, actor_with:
         "anime_rule.applies_to": SettingType.TEXT,
         "library.video.max_size_movie_gb": SettingType.NUMBER,
         "acquire.cadence.tiers": SettingType.STRUCTURE,
-        "acquire.max_release_size_gb": SettingType.NUMBER,
+        "acquire.max_episode_size_gb": SettingType.NUMBER,
+        "acquire.max_film_size_gb": SettingType.NUMBER,
+        "acquire.max_season_size_gb": SettingType.NUMBER,
         "acquire.freeleech_only_trackers": SettingType.LIST,
         "tracker.providers.v3x.club.economy.min_seed_time": SettingType.DURATION,
         "tracker.providers.v3x.club.economy.hit_and_run_grace": SettingType.DURATION,
@@ -185,10 +187,10 @@ def test_the_types_and_precisions_follow_the_model(config_dir: Path, actor_with:
     }
     assert {key: found[key][1].type for key in expected} == expected
     assert found["tracker.providers.v3x.club.economy.min_seed_time"][1].raw == "72h"
-    # The two cost limits are settings of the acquisition, unset by default: no ceiling, no tracker.
-    assert found["acquire.max_release_size_gb"][1].raw is None
+    # The cost limits are settings of the acquisition: the three ceilings have the operator's values, no tracker is set.
+    assert [found[f"acquire.max_{kind}_size_gb"][1].raw for kind in ("episode", "film", "season")] == [3, 15, 50]
     assert found["acquire.freeleech_only_trackers"][1].raw == []
-    assert found["acquire.max_release_size_gb"][0] is found["acquire.accepted_audio"][0]
+    assert found["acquire.max_film_size_gb"][0] is found["acquire.accepted_audio"][0]
     assert found["tracker.providers.v3x.club.economy.target_ratio"][1].precision == 1
     assert found["library.video.max_size_movie_gb"][1].precision == 1
     assert found["thresholds.min_free_space_disk_gb"][1].precision is None
@@ -315,7 +317,7 @@ def test_a_decimal_carries_its_strict_bound_and_a_whole_number_says_it_is_one(
 
     found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
 
-    ceiling = found["acquire.max_release_size_gb"][1]
+    ceiling = found["acquire.max_film_size_gb"][1]
     assert (ceiling.minimum, ceiling.exclusive_minimum, ceiling.whole) == (None, 0, False)
     economy = "tracker.providers.v3x.club.economy"
     assert {key: found[f"{economy}.{key}"][1].minimum for key in ("target_ratio", "min_ratio", "alert_threshold")} == {
@@ -381,8 +383,9 @@ def test_a_typed_setting_is_required_when_the_save_would_refuse_it_empty(
 
     assert found["trailers.ytdlp.retries"][1].required is True
     assert found["web.host"][1].required is True
+    assert found["acquire.max_film_size_gb"][1].required is True
     # An optional field takes null: emptied, it has no value.
-    assert found["acquire.max_release_size_gb"][1].required is False
+    assert found["acquire.db_path"][1].required is False
     # A switch and a list are never emptied that way.
     assert found["trailers.enabled"][1].required is False
     assert found["acquire.accepted_audio"][1].required is False

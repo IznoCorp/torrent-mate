@@ -588,7 +588,7 @@ def test_an_attempt_is_recorded_so_the_scheduled_search_waits_its_turn(world: _W
 @pytest.mark.parametrize(
     ("release", "limits", "cause"),
     [
-        (_release(_SHOW, 1, size_gb=9.0), CostLimits(max_size_gb=5), RefusalCause.OVER_SIZE),
+        (_release(_SHOW, 1, size_gb=9.0), CostLimits(max_episode_gb=5, max_season_gb=50), RefusalCause.OVER_SIZE),
         (
             _release(_SHOW, 1, freeleech=False),
             CostLimits(freeleech_only=frozenset({"c411"})),
@@ -620,13 +620,13 @@ def test_two_episodes_one_limit_refuses_are_one_reason(world: _World) -> None:
     world.follow()
     world.catalogue = _airing(_SHOW, 1, 2)
     world.releases = [_release(_SHOW, 1, size_gb=9.0), _release(_SHOW, 2, size_gb=9.0)]
-    world.limits = CostLimits(max_size_gb=5)
+    world.limits = CostLimits(max_episode_gb=5, max_season_gb=50)
 
     world.check()
 
     (held,) = world.read().not_taken
     assert held.count == 2 and held.refusals is not None
-    assert held.refusals.max_release_size_gb == 5
+    assert (held.refusals.max_release_size_gb, held.refusals.max_release_size_for) == (5, "episode")
     assert held.refusals.causes[RefusalCause.OVER_SIZE] == 2
 
 

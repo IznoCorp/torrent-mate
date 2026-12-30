@@ -176,8 +176,8 @@ describe("a check that searches and takes what it detects", () => {
   });
 
   it.each([
-    ["the size ceiling", refusals({ maxReleaseSizeGigabytes: 5, causes: [{ cause: "over_size", count: 2 }] }),
-      "2 releases au-dessus de la taille maximale (5 Gio)."], // french-ok: the rendered words
+    ["the size ceiling", refusals({ maxReleaseSizeDecimalGigabytes: 5, causes: [{ cause: "over_size", count: 2 }] }),
+      "2 releases au-dessus de la taille maximale (5 Go)."], // french-ok: the rendered words
     ["a freeleech-only tracker", refusals({ freeleechOnlyTrackers: ["c411"], causes: [{ cause: "not_freeleech", count: 2 }] }),
       "2 releases hors freeleech sur C411."], // french-ok: the rendered words
     ["the language", refusals({ causes: [{ cause: "language", count: 2 }] }), "2 trouvées, aucune en français."], // french-ok: the rendered words

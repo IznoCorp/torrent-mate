@@ -14,7 +14,7 @@ vi.mock("../../lib/shell-doors", () => ({
 vi.mock("../../lib/query-client", () => ({
   quietWhenCancelled: () => undefined,
   sharedQueryClient: { ensureQueryData: async () => [
-    { id: "acquisition", settings: [{ file: "local", key: "acquire.max_release_size_gb", type: "number", raw: 15 }] },
+    { id: "acquisition", settings: [{ file: "local", key: "acquire.max_film_size_gb", type: "number", raw: 15 }] },
   ] },
 }));
 vi.mock("../../lib/verbs", () => ({ registerVerb: (name: string, act: (typeof seen.verbs)[string]) => void (seen.verbs[name] = act) }));
@@ -30,17 +30,17 @@ beforeEach(() => {
 });
 
 it("goes to the page with the key, by the verb", () => {
-  seen.verbs["open-setting"]("acquire.max_release_size_gb", {} as HTMLElement);
-  expect(seen.followed).toEqual([["cfg", "acquire.max_release_size_gb"]]);
+  seen.verbs["open-setting"]("acquire.max_film_size_gb", {} as HTMLElement);
+  expect(seen.followed).toEqual([["cfg", "acquire.max_film_size_gb"]]);
 });
 
 it("opens the setting in the file that holds it, once landed", async () => {
-  seen.land("cfg", "acquire.max_release_size_gb");
-  await vi.waitFor(() => expect(seen.produced).toEqual([["setting", "local:acquire.max_release_size_gb"]]));
+  seen.land("cfg", "acquire.max_film_size_gb");
+  await vi.waitFor(() => expect(seen.produced).toEqual([["setting", "local:acquire.max_film_size_gb"]]));
 });
 
 it("says so when this instance serves no such setting, and leaves the other pages' landings alone", async () => {
-  seen.land("acq", "acquire.max_release_size_gb");
+  seen.land("acq", "acquire.max_film_size_gb");
   seen.land("cfg", "acquire.unknown");
   await vi.waitFor(() => expect(seen.said).toEqual([i18next.t("screens.settings.settingNotServed")]));
   expect(seen.produced).toEqual([]);

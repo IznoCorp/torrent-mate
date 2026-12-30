@@ -11,9 +11,11 @@ byte value at validation time.
 """
 
 from collections.abc import Callable
+from typing import Final
 
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._language import AudioTier, dub_of_multi, tier_of
+from personalscraper.api.tracker._quality import channels_stated
 
 # Re-export Ranking* config models from their canonical config-layer home
 # (arch-cleanup-2 Phase 2, Option A). Runtime callers of
@@ -30,7 +32,15 @@ from personalscraper.conf.models._ranking import (
 from personalscraper.conf.models._ranking import (
     ThresholdEntry as ThresholdEntry,
 )
-from personalscraper.core.units import ByteSize
+
+#: Above how many channels a sound is more than stereo.
+_STEREO: Final = 2
+
+
+def _with_channels(codec: str) -> frozenset[str]:
+    """Spell a codec alone and with the channels its name may carry (``ddp``, ``ddp5.1``, ``ddp.7.1``)."""
+    return frozenset({codec} | {f"{codec}{mark}{layout}" for mark in ("", " ", ".") for layout in ("5.1", "7.1")})
+
 
 #: The spellings of one quality, by criterion field: a release token the map does not hold scores as the
 #: map's entry for another spelling of the same thing. The ranking map is the operator's; these only say
@@ -57,8 +67,8 @@ _SPELLINGS: dict[str, tuple[frozenset[str], ...]] = {
     ),
     "audio": (
         frozenset({"dts-hd", "dtshd", "dts hd", "dts.hd", "dts-hd ma"}),
-        frozenset({"ddp", "dd+", "eac3", "e-ac3", "e-ac-3", "ddp5.1", "ddp 5.1", "ddp.5.1", "dd+5.1", "ddp7.1"}),
-        frozenset({"ac3", "dd", "dd5.1", "dd 5.1", "dd.5.1"}),
+        frozenset({"eac3", "e-ac3", "e-ac-3", *_with_channels("ddp"), *_with_channels("dd+")}),
+        frozenset({"ac3", *_with_channels("dd")}),
     ),
 }
 
@@ -157,15 +167,91 @@ def _multi_scored_as(name: str, values: dict[str, int]) -> str:
     return dub if values.get(dub.casefold(), 0) > values.get("multi", 0) else "MULTI"
 
 
+def _sound_place(release: TrackerResult) -> int:
+    """Place a release by the channels its name states, its picture and its language being equal.
+
+    The operator's ruling of 2026-12-30 (``docs/reference/rulings/lightest-same-quality-2026-12-30.md``): a 5.1 goes
+    before a lighter stereo. A 7.1 is no better than a 5.1. A name that states no channels is taken for neither: it
+    waits behind a stated 5.1, and goes before a stated stereo.
+
+    Args:
+        release: The release.
+
+    Returns:
+        0 for more than two channels, 1 when none is stated, 2 for a stereo or a mono.
+    """
+    channels = channels_stated(release.title)
+    if channels is None:
+        return 1
+    return 0 if channels > _STEREO else 2
+
+
+def _mark(release: TrackerResult, field: str) -> frozenset[str] | None:
+    """Read one mark of a release whatever its spelling: ``H.265`` and ``x265`` are the same one."""
+    token = getattr(release, field)
+    return None if token is None else spellings_of(field, token)
+
+
+def _lightest_first(
+    scored: list[tuple[TrackerResult, int]],
+    language_of: Callable[[TrackerResult], str | None],
+    audio_points: Callable[[TrackerResult], int],
+) -> list[tuple[TrackerResult, int]]:
+    """Put the lightest release of each quality first, the qualities staying where the ranking puts them.
+
+    The operator's ruling of 2026-12-30 (``docs/reference/rulings/lightest-same-quality-2026-12-30.md``). A quality is
+    a picture (resolution, codec, container, source), a language, a freeleech state (a free one costs no ratio) and a
+    sound. The releases of one picture, one language and one freeleech state stand together, at the place of their
+    first one, the release they put forward: one that is not never lifts a picture by the many who share it. Among them
+    :func:`_sound_place` decides first, then the ranking's points for the audio codec, then the weight, then the
+    ranking. The points are the codec's own, never the total of the release that carries it: the
+    order of two releases owes nothing to a third, nor to who shares them. Two codecs of the same points are one
+    quality, and so are all of them for a ranking that marks none; a codec it does not know, and none stated, have no
+    point, as in the score.
+
+    Args:
+        scored: The releases and their scores, best first.
+        language_of: Names the language each release scores as.
+        audio_points: The points the ranking gives a release's audio codec, its weight counted.
+
+    Returns:
+        The same pairs, reordered.
+    """
+    pictures: dict[object, list[tuple[tuple[int, int, bool, int, int], tuple[TrackerResult, int]]]] = {}
+    for place, (release, score) in enumerate(scored):
+        picture = (
+            *(_mark(release, field) for field in ("resolution", "codec", "format", "source")),
+            release.language,
+            language_of(release),
+            dub_of_multi(release.title) if release.language == "MULTI" else None,
+            release.is_freeleech,
+            release.is_silverleech,
+        )
+        size = release.size.bytes
+        key = (
+            _sound_place(release),
+            -audio_points(release),
+            # A size the tracker does not state is never a light one.
+            size <= 0,
+            size,
+            # At one weight the ranking decides, its seeders and its tracker counted: their place says it.
+            place,
+        )
+        pictures.setdefault(picture, []).append((key, (release, score)))
+    standing = [sorted(one, key=lambda keyed: keyed[0]) for one in pictures.values()]
+    # Each picture at the place its first release has in the ranking, the last part of its key.
+    standing.sort(key=lambda one: one[0][0][-1])
+    return [pair for one in standing for _key, pair in one]
+
+
 def rank(
     results: list[TrackerResult],
     ranking: RankingConfig,
     *,
     exclude_hashes: frozenset[str] = frozenset(),
-    media_kind: str | None = None,
     language_of: Callable[[TrackerResult], str | None] | None = None,
 ) -> list[tuple[TrackerResult, int]]:
-    """Score tracker results, apply bonuses, drop sub-min-seeders, sort desc.
+    """Score tracker results, apply bonuses, drop sub-min-seeders, put the best first, the lightest of its quality.
 
     For each result:
       - Skip if ``seeders < ranking.min_seeders``.
@@ -173,26 +259,17 @@ def rank(
         is set (categorical), score = values.get(str(value), 0). Otherwise
         if ``thresholds`` is set (numeric):
           - ``prefer = "higher"`` (default and ``None``): score = highest
-            ``score`` of any threshold whose ``at`` is ≤ the numeric value
-            (i.e. higher-is-better — bigger torrents score more).
+            ``score`` of any threshold whose ``at`` is ≤ the numeric value.
           - ``prefer = "lower"``: score = highest ``score`` of any threshold
-            whose ``at`` is ≥ the numeric value (i.e. lower-is-better — for
-            criteria like episode-size where smaller is preferable).
-        ByteSize values use ``.bytes``; other numerics are coerced via ``int()``.
+            whose ``at`` is ≥ the numeric value.
       - Multiply by ``weight`` and add to total.
       - Add ``bonuses.freeleech`` / ``bonuses.silverleech`` if applicable.
 
     A MULTI whose name states which French it holds scores by it (:func:`_multi_scored_as`).
 
-    When ``media_kind`` is set and ``ranking.size_thresholds_by_type`` has a
-    non-empty entry for that kind, the ``size`` criterion uses those per-type
-    thresholds instead of its own ``thresholds`` (the criterion's ``prefer``
-    still applies).  When ``media_kind`` is ``None`` (default) or the kind has
-    no by-type entry, the criterion's own thresholds are used — byte-identical
-    to the current behaviour.
-
-    Returns a list of ``(result, score)`` sorted by score descending; a tie is
-    broken by the seeders, then the name, then the tracker, never by the input order.
+    THE SIZE GIVES NO POINT. The pictures are in the order of the score of the release each puts
+    forward, a tie broken by the seeders, then the name, then the tracker, never by the input order;
+    inside one, the lightest comes first (:func:`_lightest_first`), so a release may stand before one that scores more.
 
     Args:
         results: Tracker results to score.
@@ -200,16 +277,13 @@ def rank(
         exclude_hashes: Lowercase info-hashes to drop before scoring — releases
             already grabbed-and-failed for this item (reswitch #342). Empty by
             default, so the ordinary grab is unchanged.
-        media_kind: The wanted item's kind (``"movie"`` or ``"episode"``) when
-            the grab context knows it, so per-type size thresholds can be applied.
-            ``None`` (default) keeps the current byte-identical behaviour.
         language_of: Names the language each release scores as, a token of the ``language`` criterion's
             map: for one whose NAME carries no mark, from what else tells it (its tracker's label, the
             medium's original language, row 863); for one that carries several, the one to score.
             ``None`` (default) scores the release's own ``language``, and 0 when it has none.
 
     Returns:
-        Sorted list of (result, score) pairs, highest score first.
+        The (result, score) pairs, the one to take first.
     """
     # Pre-casefold each categorical criterion's value map ONCE. A release token
     # carries the title's own casing (``dts-hd`` / ``TRUEHD`` / ``X265``), while
@@ -244,19 +318,11 @@ def rank(
             if cf is not None:
                 pts = categorical_points(c.field, str(v).casefold(), cf)
             elif c.thresholds:
-                # Per-media-type size thresholds override the generic size
-                # criterion's thresholds when the grab context knows the wanted
-                # kind (#376). The criterion's ``prefer`` still applies.
-                thresholds = c.thresholds
-                if c.field == "size" and media_kind is not None and ranking.size_thresholds_by_type is not None:
-                    by_type = ranking.size_thresholds_by_type.get(media_kind)
-                    if by_type:
-                        thresholds = by_type
-                numeric = v.bytes if isinstance(v, ByteSize) else int(v)
+                numeric = int(v)
                 if c.prefer == "lower":
-                    applicable = [t for t in thresholds if numeric <= t.at]
+                    applicable = [t for t in c.thresholds if numeric <= t.at]
                 else:
-                    applicable = [t for t in thresholds if numeric >= t.at]
+                    applicable = [t for t in c.thresholds if numeric >= t.at]
                 pts = max((t.score for t in applicable), default=0)
             total += int(pts * c.weight)
         if r.is_freeleech:
@@ -268,4 +334,13 @@ def rank(
     # searching again, could pick two releases. A tie is broken by the swarm, then by the name: the same
     # set always ranks the same way.
     scored.sort(key=lambda x: (-x[1], -x[0].seeders, x[0].title, x[0].provider))
-    return scored
+
+    def audio_points(release: TrackerResult) -> int:
+        """The part of a release's score its audio codec gives."""
+        return sum(
+            int(categorical_points("audio", str(release.audio).casefold(), cf) * c.weight)
+            for c, cf in zip(ranking.criteria, cf_values, strict=True)
+            if c.field == "audio" and cf is not None and release.audio is not None
+        )
+
+    return _lightest_first(scored, language_of or (lambda result: result.language), audio_points)

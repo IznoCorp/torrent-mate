@@ -10,7 +10,9 @@ import { stopRunningCrossSeeds } from "./cross-seed";
 const UNKNOWN_FILE = "no configuration file carries that name";
 
 /** The settings each search and grab reads for itself: saved, they are in force at the next pass. */
-const READ_BY_EACH_PASS: ReadonlySet<string> = new Set(["acquire.max_release_size_gb", "acquire.freeleech_only_trackers"]);
+const READ_BY_EACH_PASS: ReadonlySet<string> = new Set([
+  "acquire.max_episode_size_gb", "acquire.max_film_size_gb", "acquire.max_season_size_gb", "acquire.freeleech_only_trackers",
+]);
 
 // The master and the local override: no overlay, so no save writes them.
 const NOT_SAVED = new Set(["config", "local"]);

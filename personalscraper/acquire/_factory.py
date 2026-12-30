@@ -16,6 +16,7 @@ from personalscraper.acquire.cost_limits import cost_limits_of
 from personalscraper.acquire.delete_authority import build_delete_authority
 from personalscraper.acquire.domain import aired_of_season
 from personalscraper.acquire.entry_tracker import EntryTracker
+from personalscraper.acquire.show_length import SeasonLength
 from personalscraper.acquire.standing import RatioStanding, seed_time_resolver, tracker_economies
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.tracker._factory import build_tracker_registry
@@ -65,6 +66,7 @@ class OrchestratorResolvers(TypedDict):
     known_titles_resolver: Callable[[WantedItem], tuple[str, ...]]
     other_film_named_resolver: Callable[[WantedItem, str], bool | None]
     film_length_resolver: Callable[[WantedItem], int | None]
+    show_length_resolver: Callable[[WantedItem], SeasonLength | None]
     namesake_shows_resolver: Callable[[WantedItem], tuple[int | None, ...] | None]
 
 
@@ -78,6 +80,7 @@ def build_orchestrator_resolvers(
     other_film_named: Callable[[MediaRef, str], bool | None] | None = None,
     film_length: Callable[[MediaRef], int | None] | None = None,
     namesake_shows: Callable[[MediaRef, Sequence[str | None], int], tuple[int | None, ...] | None] | None = None,
+    show_length: Callable[[MediaRef, int], SeasonLength | None] | None = None,
 ) -> OrchestratorResolvers:
     """Build the orchestrator's resolvers over *store*, for the grab and the search pass alike.
 
@@ -103,6 +106,8 @@ def build_orchestrator_resolvers(
             ``None`` knows none, and no release is doubted for its size alone.
         namesake_shows: Names the other shows of a followed show's title that hold a season
             (:meth:`~personalscraper.acquire.other_series.ProviderOtherSeries.namesakes`); ``None`` answers « none ».
+        show_length: Reads how long the episodes of a followed show's season last
+            (:class:`~personalscraper.acquire.show_length.ProviderShowLength`); ``None`` knows none.
 
     Returns:
         The resolvers, keyed by the :class:`GrabOrchestrator` parameter each one fills.
@@ -215,6 +220,14 @@ def build_orchestrator_resolvers(
         row = store.follow.get(item.followed_id)
         return 0 if row is None or film_length is None else film_length(row.media_ref)
 
+    # Show-length resolver: one that says nothing, which judges nothing, for a missing row or no catalogue. None is
+    # an outage.
+    def _show_length_resolver(item: WantedItem) -> SeasonLength | None:
+        row = store.follow.get(item.followed_id)
+        if row is None or show_length is None or item.season is None:
+            return SeasonLength()
+        return show_length(row.media_ref, item.season)
+
     # Namesake resolver: the years of the other shows of the title that hold the item's season. Empty for a missing
     # row or no catalogue: no namesake is known. None is an outage.
     def _namesake_shows_resolver(item: WantedItem) -> tuple[int | None, ...] | None:
@@ -226,6 +239,7 @@ def build_orchestrator_resolvers(
     return OrchestratorResolvers(
         namesake_shows_resolver=_namesake_shows_resolver,
         film_length_resolver=_film_length_resolver,
+        show_length_resolver=_show_length_resolver,
         other_film_named_resolver=_other_film_named_resolver,
         known_titles_resolver=_known_titles_resolver,
         other_film_resolver=_other_film_resolver,
@@ -276,6 +290,7 @@ def build_acquire_context(
     other_film_named: Callable[[MediaRef, str], bool | None] | None = None,
     film_length: Callable[[MediaRef], int | None] | None = None,
     namesake_shows: Callable[[MediaRef, Sequence[str | None], int], tuple[int | None, ...] | None] | None = None,
+    show_length: Callable[[MediaRef, int], SeasonLength | None] | None = None,
 ) -> AcquireContext:
     """Build the AcquireContext at the composition-root boundary.
 
@@ -342,6 +357,9 @@ def build_acquire_context(
         namesake_shows: Names the other shows of a followed show's title that hold a season, given to the grab's
             resolvers and kept on the context for the search pass's
             (:meth:`~personalscraper.acquire.other_series.ProviderOtherSeries.namesakes`). ``None`` knows none.
+        show_length: Reads how long the episodes of a followed show's season last, given to the grab's resolvers and
+            kept on the context for the search pass's
+            (:class:`~personalscraper.acquire.show_length.ProviderShowLength`). ``None`` knows none.
 
     Returns:
         A populated :class:`AcquireContext` with ``tracker_registry`` set, a
@@ -427,6 +445,7 @@ def build_acquire_context(
                 other_film_named,
                 film_length,
                 namesake_shows,
+                show_length,
             ),
         )
         service = AcquisitionService(
@@ -499,6 +518,7 @@ def build_acquire_context(
         other_film_named=other_film_named,
         film_length=film_length,
         namesake_shows=namesake_shows,
+        show_length=show_length,
     )
 
 
@@ -542,6 +562,7 @@ def build_search_service(
         acquire.other_film_named,
         acquire.film_length,
         acquire.namesake_shows,
+        acquire.show_length,
     )
 
     orchestrator = GrabOrchestrator(

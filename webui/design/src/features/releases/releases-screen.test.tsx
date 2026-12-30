@@ -210,6 +210,30 @@ describe("releases whose name does not state the year", () => {
     expect(text).toContain(i18next.t("screens.releases.pickThis"));
   });
 
+  // A series lists the releases of several requests: those of one season alone may be too light.
+  it("says it on the release of the request it is said of, beside another request's", async () => {
+    const card = (season: number, cause: string) => ({
+      title: "Dune", kind: "show", season, episode: null, acquisitionId: `a-${season}`,
+      searchRefusals: { rawCount: 1, causes: [{ cause, count: 1 }], acceptedAudio: ["VF"] },
+    });
+    const pack = (season: number) => ({ ...candidate(`Dune.S0${season}.1080p.WEB-DL`), id: `r-${season}`, season, episode: null });
+    const word = i18next.t("surfaces.ladder.undersized");
+    reads.queue = { inFlight: [card(1, "undersized"), card(2, "language")], arrivals: [], blocked: [] };
+    reads.releases = [pack(1), pack(2)];
+    const mixed = await screenText();
+    expect(mixed.split(word)).toHaveLength(2);
+    expect(mixed).not.toContain(i18next.t("screens.releases.undersizedAll"));
+    // The first of the list is not the one retained.
+    expect(mixed).not.toContain(i18next.t("screens.releases.qhint"));
+    expect(mixed).not.toContain(i18next.t("screens.releases.pickCurrent"));
+
+    reads.releases = [pack(1)];
+    const alone = await screenText();
+    expect(alone).toContain(i18next.t("screens.releases.undersizedAll"));
+    // Said once, by the sentence: no chip repeats it.
+    expect(alone.split(word)).toHaveLength(2);
+  });
+
   // The releases stay listed through a search that concluded nothing: so does why none is taken.
   it.each([
     ["an outage", false],

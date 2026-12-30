@@ -44,12 +44,12 @@ beforeEach(async () => {
 });
 
 describe("what the search that took a release set aside", () => {
-  const aboveCeiling = { rawCount: 3, causes: [{ cause: "over_size", count: 2 }], acceptedAudio: ["VF"], maxReleaseSizeGigabytes: 1.5 };
+  const aboveCeiling = { rawCount: 3, causes: [{ cause: "over_size", count: 2 }], acceptedAudio: ["VF"], maxReleaseSizeDecimalGigabytes: 1.5 };
 
   it("is said on the follow's panel, with the ceiling", () => {
     facts.value = taken(aboveCeiling);
     // french-ok: the rendered sentence
-    expect(notes()).toContain("Laissées de côté par la dernière recherche : 2 releases au-dessus de la taille maximale (1,5 Gio).");
+    expect(notes()).toContain("Laissées de côté par la dernière recherche : 2 releases au-dessus de la taille maximale (1,5 Go).");
   });
 
   it("names both limits, each with its figure", () => {
@@ -58,12 +58,12 @@ describe("what the search that took a release set aside", () => {
         rawCount: 4,
         causes: [{ cause: "over_size", count: 2 }, { cause: "not_freeleech", count: 1 }],
         acceptedAudio: ["VF"],
-        maxReleaseSizeGigabytes: 1.5,
+        maxReleaseSizeDecimalGigabytes: 1.5,
         freeleechOnlyTrackers: ["c411"],
       },
     }, i18next.t);
     // french-ok: the rendered sentence
-    expect(sentence).toBe("Laissées de côté par la dernière recherche : 2 releases au-dessus de la taille maximale (1,5 Gio), 1 release hors freeleech sur C411.");
+    expect(sentence).toBe("Laissées de côté par la dernière recherche : 2 releases au-dessus de la taille maximale (1,5 Go), 1 release hors freeleech sur C411.");
   });
 
   // THE CHOICE STANDS, AND WHAT IT WAS MADE WITHOUT IS SAID: it was in the log alone.

@@ -160,6 +160,7 @@ def _not_taken(rows: Sequence[_Row]) -> tuple[NotTaken, ...]:
                 frozenset(refusals.causes),
                 refusals.accepted_audio,
                 refusals.max_release_size_gb,
+                refusals.max_release_size_for,
                 refusals.freeleech_only_trackers,
             )
             mine = NotTaken(1, refusals=refusals)

@@ -65,6 +65,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import TYPE_CHECKING, Final, Literal, TypedDict
 
 from personalscraper.acquire._dedup import CopyChoice, SearchOutcome, dedup
@@ -88,7 +89,7 @@ from personalscraper.acquire._filters import (
 )
 from personalscraper.acquire._query import build_glued_search_query, build_search_query, search_spellings
 from personalscraper.acquire._resolve_walk import resolve_first_available
-from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits
+from personalscraper.acquire.cost_limits import NO_ASK_LIMITS, NO_COST_LIMITS, AskLimits, CostLimits
 from personalscraper.acquire.desired import ProfileOverride, held_copy_of
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_GONE,
@@ -99,12 +100,14 @@ from personalscraper.acquire.domain import (
     release_handle,
     unhashable_token,
 )
+from personalscraper.acquire.episode_names import episodes_listed
 from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed
 from personalscraper.acquire.film_year import FilmYearUnresolved
 from personalscraper.acquire.held_copy import above_held, is_held_release, serving_trackers
 from personalscraper.acquire.namesake_shows import ShowJudge
 from personalscraper.acquire.profile_override import language_scored, ranking_for
-from personalscraper.acquire.refusals import TAKEN_CAUSES, RefusalCause
+from personalscraper.acquire.refusals import TAKEN_CAUSES, RefusalCause, WantedKind
+from personalscraper.acquire.show_length import SeasonLength, longest_held
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.torrent._base import TorrentLimits, category_refusal, in_sandbox, lookup_scoped, whole_hashes
 from personalscraper.api.torrent._contracts import GlobalRateLimiter, HeldCategoryReader, TorrentLimiter, TorrentLister
@@ -270,25 +273,49 @@ def may_be_another(
 
 
 def light_ones(
-    ranked: list[tuple[TrackerResult, int]], minutes_of: Callable[[], int | None]
+    ranked: list[tuple[TrackerResult, int]],
+    kind: str,
+    length_of: Callable[[], int | SeasonLength | None],
+    aired_count: int | None = None,
 ) -> list[tuple[TrackerResult, int]] | None:
-    """Tell the releases too light to be the whole film (:func:`undersized`), its length read only for a doubt.
+    """Tell the releases too light to be whole (:func:`undersized`), the length read only for a doubt.
+
+    A film is judged by its length, an episode and a season's pack by those of the episodes they hold.
 
     Args:
-        ranked: The releases of a film, best first, with their scores.
-        minutes_of: Reads the film's length; 0 when unknown, ``None`` when it could not be read.
+        ranked: The releases of what is wanted, best first, with their scores.
+        kind: What is wanted: ``"movie"``, ``"episode"`` or ``"season"``.
+        length_of: Reads the film's minutes, or the season's lengths; 0, or lengths that say nothing, when unknown,
+            ``None`` when they could not be read.
+        aired_count: How many episodes of the season are out; ``None`` when unknown, or for a film.
 
     Returns:
         Those of *ranked* that are; ``None`` when one is to be doubted and the length could not be read.
     """
-    if not any(undersized(one) for one, _score in ranked):
+
+    def at_most(release: TrackerResult) -> int | None:
+        """The minutes past which a release is not doubted: a film's own limit, or that of the episodes it holds."""
+        return None if kind == "movie" else longest_held(release.title, aired_count)
+
+    if not any(undersized(one, at_most(one)) for one, _score in ranked):
         return []
-    minutes = minutes_of()
-    if minutes is None:
+    length = length_of()
+    if length is None:
         return None
-    light = [pair for pair in ranked if undersized(pair[0], minutes)]
+
+    def minutes(release: TrackerResult) -> int:
+        """The minutes a release is to hold."""
+        if not isinstance(length, SeasonLength):
+            return length
+        return length.minutes_of(episodes_listed(release.title, bare_numbers=True))
+
+    light = [pair for pair in ranked if undersized(pair[0], minutes(pair[0]))]
     if light:
-        log.info("acquire.search.undersized", minutes=minutes, titles=[one.title for one, _score in light])
+        log.info(
+            "acquire.search.undersized",
+            kind=kind,
+            releases=[{"title": one.title, "minutes": minutes(one)} for one, _score in light],
+        )
     return light
 
 
@@ -320,10 +347,12 @@ class _CostContext(TypedDict):
 
     Attributes:
         max_release_size_gb: The size ceiling, when it refused a release; ``None`` otherwise.
+        max_release_size_for: What it is the ceiling of.
         not_freeleech_on: The trackers the freeleech-only limit refused a release of, sorted.
     """
 
     max_release_size_gb: float | None
+    max_release_size_for: WantedKind | None
     not_freeleech_on: tuple[str, ...]
 
 
@@ -353,6 +382,7 @@ class _SearchChainResult:
         refusals: How many results each cause refused; empty on ``"no_candidates"`` when the trackers returned none.
         accepted_audio: The audio the hard filters accepted (the profile's, else the overlay's).
         max_release_size_gb: The size ceiling, when it refused a release; ``None`` otherwise.
+        max_release_size_for: What it is the ceiling of.
         not_freeleech_on: The trackers the freeleech-only limit refused a release of, sorted.
         sure: How many of the ranked releases say which film they are, the first ones (:func:`sure_first`).
         unread_cause: What kept the trackers from being read, where the exit path alone does not say it.
@@ -367,6 +397,7 @@ class _SearchChainResult:
     refusals: Mapping[RefusalCause, int] = field(default_factory=dict)
     accepted_audio: frozenset[str] = frozenset()
     max_release_size_gb: float | None = None
+    max_release_size_for: WantedKind | None = None
     not_freeleech_on: tuple[str, ...] = ()
     sure: int = 0
     unread_cause: UnreadCause | None = None
@@ -529,6 +560,8 @@ class SearchVerdict:
     """The audio the search accepted, the profile's or the overlay's: what the refusal's sentence names."""
     max_release_size_gb: float | None = None
     """The size ceiling the search ran under, when it refused a release for its size; ``None`` otherwise."""
+    max_release_size_for: WantedKind | None = None
+    """What that ceiling is the ceiling of: an episode, a film or a season."""
     not_freeleech_on: tuple[str, ...] = ()
     """The trackers whose releases the freeleech-only limit refused, sorted; empty when it refused none."""
     unread_cause: UnreadCause | None = None
@@ -570,7 +603,7 @@ def rank_candidates(
     tracker_ratio_state_of: Callable[[str], str | None] | None = None,
     original_language: str | None = None,
     accepted_audio: frozenset[str] = DEFAULT_ACCEPTED_AUDIO,
-    cost_limits: CostLimits = NO_COST_LIMITS,
+    cost_limits: AskLimits = NO_ASK_LIMITS,
     seed_time_of: Callable[[str], int | None] | None = None,
 ) -> tuple[list[TrackerResult], list[tuple[TrackerResult, int]]]:
     """Run the hard-filter → dedup → rank tail of the grab chain (DESIGN §15).
@@ -607,10 +640,8 @@ def rank_candidates(
         exclude_hashes: Lowercase info-hashes to exclude from ranking — releases
             already grabbed-and-failed for this item (reswitch #342). Empty by
             default, so the ordinary grab and the dry-run preview are unchanged.
-        media_kind: The wanted item's kind (``"movie"`` or ``"episode"``) for
-            per-media-type size thresholds (#376). ``None`` (default) keeps the
-            current byte-identical behaviour; passed by the orchestrator's
-            ``_search_chain`` from the wanted item's ``.kind`` field.
+        media_kind: The wanted item's kind (``"movie"``, ``"episode"``, ``"season"``): the fakes are told
+            among a film's releases alone. ``None`` (default) judges none.
         tracker_ratio_state_of: Resolves a tracker's name to its ratio standing
             (:class:`personalscraper.acquire.standing.RatioStanding`), or ``None``
             for no standing. When set, every hard-filter survivor carries its
@@ -622,7 +653,7 @@ def rank_candidates(
         original_language: The medium's original language, ``None`` when unknown: the
             audio filter takes an untagged release only for a French-original medium.
         accepted_audio: The overlay's accepted audio, in force when the profile lists none.
-        cost_limits: The size ceiling and the freeleech-only trackers (``acquire/cost_limits.py``),
+        cost_limits: The size ceiling of what is asked and the freeleech-only trackers (``acquire/cost_limits.py``),
             hard filters like the others; none by default.
         seed_time_of: Tracker name → the seeding time its written rule asks, in seconds
             (:func:`personalscraper.acquire.standing.seed_time_resolver`): between two copies
@@ -630,8 +661,8 @@ def rank_candidates(
 
     Returns:
         ``(representatives, ranked)`` — the deduped post-hard-filter survivors
-        and the scored, sub-``min_seeders``-dropped, descending
-        ``(result, score)`` list (highest score first).
+        and the scored, sub-``min_seeders``-dropped ``(result, score)`` list, the one to
+        take first: the best quality, the lightest of it (``rank()``).
     """
     survivors = apply_hard_filters(
         results,
@@ -672,7 +703,6 @@ def rank_candidates(
             releases,
             ranking,
             exclude_hashes=exclude_hashes,
-            media_kind=media_kind,
             language_of=lambda result: language_scored(
                 result, profile.override, result.language or unmarked_language(result, original_language)
             ),
@@ -1084,6 +1114,7 @@ class GrabOrchestrator:
         seed_time_resolver: Callable[[str], int | None] | None = None,
         other_film_resolver: Callable[[WantedItem], bool | None] | None = None,
         film_length_resolver: Callable[[WantedItem], int | None] | None = None,
+        show_length_resolver: Callable[[WantedItem], SeasonLength | None] | None = None,
         namesake_shows_resolver: Callable[[WantedItem], tuple[int | None, ...] | None] | None = None,
     ) -> None:
         """Initialise the orchestrator with injected narrow deps.
@@ -1152,8 +1183,8 @@ class GrabOrchestrator:
                 is unknown, which is not French.
             accepted_audio: The overlay's ``acquire.accepted_audio``, the audio a follow
                 whose profile lists none accepts. French alone by default.
-            cost_limits: The overlay's size ceiling and freeleech-only trackers
-                (``acquire.max_release_size_gb``, ``acquire.freeleech_only_trackers``): hard
+            cost_limits: The overlay's size ceilings and freeleech-only trackers
+                (``acquire/cost_limits.py``): hard
                 filters of the search, of the grab's own choice and of a release a person
                 names. None by default.
             other_film_named_resolver: Tells, for a claimed FILM ``WantedItem`` and a release's parsed title, whether
@@ -1172,6 +1203,8 @@ class GrabOrchestrator:
             film_length_resolver: Reads how many minutes a claimed FILM ``WantedItem`` lasts, 0 when unknown. Asked
                 only when a release is light enough to be doubted; ``None`` (it could not be read) concludes nothing.
                 No resolver doubts none.
+            show_length_resolver: Reads how long the episodes of a claimed EPISODE or SEASON ``WantedItem``'s season
+                last, as ``film_length_resolver`` does a film's: asked for the same doubt, with the same answers.
             namesake_shows_resolver: Names, for a claimed EPISODE or SEASON ``WantedItem``, the years of the other
                 shows of its title that hold the season (:class:`~personalscraper.acquire.namesake_shows.ShowJudge`).
                 Asked only for a show whose title carries a year. ``None`` (the catalogue could not be read) concludes
@@ -1181,6 +1214,7 @@ class GrabOrchestrator:
         self._seed_time_resolver = seed_time_resolver
         self._other_film_resolver = other_film_resolver
         self._film_length_resolver = film_length_resolver
+        self._show_length_resolver = show_length_resolver
         self._other_series_resolver = other_series_resolver
         self._known_titles_resolver = known_titles_resolver
         self._other_film_named_resolver = other_film_named_resolver
@@ -1688,7 +1722,7 @@ class GrabOrchestrator:
                 tracker_ratio_state_of=self._tracker_ratio_state_resolver,
                 original_language=original_language,
                 accepted_audio=self._accepted_audio,
-                cost_limits=self._cost_limits,
+                cost_limits=self._cost_limits.asked(item.kind),
                 seed_time_of=self._seed_time_resolver,
             )
 
@@ -1703,7 +1737,7 @@ class GrabOrchestrator:
                 media_ref,
                 original_language=original_language,
                 accepted_audio=self._accepted_audio,
-                cost_limits=self._cost_limits,
+                cost_limits=self._cost_limits.asked(item.kind),
                 takeable=takeable_films(item.kind, self._ranking.min_seeders, exclude_hashes),
             )
             return serving_trackers(
@@ -1711,7 +1745,6 @@ class GrabOrchestrator:
                 held_copy_of(item.criteria_json),
                 self._ranking,
                 exclude_hashes=exclude_hashes,
-                media_kind=item.kind,
             )
 
         # EVERY TRACKER HAS ITS CHANCE BEFORE THE SEARCH CONCLUDES (the replay of 2026-12-28). A spelling one
@@ -1813,7 +1846,7 @@ class GrabOrchestrator:
                 raw_count=chosen.own_hits,
                 refusals=refusals,
                 accepted_audio=accepted_audio,
-                **self._cost_context(screened),
+                **self._cost_context(item, screened),
             )
         if not ranked:
             # A dead swarm says so, with its count (row 857): the releases the hard filters kept and the
@@ -1842,7 +1875,7 @@ class GrabOrchestrator:
                 raw_count=chosen.own_hits,
                 refusals=refusals,
                 accepted_audio=accepted_audio,
-                **self._cost_context(screened),
+                **self._cost_context(item, screened),
             )
 
         # A REPLACEMENT TAKES ONLY WHAT IS BETTER THAN THE COPY IN PLACE (row 1012): its want carries the held
@@ -1871,15 +1904,18 @@ class GrabOrchestrator:
                 raw_count=chosen.own_hits,
                 refusals=refusals,
                 accepted_audio=accepted_audio,
-                **self._cost_context(screened),
+                **self._cost_context(item, screened),
             )
 
-        # A FAKE ALONE FOR ITS FILM is told by the film's length, no other release being there to compare it with. The
-        # others go first; where none is left, the engine takes none and a person judges. An outage is no answer.
+        # A FAKE ALONE is told by the length of what it is to hold, no other release being there to compare it with: the
+        # film's, or its episodes'. The others go first; where none is left, the engine takes none and a person judges.
+        # An outage is no answer; a provider that gives no length judges nothing.
         light: list[tuple[TrackerResult, int]] = []
-        length_of = self._film_length_resolver
-        if item.kind == "movie" and not picked and length_of is not None:
-            told = light_ones(ranked, lambda: length_of(item))
+        length_of = self._film_length_resolver if item.kind == "movie" else self._show_length_resolver
+        if not picked and length_of is not None:
+            count_of = self._episode_count_resolver
+            aired_count = count_of(item) if count_of is not None and item.kind == "season" else None
+            told = light_ones(ranked, item.kind, partial(length_of, item), aired_count)
             if told is None:
                 return _SearchChainResult(exit_path="search_api_error", ranked=[], top=None)
             light = told
@@ -1902,7 +1938,7 @@ class GrabOrchestrator:
         ranked, sure = sure_first(ranked, item, (title, original_title))
         doubtful = 0
         # The same of a show whose title carries its year, others bearing it (« Doctor Who », 1963, 2005 or 2023).
-        if item.kind != "movie" and not picked:
+        if item.kind != "movie" and not picked and not alone:
             ranked, sure, of_the_title = judge.own_first(ranked)
             if of_the_title is None:
                 return _SearchChainResult(exit_path="search_api_error", ranked=[], top=None)
@@ -1944,7 +1980,7 @@ class GrabOrchestrator:
             raw_count=chosen.own_hits,
             refusals=refusals,
             accepted_audio=accepted_audio,
-            **self._cost_context(screened),
+            **self._cost_context(item, screened),
         )
 
     def _screened(
@@ -1987,7 +2023,7 @@ class GrabOrchestrator:
                 item.media_ref,
                 original_language=original_language,
                 accepted_audio=self._accepted_audio,
-                cost_limits=self._cost_limits,
+                cost_limits=self._cost_limits.asked(item.kind),
                 takeable=takeable_films(item.kind, self._ranking.min_seeders, exclude_hashes),
             )
 
@@ -2006,7 +2042,7 @@ class GrabOrchestrator:
                 item.media_ref,
                 original_language=original_language,
                 accepted_audio=self._accepted_audio,
-                cost_limits=self._cost_limits,
+                cost_limits=self._cost_limits.asked(item.kind),
             )
 
         screened = screened_under(profile)
@@ -2015,7 +2051,7 @@ class GrabOrchestrator:
             return screened
         # Screened together: a fake is told by the other releases, whatever the profile refuses of it.
         set_aside = [one for one in screened_under(plain).survivors if cause_of(one) in _OFF_PROFILE]
-        takeable = rank(set_aside, self._ranking, exclude_hashes=exclude_hashes, media_kind=item.kind)
+        takeable = rank(set_aside, self._ranking, exclude_hashes=exclude_hashes)
         better = [one for one, _score in self._above_held(item, takeable)[0]]
         if not better:
             return screened
@@ -2024,19 +2060,21 @@ class GrabOrchestrator:
         causes = {cause: count for cause, count in refusals.items() if count > 0}
         return replace(screened, refusals={**causes, RefusalCause.BETTER_OFF_PROFILE: len(better)})
 
-    def _cost_context(self, screened: Screened) -> _CostContext:
+    def _cost_context(self, item: WantedItem, screened: Screened) -> _CostContext:
         """Say what words the cost refusals of one screening: the ceiling in force, the trackers that refused.
 
         Args:
+            item: The wanted item, whose kind has its own ceiling.
             screened: The hard filters' answer over the releases found.
 
         Returns:
             The ceiling when a release was refused for its size, and the trackers the
             freeleech-only limit refused a release of; neither when no cost limit refused any.
         """
-        over_size = RefusalCause.OVER_SIZE in screened.refusals
+        over_size, asked = RefusalCause.OVER_SIZE in screened.refusals, self._cost_limits.asked(item.kind)
         return {
-            "max_release_size_gb": self._cost_limits.max_size_gb if over_size else None,
+            "max_release_size_gb": asked.max_size_gb if over_size else None,
+            "max_release_size_for": asked.kind if over_size else None,
             "not_freeleech_on": tuple(sorted(screened.not_freeleech_on)),
         }
 
@@ -2063,7 +2101,7 @@ class GrabOrchestrator:
                 item.media_ref,
                 original_language=self._original_language_of(item),
                 accepted_audio=self._accepted_audio,
-                cost_limits=self._cost_limits,
+                cost_limits=self._cost_limits.asked(item.kind),
             )
             for one in named
         }
@@ -2105,7 +2143,7 @@ class GrabOrchestrator:
         held = held_copy_of(item.criteria_json)
         if held is None:
             return ranked, 0
-        return above_held(ranked, held, self._ranking, media_kind=item.kind)
+        return above_held(ranked, held, self._ranking)
 
     def _judge_of(self, item: WantedItem, title: str | None, original_title: str | None) -> ShowJudge:
         """Tell the wanted show's releases from those of the other shows of its title.
@@ -2254,6 +2292,7 @@ class GrabOrchestrator:
             refusals=dict(result.refusals),
             accepted_audio=result.accepted_audio,
             max_release_size_gb=result.max_release_size_gb,
+            max_release_size_for=result.max_release_size_for,
             not_freeleech_on=result.not_freeleech_on,
             unread_cause=result.unread_cause or CAUSE_OF_OUTCOME.get(outcome),
             unanswered_on=result.unanswered_on,
@@ -2411,7 +2450,7 @@ class GrabOrchestrator:
                 tracker_ratio_state_of=self._tracker_ratio_state_resolver,
                 original_language=self._original_language_of(item),
                 accepted_audio=self._accepted_audio,
-                cost_limits=self._cost_limits,
+                cost_limits=self._cost_limits.asked(item.kind),
                 seed_time_of=self._seed_time_resolver,
             )
             # A person's pick meets the replacement's floor as the engine's own choice does (row 1012).

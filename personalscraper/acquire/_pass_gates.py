@@ -270,7 +270,7 @@ class PassGatesMixin:
         # Not yet due for its tier interval → stays 'pending' and is re-listed
         # next run. No claim, no attempts increment.
         refused = item.last_search_refusals
-        raised = refused is not None and cost_limits_of(self._config.acquire).raised_since(refused)
+        raised = refused is not None and cost_limits_of(self._config.acquire).raised_since(refused, item.kind)
         if at_once or raised:
             return "proceed"
         if not is_due_by_cadence(

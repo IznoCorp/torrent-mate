@@ -152,9 +152,14 @@ export function ReleasesScreen() {
   const followsRead = useFollowsRead();
   const cards = queue === undefined ? [] : liveCards(queue).filter((card) => ofMedium(card, baseTitle(title), followKey));
   // KEPT FOR A PERSON'S PICK: no name says which film of the title it is, so none is « retenue » and the engine takes none.
-  // NOR IS ONE TAKEN THAT IS TOO LIGHT FOR THE FILM'S LENGTH, alone for its film: it may be a fake.
+  // NOR IS ONE TAKEN THAT IS TOO LIGHT FOR ITS LENGTH, alone for its film, its episode or its season: it may be a fake.
+  // A SERIES LISTS SEVERAL REQUESTS: only the releases of the one whose search said so are, by its own card.
   const lastRefusals = follow?.searchRefusals ?? cards.find((card) => card.searchRefusals !== undefined)?.searchRefusals;
-  const suspect = RELEASES.length > 0 && keptForTheirSize(lastRefusals);
+  const light = RELEASES.map((release) => (bySeason
+    ? cards.some((card) => card.season === release.season && (card.episode ?? null) === (release.episode ?? null)
+      && keptForTheirSize(card.searchRefusals))
+    : keptForTheirSize(lastRefusals)));
+  const suspect = light.length > 0 && light.every(Boolean);
   const undecided = suspect
     || (RELEASES.length > 0 && RELEASES.every((release) => release.yearUnsaid) && waitsForAPick(lastRefusals));
   const unanswered = RELEASES.length === 0 ? null : unansweredSentence(unansweredOf(follow, cards), t);
@@ -249,7 +254,7 @@ export function ReleasesScreen() {
               </p>
             ) : null}
             <article
-              className={releaseRow({ best: index === 0 && !undecided })}
+              className={releaseRow({ best: index === 0 && !undecided && !light[index] })}
               data-part="release"
             >
               <span className={releaseName()}>{release.name}</span>{" "}
@@ -272,6 +277,14 @@ export function ReleasesScreen() {
                   <>
                     <span className={chip({ tone: "warning" })} data-part="chip" data-chip="year-unsaid">
                       {t("screens.releases.yearUnsaid")}
+                    </span>{" "}
+                  </>
+                ) : null}
+                {/* TOO LIGHT FOR ITS LENGTH, beside another request's releases: said on it alone. */}
+                {light[index] && !suspect ? (
+                  <>
+                    <span className={chip({ tone: "warning" })} data-part="chip" data-chip="undersized">
+                      {t("surfaces.ladder.undersized")}
                     </span>{" "}
                   </>
                 ) : null}
@@ -305,7 +318,7 @@ export function ReleasesScreen() {
                 </span>
               </span>{" "}
               {/* « Retenue » is never said of a release the recovery covers. */}
-              {index === 0 && covered[index] === null && !undecided ? (
+              {index === 0 && covered[index] === null && !undecided && !light[index] ? (
                 <p className={qualityHint()}>{t("screens.releases.qhint")}</p>
               ) : (
                 ""
@@ -327,12 +340,12 @@ export function ReleasesScreen() {
                   </button>
                 </>
               ) : <button
-                className={actionButton({ kind: "cardFoot", tone: index === 0 && !undecided ? "solid" : "plain" })}
-                data-solid={(index === 0 && !undecided) || undefined}
+                className={actionButton({ kind: "cardFoot", tone: index === 0 && !undecided && !light[index] ? "solid" : "plain" })}
+                data-solid={(index === 0 && !undecided && !light[index]) || undefined}
                 data-part="card/foot"
                 data-pick-release={index}
               >
-                {undecided
+                {undecided || light[index]
                   ? t("screens.releases.pickThis")
                   : index === 0
                   ? t("screens.releases.pickCurrent")

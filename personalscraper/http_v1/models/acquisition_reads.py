@@ -29,7 +29,7 @@ from personalscraper.http_v1.models.media import ProviderIdValue
 from personalscraper.http_v1.models.ratio_measures import RatioCostModel
 
 #: Bytes in the binary gigabyte (2**30, the interface's « Gio ») a release's size is told in: the unit of every
-#: other size the interface tells, the size ceiling of a search among them (``cost_limits.binary_gigabytes``).
+#: other size the interface tells, save a size ceiling, told as it was set (``acquire/cost_limits.py``).
 _BYTES_PER_GIGABYTE = 2**30
 
 #: The contract's nullable ``ProviderIds``: a map of ids, each an integer or a string, or ``null``.
@@ -46,7 +46,7 @@ ProviderIdsOrNull = Annotated[
 ]
 
 #: The wire names of a criterion's field, as the contract spells them, and the engine's own.
-_ENGINE_FIELD = {"sizeBytes": "size", "trackerRatioState": "tracker_ratio_state"}
+_ENGINE_FIELD = {"trackerRatioState": "tracker_ratio_state"}
 
 #: The members of ``trackerRatioState`` the contract declares (its ``unknown`` is never served: see ``RatioStanding``).
 _RatioState = Annotated[
@@ -600,8 +600,8 @@ class RankingCriterionBody(ContractModel):
     def to_engine(self) -> RankingCriterion:
         """Translate the criterion to the engine's, field name included.
 
-        The contract spells a field the way the API does (``sizeBytes``, ``trackerRatioState``); the engine
-        reads the attribute of ``TrackerResult`` (``size``, ``tracker_ratio_state``). Any other name is the
+        The contract spells a field the way the API does (``trackerRatioState``); the engine reads the
+        attribute of ``TrackerResult`` (``tracker_ratio_state``). Any other name is the
         engine's own and passes as written.
 
         Returns:

@@ -687,9 +687,21 @@
       },
       {
         "file": "acquire",
-        "key": "acquire.max_release_size_gb",
+        "key": "acquire.max_episode_size_gb",
         "type": "number",
-        "raw": null
+        "raw": 3.0
+      },
+      {
+        "file": "acquire",
+        "key": "acquire.max_film_size_gb",
+        "type": "number",
+        "raw": 15.0
+      },
+      {
+        "file": "acquire",
+        "key": "acquire.max_season_size_gb",
+        "type": "number",
+        "raw": 50.0
       },
       {
         "file": "acquire",

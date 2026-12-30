@@ -53,11 +53,11 @@ class TestRankingConfig:
         assert cfg.bonuses.freeleech == 10
 
     def test_threshold_with_string_size(self) -> None:
-        """Threshold with string size parses correctly."""
+        """A threshold written as a size still loads: the overlays that score the size hold some."""
         data = {
             "criteria": [
                 {
-                    "field": "size",
+                    "field": "seeders",
                     "weight": 1,
                     "prefer": "higher",
                     "thresholds": [
