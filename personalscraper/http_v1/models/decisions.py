@@ -344,13 +344,23 @@ class SearchAsk(ContractModel):
 
 
 class DecisionStateModel(ContractModel):
-    """``resolveDecision``'s and ``dismissDecision``'s answer: the decision's new state.
+    """``dismissDecision``'s answer: the decision's new state.
 
     Attributes:
         state: ``resolved`` or ``dismissed``.
     """
 
     state: _DecisionState
+
+
+class DecisionResolved(DecisionStateModel):
+    """``resolveDecision``'s answer.
+
+    Attributes:
+        queued: Something keeps the scrape the choice asks from starting now: it runs in its turn.
+    """
+
+    queued: bool
 
 
 class ReopenedModel(ContractModel):

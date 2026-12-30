@@ -99,6 +99,11 @@ function opWords(row: DeletionJournal["rows"][number]): string {
  * @returns The sentence.
  */
 function wholeWords(row: DeletionJournal["rows"][number]): string {
+  // WHAT A CORRECTION DID TO THE FILES OF ITS FOLDER: where they were kept is the application's own affair.
+  if (row.kept) {
+    const said = row.kept === "exchanged" && row.op === "delete" ? "exchanged-deleted" : row.kept;
+    return i18next.t(`screens.maintenance.kept.${said}`, { file: row.path.split("/").at(-1) });
+  }
   // A DELETION SAYS WHAT WAS DELETED: « supprimé » under a film's file name read as the film lost, when only its
   // download had gone with its torrent (preprod reading, 2026-12-27).
   if (row.op === "delete" && row.removed) return i18next.t(`screens.maintenance.removed.${row.removed}`);

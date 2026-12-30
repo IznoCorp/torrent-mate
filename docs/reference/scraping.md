@@ -66,7 +66,9 @@ new identity is read whole from its provider, and right before the first file is
 into `<disk>/.torrentmate-kept/<key>-<folder>/`, journaled first. A sheet that cannot be written gives them back, the
 place first said not whole, so that a return cut short is taken up by the next pass; a process killed midway leaves the
 rest to that pass too, by the same key. A sheet a person put there since the files were shown is kept apart as well: the
-new one bears its name. A person's other files, the videos and the subtitles are never candidates; a film's are renamed
+new one bears its name. A film's `poster.jpg` is a candidate whatever its title: it is the name an
+accented one's poster has. When the files are given back, a poster and its copy both return, one under the poster's name
+of today, the other under its second name (`_places_today`). A person's other files, the videos and the subtitles are never candidates; a film's are renamed
 after its new title. A season the provider says it does not have (404) stops nothing; one it does not answer for does.
 While something else works on the library the choice is taken and its scrape waits its turn. The one order of the locks of
 every act on a kept place is `former_files.py`'s docstring.
@@ -217,6 +219,8 @@ One chain for films, shows, seasons and episodes (`scraper/artwork.py`, `scraper
   season's and written `season-specials-poster.jpg`, the name Plex documents for it
   (<https://support.plex.tv/articles/200220717-local-media-assets-tv-shows/>); a `season00-poster.jpg` in place counts.
 - A medium with no poster is filed: `poster_present` is a warning.
+- A film whose title has an accent has its poster under `poster.jpg`: Plex finds no other (`plex-api.md`, « A name with an
+  accent »). One already there under the title is written again under that name instead of being fetched.
 - **A real image the library holds stays when its medium is filed again** (`dispatch/real_images.py`), a film replaced
   or a show merged, under any name Plex reads: poster, season poster, landscape, episode image, and the other kinds of
   `core/artwork_naming.py`. The staged one gives way, real or not; it takes an empty place, a broken image's or a frame

@@ -393,7 +393,7 @@ class TestResolve:
 
         response = client.post(f"/decisions/{decision_id}/resolve", json={"provider": "tmdb", "providerId": 438631})
 
-        assert (response.status_code, response.json()) == (200, {"state": "resolved"})
+        assert (response.status_code, response.json()) == (200, {"state": "resolved", "queued": True})
         store = _services(client).app_store
         resumed = store.tunnels.get(tunnel.id)
         assert resumed is not None and resumed.state is not TunnelState.BLOCKED

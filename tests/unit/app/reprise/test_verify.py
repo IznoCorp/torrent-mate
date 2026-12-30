@@ -41,7 +41,7 @@ def carried(ready: World) -> World:
     v0.follow("Wanted Film", media_ref(tmdb=20), kind="movie")
     ref = media_ref(tvdb=100)
     v0.aired(show, 1, 1)
-    v0.wanted(show, ref, status="pending", season=2, episode=2, tried=["ee01"], attempts=3)
+    v0.wanted(show, ref, status="pending", season=2, episode=2, tried=["ee01"], attempts=3, last_search_at=V0_TIME)
     v0.wanted(show, ref, status="abandoned", season=3, episode=1)
     v0.wanted(show, ref, status="done", season=1, episode=1)
     v0.obligation("aa01", added_at=V0_TIME)
@@ -97,6 +97,8 @@ def test_every_rule_holds_after_a_whole_reprise(carried: World) -> None:
         ("UPDATE acquisition_requester SET floor = 720 WHERE floor = 1080", {Rule.REQUESTERS_HELD}),
         ("DELETE FROM wanted WHERE status = 'abandoned'", {Rule.ASKS_HELD}),
         ("UPDATE wanted SET attempts = 0 WHERE status = 'pending'", {Rule.ASKS_UNCHANGED}),
+        ("UPDATE wanted SET last_search_at = 1 WHERE status = 'pending'", {Rule.ASKS_UNCHANGED}),
+        ("UPDATE wanted SET last_search_at = 1 WHERE status = 'abandoned'", {Rule.ASKS_UNCHANGED}),
         ("UPDATE wanted SET tried_hashes_json = '[]' WHERE status = 'pending'", {Rule.TRIED_RELEASES_KEPT}),
         (
             "DELETE FROM seed_obligation WHERE info_hash = 'aa01'",

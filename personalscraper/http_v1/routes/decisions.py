@@ -33,6 +33,7 @@ from personalscraper.http_v1.contract import PROBLEM_RESPONSES
 from personalscraper.http_v1.deps import actor, services
 from personalscraper.http_v1.models.decisions import (
     DecisionCandidateModel,
+    DecisionResolved,
     DecisionsModel,
     DecisionStateModel,
     ReopenedModel,
@@ -112,7 +113,7 @@ def read_decisions(
 @router.post(
     "/decisions/{decisionId}/resolve",
     operation_id="resolveDecision",
-    response_model=DecisionStateModel,
+    response_model=DecisionResolved,
     status_code=200,
     responses=PROBLEM_RESPONSES,
 )
@@ -121,7 +122,7 @@ def resolve_decision(
     ask: Annotated[ResolveAsk, Body()],
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
-) -> DecisionStateModel:
+) -> DecisionResolved:
     """Resolve a pending decision with the candidate chosen: its folder's tunnel resumes from its scrape.
 
     Args:
@@ -131,16 +132,17 @@ def resolve_decision(
         app_services: The application services.
 
     Returns:
-        The decision's new state, ``resolved``.
+        The decision's new state, ``resolved``, and whether its scrape waits its turn.
 
     Raises:
         AppBadRequest: ``request.invalid`` naming ``decisionId``.
     """
     with _named():
-        app_services.tunnels.decisions.resolve(
+        asked = app_services.tunnels.decisions.resolve(
             signed_in, decision_id, ask.provider, ask.provider_id, via=ask.via, title=ask.title
         )
-    return DecisionStateModel(state="resolved")
+    waits = asked is not None and app_services.runs.tunnel_held_back(asked.uid)
+    return DecisionResolved(state="resolved", queued=waits)
 
 
 @router.post(

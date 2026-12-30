@@ -88,7 +88,8 @@ def run(
                     journal=build_engine_ports(config).destruction,
                 ),
                 writer_runs=lambda: hold.excludes(writer()),
-                told_plex=plex.changed if plex is not None else lambda _folder: None,
+                told_plex=plex.changed if plex is not None else lambda _folder: False,
+                plex_answers=lambda: plex is not None and bool(plex.sections()),
                 clock=clock,
                 sleep=sleep,
             ).run()

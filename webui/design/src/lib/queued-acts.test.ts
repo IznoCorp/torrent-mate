@@ -27,7 +27,7 @@ vi.mock("./query-client", async (original) => ({
 const ACT: QueuedAct = {
   uid: "a1", verb: "delete_library", title: "Voyage", state: "queued", askedAt: 1, settledAt: null, waitReason: "behind_run",
   outcome: null, reason: null, correctionBlock: null, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0, plexFollows: false, ref: { provider: "tmdb", providerId: "7" },
-  mediaId: null, journeyId: null, decisionId: null, cancellable: true, mine: true,
+  folder: null, entry: null, mediaId: null, journeyId: null, decisionId: null, cancellable: true, mine: true,
 };
 const ended = (more: Partial<QueuedAct> = {}): QueuedAct => ({ ...ACT, state: "settled", settledAt: 2, outcome: "done", cancellable: false, ...more });
 const say = (key: string, options?: Record<string, string>) => i18next.t(`acts.${key}`, options);
@@ -159,6 +159,16 @@ describe("where an act is shown", () => {
     expect(showsAct(ACT, { verbs: ["discard_staged"] })).toBe(false);
     expect(showsAct(ACT, { of: { tmdb: 7 } })).toBe(true);
     expect(showsAct(ACT, { of: { tmdb: 8, tvdb: 7 } })).toBe(false);
+  });
+
+  // « Friends (1994) · Gardé » stood in the quarantine 26 minutes after its entry was deleted (dev, 2026-12-29).
+  it("lets the end of an act go with the entry it was about, and with it alone", () => {
+    const kept = ended({ verb: "return_quarantined", outcome: "kept", reason: "names_another", settledAt: Date.now() / 1000, entry: "e1" });
+    expect(showsAct(kept, { entries: ["e1"] })).toBe(true);
+    expect(showsAct(kept, { entries: ["e2"] })).toBe(false);
+    expect(showsAct({ ...kept, entry: null }, { entries: [] })).toBe(true);
+    // SYSTÈME KEEPS THE DAY'S ENDS, whatever became of the entry.
+    expect(showsAct(kept, { ended: "day" })).toBe(true);
   });
 
   it("keeps there the ends that need a look for an hour, and every end in the System page", () => {

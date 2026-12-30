@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
@@ -47,10 +47,19 @@ from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import parse_title_year
 
 if TYPE_CHECKING:
+    from personalscraper.app.supervisor.ids import RunUid
     from personalscraper.app.tunnels.decisions import DecisionService
     from personalscraper.scraper.decision_candidate import DecisionCandidate
 
-__all__ = ["FolderIdentities", "FolderShown", "FolderStanding", "FormerPart", "IdentityShown", "IdentityTarget"]
+__all__ = [
+    "Corrected",
+    "FolderIdentities",
+    "FolderShown",
+    "FolderStanding",
+    "FormerPart",
+    "IdentityShown",
+    "IdentityTarget",
+]
 
 log = get_logger("app.library.folder_identity")
 
@@ -117,6 +126,20 @@ class IdentityShown:
     folders: tuple[FolderShown, ...]
     seen: str
     candidates: tuple[DecisionCandidate, ...]
+
+
+class Corrected(NamedTuple):
+    """What a correction came to.
+
+    Attributes:
+        corrected: How many folders are being corrected.
+        folders: Of how many shown: fewer are when something began to work on one meanwhile, which is as it was.
+        asked: The requests that scrape them, in their turn.
+    """
+
+    corrected: int
+    folders: int
+    asked: tuple[RunUid, ...]
 
 
 def _seen(folders: tuple[FolderShown, ...]) -> str:
@@ -193,7 +216,7 @@ class FolderIdentities:
         via: str,
         title: str | None,
         seen: str,
-    ) -> tuple[int, int]:
+    ) -> Corrected:
         """Say what the folders are: each one's decision opened and settled at once, its scrape asked.
 
         Args:
@@ -206,8 +229,7 @@ class FolderIdentities:
             seen: The state shown (:attr:`IdentityShown.seen`).
 
         Returns:
-            How many folders are being corrected, of how many shown: fewer when something began to work on one
-            meanwhile, which is as it was.
+            How many folders are being corrected, of how many shown, and what scrapes them.
 
         Raises:
             AppBadRequest: ``request.invalid``.
@@ -230,10 +252,11 @@ class FolderIdentities:
             raise AppConflict("The files changed since they were shown.", code=RefusalCode.LIBRARY_FOLDERS_CHANGED)
         self._refuse_held(folders)
         self._refuse_elsewhere(folders, kind, provider, provider_id)
+        asked: list[RunUid] = []
         done = 0
         for one in folders:
             try:
-                self._decisions.identify(
+                answer = self._decisions.identify(
                     actor, one.path, _media_kind(kind), provider, provider_id, via=via, title=title, seen=one.state
                 )
             except AppRefusal as exc:
@@ -241,6 +264,8 @@ class FolderIdentities:
                     raise
                 log.warning("app.library.folder_identity_refused", folder=str(one.path), code=exc.code)
                 break
+            if answer is not None:
+                asked.append(answer.uid)
             done += 1
         log.info(
             "app.library.folder_identity_corrected",
@@ -249,7 +274,7 @@ class FolderIdentities:
             files=sum(len(one.files) for one in folders),
             account_id=actor.account_id,
         )
-        return done, len(folders)
+        return Corrected(done, len(folders), tuple(asked))
 
     def _shown(self, target: IdentityTarget) -> tuple[str, tuple[FolderShown, ...]]:
         """Find the folders of a target, and read each.
