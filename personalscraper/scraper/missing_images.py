@@ -99,7 +99,8 @@ def repair_poster_language(
 
     Raises:
         SandboxGuardError: In a sandbox, the folder is outside its own places.
-        FolderBusy: ``holding`` could not take the folder.
+        FolderBusy: ``holding`` could not take the folder, or none of the posters is filed yet: the scrape noted them
+            before.
         OSError: The disk or the journal refused: what was there stays.
         Exception: The medium's own provider did not answer; each client raises its own classes.
     """
@@ -118,6 +119,11 @@ def repair_poster_language(
         journal=journal,
         holding=holding,
     )
+    there, waiting = artwork.noted_posters(folder, noted)
+    if waiting and not there:
+        raise FolderBusy("the posters noted are not filed yet")
+    if not there:
+        return [], {}
     return artwork.give_own_language(
         canonical_details(sheet, folder, kind=kind, registry=registry), media_type, folder, noted
     )

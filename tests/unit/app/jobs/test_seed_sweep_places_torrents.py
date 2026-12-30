@@ -259,6 +259,32 @@ def test_a_pack_filed_in_several_folders_keeps_each(world: _World) -> None:
     assert [isinstance(world.ask(one), _Veto) for one in (first, second)] == [True, True]
 
 
+@pytest.mark.parametrize("known", [True, False], ids=["tracker known", "tracker unknown"])
+def test_a_folder_the_index_learns_of_later_is_kept_too(world: _World, known: bool) -> None:
+    """One film of the pack is indexed, the other not yet: the first folder is not taken for the whole answer."""
+    if not known:
+        world.client.tags = []
+    first = world.file("films/One (2001)/One.mkv", _PACK[0][1])
+    world.sweep()
+    assert isinstance(world.ask(first), _Veto)
+
+    second = world.file("films/Two (2002)/Two.mkv", _PACK[1][1])
+    world.sweep()
+
+    assert [isinstance(world.ask(one), _Veto) for one in (first, second)] == [True, True]
+
+
+def test_a_sample_filed_nowhere_does_not_hide_the_folder(world: _World) -> None:
+    """The library keeps no sample: every other video found in one folder names it."""
+    held, _other = _filed(world)
+    world.client.files = [*_PACK, ("Beyond.S04/Sample/beyond-sample.mkv", 30_000_001)]
+
+    world.sweep()
+
+    [row] = world.store.seed.list_unreleased()
+    assert row.dispatched_path == str(held)
+
+
 def test_what_is_in_no_folder_of_the_library_holds_none(world: _World) -> None:
     """A game, or a pack not filed yet; the files are asked for again at the next pass, which may find them."""
     held, other = _filed(world)

@@ -199,6 +199,8 @@ class MediumImages:
             no provider says it.
         answered: Whether a provider said what images it has: only then can « none has one » be said.
         unanswered: The classes of what kept a provider from answering: nothing then says it has no image.
+        carried_unanswered: The class of what kept TVDB from listing the images of the details it gave, until it is
+            asked for them again and answers.
     """
 
     registry: ProviderRegistry | None
@@ -209,6 +211,7 @@ class MediumImages:
     own_language: str | None = None
     answered: bool = True
     unanswered: list[str] = field(default_factory=list)
+    carried_unanswered: str | None = None
     _asked: dict[str, dict[ImageType, list[Artwork]]] = field(default_factory=dict)
     _seasons: dict[int, list[Artwork] | None] = field(default_factory=dict)
 
@@ -299,7 +302,9 @@ class MediumImages:
         Returns:
             It, of what was asked so far.
         """
-        return bool(self.unanswered) if season is None else self._seasons.get(season, []) is None
+        if season is None:
+            return bool(self.unanswered or self.carried_unanswered)
+        return self._seasons.get(season, []) is None
 
     def season_addresses(self, season: int, details: Mapping[str, Any]) -> Iterator[str]:
         """The addresses of a season's poster: its own in the medium's language, the provider's pick, the medium's.
@@ -308,7 +313,8 @@ class MediumImages:
 
         Args:
             season: The season.
-            details: What the details say of it: its ``posters`` when they list them, and its ``poster_path``.
+            details: What the details say of it: its ``posters`` when they list them (``None``: their provider did not
+                answer), and its ``poster_path``.
 
         Yields:
             Each, as the provider gives it; the same may come twice.
@@ -332,7 +338,9 @@ class MediumImages:
         if self.own_language is None or not details:
             return []
         if "posters" in details:
-            return list(details["posters"])
+            if details["posters"] is None:
+                self._seasons[season] = None
+            return list(details["posters"] or [])
         # TVDB's details list them; TMDB's do not, and another provider may number the seasons otherwise.
         if "tmdb" not in self.ids or self.registry is None:
             return []
@@ -378,6 +386,8 @@ class MediumImages:
             medium = self.ids.get(name) or self._found_there(provider)
             items = provider.get_artwork_urls(medium, self.media_type) if medium else []
             self.answered = self.answered or bool(medium)
+            if name == "tvdb":
+                self.carried_unanswered = None
             for item in items:
                 if item.type in found:
                     found[item.type].append(as_artwork(item))

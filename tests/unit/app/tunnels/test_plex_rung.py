@@ -510,6 +510,36 @@ def test_a_match_a_person_made_during_the_check_is_never_undone(world: _World) -
     assert len(world.plex.matched) == 1
 
 
+def test_a_match_a_person_made_on_an_item_first_listed_unmatched_is_never_undone(world: _World) -> None:
+    """Matched to nothing at the first look, the application sends its match; another medium after it is a person's."""
+    world.plex.applied = None
+    world.plex.scan(world.folder, own="local://5521")
+    assert world.run() is TunnelRunOutcome.WAITING
+    assert len(world.plex.matched) == 1
+
+    world.plex.scan(world.folder, "tmdb://555", title="Inception, the making of", own="plex://movie/by-hand")
+    world.clock.now += 60
+    assert world.run() is TunnelRunOutcome.BLOCKED
+    assert len(world.plex.matched) == 1, "nothing is sent over a person's choice"
+
+    world.service.resolve_plex(_ADMIN, _ID)
+    assert world.tunnel().state is TunnelState.DONE
+
+
+def test_an_item_still_matched_to_nothing_is_sent_its_match_again(world: _World) -> None:
+    """Nobody chose anything: the match is sent until Plex shows it."""
+    world.plex.applied = None
+    world.plex.scan(world.folder, own="local://5521")
+    world.run()
+    world.clock.now += 60
+    world.plex.applied = [_HELD]
+    world.run()
+    world.clock.now += 60
+
+    assert world.run() is TunnelRunOutcome.DONE
+    assert len(world.plex.matched) == 2
+
+
 def test_a_correction_asked_on_the_card_is_sent_over_the_match_made_before_it(world: _World) -> None:
     """The later choice wins: slow to show, it is sent again at the next look as any other."""
     world.plex.applied = None

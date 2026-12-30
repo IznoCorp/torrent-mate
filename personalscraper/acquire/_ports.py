@@ -1443,7 +1443,7 @@ class ProvenanceSubStore(Protocol):
         ...
 
     def knows(self, info_hash: str) -> bool:
-        """Whether anything is recorded of a torrent's way to the library, one added by hand included."""
+        """Whether a torrent's journey is recorded, that of one added by hand included."""
         ...
 
     def ingest_path_of(self, info_hash: str) -> str | None:

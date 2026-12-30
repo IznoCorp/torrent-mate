@@ -29,7 +29,7 @@ def _obtain(context: OwedContext, medium: OwedMedium) -> Attempt:
 
     Returns:
         ``OBTAINED`` once nothing is left to ask for: each poster was replaced, has none in that language, or is no
-        longer the one noted.
+        longer the one noted. ``BUSY`` while none of them is filed: the scrape noted them before.
     """
     failed = Attempt(Outcome.FAILED, progress=medium.progress)
     try:
@@ -44,8 +44,8 @@ def _obtain(context: OwedContext, medium: OwedMedium) -> Attempt:
         )
     except FolderBusy as exc:
         return Attempt(Outcome.BUSY, str(exc))
-    except (RequestException, ConnectionError, TimeoutError) as exc:
-        # The provider's, though Python counts them among the disk's errors.
+    except RequestException as exc:
+        # The provider's, though it is counted among the disk's errors.
         return replace(failed, detail=type(exc).__name__)
     except OSError as exc:
         return replace(failed, outcome=Outcome.BLOCKED, detail=f"{type(exc).__name__}: {exc}")

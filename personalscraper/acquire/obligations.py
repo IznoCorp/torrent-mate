@@ -821,7 +821,7 @@ def sweep_obligations(
     economies: Mapping[str, TrackerEconomyConfig],
     confirm_absent_after_s: int = DEFAULT_CONFIRM_ABSENT_AFTER_S,
     tracker_of: Callable[[TorrentItem], str | None] | None = None,
-    folders_holding: Callable[[Collection[int]], Collection[Path]] | None = None,
+    folders_holding: Callable[[Collection[int]], Mapping[int, Collection[Path]]] | None = None,
 ) -> ObligationSweepReport:
     """Run one sweep pass over the unreleased obligations and the running cross-seed pairs.
 
@@ -846,7 +846,7 @@ def sweep_obligations(
             rows no writer recorded (:func:`~personalscraper.acquire.obligation_backfill.backfill_obligations`,
             row 873), so this very pass judges them; ``None`` writes none (a caller with no
             configuration to resolve trackers from).
-        folders_holding: The media folders of the library holding a video of one of these exact sizes, by which the
+        folders_holding: The media folders of the library holding a video of each of these exact sizes, by which the
             same back-fill finds where a torrent added by hand was filed; ``None`` looks for none.
 
     Returns:

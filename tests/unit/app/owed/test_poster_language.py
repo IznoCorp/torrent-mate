@@ -12,18 +12,20 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+import requests
 
 from personalscraper.api._contracts import MediaType
-from personalscraper.api.metadata._base import ArtworkItem
+from personalscraper.api.metadata._base import ArtworkItem, MediaDetails, SeasonInfo
 from personalscraper.app.owed.poster_language import POSTER_LANGUAGE
 from personalscraper.lock import FolderBusy
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.owed import OwedKindId
 from personalscraper.scraper import missing_images
+from personalscraper.scraper._tvdb_convert import _tvdb_series_to_show_data
 from personalscraper.scraper.artwork import ArtworkDownloader
 from personalscraper.written_files import WrittenFiles
 from tests._destruction_journal import RecordingJournal
-from tests._images import jpeg
+from tests._images import jpeg, stand_in
 
 from .conftest import DAY, HOUR, Library
 
@@ -75,7 +77,7 @@ class _World:
     def _read(self, *_args: object, **_named: object) -> dict[str, Any]:
         """The first provider's details."""
         if self.down:
-            raise ConnectionError("503")
+            raise requests.exceptions.ConnectionError("503")
         return self.details
 
     def _answer(self, *_asked: object) -> list[ArtworkItem]:
@@ -87,8 +89,6 @@ class _World:
 
     def _serve(self, url: str) -> SimpleNamespace:
         """The images' server."""
-        import requests  # noqa: PLC0415 — its error alone
-
         name = url.rsplit("/", 1)[-1]
         if name not in self.served:
             raise requests.exceptions.HTTPError("404")
@@ -291,4 +291,116 @@ def test_a_season_s_poster_comes_in_the_show_s_language_too(world: _World) -> No
 
     assert (folder / "season01-poster.jpg").read_bytes() == _FRENCH
     assert (folder / "poster.jpg").read_bytes() == _PERSON
+    assert world.owed() == []
+
+
+def test_a_poster_not_filed_yet_waits_for_its_filing(world: _World, filed: Path) -> None:
+    """A pass comes before the filing: the poster is not in the library yet, which is not « replaced »."""
+    poster, content = filed / _name(filed), (filed / _name(filed)).read_bytes()
+    poster.unlink()
+    world.listed = ["fr"]
+
+    world.retry()
+    assert world.owed() == ["movie:tmdb:593"]
+    assert world.asked == 1, "nothing is asked of a provider for a poster that is not there"
+
+    poster.write_bytes(content)
+    world.retry()
+    assert poster.read_bytes() == _FRENCH
+    assert world.owed() == []
+
+
+def test_an_image_of_the_video_in_that_place_is_no_choice(world: _World, filed: Path) -> None:
+    """What the library holds until the filing gives way to it: the poster is still to come."""
+    (filed / _name(filed)).write_bytes(stand_in())
+    world.listed = ["fr"]
+
+    world.retry()
+
+    assert world.owed() == ["movie:tmdb:593"]
+
+
+def test_a_disk_that_cannot_be_read_waits(world: _World, filed: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Unreadable is neither absent nor another image: the disk is said, and the poster stays owed."""
+    world.listed, real = ["fr"], Path.read_bytes
+
+    def refused(path: Path) -> bytes:
+        if path == filed / _name(filed):
+            raise PermissionError(13, "denied")
+        return real(path)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "read_bytes", refused)
+        world.retry()
+    [row] = [row for row in world.library.store.owed.rows() if row.kind == OwedKindId.POSTER_LANGUAGE]
+    assert row.cause == "blocked"
+
+    world.retry()
+    assert (filed / _name(filed)).read_bytes() == _FRENCH
+
+
+def test_a_poster_that_leaves_its_place_during_the_try_waits(
+    world: _World, filed: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its folder is being filed again while the new one is downloaded: nothing was replaced."""
+    world.listed, poster = ["fr"], filed / _name(filed)
+    serve = world._serve
+
+    def moved(url: str) -> SimpleNamespace:
+        poster.unlink(missing_ok=True)
+        return serve(url)
+
+    with monkeypatch.context() as patched:
+        patched.setattr("requests.Session.get", lambda _session, url, timeout: moved(url))
+        world.retry()
+
+    assert world.owed() == ["movie:tmdb:593"]
+    assert not poster.exists()
+
+
+def test_details_that_lose_the_language_forget_nothing(world: _World, filed: Path) -> None:
+    """The filing knew it: a reading without it is no answer that there is no poster."""
+    world.listed, world.details["original_language"] = ["fr"], None
+
+    world.retry()
+
+    assert world.owed() == ["movie:tmdb:593"]
+
+
+def test_a_tvdb_outage_is_no_empty_list_of_posters(world: _World) -> None:
+    """TVDB's images do not answer, at the filing then at a retry: the season's own poster stays owed until they do."""
+    library = world.library
+    item = library.index.item("Orbit", kind="show", tvdb="501", created=int(library.now))
+    library.index.episodes(item, 1, [1], folder="series/Orbit/Saison 01")
+    folder = library.root / "series" / "Orbit"
+    (folder / "Saison 01").mkdir(parents=True)
+    (folder / "tvshow.nfo").write_text('<tvshow><title>X</title><uniqueid type="tvdb">501</uniqueid></tvshow>')
+    seasons = [SeasonInfo(season_number=1, episode_count=1, poster_url="https://i.test/en")]
+    series = MediaDetails(
+        provider="tvdb", provider_id="501", title="Orbit", original_language="fra", seasons=seasons, images=[]
+    )
+    tvdb = MagicMock()
+    world.served["show"] = _PERSON
+
+    def read() -> dict[str, Any]:
+        return _tvdb_series_to_show_data(series, 501, tvdb_client=tvdb)
+
+    world.listed = ["show"]
+    tvdb.get_artwork_urls.side_effect = ConnectionError("503")
+    world.details = read()
+    world.file_show(folder)
+    assert (folder / "season01-poster.jpg").read_bytes() == _ENGLISH
+    assert world.owed() == ["tvshow:tvdb:501"]
+    world.details = read()
+    world.retry()
+    assert world.owed() == ["tvshow:tvdb:501"], "still away: still owed"
+
+    tvdb.get_artwork_urls.side_effect = None
+    tvdb.get_artwork_urls.return_value = [
+        ArtworkItem(url="https://i.test/fr", type="season_poster", language="fra", season=1)
+    ]
+    world.details = read()
+    world.retry()
+
+    assert (folder / "season01-poster.jpg").read_bytes() == _FRENCH
     assert world.owed() == []

@@ -1083,27 +1083,27 @@ class LibraryReader:
         """
         return mounted_media_folders(self._conn, item_id)
 
-    def folders_holding(self, sizes: Collection[int]) -> set[Path]:
-        """The media folders holding a video of one of these exact sizes, on a mounted disk or not.
+    def folders_holding(self, sizes: Collection[int]) -> dict[int, set[Path]]:
+        """The media folders holding a video of each of these exact sizes, on a mounted disk or not.
 
         Args:
             sizes: Sizes in bytes.
 
         Returns:
-            The folders, as the index spells them.
+            The folders, as the index spells them, of each size it knows a video of.
         """
         rows = self._conn.execute(
-            "SELECT d.mount_path, p.rel_path, f.filename FROM media_file f JOIN path p ON p.id = f.path_id"
-            " JOIN disk d ON d.id = p.disk_id"
+            "SELECT f.size_bytes, d.mount_path, p.rel_path, f.filename FROM media_file f"
+            " JOIN path p ON p.id = f.path_id JOIN disk d ON d.id = p.disk_id"
             f" WHERE f.deleted_at IS NULL AND d.mount_path IS NOT NULL AND f.size_bytes IN ({_marks(sizes)})",
             tuple(sizes),
         )
-        return {
-            Path(mount) / media_folder_of(Path(place))
-            for mount, place, name in rows
-            if Path(name).suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
-            and len(Path(place).parts) >= MEDIA_FOLDER_DEPTH
-        }
+        found: dict[int, set[Path]] = {}
+        for size, mount, place, name in rows:
+            video = Path(name).suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
+            if video and len(Path(place).parts) >= MEDIA_FOLDER_DEPTH:
+                found.setdefault(size, set()).add(Path(mount) / media_folder_of(Path(place)))
+        return found
 
     def episode_files(self) -> list[EpisodeFile]:
         """Every live episode video, with the numbers the index holds for it (:func:`~.episode_files.episode_files`).

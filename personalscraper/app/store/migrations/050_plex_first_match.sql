@@ -6,7 +6,7 @@
 
 BEGIN TRANSACTION;
 
--- « <rating key> <the item's own guid> »; NULL: Plex showed no match yet.
+-- « <rating key> <the item's own guid> », « <rating key> unmatched »; NULL: Plex did not list the item yet.
 ALTER TABLE tunnel ADD COLUMN plex_first_match TEXT;
 
 PRAGMA user_version = 50;

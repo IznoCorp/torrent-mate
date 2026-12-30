@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Protocol
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.obligations import written_rule
 from personalscraper.api.torrent._base import lookup_scoped, scoped
-from personalscraper.core.media_types import VIDEO_EXTENSIONS
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -207,7 +207,7 @@ def backfill_obligations(
     scope: ClientScope | None,
     tracker_of: Callable[[TorrentItem], str | None],
     economies: Mapping[str, TrackerEconomyConfig],
-    folders_holding: Callable[[Collection[int]], Collection[Path]] | None = None,
+    folders_holding: Callable[[Collection[int]], Mapping[int, Collection[Path]]] | None = None,
 ) -> BackfillReport:
     """Write the obligation rows no writer recorded, for the held torrents and the gone filed ones.
 
@@ -222,7 +222,7 @@ def backfill_obligations(
         scope: What this instance owns in a shared client, or ``None`` (the whole client).
         tracker_of: The tracker resolver (:meth:`EntryTracker.of`).
         economies: Each tracker's economy now.
-        folders_holding: The media folders of the library that hold a video of one of these exact sizes; ``None``
+        folders_holding: The media folders of the library that hold a video of each of these exact sizes; ``None``
             places no torrent by its files.
 
     Returns:
@@ -282,42 +282,54 @@ def backfill_obligations(
     return BackfillReport(backfilled, written_absent, skipped, failed)
 
 
+def _is_video(file: PurePosixPath) -> bool:
+    """Whether a torrent's file is a video its filing puts in the library.
+
+    Args:
+        file: Its path in the torrent.
+
+    Returns:
+        ``False`` for a sample, which the staging throws away.
+    """
+    return file.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and not is_sample_path(PurePosixPath(), file)
+
+
 def _place_by_files(
     store: AcquireStore,
     client: BackfillClient,
     held: Iterable[TorrentItem],
-    folders_holding: Callable[[Collection[int]], Collection[Path]],
+    folders_holding: Callable[[Collection[int]], Mapping[int, Collection[Path]]],
 ) -> None:
     """Find by its files the library folder of each held torrent nothing recorded says was filed.
 
-    One folder: its obligation takes it. Several, or no obligation to give it to: each folder is held for it. None: no
-    folder of the library has a file of its (a game, a pack not filed yet), and the next pass asks again. Fail-soft,
-    torrent by torrent: one whose files or whose library cannot be read is asked again as well.
+    Every video in one folder: its obligation takes it. Otherwise, or with no obligation to give it to, each folder is
+    held for it, and the next pass asks again: the index may not know the others yet. None: no folder of the library
+    has a file of its (a game, a pack not filed yet). Fail-soft, torrent by torrent: one whose files or whose library
+    cannot be read is asked again as well.
 
     Args:
         store: The acquire store.
         client: The torrent client.
         held: The completed torrents of this instance.
-        folders_holding: Names the media folders holding a video of one of these exact sizes.
+        folders_holding: Names the media folders holding a video of each of these exact sizes.
     """
     pathless = {row.info_hash.lower() for row in store.seed.untraced()}
     for item in held:
         info_hash = item.hash.lower()
         rowed = info_hash in pathless
-        if not rowed and (_recorded(store, item) or store.provenance.knows(info_hash)):
-            continue
         try:
-            files = client.list_files(item.hash)
-            videos = {
-                size for name, size in files if PurePosixPath(name).suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
-            }
-            folders = sorted(folders_holding(videos)) if videos else []
-            if rowed and len(folders) == 1:
+            if not rowed and (_recorded(store, item) or store.provenance.knows(info_hash)):
+                continue
+            videos = {size for name, size in client.list_files(item.hash) if _is_video(PurePosixPath(name))}
+            found = folders_holding(videos) if videos else {}
+            folders = sorted({folder for one in found.values() for folder in one})
+            whole = len(folders) == 1 and videos == set(found)
+            if rowed and whole:
                 store.seed.set_dispatched_path(info_hash, str(folders[0]))
         except Exception as exc:  # noqa: BLE001 — fail-soft: nothing is known of this one yet, the others go on
             log.warning("acquire.obligation_backfill.files_unread", info_hash=info_hash, error=str(exc))
             continue
-        if not rowed or len(folders) > 1:
+        if not (rowed and whole):
             for folder in folders:
                 store.provenance.file_loosely([info_hash], str(folder))
         if folders:

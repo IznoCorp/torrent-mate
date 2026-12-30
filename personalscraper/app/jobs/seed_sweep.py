@@ -142,7 +142,7 @@ def sample_uploads(config: Config, store: AcquireStore, client: TorrentLister, n
         log.warning("seed_sweep_uploads_sample_failed", exc_info=True)
 
 
-def _folders_holding(config: Config) -> Callable[[Collection[int]], set[Path]]:
+def _folders_holding(config: Config) -> Callable[[Collection[int]], dict[int, set[Path]]]:
     """Give the reading of where the library holds the videos of a torrent, by their exact sizes.
 
     Args:
@@ -152,9 +152,9 @@ def _folders_holding(config: Config) -> Callable[[Collection[int]], set[Path]]:
         The reading: it raises ``IndexUnavailable`` when the index cannot be read, which places nothing.
     """
 
-    def read(sizes: Collection[int]) -> set[Path]:
+    def read(sizes: Collection[int]) -> dict[int, set[Path]]:
         if config.indexer.db_path is None:
-            return set()
+            return {}
         with LibraryIndex(config.indexer.db_path).reader() as reader:
             return reader.folders_holding(sizes)
 

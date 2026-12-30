@@ -463,6 +463,10 @@ class ConfirmedMatches:
             return _confirmed_last(TunnelRepository(conn).filed_into(str(folder)), finding)
 
 
+#: What stands for the guid of an item Plex matched to nothing.
+_UNMATCHED: Final = "unmatched"
+
+
 def _shown_match(finding: PlexGuardFinding) -> str | None:
     """Name the item Plex lists and the medium it matched it to, as ``Tunnel.plex_first_match`` keeps them.
 
@@ -470,15 +474,17 @@ def _shown_match(finding: PlexGuardFinding) -> str | None:
         finding: The comparison.
 
     Returns:
-        ``"<rating key> <guid>"``; ``None`` for an item not listed, or matched to nothing.
+        ``"<rating key> <guid>"``, ``"<rating key> unmatched"`` for an item matched to nothing; ``None`` for one not
+        listed.
     """
-    if finding.rating_key is None or not is_recognised(finding):
+    if finding.rating_key is None:
         return None
-    return f"{finding.rating_key} {finding.plex_own_guid or _match_key(finding)}"
+    guid = (finding.plex_own_guid or _match_key(finding)) if is_recognised(finding) else _UNMATCHED
+    return f"{finding.rating_key} {guid}"
 
 
 def _remember_first_match(tunnel: Tunnel, finding: PlexGuardFinding) -> None:
-    """Keep the first match Plex showed of an item: another one since is a person's.
+    """Keep how Plex first showed an item, matched to nothing included: another match since is a person's.
 
     Args:
         tunnel: The tunnel, which keeps it.
@@ -509,7 +515,8 @@ def _may_put_right(tunnel: Tunnel, finding: PlexGuardFinding, cause: str) -> boo
     if tunnel.corrected_in_place:
         return True
     if tunnel.plex_first_match != _shown_match(finding):
-        # Plex matches a new item once: neither it nor this check gives a third medium.
+        # Plex matches a new item once: neither it nor this check gives a third medium. One it matched late is asked
+        # about too: nothing tells it from a person's.
         log.info("tunnel.plex_match_by_a_person", tunnel_id=tunnel.id, rating_key=finding.rating_key)
         return False
     filing = next((stay.entered_at for stay in tunnel.rungs if stay.rung is Rung.DISPATCH), tunnel.created_at)

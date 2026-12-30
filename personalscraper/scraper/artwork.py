@@ -270,6 +270,10 @@ class _Place:
         return StepReason(code, facts)
 
 
+#: Posters filed in another language than their medium's: by its name, what tells each one, and its season.
+type _Noted = dict[str, tuple[str, int | None]]
+
+
 def content_mark(path: Path) -> str | None:
     """What tells an image from any other put in its place since.
 
@@ -277,11 +281,14 @@ def content_mark(path: Path) -> str | None:
         path: The image.
 
     Returns:
-        Its SHA-256; ``None`` when it is not there, or cannot be read.
+        Its SHA-256; ``None`` when it is not there.
+
+    Raises:
+        OSError: It cannot be read: nothing says what is there.
     """
     try:
         return hashlib.sha256(path.read_bytes()).hexdigest()
-    except OSError:
+    except (FileNotFoundError, NotADirectoryError):
         return None
 
 
@@ -400,6 +407,7 @@ class ArtworkDownloader:
         self._lang_priority = build_lang_priority(artwork_language)
         self._own_language_first = artwork_language == ORIGINAL_ARTWORK
         self._session = requests.Session()
+        self._put_marks: dict[Path, str] = {}
         self._db_path = db_path
         self._registry = registry
 
@@ -508,6 +516,8 @@ class ArtworkDownloader:
                 only_free=not sure,
                 over=lambda act: self._journaled(dest, act),
             )
+            # Told from what was written: the disk may not answer when it is asked for.
+            self._put_marks[dest] = hashlib.sha256(content).hexdigest()
             self._written.note(dest)
             self._tell_index(dest)
 
@@ -604,6 +614,8 @@ class ArtworkDownloader:
         if self.dry_run:
             return False, []
         failed += images.unanswered
+        if isinstance(images, MediumImages) and images.carried_unanswered:
+            failed.append(images.carried_unanswered)
         log.warning("artwork_not_obtained", part=place.part.value, filename=place.dest.name, failed=failed)
         return False, self._stand_in(place, before, failed, images.answered)
 
@@ -739,6 +751,7 @@ class ArtworkDownloader:
             self._lang_priority,
             one_language(details.get("original_language")) if self._own_language_first else None,
             answered=not details.get(UNREAD_DETAILS),
+            carried_unanswered=carried.get("unanswered"),
         )
 
     def _obtain_each(
@@ -768,8 +781,9 @@ class ArtworkDownloader:
             done, said = self._obtain(place, _followed(addresses, tried), images)
             if done:
                 downloaded.append(place.dest)
-                if place.upright and images.misses_own_language(tried[-1], place.season, place.details):
-                    kept = [content_mark(place.dest), place.season]
+                mark = self._put_marks.get(place.dest)
+                if mark and place.upright and images.misses_own_language(tried[-1], place.season, place.details):
+                    kept = [mark, place.season]
                     otherwise.setdefault(place.dest.parent, {})[place.dest.name] = kept
             told += said
         for folder, posters in otherwise.items():
@@ -1014,26 +1028,82 @@ class ArtworkDownloader:
             OSError: The disk refused: what was there stays.
         """
         images = self._images_of(details, media_type)
-        still = {name: one for name, one in noted.items() if content_mark(folder / name) == one[0]}
+        still, waiting = self.noted_posters(folder, noted)
         if images.own_language is None:
-            return [], {} if images.answered else still
+            # The filing knew the language: details that lack it answer nothing, unless the settings ask it no more.
+            return [], {**still, **waiting} if self._own_language_first else {}
         listed = {one.get("season_number", 0): one for one in details.get("seasons") or []}
         given: list[Path] = []
-        for name, (mark, season) in list(still.items()):
-            failed = False
+        for name, (_, season) in list(still.items()):
             addresses = images.own_language_posters(season, listed.get(season) or {})
-            for address in islice(dict.fromkeys(addresses), _MOST_TRIED):
-                try:
-                    if self._replace_noted(_absolute(address), folder / name, mark):
-                        given.append(folder / name)
-                    failed = False
-                    break
-                except (requests.exceptions.RequestException, UndecodableImage) as exc:
-                    log.warning("own_language_poster_not_obtained", filename=name, error=type(exc).__name__)
-                    failed = True
-            if not failed and (folder / name in given or not images.own_language_untold(season)):
+            try:
+                left = self._give_noted(folder, name, still[name], addresses)
+            except (FolderBusy, OSError) as exc:
+                if not given:
+                    raise
+                # What was given is to be told; the rest waits.
+                log.warning("own_language_poster_waits", filename=name, error=type(exc).__name__)
+                break
+            if left is None:
+                given.append(folder / name)
+            if left is None or (not left and not images.own_language_untold(season)):
                 still.pop(name)
-        return given, still
+        return given, {**still, **waiting}
+
+    def _give_noted(
+        self, folder: Path, name: str, noted: tuple[str, int | None], addresses: Iterable[str]
+    ) -> bool | None:
+        """Put the first of some posters that comes in the place of the one noted.
+
+        Args:
+            folder: The medium's folder.
+            name: The name of the one noted.
+            noted: What tells it, and its season.
+            addresses: Theirs, the best first.
+
+        Returns:
+            ``None`` once one is in place; else whether it is still to be asked for: one did not come, or the one noted
+            left its place meanwhile. ``False`` when there is none, or a person's image is there.
+
+        Raises:
+            FolderBusy: The folder could not be taken.
+            OSError: The disk or the destructive journal refused, or does not say what is there.
+        """
+        failed = False
+        for address in islice(dict.fromkeys(addresses), _MOST_TRIED):
+            try:
+                if self._replace_noted(_absolute(address), folder / name, noted[0]):
+                    return None
+            except (requests.exceptions.RequestException, UndecodableImage) as exc:
+                log.warning("own_language_poster_not_obtained", filename=name, error=type(exc).__name__)
+                failed = True
+                continue
+            return any(self.noted_posters(folder, {name: noted}))
+        return failed
+
+    def noted_posters(self, folder: Path, noted: Mapping[str, tuple[str, int | None]]) -> tuple[_Noted, _Noted]:
+        """Tell the posters noted that are in place from those not filed yet, and leave out those replaced since.
+
+        Args:
+            folder: The medium's folder.
+            noted: Each by its name, as :meth:`give_own_language` takes them.
+
+        Returns:
+            Those in place, then those still to come: a pass may run before the filing, over an empty place or an image
+            that gives way to the filing's. A real image of another content is a choice, and in neither.
+
+        Raises:
+            OSError: The disk does not say what is there.
+        """
+        there: _Noted = {}
+        waiting: _Noted = {}
+        for name, one in noted.items():
+            mark = content_mark(folder / name)
+            if mark == one[0]:
+                there[name] = one
+            elif mark is None or self._state_of(folder / name, True).replaceable:
+                waiting[name] = one
+        return there, waiting
 
     def _replace_noted(self, url: str, dest: Path, mark: str) -> bool:
         """Download an image over the one noted, unless another took its place.
