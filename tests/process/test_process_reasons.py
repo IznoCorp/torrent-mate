@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -16,6 +18,7 @@ from personalscraper.process.reclean import reclean_folder, reclean_folders
 from personalscraper.process.run import clean_item, run_clean, run_cleanup, run_process
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.sorter.cleaner import NameCleaner
+from tests._archives import rar_reader
 from tests._destruction_journal import RecordingJournal
 from tests._provider_ids import same_identity
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
@@ -72,34 +75,16 @@ def _fake_rar(*, video: bool = True, error: Exception | None = None) -> type:
     Returns:
         The class to patch in.
     """
+    held = {"release.rar": {"movie.mkv": b"\x00"} if video else {}}
 
-    class _Rar:
-        """One archive: no symlink member, no volume to remove."""
+    class _Rar(rar_reader(held)):  # type: ignore[misc]
+        """One archive."""
 
-        def __init__(self, path: str) -> None:
-            """Hold nothing: the path is not read."""
-
-        def __enter__(self) -> _Rar:
-            """Open."""
-            return self
-
-        def __exit__(self, *exc: object) -> None:
-            """Close."""
-
-        def infolist(self) -> list[object]:
-            """No member."""
-            return []
-
-        def volumelist(self) -> list[str]:
-            """No volume."""
-            return []
-
-        def extractall(self, path: str) -> None:
+        def extractall(self, path: str, members: Sequence[Any]) -> None:
             """Write the video, or raise."""
             if error is not None:
                 raise error
-            if video:
-                (Path(path) / "movie.mkv").write_bytes(b"\x00")
+            super().extractall(path, members)
 
     return _Rar
 

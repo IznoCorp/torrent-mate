@@ -11,7 +11,8 @@ This module runs in the CLEAN sub-step, BEFORE scrape:
 
 - :func:`extract_release_archives` (C): extracts each multi-part RAR set in
   place (next to the archives) so the scraper finds the real video, then
-  removes the consumed archive parts on success. Fail-soft — a missing
+  removes the consumed archive parts once every file the set lists is on the disk,
+  whole. Fail-soft — a missing
   ``unrar`` backend or a corrupt archive logs a warning and leaves the archives
   untouched so the downstream ``no_archive_files`` verify check blocks the item
   from dispatch (no silent data loss, no archive ever shipped).
@@ -29,8 +30,11 @@ import filecmp
 import os
 import re
 import shutil
-from collections.abc import Collection
+import zlib
+from collections.abc import Callable, Collection, Iterable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, Final
 
 from personalscraper.brought_files import BroughtFiles
 from personalscraper.core.clips import films_among, read_videos
@@ -76,6 +80,202 @@ class _MemberNameTakenError(Exception):
     """A member's name is held, in the release folder, by a file of another content: nothing is written over."""
 
 
+class _IncompleteSetError(Exception):
+    """An extraction ended, and a file the archive lists is missing from what came out, or has not its size."""
+
+
+@dataclass(frozen=True)
+class _Member:
+    """A file an archive set lists.
+
+    Attributes:
+        path: Where it comes out, below the release's folder.
+        size: The size the archive states.
+        crc: Its CRC32; ``None`` when the archive gives none (one made with BLAKE2), or only that of a link.
+    """
+
+    path: Path
+    size: int
+    crc: int | None
+
+
+#: How much of a file is read at once to compute its checksum.
+_READ_AT_ONCE: Final = 4 * 1024 * 1024
+
+
+def _opened(entry: Path) -> tuple[Any, list[_Member]]:
+    """Open an archive set, and list the files it holds once its list is known to be whole.
+
+    ``rarfile`` stops at the first header it cannot read, and hands over what it had read so far: the reader is asked
+    to raise instead, and what it passes over without an error is refused here.
+
+    Args:
+        entry: The set's first volume.
+
+    Returns:
+        The reader, and the files the set lists, each where the extraction writes it, its folders left out.
+
+    Raises:
+        rarfile.Error: The list cannot be read, or not to its end; or the set holds a file nothing would prove.
+        _SymlinkMemberError: A member is a symbolic link.
+        OSError: A volume cannot be read.
+    """
+    import rarfile
+
+    blocks: list[Any] = []
+    archive = rarfile.RarFile(str(entry), errors="strict", info_callback=blocks.append)
+    infos = archive.infolist()
+    if any(info.is_symlink() for info in infos):
+        raise _SymlinkMemberError(entry.name)
+    if archive.needs_password():
+        raise rarfile.PasswordRequired(entry.name)
+    _require_the_end(archive.volumelist(), blocks)
+    for block in blocks:
+        if block.type == rarfile.RAR_BLOCK_FILE and block.flags & rarfile.RAR_FILE_VERSION:
+            raise rarfile.BadRarFile("an older version of a file is in the archive, and is not listed")
+        if getattr(block, "file_version", None) or getattr(block, "file_flags", 0) & _SIZE_UNKNOWN:
+            raise rarfile.BadRarFile("a file of the archive has an older version, or no size")
+    files = [info for info in infos if not info.is_dir()]
+    if any(info.file_size and info.CRC is None and info.blake2sp_hash is None for info in files):
+        raise rarfile.BadRarFile("a file of the archive has no checksum: nothing would prove it")
+    return archive, [
+        _Member(
+            _where(info.filename),
+            info.file_size,
+            None if info.file_redir else info.CRC,
+        )
+        for info in files
+    ]
+
+
+#: RAR5's flag of a file whose size was not known when it was packed: the size it states is no size.
+_SIZE_UNKNOWN: Final = 0x0008
+
+
+def _require_the_end(volumes: Sequence[str], blocks: Sequence[Any]) -> None:
+    """Refuse a set of which a volume was not read to its end: what comes after is in no list.
+
+    A volume ends with its end block. The archives of RAR 2, and those packed without one, end with the file: their
+    last block then reaches the last byte.
+
+    Args:
+        volumes: The volumes read.
+        blocks: The blocks read in them, in order.
+
+    Raises:
+        rarfile.BadRarFile: A volume holds more than was read, or is not the one expected.
+        OSError: A volume cannot be read.
+    """
+    import rarfile
+
+    last = {block.volume: block for block in blocks}
+    for index, volume in enumerate(volumes):
+        block = last.get(index)
+        if block is None:
+            raise rarfile.BadRarFile(f"nothing was read in {Path(volume).name}")
+        if block.type != rarfile.RAR_BLOCK_ENDARC and block.data_offset + block.add_size != os.stat(volume).st_size:
+            raise rarfile.BadRarFile(f"{Path(volume).name} was not read to its end")
+    for block in blocks:
+        number = getattr(block, "main_volume_number", None)
+        if number is not None and number != block.volume:
+            raise rarfile.BadRarFile(f"{Path(volumes[block.volume]).name} is not the volume its name says")
+
+
+def _has_its_size(place: Path, member: _Member) -> bool:
+    """Whether a file is there, a plain one, with the size the archive states for a member."""
+    try:
+        return not place.is_symlink() and place.is_file() and place.stat().st_size == member.size
+    except OSError:
+        return False
+
+
+def _is_the_member(place: Path, member: _Member) -> bool:
+    """Whether a file that stood there before is a member of a set, by its size AND its CRC32.
+
+    Args:
+        place: The file.
+        member: The member.
+
+    Returns:
+        Whether it is; False for one that cannot be read, or whose set gives no CRC32: a size proves nothing, and
+        the set is then extracted and compared byte for byte.
+    """
+    if member.crc is None or not _has_its_size(place, member):
+        return False
+    crc = 0
+    try:
+        with place.open("rb") as file:
+            while block := file.read(_READ_AT_ONCE):
+                crc = zlib.crc32(block, crc)
+    except OSError:
+        return False
+    return crc == member.crc
+
+
+def _not_whole(folder: Path, members: Collection[_Member]) -> list[str]:
+    """The files of a set that are not in a folder, each on its own, with the size the archive states.
+
+    Args:
+        folder: The folder.
+        members: The files the set lists.
+
+    Returns:
+        Their paths below it, and those of the files that took one another's place (two names a disk does not tell
+        apart, or a name listed twice); none when the set is there, whole.
+    """
+    lacking = [member.path.as_posix() for member in members if not _has_its_size(folder / member.path, member)]
+    if lacking:
+        return lacking
+    by_file: dict[int, list[str]] = {}
+    for member in members:
+        by_file.setdefault((folder / member.path).stat().st_ino, []).append(member.path.as_posix())
+    return [name for names in by_file.values() if len(names) > 1 for name in names]
+
+
+def _elsewhere(medium: Path, wanted: Collection[Path], is_it: Callable[[Path, Path], bool]) -> dict[Path, Path]:
+    """The videos of a set that an earlier run extracted, and that bear another name now.
+
+    Args:
+        medium: The medium's folder.
+        wanted: The videos looked for, by the path the archive lists.
+        is_it: Whether a file is the one looked for.
+
+    Returns:
+        Those found, each with the file it is now.
+    """
+    if not wanted or not medium.is_dir():
+        return {}
+    videos = sorted(
+        one
+        for one in medium.rglob("*")
+        if _is_video(one) and not any(part.startswith(".") for part in one.relative_to(medium).parts)
+    )
+    found = {path: next((video for video in videos if is_it(video, path)), None) for path in wanted}
+    return {path: video for path, video in found.items() if video is not None}
+
+
+def _settle_on_disk(files: Iterable[Path]) -> None:
+    """Have the disk itself take files just written: a failure it kept for later is raised now.
+
+    Args:
+        files: The files.
+
+    Raises:
+        OSError: One could not be written.
+    """
+    for file in files:
+        descriptor = os.open(file, os.O_RDONLY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+
+
+def _is_video(path: Path) -> bool:
+    """Whether a file has a video's extension."""
+    return path.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
+
+
 #: The hidden folder, beside the archives, a set is extracted into before its members take their place.
 #: Readers skip dot names; one left by a stopped run holds only that set's own, possibly half-written, members.
 _LANDING_PREFIX = ".extracting-"
@@ -89,8 +289,57 @@ def _landed_members(landing: Path) -> list[Path]:
 
     Returns:
         The relative path of each file, sorted.
+
+    Raises:
+        OSError: A folder of it cannot be listed: what it holds is unknown.
     """
-    return sorted(Path(root, name).relative_to(landing) for root, _dirs, names in os.walk(landing) for name in names)
+
+    def refuse(error: OSError) -> None:
+        """Raise what ``os.walk`` passes over."""
+        raise error
+
+    return sorted(
+        Path(root, name).relative_to(landing)
+        for root, _dirs, names in os.walk(landing, onerror=refuse)
+        for name in names
+    )
+
+
+def _landings(release_dir: Path, base: str) -> list[Path]:
+    """The landings of a set that stand in its folder, left by runs cut short.
+
+    Args:
+        release_dir: The release folder.
+        base: The set's base stem.
+
+    Returns:
+        Them.
+    """
+    name = f"{_LANDING_PREFIX}{base}"
+    return sorted(
+        one for one in release_dir.iterdir() if one.name == name or re.fullmatch(rf"{re.escape(name)}~\d+", one.name)
+    )
+
+
+def _new_landing(release_dir: Path, base: str) -> Path:
+    """Make a landing of its own for an extraction: one left before may hold the only whole copy of a file.
+
+    Args:
+        release_dir: The release folder.
+        base: The set's base stem.
+
+    Returns:
+        It, empty.
+
+    Raises:
+        OSError: It could not be made.
+    """
+    landing, number = release_dir / f"{_LANDING_PREFIX}{base}", 1
+    while os.path.lexists(landing):
+        number += 1
+        landing = release_dir / f"{_LANDING_PREFIX}{base}~{number}"
+    landing.mkdir()
+    return landing
 
 
 def _clear_landing(landing: Path, journal: DestructionPort) -> None:
@@ -119,7 +368,7 @@ def _clear_landing(landing: Path, journal: DestructionPort) -> None:
     )
 
 
-def _place_landed_members(landing: Path, release_dir: Path) -> None:
+def _place_landed_members(landing: Path, release_dir: Path, left: Collection[Path] = ()) -> None:
     """Move each extracted member from the landing to its place in the release folder, overwriting nothing.
 
     A place already held by a file equal to the member, byte for byte, is what the extraction would
@@ -129,12 +378,13 @@ def _place_landed_members(landing: Path, release_dir: Path) -> None:
     Args:
         landing: The landing folder the set was extracted into.
         release_dir: The release folder.
+        left: The members left in the landing: the medium holds them under another name.
 
     Raises:
         _MemberNameTakenError: A member's place is held by something that is not its equal.
         OSError: A member could not be compared or moved.
     """
-    members = _landed_members(landing)
+    members = [one for one in _landed_members(landing) if one not in left]
     equal: set[Path] = set()
     for member in members:
         place = release_dir / member
@@ -294,6 +544,101 @@ def _remove_extracted_set(volumes: list[Path], base: str, release_dir: Path, jou
             log.warning("process_extract_part_remove_failed", filename=f.name, exc_info=True, error=str(exc))
 
 
+@dataclass(frozen=True)
+class _BroughtOut:
+    """What became of a set whose every file was accounted for.
+
+    Attributes:
+        volumes: Its volumes.
+        members: The paths it lists.
+        out: The videos this run brought out.
+        renamed: The videos the medium holds under another name, each with the file it is now.
+    """
+
+    volumes: list[Path]
+    members: list[Path]
+    out: list[Path]
+    renamed: dict[Path, Path]
+
+
+def _bring_out(entry: Path, medium: Path, journal: DestructionPort, brought: BroughtFiles | None) -> _BroughtOut:
+    """Bring out of a set what the medium does not hold yet, and account for each file it lists.
+
+    Args:
+        entry: The set's first volume.
+        medium: The medium's folder.
+        journal: The destructive journal.
+        brought: Where what the release holds beside its video is recorded.
+
+    Returns:
+        What became of it. With no video renamed, each file the set lists is in its place, whole, and on the disk.
+
+    Raises:
+        Exception: The set cannot be read whole or extracted, a file is missing or cut short, or a name is taken.
+            Nothing of it was placed, unless a file moved could not be read back; its archives stay.
+    """
+    release_dir, base = entry.parent, _archive_set_base(entry.name)
+    archive, listed = _opened(entry)
+    by_path = {one.path: one for one in listed}
+    volumes, paths = [Path(one) for one in archive.volumelist()], [one.path for one in listed]
+    absent = [one for one in paths if _is_video(one) and not os.path.lexists(release_dir / one)]
+    renamed = _elsewhere(medium, absent, lambda file, path: _is_the_member(file, by_path[path]))
+    owed = [one for one in listed if one.path not in renamed and not _is_the_member(release_dir / one.path, one)]
+    out: list[Path] = []
+    if owed and not (renamed and not any(_is_video(one.path) for one in owed)):
+        names = {one.path for one in owed}
+        landing = _new_landing(release_dir, base)
+        try:
+            # Beside the archives, never over them: a member takes its place only when it is free, or holds its equal.
+            archive.extractall(
+                path=str(landing), members=[one for one in archive.infolist() if _where(one.filename) in names]
+            )
+            if lacking := _not_whole(landing, owed):
+                raise _IncompleteSetError(", ".join(lacking))
+            if brought is not None:
+                brought.note(landing, release_dir.name)
+            # A set that gives no CRC32 says which video was renamed only once it is out.
+            unknown = [one for one in absent if one in names]
+            twins = _elsewhere(medium, unknown, lambda file, path: _same_bytes(file, landing / path))
+            renamed |= twins
+            if not renamed or any(_is_video(one) and one not in twins for one in names):
+                _place_landed_members(landing, release_dir, twins)
+        finally:
+            _clear_landing(landing, journal)
+        out = [one for one in unknown if one not in twins]
+    here = [one for one in listed if one.path not in renamed]
+    if not renamed or out:
+        if lacking := _not_whole(release_dir, here):
+            raise _IncompleteSetError(", ".join(lacking))
+        _settle_on_disk(release_dir / one.path for one in here)
+    if not renamed and listed:
+        for landing in _landings(release_dir, base):
+            _clear_landing(landing, journal)
+    return _BroughtOut(volumes, paths, out, renamed)
+
+
+def _where(name: str) -> Path:
+    """Where the extraction writes a member, below the release's folder.
+
+    Args:
+        name: Its name in the archive.
+
+    Returns:
+        The path.
+    """
+    from rarfile import sanitize_filename
+
+    return Path(sanitize_filename(name, os.path.sep, False))
+
+
+def _same_bytes(one: Path, other: Path) -> bool:
+    """Whether two files hold the same bytes; False when one cannot be read."""
+    try:
+        return filecmp.cmp(one, other, shallow=False)
+    except OSError:
+        return False
+
+
 def extract_release_archives(
     category_dir: Path,
     dry_run: bool = False,
@@ -309,9 +654,9 @@ def extract_release_archives(
     discovery finds the real video) and removes ONLY that set's consumed volumes
     on success. Idempotence is structural: once a set is extracted its volumes
     are removed, so a finished release has no entry volume left and re-runs are a
-    no-op — while a partial extraction, a sibling set, or a redundant loose video
-    next to still-present archives keeps its entry volume and is (re-)extracted so
-    the archives are always consumed (and never left to block dispatch).
+    no-op — while a partial extraction or a sibling set keeps its entry volume and is
+    extracted again. A set an earlier, interrupted run had extracted is recognised by
+    its files, each of the size and CRC32 the archive states, and consumed.
 
     Safety guards (review-hardened):
     - Set-scoped removal (never deletes a sibling set's archives — BUG-1).
@@ -320,13 +665,18 @@ def extract_release_archives(
     - Nothing is written over: the set is extracted in a hidden landing beside the
       archives, and a member whose name is held by a file of another content
       refuses the set (the file and the archives stay).
-    - Archives are removed only after a real video is verified present, or once
-      what came out is the release's subtitles (``Subs/*.rar``, whose own archive of
-      images is then extracted in turn): a backend that exits 0 without producing
-      either keeps its source.
+    - A SET IS REMOVED ONLY ONCE ITS LIST WAS READ TO THE END, EVERY VOLUME OF IT, AND EVERY
+      FILE IT LISTS IS ON THE DISK, with the size the archive states: the set may be the only
+      copy, and a video that stood there before says nothing of it. A backend that exits 0
+      with a file missing or cut short keeps its source, and what came out is not placed.
+    - Nor is it removed when no video is there and what came out is not the release's
+      subtitles (``Subs/*.rar``, whose own archive of images is then extracted in turn).
+    - A set of which a video bears another name now (an earlier run extracted it, and the
+      scrape named it) is not removed: its other videos are brought out, that one is not
+      extracted a second time, and it is said.
     Fail-soft throughout: a missing ``unrar`` backend, a corrupt/locked archive,
     a symlink member, or a no-video result logs a warning, leaves the archives in
-    place, and counts as an error — the ``no_archive_files`` verify check then
+    place, and counts as an error, tried again by the next run — the ``no_archive_files`` verify check then
     blocks the item from dispatch.
 
     Args:
@@ -358,30 +708,9 @@ def extract_release_archives(
             report.reasons.append(StepReason(StepReasonCode.CLEAN_WOULD_EXTRACT, {"name": entry.name}))
             continue
 
-        base = _archive_set_base(entry.name)
-        landing = release_dir / f"{_LANDING_PREFIX}{base}"
         try:
-            import rarfile
-
-            with rarfile.RarFile(str(entry)) as rf:
-                if any(info.is_symlink() for info in rf.infolist()):
-                    raise _SymlinkMemberError(entry.name)
-                volumes = [Path(v) for v in rf.volumelist()]
-                # Extracted beside the archives, never over them: a member takes its place only when
-                # that place is free, or holds its equal.
-                _clear_landing(landing, journal)
-                landing.mkdir()
-                rf.extractall(path=str(landing))
-            if brought is not None:
-                brought.note(landing, release_dir.name)
-            members = _landed_members(landing)
-            _place_landed_members(landing, release_dir)
-            _clear_landing(landing, journal)
+            done = _bring_out(entry, _medium_of(entry, category_dir, holds_media), journal, brought)
         except Exception as exc:  # rarfile.Error subclasses + OSError + symlink + a taken name (fail-soft)
-            try:
-                _clear_landing(landing, journal)
-            except OSError as landing_exc:
-                log.warning("process_extract_landing_left", directory=release_dir.name, error=str(landing_exc))
             log.warning(
                 "process_extract_failed",
                 archive=entry.name,
@@ -390,19 +719,36 @@ def extract_release_archives(
                 error=f"{type(exc).__name__}: {exc}",
             )
             report.error_count += 1
-            report.reasons.append(
-                StepReason(StepReasonCode.CLEAN_EXTRACT_FAILED, {"name": entry.name, "errorClass": type(exc).__name__})
+            reason = StepReason(
+                StepReasonCode.CLEAN_EXTRACT_FAILED, {"name": entry.name, "errorClass": type(exc).__name__}
             )
+            if isinstance(exc, _IncompleteSetError):
+                reason = StepReason(StepReasonCode.CLEAN_EXTRACT_INCOMPLETE, {"name": entry.name, "files": str(exc)})
+            report.reasons.append(reason)
             continue
 
-        # Only delete the archives once a real video, or the release's subtitles, are verified present.
-        if not _has_real_video(release_dir, members) and not _holds_subtitles_only(members):
+        if done.renamed:
+            files = ", ".join(sorted(file.name for file in done.renamed.values()))
+            log.warning("process_extract_renamed_since", archive=entry.name, files=files, out=len(done.out))
+            report.error_count += 1
+            reason = StepReason(StepReasonCode.CLEAN_EXTRACT_RENAMED, {"name": entry.name, "file": files})
+            if done.out:
+                names = ", ".join(one.name for one in done.out)
+                reason = StepReason(
+                    StepReasonCode.CLEAN_EXTRACT_PARTLY, {"name": entry.name, "out": names, "file": files}
+                )
+            report.reasons.append(reason)
+            continue
+
+        # Every file the set lists is there, whole. With no video at all, what the set is for is unknown: it stays.
+        members = done.members
+        if not members or (not _has_real_video(release_dir, members) and not _holds_subtitles_only(members)):
             log.warning("process_extract_no_video", archive=entry.name, directory=release_dir.name)
             report.error_count += 1
             report.reasons.append(StepReason(StepReasonCode.CLEAN_EXTRACT_NO_VIDEO, {"name": entry.name}))
             continue
 
-        _remove_extracted_set(volumes, base, release_dir, journal)
+        _remove_extracted_set(done.volumes, _archive_set_base(entry.name), release_dir, journal)
         entries += [one for one in _find_rar_entrypoints(release_dir, holds_media=False) if one not in entries]
         log.info("process_extract_done", archive=entry.name, directory=release_dir.name)
         report.success_count += 1
@@ -429,30 +775,32 @@ def _is_sample_clip(path: Path) -> bool:
         return False
 
 
-def _holds_full_size_video(directory: Path) -> bool:
-    """Say whether a directory holds a video that is not a clip: a video at or above the clip size.
+def _holds_more_than_a_preview(directory: Path) -> bool:
+    """Say whether a directory may hold more than a preview: a file, or archives together, at or above a clip's size.
 
     Args:
         directory: The directory, searched whole.
 
     Returns:
-        True when a video in it weighs :data:`_SAMPLE_MAX_BYTES` or more, or when any folder, entry type or
-        size in it cannot be read (an unknown is kept). Symbolic links are not followed.
+        True when a file in it, whatever its kind, or its archives taken together weigh :data:`_SAMPLE_MAX_BYTES` or
+        more (nothing read what they hold), or when any folder, entry type or size in it cannot be read (an unknown is
+        kept). Symbolic links are not followed.
     """
+    archives = 0
     # Not rglob: it skips a folder it cannot list without an error, so a full video behind it would read
     # as absent and the directory would go.
+    folders = [directory]
     try:
-        with os.scandir(directory) as entries:
-            for entry in entries:
-                if entry.is_dir(follow_symlinks=False):
-                    if _holds_full_size_video(Path(entry.path)):
-                        return True
-                elif (
-                    entry.is_file(follow_symlinks=False)
-                    and Path(entry.name).suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
-                    and entry.stat(follow_symlinks=False).st_size >= _SAMPLE_MAX_BYTES
-                ):
-                    return True
+        while folders:
+            with os.scandir(folders.pop()) as entries:
+                for entry in entries:
+                    if entry.is_dir(follow_symlinks=False):
+                        folders.append(Path(entry.path))
+                    elif entry.is_file(follow_symlinks=False):
+                        size = entry.stat(follow_symlinks=False).st_size
+                        archives += size if is_archive_filename(entry.name) else 0
+                        if max(size, archives) >= _SAMPLE_MAX_BYTES:
+                            return True
     except OSError:
         return True
     return False
@@ -524,13 +872,13 @@ def strip_sample_artifacts(
         rel = sample_dir.relative_to(category_dir)
         params: dict[str, ReasonParam] = {"path": staging_relative(sample_dir, root)}
         # ``None``: a folder in it cannot be listed. What it hides is unknown, and the full-video guard below keeps
-        # it whole (``_holds_full_size_video`` answers True on any listing error, row 776).
+        # it whole (``_holds_more_than_a_preview`` answers True on any listing error, row 776).
         landings = ([sample_dir] if is_merge_landing(sample_dir) else merge_landings_in(sample_dir)) or []
         if landings:
             # An interrupted merge's landing may hold the only copy: said, its folder never removed (wave 3, W3).
             log.warning("process_sample_merge_landing_kept", path=str(rel), landings=[str(f) for f in landings])
             continue
-        if _holds_full_size_video(sample_dir):
+        if _holds_more_than_a_preview(sample_dir):
             # A name is no proof of a preview: a directory holding a real video stays, told.
             log.info("process_sample_dir_kept", path=str(rel))
             report.reasons.append(StepReason(StepReasonCode.CLEAN_SAMPLE_DIR_KEPT, params))

@@ -49,6 +49,7 @@ from personalscraper.sorter.file_type import FileType, detect_dir_type
 from personalscraper.verify.checks.structure import _media_videos
 from personalscraper.verify.unplaced import episode_videos
 from personalscraper.written_files import WrittenFiles, _medium_folder
+from tests._archives import rar_reader
 from tests._destruction_journal import RecordingJournal
 from tests._media_files import write_placeholder_media
 from tests.indexer.test_enrich_optimizations import MIGRATIONS_DIR, _seed_disk, _seed_file
@@ -189,7 +190,7 @@ def test_the_sample_of_the_film_sample_is_never_the_film(tmp_path: Path) -> None
         (_FILM_SIZE, {}, False),  # a heavy sample that stood there before it proves nothing either
         (None, {"sample.mkv": 64}, False),
         (None, {"Sample.mkv": _FILM_SIZE}, True),
-        (64, {"Film.mkv": 64}, True),
+        (64, {"Film.mkv": 128}, True),
     ],
 )
 def test_the_archives_of_the_film_sample_go_only_once_it_is_out(
@@ -198,36 +199,11 @@ def test_the_archives_of_the_film_sample_go_only_once_it_is_out(
     """The archives may be the only copy: « sample.mkv » beside them never proves that the film is out."""
     folder = tmp_path / "001-MOVIES" / SAMPLE_FILM
     archive = _put(folder, "film.rar")
+    held = {"film.rar": {name: b"\x00" * size for name, size in came_out.items()}}
     if loose is not None:
         _put(folder, "sample.mkv", loose)
 
-    class _Set:
-        """A set that holds what the test says."""
-
-        def __init__(self, _path: str) -> None:
-            """Open it."""
-
-        def __enter__(self) -> _Set:
-            """Itself."""
-            return self
-
-        def __exit__(self, *_raised: object) -> None:
-            """Close it."""
-
-        def infolist(self) -> list[Any]:
-            """No link among its members."""
-            return []
-
-        def volumelist(self) -> list[str]:
-            """Its one volume."""
-            return [str(archive)]
-
-        def extractall(self, path: str) -> None:
-            """Write its members."""
-            for name, size in came_out.items():
-                _put(Path(path), name, size)
-
-    with patch("rarfile.RarFile", _Set):
+    with patch("rarfile.RarFile", rar_reader({"film.rar": {"Film.mkv": b"film"}} if not came_out else held, out=held)):
         extract_release_archives(folder.parent, journal=RecordingJournal())
 
     assert archive.exists() is not removed

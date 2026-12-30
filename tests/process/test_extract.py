@@ -31,6 +31,7 @@ from personalscraper.process.extract import (
     strip_sample_artifacts,
 )
 from personalscraper.reports.reasons import StepReasonCode
+from tests._archives import OneVolume, rar_reader
 from tests._destruction_journal import RecordingJournal
 
 _RAR = shutil.which("rar")
@@ -305,23 +306,11 @@ class TestExtractSymlinkRejection:
             def is_symlink(self) -> bool:
                 return True
 
-        class _FakeRar:
-            def __init__(self, *a: object, **k: object) -> None:
-                pass
-
-            def __enter__(self) -> _FakeRar:
-                return self
-
-            def __exit__(self, *a: object) -> bool:
-                return False
-
+        class _FakeRar(OneVolume):
             def infolist(self) -> list[_Info]:
                 return [_Info()]
 
-            def volumelist(self) -> list[str]:
-                return ["release.rar"]
-
-            def extractall(self, path: str | None = None) -> None:
+            def extractall(self, path: str, members: object = None) -> None:
                 # Must never run for a symlink-bearing archive.
                 (Path(path) / "evil.mkv").write_bytes(b"escaped")
 
@@ -414,57 +403,6 @@ class TestExtractNeverOverwrites:
         assert report.success_count == 1
 
 
-class _Set:
-    """A RAR set that holds what a test says, in place of ``rarfile``'s reader."""
-
-    #: What each set holds, by its name.
-    held: dict[str, dict[str, bytes]] = {}
-
-    def __init__(self, path: str) -> None:
-        """Open a set.
-
-        Args:
-            path: Its first volume.
-        """
-        self._path = Path(path)
-
-    def __enter__(self) -> _Set:
-        """Open it.
-
-        Returns:
-            Itself.
-        """
-        return self
-
-    def __exit__(self, *_raised: object) -> None:
-        """Hold nothing open."""
-
-    def infolist(self) -> list[object]:
-        """No member is a link.
-
-        Returns:
-            Nothing.
-        """
-        return []
-
-    def volumelist(self) -> list[str]:
-        """The set's one volume.
-
-        Returns:
-            It.
-        """
-        return [str(self._path)]
-
-    def extractall(self, path: str) -> None:
-        """Write the members.
-
-        Args:
-            path: Where.
-        """
-        for name, content in self.held[self._path.name].items():
-            (Path(path) / name).write_bytes(content)
-
-
 class TestExtractSubtitles:
     """A scene release packs its subtitles in ``Subs/``, often an archive in another."""
 
@@ -483,8 +421,7 @@ class TestExtractSubtitles:
         """
         import rarfile
 
-        monkeypatch.setattr(rarfile, "RarFile", _Set)
-        monkeypatch.setattr(_Set, "held", held)
+        monkeypatch.setattr(rarfile, "RarFile", rar_reader(held))
         subs = tmp_path / "Movie (2020)" / "Subs"
         _write(subs.parent / "movie.mkv", b"video")
         _write(subs / "movie.subs.rar", b"set")

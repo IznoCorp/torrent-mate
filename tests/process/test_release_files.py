@@ -29,6 +29,7 @@ from personalscraper.nfo_utils import extract_nfo_metadata, is_nfo_complete
 from personalscraper.process.run import clean_item, cleanup_item, run_clean
 from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.written_files import WrittenFiles
+from tests._archives import rar_reader
 from tests._destruction_journal import RecordingJournal
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
@@ -268,35 +269,9 @@ def test_a_dry_run_removes_nothing(config: Config) -> None:
 
 def test_what_an_archive_holds_beside_its_video_goes_too(config: Config) -> None:
     """The files of a release's archive are the release's."""
-
-    class _Rar:
-        """One archive holding the video and a cover."""
-
-        def __init__(self, path: str) -> None:
-            """Hold the archive's path."""
-            self.path = path
-
-        def __enter__(self) -> _Rar:
-            """Open."""
-            return self
-
-        def __exit__(self, *exc: object) -> None:
-            """Close."""
-
-        def infolist(self) -> list[object]:
-            """No link."""
-            return []
-
-        def volumelist(self) -> list[str]:
-            """The archive alone."""
-            return [self.path]
-
-        def extractall(self, path: str) -> None:
-            """Write what it holds."""
-            _write(Path(path), {"film.mkv": b"video", "Screens/01.jpg": b"screen", "cover.jpg": b"cover"})
-
+    held = {"film.rar": {"film.mkv": b"video", "Screens/01.jpg": b"screen", "cover.jpg": b"cover"}}
     _source, folder = _staged(config, {"film.rar": b"archive"})
-    with patch("rarfile.RarFile", _Rar):
+    with patch("rarfile.RarFile", rar_reader(held)):
         _report, cleaned = _clean(config, folder, RecordingJournal())
 
     assert _held(cleaned) == {"film.mkv": b"video"}

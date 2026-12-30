@@ -31,6 +31,7 @@ from personalscraper.process.run import clean_item, run_clean
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper.rename_service import _merge_dirs
 from personalscraper.sorter.cleaner import NameCleaner
+from tests._archives import rar_reader
 from tests._destruction_journal import RecordingJournal
 from tests._provider_ids import same_identity, write_id_nfo
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
@@ -412,33 +413,8 @@ def test_extraction_journals_each_consumed_volume(tmp_path: Path) -> None:
     volume = release / "movie.rar"
     volume.write_bytes(b"rar")
 
-    class _Rar:
-        """One archive of one volume, extracting one video."""
-
-        def __init__(self, path: str) -> None:
-            """Hold nothing."""
-
-        def __enter__(self) -> _Rar:
-            """Open."""
-            return self
-
-        def __exit__(self, *exc: object) -> None:
-            """Close."""
-
-        def infolist(self) -> list[object]:
-            """No member."""
-            return []
-
-        def volumelist(self) -> list[str]:
-            """The one volume."""
-            return [str(volume)]
-
-        def extractall(self, path: str) -> None:
-            """Write the video."""
-            (Path(path) / "movie.mkv").write_bytes(b"video")
-
     journal = RecordingJournal()
-    with patch("rarfile.RarFile", _Rar):
+    with patch("rarfile.RarFile", rar_reader({"movie.rar": {"movie.mkv": b"video"}})):
         extract.extract_release_archives(tmp_path / "001-MOVIES", journal=journal)
 
     assert not volume.exists()
