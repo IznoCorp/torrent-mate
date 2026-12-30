@@ -24,12 +24,12 @@ Token syntax
 
 from __future__ import annotations
 
-import re
 import sqlite3
 from dataclasses import dataclass
 from enum import Enum, auto
 from typing import Any
 
+from personalscraper.indexer.repos.item_repo import _row_to_item
 from personalscraper.indexer.schema import MediaItemRow
 
 # ---------------------------------------------------------------------------
@@ -170,27 +170,6 @@ class Token:
 # Tokeniser
 # ---------------------------------------------------------------------------
 
-# Matches the components of a single token:
-#   Group 1 (negate):     optional leading dash
-#   Group 2 (field):      optional word characters before colon (field name)
-#   Group 3 (colon):      literal colon (present only when a field name was found)
-#   Group 4 (operator):   optional comparison operator (>=, <=, >, <)
-#   Group 5 (value):      the value — either "quoted phrase" or bare token*
-_TOKEN_RE = re.compile(
-    r"""
-    (-)?                        # optional negation prefix
-    ([A-Za-z_][A-Za-z0-9_]*)?  # optional field name
-    (:)?                        # optional colon separator
-    (>=|<=|>|<)?                # optional numeric comparison operator
-    (?:
-        "([^"]*)"               # quoted phrase (group 5a)
-        |
-        ([^\s"]*)               # bare value, may end with * (group 5b)
-    )
-    """,
-    re.VERBOSE,
-)
-
 
 def _tokenise(query_str: str) -> list[Token]:
     """Split *query_str* into a list of :class:`Token` objects.
@@ -314,7 +293,8 @@ _BASE_SELECT = (
     "media_item.external_ids_json, media_item.ratings_json, media_item.canonical_provider, "
     "media_item.nfo_status, media_item.artwork_json, "
     "media_item.date_created, media_item.date_modified, "
-    "media_item.date_metadata_refreshed, media_item.is_locked, media_item.preferred_lang "
+    "media_item.date_metadata_refreshed, media_item.is_locked, media_item.preferred_lang, "
+    "media_item.overview, media_item.poster_url, media_item.date_provider_read "
     "FROM media_item "
     "LEFT JOIN media_release ON media_release.item_id = media_item.id "
     "LEFT JOIN media_file ON media_file.release_id = media_release.id "
@@ -543,42 +523,6 @@ def _build_sql(tokens: list[Token], limit: int) -> tuple[str, list[Any]]:
 
 
 # ---------------------------------------------------------------------------
-# Row helper
-# ---------------------------------------------------------------------------
-
-
-def _row_to_media_item(row: sqlite3.Row) -> MediaItemRow:
-    """Convert a ``sqlite3.Row`` that contains the ``media_item`` columns to a dataclass.
-
-    Args:
-        row: A row fetched with ``conn.row_factory = sqlite3.Row``.  Must
-            expose the standard ``media_item`` column set.
-
-    Returns:
-        Populated :class:`~personalscraper.indexer.schema.MediaItemRow` instance.
-    """
-    return MediaItemRow(
-        id=row["id"],
-        kind=row["kind"],
-        title=row["title"],
-        title_sort=row["title_sort"],
-        original_title=row["original_title"],
-        year=row["year"],
-        category_id=row["category_id"],
-        external_ids_json=row["external_ids_json"],
-        ratings_json=row["ratings_json"],
-        canonical_provider=row["canonical_provider"],
-        nfo_status=row["nfo_status"],
-        artwork_json=row["artwork_json"],
-        date_created=row["date_created"],
-        date_modified=row["date_modified"],
-        date_metadata_refreshed=row["date_metadata_refreshed"],
-        is_locked=row["is_locked"],
-        preferred_lang=row["preferred_lang"],
-    )
-
-
-# ---------------------------------------------------------------------------
 # Public API — execute()
 # ---------------------------------------------------------------------------
 
@@ -626,7 +570,7 @@ def execute(
     finally:
         conn.row_factory = prev_factory
 
-    return [_row_to_media_item(row) for row in rows]
+    return [_row_to_item(row) for row in rows]
 
 
 # ---------------------------------------------------------------------------
