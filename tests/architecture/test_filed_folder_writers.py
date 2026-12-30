@@ -53,6 +53,13 @@ _WRITERS: Final[dict[str, tuple[_Told, ...]]] = {
     "dispatch/_item.py::_dispatch_item": _FILED,
     "dispatch/_item.py::_dispatch_item_holding": _FILED,
     "dispatch/_item.py::_hold_destination": _FILED,
+    "dispatch/_item.py::_finish_cut_filing": _FILED,
+    # A cut filing brought to its end by whoever comes first: its journey's dispatch then owes the index its folder, as
+    # one that copies does. The filing that was cut had owed it too, before its copy.
+    "dispatch/commit_record.py::settle_cut_filings": (
+        ("personalscraper.dispatch._item:_finish_cut_filing", "announce_filing_begins"),
+        *_FILED,
+    ),
     "app/owed/work.py::OwedWork._owing_the_word": _OBTAINED,
     "app/owed/work.py::OwedWork._try": _OBTAINED,
     "app/owed/work.py::OwedWork.run": _OBTAINED,

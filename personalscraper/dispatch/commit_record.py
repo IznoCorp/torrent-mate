@@ -16,7 +16,7 @@ handed its record (:meth:`Filing.taken_up`), which is all it needs to say the me
 
 What tells of a filing (the person's notice, Plex's refresh) ends after its journey knew it: the record stays until
 then (:func:`keeping_until_told`), and the next worker says again the filing of one that died in between
-(:func:`untold_filings`).
+(:func:`tell_untold_filings`).
 
 A disk that is not mounted keeps its records waiting. Nothing is deleted on a doubt: a backup that holds a file the
 record does not name stays, and so does one whose new video is not found.
@@ -36,7 +36,7 @@ from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_trailers_folder
 from personalscraper.core.sqlite import SqliteLockError, is_mounted
@@ -44,6 +44,9 @@ from personalscraper.io_utils import sync_folder
 from personalscraper.lock import library_folder_lock
 from personalscraper.logger import get_logger
 from personalscraper.verify.unplaced import is_unplaced
+
+if TYPE_CHECKING:
+    from personalscraper.core.event_bus import EventBus
 
 log = get_logger("dispatcher.commit")
 
@@ -61,6 +64,7 @@ __all__ = [
     "held_by_commits",
     "following_commit",
     "is_video",
+    "is_to_take_up",
     "keeping_until_told",
     "remove_origin",
     "settle_cut_filings",
@@ -68,7 +72,7 @@ __all__ = [
     "spelled",
     "files_below",
     "sync_files",
-    "untold_filings",
+    "tell_untold_filings",
 ]
 
 _SUBDIR: Final = "filings"
@@ -455,7 +459,7 @@ def keeping_until_told() -> Iterator[None]:
             _drop(fd, record)
 
 
-def untold_filings(data_dir: Path, filed_in: Callable[[str], str | None]) -> Iterator[Commit]:
+def _untold_filings(data_dir: Path, filed_in: Callable[[str], str | None]) -> Iterator[Commit]:
     """Take up the filings their journeys know, whose worker died before what tells of them was over.
 
     Asked within :func:`keeping_until_told`, whose end removes their records.
@@ -476,6 +480,40 @@ def untold_filings(data_dir: Path, filed_in: Callable[[str], str | None]) -> Ite
             if fd is not None:
                 kept.append((fd, record))
                 yield commit
+
+
+def tell_untold_filings(data_dir: Path, event_bus: EventBus, filed_in: Callable[[str], str | None]) -> None:
+    """Say again the filings whose worker died between their journey's save and the end of what tells of them.
+
+    The index and the acquisitions are owed by a record of their own; the person's notice and Plex's refresh are not.
+    Said under the correlation id of the dispatch that was cut: a notice that was sent is not sent again.
+
+    Args:
+        data_dir: The environment's data directory.
+        event_bus: The bus the notices and Plex listen to.
+        filed_in: The library folder a journey saved, by its id; ``None`` when it saved none.
+    """
+    from personalscraper.dispatch import media_ref_from_nfo  # noqa: PLC0415 — only a cut one is read again
+    from personalscraper.dispatch.events import ItemDispatched  # noqa: PLC0415 — idem
+
+    for commit in _untold_filings(data_dir, filed_in):
+        facts = commit.facts
+        media_type = "tvshow" if facts["is_show"] else "movie"
+        again: Literal["merged", "replaced"] = "merged" if facts["is_show"] else "replaced"
+        log.warning("dispatch.filing_told_again", item=commit.source.name, destination=str(commit.dest))
+        event_bus.emit(
+            ItemDispatched(
+                source="dispatch.tv" if facts["is_show"] else "dispatch.movie",
+                correlation_id=commit.correlation_id,
+                item=commit.source.name,
+                target_disk=commit.dest.parent.parent,
+                category_id=facts["category"],
+                action="moved" if facts["action"] == "moved" else again,
+                target_path=commit.dest,
+                media_ref=media_ref_from_nfo(media_type, commit.dest),
+                adds_media=facts["adds_media"],
+            )
+        )
 
 
 @contextmanager
@@ -647,6 +685,19 @@ def cut_filing_of(data_dir: Path, source: Path, journey: str) -> Commit | None:
         ):
             raise DiskAway(commit.dest)
     return None
+
+
+def is_to_take_up(data_dir: Path, journey: str) -> bool:
+    """Whether a journey's own dispatch put its medium in the library, or began to, and was cut before it was saved.
+
+    Args:
+        data_dir: The environment's data directory.
+        journey: The journey, which did not save its filed folder.
+
+    Returns:
+        Whether it is.
+    """
+    return any(commit.journey == journey for _record, commit in _records(data_dir))
 
 
 def held_by_commits(data_dir: object) -> frozenset[str]:

@@ -65,7 +65,6 @@ def _file(order: dict[str, Any]) -> None:
     from personalscraper.core.event_bus import EventBus, current_correlation_id
     from personalscraper.core.sqlite import _fs_probe
     from personalscraper.dispatch import commit_record
-    from personalscraper.dispatch._item import tell_untold_filings
     from personalscraper.dispatch.dispatcher import Dispatcher
     from personalscraper.dispatch.events import ItemDispatched
     from personalscraper.dispatch.media_index import MediaIndex
@@ -89,7 +88,7 @@ def _file(order: dict[str, Any]) -> None:
         setattr(resolve_name(owner), name, lambda *args, **kwargs: os.kill(os.getpid(), signal.SIGKILL))
     # As ``open_engine_kernels`` does: the notices are sent beside the dispatch, and over before the records go.
     with commit_record.keeping_until_told(), commit_record.filing_for_journey(order["journey"]):
-        tell_untold_filings(config.paths.data_dir, bus, _saved(order).get)
+        commit_record.tell_untold_filings(config.paths.data_dir, bus, _saved(order).get)
         if order["journey"] not in _saved(order):
             _dispatch(
                 order, dispatcher, source, commit_record.cut_filing_of(config.paths.data_dir, source, order["journey"])

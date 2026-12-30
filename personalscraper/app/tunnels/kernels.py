@@ -2464,8 +2464,7 @@ def open_engine_kernels(
     """
     from personalscraper.app.notifications.wiring import attach_push_relay  # noqa: PLC0415 — loads only for a tunnel
     from personalscraper.cli_helpers import per_step_boundary  # noqa: PLC0415 — the command layer loads only here
-    from personalscraper.dispatch._item import tell_untold_filings  # noqa: PLC0415 — idem
-    from personalscraper.dispatch.commit_record import keeping_until_told  # noqa: PLC0415 — idem
+    from personalscraper.dispatch.commit_record import keeping_until_told, tell_untold_filings  # noqa: PLC0415 — idem
 
     def filed_in(tunnel_id: str) -> str | None:
         """The folder a tunnel's medium was filed into, as saved on it."""

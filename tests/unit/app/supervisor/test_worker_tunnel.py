@@ -41,7 +41,17 @@ from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest
 from personalscraper.app.tunnels.blocks import step_reason_kept
 from personalscraper.app.tunnels.events import TunnelAdmitted, TunnelBlocked, TunnelDone, TunnelProgressed
 from personalscraper.app.tunnels.kernels import EngineKernels
-from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, RungState, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.model import (
+    BlockReason,
+    FiledRelease,
+    FilingUnit,
+    Resumes,
+    Rung,
+    RungState,
+    Tunnel,
+    TunnelId,
+    TunnelState,
+)
 from personalscraper.app.tunnels.steps import RungKernel
 from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
@@ -1302,6 +1312,11 @@ def test_a_worker_killed_outright_once_the_film_is_in_the_library_is_taken_up_as
     assert tunnel is not None
     tunnel.rung, tunnel.staging_path = Rung.DISPATCH, str(medium)
     store.tunnels.save(tunnel)
+    if before == "journey saved":
+        # Written by the filing just before: read alone, it says that another tunnel filed the medium.
+        store.tunnels.record_filed(
+            FiledRelease(FilingUnit("tmdb:1", None, None), tunnel.id, "a" * 40, "Release.a", chosen_at=1, filed_at=2)
+        )
     verified = _verifying_what_is_staged(monkeypatch)
     told: list[ItemDispatched] = []
     bus = EventBus()
