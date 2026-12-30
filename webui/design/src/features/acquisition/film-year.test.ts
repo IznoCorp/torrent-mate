@@ -71,7 +71,7 @@ function blocksOver(card: Record<string, unknown> = {}) {
       return undefined;
     },
   };
-  return (producerFor("ladder")!("acquisition-41", cache)?.blocs ?? []).flatMap((block) => (block == null ? [] : [block]));
+  return (producerFor("ladder")!(String(served.acquisitionId ?? served.journeyId), cache)?.blocs ?? []).flatMap((block) => (block == null ? [] : [block]));
 }
 
 /** The verbs the sheet offers. */
@@ -134,8 +134,18 @@ describe("the journey of a film no source dates", () => {
     const lost = { failedReason: { code: "step.folder_lost", params: { name: TITLE } }, mediaId: null };
     expect(verbsOver(lost)).toContain("lost-abandon");
     expect(verbsOver({ ...lost, failedReason: { code: "step.verify.blocked", params: {} } })).not.toContain("lost-abandon");
-    const facts = { follow: { title: TITLE }, tunnelError: true, errorMedium: null, closure: null, journeyId: "journey-41", folderLost: true };
+    const facts = { follow: { title: TITLE }, tunnelError: true, errorMedium: null, closure: null, journeyId: "journey-41", abandonedInPlace: true };
     expect(secondaryActions(facts as unknown as FollowFacts).some((one) => one?.target?.["lost-abandon"] === TITLE)).toBe(true);
+  });
+
+  it("offers what is neither a film nor a show its journey's end alone, which moves nothing on the disk", () => {
+    const params = { name: "Rally Masters", directory: "098-AUTRES", movies: "001-MOVIES", shows: "002-TVSHOWS" };
+    const game = { failedReason: { code: "step.not_a_medium", params }, mediaId: "other-1", acquisitionId: null };
+    expect(verbsOver(game)).toContain("lost-abandon");
+    expect(verbsOver(game)).not.toContain("journey-abandon");
+    // A RELEASE A REQUEST BROUGHT is set aside with its folder: another is searched.
+    expect(verbsOver({ ...game, acquisitionId: "wanted-7" })).toContain("journey-abandon");
+    expect(verbsOver({ ...game, acquisitionId: "wanted-7" })).not.toContain("lost-abandon");
   });
 
   it("draws no field for an account that may not send it", () => {

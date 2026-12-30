@@ -377,8 +377,8 @@
         "line": "Les disques, les dossiers, et la catégorie dans laquelle chaque média atterrit."
       },
       "nommage": {
-        "title": "Qualité des fichiers et dossiers de tri",
-        "line": "Les codecs, la résolution, les tailles et les pistes voulus dans la médiathèque, et les sous-dossiers de la zone de tri."
+        "title": "Recommandations d'encodage et dossiers de tri",
+        "line": "Ce qui fait conseiller de réencoder un fichier, et les sous-dossiers de la zone de tri. Ce qui est téléchargé suit le profil de qualité et le classement des releases."
       },
       "acquisition": {
         "title": "Ce qu'on va chercher",
@@ -941,6 +941,15 @@
       "selectorCountOff": "{{count}} · {{state}}",
       "legendBreached": "En infraction",
       "selectorMeta": "Chaque tracker avec le nombre de ses torrents dans le client.",
+      "obligationFilter": {
+        "title": "Afficher les torrents selon leur obligation",
+        "meta": "Le nombre de torrents et la place qu'ils occupent.",
+        "all": "Toutes les obligations",
+        "done": "Obligation terminée",
+        "open": "Obligation non terminée",
+        "empty": "Aucun torrent dans ce cas.",
+        "emptyBody": "« Toutes les obligations » lève le filtre."
+      },
       "crossSeedOf": "cross-seed de {{title}}",
       "crossSeedActive_one": "cross-seed actif sur {{count}} tracker",
       "crossSeedActive_other": "cross-seed actif sur {{count}} trackers",
@@ -1419,6 +1428,7 @@
     },
     "system": {
       "errorSubject": "l'état de la machine",
+      "attention": "À regarder",
       "services": "Services",
       "schedulers": "Planificateurs",
       "schedulerLead": "Un planificateur entre deux passages n'est pas arrêté.",
@@ -1469,6 +1479,7 @@
       "lockStaleLine": "Le processus qui l'a pris ne tourne plus ; le superviseur le constate à son prochain passage.",
       "pauseSentinel": "Pause",
       "tmpOrphans": "Entrées temporaires",
+      "orphansCounting": "comptage en cours",
       "orphansNone": "aucune",
       "orphansFound_one": "une entrée est restée",
       "orphansFound_other": "{{count}} entrées sont restées",
@@ -1856,7 +1867,13 @@
         "asked": "demandés",
         "rc": "code de sortie",
         "skipped_covered": "couverts par une saison demandée",
-        "unverified": "recherches non abouties (tracker injoignable)",
+        "unverified": "recherches non abouties",
+        "unverified_no_seeders": "recherches sans aucune source pour les releases trouvées",
+        "unverified_key_refused": "recherches refusées, clé du tracker à remplacer",
+        "unverified_not_asked": "recherches sans aucun tracker à interroger",
+        "unverified_silent": "recherches restées sans réponse des trackers",
+        "unverified_partly": "recherches avec une partie des trackers sans réponse",
+        "unverified_failed": "recherches interrompues par une autre erreur",
         "abandoned": "saisons reprises épisode par épisode",
         "skipped": "laissés tels quels",
         "absorbed": "épisodes couverts par une saison demandée",
@@ -1925,6 +1942,7 @@
         "library_folder_taken": "Un autre dossier de la médiathèque s'appelle déjà « {{folder}} » : les deux ne sont jamais fusionnés, aucun fichier n'a bougé. Choisissez une autre identité, ou réglez d'abord ce dossier.",
         "question_unwritten": "Identification à trancher, mais la question n'a pas pu être enregistrée : la base ne répondait pas. Relancez l'étape, elle sera posée à nouveau.",
         "folder_lost": "« {{folder}} » n'est plus dans la zone de tri sous ce nom depuis qu'une étape a été coupée. Le dossier a pu être renommé ou retiré, rien ne le prouve : cherchez-le dans la zone de tri, puis redonnez-lui ce nom et relancez, ou abandonnez ce parcours.",
+        "not_a_medium": "« {{name}} » est resté tel quel dans « {{directory}} » : rien ne dit que c'est un film ou une série, aucun fichier n'a été touché. Si c'en est un, placez-le, dans son propre dossier, sous « {{movies}} » (film) ou « {{shows}} » (série) : il sera repris tout seul. Dans tous les cas, abandonnez ce parcours.",
         "provider_key_refused": "Identification impossible : {{provider}} refuse la clé qui lui est donnée. Remplacez-la, puis relancez.",
         "enforce_failed": "Mise aux normes échouée.",
         "verify_blocked": "Vérification bloquée. Points non remplis : {{checks}}.",
@@ -2292,6 +2310,7 @@
       "askNotSearched_one": "pas encore cherchée",
       "askNotSearched_other": "pas encore cherchées",
       "followedSince": "suivi depuis le ",
+      "nextEpisodeOn": "prochain épisode le {{date}}",
       "paused": "en pause",
       "emptyNoFollows": "Aucun suivi.",
       "emptyNoFollowsBodyBefore": "Le ",
@@ -4640,6 +4659,7 @@
       "searchNow": "Chercher maintenant",
       "seeSheet": "Voir la fiche",
       "seeJourney": "Voir le parcours",
+      "nextEpisode": "Prochain épisode le {{date}}.",
       "noSeasonData": "Aucune donnée de saison connue pour cette série.",
       "catalogueAiredUnknown": "Catalogue connu : {{catalogue}}. Le nombre d'épisodes diffusés n'est pas connu.",
       "otherRelease": "Chercher une autre release",
@@ -4872,7 +4892,7 @@
         "refused": "L'abandon a été refusé : la carte reste dans « À traiter ».",
         "held": "Hors connexion : l'abandon de « {{title}} » partira au retour du réseau, sa carte reste dans « À traiter ».",
         "failed": "Le réseau n'a pas répondu : « {{title}} » n'a pas été abandonné.",
-        "gone": "Le dossier de « {{title}} » n'est plus cherché : rien n'a été abandonné."
+        "gone": "Le parcours de « {{title}} » a changé entre-temps : rien n'a été abandonné."
       },
       "plexAbandon": {
         "bodyAfter": " reste rangé : rien n'est déplacé ni supprimé. Son parcours est clos et sa carte quitte « À traiter ».",
@@ -6200,6 +6220,7 @@
       "stopped": "Arrêté volontairement. Rien n'a échoué : une relance le reprend où il en était.",
       "stoppedBy": "Arrêté volontairement par {{by}}. Rien n'a échoué : une relance le reprend où il en était.",
       "folder_lost": "« {{name}} » n'est plus dans la zone de tri sous ce nom depuis qu'une étape a été coupée. Le dossier a pu être renommé ou retiré, rien ne le prouve : cherchez-le dans la zone de tri, puis redonnez-lui ce nom et relancez, ou abandonnez ce parcours.",
+      "not_a_medium": "« {{name}} » est resté tel quel dans « {{directory}} » : rien ne dit que c'est un film ou une série, aucun fichier n'a été touché. Si c'en est un, placez-le, dans son propre dossier, sous « {{movies}} » (film) ou « {{shows}} » (série) : il sera repris tout seul. Dans tous les cas, abandonnez ce parcours.",
       "skipped": "Étape sautée : rien à traiter",
       "ingest": {
         "copied": "{{name}} : copié",
@@ -6410,6 +6431,9 @@
       "step": {
         "folder_lost": {
           "unknown": "dossier introuvable depuis une étape coupée"
+        },
+        "not_a_medium": {
+          "unknown": "ni film ni série reconnu, laissé tel quel"
         },
         "scrape": {
           "identity_mismatch": {

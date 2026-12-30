@@ -555,6 +555,7 @@ class TvServiceWriteMixin:
                 provider_client,
                 preferred_language=self._scraper_language,
                 fallback_language=self._scraper_fallback_language,
+                registry=self._registry,
             )
         except Exception as exc:  # noqa: BLE001 — surfaced as a fail-soft result
             result.error = f"Get details failed: {exc}"
