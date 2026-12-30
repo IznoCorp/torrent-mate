@@ -220,7 +220,7 @@ class StepReasonCode(StrEnum):
     # The one of the two copies that could not be read to its end. Both files stay.
     DISPATCH_LENGTH_UNREAD = "step.dispatch.length_unread"  # name, file, cause: which copy, and why
     # The lengths in minutes. Both files stay.
-    DISPATCH_SHORTER_KEPT = "step.dispatch.shorter_kept"  # name, file: the library's, minutes, expected: its length
+    DISPATCH_SHORTER_KEPT = "step.dispatch.shorter_kept"  # name, file: the library's, minutes, expected, held: damaged
     DISPATCH_MERGE_LANDING_KEPT = "step.dispatch.merge_landing_kept"  # name, path: the folder holding a landing
     DISPATCH_FOLDER_UNLISTED = "step.dispatch.folder_unlisted"  # name, path: a folder that cannot be listed whole
     DISPATCH_EXISTING_COPY_UNKNOWN = "step.dispatch.existing_copy_unknown"  # name, disk

@@ -31,6 +31,7 @@ _CAUSE_GROUPS = {
     StepReasonCode.SCRAPE_IMAGE_MISSING: "imageCause",
     StepReasonCode.SCRAPE_IMAGE_STAND_IN: "imageCause",
     StepReasonCode.TRAILERS_MISSING: "trailerCause",
+    StepReasonCode.VERIFY_VIDEO_BROKEN: "videoDamage",
 }
 
 #: The codes naming one image, by its part.
@@ -178,8 +179,6 @@ def reason_in_words(reason: StepReason) -> str:
         # Both copies may bear one name: the cause says which, and names it.
         own = f"{NAMESPACE}.lengthCause.{reason.params.get('cause')}"
         values["causeSaid"] = t(own if has_text(own) else f"{NAMESPACE}.lengthCause.unknown", **values)
-    if reason.code is StepReasonCode.VERIFY_VIDEO_BROKEN:
-        values["damageSaid"] = _cause_in_words("videoDamage", reason.params.get("cause"))
     if reason.code in _LENGTH_CODES:
         values["minutesSaid"] = _lengths_in_words(reason.params)
     if reason.code in _IMAGE_CODES:
@@ -188,6 +187,8 @@ def reason_in_words(reason: StepReason) -> str:
         values["errorClassSaid"] = _error_class_in_words(reason.params.get("errorClass"))
     if reason.code is StepReasonCode.SCRAPE_SCRAPED:
         values["found"] = _found_in_words(reason.params)
+    if reason.code is StepReasonCode.DISPATCH_SHORTER_KEPT and reason.params.get("held") == "damaged":
+        return t(f"{NAMESPACE}.{reason.code}Damaged", **values)
     if reason.code is StepReasonCode.TRAILERS_MISSING:
         return _trailer_in_words(reason, values)
     return t_code(NAMESPACE, reason.code, **values)

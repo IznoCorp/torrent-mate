@@ -40,7 +40,8 @@ const NOT_EXTRACTED = "step.clean.extract_failed";
 const IMAGES: readonly string[] = ["step.scrape.image_missing", "step.scrape.image_stand_in", "step.scrape.image_unread"];
 
 /** The codes that say how long a file is, beside the work it was taken for. */
-const LENGTHS: readonly string[] = ["step.scrape.piece_held", "step.dispatch.shorter_kept"];
+const SHORTER_KEPT = "step.dispatch.shorter_kept";
+const LENGTHS: readonly string[] = ["step.scrape.piece_held", SHORTER_KEPT];
 
 /** The code of a copy whose length nothing could read: its `cause` says which copy, the arriving one or the one held. */
 const LENGTH_UNREAD = "step.dispatch.length_unread";
@@ -174,10 +175,12 @@ export function reasonInWords(reason: StepReason): string {
     values.acceptedSaid = audioAskedInWords(listOf(reason.params.accepted));
     values.foundSaid = languagesInWords(listOf(reason.params.found));
   }
-  if (videoBroken(reason)) values.damageSaid = damageOf(reason);
+  if (videoBroken(reason)) values.causeSaid = damageOf(reason);
   // STOPPED BY A HAND, named where the server knows whose. REFUSED FOR A YEAR NO SOURCE GIVES: it asks for it.
   const key = isStop(reason) && typeof reason.params.by === "string" ? `${reason.code}By`
     : asksAudio(reason) ? `${reason.code}${listOf(reason.params.episodes).length > 0 ? "Episodes" : ""}${NO_OTHER[String(reason.params.request)] ?? ""}`
+    // THE COPY HELD IS DAMAGED: the person knows that deleting it loses nothing sound.
+    : reason.code === SHORTER_KEPT && reason.params.held === "damaged" ? `${reason.code}Damaged`
     : !asksYear(reason) ? reason.code : beside.length > 0 ? `${reason.code}UndatedAmong` : `${reason.code}Undated`;
   const said = i18next.t(`reasons.${key}`, { ...values, defaultValue: reason.code });
   // THE WHOLE EPISODES OF A PACK do not wait for its broken one: an answer files them without it.
@@ -424,10 +427,10 @@ export function shortReasonInWords(reason: StepReason): string | null {
     return i18next.t(`${group}.${beside.length > 0 ? "undatedAmong" : "undated"}`, { othersSaid: worded("checks", beside) });
   }
   const episodes = listOf(reason.params.episodes);
-  if (asksAudio(reason) && episodes.length > 0) return i18next.t(`${group}.episodes`, { episodesSaid: episodes.join(", "), damageSaid: damageOf(reason) });
+  if (asksAudio(reason) && episodes.length > 0) return i18next.t(`${group}.episodes`, { episodesSaid: episodes.join(", "), causeSaid: damageOf(reason) });
   if (cause !== "" && i18next.exists(`${group}.${cause}`)) return i18next.t(`${group}.${cause}`);
   const checksSaid = worded("checks", reason.params.checks ?? []);
-  return i18next.exists(`${group}.unknown`) ? i18next.t(`${group}.unknown`, { ...reason.params, checksSaid, damageSaid: damageOf(reason) }) : null;
+  return i18next.exists(`${group}.unknown`) ? i18next.t(`${group}.unknown`, { ...reason.params, checksSaid, ...(videoBroken(reason) ? { causeSaid: damageOf(reason) } : {}) }) : null;
 }
 
 /**

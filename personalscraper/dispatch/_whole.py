@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path, is_trailer_path
-from personalscraper.core.video_length import played_minutes, video_minutes
+from personalscraper.core.video_length import empty_part, played_minutes, video_minutes
 from personalscraper.core.whole_work import Doubt, doubt_of, is_named_part, part_suffix, same_parts
 from personalscraper.dispatch._types import GuardVeto
 from personalscraper.logger import get_logger
@@ -112,6 +112,8 @@ def _veto(staged: Path, doubt: Doubt, arriving: Path, held: Path, new: float | N
         **{"name": staged.name, "file": held.name},
         **{"minutes": max(1, round(new)), "expected": max(1, round(old))},
     }
+    if empty_part(held):  # the person may delete it without losing a sound copy
+        params["held"] = "damaged"
     return GuardVeto(
         f"Not filed: what arrives is much shorter than {held.name} ({params['minutes']} min against "
         f"{params['expected']})",

@@ -6583,15 +6583,15 @@
         "blocked": "{{name}} : bloqué par la vérification — points non remplis : {{checksSaid}}",
         "blockedUndated": "{{name}} : bloqué par la vérification, aucune source ne donne l'année du film. Indiquez-la pour qu'il continue.",
         "blockedUndatedAmong": "{{name}} : bloqué par la vérification, aucune source ne donne l'année du film : indiquez-la. Autres points non remplis : {{othersSaid}}.",
-        "video_broken": "{{name}} : la vidéo {{damageSaid}}. Cherchez une autre version, relancez si elle a été remplacée, ou gardez-la telle quelle pour la ranger quand même.",
+        "video_broken": "{{name}} : la vidéo {{causeSaid}}. Cherchez une autre version, relancez si elle a été remplacée, ou gardez-la telle quelle pour la ranger quand même.",
         "video_brokenOthers": "Les autres épisodes reçus peuvent être rangés sans attendre.",
-        "video_brokenClosed": "{{name}} : la vidéo {{damageSaid}}. Aucune demande ne permet d'en chercher une autre d'ici : relancez si elle a été remplacée, gardez-la telle quelle pour la ranger quand même, ou abandonnez-la.",
-        "video_brokenEpisodes": "{{name}} : la vidéo de {{episodesSaid}} {{damageSaid}}. Cherchez une autre version, relancez si elle a été remplacée, ou gardez-la telle quelle pour la ranger quand même.",
-        "video_brokenEpisodesClosed": "{{name}} : la vidéo de {{episodesSaid}} {{damageSaid}}. Aucune demande ne permet d'en chercher une autre d'ici : relancez si elle a été remplacée, gardez-la telle quelle pour la ranger quand même, ou abandonnez-la.",
-        "video_brokenShared": "{{name}} : la vidéo {{damageSaid}}. Plusieurs versions sont dans ce dossier et rien ne dit laquelle a apporté ce fichier, aucune ne peut donc être écartée seule : gardez-la telle quelle, ou abandonnez-la.",
-        "video_brokenEpisodesShared": "{{name}} : la vidéo de {{episodesSaid}} {{damageSaid}}. Plusieurs versions sont dans ce dossier et rien ne dit laquelle a apporté ce fichier, aucune ne peut donc être écartée seule : gardez-la telle quelle, ou abandonnez-la.",
-        "video_brokenEpisodesGivenUp": "{{name}} : la vidéo de {{episodesSaid}} {{damageSaid}}. L'un de ces épisodes n'est plus attendu, aucune autre version ne sera donc cherchée : gardez-la telle quelle, ou abandonnez-la.",
-        "video_brokenEpisodesUnnumbered": "{{name}} : la vidéo de {{episodesSaid}} {{damageSaid}}. Le nom d'un de ces fichiers ne dit pas son épisode, aucune autre version ne peut donc être cherchée : gardez-la telle quelle, ou abandonnez-la.",
+        "video_brokenClosed": "{{name}} : la vidéo {{causeSaid}}. Aucune demande ne permet d'en chercher une autre d'ici : relancez si elle a été remplacée, gardez-la telle quelle pour la ranger quand même, ou abandonnez-la.",
+        "video_brokenEpisodes": "{{name}} : la vidéo de {{episodesSaid}} {{causeSaid}}. Cherchez une autre version, relancez si elle a été remplacée, ou gardez-la telle quelle pour la ranger quand même.",
+        "video_brokenEpisodesClosed": "{{name}} : la vidéo de {{episodesSaid}} {{causeSaid}}. Aucune demande ne permet d'en chercher une autre d'ici : relancez si elle a été remplacée, gardez-la telle quelle pour la ranger quand même, ou abandonnez-la.",
+        "video_brokenShared": "{{name}} : la vidéo {{causeSaid}}. Plusieurs versions sont dans ce dossier et rien ne dit laquelle a apporté ce fichier, aucune ne peut donc être écartée seule : gardez-la telle quelle, ou abandonnez-la.",
+        "video_brokenEpisodesShared": "{{name}} : la vidéo de {{episodesSaid}} {{causeSaid}}. Plusieurs versions sont dans ce dossier et rien ne dit laquelle a apporté ce fichier, aucune ne peut donc être écartée seule : gardez-la telle quelle, ou abandonnez-la.",
+        "video_brokenEpisodesGivenUp": "{{name}} : la vidéo de {{episodesSaid}} {{causeSaid}}. L'un de ces épisodes n'est plus attendu, aucune autre version ne sera donc cherchée : gardez-la telle quelle, ou abandonnez-la.",
+        "video_brokenEpisodesUnnumbered": "{{name}} : la vidéo de {{episodesSaid}} {{causeSaid}}. Le nom d'un de ces fichiers ne dit pas son épisode, aucune autre version ne peut donc être cherchée : gardez-la telle quelle, ou abandonnez-la.",
         "audio_missing": "{{name}} : la bande son demandée ({{acceptedSaid}}) n'est pas dans le fichier reçu, qui contient : {{foundSaid}}. Gardez-le tel quel, ou cherchez une autre version.",
         "audio_missingClosed": "{{name}} : la bande son demandée ({{acceptedSaid}}) n'est pas dans le fichier reçu, qui contient : {{foundSaid}}. Sa demande est close, aucune autre version ne sera cherchée : gardez-le tel quel, ou abandonnez-le.",
         "audio_missingEpisodes": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. Gardez ces fichiers tels quels, ou cherchez une autre version.",
@@ -6625,6 +6625,7 @@
         "merge_identity_conflict": "{{name}} : pas fusionné, l'identifiant {{provider}} diffère ({{sourceId}} contre {{targetId}})",
         "identity_unverified": "{{name}} : pas rangé, {{causeSaid}}",
         "length_unread": "{{name}} : pas rangé, {{causeSaid}}",
+        "shorter_keptDamaged": "{{name}} : pas rangé, l'arrivée est bien plus courte que {{file}}, déjà dans la médiathèque ({{minutesSaid}}). Mais cette copie en place est abîmée : une partie de son fichier est vide. Vous pouvez la supprimer depuis sa fiche sans perdre une bonne copie, puis relancer.",
         "shorter_kept": "{{name}} : pas rangé, l'arrivée est bien plus courte que {{file}}, déjà dans la médiathèque ({{minutesSaid}}). Les deux sont gardés. Pour prendre l'arrivée, supprimez l'autre depuis sa fiche, puis relancez.",
         "merge_landing_kept": "{{name}} : pas rangé, {{path}} contient un reste d'une fusion interrompue, peut-être la seule copie : à vérifier à la main",
         "folder_unlisted": "{{name}} : pas rangé, {{path}} n'a pas pu être lu en entier : ce qu'il contient est inconnu",
@@ -6764,8 +6765,8 @@
             "unknown": "points non remplis, {{checksSaid}}"
           },
           "video_broken": {
-            "unknown": "la vidéo {{damageSaid}}",
-            "episodes": "la vidéo de {{episodesSaid}} {{damageSaid}}"
+            "unknown": "la vidéo {{causeSaid}}",
+            "episodes": "la vidéo de {{episodesSaid}} {{causeSaid}}"
           },
           "audio_missing": {
             "unknown": "la bande son demandée n'est pas dans le fichier",

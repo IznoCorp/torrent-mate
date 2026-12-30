@@ -802,16 +802,22 @@ def _check_empty_parts(conn: sqlite3.Connection, read_videos: bool) -> CheckResu
     """
     from personalscraper.indexer.short_works import with_empty_parts  # noqa: PLC0415 — keeps --help light
 
-    name, words = "empty_parts", "cli_library.doctor.empty_parts"
+    name = "empty_parts"
     if not read_videos:
-        return CheckResult(name=name, status=CheckStatus.SKIP, message=t(f"{words}.not_asked"))
+        return CheckResult(name=name, status=CheckStatus.SKIP, message=t("cli_library.doctor.empty_parts.not_asked"))
     try:
         found, unread = with_empty_parts(conn)
     except sqlite3.OperationalError:
-        return CheckResult(name=name, status=CheckStatus.SKIP, message=t(f"{words}.table_missing"))
-    said = t(f"{words}.found", number=len(found)) if found else t(f"{words}.none")
+        return CheckResult(
+            name=name, status=CheckStatus.SKIP, message=t("cli_library.doctor.empty_parts.table_missing")
+        )
+    said = (
+        t("cli_library.doctor.empty_parts.found", number=len(found))
+        if found
+        else t("cli_library.doctor.empty_parts.none")
+    )
     if unread:
-        said = f"{said} {t(f'{words}.unread', number=unread)}"
+        said += " " + t("cli_library.doctor.empty_parts.unread", number=unread)
     return CheckResult(
         name=name,
         status=CheckStatus.WARN if found or unread else CheckStatus.OK,

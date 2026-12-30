@@ -123,6 +123,13 @@ describe("a file that is not the whole work", () => {
     expect(shortReasonInWords(reason)).toBe("arrivée bien plus courte que la copie déjà en place"); // french-ok: the words of the catalogue
   });
 
+  it("says that the library's file is damaged, so that it may be deleted", () => {
+    const params = { name: "Luther (2010)", file: "S01E01.mkv", minutes: 26, expected: 52, held: "damaged" };
+    const said = plain(reasonInWords({ code: "step.dispatch.shorter_kept", params }));
+    expect(said).toContain("(26 min au lieu de 52 min)"); // french-ok: the words of the catalogue
+    expect(said).toContain("une partie de son fichier est vide"); // french-ok: the words of the catalogue
+  });
+
   it.each([
     ["arrival", "la copie qui arrive (S01E01.mkv) s'arrête avant la fin", "Cherchez une autre version."], // french-ok: the words of the catalogue
     ["arrival_unmeasured", "la copie qui arrive (S01E01.mkv) n'a pas pu être mesurée", "Relancez quand son disque répond."], // french-ok: the words of the catalogue

@@ -334,3 +334,21 @@ def test_a_single_leaves_a_held_double_whatever_its_length(config: Config, disk:
 
     assert _dispatch(config, staged, CID.TV_SHOWS, None).action == "merged"
     assert {n: d for n, d in _tree(library).items() if n.startswith("Saison")} == {**held, **arriving}
+
+
+def test_the_refusal_says_that_the_copy_held_has_an_empty_part(
+    config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its header still gives the film's length: nothing goes by itself, and the person knows deleting it is safe."""
+    _runtime(monkeypatch, 119)
+    block = 1024 * 1024
+    damaged = video(119, "film") + b"\7" * block + bytes(block) + b"\7" * block
+    library = _on_disk(config, disk, CID.MOVIES, _FILM, {"1917.mkv": damaged})
+    staged = _folder(tmp_path / "staging", _FILM, {"1917.mkv": video(50, "shorter")})
+
+    reason = _dispatch(config, staged, CID.MOVIES, None).step_reason
+
+    assert reason is not None and reason.code is StepReasonCode.DISPATCH_SHORTER_KEPT
+    assert reason.params["held"] == "damaged"
+    assert "a part of its file is empty" in reason_in_words(reason)
+    assert (library / "1917.mkv").read_bytes() == damaged
