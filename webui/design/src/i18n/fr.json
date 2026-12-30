@@ -3547,6 +3547,7 @@
         "settleNo": "Elle n'y est pas",
         "draftSince": "brouillon sur {{tracker}} depuis le {{date}}",
         "draftDetail": "Rien n'est public. Les fichiers sont déjà partagés : vous pouvez le publier depuis le site.",
+        "publicationCorrected": "Ce titre a été corrigé depuis cette publication : sa page sur {{tracker}} décrit peut-être l'ancien. TorrentMate n'y change rien : corrigez-la sur le site, ou demandez-y son retrait.",
         "draftCorrected": "Ce titre a été corrigé depuis ce brouillon : il décrit peut-être l'ancien. Ne le publiez pas : supprimez-le, puis préparez-en un nouveau.",
         "draftSee": "Voir sur {{tracker}}",
         "draftPublished": "Je l'ai publié",
@@ -6757,6 +6758,12 @@
       "noneFound": "Aucun titre d'épisode trouvé dans cette langue, nouvel essai {{when}}.",
       "noneFoundEnded": "Aucun titre d'épisode trouvé dans cette langue.",
       "failedEnded": "Les titres des épisodes n'ont pas pu être relus."
+    },
+    "poster_language": {
+      "coming": "Affiche dans la langue d'origine à venir, prochain essai {{when}}.",
+      "noneFound": "Aucune affiche trouvée dans la langue d'origine, nouvel essai {{when}}.",
+      "noneFoundEnded": "Aucune affiche trouvée dans la langue d'origine.",
+      "failedEnded": "L'affiche dans la langue d'origine n'a pas pu être récupérée."
     },
     "poster": {
       "coming": "Affiche à venir, prochain essai {{when}}.",

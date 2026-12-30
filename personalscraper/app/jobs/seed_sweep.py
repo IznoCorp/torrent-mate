@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import dataclasses
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from contextlib import closing
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from personalscraper.acquire.entry_tracker import EntryTracker
@@ -22,6 +23,7 @@ from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.app.trackers.stats_poll import AccountStatsPoll
 from personalscraper.core.event_bus import EventBus
 from personalscraper.i18n import t
+from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.logger import get_logger
 from personalscraper.subscribers.redis_stream import build_redis_publisher
 
@@ -140,6 +142,25 @@ def sample_uploads(config: Config, store: AcquireStore, client: TorrentLister, n
         log.warning("seed_sweep_uploads_sample_failed", exc_info=True)
 
 
+def _folders_holding(config: Config) -> Callable[[Collection[int]], dict[int, set[Path]]]:
+    """Give the reading of where the library holds the videos of a torrent, by their exact sizes.
+
+    Args:
+        config: The configuration, naming the library's index.
+
+    Returns:
+        The reading: it raises ``IndexUnavailable`` when the index cannot be read, which places nothing.
+    """
+
+    def read(sizes: Collection[int]) -> dict[int, set[Path]]:
+        if config.indexer.db_path is None:
+            return {}
+        with LibraryIndex(config.indexer.db_path).reader() as reader:
+            return reader.folders_holding(sizes)
+
+    return read
+
+
 def run(
     config: Config,
     settings: Settings,
@@ -213,6 +234,7 @@ def run(
                 economies=tracker_economies(config.tracker.providers),
                 # Row 873: the pass first writes the rows no writer recorded, trackers resolved as everywhere.
                 tracker_of=EntryTracker(config).of,
+                folders_holding=_folders_holding(config),
             )
             sample_uploads(config, store, app_context.torrent_client, int(time.time()))
             if not silent:

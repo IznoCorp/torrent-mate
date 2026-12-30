@@ -369,7 +369,10 @@ run found them. Take the folder of the FIRST run: a later one holds what the run
 **What is not carried**, by the operator's ruling (Q3): past runs, settled decisions and filed journeys. An obligation takes
 from its filed journey the folder it holds, so that v1 refuses to delete or replace it while its seeding is owed. A torrent
 the previous version filed with no obligation row loses the link to its folder; the seed sweep writes an obligation for one
-the client still holds.
+the client still holds, and finds its folder again by its files: the library's videos of exactly the same size, whatever
+they are called there (`acquire/obligation_backfill.py`). In several folders, or while some of its videos are not found,
+each folder found is kept and the next sweep asks again. A torrent whose videos are
+packed in archives is not found so.
 
 Left behind too, and counted in the report: a closed request for a medium the library owns, and a closed request that no
 follow asks for. Where a closed row stood at the same episode as a carried one, the carried one keeps the releases it tried.

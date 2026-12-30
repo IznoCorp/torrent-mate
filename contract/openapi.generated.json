@@ -1862,7 +1862,7 @@
       },
       "CrossSeedPublicationModel": {
         "additionalProperties": false,
-        "description": "The contract's ``CrossSeedPublication``: a publication that may be online, or its draft.\n\nAttributes:\n    status: Waiting for the tracker, in its list, left without an answer, kept as a draft, or a\n        draft the tracker no longer lists.\n    sent_at: When the request left; ``None`` while a draft.\n    draft_at: When the draft was sent; ``None`` for a publication never drafted.\n    draft_url: The draft's page on the tracker; ``None`` for a publication never drafted.\n    discardable: Whether the draft's identifier is recorded, so that it can be deleted from here.\n    corrected_since: Whether the medium was corrected after the draft was written, which may describe the\n        former one.",
+        "description": "The contract's ``CrossSeedPublication``: a publication that may be online, or its draft.\n\nAttributes:\n    status: Waiting for the tracker, in its list, left without an answer, kept as a draft, or a\n        draft the tracker no longer lists.\n    sent_at: When the request left; ``None`` while a draft.\n    draft_at: When the draft was sent; ``None`` for a publication never drafted.\n    draft_url: The draft's page on the tracker; ``None`` for a publication never drafted.\n    discardable: Whether the draft's identifier is recorded, so that it can be deleted from here.\n    corrected_since: Whether the medium was corrected after the publication or its draft was written, which\n        may describe the former one.",
         "properties": {
           "correctedSince": {
             "title": "Correctedsince",
@@ -7637,10 +7637,11 @@
         "type": "object"
       },
       "OwedKindId": {
-        "description": "What a filed medium may miss, by the name the store and the contract give it.\n\n``EPISODE_TITLES`` is a show whose episodes were filed under another language's titles because the list in the\nclient's language did not answer. The last two are images the folder holds and Plex does not show: the medium lacks\nnothing, and a screen lists them only once Plex failed to take them.",
+        "description": "What a filed medium may miss, by the name the store and the contract give it.\n\n``EPISODE_TITLES`` is a show whose episodes were filed under another language's titles because the list in the\nclient's language did not answer. ``POSTER_LANGUAGE`` is a medium filed with a poster in another language than its\nown, what lists its own having failed then. The last two are images the folder holds and Plex does not show: the\nmedium lacks nothing, and a screen lists them only once Plex failed to take them.",
         "enum": [
           "trailer",
           "episode_titles",
+          "poster_language",
           "poster",
           "landscape",
           "season_poster",

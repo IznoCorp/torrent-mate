@@ -370,14 +370,17 @@ def test_only_a_draft_whose_id_is_recorded_is_offered_for_deletion(
         ("draft", NOW - 50, True),
         ("draft_missing", NOW - 50, True),
         ("draft", NOW - 200, False),
-        ("sent", NOW - 50, False),
+        ("sent", NOW - 50, True),
+        ("listed", NOW - 50, True),
+        ("unanswered", NOW - 50, True),
+        ("listed", NOW - 200, False),
     ],
-    ids=["draft", "missing draft", "drafted after it", "published"],
+    ids=["draft", "missing draft", "drafted after it", "sent", "listed", "unanswered", "published after it"],
 )
-def test_a_draft_written_before_a_correction_is_said(
+def test_a_draft_or_a_publication_written_before_a_correction_is_said(
     test_config: Config, stores: Stores, state: str, opened_at: float, since: bool
 ) -> None:
-    """It describes the former film, and is published on the tracker's own site, where nothing stops it."""
+    """It describes the former film on the tracker's own site, which only its person can put right."""
     stores.seeding.cross_seed_pairs.write_outcome(HASH_A, "v3x", state="noMatch", at=NOW)
     stores.publication(state)  # type: ignore[arg-type]
     stores.obligation(HASH_A, dispatched_path="/films/Heat (1995)")
