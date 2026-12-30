@@ -124,6 +124,48 @@ def test_a_film_reads_its_quality_its_audio_and_its_subtitles(world: World, tmp_
 
 
 @pytest.mark.parametrize(
+    ("stored", "said"),
+    [
+        # Each name was read with ffprobe on the files that carry it (2026-12-30).
+        (("7", "10-2"), ("x264", "AAC")),
+        (("4", "2"), ("VP6", "MP3")),
+        (("MPEG Video", "MPEG Audio"), ("MPEG1", "MP2")),
+        (("V_MPEG4/ISO/AVC\0", "A_AAC\0"), ("x264", "AAC")),
+        (("V_MPEG4/ISO/AVC", "161"), ("x264", "WMA")),
+        (("V_MPEG4/ISO/AVC", "E-AC-3"), ("x264", "DDP")),
+        (("V_MS/VFW/FOURCC / MP43", "A_AAC"), ("DivX", "AAC")),
+        (("V_UNKNOWN\0", "A_UNKNOWN\0"), ("V_UNKNOWN", "A_UNKNOWN")),
+    ],
+)
+def test_a_codec_is_named_as_a_person_names_it(
+    world: World, tmp_path: Path, stored: tuple[str, str], said: tuple[str, str]
+) -> None:
+    """An AVI's or an FLV's number, and an id its container ended with a null byte, are read as what they name."""
+    root = _disk(world, tmp_path)
+    film = world.index.item("Nosferatu", tmdb="653")
+    world.index.movie_file(film, "movies/Nosferatu")
+    video = root / "movies" / "Nosferatu" / "Nosferatu.mkv"
+    _write(video, 9000)
+    conn = world.index.conn
+    mtime = video.stat().st_mtime_ns
+    conn.execute(
+        "UPDATE media_file SET filename = ?, mtime_ns = ?, enriched_at = ?, ctime_ns = ?",
+        (video.name, mtime, mtime // 10**9 + 1, mtime + 60 * 10**9),
+    )
+    conn.executemany(
+        "INSERT INTO media_stream (file_id, idx, kind, codec, lang, channels, width, height, is_atmos, forced)"
+        " SELECT id, ?, ?, ?, 'fre', 2, 640, 480, 0, 0 FROM media_file",
+        [(0, "video", stored[0]), (1, "audio", stored[1])],
+    )
+    conn.commit()
+
+    (read,) = world.library.read_files(world.actor, MediaRef(tmdb_id=653)).videos
+
+    assert read.tracks is not None
+    assert (read.tracks.codec, read.tracks.audio[0].codec) == said
+
+
+@pytest.mark.parametrize(
     ("name", "lang", "said"),
     [("Film.mkv", "en", None), ("Film.mkv", "eng", "en"), ("Film.WEBM", "en", None), ("Film.mp4", "en", "en")],
 )
@@ -192,6 +234,21 @@ def test_a_video_no_episode_holds_is_named(world: World, tmp_path: Path) -> None
     files = world.library.read_files(world.actor, MediaRef(tvdb_id=403245))
 
     assert files.unplaced_videos == ("JEUX.avi",)
+
+
+def test_a_bonus_is_no_video_without_an_episode(world: World, tmp_path: Path) -> None:
+    """Maintenance leaves the bonuses out of its count of the misnamed videos: the sheet counted 40 where it said 15."""
+    root = _disk(world, tmp_path)
+    show = world.index.item("Silo", kind="show", tvdb="403245")
+    world.index.episodes(show, 1, [1], folder="series/Silo/Saison 01")
+    _write(root / "series" / "Silo" / "Saison 01" / "Silo.S01E01.mkv", 100)
+    for folder in ("Bonus", "Saison 01"):
+        world.index.movie_file(show, f"series/Silo/{folder}", name=f"{folder} - Making of.mkv")
+        _write(root / "series" / "Silo" / folder / f"{folder} - Making of.mkv", 9)
+
+    files = world.library.read_files(world.actor, MediaRef(tvdb_id=403245))
+
+    assert files.unplaced_videos == ("Saison 01 - Making of.mkv",)
 
 
 def test_a_folder_on_an_unmounted_disk_is_unread_not_empty(world: World) -> None:

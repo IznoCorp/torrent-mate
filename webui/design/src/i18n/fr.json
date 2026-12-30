@@ -1109,7 +1109,7 @@
       "followVerb": "Suivre",
       "sheetSubject": "cette fiche",
       "providerSubject": "les informations du fournisseur de ce média",
-      "providerUnknown": "Le fournisseur de métadonnées ne connaît plus ce média : la fiche montre ce que la médiathèque en sait.",
+      "providerUnknown": "Le fournisseur de métadonnées ne connaît pas ce média : la fiche montre ce que la médiathèque en sait.",
       "synopsisUnread": "Synopsis non lu.",
       "trailerUnread": "Bande-annonce non lue.",
       "titleUnread": "Titre non lu",
