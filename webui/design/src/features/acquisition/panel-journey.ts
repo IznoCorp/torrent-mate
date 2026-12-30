@@ -45,6 +45,7 @@ import { costInWords } from "../../lib/ratio-cost";
 import { unansweredSentence } from "../../lib/follow-outcome";
 import { lacksSentences } from "../../lib/lacks";
 import { notAskedSaid } from "../../lib/not-asked";
+import { wholeSeasonSaid } from "../../lib/whole-season";
 import { askAgainBlocks } from "./search-again-foot";
 import { tracksSaid } from "../../lib/real-tracks";
 
@@ -457,6 +458,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   const waiting = openActOn(own, cache.held<{ acts: QueuedAct[] }>(queuedActsQuery.queryKey)?.acts);
   const held = heldUp(own?.ladder === undefined ? { ladder: stages } : own);
   const notAsked = notAskedSaid(own?.kind, own?.askedFor);
+  const wholeSeason = wholeSeasonSaid(own);
   const tracks = tracksSaid(own?.tracksRead, asksAudio(own?.failedReason));
   return {
     address: "ladder:" + subject,
@@ -474,6 +476,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       ...(own?.takenInstead === undefined ? [] : [{
         type: "note" as const, text: translate("surfaces.card.takenInstead", { taken: own.takenInstead }),
       }]),
+      // A SEASON THE ENGINE ASKED WHOLE: its card's own sentence, with its size.
+      ...(wholeSeason === null ? [] : [{ type: "note" as const, text: wholeSeason }]),
       // THE MEDIUM NAMED ABOVE IS NOT THE ONE ASKED FOR: its card's own sentence.
       ...(notAsked === null ? [] : [{ type: "note" as const, text: notAsked }]),
       ...askAgainBlocks(own?.askedFor, own?.askedForIds),

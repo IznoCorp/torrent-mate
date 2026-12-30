@@ -359,7 +359,6 @@ class _SearchChainResult:
     exit_path: str
     ranked: list[tuple[TrackerResult, int]]
     top: tuple[TrackerResult, int] | None
-    raw_before_filter: list[TrackerResult] | None = None
     offered: tuple[TrackerResult, ...] = ()
     raw_count: int | None = None
     refusals: Mapping[RefusalCause, int] = field(default_factory=dict)
@@ -533,14 +532,6 @@ class SearchVerdict:
     """What stopped the search, when it did not conclude; ``None`` when it did."""
     unanswered_on: tuple[str, ...] = ()
     """The trackers that did not answer the search that found a release to take, sorted; empty when all did."""
-    raw_results: tuple[TrackerResult, ...] | None = None
-    """Raw results before the per-kind filter, captured for R2 conversion.
-
-    Populated when the search path reaches ``no_matching_episode`` —
-    the raw results from the trackers carried season packs the episode
-    filter dropped. ``None`` on every other path (the conversion path
-    has no use for them).
-    """
 
 
 def _with_ratio_standing(results: list[TrackerResult], standing_of: Callable[[str], str | None]) -> list[TrackerResult]:
@@ -1380,7 +1371,6 @@ class GrabOrchestrator:
         )
         other_titles = self._other_titles_of(item)
         if item.kind == "episode" and item.season is not None and item.episode is not None:
-            raw_before_filter = list(results)  # R2: snapshot for season conversion
             results = filter_to_episode(
                 results,
                 item.season,
@@ -1396,7 +1386,6 @@ class GrabOrchestrator:
                         exit_path="no_matching_episode",
                         ranked=[],
                         top=None,
-                        raw_before_filter=raw_before_filter,
                         refusals={RefusalCause.NOT_THE_EPISODE: raw_hits},
                     ),
                     raw_hits=raw_hits,
@@ -2188,7 +2177,6 @@ class GrabOrchestrator:
         disposition, outcome, found = mapping[result.exit_path]
 
         chosen = result.top[0] if result.top is not None else None
-        raw_results = tuple(result.raw_before_filter) if result.raw_before_filter is not None else None
         log.debug(
             "acquire.search.verdict",
             disposition=disposition,
@@ -2209,7 +2197,6 @@ class GrabOrchestrator:
             accepted_audio=result.accepted_audio,
             max_release_size_gb=result.max_release_size_gb,
             not_freeleech_on=result.not_freeleech_on,
-            raw_results=raw_results,
             unread_cause=result.unread_cause or CAUSE_OF_OUTCOME.get(outcome),
             unanswered_on=result.unanswered_on,
         )

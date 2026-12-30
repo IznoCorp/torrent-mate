@@ -37,6 +37,7 @@ from personalscraper.app.supervisor.acquisition_execution import search_counts
 from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.ownership import NullOwnershipChecker
 from personalscraper.core.units import ByteSize
 
 #: The items' enqueue clock and the pinned service clock one hour later: every
@@ -195,6 +196,7 @@ def _service(store: ConcreteAcquireStore, orchestrator: MagicMock, bus: MagicMoc
         orchestrator=orchestrator,  # type: ignore[arg-type]
         event_bus=bus if bus is not None else MagicMock(),
         config=config,
+        ownership=NullOwnershipChecker(),
     )
 
 
@@ -415,7 +417,7 @@ def test_detect_season_rule_writes_automatic(store: ConcreteAcquireStore) -> Non
 
 
 def test_search_conversion_writes_its_season_row_automatic(store: ConcreteAcquireStore) -> None:
-    """The R2 conversion still absorbs, and its season row is ``automatic``."""
+    """The conversion still absorbs, and its season row is ``automatic``."""
     fid = _follow(store)
     eid = _episode_row(store, fid, 3, 5, attempts=1)
     store.aired.replace_for_followed(fid, [(3, n, f"E{n}", f"2023-01-{n:02d}") for n in range(1, 6)], now=_ENQUEUED_AT)
@@ -431,9 +433,10 @@ def test_search_conversion_writes_its_season_row_automatic(store: ConcreteAcquir
         download_url="https://c411.test/torrent/99",
     )
     orch = MagicMock(spec=GrabOrchestrator)
-    orch.search.return_value = SearchVerdict(
-        disposition="not_found", outcome="no_matching_episode", found=0, raw_results=(pack,)
-    )
+    orch.search.side_effect = [
+        SearchVerdict(disposition="not_found", outcome="no_matching_episode", found=0),
+        SearchVerdict(disposition="available", outcome="available", found=1, chosen=pack),
+    ]
 
     _service(store, orch).run_search()
 
@@ -672,7 +675,7 @@ def test_detect_season_rule_points_a_grabbed_sibling(store: ConcreteAcquireStore
 
 
 def test_search_conversion_points_a_grabbed_sibling(store: ConcreteAcquireStore) -> None:
-    """The R2 conversion points a grabbed sibling at its season row; the event names the absorbed rows only."""
+    """The conversion points a grabbed sibling at its season row; the event names the absorbed rows only."""
     fid = _follow(store)
     grabbed_id = _episode_row(store, fid, 3, 1)
     store.wanted.mark_grabbed(grabbed_id, "abcd1234")
@@ -690,9 +693,10 @@ def test_search_conversion_points_a_grabbed_sibling(store: ConcreteAcquireStore)
         download_url="https://c411.test/torrent/99",
     )
     orch = MagicMock(spec=GrabOrchestrator)
-    orch.search.return_value = SearchVerdict(
-        disposition="not_found", outcome="no_matching_episode", found=0, raw_results=(pack,)
-    )
+    orch.search.side_effect = [
+        SearchVerdict(disposition="not_found", outcome="no_matching_episode", found=0),
+        SearchVerdict(disposition="available", outcome="available", found=1, chosen=pack),
+    ]
     bus = MagicMock()
 
     _service(store, orch, bus).run_search()
@@ -760,9 +764,10 @@ def test_the_search_conversion_announces_its_season_with_its_trigger(store: Conc
         download_url="https://c411.test/torrent/99",
     )
     orch = MagicMock(spec=GrabOrchestrator)
-    orch.search.return_value = SearchVerdict(
-        disposition="not_found", outcome="no_matching_episode", found=0, raw_results=(pack,)
-    )
+    orch.search.side_effect = [
+        SearchVerdict(disposition="not_found", outcome="no_matching_episode", found=0),
+        SearchVerdict(disposition="available", outcome="available", found=1, chosen=pack),
+    ]
     bus = MagicMock()
 
     _service(store, orch, bus).run_search()

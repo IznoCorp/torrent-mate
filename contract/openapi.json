@@ -12278,6 +12278,10 @@
             "$ref": "#/components/schemas/RatioCost",
             "description": "what taking that release added to the account's counted download, fixed at the grab; left out when no grab recorded it"
           },
+          "wholeSeason": {
+            "$ref": "#/components/schemas/WholeSeason",
+            "description": "the engine asked the whole season because nothing gave some of its episodes alone; the card says so until it is filed; left out otherwise, and for a season a person or the detection asked whole"
+          },
           "closure": {
             "oneOf": [
               {
@@ -17079,6 +17083,36 @@
           "uploadedBytes"
         ]
       },
+      "WholeSeason": {
+        "type": "object",
+        "description": "why the engine asked a season whole, recorded when it did",
+        "properties": {
+          "episodes": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "the episodes nothing gave alone, for which it was asked"
+          },
+          "aired": {
+            "type": "integer",
+            "description": "how many episodes the season has"
+          },
+          "held": {
+            "type": "integer",
+            "description": "how many of them the library held when it was asked"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "description": "the pack's size; left out before a pack is found, or when its tracker stated none"
+          }
+        },
+        "required": [
+          "aired",
+          "episodes",
+          "held"
+        ]
+      },
       "RatioCost": {
         "type": "object",
         "description": "WHAT TAKING ONE RELEASE ADDS TO THE ACCOUNT'S COUNTED DOWNLOAD, computed from what its tracker stated: its size times the share of it the tracker counts. Shown and recorded only: nothing prefers, refuses or stops a download by it",
@@ -20791,6 +20825,7 @@
           "step.scrape.episodes_not_renamed",
           "step.scrape.episodes_unmatched",
           "step.scrape.episode_coverage_unknown",
+          "step.scrape.names_another",
           "step.scrape.medium_gone",
           "step.scrape.folder_unreadable",
           "step.scrape.folder_removed",

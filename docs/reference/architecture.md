@@ -432,9 +432,18 @@ acquisition lane (`personalscraper grab` runs the same code by hand).
 gates (tier interval, 30-day cutoff) → `claim_for_search` → resolve the quality profile → search the trackers → hard
 filters → dedup → rank → persist the verdict (`available` or `pending`). It never touches the torrent
 client. An episode searched twice in vain (nothing found, or every release of it refused) asks its season once per pass:
-a usable pack turns the request into the season's, and reopens a season that had been split into its episodes, unless
-the library holds more than half of it, one of its episodes is under way, a person's own pick for it still awaits their
-answer, or the pack is one it already took (by its hash, or by its release name where the tracker publishes none).
+a pack that search takes, under the profile and the cost limits, turns the request into the season's; one merely seen
+among the episode's answers proves nothing. A season the library holds more than half of is asked so only for an episode
+requested thirty days ago (the cadence's cutoff): until then it may still come by itself, and the pack brings the
+others again. A library that cannot be read asks no season so. The pass records why on the season's row as it asks it
+(`wanted.season_reason_json`: the episodes searched in vain, how many of the season were held), and the card says that and
+the pack's size; the detection and a person's ask record nothing, and a person asking an open season clears it. A season that had been split into its episodes is reopened
+the same way, unless one of its episodes is under way, a person's own pick for it still awaits their answer, or the pack
+is one it already took (by its hash, or by its release name where the tracker publishes none).
+
+An episode the provider lists with no date holds its season unfinished while the show runs. Once the provider says the
+show ended it is a hole in the catalogue (`domain.seasons_on_a_break`): the season is asked whole on its dated episodes,
+and the undated one is never asked. A season with no dated episode at all is not asked by the detection.
 
 **Grab pass** (`AcquisitionService.run`): read the `available` rows → cutoff gate only (no cadence, no attempts cap)
 → claim → search again → resolve the best candidate's source (fetch the `.torrent`) → write the intent and the seeding

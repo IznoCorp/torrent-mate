@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from personalscraper.acquire.domain import SeasonReason
 from personalscraper.acquire.ratio_cost import RatioCost
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.tunnels.model import (
@@ -28,6 +29,7 @@ from personalscraper.app.tunnels.read_model import (
     StageState,
     StageWait,
     StagingBuckets,
+    WholeSeason,
 )
 from personalscraper.dispatch.filing_progress import FilingProgress, FilingState
 from personalscraper.http_v1.models.cards import LiftedBlockModel, QueueCardModel
@@ -474,3 +476,19 @@ def test_a_card_says_what_its_release_cost_and_nothing_when_no_grab_recorded_it(
     assert "releaseCost" not in QueueCardModel.from_card(_card()).model_dump(
         by_alias=True, mode="json", exclude_unset=True
     )
+
+
+@pytest.mark.parametrize(
+    ("size", "said"),
+    [
+        (None, {"episodes": [21], "aired": 22, "held": 20}),
+        (48, {"episodes": [21], "aired": 22, "held": 20, "sizeBytes": 48}),
+    ],
+)
+def test_a_card_says_what_its_whole_season_is_taken_for(size: int | None, said: dict[str, object]) -> None:
+    """The size is left out before a pack is found, and the whole fact off any other card."""
+    card = _card(whole_season=WholeSeason(SeasonReason((21,), 22, 20), size))
+    body = QueueCardModel.from_card(card).model_dump(by_alias=True, mode="json", exclude_unset=True)
+
+    assert body["wholeSeason"] == said
+    assert "wholeSeason" not in QueueCardModel.from_card(_card()).model_dump(by_alias=True, exclude_unset=True)

@@ -33,14 +33,18 @@ SEEDED = [(1, 1, "Seeded one", "2026-01-01"), (2, 1, "Seeded two", "2026-02-01")
 class _Provider:
     """A fake chain provider: details with the given seasons, episodes per season (or an error)."""
 
-    def __init__(self, name: str, seasons: dict[int, list[tuple[int, str]] | Exception]) -> None:
+    def __init__(
+        self, name: str, seasons: dict[int, list[tuple[int, str]] | Exception], *, status: str | None = None
+    ) -> None:
         self.provider_name = name
         self._seasons = seasons
+        self._status = status
         self.calls: list[tuple[str, object]] = []
 
     def get_tv(self, provider_id: object) -> SimpleNamespace:
         self.calls.append(("get_tv", provider_id))
-        return SimpleNamespace(seasons=[SimpleNamespace(season_number=n) for n in self._seasons], series_status=None)
+        seasons = [SimpleNamespace(season_number=n) for n in self._seasons]
+        return SimpleNamespace(seasons=seasons, series_status=self._status)
 
     def get_episodes(self, provider_id: str, season: int) -> list[SimpleNamespace]:
         self.calls.append(("get_episodes", (provider_id, season)))
