@@ -315,6 +315,9 @@ local title (« Rome » in « Les Secrets de Rome ») is not certain for that.
 
 - **The year** decides between the holders of one title: the stated year or one year off scores 1.0, a film of another
   year or with no year 0.75, a show begun before the stated year 0.87 (a release states a season's year too).
+  The search goes five years around the stated one; for a season above the first that no show of that year
+  has, it goes back to any show of the title whose season TVDB dates that year (`Top.Chef.2025.S16E01`, a show of 2010),
+  and that show is taken without a question.
 - **Namesakes** (`_score_results`, `outvotes`): a film a year off gives way to the one of the exact year when that one
   has as many votes; one of the same year gives way when it is unknown beside it (40 votes at least, twenty times the
   other's). With no year stated, a better known film whose title holds the local one stands level with it. TVDB gives no votes: a

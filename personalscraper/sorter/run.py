@@ -24,6 +24,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
 from personalscraper.logger import get_logger
 from personalscraper.models import SortResult, StepReport
+from personalscraper.namesakes import ids_agree, ids_contradict
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.pipeline_protocol import record
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode, staging_relative
@@ -71,6 +72,39 @@ def provenance_type_hint(provenance: "StagingProvenanceWriter") -> Callable[[Pat
         return None
 
     return _hint
+
+
+def provenance_other_work(provenance: "StagingProvenanceWriter") -> Callable[[Path, Path], str | None]:
+    """Build the sorter's reading of whether an item and a staged folder were grabbed for two works.
+
+    Two shows of one title whose releases state no year are told apart by nothing else (« Scrubs » of 2001 and of 2026,
+    both followed). An item or a folder no grab is recorded of says nothing, and its name decides.
+
+    Args:
+        provenance: The advisory provenance registry (its ``refs_under`` read).
+
+    Returns:
+        A lookup giving, for an item and a folder of two works, the item's own mark (« tvdb-76156 »); ``""`` when both
+        were grabbed for one work; ``None`` when nothing says.
+    """
+
+    def _other(item: Path, folder: Path) -> str | None:
+        try:
+            ours, theirs = provenance.refs_under(str(item)), provenance.refs_under(str(folder))
+        except Exception as exc:  # noqa: BLE001 — advisory: a failed read leaves the name to decide
+            log.warning("sort_provenance_ref_failed", name=item.name, error=str(exc))
+            return None
+        if len(ours) != 1 or not theirs:
+            return None
+        own = next(iter(ours))
+        if all(ids_agree(own, one) for one in theirs):
+            return ""
+        if not all(ids_contradict(own, one) for one in theirs):
+            return None
+        named = (("tvdb", own.tvdb_id), ("tmdb", own.tmdb_id), ("imdb", own.imdb_id))
+        return next(f"{provider}-{value}" for provider, value in named if value is not None)
+
+    return _other
 
 
 def media_root_for(destination: Path, staging_dir: Path) -> Path:
@@ -173,7 +207,13 @@ def run_sort(
         return StepReport(name="sort")
 
     cleaner = NameCleaner()
-    sorter = Sorter(config=config, cleaner=cleaner, dry_run=dry_run, destruction=destruction)
+    sorter = Sorter(
+        config=config,
+        cleaner=cleaner,
+        dry_run=dry_run,
+        destruction=destruction,
+        other_work=None if provenance is None else provenance_other_work(provenance),
+    )
 
     # Seed-pure sort guard (opt-in): genuinely exclude the completed torrents the
     # triage leaves alone from the sort. Guarded by config.sort.verify_seed_pure and the
@@ -301,7 +341,13 @@ def sort_one(
     staging_dir = config.paths.staging_dir
     # Sandbox guard (a no-op in prod): a tunnel bypasses run_sort's, so the kernel judges its item.
     assert_all_within_sandbox(config, staging_dir, item)
-    sorter = Sorter(config=config, cleaner=NameCleaner(), dry_run=dry_run, destruction=destruction)
+    sorter = Sorter(
+        config=config,
+        cleaner=NameCleaner(),
+        dry_run=dry_run,
+        destruction=destruction,
+        other_work=None if provenance is None else provenance_other_work(provenance),
+    )
     event_bus.emit(ItemProgressed(step="sort", item=item.name, status="started"))
     # The kind the item's grab recorded types it before its name does, as ``run_sort`` does for a batch.
     known_type = provenance_type_hint(provenance)(item) if provenance is not None else None
