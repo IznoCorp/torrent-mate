@@ -384,21 +384,25 @@ the application, while it is kept.
   answered them, and its index is the one of the day it stopped. Started at once, it would search for each medium v1 filed
   and download it a second time, on the account's ratio.
   1. Stop v1: `pm2 delete` of `torrentmate-autodeploy`, `torrentmate-supervisor` and `torrentmate-app`.
-  2. `personalscraper reprise --back --since <date>`, in v1's environment: it adds to the previous version's ingest tracker
-     the hashes v1 ingested since the switchover, after making a copy, and writes nothing else. Without it the previous
-     version would ingest again what v1 filed.
-  3. The previous version's full index, in a shell that names nothing of v1's:
+  2. `personalscraper reprise --from <v0 data> --back --since <date>`, in v1's environment: it adds to the previous
+     version's ingest tracker the hashes v1 ingested since the switchover, after making a copy, and writes nothing else.
+     Without it the previous version would ingest again what v1 filed.
+  3. The previous version's index, **both commands**, in a new shell that names nothing of v1's:
 
      ```bash
-     cd ~/deploy/torrentmate
-     env -u PERSONALSCRAPER_ENV -u PERSONALSCRAPER_ENV_FILE PERSONALSCRAPER_CONFIG=~/.torrentmate/config \
-       ~/deploy/torrentmate-venv/bin/personalscraper library-index --mode full --no-budget
+     cd ~/deploy/torrentmate && export PERSONALSCRAPER_CONFIG=~/.torrentmate/config
+     ~/deploy/torrentmate-venv/bin/personalscraper library-index --mode full --no-budget
+     ~/deploy/torrentmate-venv/bin/personalscraper library-relink --apply
      ```
 
-     5 to 7 minutes (391 to 397 seconds, its last five weekly ones). Its own cron runs on Mondays only.
+     5 to 7 minutes for the first (391 to 397 seconds, its last five weekly ones), seconds for the second. The first finds the
+     files and ties them to no film or episode, so the previous version still asks for them: played on a copy on 2026-12-30,
+     it asked for an episode v1 had filed after the index alone, and closed it as owned after the relink. No cron of its own
+     runs the relink.
   4. **The check**: `~/deploy/torrentmate-app-venv/bin/python ~/deploy/torrentmate-app/scripts/way_back_check.py --v0-data
      <v0 data>`. It reads the stores and writes nothing. Green, it says how many films and episodes it compared. Red, it names
-     each medium the previous version would ask for again: an index that has not run, or a release v1 took and has not filed.
+     each medium the previous version would ask for again: an index or a relink that has not run, or a release v1 took and
+     has not filed.
   5. A release still on its way has no request and no file the previous version could know: start v1's two apps again, let it
      be filed, and take the steps again from 1. **While the check is red, no cron of the previous version starts.**
   6. [Start the previous version again](#starting-the-previous-version-again). Its own poller is **never** started again: it

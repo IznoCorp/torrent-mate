@@ -440,7 +440,8 @@ def verify(args: argparse.Namespace) -> int:
         ok = read == one.staging
         wrong += not ok
         wanted = "" if ok else f", expected {_shown(one.staging, read)}"
-        print(f"{'✓' if ok else '✗'} {one.key}: {_shown(read, one.staging)}{wanted}")
+        # Read back as carried, a list has nothing of its own to show against the preprod's: production's former one tells.
+        print(f"{'✓' if ok else '✗'} {one.key}: {_shown(read, one.prod if ok else one.staging)}{wanted}")
     print(f"{len(carried) - wrong} of {len(carried)} keys carried are in {args.prod}")
 
     config, _ = validate_candidate(args.prod, {})

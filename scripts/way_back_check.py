@@ -5,8 +5,8 @@ The last gesture before v0's crons start (docs/reference/operations.md, « The w
     ~/deploy/torrentmate-app-venv/bin/python scripts/way_back_check.py --v0-data <v0 data>
 
 v0 kept its requests open while v1 answered them, and its index of the library is the one of the day it stopped: its
-next search closes a request only when that index holds the medium. Until v0's full index has run, it would take again
-each release v1 took, which costs the account its ratio. This reads the four stores, writes nothing, and says:
+next search closes a request only when that index ties a file to the medium. Until v0's ``library-index --mode full`` and
+its ``library-relink --apply`` have BOTH run, it would take again each release v1 took, which costs the account its ratio. This reads the four stores, writes nothing, and says:
 
 - what v1 grabbed and its library does not hold yet: v0 has no way to know it is on its way;
 - each film and episode v1's library holds, of what v0 asks for or follows, that v0's index does not.
@@ -173,7 +173,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     for line in waited:
         print(f"✗ {line}: let v1 file it first")
     for line in lacking:
-        print(f"✗ {line}: v0's full index has not run since")
+        print(f"✗ {line}: v0's full index, then its relink, have not both run since")
     if not waited and not lacking:
         print(
             f"✓ v0 follows or asks for {len(asked)} media; its index holds the {held} films and episodes v1 has of them"

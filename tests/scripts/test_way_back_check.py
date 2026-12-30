@@ -120,7 +120,20 @@ def test_an_episode_v1_filed_stops_v0_until_its_index_ran(
         versions.file(versions.v0, deleted=True)
     status, lines = versions.check(capsys)
     assert status == 1
-    assert lines == ["✗ Nebula: v1's library holds S01E02, v0's index does not: v0's full index has not run since"]
+    assert len(lines) == 1
+    assert lines[0].startswith("✗ Nebula: v1's library holds S01E02, v0's index does not")
+    assert "relink" in lines[0]
+
+
+def test_a_file_v0_knows_but_ties_to_nothing_stops_it(versions: Versions, capsys: pytest.CaptureFixture[str]) -> None:
+    """What v0's full index leaves until its relink: the file is live and its episode is not owned."""
+    versions.ask(versions.v0, "pending")
+    versions.file(versions.v1)
+    versions.file(versions.v0)
+    conn = versions.libraries[versions.v0].conn
+    conn.execute("UPDATE media_file SET release_id = NULL WHERE id = (SELECT MAX(id) FROM media_file)")
+    conn.commit()
+    assert versions.check(capsys)[0] == 1
 
 
 def test_a_film_v1_filed_stops_v0(versions: Versions, capsys: pytest.CaptureFixture[str]) -> None:
