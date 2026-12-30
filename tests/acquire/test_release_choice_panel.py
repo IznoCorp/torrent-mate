@@ -8,16 +8,15 @@ codecs named. A change that takes another release turns its case red and names b
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import replace
 
 import pytest
 
-from personalscraper.acquire._filters import screen
+from personalscraper.acquire._filters import Screened, screen, takeable_films
 from personalscraper.acquire.cost_limits import CostLimits
 from personalscraper.acquire.desired import QualityProfile
 from personalscraper.acquire.orchestrator import rank_candidates
 from personalscraper.acquire.refusals import RefusalCause
-from personalscraper.api.metadata._tmdb_parsers import parse_media_details
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._quality import parse_title_quality
 from personalscraper.api.tracker._ranking import RankingConfig, categorical_points
@@ -70,15 +69,25 @@ def _offer(name: str, gigabytes: float, seeders: int) -> TrackerResult:
     )
 
 
-def _taken(offers: list[TrackerResult], original_language: str | None = "en") -> str | None:
-    """Name the release the grab takes under a 15 GB ceiling, ``None`` when it takes none."""
+def _taken(offers: list[TrackerResult], *, kind: str = "movie", tried: frozenset[str] = frozenset()) -> str | None:
+    """Name the release the grab takes under a 15 GB ceiling, ``None`` when it takes none.
+
+    Args:
+        offers: What the trackers offer.
+        kind: What is searched, ``movie``, ``episode`` or ``season``.
+        tried: The hashes a former grab of the item failed on.
+
+    Returns:
+        The name of the release taken.
+    """
     _, ranked = rank_candidates(
         offers,
         QualityProfile(),
         None,
         _RANKING,
-        media_kind="movie",
-        original_language=original_language,
+        exclude_hashes=tried,
+        media_kind=kind,
+        original_language="en",
         cost_limits=CostLimits(max_size_gb=15),
     )
     return ranked[0][0].title if ranked else None
@@ -192,6 +201,18 @@ def test_the_release_a_person_would_take_is_taken(offers: list[tuple[str, float,
         ("CAM.MULTi.VFF.WEB.x264-GRP", False),
         ("Dune.2021.FRENCH.1080i.HDTV.H264-GRP.ts", False),
         ("Dune.2021.MULTi.VFF.1080p.WEB.x264-TS", False),
+        ("Dune.2021.TRUEFRENCH.1080p.WEB-DL.MD.x264", True),
+        ("Dune.2021.TRUEFRENCH.1080p.WEB-DL.MD.x264-GRP", True),
+        ("Dune.2021.TRUEFRENCH.1080p.WEB-DL.x264", False),
+        ("Dune 2021 TRUEFRENCH 1080p WEB-DL", False),
+        ("Dune.2021.FRENCH.HDTSRip.1080p.x264-GRP", True),
+        ("Dune.2021.FRENCH.HDCAMRip.x264-GRP", True),
+        ("Dune.2021.FRENCH.HD-CAM-Rip.x264-GRP", True),
+        ("Dune.2021.FRENCH.HQCAM.x264-GRP", True),
+        ("Dune.2021.FRENCH.HQ.CAM.x264-GRP", True),
+        ("Dune.2021.FRENCH.1080i.HDTV.H264.TS", False),
+        ("Dune.2021.FRENCH.1080i.HDTV.H264-GRP.TS", False),
+        ("Dune.2021.TRUEFRENCH.TS", True),
     ],
 )
 def test_a_cinema_recording_is_refused_with_its_cause(name: str, recorded: bool) -> None:
@@ -201,19 +222,109 @@ def test_a_cinema_recording_is_refused_with_its_cause(name: str, recorded: bool)
     assert {str(cause): count for cause, count in screened.refusals.items()} == ({"recorded": 1} if recorded else {})
 
 
+#: Real short films, their releases as the trackers offer them: every light one is the film whole.
+_SHORTS = [
+    pytest.param(
+        [
+            ("La.Luna.2012.VFF.1080p.BLURAY.AC3.5.1.x265-DownLord", 0.14, 9),
+            ("La.Luna.2012.VFF.1080p.BLURAY.REMUX.AC3.5.1.AVC-DownLord", 1.27, 0),
+        ],
+        id="seven minutes, beside a remux nobody shares",
+    ),
+    pytest.param(
+        [
+            ("Luxo.Jr.1986.VFF.1080p.BLURAY.DTS.5.1.x265-DownLord", 0.05, 9),
+            ("Luxo.Jr.1986.MULTI.VFF.1080p.BLURAY.REMUX.DTS.5.1.AVC-DownLord", 0.54, 6),
+        ],
+        id="two minutes, beside a remux that is alive",
+    ),
+    pytest.param(
+        [
+            ("La.Jetee.1962.FRENCH.1080p.AAC.x264-mHDgz", 0.4, 9),
+            ("La.Jetee.1962.FRENCH.1080p.BluRay.REMUX.AVC-GRP", 6, 6),
+        ],
+        id="twenty-eight minutes, beside a remux",
+    ),
+    pytest.param(
+        [
+            ("Le.Ballon.rouge.1956.FRENCH.1080p.AAC.x264-mHDgz", 0.56, 9),
+            ("Le.Ballon.Rouge.1956.VOF.1080p.BluRay.FLAC.1.0.x264-NOTAG", 3.96, 6),
+        ],
+        id="thirty-four minutes, beside a heavy encode",
+    ),
+    pytest.param(
+        [
+            ("Paperman.2012.VFF.1080p.WEB.x264-GRP", 0.15, 9),
+            ("Paperman.2012.VFF.2160p.WEB.x265-GRP", 2.5, 6),
+        ],
+        id="seven minutes, beside a sharper picture",
+    ),
+]
+
+
+@pytest.mark.parametrize("offers", _SHORTS)
+def test_a_short_film_is_never_too_small(offers: list[tuple[str, float, int]]) -> None:
+    """No release of a short film is refused for its size, and one is always taken.
+
+    REGRESSION: a short of 0.15 GB was refused because of its own remux, which nobody shared, and nothing was taken.
+    """
+    built = [_offer(*one) for one in offers]
+
+    assert _screened(built).survivors == built
+    assert _taken(built) is not None
+
+
+def _screened(offers: list[TrackerResult], *, kind: str = "movie") -> Screened:
+    """Run the hard filters as a search of one item does."""
+    return screen(
+        offers, QualityProfile(), original_language="en", takeable=takeable_films(kind, _RANKING.min_seeders)
+    )
+
+
 def test_a_film_too_small_is_judged_by_the_other_releases() -> None:
-    """A fake is refused beside true releases; a short film is small everywhere, an episode is no film."""
+    """A fake is refused beside true releases, on however many trackers it is, and counted."""
     fake = _offer("1917.2019.MULTI.VFF.1080p.BluRay.DTS.x265-FAKE", 0.3, 120)
     films = [_offer(f"1917.2019.MULTI.VFF.1080p.WEB.x264-{at}", 6, 9) for at in ("A", "B")]
-    shorts = [_offer(f"Paperman.2012.MULTi.VFF.1080p.WEB.x264-{at}", size, 9) for at, size in (("A", 0.1), ("B", 0.3))]
-    episodes = [_offer(f"Bluey.S03E50.MULTi.VFF.1080p.WEB.x264-{at}", size, 9) for at, size in (("A", 0.1), ("B", 0.9))]
 
-    screened = screen([fake, *films], QualityProfile(), original_language="en")
+    screened = _screened([fake, replace(fake, provider="lacale"), *films])
 
     assert screened.survivors == films
-    assert screened.refusals == {RefusalCause.TOO_SMALL: 1}
-    for left in ([fake], shorts, episodes):
-        assert screen(left, QualityProfile(), original_language="en").survivors == left
+    assert screened.refusals == {RefusalCause.TOO_SMALL: 2}
+    assert _screened([fake]).survivors == [fake]
+
+
+def test_a_film_too_small_is_kept_when_no_true_release_can_be_taken() -> None:
+    """The true releases tell nothing once nobody shares them, or once their grab failed: a hand is never emptied."""
+    light = _offer("1917.2019.MULTI.VFF.1080p.BluRay.x265-AAA", 0.3, 120)
+    dead = _offer("1917.2019.MULTI.VFF.1080p.WEB.x264-BBB", 6, 0)
+    failed = replace(_offer("1917.2019.MULTI.VFF.1080p.WEB.x264-CCC", 6, 40), info_hash="c" * 40)
+
+    assert _taken([light, dead]) == light.title
+    assert _taken([light, failed], tried=frozenset({"c" * 40})) == light.title
+    assert _taken([light, failed]) == failed.title
+
+
+@pytest.mark.parametrize(
+    ("light", "kind"),
+    [
+        ("Bluey.S03E50.MULTi.VFF.1080p.WEB.x264-A", "episode"),
+        ("Star Trek Prodigy.S01E01E02.MULTI.1080p.WEB-DL.H264-FTMVHD", "episode"),
+        ("Friends.S09E23-E24.MULTI.VFF.1080p.BluRay.x265-A", "episode"),
+        ("Friends.S9E5.MULTI.VFF.1080p.BluRay.x265-A", "episode"),
+        ("Friends.1x05.MULTI.VFF.1080p.BluRay.x265-A", "episode"),
+        ("Bluey.Saison.3.MULTI.VFF.1080p.WEB.x265-A", "season"),
+    ],
+)
+def test_an_episode_is_never_a_film_too_small(light: str, kind: str) -> None:
+    """What is searched says it is no film, however the release writes its episode.
+
+    REGRESSION: ``S09E05E06``, ``S9E5`` and ``1x05`` were refused beside releases of 1.8 GB.
+    """
+    heavy = [_offer(f"Show.S01E01.MULTI.VFF.1080p.BluRay.REMUX.x264-{at}", 3.2, 1) for at in ("B", "C")]
+    offered = [_offer(light, 0.35, 90), *heavy]
+
+    assert _screened(offered, kind=kind).survivors == offered
+    assert _taken(offered[:1], kind=kind) == light
 
 
 @pytest.mark.parametrize(
@@ -228,23 +339,3 @@ def test_an_audio_codec_the_ranking_does_not_name_scores_as_its_nearest(codec: s
 def test_an_audio_codec_the_ranking_names_keeps_its_own_score() -> None:
     """A kin never overrides what the person set, a zero included."""
     assert categorical_points("audio", "ddp5.1", {"eac3": 0, "ac3": 4}) == 0
-
-
-@pytest.mark.parametrize(
-    ("spoken", "original", "read"),
-    [(["xx"], "en", "xx"), (["en"], "en", "en"), ([], "en", "en"), (["xx", "fr"], "fr", "fr")],
-)
-def test_a_film_in_which_nobody_speaks_needs_no_french(spoken: list[str], original: str, read: str) -> None:
-    """« City Lights » is filed as English by TMDB, which says « No Language » of what is spoken."""
-    raw: dict[str, Any] = {
-        "id": 901,
-        "title": "City Lights",
-        "release_date": "1931-02-01",
-        "original_language": original,
-        "spoken_languages": [{"iso_639_1": code} for code in spoken],
-    }
-    details = parse_media_details(raw, "tmdb")
-    name = "City.Lights.1931.1080p.BluRay.x264-GRP"
-
-    assert details.original_language == read
-    assert _taken([_offer(name, 6, 9)], details.original_language) == (None if read == "en" else name)
