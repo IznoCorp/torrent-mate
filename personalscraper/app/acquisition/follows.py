@@ -38,6 +38,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import TYPE_CHECKING, Literal, Protocol
 
+from personalscraper.acquire.catalogue import joined_identity
 from personalscraper.acquire.desired import (
     ProfileOverride,
     accepts_subtitles,
@@ -824,15 +825,13 @@ class FollowService:
     def _identity(self, key: AcquisitionKey, kind: FollowKind) -> MediaRef:
         """The ids a follow is written under: the key's, and those the library holds the show by.
 
-        A follow is polled under its TVDB id, else its TMDB id, and the library reads the show under its own:
-        written under the one id a screen named, the two would read two catalogues.
-
         Args:
             key: The medium's key.
             kind: Its kind.
 
         Returns:
-            The key's ref, widened for a show the library holds; the key's alone when the library cannot say.
+            :func:`~personalscraper.acquire.catalogue.joined_identity` over the library's show; the key's ref
+            when the library cannot say.
         """
         ref = key.ref()
         if kind != "show" or self._shows is None:
@@ -842,13 +841,7 @@ class FollowService:
         except AppUnavailable:
             log.warning("app.follows.library_identity_unread", media_ref=str(ref), exc_info=True)
             return ref
-        if held is None:
-            return ref
-        return MediaRef(
-            tvdb_id=ref.tvdb_id or held.ref.tvdb_id,
-            tmdb_id=ref.tmdb_id or held.ref.tmdb_id,
-            imdb_id=ref.imdb_id or held.ref.imdb_id,
-        )
+        return ref if held is None else joined_identity(ref, [(held.canonical_provider, held.ref)])
 
     def _refuse_whole(self, key: AcquisitionKey, kind: FollowKind, title: str, until: float) -> None:
         """Refuse the follow of a show that would leave by itself at once, instead of making it vanish.

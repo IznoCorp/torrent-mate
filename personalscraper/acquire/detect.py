@@ -24,13 +24,14 @@ the injected bus. Never imports triage packages.
 
 from __future__ import annotations
 
-from contextlib import nullcontext
+import sqlite3
+from contextlib import closing, nullcontext
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Protocol, cast
 
 from personalscraper.acquire.airing import REASON_SEASON_UNREAD, poll_catalog
-from personalscraper.acquire.catalogue import CatalogueEpisode, follow_keys
+from personalscraper.acquire.catalogue import CatalogueEpisode, follow_keys, learn_library_ids
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedItem, WantedKind, seasons_on_a_break
 from personalscraper.acquire.events import FilmAcquired, SeasonAbsorbedEpisodes, WantedEnqueued
 from personalscraper.acquire.film_release import film_release_of
@@ -398,6 +399,17 @@ class DetectService:
         self._config = config
         self._season_recovery = SeasonRecovery(store)
 
+    def _learn_library_ids(self) -> None:
+        """Complete the follows with the ids the library knows their shows by, before any of them is polled.
+
+        Fail-soft: a library that cannot be read leaves the rows as they are.
+        """
+        try:
+            with closing(sqlite3.connect(f"file:{self._config.indexer.db_path}?mode=ro", uri=True)) as index:
+                learn_library_ids(self._store.follow, index)
+        except Exception as exc:  # noqa: BLE001 — the pass polls with the ids the rows hold
+            log.warning("acquire.detect.library_ids_unread", error=str(exc))
+
     def run(
         self,
         *,
@@ -422,6 +434,8 @@ class DetectService:
             A :class:`DetectResult` — ``NO_ACTIVE`` / ``NO_MATCH`` (empty
             actions) or ``OK`` with the per-item actions and counts.
         """
+        if not dry_run:
+            self._learn_library_ids()
         active = self._store.follow.list_active()
         # A one-off request (DESIGN O-2 A) is polled for its aired cache and series status and
         # never enqueued: it is no follow, and its season wanted row is its whole work.

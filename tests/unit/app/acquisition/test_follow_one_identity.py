@@ -30,7 +30,9 @@ def world(tmp_path: Path) -> Iterator[FollowWorld]:
         The world.
     """
     built = FollowWorld(tmp_path)
-    built.shows.shows = {"tmdb:579000": HeldShow(title="Show", year=2019, ref=LIBRARY, owned=frozenset())}
+    built.shows.shows = {
+        "tmdb:579000": HeldShow(title="Show", year=2019, ref=LIBRARY, owned=frozenset(), canonical_provider="tvdb")
+    }
     try:
         yield built
     finally:
@@ -56,7 +58,9 @@ def test_a_removed_follow_that_comes_back_learns_the_librarys_ids(world: FollowW
     (row,) = world.store.follow.list_all()
     assert row.id is not None
     world.follows.remove(actor(ALICE), ASKED)
-    world.shows.shows = {"tmdb:579000": HeldShow(title="Show", year=2019, ref=LIBRARY, owned=frozenset())}
+    world.shows.shows = {
+        "tmdb:579000": HeldShow(title="Show", year=2019, ref=LIBRARY, owned=frozenset(), canonical_provider="tvdb")
+    }
 
     world.follows.create(actor(ALICE), ASKED, title="Show", kind="show", year=2019)
 

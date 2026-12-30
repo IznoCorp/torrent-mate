@@ -103,12 +103,14 @@ class HeldShow:
         year: Its year, ``None`` when unknown.
         ref: Every provider id the library knows it by.
         owned: The pairs the library holds live files of.
+        canonical_provider: The provider the library numbers it by.
     """
 
     title: str
     year: int | None
     ref: MediaRef
     owned: frozenset[tuple[int, int]]
+    canonical_provider: str | None = None
 
 
 class HeldShows(Protocol):
@@ -165,6 +167,7 @@ class IndexedShows:
         for row in shows:
             owned |= self._view.owned_pairs(row)
         return HeldShow(
+            canonical_provider=held.canonical_provider,
             title=held.title,
             year=held.year,
             ref=held_ref,

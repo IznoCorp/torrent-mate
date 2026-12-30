@@ -254,12 +254,15 @@ def test_an_announced_episode_the_provider_withdraws_is_no_shorter_reading(store
     assert [(s, e) for s, e, _t, _d in _cache(store, fid)] == [(1, 1)]
 
 
-def test_a_shorter_reading_replaces_a_cache_no_reading_has_matched_for_a_week(store: ConcreteAcquireStore) -> None:
-    """A provider correction is believed in the end: a cache a week without a reading as long gives way."""
+def test_a_shorter_reading_replaces_the_cache_once_a_later_one_confirms_it(store: ConcreteAcquireStore) -> None:
+    """A provider correction is believed in the end: said again a week later, however old the cache is."""
     fid = _follow_seeded(store, MediaRef(tvdb_id=468000))
-    seed_aired(store, fid, SEEDED, now=int(time.time()) - 8 * 86_400)
+    seed_aired(store, fid, SEEDED, now=int(time.time()) - 30 * 86_400)
     tvdb = _Provider("tvdb", {1: [(1, "2026-01-01")]})
 
+    _detect(store, _registry(tvdb))
+    assert _cache(store, fid) == [(s, e, t, d) for s, e, t, d in SEEDED]
+    store.follow._conn.execute("UPDATE catalogue_show SET shorter_at = shorter_at - 8 * 86400")  # a week passes
     _detect(store, _registry(tvdb))
 
     assert [(s, e) for s, e, _t, _d in _cache(store, fid)] == [(1, 1)]

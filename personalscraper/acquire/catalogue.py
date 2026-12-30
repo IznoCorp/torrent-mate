@@ -30,7 +30,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from math import ceil
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, cast
 
 from personalscraper._fs_utils import name_variants
 from personalscraper.acquire._store_rows import _media_ref_from_json
@@ -44,11 +44,12 @@ from personalscraper.acquire.store import (
 )
 from personalscraper.api.metadata._base import EpisodeInfo, MediaDetails
 from personalscraper.api.metadata.title_mode import TitleMode, title_mode
+from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite import apply_migrations, connect_read_only, db_lock, open_db
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from personalscraper.core.identity import MediaRef
+    from personalscraper.acquire._ports import FollowSubStore
 
 log = get_logger("acquire.catalogue")
 
@@ -62,8 +63,7 @@ _CONTINUING_AFTER_S = 7 * 86400.0
 ENDED_AFTER_S = 30 * 86400.0
 #: Over how many runs of the daily refresh the ended shows are spread.
 _ENDED_SHARE = 30
-#: How long a reading shorter than the stored one is refused: past it, the provider's shorter catalogue
-#: is a correction and not a truncated answer.
+#: How long after a reading shorter than the stored one a second one must say the same before it is believed.
 _SHORTER_READING_GRACE_S = 7 * 86_400
 _PROVIDERS = ("tvdb", "tmdb")
 
@@ -156,6 +156,91 @@ def follow_keys(media_ref: MediaRef) -> list[tuple[str, str]]:
     """
     ids = (("tvdb", media_ref.tvdb_id), ("tmdb", media_ref.tmdb_id))
     return [(provider, str(value)) for provider, value in ids if value]
+
+
+def joined_identity(ref: MediaRef, held: Sequence[tuple[str | None, MediaRef]]) -> MediaRef:
+    """The ids a followed show goes by, those of the library's show sharing one of them added: ONE show, one key.
+
+    A follow is polled under its TVDB id, else its TMDB id; the library reads a show under its canonical
+    provider. Matched by a common id, never by a title. Nothing is added on a doubt: two library rows that
+    disagree, an id the two sides give differently, or a library that does not number the show by TVDB (the
+    follow would then leave the library's numbering instead of joining it).
+
+    Args:
+        ref: The follow's ids.
+        held: The library's shows, each with its canonical provider and its ids.
+
+    Returns:
+        *ref*, widened with the library's ids, or as it was.
+    """
+    ids = (ref.tvdb_id, ref.tmdb_id, ref.imdb_id)
+    found: list[set[object]] = [{one} if one is not None else set() for one in ids]
+    matched = False
+    for canonical, other in held:
+        theirs = (other.tvdb_id, other.tmdb_id, other.imdb_id)
+        if not any(mine is not None and mine == their for mine, their in zip(ids, theirs, strict=True)):
+            continue
+        if canonical != "tvdb" or other.tvdb_id is None:
+            return ref
+        matched = True
+        for known, their in zip(found, theirs, strict=True):
+            if their is not None:
+                known.add(their)
+    if not matched or any(len(known) > 1 for known in found):
+        return ref
+    tvdb, tmdb, imdb = (next(iter(known), None) for known in found)
+    return replace(
+        ref, tvdb_id=cast("int | None", tvdb), tmdb_id=cast("int | None", tmdb), imdb_id=cast("str | None", imdb)
+    )
+
+
+def learn_library_ids(follows: FollowSubStore, index_conn: sqlite3.Connection) -> int:
+    """Write on each followed show the ids the library knows it by (:func:`joined_identity`); idempotent.
+
+    Run by the application when the library may have learnt a show: at a filing and at each detection pass. A row
+    is left alone when another row already holds one of the ids it would take: two follows of one show are not
+    made into two follows of one key.
+
+    Args:
+        follows: The follows' store.
+        index_conn: An open connection to ``library.db`` (read only).
+
+    Returns:
+        How many rows were completed.
+    """
+    held: list[tuple[str | None, MediaRef]] = []
+    for canonical, raw in index_conn.execute(
+        "SELECT canonical_provider, external_ids_json FROM media_item WHERE kind = 'show'"
+    ):
+        try:
+            blob = json.loads(raw or "{}")
+            ids = {name: (blob.get(name) or {}).get("series_id") for name in ("tvdb", "tmdb", "imdb")}
+            if any(ids.values()):
+                tvdb, tmdb = (int(str(ids[name])) if ids[name] else None for name in ("tvdb", "tmdb"))
+                held.append((canonical, MediaRef(tvdb_id=tvdb, tmdb_id=tmdb, imdb_id=ids["imdb"] or None)))
+        except (ValueError, AttributeError):
+            continue  # a row whose ids cannot be read names no show
+    rows = [row for row in follows.list_all() if row.kind == "show" and row.id is not None]
+    learnt = 0
+    for row in rows:
+        ref = joined_identity(row.media_ref, held)
+        if ref == row.media_ref:
+            continue
+        taken = any(
+            other.id != row.id
+            and (
+                (ref.tvdb_id is not None and other.media_ref.tvdb_id == ref.tvdb_id)
+                or (ref.tmdb_id is not None and other.media_ref.tmdb_id == ref.tmdb_id)
+            )
+            for other in rows
+        )
+        if taken:
+            log.warning("acquire.catalogue.identity_held_twice", followed_id=row.id)
+            continue
+        follows.learn_ids(int(row.id or 0), ref)
+        log.info("acquire.catalogue.identity_learnt", followed_id=row.id)
+        learnt += 1
+    return learnt
 
 
 class CatalogueReadOnlyError(RuntimeError):
@@ -319,9 +404,10 @@ class CatalogueStore:
 
         A reading never takes away what is known: with no episode, or with fewer aired episodes than the stored
         one, the stored episodes stay as they are. A provider that truncates an answer raises nothing, and the
-        engine opens asks from this list. A real correction is believed in the end: stored episodes no reading has
-        matched for :data:`_SHORTER_READING_GRACE_S` give way. A status the provider does not name never blanks a
-        known one.
+        engine opens asks from this list. A real correction is believed once a second reading, made at least
+        :data:`_SHORTER_READING_GRACE_S` after the first, lacks none of the episodes it would erase but those
+        the first one lacked; a whole answer in between cancels the first. A status the provider does not name
+        never blanks a known one.
 
         Args:
             provider: ``"tvdb"`` or ``"tmdb"``.
@@ -340,23 +426,31 @@ class CatalogueStore:
         key = (provider, provider_id)
         with self._write_tx(conn):
             row = conn.execute(
-                "SELECT status, fetched_at FROM catalogue_show WHERE provider = ? AND provider_id = ?", key
+                "SELECT status, fetched_at, shorter_dropped, shorter_at FROM catalogue_show "
+                "WHERE provider = ? AND provider_id = ?",
+                key,
             ).fetchone()
-            stored_status, stored_at = (row[0], row[1]) if row is not None else (None, None)
+            stored_status, stored_at, pending, pending_at = tuple(row) if row is not None else (None,) * 4
             said = status if status is not None else stored_status
             stored = self._stored(conn, key)
             listed = list(episodes)
             if not specials_read:
                 listed += [one for one in stored if one.season < 1]
-            if stored_at is not None and self._shorter(
+            if stored_at is not None and not self._believed(
+                conn,
                 key,
                 with_aired_by(stored_status, stored),
                 with_aired_by(said, listed),
-                age=fetched_at - stored_at,
+                pending=(pending, pending_at),
+                fetched_at=fetched_at,
                 today=today or date.fromtimestamp(fetched_at),
             ):
+                # The attempt is recorded, the reading's date left alone: ``due`` waits on the one, the other
+                # still says how old the stored episodes are.
                 conn.execute(
-                    "UPDATE catalogue_show SET status = ? WHERE provider = ? AND provider_id = ?", (said, *key)
+                    "UPDATE catalogue_show SET status = ?, last_attempt_at = ?, failures = 0 "
+                    "WHERE provider = ? AND provider_id = ?",
+                    (said, fetched_at, *key),
                 )
                 return False
             listed.sort(key=lambda one: (one.season, one.episode))
@@ -364,48 +458,62 @@ class CatalogueStore:
         return True
 
     @staticmethod
-    def _shorter(
+    def _believed(
+        conn: sqlite3.Connection,
         key: tuple[str, str],
         stored: Sequence[CatalogueEpisode],
         read: Sequence[CatalogueEpisode],
         *,
-        age: float,
+        pending: tuple[str | None, float | None],
+        fetched_at: float,
         today: date,
     ) -> bool:
-        """Say whether a reading holds fewer aired episodes than the stored one, which then stays.
+        """Say whether a reading may replace the stored one, noting a shorter one that waits for a second.
 
         Only episodes aired by the reading's day are counted: an announced episode a provider withdraws or
         un-dates is a correction, and must not hold back the rest of the reading.
 
         Args:
-            key: ``(provider, provider_id)``, for the log.
+            conn: The open connection, in the writing transaction.
+            key: ``(provider, provider_id)``.
             stored: The stored episodes, their aired-by day said.
             read: The reading, its aired-by day said.
-            age: Seconds between the stored reading and this one.
+            pending: The aired episodes a waiting shorter reading lacked (JSON), and when it was made.
+            fetched_at: Unix time of this reading.
             today: The day « aired » is judged against.
 
         Returns:
-            ``True`` when the stored episodes must stay.
+            ``False`` when the stored episodes must stay.
         """
         known = [one for one in stored if one.season >= 1]
         if known and not any(one.season >= 1 for one in read):
             log.warning("acquire.catalogue.empty_reading_kept", provider=key[0], provider_id=key[1])
-            return True
+            return False
         # A SHOW THAT RUNS AGAIN loses the undated episodes it was given while it was over: no truncation.
         undated = any(one.air_date is None and one.aired(today) for one in read if one.season >= 1)
-        before = sum(1 for one in known if one.aired(today) and (undated or one.air_date is not None))
-        after = sum(1 for one in read if one.season >= 1 and one.aired(today))
-        if after >= before:
-            return False
-        kept = age < _SHORTER_READING_GRACE_S
+        before = {
+            (one.season, one.episode) for one in known if one.aired(today) and (undated or one.air_date is not None)
+        }
+        after = {(one.season, one.episode) for one in read if one.season >= 1 and one.aired(today)}
+        if len(after) >= len(before):
+            return True
+        dropped = before - after
+        waiting = {(season, episode) for season, episode in json.loads(pending[0] or "[]")}
+        repeated = bool(waiting) and dropped <= waiting
+        believed = repeated and fetched_at - (pending[1] or 0) >= _SHORTER_READING_GRACE_S
+        if not repeated:
+            conn.execute(
+                "UPDATE catalogue_show SET shorter_dropped = ?, shorter_at = ? WHERE provider = ? AND provider_id = ?",
+                (json.dumps(sorted(dropped)), fetched_at, *key),
+            )
         log.warning(
-            "acquire.catalogue.shorter_reading_kept" if kept else "acquire.catalogue.shorter_reading_taken",
+            "acquire.catalogue.shorter_reading_taken" if believed else "acquire.catalogue.shorter_reading_kept",
             provider=key[0],
             provider_id=key[1],
-            cached=before,
-            read=after,
+            cached=len(before),
+            read=len(after),
         )
-        return kept
+        return believed
 
     def note_status(self, provider: str, provider_id: str, status: str | None) -> None:
         """Keep a show's production status from an answer that brings no episode list.
@@ -602,7 +710,7 @@ class CatalogueStore:
         doubt, not closure) and was fetched more than ``continuing_after_s`` ago. An
         ended show may come back: it is due again after :data:`ENDED_AFTER_S`, a
         thirtieth of the ended shows at most in one run. A
-        show whose last attempt failed waits ``continuing_after_s`` from that
+        show whose last attempt failed, or brought an answer that was not taken, waits ``continuing_after_s`` from that
         attempt, whatever it was.
 
         Args:
@@ -640,6 +748,11 @@ class CatalogueStore:
             if failures:
                 if now - last_attempt_at > continuing_after_s:
                     failing.append((last_attempt_at, key))
+            elif last_attempt_at > fetched_at:
+                # Its last answer was not taken: asked again after the period, whatever its status, and never
+                # ahead of the others until then. A shorter reading is confirmed by that next one.
+                if now - last_attempt_at >= continuing_after_s:
+                    stale.append((last_attempt_at, key))
             elif series_has_ended(status) and n_episodes:
                 ended_shows += 1
                 if now - fetched_at > ENDED_AFTER_S:

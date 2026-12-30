@@ -557,3 +557,18 @@ class TestAnUnreadableTitleNeverStopsTheCatalogue:
 
         with pytest.raises(ProviderTitleUnreadableError, match=f"series/{UNREADABLE_ID}"):
             client.get_tv(UNREADABLE_ID)
+
+
+def test_a_kept_reading_waits_and_leaves_the_next_run_to_another_show(store: CatalogueStore) -> None:
+    """An ended show whose answer is refused is not asked again the next day, ahead of every other."""
+    store.replace_show("tvdb", "1", "Ended", [_ep(1, 1, "2020-01-01")], NOW - 100 * DAY)
+    store.replace_show("tvdb", "2", "Ended", [_ep(1, 1, "2020-01-01")], NOW - 90 * DAY)
+    tvdb = FakeClient({"1": ("Ended", {}), "2": ("Ended", {1: [(1, "ok", "2020-01-01")]})})
+    index = _index([("tvdb", {"tvdb": "1"}), ("tvdb", {"tvdb": "2"})])
+
+    for day in (0, 1):
+        refresh_catalogue(store, index, ProviderClients(tvdb=tvdb, tmdb=None), now=NOW + day * DAY, max_shows=10)
+
+    assert tvdb.calls == ["1", "2"]
+    assert store.fetched_at("tvdb", "1") == NOW - 100 * DAY
+    assert store.due(NOW + 7 * DAY) == [("tvdb", "1")]

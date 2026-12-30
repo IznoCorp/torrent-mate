@@ -248,3 +248,25 @@ def test_a_sheet_reread_writes_what_it_reads_and_a_failure_changes_nothing(
     assert len(catalogue.episodes("tvdb", "468000") or []) == (2 if fails else 3)
     assert (sqlite3.connect(tmp_path / "acquire.db").execute(rows).fetchall() == before) is fails
     catalogue.close()
+
+
+def test_a_shorter_reading_is_believed_only_once_a_second_one_confirms_it(tmp_path: Path) -> None:
+    """A provider that truncates one answer about an ended show erases nothing, however old the stored reading."""
+    ref = MediaRef(tvdb_id=468000)
+    truncated: Reading = ("Ended", {1: [(1, PAST)]})
+    day, start = 86_400, 2_000_000_000  # a real date: « aired » is judged on the reading's day
+    catalogue = CatalogueStore(tmp_path / "acquire.db")
+
+    def held() -> int:
+        return len(catalogue.episodes("tvdb", "468000") or [])
+
+    _refresh(tmp_path, ref, OVER_UNTIL_NOW, start)
+    _refresh(tmp_path, ref, truncated, start + 31 * day)
+    assert held() == 2
+    assert catalogue.due(start + 38 * day) == [("tvdb", "468000")]
+    _refresh(tmp_path, ref, OVER_UNTIL_NOW, start + 38 * day)
+    _refresh(tmp_path, ref, truncated, start + 70 * day)
+    assert held() == 2  # the whole answer in between cancelled the first short one
+    _refresh(tmp_path, ref, truncated, start + 77 * day)
+    assert held() == 1
+    catalogue.close()

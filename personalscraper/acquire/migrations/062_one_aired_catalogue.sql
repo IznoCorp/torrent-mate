@@ -14,6 +14,9 @@
 BEGIN TRANSACTION;
 
 ALTER TABLE catalogue_show ADD COLUMN undated_seasons TEXT NOT NULL DEFAULT '[]';
+-- A shorter reading waiting for a second one: the aired episodes it lacked, and when it was made.
+ALTER TABLE catalogue_show ADD COLUMN shorter_dropped TEXT;
+ALTER TABLE catalogue_show ADD COLUMN shorter_at REAL;
 
 UPDATE catalogue_show SET undated_seasons = (
     SELECT json_group_array(season) FROM (
