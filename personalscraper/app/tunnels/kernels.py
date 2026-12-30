@@ -64,6 +64,7 @@ from personalscraper.app.tunnels.folder_mark import (
     interrupted_marks,
 )
 from personalscraper.app.tunnels.model import (
+    ENDED_STATES,
     BlockDetails,
     BlockReason,
     ClosureReason,
@@ -77,7 +78,6 @@ from personalscraper.app.tunnels.model import (
     Tunnel,
     TunnelId,
     TunnelKind,
-    TunnelState,
     UnjudgedRelease,
 )
 from personalscraper.app.tunnels.remarks import add_remarks, keep_remarks, keep_trailer_remark
@@ -152,8 +152,6 @@ log = get_logger("app.tunnels.kernels")
 #: How long a correction waits for an act that holds the folder or what is kept apart of it, before it stands back.
 CORRECTION_WAIT_S: Final = 30.0
 
-#: The states of a tunnel that has ended: it shares no folder any more.
-_ENDED: Final = frozenset({TunnelState.DONE, TunnelState.CLOSED})
 
 #: The dispatch actions that filed the medium.
 _FILED: Final = frozenset({"moved", "replaced", "merged"})
@@ -2344,9 +2342,9 @@ class EngineKernels:
             return {}, own
         open_here = self.filings.on_staging_path(tunnel.staging_path)
         there = Path(tunnel.staging_path).is_dir()  # gone once a filing that was cut had begun to remove it
-        sharing = {other.id: other for other in open_here if other.state not in _ENDED or other.holds_set_aside} | {
-            tunnel.id: tunnel
-        }
+        sharing = {
+            other.id: other for other in open_here if other.state not in ENDED_STATES or other.holds_set_aside
+        } | {tunnel.id: tunnel}
         brought: dict[tuple[int, int], EpisodeOwner] = {}
         candidates = [own]
         for other in sharing.values():

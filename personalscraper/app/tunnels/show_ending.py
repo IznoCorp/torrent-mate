@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES
 from personalscraper.acquire.events import SeriesUnfollowed
 from personalscraper.app.acquisition.states import aired_when_over
-from personalscraper.app.tunnels.model import Rung, RungState, TunnelKind, TunnelState
+from personalscraper.app.tunnels.model import OPEN_STATES, Rung, RungState, TunnelKind, TunnelState
 from personalscraper.conf.plex_scope import library_settings
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.indexer.library_view import LibraryIndex
@@ -56,7 +56,6 @@ _CATALOGUE_FRESH_S: Final = 2 * 86_400
 
 _ASK_KINDS: Final[tuple[WantedKind, ...]] = ("episode", "season")
 
-_OPEN: Final = frozenset({TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED})
 
 #: Each journey still open or that filed its medium, and how its last Plex check went.
 _JOURNEYS_SQL: Final = """
@@ -331,7 +330,7 @@ class EndedShows:
         if not self._app_db.is_file():
             return None
         with closing(connect_read_only(self._app_db)) as conn:
-            rows = conn.execute(_JOURNEYS_SQL, (Rung.PLEX.value, *(state.value for state in _OPEN))).fetchall()
+            rows = conn.execute(_JOURNEYS_SQL, (Rung.PLEX.value, *(state.value for state in OPEN_STATES))).fetchall()
         keys = {f"{provider}:{value}" for provider, value in _ids(show.media_ref).items()}
         # A journey of no known kind counts too: its key may be a film's, and it then only asks Plex.
         own = [
@@ -339,7 +338,7 @@ class EndedShows:
             for followed_id, key, kind, state, check in rows
             if followed_id == show.id or (key in keys and kind != TunnelKind.MOVIE)
         ]
-        if any(state in _OPEN for _, state, _ in own):
+        if any(state in OPEN_STATES for _, state, _ in own):
             return False
         checked = all(
             kind is not None and state == TunnelState.DONE and check == RungState.DONE for kind, state, check in own

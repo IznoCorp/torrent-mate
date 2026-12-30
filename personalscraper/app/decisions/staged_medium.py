@@ -28,7 +28,7 @@ from pathlib import Path, PurePosixPath
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
 from personalscraper.app.library.identity import Provider
-from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, RungState, Tunnel, TunnelState
+from personalscraper.app.tunnels.model import MOVING_STATES, BlockReason, Resumes, Rung, RungState, Tunnel, TunnelState
 from personalscraper.app.tunnels.read_model import StagedFolderFacts, staged_card_journeys, staging_media_id
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.core.decision_port import ReleasedFolder
@@ -230,7 +230,7 @@ def _on_its_way(tunnel: Tunnel) -> bool:
     Returns:
         Whether it will; ``False`` for one refused, given up or ended.
     """
-    if tunnel.state in (TunnelState.QUEUED, TunnelState.RUNNING):
+    if tunnel.state in MOVING_STATES:
         return True
     reason = tunnel.block_reason if tunnel.state is TunnelState.BLOCKED else None
     return reason is not None and (reason is BlockReason.IDENTITY_PENDING or reason.resumes is Resumes.AUTO)

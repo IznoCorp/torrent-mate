@@ -48,7 +48,15 @@ from os import PathLike
 from pathlib import Path, PurePath, PurePosixPath
 from typing import TYPE_CHECKING, Final, Protocol
 
-from personalscraper.acquire.cadence import OUTAGE_OUTCOMES
+from personalscraper.acquire.cadence import (
+    ALL_FILTERED,
+    CONCLUDED_OUTCOMES,
+    KEPT_OUTCOMES,
+    KEY_REFUSED_OUTCOME,
+    NOT_FOUND_OUTCOMES,
+    OUTAGE_OUTCOMES,
+    REFUSAL_OUTCOMES,
+)
 from personalscraper.acquire.domain import held_pick_of, was_searched
 from personalscraper.acquire.download_readings import DownloadStanding
 from personalscraper.acquire.refusals import SearchRefusals
@@ -60,6 +68,9 @@ from personalscraper.app.acquisition.states import derive_episode_state
 from personalscraper.app.notifications.to_handle import WaitingItem
 from personalscraper.app.tunnels.blocks import step_reason_kept
 from personalscraper.app.tunnels.model import (
+    ENDED_STATES,
+    MOVING_STATES,
+    OPEN_STATES,
     BlockDetails,
     BlockReason,
     ClosureReason,
@@ -728,8 +739,8 @@ class Card:
         series: Its folder sits in a show's directory: a series even where ``kind`` is unknown.
         poster: Its acquisition's poster, ``None`` when none is known.
         found_nothing: Its last search concluded and nothing is being grabbed: no release is there yet
-            (:data:`_NOT_FOUND_OUTCOMES`), or releases exist and the profile rejects them all
-            (:data:`_FILTERED_OUTCOME`). The ladder stands on « cherché » either way, never on the rung it has
+            (:data:`NOT_FOUND_OUTCOMES`), or releases exist and the profile rejects them all
+            (:data:`ALL_FILTERED`). The ladder stands on « cherché » either way, never on the rung it has
             not reached.
         all_filtered: The second case alone: releases exist, none passes the profile. The card says so in words
             apart from a search that found nothing, and the row stays in « À traiter » (the auditor's ruling
@@ -874,12 +885,6 @@ _STANDING: Final = frozenset({StageState.NOW, StageState.WAITING, StageState.BLO
 
 #: The states of a rung a tunnel stands on while it moves: running, or waiting its turn.
 _MOVING: Final = frozenset({StageState.NOW, StageState.WAITING})
-
-#: The tunnel states still on their way.
-_OPEN: Final = frozenset({TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED})
-
-#: The tunnel states at their end: no rung runs again.
-_ENDED: Final = frozenset({TunnelState.CLOSED, TunnelState.DONE})
 
 #: The rungs from which a staged medium is filed and waits its Plex check.
 _SETTLED_RUNGS: Final = frozenset({Rung.PLEX})
@@ -1129,7 +1134,7 @@ def staged_card_journeys(
         owning = owner if owner is not None and not owner.filed and owner.folder_left_at is None else None
         if media_id in carried:
             # Only an open tunnel's card is served.
-            if owning is not None and owning.state in _OPEN:
+            if owning is not None and owning.state in OPEN_STATES:
                 named[media_id] = owning.id
             continue
         closed = held.get(media_id)
@@ -1197,7 +1202,7 @@ def _stands_on(tunnel: Tunnel) -> Rung | None:
         waiting its turn, between two rungs); ``None`` for a tunnel on none.
     """
     last = tunnel.rungs[-1] if tunnel.rungs else None
-    if tunnel.rung is None or tunnel.state not in (TunnelState.QUEUED, TunnelState.RUNNING) or last is None:
+    if tunnel.rung is None or tunnel.state not in MOVING_STATES or last is None:
         return tunnel.rung
     if last.rung is not tunnel.rung or last.state is not RungState.DONE or last.left_at is None:
         return tunnel.rung
@@ -1507,7 +1512,7 @@ def watch_refusal(tunnel: Tunnel | None, ingested: Callable[[], bool], grabbed_a
             return None if own else _ALREADY_TAKEN
         if tunnel.state is TunnelState.CLOSED and tunnel.closure_reason is ClosureReason.SUPERSEDED:
             return _SUPERSEDED
-        if tunnel.state in _OPEN:
+        if tunnel.state in OPEN_STATES:
             return None
     return _ALREADY_TAKEN if ingested() else None
 
@@ -1529,29 +1534,8 @@ _BUCKET_OF_STATE: Final = {
     "absorbed": _Bucket.IN_FLIGHT,
 }
 
-#: The verdicts of a search that concluded no release is there yet: the next search lifts them, no
-#: intervention does, so a ``pending`` row carrying one is no block (row 393) — and nothing is in motion
-#: for it either: it is in none of the queue's buckets, and its follow says it (row 611).
-_NOT_FOUND_OUTCOMES: Final = frozenset({"no_candidates", "no_matching_episode", "no_matching_season"})
-
-#: The verdict of a search that found releases and whose profile rejected them all. Unlike
-#: :data:`_NOT_FOUND_OUTCOMES` it stays a block, in « À traiter » (the auditor's ruling of 2026-12-22): only a
-#: new profile or a conforming release lifts it. Nothing is being grabbed either, so its card says « cherché ».
-_FILTERED_OUTCOME: Final = "all_filtered"
 #: How long a follow's own request waits before its refused releases are told: the French ones come days later.
 _REFUSED_AFTER_S: Final = 2 * 24 * 3600
-
-#: The outcomes of a search that stored what refused its releases (the follow's reading, row 857): every release
-#: failed the profile or a cost limit, or the swarm was dead.
-_REFUSAL_OUTCOMES: Final = frozenset(
-    {_FILTERED_OUTCOME, "no_candidates", "no_matching_episode", "no_matching_season", "no_seeders"}
-)
-#: The verdicts of a search that chose a release: the search pass's, and the grab's own.
-_CHOSEN_OUTCOMES: Final = frozenset({"available", _GRABBED})
-
-#: The verdict of a search every tracker refused for the identifier it gave: no wait repairs it, the
-#: trackers' settings do. Its row is blocked, and its card says why ([888]).
-_KEY_REFUSED_OUTCOME: Final = "tracker_auth"
 
 #: The block detail naming the tracker an outage is of (``BlockDetails``).
 _TRACKER: Final = "tracker"
@@ -1617,7 +1601,7 @@ def _choice_stages(searched: Stage, grabbed: Stage, acquisitions: Sequence[Acqui
     """
     names: dict[bool, set[str]] = {True: set(), False: set()}
     for one in acquisitions:
-        if one.last_search_refusals is not None and one.last_search_outcome in _CHOSEN_OUTCOMES:
+        if one.last_search_refusals is not None and one.last_search_outcome in KEPT_OUTCOMES:
             names[one.last_search_outcome == _GRABBED].update(one.last_search_refusals.unanswered_trackers)
     return (
         replace(searched, unanswered_trackers=tuple(sorted(names[False]))),
@@ -1672,7 +1656,7 @@ def _bucket_of(acquisition: Acquisition, down: Sequence[TrackerDown] = ()) -> _B
     ownership as the follow reads it: a row ``searching`` reads its last verdict, as the follow does (row 891).
     ``to_grab`` is takeable; ``unverified`` (never searched), ``acquiring`` and ``absorbed`` are in flight; an
     owned film or episode (``in_library``) is in none: its follow says « À jour ». A ``pending`` row whose search
-    found no release (:data:`_NOT_FOUND_OUTCOMES`) is in none: nothing is in flight for it (« En vol » holds what
+    found no release (:data:`NOT_FOUND_OUTCOMES`) is in none: nothing is in flight for it (« En vol » holds what
     moves, the auditor's ruling on row 611), and the next search lifts it, no intervention does. Nor is a row
     whose search did not conclude (``no_seeders``, ``search_api_error``, an outage over) while no search runs
     and no tracker that does not answer holds it (row 892); a current outage's row stays in flight, its reason
@@ -1706,7 +1690,7 @@ def _bucket_of(acquisition: Acquisition, down: Sequence[TrackerDown] = ()) -> _B
         last_search_outcome=acquisition.last_search_outcome,
         last_search_found=acquisition.last_search_found,
     )
-    if state == "pending" and acquisition.last_search_outcome in _NOT_FOUND_OUTCOMES:
+    if state == "pending" and acquisition.last_search_outcome in NOT_FOUND_OUTCOMES:
         return unmoving
     inconclusive = state == "unverified" and acquisition.last_search_outcome is not None
     if inconclusive and acquisition.status != _SEARCHING and not _held_by(acquisition, down):
@@ -1988,7 +1972,9 @@ class CardReads:
         Returns:
             The cards the reader may see, by bucket; and how many of them wait on each tracker down.
         """
-        carried = {tunnel.wanted_id for tunnel in tunnels if tunnel.state in _OPEN and tunnel.wanted_id is not None}
+        carried = {
+            tunnel.wanted_id for tunnel in tunnels if tunnel.state in OPEN_STATES and tunnel.wanted_id is not None
+        }
         aside = _said_aside(tunnels, left_as_is)
         # A torrent some tunnel holds, in any state, is that tunnel's: open, it draws its own card; done, it is
         # filed; closed, it is abandoned. None of them is a fallen-back season on its way (row 627).
@@ -2151,7 +2137,7 @@ class CardReads:
         folder_of = {self._media_id(folder.path): folder for folder in staged}
         owners = staged_owners(tunnels, folder_of, self._staging_root)
         for tunnel in tunnels:
-            if tunnel.staging_path is None or tunnel.state not in _OPEN:
+            if tunnel.staging_path is None or tunnel.state not in OPEN_STATES:
                 continue
             # A filed tunnel's medium left the staging: a folder at its old name is not its own.
             lent = folder_of.get(self._media_id(tunnel.staging_path)) if tunnel.carries_staged_folder else None
@@ -2800,7 +2786,7 @@ class CardReads:
             replace(_carrying(LadderRung.SHELVED, steps, self._kept_newer(tunnel)), filing=self._filing_of(tunnel)),
             _laid(LadderRung.VERIFIED, tunnel, _VERIFIED),
         )
-        if tunnel.state in _ENDED:
+        if tunnel.state in ENDED_STATES:
             # An ended journey goes no further: what it never reached will not come (row 866). A closed one keeps
             # the rung it stopped on, the first not reached, where its card stands; the sheet words it not applicable.
             stop = next((at for at, stage in enumerate(ladder) if stage.state not in _PASSED_OR_NEVER), None)
@@ -2846,7 +2832,7 @@ class CardReads:
         """
         if tunnel.waiting and tunnel.rung is Rung.SCRAPE:
             return True
-        moving = tunnel.state in (TunnelState.QUEUED, TunnelState.RUNNING)
+        moving = tunnel.state in MOVING_STATES
         return moving and self._medium_waits is not None and self._medium_waits(tunnel.id)
 
     def _kept_newer(self, tunnel: Tunnel) -> tuple[FilingUnit, ...]:
@@ -2917,7 +2903,7 @@ class CardReads:
         concluded = acquisition.status == _PENDING and not acquisition.search_under_way
         # The releases kept for a person's pick outlive a search that concluded nothing, and so does why.
         kept = acquisition.last_search_refusals is not None and acquisition.last_search_refusals.leaves_a_pick
-        refused = concluded and (acquisition.last_search_outcome in _REFUSAL_OUTCOMES or kept)
+        refused = concluded and (acquisition.last_search_outcome in REFUSAL_OUTCOMES or kept)
         return Card(
             journey_id=None,
             title=acquisition.title,
@@ -2936,8 +2922,8 @@ class CardReads:
             whole_season=acquisition.whole_season,
             wanted_id=acquisition.wanted_id,
             poster=acquisition.poster,
-            found_nothing=concluded and acquisition.last_search_outcome in _NOT_FOUND_OUTCOMES | {_FILTERED_OUTCOME},
-            all_filtered=concluded and acquisition.last_search_outcome == _FILTERED_OUTCOME,
+            found_nothing=concluded and acquisition.last_search_outcome in CONCLUDED_OUTCOMES,
+            all_filtered=concluded and acquisition.last_search_outcome == ALL_FILTERED,
             next_search_at=None if acquisition.search_under_way else acquisition.next_search_at,
             # A FILM NOT OUT YET (row 813), said while its row still waits on a search.
             release_date=acquisition.release_date if acquisition.status == _PENDING else None,
@@ -2952,7 +2938,7 @@ class CardReads:
             search_refusals=acquisition.last_search_refusals if refused else None,
             searched_at=int(acquisition.last_search_at) if refused and acquisition.last_search_at else None,
             search_queued=acquisition.status == _PENDING and acquisition.search_queued,
-            tracker_key_refused=concluded and acquisition.last_search_outcome == _KEY_REFUSED_OUTCOME,
+            tracker_key_refused=concluded and acquisition.last_search_outcome == KEY_REFUSED_OUTCOME,
         )
 
     @staticmethod
@@ -2967,7 +2953,7 @@ class CardReads:
             The tunnel, or ``None`` when none carried it.
         """
         own = [tunnel for tunnel in tunnels if tunnel.wanted_id == wanted_id]
-        current = [tunnel for tunnel in own if tunnel.state in _OPEN]
+        current = [tunnel for tunnel in own if tunnel.state in OPEN_STATES]
         chosen = current or own
         return chosen[-1] if chosen else None
 
