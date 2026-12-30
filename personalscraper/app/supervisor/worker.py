@@ -835,6 +835,31 @@ def _open_tunnel_events(config: Config) -> Iterator[EventBus]:
             publisher.close()
 
 
+def _block_failed(request: RunRequest, context: TunnelRunContext, failure: Exception) -> None:
+    """Block the tunnel of a request that failed outside its kernels, unless a store was only busy.
+
+    A busy store is nothing for a person to decide: the tunnel stays on its way, and the supervisor starts its
+    request again, for a while, then blocks it itself.
+
+    Args:
+        request: The failed request.
+        context: Its tunnel's store, data directory and bus (no kernel is run).
+        failure: What it raised.
+    """
+    from personalscraper.app.tunnels.model import TunnelId  # noqa: PLC0415 — the tunnels load only for a tunnel
+    from personalscraper.app.tunnels.steps import block_failed_execution  # noqa: PLC0415
+    from personalscraper.core.sqlite import is_busy  # noqa: PLC0415
+
+    job = request.tunnel_job
+    if is_busy(failure):
+        log.warning("worker.tunnel_store_busy", uid=request.uid, tunnel_id=job.tunnel_id, error=str(failure))
+        return
+    try:
+        block_failed_execution(TunnelId(job.tunnel_id), context, action=job.action, error=failure)
+    except Exception:
+        log.exception("worker.tunnel_block_failed", uid=request.uid, tunnel_id=job.tunnel_id)
+
+
 def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener = _open_tunnel_events) -> TunnelBody:
     """Make the body that runs a tunnel request through the rung runner, over the kernels *opener* opens.
 
@@ -871,7 +896,8 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
                 dies of the signal. One landing while a filing is not yet saved on the tunnel is raised
                 once it is, or once the dispatch's outcome is.
             Exception: What failed outside the kernels (the boundary, a save), after the tunnel was
-                blocked ``step_error`` on the rung it was due to run; the worker exits
+                blocked ``step_error`` on the rung it was due to run, or left on its way when a store was
+                only busy (the supervisor starts it again, for a while); the worker exits
                 :data:`FAILED_EXIT`.
         """
         from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the tunnels load only for one
@@ -883,7 +909,6 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
         from personalscraper.app.tunnels.steps import (  # noqa: PLC0415
             TunnelRunContext,
             TunnelRunOutcome,
-            block_failed_execution,
             run_tunnel,
         )
         from personalscraper.dispatch.filing_signal import listening_for_filed  # noqa: PLC0415
@@ -955,10 +980,7 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
             except Exception as exc:
                 # Failed outside a kernel (the boundary, a save): the tunnel is blocked, never left in limbo.
                 switch.hold()
-                try:
-                    block_failed_execution(tunnel_id, blank, action=job.action, error=exc)
-                except Exception:
-                    log.exception("worker.tunnel_block_failed", uid=request.uid, tunnel_id=job.tunnel_id)
+                _block_failed(request, blank, exc)
                 switch.filing_settled()
                 raise
         log.info("worker.tunnel_ran", uid=request.uid, tunnel_id=job.tunnel_id, outcome=outcome)
