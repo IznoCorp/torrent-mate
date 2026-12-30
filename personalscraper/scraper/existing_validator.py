@@ -146,7 +146,7 @@ _RESIDUAL_SHEET = "not the medium's own sheet"
 
 
 def lacks_background(folder: Path) -> bool:
-    """Whether a medium's folder holds no real background, under any name (``landscape``, ``fanart``).
+    """Whether a medium's folder holds no real background, under any name (``fanart``, ``landscape``).
 
     Args:
         folder: It.
@@ -534,7 +534,7 @@ class ExistingValidatorMixin:
     def _check_missing_movie_artwork(self, movie_dir: Path, title: str) -> list[str]:
         """List the essential artwork a movie directory has no real image of.
 
-        Checks poster and landscape only (the two files required by
+        Checks poster and background only (the two files required by
         the fast-skip gate in _has_unscraped_items).
 
         Args:
@@ -549,13 +549,13 @@ class ExistingValidatorMixin:
         if image_state(movie_dir / poster).replaceable:
             missing.append(poster)
         if lacks_background(movie_dir):
-            missing.append(self.patterns.format("movie_landscape", Title=title))
+            missing.append(self.patterns.background)
         return missing
 
     def _check_missing_tvshow_artwork(self, show_dir: Path) -> list[str]:
         """List the essential artwork a TV show directory has no real image of.
 
-        Checks show-level poster/landscape and season posters for seasons
+        Checks show-level poster/background and season posters for seasons
         already present on disk.
 
         Args:
@@ -568,7 +568,7 @@ class ExistingValidatorMixin:
         if image_state(show_dir / self.patterns.tvshow_poster).replaceable:
             missing.append(self.patterns.tvshow_poster)
         if lacks_background(show_dir):
-            missing.append(self.patterns.tvshow_landscape)
+            missing.append(self.patterns.background)
         for season_dir in show_dir.iterdir():
             season_num = season_number_from_dir(season_dir.name) if season_dir.is_dir() else None
             if season_num is None:

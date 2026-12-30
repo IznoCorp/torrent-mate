@@ -179,6 +179,25 @@ def parse_language(name: str) -> str | None:
     return next((token for token in LANGUAGE_PRIORITY if token in found), None)
 
 
+#: The marks that say a MULTI holds the French dubbing of France: VF2 is both dubbings.
+_FRANCE_DUB: Final = frozenset({"VFF", "VF2", "VOF", "TRUEFRENCH"})
+
+
+def dub_of_multi(name: str) -> str:
+    """Say which French a MULTI holds, when its name tells (« MULTI.VFQ » has the dubbing of Quebec alone).
+
+    Args:
+        name: The name of a release whose best mark is MULTI.
+
+    Returns:
+        ``VFF`` as soon as the dubbing of France is stated, ``VFQ`` when that of Quebec alone is, else ``MULTI``.
+    """
+    marks = language_marks(name)
+    if marks & _FRANCE_DUB:
+        return "VFF"
+    return "VFQ" if "VFQ" in marks else "MULTI"
+
+
 #: The words by which a release names a language other than French and English, French of Canada aside.
 _FOREIGN_WORDS: Final = frozenset(
     {
@@ -272,6 +291,7 @@ __all__ = [
     "LANGUAGE_PRIORITY",
     "TRACKER_LABELS",
     "AudioTier",
+    "dub_of_multi",
     "label_text",
     "label_tier",
     "language_marks",
