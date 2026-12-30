@@ -148,24 +148,43 @@ class OnItsWay:
         self._app_db = app_db
         self._acquire_db = acquire_db
         self._asked = asked
+        self._asked_unread = False
 
     def read(self) -> Coming:
         """Read what is on its way now.
 
         Returns:
             It; nothing when a database is absent or cannot be read (logged): the figures then say missing what may
-            be coming, and the queue still says what it carries.
+            be coming, and the queue still says what it carries. The seasons asked unread, what is taken stands.
         """
         try:
             taken = self.taken_now()
-            asked: dict[str, set[Unit]] = {}
-            for keys, number in self._asked():
-                for key in keys:
-                    asked.setdefault(key, set()).add((number, None))
-            return replace(taken, asked={key: frozenset(held) for key, held in asked.items()})
         except sqlite3.Error:
             log.warning("app.tunnels.on_its_way_unreadable", exc_info=True)
             return NOTHING_COMING
+        return replace(taken, asked=self._asked_now())
+
+    def _asked_now(self) -> Mapping[str, frozenset[Unit]]:
+        """Read the seasons asked whole: what fails here costs no screen its answer.
+
+        Returns:
+            Them by show key; none when ``acquire.db`` is absent, or when they cannot be read (logged once, until
+            they are read again).
+        """
+        if not self._acquire_db.is_file():
+            return {}
+        asked: dict[str, set[Unit]] = {}
+        try:
+            for keys, number in self._asked():
+                for key in keys:
+                    asked.setdefault(key, set()).add((number, None))
+        except Exception:
+            if not self._asked_unread:
+                log.warning("app.tunnels.asked_seasons_unreadable", exc_info=True)
+            self._asked_unread = True
+            return {}
+        self._asked_unread = False
+        return {key: frozenset(held) for key, held in asked.items()}
 
     def taken_now(self) -> Coming:
         """Read what a release or a journey brings, for a season's ask: unread, it would take a second release.

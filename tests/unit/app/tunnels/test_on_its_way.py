@@ -106,6 +106,23 @@ def test_a_season_whose_search_found_nothing_is_missing_again(world: FollowWorld
     assert _figures(world) == (0, 0)
 
 
+def test_the_seasons_asked_unread_leave_what_is_taken_and_are_logged_once(
+    world: FollowWorld, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Whatever stops that part, the season downloading stays on its way, and the log says it once."""
+    _ask(world, "grabbed")
+
+    def unread() -> list[tuple[frozenset[str], int]]:
+        """Fail, as an unreadable queue does."""
+        raise ValueError("unreadable")
+
+    reader = OnItsWay(app_db=tmp_path / "app.db", acquire_db=world.acquire_db, asked=unread)
+    with caplog.at_level("WARNING"):
+        read = [reader.read().of({"tvdb": 81189}) for _ in range(3)]
+    assert read == [frozenset({(3, None)})] * 3
+    assert caplog.text.count("asked_seasons_unreadable") == 1
+
+
 def test_a_paused_follows_ask_brings_nothing(world: FollowWorld) -> None:
     """No pass takes a paused follow's row: its season stays missing."""
     world.season_row(1, 3)

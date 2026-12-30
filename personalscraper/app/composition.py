@@ -1847,7 +1847,7 @@ def _on_its_way(config: Config, app_store: AppStore, credentials: CredentialServ
     Returns:
         The reader; nothing is opened until a read.
     """
-    from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
+    from personalscraper.acquire.store import AcquireStore  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.app.acquisition.follows import requester_name  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
         AcquireFacts,
@@ -1859,15 +1859,17 @@ def _on_its_way(config: Config, app_store: AppStore, credentials: CredentialServ
 
     acquire_db = config.acquire.db_path
     assert acquire_db is not None  # resolved by the config loader
+    # EVERY SCREEN'S FIGURES READ IT: it neither creates, locks nor migrates the store the engine writes.
+    open_store = partial(AcquireStore.read_only, acquire_db)
     facts = AcquireFacts(
-        open_store=lambda: build_acquire_store(config.acquire),
+        open_store=open_store,
         name_of=partial(requester_name, app_store),
         owner=lambda: credentials.system_actor().account_id,
         queued_follows=lambda: queued_follow_passes(app_store.runs),
         searches=lambda: searches_under_way(app_store.runs),
     )
     trackers = AcquireTrackers(
-        open_store=lambda: build_acquire_store(config.acquire),
+        open_store=open_store,
         names=lambda: [name for name, tracker in config.tracker.providers.items() if tracker.enabled],
     )
     return OnItsWay(
