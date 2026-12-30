@@ -619,7 +619,7 @@ class Suggestions:
                 continue
             ref = media_ref_of(*_split_seed(seed_key))
             follows = [] if ref is None else store.follow.find_all_by_ref(ref, kind=kind)
-            title = next((f.title for f in follows if f.title and _stands(f) and self._reads(actor, store, f)), None)
+            title = next((f.shown_title for f in follows if _stands(f) and self._reads(actor, store, f)), None)
             if title is not None:
                 # ONE TITLE PER MEDIUM (row 811): the library's when it holds the seed.
                 if self._titles is not None:

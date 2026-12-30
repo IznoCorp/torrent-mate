@@ -18,6 +18,17 @@ export function rowsIn<Row extends { category: string }>(rows: readonly Row[], c
 }
 
 /**
+ * Whether « Médias » is asked for the whole library: no search, no category. What is counted over the whole of it,
+ * folders with no identity or several of one, is drawn only then.
+ *
+ * @param state The interface's state.
+ * @returns True when nothing narrows it.
+ */
+export function isWholeLibrary(state: Record<string, unknown>): boolean {
+  return String(state.q ?? "") === "" && ["", "all"].includes(String(state.libCat ?? ""));
+}
+
+/**
  * The rows « Incomplets » shows: the category pill's, narrowed by the search.
  *
  * THE FIELD THE PAGE DRAWS ACTS ON EVERY LENS (B-688). The lens drew the search

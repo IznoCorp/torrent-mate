@@ -1043,7 +1043,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
                 log.warning(
                     "acquire.service.cadence_override_dropped",
                     followed_id=fs.id,
-                    title=fs.title,
+                    title=fs.shown_title,
                 )  # malformed per-series cadence_json → fell back to the global default
         return effective_cadence(override, global_cadence)
 

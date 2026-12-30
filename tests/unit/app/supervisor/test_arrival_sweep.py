@@ -21,7 +21,16 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.ids import RunUid
-from personalscraper.app.supervisor.model import RequestState, RunOptions, RunTrigger, Settlement
+from personalscraper.app.supervisor.model import (
+    RequestState,
+    RunKind,
+    RunOptions,
+    RunRequest,
+    RunTrigger,
+    Settlement,
+    TunnelAction,
+    TunnelJob,
+)
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import MAX_CONSECUTIVE_TICK_FAILURES, Arrivals, Supervisor
 from personalscraper.app.supervisor.sweeps import read_sweep
@@ -424,6 +433,59 @@ class _DownClient:
             TorrentUnreachableError: Always.
         """
         raise TorrentUnreachableError(provider="qbittorrent", http_status=0, message="connection refused")
+
+
+class TestAWorkerThatEnds:
+    """What a partly placed pack left in the staging gets its journey behind the pack's, not at the next poll."""
+
+    @staticmethod
+    def _run_one(store: AppStore, world: _World) -> None:
+        """Start a tunnel's worker, and let it end.
+
+        Args:
+            store: The store.
+            world: The world.
+        """
+        job = TunnelJob(TunnelAction.START, "tunnel-1")
+        request = RunRequest.ask(RunKind.TUNNEL, RunTrigger.SYSTEM, job, _ADMIN.account_id, world.clock.now)
+        store.runs.insert(request)
+        world.supervisor.tick_admission()
+        assert world.launcher.started == [request.uid]
+        assert world.arrivals.ticks == []
+        world.launcher.exit(request.uid, 0)
+
+    def test_the_folders_alone_are_read_once(self, store: AppStore, test_config: Config) -> None:
+        """At the tick that sees it end, without the client; the next ticks read nothing more."""
+        world = _World(store, _config(test_config))
+        self._run_one(store, world)
+
+        for _ in range(3):
+            world.supervisor.tick_admission()
+
+        assert world.arrivals.ticks == [(None, world.clock.now)]
+
+    def test_a_paused_or_disabled_watch_reads_nothing(self, store: AppStore, test_config: Config) -> None:
+        """The watcher's own switches hold."""
+        config = _config(test_config)
+        world = _World(store, config)
+        self._run_one(store, world)
+        config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+        (config.paths.data_dir / "watcher.paused").write_text("")
+
+        world.supervisor.tick_admission()
+
+        assert world.arrivals.ticks == []
+
+    def test_a_read_that_fails_stops_no_admission(self, store: AppStore, test_config: Config) -> None:
+        """The staging not read, the tick still starts what waits."""
+        world = _World(store, _config(test_config))
+        self._run_one(store, world)
+        world.arrivals.raises = OSError("away")
+        uid = world.ask_run(store, dry_run=True)
+
+        world.supervisor.tick_admission()
+
+        assert world.launcher.started[-1] == uid
 
 
 class TestARunAskedIsASweep:

@@ -83,7 +83,7 @@ def _stored_title(
             title = media.identified_title(store, info_hash)
     if title is None and row is not None and row.followed_id is not None:
         followed = store.follow.get(row.followed_id)
-        title = None if followed is None else followed.title
+        title = None if followed is None else followed.shown_title
     if title is not None:
         if row is not None and row.season is not None and row.episode is not None:
             return f"{title} S{row.season:02d}E{row.episode:02d}"

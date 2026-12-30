@@ -27,6 +27,9 @@ from personalscraper.app.configuration import (
     events as _configuration_events,  # noqa: F401 — registers ConfigurationChanged
 )
 from personalscraper.app.idempotency.service import IdempotencyService
+from personalscraper.app.owed import (
+    events as _owed_events,  # noqa: F401 — registers OwedTried
+)
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import (
     events as _supervisor_events,  # noqa: F401 — registers RunQueued, RunAdmitted, RunProgressed, RunSettled

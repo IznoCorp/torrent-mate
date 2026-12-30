@@ -2,7 +2,7 @@
 // above itself: the tracker, then the obligation (`./torrents-in-view`).
 //
 // EACH PILL SAYS ITS FILTER: « Tous les trackers » when the list is whole, the
-// tracker's name — pressed — when it is not, and the number of entries it holds.
+// tracker's name — pressed — when it is not, and the number of entries the list shows, both filters applied.
 // A tap opens the bottom panel with the choices, because the list of trackers
 // is long (the operator: « la liste de tracker peut être longue ») and pills
 // scrolling sideways hide what is off-screen.
@@ -30,7 +30,8 @@ export function TrackerSelector(): ReactElement {
   const filters = torrentFilters(state);
   const { tracker, obligation } = filters;
   const entries = useDownloads().data?.downloads;
-  const count = entries?.filter((entry) => tracker === "" || entry.tracker === tracker).length;
+  // THE FIGURE IS OF WHAT THE LIST SHOWS, both filters applied.
+  const count = entries && torrentsInView(entries, filters).length;
   // FILTERING, THE SECOND PILL SAYS HOW MANY AND HOW MUCH: over, the room they give back; owed, the room they take.
   const kept = entries && obligation !== "" ? torrentsInView(entries, filters) : undefined;
   const bytes = !kept || !entries ? 0 : obligation === "done" ? roomOf(kept, entries).bytes : weightOf(kept);

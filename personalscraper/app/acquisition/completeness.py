@@ -499,7 +499,9 @@ class FollowCompleteness:
         return Completeness(
             follow_id=int(follow.id),
             key=follow.key.wire,
-            title=row.title if self._titles is None else self._titles.book().of(row.media_ref, row.kind, row.title),
+            title=row.shown_title
+            if self._titles is None
+            else self._titles.book().of(row.media_ref, row.kind, row.shown_title),
             kind=row.kind,
             seasons=seasons_of(episodes),
             source=source,
