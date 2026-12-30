@@ -343,7 +343,7 @@ def test_doctor_json_schema_valid(tmp_path, test_config) -> None:
     # 17 checks: the 11 core health checks (index_outbox_failed included) + the
     # proactive nfo_missing check (lib-fold Phase 5, DESIGN decision #3) + the
     # acquire store's quarantine (row 696) + the filings the library was not told of + the videos with no track read +
-    # the videos far shorter than their work.
+    # the videos far shorter than their work + those with an empty part.
     assert len(data["checks"]) == 17
 
 
