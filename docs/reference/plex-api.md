@@ -217,6 +217,10 @@ given to it: sent as a body when the name has an accent, chosen in Plex's own li
   image changes.
 - **An episode that becomes another keeps the image sent to it** when its show is corrected: the folder's new image
   replaces it. One renumbered, or moved to another show, is a new item in Plex.
+- **An image sent is listed in every section that holds the same matched show.** Plex keeps it in the show's bundle, one for
+  the whole server: one sent from a sandbox's section appears among production's choices, not selected.
+- **What a person chose outlives the application's notice** (`changed`: scan, then refresh of the medium): poster,
+  background, title and summary, on a film, a show, a season and an episode, with new images put beside them.
 - Twenty images a pass, each show looked at once a day, a thousand episodes a pass. A Plex
   away is asked at the next pass and nothing is counted; an unlock refused, or an episode Plex fails on, is reported by the health check after a day.
 - What was given is one row of `app.db` (`owed`, « episode_images_given », under the medium « plex »).
