@@ -339,7 +339,6 @@ def sort_one(
             roots. Nothing is touched.
     """
     staging_dir = config.paths.staging_dir
-    ingest_dir = staging_path(config, find_ingest_dir(config))
     # Sandbox guard (a no-op in prod): a tunnel bypasses run_sort's, so the kernel judges its item.
     assert_all_within_sandbox(config, staging_dir, item)
     sorter = Sorter(
@@ -355,18 +354,35 @@ def sort_one(
     result = sorter.sort_item(item, staging_dir, known_type=known_type, admit=admit)
     _record_sort_terminal(StepReport(name="sort"), event_bus, result, staging_dir)
     if not dry_run and result.status == "moved":
-        if provenance is not None:
-            try:
-                provenance.move_path(str(result.source), str(media_root_for(result.destination, staging_dir)))
-            except Exception as exc:  # noqa: BLE001 — advisory: never fails the sort
-                log.warning("sort_provenance_move_failed", name=result.source.name, error=str(exc))
-        try:
-            from personalscraper.ingest.tracker import IngestTracker  # noqa: PLC0415
-
-            IngestTracker(config.paths.data_dir / "ingested_torrents.json").prune_consumed_dest_paths(ingest_dir)
-        except Exception as exc:  # noqa: BLE001 — the tracker is best-effort
-            log.warning("sort_tracker_prune_failed", error=str(exc))
+        follow_sorted(result.source, media_root_for(result.destination, staging_dir), config, provenance=provenance)
     return result
+
+
+def follow_sorted(
+    source: Path, media_root: Path, config: Config, *, provenance: "StagingProvenanceWriter | None"
+) -> None:
+    """Name the folder a sorted item is in on what is recorded of it; done again, it changes nothing.
+
+    Never raises: the item is moved already.
+
+    Args:
+        source: Where it was, under the ingest directory.
+        media_root: Its media folder.
+        config: Loaded Config.
+        provenance: The provenance writer; ``None`` without one.
+    """
+    if provenance is not None:
+        try:
+            provenance.move_path(str(source), str(media_root))
+        except Exception as exc:  # noqa: BLE001 — advisory: never fails the sort
+            log.warning("sort_provenance_move_failed", name=source.name, error=str(exc))
+    try:
+        from personalscraper.ingest.tracker import IngestTracker  # noqa: PLC0415
+
+        tracker = IngestTracker(config.paths.data_dir / "ingested_torrents.json")
+        tracker.prune_consumed_dest_paths(staging_path(config, find_ingest_dir(config)))
+    except Exception as exc:  # noqa: BLE001 — the tracker is best-effort
+        log.warning("sort_tracker_prune_failed", error=str(exc))
 
 
 def _record_sort_terminal(report: StepReport, bus: EventBus, r: SortResult, staging_dir: Path) -> None:

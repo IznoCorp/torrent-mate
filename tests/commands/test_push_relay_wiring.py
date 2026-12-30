@@ -266,6 +266,42 @@ def test_a_filing_cut_before_its_notice_was_sent_is_said_by_the_next_worker(
     assert told == [[], ["acquisition.arrived.episode"], ["acquisition.arrived.episode"]]
 
 
+def test_a_journey_killed_after_its_filing_gives_exactly_one_notice(
+    test_config: Config, push: _Push, tmp_path: Any
+) -> None:
+    """Its film was in the library, its staged folder gone, nothing saved nor said: said once, by whoever comes back."""
+    from personalscraper.app.tunnels.model import Rung
+    from personalscraper.dispatch.commit_record import Commit, Filing
+    from tests.unit.app.tunnels.test_kernels import _tunnel
+
+    disk = test_config.disks[0]
+    dest = disk.path / "films" / "Inception (2010)"
+    dest.mkdir(parents=True)
+    (dest / "movie.mkv").write_bytes(b"film")
+    medium = test_config.paths.staging_dir / "001-MOVIES" / dest.name
+    cut = Filing(test_config.paths.data_dir, "tunnel-1")
+    cut.say(is_show=False, disk=disk.id, category="movies", action="moved", adds_media=True, arriving=())
+    cut.say(episodes_filed=(), kept_newer=(), specials_kept=(), supersedes=False)
+    cut.write(Commit("new", medium, dest, disk.path / ".stage", None, {"movie.mkv": 4}))
+    cut.close()  # as its worker's death does
+    tunnel = _tunnel(None)
+    tunnels: Any = SimpleNamespace(get=lambda _one: tunnel)
+    told: list[list[str]] = []
+    for execution in range(2):
+        with (
+            patch(_BUILD, return_value=_context()),
+            patch("personalscraper.dispatch.commit_record.is_mounted", return_value=True),
+            patch("personalscraper.app.tunnels.filed_index.settle_filing"),
+            open_engine_kernels(test_config, Settings(), filings=tunnels) as kernels,
+        ):
+            if execution == 0:
+                kernels[Rung.DISPATCH](tunnel, medium)
+        told.append(list(push.codes))
+
+    assert tunnel.filed_path == str(dest)
+    assert told == [["acquisition.arrived"], ["acquisition.arrived"]]
+
+
 @pytest.mark.parametrize(
     ("body", "closing", "saved", "left"),
     [

@@ -163,6 +163,26 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   inode of each source file: a file of a leftover stage is kept only when it was written from the very file the source
   holds now; the rest is removed, and a stage without a record starts again. That costs one `lstat` per file, never a
   read. The sweep leaves a stage that a living rsync writes.
+- **A new medium's copy goes on where it was begun (`begun_copies.py`).** Before the disk with the most room is picked, a
+  disk that holds a stage whose record names this very medium's videos is taken, when what is copied there and what is
+  free make the room needed. Otherwise the medium is copied whole to the disk picked, and once a tunnel has filed it the
+  stage left behind is removed, journalled, intent first. The proof is the record: every video it names is one a filing
+  just took out of the staging, or one a filed journey brought (`Tunnel.brought_files`: inode, size, date) and whose
+  size a file of its library folder still has, so a disk that was away is cleaned at the first filing after its return. A stage with no record, one being written, or one with
+  a video nobody filed stays, counted in System; so does one a commit not over holds (`held_by_commits`).
+- **A journey cut in its ingest or its sort goes on.** The ingest's copy keeps a note beside its temporary place,
+  `.ingest_copy_<digest>`, locked while it runs: the next copy removes the place the note names and starts again, and
+  leaves any other leftover, copying beside it. Killed after the ingest was recorded, the journey takes the folder
+  recorded once it matches the torrent's files path by path, or, those moved away, once the provenance names it too
+  (`landed_before`). Killed after the sort's rename, it finds its medium in the category folders by the mark it kept
+  before the move (`folder_mark.py`), and the provenance and the ingest's record follow it (`follow_sorted`).
+  A sibling's step on the same show's folder first says where such an episode is, on its journey and in the provenance
+  (`_take_in_cut_sorts`), before it puts it in its season's folder or files it.
+- **A tunnel's worker that ends before its work** (a settings file cut while it was written: each worker reads them
+  again) is started again, each try waiting longer than the last (five minutes at most), for an hour; then its
+  journey is blocked by hand, once, with the reason
+  (`step.settings_unread`, `step.not_started`). A journey on its way that no request will run, left so by an earlier
+  version, is asked again at the engine's start and at each look of the watcher (`ask_left_behind`).
 - **TV merge (`_tv.merge`).** The show is copied to a hidden stage, `<disk>/.tmp_merge_<len>_<category>_<name>`, resumed
   and measured as a new medium's is: until it is whole the library is untouched, and no video ever bears its final name
   before that. Then the commit, renames alone (`_place`): the library files that give their place go to
@@ -199,8 +219,8 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   it reads the staged folder, `cut_filing_of`) then copies nothing: it removes the staged files the record proves, closes
   the journal's row, and tells the index, the bus and the journey, under the correlation id of the dispatch that was cut,
   so that a notice already sent is not sent twice. A journey's record waits for it without limit; one of the batch whose
-  staged folder is gone has nobody to tell, and goes after thirty days, logged. Staged files that are not those of the record are another release,
-  filed as usual.
+  staged folder is gone has nobody to tell, and goes after thirty days, logged. Staged files that are not those of the
+  record are another release, filed as usual.
 - **The template.** `_dispatch_item` serves both families: it finds the existing folder, gates on free space and on the
   destination's capability (including its illegal-name check), consults the seed-obligation permit (a file a tracker
   still requires to be seeded is not destroyed: a filing over the very files an owed torrent seeds from waits,

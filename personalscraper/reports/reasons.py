@@ -40,6 +40,8 @@ class StepReasonCode(StrEnum):
     CRASHED = "step.crashed"  # errorClass
     SKIPPED = "step.skipped"  # the step was not run, having nothing to work on
     STOPPED = "step.stopped"  # by: who stopped it, left out when it is not known. Nothing failed.
+    NOT_STARTED = "step.not_started"  # its worker ended before its work, at each of the tries given it
+    SETTINGS_UNREAD = "step.settings_unread"  # idem, its settings refusing to be read
     FOLDER_LOST = "step.folder_lost"  # name: gone from its name since a step was cut short, not found
     NOT_A_MEDIUM = "step.not_a_medium"  # name, directory, movies, shows: neither a film nor a show, left where it is
 

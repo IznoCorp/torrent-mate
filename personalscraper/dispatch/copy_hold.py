@@ -49,9 +49,11 @@ __all__ = [
     "CopyHold",
     "CopyStillRunning",
     "copy_running",
+    "files_copied",
     "forget_copy_into",
     "forget_ended_copy",
     "holding_copy",
+    "recorded_stage",
     "run_rsync",
 ]
 
@@ -492,6 +494,48 @@ def copy_running(target: Path) -> bool:
         return True
     os.close(fd)
     return False
+
+
+def files_copied(source: Path) -> dict[str, list[int]]:
+    """List a source as a copy's record keeps it, to compare the two.
+
+    Args:
+        source: The staged folder.
+
+    Returns:
+        The size, the modification time and the inode of each file, by relative path.
+    """
+    return _source_files(source)
+
+
+@contextmanager
+def recorded_stage(stage: Path) -> Iterator[dict[str, list[int]] | None]:
+    """Hold a stage nobody writes, and say what it was copied from.
+
+    Its record goes with the block when the stage does (:func:`forget_ended_copy`).
+
+    Args:
+        stage: The stage, at a disk's root.
+
+    Yields:
+        Each file it was made from, by relative path: its size, its modification time and its inode; ``None`` for a
+        stage with no record, one whose record names no file or another stage, and one a process still writes.
+    """
+    record = _record_path(stage)
+    try:
+        fd = _open_locked(record, create=False)
+    except OSError:
+        fd = None
+    if fd is None:
+        yield None
+        return
+    try:
+        said = _read(fd)
+        files = said.get("files")
+        yield files if isinstance(files, dict) and files and said.get("stage") == stage.name else None
+    finally:
+        os.close(fd)
+        forget_ended_copy(record)
 
 
 def run_rsync(cmd: list[str], *, stdout: int, timeout: float) -> subprocess.CompletedProcess[str]:
