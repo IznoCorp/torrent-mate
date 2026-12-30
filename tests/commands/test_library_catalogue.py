@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 from personalscraper.acquire.catalogue import CatalogueRefreshReport
 from personalscraper.api.metadata.registry._errors import UnknownProviderError
 from personalscraper.cli import app
+from personalscraper.core.event_bus import EventBus
 
 runner = CliRunner()
 _MODULE = "personalscraper.commands.library.catalogue"
@@ -35,7 +36,7 @@ def test_run_passes_max_and_prints_the_report(tmp_path: Path, test_config) -> No
 
     @contextmanager
     def fake_boundary(*_a, **_k):
-        yield SimpleNamespace(provider_registry=MagicMock())
+        yield SimpleNamespace(provider_registry=MagicMock(), event_bus=EventBus())
 
     refresh = MagicMock(return_value=CatalogueRefreshReport(refreshed=2, failed=1, skipped=0, remaining=4))
     with (
@@ -73,7 +74,7 @@ def test_an_unregistered_provider_skips_its_shows_instead_of_failing_the_run(tmp
 
     @contextmanager
     def fake_boundary(*_a, **_k):
-        yield SimpleNamespace(provider_registry=registry)
+        yield SimpleNamespace(provider_registry=registry, event_bus=EventBus())
 
     with (
         patch(f"{_MODULE}.per_step_boundary", fake_boundary),
@@ -98,7 +99,7 @@ def test_a_run_in_which_every_show_tried_failed_exits_1_and_still_prints_the_rep
 
     @contextmanager
     def fake_boundary(*_a, **_k):
-        yield SimpleNamespace(provider_registry=MagicMock())
+        yield SimpleNamespace(provider_registry=MagicMock(), event_bus=EventBus())
 
     refresh = MagicMock(return_value=CatalogueRefreshReport(refreshed=0, failed=3, skipped=0, remaining=0))
     with (
