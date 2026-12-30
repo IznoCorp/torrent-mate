@@ -34,6 +34,7 @@ def per_step_boundary(
     settings: Settings,
     *,
     build_torrent_client: bool = False,
+    torrent_client_awaited: bool = False,
     stream_events: bool = False,
     trial: bool = False,
 ) -> Iterator[AppContext]:
@@ -54,6 +55,8 @@ def per_step_boundary(
             the torrent-consuming subcommands (``ingest``, ``torrents_list``)
             pass True; the rest leave it False so they never contact the
             torrent daemon at boot (review #1/#2/#5).
+        torrent_client_awaited: The boundary opens while the torrent client does not answer
+            (:func:`~personalscraper.app.composition.build_app_context`).
         stream_events: When ``True``, wire the fail-soft Redis event
             publisher on the step bus so the run feeds the web UI live log
             feed (universal run journal). Only the pipeline step commands
@@ -68,7 +71,12 @@ def per_step_boundary(
     from personalscraper.app.composition import attach_tracker_health, build_app_context  # noqa: PLC0415
     from personalscraper.app.notifications.wiring import AttachedRelay, attach_push_relay  # noqa: PLC0415 — likewise
 
-    app_context = build_app_context(config, settings, build_torrent_client=build_torrent_client)
+    app_context = build_app_context(
+        config,
+        settings,
+        build_torrent_client=build_torrent_client,
+        torrent_client_awaited=torrent_client_awaited,
+    )
     # Every short-lived process passes here (the supervised acquisition worker, ``grab``, ``search``, ``seed``,
     # ``cross-seed``, the tunnel kernels): a refused download and the trackers' breakers on this bus are real
     # calls, and the tracker health hears of them (K5).

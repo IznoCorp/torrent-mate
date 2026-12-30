@@ -119,6 +119,7 @@ def build_app_context(
     settings: Settings,
     *,
     build_torrent_client: bool = False,
+    torrent_client_awaited: bool = False,
     provider_retry: RetryPolicy | None = None,
 ) -> AppContext:
     """Build the process-scoped :class:`AppContext`, once per process.
@@ -163,6 +164,9 @@ def build_app_context(
             (default), ``torrent_client`` stays None and no torrent daemon is
             contacted — used by commands that never touch the torrent client.
             ``torrent_client`` is also None when the active client is disabled.
+        torrent_client_awaited: Build the torrent client without reaching it: the caller goes on while it does not
+            answer (the supervisor, a journey, a check), each call to it says so, and it is taken up once it
+            answers. The default fails at boot when the client cannot be reached.
         provider_retry: Optional ``RetryPolicy`` override forwarded to the
             metadata providers (TMDB / TVDB). ``None`` — every CLI/pipeline
             path — keeps each provider's own policy. A caller building this
@@ -191,6 +195,7 @@ def build_app_context(
             cb_policy=cb_policy,
             provider_registry=provider_registry,
             build_torrent_client=build_torrent_client,
+            torrent_client_awaited=torrent_client_awaited,
         )
     except BaseException:
         # The registry holds sessions and connection pools: a step after it that raises (a torrent
@@ -208,6 +213,7 @@ def _finish_app_context(
     cb_policy: CircuitPolicy,
     provider_registry: ProviderRegistry,
     build_torrent_client: bool,
+    torrent_client_awaited: bool,
 ) -> AppContext:
     """Build the rest of the :class:`AppContext` around a registry already built.
 
@@ -221,6 +227,7 @@ def _finish_app_context(
         cb_policy: The providers' circuit policy.
         provider_registry: The registry built for this context, which this function never closes.
         build_torrent_client: Whether to resolve and validate the torrent client at boot.
+        torrent_client_awaited: Whether that client is built without being reached.
 
     Returns:
         The context.
@@ -244,7 +251,11 @@ def _finish_app_context(
             build_active_torrent_client,
         )
 
-        raw_client = build_active_torrent_client(config.torrent)
+        raw_client = (
+            build_active_torrent_client(config.torrent, connect=False)
+            if torrent_client_awaited
+            else build_active_torrent_client(config.torrent)
+        )
         if not isinstance(raw_client, TorrentAdder):
             raise RegistryConfigError(
                 [

@@ -393,11 +393,13 @@ service they need, never the whole bundle (`tests/architecture/test_app_context_
 
 ### Boot Sequence
 
-`build_app_context(config, settings, *, build_torrent_client=False)` resolves the client after the registry:
+`build_app_context(config, settings, *, build_torrent_client=False, torrent_client_awaited=False)` resolves the client after the registry:
 
 1. With `build_torrent_client` true and `config.torrent.active` set, it builds the client
    (`api/torrent/_factory.py`: a live connect and login) and requires it to compose `TorrentAdder`, else
    `RegistryConfigError` (`protocol_mismatch`, section `torrent`).
+   With `torrent_client_awaited` (the supervisor, a journey's execution, an acquisition pass) the client is built without
+   being reached: each call raises a `TorrentClientError` while it does not answer, and works once it does.
 2. Otherwise `torrent_client` stays `None`: no boot error, no contact with the daemon.
 
 Only the commands that read the client set the flag (`run`, `grab` unless `--dry-run`, `seed`, `cross-seed`, `torrents`,
