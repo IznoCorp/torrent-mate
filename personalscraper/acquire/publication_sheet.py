@@ -29,7 +29,7 @@ from personalscraper.api.tracker._language import parse_language
 from personalscraper.api.tracker._publish import AudioTrack, Publication, ReleaseNamer
 from personalscraper.api.tracker._quality import after_title, parse_title_quality
 from personalscraper.conf import ids
-from personalscraper.core.languages import language_code
+from personalscraper.core.languages import FRENCH_SUBTITLE_WORDS, file_words, language_code
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -81,10 +81,8 @@ _FORBIDDEN_SOURCES: Final = frozenset(
 _FRENCH_AUDIO_TAGS: Final = frozenset({"VFF", "VFQ", "VFI", "VOF", "TRUEFRENCH", "FRENCH"})
 #: Name tags that promise French subtitles over another audio.
 _FRENCH_SUBTITLE_TAGS: Final = frozenset({"VOSTFR", "SUBFRENCH"})
-#: Tokens of a subtitle file's name that say it is French.
-_FRENCH_FILE_TOKENS: Final = frozenset({"fr", "fre", "fra", "french", "vostfr", "vff", "vfq"})
 #: Tokens of a subtitle file's name that say it holds the forced lines only.
-_FORCED_TOKENS: Final = frozenset({"forced", "forces", "forc\u00e9", "forc\u00e9s"})  # french-ok: names of files
+_FORCED_TOKENS: Final = frozenset({"forced", "force", "forces"})  # french-ok: names of files, without accents
 #: The codec each codec tag of a name promises.
 _NAMED_CODECS: Final = {
     "x264": "avc",
@@ -421,7 +419,8 @@ def _french_subtitled(title: str, videos: Sequence[str], files: Sequence[tuple[s
         known = (stems[owner], unicodedata.normalize("NFC", title.lower()))
         prefix = max((before for before in known if _starts_with(stem, before)), key=len, default=None)
         added = _tokens(stem[len(prefix) :]) if prefix else _tokens(stem) - _tokens(" ".join(known))
-        if not added & _FORCED_TOKENS and added & _FRENCH_FILE_TOKENS:
+        words = {word for token in added for word in file_words(token)}
+        if not words & _FORCED_TOKENS and words & FRENCH_SUBTITLE_WORDS:
             subtitled.add(owner)
     return subtitled
 

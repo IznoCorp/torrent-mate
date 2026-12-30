@@ -32,8 +32,9 @@ from personalscraper.app.tunnels.blocks import step_reason_kept
 from personalscraper.app.tunnels.model import AudioVerdict, BlockDetails, LiftedBlock, TracksRead, Tunnel, TunnelState
 from personalscraper.app.tunnels.staged_contents import journeys_on, units_of
 from personalscraper.app.tunnels.video_owners import bringers
-from personalscraper.core.languages import language_code
-from personalscraper.core.media_types import VIDEO_EXTENSIONS
+from personalscraper.core.languages import FRENCH_SUBTITLE_WORDS, file_words, language_code
+from personalscraper.core.media_types import SUBTITLE_EXTENSIONS, VIDEO_EXTENSIONS
+from personalscraper.core.track_titles import may_be_french
 from personalscraper.core.video_length import NO_WORK_SECONDS, Damage, damage_of_arrival, video_minutes
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
@@ -144,16 +145,6 @@ _FRENCH_AUDIO: Final = "VF"
 _ORIGINAL_AUDIO: Final = "VO"
 _FRENCH: Final = "fr"
 
-#: What a track's title says when it is French, whatever its tag.
-_FRENCH_TITLE: Final = re.compile(
-    r"\b(?:vf[fqi2]?|vof|true ?french|french|fran[cç]ais)\b",  # french-ok: what a track's title says in its file
-    re.IGNORECASE,
-)
-#: What a French subtitle file beside a video bears before its extension.
-_FRENCH_SUBTITLE_FILE: Final = re.compile(
-    r"\.(?:fr|fre|fra|french|vff|vfq)\b[^/]*\.(?:srt|ass|ssa|sub|vtt)$", re.IGNORECASE
-)
-
 #: The containers whose reader takes an absent language for English (Matroska's default): only the tag written counts.
 _DEFAULTED_CONTAINERS: Final = frozenset({".mkv", ".webm"})
 
@@ -245,7 +236,7 @@ def _judged(rows: Sequence[MediaStreamRow], accepted: frozenset[str], subtitled:
     if not audio:
         return AudioVerdict.UNKNOWN
     languages = [language_code(row.lang) for row in audio]
-    titled = [bool(row.title and _FRENCH_TITLE.search(row.title)) for row in audio]
+    titled = [may_be_french(row.title) for row in audio]
     if _ORIGINAL_AUDIO in accepted or _FRENCH in languages:
         return AudioVerdict.PRESENT
     if any(french and language is None for language, french in zip(languages, titled, strict=True)):
@@ -317,7 +308,7 @@ def _broken(video: Path) -> tuple[bool, str | None]:
 
 
 def _subtitled_beside(video: Path) -> bool:
-    """Whether a French subtitle file bears a video's name.
+    """Whether a French subtitle file bears a video's name, one of the forced lines alone left out.
 
     Args:
         video: The video.
@@ -330,7 +321,10 @@ def _subtitled_beside(video: Path) -> bool:
     except OSError:
         return False
     return any(
-        name.startswith(video.stem) and _FRENCH_SUBTITLE_FILE.search(name[len(video.stem) :]) is not None
+        name.startswith(video.stem)
+        and Path(name).suffix.lstrip(".").lower() in SUBTITLE_EXTENSIONS
+        and not FRENCH_SUBTITLE_WORDS.isdisjoint(words := file_words(Path(name).stem[len(video.stem) :]))
+        and "forced" not in words
         for name in names
     )
 

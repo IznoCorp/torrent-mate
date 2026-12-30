@@ -20,7 +20,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from personalscraper.core.languages import LANGUAGE_ALIASES
+from personalscraper.core.languages import FRENCH_SUBTITLE_WORDS, LANGUAGE_ALIASES
 from personalscraper.core.media_types import SUBTITLE_EXTENSIONS
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import StepReason, StepReasonCode
@@ -45,7 +45,7 @@ _CODES: Final[frozenset[str]] = frozenset(LANGUAGE_ALIASES) | frozenset(
 
 #: A language written in full, or as a release tag, and the code Plex reads.
 _NAMED: Final[dict[str, str]] = {
-    **dict.fromkeys(("french", "francais", "vf", "vff", "vfq", "vostfr", "subfrench"), "fr"),
+    **dict.fromkeys(FRENCH_SUBTITLE_WORDS, "fr"),
     "english": "en",
     **dict.fromkeys(("german", "deutsch"), "de"),
     **dict.fromkeys(("spanish", "espanol"), "es"),
@@ -129,7 +129,6 @@ _NOT_THE_FEATURE: Final[frozenset[str]] = frozenset({"sample", "trailer"})
 _RELEASE_WORDS: Final[frozenset[str]] = frozenset(
     {
         "multi",
-        "truefrench",
         "vfi",
         "vof",
         "vf2",

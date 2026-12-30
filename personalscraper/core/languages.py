@@ -12,7 +12,7 @@ import unicodedata
 from collections.abc import Mapping
 from typing import Final
 
-__all__ = ["LANGUAGE_ALIASES", "LANGUAGE_NAMES", "language_code"]
+__all__ = ["FRENCH_SUBTITLE_WORDS", "LANGUAGE_ALIASES", "LANGUAGE_NAMES", "file_words", "language_code"]
 
 #: Two and three letter codes of a language, folded onto its two letter one.
 LANGUAGE_ALIASES: Final[Mapping[str, str]] = {
@@ -48,6 +48,12 @@ LANGUAGE_NAMES: Final[Mapping[str, str]] = {
     **dict.fromkeys(("danish", "danois"), "da"),
 }
 
+#: What the name of a SUBTITLE FILE writes for French, small and without accents. « VOSTFR » says French subtitles over
+#: another language: beside a video it is read here, and never as French sound.
+FRENCH_SUBTITLE_WORDS: Final[frozenset[str]] = frozenset(
+    {"fr", "fre", "fra", "french", "francais", "vf", "vff", "vfq", "vostfr", "subfrench", "truefrench"}
+)
+
 #: Tags that name no language: ISO 639's special codes, and what some muxers write instead, without accents.
 _NO_LANGUAGE: Final[frozenset[str]] = frozenset(
     {"", "und", "unk", "mis", "mul", "zxx"}
@@ -71,6 +77,18 @@ def _without_accents(text: str) -> str:
         The text.
     """
     return "".join(one for one in unicodedata.normalize("NFKD", text) if not unicodedata.combining(one))
+
+
+def file_words(text: str) -> list[str]:
+    """Split a file's name into the words it is read by: small, without accents nor punctuation.
+
+    Args:
+        text: The name, or the end of it.
+
+    Returns:
+        Its words, in their order.
+    """
+    return re.findall(r"[^\W_]+", _without_accents(text).casefold())
 
 
 def language_code(raw: str | None) -> str | None:

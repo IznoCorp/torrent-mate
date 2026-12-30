@@ -16,8 +16,10 @@ from types import SimpleNamespace
 import pytest
 
 from personalscraper.acquire.domain import SeedObligation, WantedItem, WantedKind
+from personalscraper.acquire.publication_sheet import _french_subtitled
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app.errors import AppConflict, RefusalCode
+from personalscraper.app.library.copies import _sidecar
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels import real_audio
 from personalscraper.app.tunnels.blocks import step_reason_kept
@@ -110,6 +112,43 @@ def test_a_french_subtitle_beside_the_video_answers_a_subtitled_request(tmp_path
     [read] = read_videos(tmp_path, [Path("film.mkv")], _SUBTITLED)
 
     assert read.verdict is AudioVerdict.PRESENT
+
+
+@pytest.mark.parametrize(
+    ("beside", "subtitled"),
+    [
+        ("film.vostfr.srt", True),
+        ("film.vf.srt", True),
+        ("film.VFF.srt", True),
+        ("film.français.srt", True),  # french-ok: a file's own word
+        ("film.fr-FR.ass", True),
+        ("film.truefrench.srt", True),
+        # The forced lines alone subtitle no dialogue, and an English file is no French one.
+        ("film.fr.forced.srt", False),
+        ("film.en.srt", False),
+    ],
+)
+def test_the_name_of_a_subtitle_file_says_french_to_every_reader(tmp_path: Path, beside: str, subtitled: bool) -> None:
+    """The journey, the duplicates and the publication read one list. Before, the journey did not know « vostfr »."""
+    write_matroska(tmp_path / "film.mkv", _ENGLISH)
+    (tmp_path / beside).write_text("1")
+    tail = Path(beside).stem.removeprefix("film")
+
+    [read] = read_videos(tmp_path, [Path("film.mkv")], _SUBTITLED)
+
+    assert (read.verdict is AudioVerdict.PRESENT) is subtitled
+    assert (_sidecar(tail, attached=True) == ("fr", False)) is subtitled
+    assert bool(_french_subtitled("film", ["film.mkv"], [("film.mkv", 9), (beside, 1)])) is subtitled
+
+
+def test_a_vostfr_subtitle_is_never_french_sound(tmp_path: Path) -> None:
+    """« VOSTFR » says French subtitles: a request for French sound is still refused beside one."""
+    write_matroska(tmp_path / "film.mkv", _ENGLISH)
+    (tmp_path / "film.vostfr.srt").write_text("1")
+
+    [read] = read_videos(tmp_path, [Path("film.mkv")], _VF)
+
+    assert read.verdict is AudioVerdict.ABSENT
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg to encode")
