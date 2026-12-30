@@ -5743,7 +5743,6 @@
     "airedOn": "Aired on {{date}}"
   },
   "access": {
-    "reservedTag": "Reserved",
     "reservedTitle": "{{page}} — reserved.",
     "reservedBody": "This account is not allowed to {{right}}.",
     "rights": {

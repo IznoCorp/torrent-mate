@@ -1,7 +1,7 @@
 // A PLACE THIS ACCOUNT DOES NOT HOLD, explained where it would have been drawn
 // (§ 17 point 2; OPEN 3 = B, F29).
 //
-// Opened from the drawer or typed cold, a reserved page never renders: it says
+// Typed or kept from before, for no menu leads to it, a reserved page never renders: it says
 // what it is, names the RIGHT this account lacks — never a role, never an
 // account (ruling 17) — and who holds it by default. The sentences are one
 // table in `fr.json` (`access.rights.*`, `access.holders.*`), read here, by

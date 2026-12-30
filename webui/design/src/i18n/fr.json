@@ -5743,7 +5743,6 @@
     "airedOn": "Diffusé le {{date}}"
   },
   "access": {
-    "reservedTag": "Réservé",
     "reservedTitle": "{{page}} — réservé.",
     "reservedBody": "Ce compte n'a pas le droit de {{right}}.",
     "rights": {
