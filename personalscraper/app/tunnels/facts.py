@@ -468,7 +468,9 @@ class AcquireFacts:
             or item.id is None
             or self._open_ownership is None
             # Asked for an episode: it absorbed one. The seasons the detection asks whole are not read one by one.
-            or not any(row.absorbed_by == item.id for row in store.wanted.list_for_followed(item.followed_id))
+            or not any(
+                row.absorbed_by == item.id for row in store.wanted.list_for_followed(item.followed_id, kind="episode")
+            )
         ):
             return None
         try:
