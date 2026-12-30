@@ -130,6 +130,7 @@ def test_name_gives_its_medium_or_a_question(
     """The medium expected stands first, taken alone or asked as expected.
 
     Design: docs/reference/scraping.md#what-a-match-must-be-to-need-no-question
+    Contract: Only the same title needs no question; whatever a candidate shares otherwise, a person is asked.
     """
     trigger, match, _ = _identify(name, _Recorded(), tmp_path, test_config)
 
@@ -166,6 +167,7 @@ def test_a_medium_the_provider_does_not_hold_is_asked_never_replaced_by_one_near
     """With the right medium out of the answers, a person is asked, unless another bears the very same title.
 
     Design: docs/reference/scraping.md#what-a-match-must-be-to-need-no-question
+    Contract: A medium the provider does not hold is asked, never replaced by one near it.
     """
     medium = next(c[2] for c in _PANEL["cases"] if c[0] == name)
 
