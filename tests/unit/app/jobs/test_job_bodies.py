@@ -67,7 +67,9 @@ def _boundary(context: SimpleNamespace, asked: list[bool] | None = None) -> Call
     """
 
     @contextmanager
-    def boundary(_config: object, _settings: object, *, build_torrent_client: bool = False) -> Iterator[Any]:
+    def boundary(
+        _config: object, _settings: object, *, build_torrent_client: bool = False, trial: bool = False
+    ) -> Iterator[Any]:
         if asked is not None:
             asked.append(build_torrent_client)
         yield context

@@ -84,6 +84,7 @@ from personalscraper.indexer.events import LibraryItemsDeleted
 from personalscraper.indexer.folder_identity import names_another_medium
 from personalscraper.indexer.library_view import LibraryIndex, LibraryReader, parse_ids
 from personalscraper.indexer.outbox import drain_library
+from personalscraper.indexer.reidentify import stage_kept_folder
 from personalscraper.lock import library_folders_lock
 from personalscraper.logger import get_logger
 from personalscraper.run_reaper import pid_alive
@@ -1458,6 +1459,7 @@ class LibraryDeletion:
                         kept_disk=plan.kept_disk,
                         kept_folder=plan.kept_folder,
                     )
+                    self._read_kept(plan)
                 else:
                     rows = remove_items(
                         self._index_db,
@@ -1520,6 +1522,21 @@ class LibraryDeletion:
             # A folder the plan could not delete is still there: whoever is told reads the disk.
             tuple(str(one) for one in (*plan.spelled, *folders)) if folders else (),
         )
+
+    def _read_kept(self, plan: _CopyPlan) -> None:
+        """Read the folder kept into the medium's row, which was read from another of its folders.
+
+        Fail-soft: the row already points at the folder and bears its title; the next scan reads the rest.
+
+        Args:
+            plan: The deletion of the medium's other folders.
+        """
+        if self._config is None:
+            return
+        try:
+            stage_kept_folder(self._config, plan.kept_folder)
+        except (OSError, sqlite3.Error):
+            log.warning("app.library.kept_folder_unread", item_id=plan.item_id, exc_info=True)
 
     def _delete_together(self, actor: Actor, plans: Sequence[_DeletionPlan], permit: _Decided) -> MediaDeletion:
         """Delete several plans as one act, all of them or none, and tell Plex once.

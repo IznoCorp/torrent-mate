@@ -11,7 +11,7 @@ search of that one acquisition in its last month. These tests drive a real store
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Literal
@@ -272,3 +272,29 @@ def test_the_search_pass_takes_the_film_on_its_release_day(store: ConcreteAcquir
         service.run_search()
 
     orch.search.assert_called_once()
+
+
+@pytest.mark.parametrize(("out_for", "searched"), [(40, True), (200, False)], ids=["just out", "long out"])
+def test_a_film_asked_long_ago_is_searched_every_day_the_months_after_its_release(
+    store: ConcreteAcquireStore, out_for: int, searched: bool
+) -> None:
+    """Asked eight months ago, searched yesterday: its copies are appearing, whatever the age of the request."""
+    fid = _follow(store)
+    released = _TODAY - timedelta(days=out_for)
+    store.follow.set_release(fid, release_date=released.isoformat(), unreleased=False, read_at=_NOW)
+    store.wanted.add(
+        WantedItem(
+            media_ref=_REF,
+            kind="movie",
+            status="pending",
+            enqueued_at=_NOW - 240 * _DAY,
+            last_search_at=_NOW - _DAY + 20,
+            followed_id=fid,
+        )
+    )
+    service, orch = _search_service(store)
+
+    with patch("personalscraper.acquire.service.time.time", return_value=_NOW):
+        service.run_search()
+
+    assert orch.search.called is searched

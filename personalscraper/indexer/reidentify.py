@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 
 log = get_logger("indexer.reidentify")
 
-__all__ = ["owners_of", "retire_emptied", "stage_corrected_folder", "stage_unknown_folder"]
+__all__ = ["owners_of", "retire_emptied", "stage_corrected_folder", "stage_kept_folder", "stage_unknown_folder"]
 
 #: ``deleted_item.reason`` of a row whose one folder was given to another medium.
 RETIRED_REASON = "reidentified"
@@ -168,6 +168,7 @@ def stage_corrected_folder(
                 label, stays = others[0]
                 # NO FILE IS FORGOTTEN: the row only stops naming the folder it is about to leave.
                 forget_copy_files(db_path, ItemId(owner), [], kept_disk=label, kept_folder=stays)
+                stage_kept_folder(config, stays)
         staged = scan_and_stage_dir(conn, scraped, disk, category, kind, disks=config.disks)
         if staged is not None:
             forget(conn, str(folder))  # the name it had: the scrape renames a folder nothing identified
@@ -176,6 +177,32 @@ def stage_corrected_folder(
             relink_after_rename(conn, file_id, path)
     log.info("indexer.reidentify.staged", folder=str(scraped), item_id=staged, owners=owners)
     return staged
+
+
+def stage_kept_folder(config: Config, folder: Path) -> None:
+    """Read into its medium's row the folder that just became its own: its NFO's title, its artwork, its category.
+
+    The row was read from the folder it left.
+
+    Args:
+        config: The configuration, naming the disks, the categories and ``library.db``.
+        folder: The folder kept, already recorded as the medium's own.
+
+    Raises:
+        OSError: When the folder cannot be read.
+        sqlite3.Error: When the index cannot be read or written.
+    """
+    db_path = config.indexer.db_path
+    assert db_path is not None  # resolved by the config loader
+    for disk in config.disks:
+        for category, root in _category_dirs_on_disk(config, disk):
+            if folder.parent != root:
+                continue
+            kind: MediaItemKind = "show" if category in TV_CATEGORY_IDS else "movie"
+            with closing(_connected(db_path)) as conn:
+                scan_and_stage_dir(conn, folder, disk, category, kind, disks=config.disks)
+            return
+    log.warning("indexer.reidentify.no_category", folder=str(folder))
 
 
 def stage_unknown_folder(config: Config, disk: DiskConfig, folder: Path) -> None:

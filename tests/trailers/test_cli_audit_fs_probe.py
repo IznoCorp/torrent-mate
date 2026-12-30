@@ -17,6 +17,7 @@ import sqlite3
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
 from typer.testing import CliRunner
 
 from personalscraper.cli import app
@@ -177,3 +178,23 @@ class TestTrailersAuditFsProbe:
         assert result.exit_code == 2, result.output
         assert "vertical" in result.output, result.output
         assert trailer.exists()
+
+    @pytest.mark.parametrize("name", ["Heat-trailer.mp4", "{folder} - trailer #1 -trailer.mp4"])
+    def test_a_trailer_of_the_version_before_is_listed(self, tmp_path: Path, name: str) -> None:
+        """The audit names what the film holds, under the name it bears.
+
+        Args:
+            tmp_path: Pytest tmp_path fixture.
+            name: The trailer's name.
+        """
+        conn = _open_seeded_db()
+        film = _seed_dispatched_movie(conn, tmp_path, title="Heat", with_trailer_on_disk=False)
+        (film / name.format(folder=film.name)).write_bytes(_TRAILER_BYTES)
+
+        with (
+            patch(_PATCH_LOAD_CONFIG, return_value=_fake_config(tmp_path)),
+            patch(_PATCH_OPEN_DB, return_value=conn),
+        ):
+            result = runner.invoke(app, ["trailers", "audit"])
+
+        assert result.exit_code == 0, result.output

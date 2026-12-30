@@ -220,15 +220,26 @@ class TestOneEscalationRule:
     def test_a_search_that_concluded_something_else_than_a_miss_does_not_escalate(
         self, store: ConcreteAcquireStore
     ) -> None:
-        """A concluded miss of another kind (every release refused by the profile) is not starvation."""
+        """A search that did not conclude (every release without a seeder that day) is not starvation."""
         _follow(store)
         wid = store.wanted.add(_episode(attempts=1))
 
-        orch, _bus = _search(store, [SearchVerdict(disposition="not_found", outcome="all_filtered", found=0)])
+        orch, _bus = _search(store, [SearchVerdict(disposition="retryable", outcome="no_seeders", found=None)])
 
         assert orch.search.call_count == 1
         assert _season_row(store) is None
         assert store.wanted.get(wid).status == "pending"
+
+    def test_an_episode_whose_every_release_was_refused_escalates(self, store: ConcreteAcquireStore) -> None:
+        """English copies of the episode alone: they hid the French pack, whose season was never asked."""
+        _follow(store)
+        wid = store.wanted.add(_episode(attempts=1))
+        refused = SearchVerdict(disposition="not_found", outcome="all_filtered", found=0)
+
+        _search(store, [refused, _PACK_AVAILABLE])
+
+        assert _season_row(store) is not None
+        assert store.wanted.get(wid).status == "absorbed"
 
     def test_a_season_row_never_escalates_to_itself(self, store: ConcreteAcquireStore) -> None:
         """Only an episode escalates: a season row that misses twice is left to its own cutoff fallback."""

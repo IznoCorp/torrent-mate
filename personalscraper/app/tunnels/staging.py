@@ -1246,7 +1246,7 @@ class StagedMedia:
         # The move goes on to the medium the records put here; any other folder is a medium of its own.
         previous = self._store.tunnels.reclassification_to(str(folder))
         medium = uuid.uuid4().hex if previous is None else previous.medium
-        question = DecisionRecords(self._config.app_db_path).of_folder(folder)
+        question = None if dismiss is None else DecisionRecords(self._config.app_db_path).of_folder(folder)
         # The rows first: a medium moved with no record of where it came from could never be put back.
         with self._store.immediate():
             # The first move out of a held name takes the held folder away; a later one is another folder's.
@@ -1371,14 +1371,13 @@ class StagedMedia:
             self._move(staged.folder, origin, media_id)
             # Before the store's write: the folder is back whether or not the store records it. The request first of
             # all: until it holds its release again, a search may take a second copy.
-            writes: list[Callable[[], object]] = [
+            self._settle(
+                media_id,
                 lambda: self._tunnels.stand_again(before.requests),
                 lambda: self._grabs.move_path(str(staged.folder), str(origin)),
-                lambda: self._back_as_before(record, before, ended),
-            ]
-            if before.question and ask_again is not None:
-                writes.append(lambda: ask_again(origin))
-            self._settle(media_id, *writes)
+            )
+            self._back_as_before(record, before, ended)
+            self._settle(media_id, *([lambda: ask_again(origin)] if before.question and ask_again is not None else []))
         log.info("app.tunnels.staging.restored", media_id=media_id, account_id=actor.account_id)
         return Restored(media_id=media_id_for(origin.relative_to(self._config.paths.staging_dir).as_posix()))
 

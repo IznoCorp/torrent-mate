@@ -527,6 +527,19 @@ class WantedSubStore(Protocol):
         """
         ...
 
+    def reopen_season(self, season_wanted_id: int, tried: Collection[str], now: int) -> bool:
+        """Re-open a season split into its episodes, the packs it took remembered, its clock restarted.
+
+        Args:
+            season_wanted_id: Rowid of the season ``wanted`` row.
+            tried: The info-hashes of every pack the season took, added to the row's own.
+            now: Unix epoch seconds, the row's fresh ``enqueued_at``.
+
+        Returns:
+            ``True`` iff the row transitioned (was ``fallback_episodes``).
+        """
+        ...
+
 
 @runtime_checkable
 class SeedSubStore(Protocol):

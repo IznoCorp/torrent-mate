@@ -38,7 +38,7 @@ def meanwhile(library: Library, monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
     monkeypatch.setattr(library.config.trailers, "state_file", str(tmp_path / "state" / "trailers.json"))
     monkeypatch.setattr(TrailerFinder, "candidates", lambda *_args, **_kwargs: iter(["https://video.example/1"]))
 
-    def staged(_self: object, _url: str, output: Path) -> DownloadResult:
+    def staged(_self: object, _url: str, output: Path, _refuse: object) -> DownloadResult:
         for act in acts:
             act()
         output.write_bytes(_TRAILER)

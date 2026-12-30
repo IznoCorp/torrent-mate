@@ -73,7 +73,7 @@ import json
 import sqlite3
 import time
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import TYPE_CHECKING, Literal
 
@@ -89,6 +89,7 @@ from personalscraper.acquire.desired import (
 )
 from personalscraper.acquire.domain import CHOSEN_RELEASE_FAILED, HOLD_REASONS, takes_a_pick
 from personalscraper.acquire.film_release import SEARCH_LEAD_DAYS, followed_film_can_exist
+from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -231,6 +232,21 @@ class _PassQueue:
     items: list[WantedItem]
     follow_map: dict[int, FollowedSeries]
     paused: int
+
+
+@dataclass(frozen=True)
+class GrabPreview:
+    """What a grab would do with its queue (:meth:`AcquisitionService.preview`).
+
+    Attributes:
+        asked: The rows it would ask the trackers for, and take a release of.
+        absorbed: The episodes the open request of their season would absorb.
+        falling_back: The seasons it would send back to their episodes.
+    """
+
+    asked: tuple[WantedItem, ...]
+    absorbed: tuple[WantedItem, ...]
+    falling_back: tuple[WantedItem, ...]
 
 
 def _each(queue: list[WantedItem], on_item: Callable[[], None] | None) -> Iterator[WantedItem]:
@@ -395,28 +411,23 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
                 refused=self._orchestrator.scope_refusal, refused_category=self._orchestrator.scope_category
             )
         now = int(time.time())
-        picked: list[WantedItem] = []
-        keep: set[int] | None = None
-        held: frozenset[int] = frozenset()
         if release is not None:
-            head = picked = self._picked_rows(release, followed_id=followed_id, wanted_id=wanted_id, now=now)
-            keep = {item.id for item in head if item.id is not None}
-        else:
-            held = self._store.wanted.ids_with_grab_reason(HOLD_REASONS)
-            head = self._without_held(self._store.wanted.list_available(), held)
-        # A FILM NOT OUT HAS NOTHING TO TAKE, whatever an older search kept for it: what the trackers name
-        # after it is another film, or a fake. A person's own search may have found one a little early.
-        head, unreleased = self._without_unreleased_films(head, date.fromtimestamp(now), lead_days=SEARCH_LEAD_DAYS)
-        pass_queue = self._build_queue(head, now=now, limit=limit, followed_id=followed_id, wanted_ids=wanted_ids)
-        # The queue adds the follow's stale-'searching' rows after the head: a named run asks only the rows
-        # the release was chosen for, and an unnamed one leaves a held row alone, whichever list it came from.
-        queue, follow_map = pass_queue.items, pass_queue.follow_map
-        if keep is not None:
-            queue = [item for item in queue if item.id in keep]
+            picked = self._picked_rows(release, followed_id=followed_id, wanted_id=wanted_id, now=now)
+            keep = {item.id for item in picked if item.id is not None}
+            pass_queue, unreleased = self._grab_queue(
+                picked, now=now, limit=limit, followed_id=followed_id, wanted_ids=wanted_ids
+            )
+            # The queue adds the follow's stale-'searching' rows after the head: a named run asks only the rows
+            # the release was chosen for.
+            queue = [item for item in pass_queue.items if item.id in keep]
             asked = {item.id for item in queue}
             self._hold_unasked([item for item in picked if item.id not in asked], now)
-        elif held:
-            queue = [item for item in queue if item.id not in held]
+        else:
+            pass_queue, unreleased = self._takeable_queue(
+                now=now, limit=limit, followed_id=followed_id, wanted_ids=wanted_ids
+            )
+            queue = pass_queue.items
+        follow_map = pass_queue.follow_map
         global_cadence = cadence_from_config(self._config.acquire.cadence)
 
         # A paused follow's rows were dropped by the queue: they count as skipped, untouched.
@@ -486,6 +497,87 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             absorbed=absorbed,
             release_gone=release_gone,
         )
+
+    def _grab_queue(
+        self,
+        head: list[WantedItem],
+        *,
+        now: int,
+        limit: int | None,
+        followed_id: int | None,
+        wanted_ids: frozenset[int] | None,
+    ) -> tuple[_PassQueue, int]:
+        """Build a grab's queue from the rows it may take.
+
+        A FILM NOT OUT HAS NOTHING TO TAKE, whatever an older search kept for it: what the trackers name after it is
+        another film, or a fake. A person's own search may have found one a little early.
+
+        Args:
+            head: The rows.
+            now: Unix epoch seconds.
+            limit: Maximum number of items; ``None`` = no cap.
+            followed_id: When set, that followed series' rows alone.
+            wanted_ids: When set, these rows alone.
+
+        Returns:
+            The queue (:meth:`_build_queue`), and how many films not out were left out of it.
+        """
+        head, unreleased = self._without_unreleased_films(head, date.fromtimestamp(now), lead_days=SEARCH_LEAD_DAYS)
+        queue = self._build_queue(head, now=now, limit=limit, followed_id=followed_id, wanted_ids=wanted_ids)
+        return queue, unreleased
+
+    def _takeable_queue(
+        self,
+        *,
+        now: int,
+        limit: int | None,
+        followed_id: int | None,
+        wanted_ids: frozenset[int] | None = None,
+    ) -> tuple[_PassQueue, int]:
+        """Build the queue of a grab that names no release: what a search found, the held rows left alone.
+
+        Args:
+            now: Unix epoch seconds.
+            limit: Maximum number of items; ``None`` = no cap.
+            followed_id: When set, that followed series' rows alone.
+            wanted_ids: When set, these rows alone.
+
+        Returns:
+            As :meth:`_grab_queue`.
+        """
+        held = self._store.wanted.ids_with_grab_reason(HOLD_REASONS)
+        head = self._without_held(self._store.wanted.list_available(), held)
+        queue, unreleased = self._grab_queue(head, now=now, limit=limit, followed_id=followed_id, wanted_ids=wanted_ids)
+        # The stale-'searching' rows come after the head: a held one is left alone too.
+        return replace(queue, items=[item for item in queue.items if item.id not in held]), unreleased
+
+    def preview(self, *, limit: int | None, followed_id: int | None) -> GrabPreview:
+        """Say what :meth:`run` would do with its queue, asking no tracker and writing nothing.
+
+        Args:
+            limit: As :meth:`run`.
+            followed_id: As :meth:`run`.
+
+        Returns:
+            The rows a grab would take a release for, and those it would send elsewhere.
+        """
+        now = int(time.time())
+        queue, _unreleased = self._takeable_queue(now=now, limit=limit, followed_id=followed_id)
+        global_cadence = cadence_from_config(self._config.acquire.cadence)
+        recovery = SeasonRecovery(self._store)
+        asked: list[WantedItem] = []
+        absorbed: list[WantedItem] = []
+        falling_back: list[WantedItem] = []
+        for item in queue.items:
+            if item.grabbed_hash is not None:
+                continue  # it holds a torrent: the grab leaves it to the reconciliation
+            if item.kind == "episode" and recovery.covering(item.followed_id, item.season) is not None:
+                absorbed.append(item)
+            elif self._falls_back(item, now, cadence=self._cadence_for(item, queue.follow_map, global_cadence)):
+                falling_back.append(item)
+            else:
+                asked.append(item)
+        return GrabPreview(tuple(asked), tuple(absorbed), tuple(falling_back))
 
     def _without_held(self, queue: list[WantedItem], held: frozenset[int]) -> list[WantedItem]:
         """Drop the rows held until a person chooses a release again.

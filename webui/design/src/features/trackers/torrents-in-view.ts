@@ -48,7 +48,7 @@ export function torrentsInView(entries: readonly Download[], { tracker, obligati
 }
 
 /**
- * How much the entries weigh together. The copies of one torrent on several trackers share their files: one is counted.
+ * How much the entries weigh together: what they take, never what may go (`roomOf`). The copies of one torrent on several trackers share their files: one is counted.
  *
  * @param entries The entries.
  * @returns The bytes.
@@ -56,4 +56,18 @@ export function torrentsInView(entries: readonly Download[], { tracker, obligati
 export function weightOf(entries: readonly Download[]): number {
   const files = new Map(entries.map((entry) => [`${entry.name}:${entry.sizeBytes}`, entry.sizeBytes]));
   return [...files.values()].reduce((sum, bytes) => sum + bytes, 0);
+}
+
+/**
+ * The room that removing entries whose obligation is over gives back. FILES A COPY STILL OWES GIVE NONE: the torrents of
+ * one name are one folder on the disk, and removing it for the tracker that is over would break the other's obligation.
+ *
+ * @param over The entries in view, their own obligation over.
+ * @param all Every entry of the client, whatever the filters hide.
+ * @returns The bytes, and how many of the entries are held back by a copy elsewhere.
+ */
+export function roomOf(over: readonly Download[], all: readonly Download[]): { bytes: number; owedElsewhere: number } {
+  const owed = new Set(all.filter((entry) => !OVER.has(entry.deadlineState)).map((entry) => entry.name));
+  const free = over.filter((entry) => !owed.has(entry.name));
+  return { bytes: weightOf(free), owedElsewhere: over.length - free.length };
 }

@@ -14,7 +14,7 @@ import { choicesDescriptor } from "../../ui/pill-select";
 import { downloadsKey, trackersKey, type Tracker } from "./queries";
 import { trackerName } from "../../lib/tracker-name";
 import { sizeOf } from "../../lib/byte-size";
-import { OBLIGATION_FILTERS, torrentFilters, torrentsInView, weightOf } from "./torrents-in-view";
+import { OBLIGATION_FILTERS, roomOf, torrentFilters, torrentsInView, weightOf } from "./torrents-in-view";
 
 /**
  * Builds the selector's descriptor.
@@ -70,7 +70,8 @@ export function offWord(tracker: Tracker): string | null {
 }
 
 /**
- * Builds the obligation selector's descriptor: each choice with its torrents and what they weigh, on the tracker in force.
+ * Builds the obligation selector's descriptor: each choice with its torrents and what they weigh, on the tracker in force:
+ * for those whose obligation is over, the room they give back.
  *
  * @param _subject Unused: the panel has one subject, the page's filter.
  * @param cache What the query cache holds.
@@ -85,10 +86,15 @@ function obligationPanel(_subject: string, cache: PanelCache): PanelDescriptor |
     i18next.t("screens.torrents.obligationFilter.meta"),
     OBLIGATION_FILTERS.map((obligation) => {
       const kept = torrentsInView(downloads, { tracker, obligation });
+      const { bytes, owedElsewhere } = obligation === "done"
+        ? roomOf(kept, downloads) : { bytes: weightOf(kept), owedElsewhere: 0 };
       return {
         text: i18next.t(`screens.torrents.obligationFilter.${obligation || "all"}`),
         hint: [i18next.t("screens.torrents.selectorCount", { count: kept.length }),
-          ...(kept.length === 0 ? [] : [sizeOf(weightOf(kept))])].join(" · "),
+          ...(bytes === 0 ? [] : [sizeOf(bytes)]),
+          // A SIZE LEFT OUT IS SAID WHY.
+          ...(owedElsewhere === 0 ? []
+            : [i18next.t("screens.torrents.obligationFilter.owedElsewhere", { count: owedElsewhere })])].join(" · "),
         checked: current === obligation,
         target: { "obligation-choose": obligation },
       };

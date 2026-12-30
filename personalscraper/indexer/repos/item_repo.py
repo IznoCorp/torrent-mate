@@ -1146,6 +1146,32 @@ def ids_by_dispatch_path(conn: sqlite3.Connection, dispatch_path: str) -> list[i
     return [int(row[0]) for row in rows if dispatch_path_key(str(row[1])) == key]
 
 
+def name_by_folder(conn: sqlite3.Connection, item_id: int, title: str, year: int | None) -> None:
+    """Name an item by the folder that becomes its own: a medium's title is its folder's.
+
+    What the NFO of the folder it leaves added to its title goes too. The next scan of the folder reads its NFO.
+
+    Args:
+        conn: Open SQLite connection.
+        item_id: The item.
+        title: The title the folder names.
+        year: The year it names; ``None`` leaves the one the item has.
+    """
+    canonical = _canonical_title(title)
+    conn.execute(
+        "UPDATE media_item SET title = ?, year = COALESCE(?, year) WHERE id = ?",
+        (canonical, year, item_id),
+    )
+    conn.execute(
+        "UPDATE item_attribute SET value = ? WHERE item_id = ? AND key = ?",
+        (name_key(title).lower().strip(), item_id, _ATTR_DISPATCH_NORM_TITLE),
+    )
+    conn.execute(
+        "DELETE FROM item_attribute WHERE item_id = ? AND key IN (?, ?, ?)",
+        (item_id, _ATTR_DISPLAY_TITLE, _ATTR_DISPLAY_YEAR, _ATTR_OTHER_TITLES),
+    )
+
+
 def withdraw_folder(conn: sqlite3.Connection, path: str, item_id: int, external_ids_json: str | None) -> None:
     """Take a folder back from the other items recording it as their own, when its NFO names another medium than them.
 

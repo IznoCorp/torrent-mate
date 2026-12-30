@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, ExitStack, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -47,7 +48,6 @@ from personalscraper.trailers.discovery.ytdlp_downloader import (
 from personalscraper.trailers.events import TrailerDownloaded
 from personalscraper.trailers.placement import (
     trailer_already_on_disk,
-    trailer_exists,
     trailer_path_for,
     trailer_path_for_season,
     write_trailer_url_to_nfo,
@@ -559,7 +559,7 @@ class TrailersOrchestrator:
     def _fetch(self, item: Any, key: str, expected_path: Path, ctx: RunContext, counts: dict[str, int]) -> None:
         """Try the item's addresses one after the other until one gives its trailer, then record the outcome.
 
-        One refused, private or removed goes to the next, and so does a vertical video: a medium that
+        One refused, private or removed goes to the next, and so does a video that is no trailer: a medium that
         has only those has no trailer. A refusal of the machine stops there, and
         pauses every trailer (:class:`YoutubePause`). At most :data:`_MAX_TRIES` addresses, and none
         started after :data:`_MEDIUM_BUDGET_SEC`: a trailer never holds the filing long.
@@ -582,7 +582,13 @@ class TrailersOrchestrator:
                     break
                 # SOT recheck immediately before download (race guard): the trailer may have
                 # appeared while the address was looked for (another process placed it).
-                if trailer_exists(expected_path, ctx.min_size):
+                if trailer_already_on_disk(
+                    item.path,
+                    expected_path,
+                    media_type=item.media_type,
+                    season_number=item.season_number,
+                    min_size_bytes=ctx.min_size,
+                ):
                     log.debug("trailers_already_present", key=key, title=item.title)
                     self._record_outcome(
                         item,
@@ -673,7 +679,12 @@ class TrailersOrchestrator:
                 ):
                     raise _CameMeanwhile
 
-            result = self._downloader.download(url, expected_path, before_placing=take)
+            result = self._downloader.download(
+                url,
+                expected_path,
+                before_placing=take,
+                refuse=partial(self._finder.refusal, url) if self._finder is not None else None,
+            )
             if result.status == DownloadStatus.SUCCESS:
                 self._pause.answered()
                 self._tally.came()

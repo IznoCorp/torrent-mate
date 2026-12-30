@@ -146,18 +146,21 @@ class TestFilmYear:
 
         assert _stored_year(world) == 2031
 
-    def test_a_show_card_stores_no_year(self, world: FollowWorld) -> None:
-        """The rule is the films': a show's card read stores its poster and leaves its year alone."""
+    @pytest.mark.parametrize("refusals", [0, 1], ids=["at the follow", "with the poster"])
+    def test_a_show_followed_without_a_year_gets_it(self, world: FollowWorld, refusals: int) -> None:
+        """A show followed from its sheet had no year, on its card and in its panel: it is read as a film's is."""
         show = AcquisitionKey.parse("tmdb:990011")
         tmdb = _Tmdb(year=2031, poster="https://img.test/poster.jpg")
 
-        _follows(world, _Clients(tmdb)).create(actor(ALICE), show, title="Invented Show", kind="show", year=None)
+        _follows(world, _Clients(tmdb, refusals=refusals)).create(
+            actor(ALICE), show, title="Invented Show", kind="show", year=None
+        )
 
         (row,) = world.store.follow.find_all_by_ref(show.ref(), kind="show")
         assert row.id is not None
         whole = world.store.follow.get(row.id)
         assert whole is not None
-        assert whole.year is None
+        assert whole.year == 2031
         card = world.store.follow.card(row.id)
         assert card is not None and card.poster_url == "https://img.test/poster.jpg"  # the card read did run
 

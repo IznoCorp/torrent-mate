@@ -33,8 +33,8 @@ from typing import TYPE_CHECKING, Any, Final
 
 from personalscraper.acquire.cadence import Cadence
 from personalscraper.acquire.desired import accepts_subtitles, cadence_from_json, effective_cadence
-from personalscraper.acquire.domain import HOLD_REASONS, OPEN_WANTED_STATUSES, WantedItem, grab_failure_of
-from personalscraper.acquire.film_release import awaited_of, other_film_taken
+from personalscraper.acquire.domain import HOLD_REASONS, OPEN_WANTED_STATUSES, FollowCard, WantedItem, grab_failure_of
+from personalscraper.acquire.film_release import awaited_of, other_film_taken, released_at
 from personalscraper.acquire.reconcile import owned_for
 from personalscraper.acquire.season import without_covered
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, list_whole, triage_skip_reason
@@ -421,7 +421,7 @@ class AcquireFacts:
             # NO SEARCH IS PROMISED BEFORE THE RELEASE (row 813): the pass leaves the film alone until its date.
             next_search_at=None
             if awaited is not None and awaited.release_date is not None
-            else self._next_search_at(item, follow),
+            else self._next_search_at(item, follow, card),
             release_date=awaited.release_date if awaited is not None else None,
             release_undated=awaited is not None and awaited.release_date is None,
             grabbed_hash=item.grabbed_hash,
@@ -478,7 +478,7 @@ class AcquireFacts:
             return None
         return store.stall_watch.withheld([item.grabbed_hash]).get(item.grabbed_hash.lower())
 
-    def _next_search_at(self, item: WantedItem, follow: FollowedSeries | None) -> int | None:
+    def _next_search_at(self, item: WantedItem, follow: FollowedSeries | None, card: FollowCard | None) -> int | None:
         """When the search pass takes a waiting row again: the first pass at or after its own cadence's date.
 
         The follow's cadence override comes first. « Suivis » reads the same two facts the same way
@@ -487,6 +487,7 @@ class AcquireFacts:
         Args:
             item: The wanted row.
             follow: Its follow, if any.
+            card: The follow's card facts: a film's release, which it is searched every day after.
 
         Returns:
             The instant, epoch seconds; ``None`` for a row not ``pending``, never searched (the next pass
@@ -499,7 +500,11 @@ class AcquireFacts:
             return None
         override = cadence_from_json(follow.cadence_json) if follow is not None and follow.cadence_json else None
         return next_search(
-            (item,), effective_cadence(override, self._cadence), now=int(self._clock()), search_fire=self._search_fire
+            (item,),
+            effective_cadence(override, self._cadence),
+            now=int(self._clock()),
+            search_fire=self._search_fire,
+            released_at=released_at(card) if item.kind == "movie" else None,
         )
 
     def _requesters(self, store: AcquireStore, follow: FollowedSeries | None) -> tuple[CardRequester, ...]:

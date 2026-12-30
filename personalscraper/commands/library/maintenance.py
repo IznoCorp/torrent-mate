@@ -350,7 +350,7 @@ def library_clean(
     settings = cli_helpers.get_settings()
     cleaned = False
     try:
-        with per_step_boundary(config, settings) as app_context:
+        with per_step_boundary(config, settings, trial=not apply) as app_context:
             acquire = getattr(app_context, "acquire", None)
             authority = getattr(acquire, "delete_authority", None) if acquire is not None else None
             if authority is None:

@@ -138,6 +138,13 @@ class TestScanStaging:
         items = scanner.scan_staging(tmp_path)
         assert items == []
 
+    @pytest.mark.parametrize("name", ["Dune-trailer.mp4", "Dune (2021) - trailer #1 -trailer.mp4"])
+    def test_skips_a_movie_with_a_trailer_of_the_version_before(self, tmp_path: Path, name: str) -> None:
+        """A film that comes back to the staging with v0's trailer already has it."""
+        film = _make_movie_dir(tmp_path / "001-MOVIES", "Dune (2021)")
+        (film / name).write_bytes(b"x" * 200 * 1024)
+        assert Scanner(min_file_size_bytes=102400).scan_staging(tmp_path) == []
+
     def test_finds_tvshow_without_trailer(self, tmp_path: Path) -> None:
         """scan_staging returns ScanItem for TV show missing its trailer."""
         tvshows_dir = tmp_path / "002-TVSHOWS"
