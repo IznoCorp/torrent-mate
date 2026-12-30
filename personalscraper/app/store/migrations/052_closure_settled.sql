@@ -1,4 +1,4 @@
--- 051: a closed journey is marked seen once, for everybody.
+-- 052: a closed journey is marked seen once, for everybody.
 --
 -- The mark was kept per account: a card one person had settled months ago came back whole to an account just allowed to
 -- see the others' acquisitions. It stands on the closure now, with who set it and when; a closure somebody had already
@@ -15,6 +15,6 @@ UPDATE tunnel SET
     closure_seen_by = (SELECT account_id FROM closure_seen WHERE tunnel_id = tunnel.id ORDER BY seen_at, rowid LIMIT 1)
 WHERE id IN (SELECT tunnel_id FROM closure_seen);
 
-PRAGMA user_version = 51;
+PRAGMA user_version = 52;
 
 COMMIT;

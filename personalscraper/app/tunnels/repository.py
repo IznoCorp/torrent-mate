@@ -1,4 +1,4 @@
-"""The tunnel rows of ``app.db`` (K4b, DESIGN § 2.2; migrations 014 to 051).
+"""The tunnel rows of ``app.db`` (K4b, DESIGN § 2.2; migrations 014 to 052).
 
 Rows ↔ :class:`~personalscraper.app.tunnels.model.Tunnel`,
 :class:`~personalscraper.app.tunnels.model.FiledRelease`,

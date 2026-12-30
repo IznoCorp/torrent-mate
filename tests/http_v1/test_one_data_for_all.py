@@ -340,7 +340,7 @@ def test_a_closure_is_not_settled_by_who_only_reads_it(house: dict[str, TestClie
 
 def test_the_marks_of_before_settle_for_everybody(tmp_path: Path) -> None:
     """The migration: a closure any account had marked is settled, by the first who did; another stays to read."""
-    last = next(_MIGRATIONS_DIR.glob("051_*.sql"))
+    last = next(_MIGRATIONS_DIR.glob("052_*.sql"))
     before = tmp_path / "migrations"
     before.mkdir()
     for script in _MIGRATIONS_DIR.glob("*.sql"):
