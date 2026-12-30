@@ -242,7 +242,12 @@ def warned(monkeypatch: pytest.MonkeyPatch) -> Callable[[], list[str]]:
     heard = MagicMock()
     for module in ("app.tunnels.corrected_index", "indexer.reidentify", "indexer.scanner._modes.enrich"):
         monkeypatch.setattr(f"personalscraper.{module}.log", heard)
-    return lambda: [call.args[0] for call in (*heard.warning.call_args_list, *heard.error.call_args_list)]
+    # The media of these tests hold no real video: that no track is read of them is said, and is not looked at here.
+    return lambda: [
+        call.args[0]
+        for call in (*heard.warning.call_args_list, *heard.error.call_args_list)
+        if call.args[0] != "indexer.enrich.tracks_unread"
+    ]
 
 
 @pytest.mark.parametrize("kind", ["movie", "tvshow"])

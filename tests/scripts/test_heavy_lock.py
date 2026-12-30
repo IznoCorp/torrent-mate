@@ -869,3 +869,36 @@ def test_the_persistent_log_rotates_by_size(tmp_path: Path) -> None:
     assert (tmp_path / "heavy.log.1").read_text(encoding="utf-8").startswith("old line"), "the old part was not kept"
     assert "old line" not in log.read_text(encoding="utf-8")
     assert "rotated done" in log.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("caller", "given"),
+    [
+        ({"LC_ALL": "C.UTF-8"}, "C.UTF-8"),
+        ({"LANG": "C.UTF-8"}, "unset"),
+        ({"LC_ALL": "C"}, "C.UTF-8"),
+        ({}, "C.UTF-8"),
+    ],
+)
+def test_the_command_is_given_a_utf_8_locale_its_caller_s_first(
+    tmp_path: Path, caller: dict[str, str], given: str
+) -> None:
+    """The script's own C locale does not reach the command.
+
+    Under it libmediainfo opened no path holding an accent, and check-no-french.py crashed on what its tools cut.
+    """
+    env = {
+        name: value
+        for name, value in environment(tmp_path / "home").items()
+        if name != "LANG" and not name.startswith("LC_")
+    } | caller
+    result = subprocess.run(
+        ["sh", str(SCRIPT), "--class", "test", "locale", "sh", "-c", 'echo "[${LC_ALL-unset}]"'],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert result.stdout.strip() == f"[{given}]", result.stderr

@@ -794,3 +794,28 @@ class TestDoctorReport:
         assert "checks" in d
         assert "elapsed_s" in d
         assert d["checks"][0]["name"] == "x"
+
+
+def test_a_video_with_no_track_read_is_counted_with_its_cause(tmp_path: Path) -> None:
+    """2,744 videos of production had no track and no check said so."""
+    from personalscraper.commands.library.doctor import _check_videos_without_tracks  # noqa: PLC0415
+    from personalscraper.indexer.unread_videos import record_unread  # noqa: PLC0415
+
+    conn = sqlite3.connect(_build_clean_db(tmp_path))
+    try:
+        assert _check_videos_without_tracks(conn).status.value == "ok"
+        conn.execute("INSERT INTO disk (uuid, label, mount_path, is_mounted) VALUES ('u', 'd', '/d', 1)")
+        conn.execute("INSERT INTO path (disk_id, rel_path) VALUES (1, 'films/A')")
+        for name in ("A.avi", "A.nfo"):
+            conn.execute(
+                "INSERT INTO media_file (path_id, filename, size_bytes, mtime_ns, scan_generation, last_verified_at,"
+                " enriched_at) VALUES (1, ?, 10, 0, 1, 0, 1)",
+                (name,),
+            )
+        record_unread(conn, 1, "no track found")
+        found = _check_videos_without_tracks(conn)
+        assert (found.status.value, found.count, found.detail) == ("warn", 1, "A.avi (no track found)")
+        conn.execute("UPDATE media_file SET deleted_at = 1")
+        assert _check_videos_without_tracks(conn).status.value == "ok"
+    finally:
+        conn.close()
