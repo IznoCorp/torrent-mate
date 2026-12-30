@@ -415,7 +415,7 @@ export function stagingRoutes(): MockRoute[] {
         const state = mockState();
         const asked = request.parameters.mediaId;
         const taken = takenOut(state).get(asked);
-        if (taken === undefined) return { ok: false };
+        if (taken === undefined) return { ok: false, left: [] };
         const back = () => {
           if (!takenOut(state).delete(asked)) return;
           state[taken.list] = [taken.card, ...state[taken.list]];
@@ -431,7 +431,7 @@ export function stagingRoutes(): MockRoute[] {
           });
         }
         back();
-        return { ok: true };
+        return { ok: true, left: [] };
       },
     ),
   ];

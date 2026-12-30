@@ -1453,6 +1453,7 @@
         "search_override": "trouvé par une recherche manuelle"
       },
       "subject": "les décisions en attente",
+      "wholeFolder": "Ce choix vaut pour tout le dossier : {{label}}.",
       "correctHint": "Choisissez ce qu'est vraiment ce média.",
       "identitySubject": "ce que contient ce dossier",
       "cardsSubject": "l'état de ce dossier",
@@ -4919,7 +4920,11 @@
     },
     "notMedia": {
       "title": "Ce n'est pas un média",
-      "meta": "Où ranger « {{folder}} » ? Il quitte les acquisitions."
+      "meta": "Où ranger « {{folder}} » ? Il quitte les acquisitions.",
+      "whole": "Tout le dossier : {{label}}",
+      "metaOthers": "« {{folder}} » contient aussi des fichiers demandés par d'autres comptes : seuls les vôtres peuvent être rangés ailleurs. Choisissez où.",
+      "metaOthersOnly": "« {{folder}} » contient des fichiers demandés par d'autres comptes : il ne peut pas être rangé ailleurs depuis votre compte.",
+      "metaShared": "Plusieurs saisons ou épisodes partagent « {{folder}} » : choisissez où ranger ce qui n'est pas un média. Choisir une seule saison laisse le reste en place."
     },
     "standby": {
       "title": "Détection des nouveautés",
@@ -5322,6 +5327,8 @@
       "held": "Hors connexion : l'action est gardée et partira au retour du réseau.",
       "failed": "Le réseau n'a pas répondu : l'action n'a pas été faite.",
       "refused": "Le serveur a refusé : l'action n'a pas été faite.",
+      "reclassifyPartUndone_one": "« {{title}} » est de retour, sauf {{count}} fichier : un autre a pris sa place. Il reste où il avait été rangé.",
+      "reclassifyPartUndone_other": "« {{title}} » est de retour, sauf {{count}} fichiers : d'autres ont pris leur place. Ils restent où ils avaient été rangés.",
       "reclassifyUndone": "« {{title}} » est de retour dans les acquisitions.",
       "choiceUndone": "Choix annulé : « {{title}} » attend toujours votre réponse.",
       "choiceGone": "Trop tard pour annuler : votre choix pour « {{title}} » est déjà parti.",
@@ -5760,6 +5767,7 @@
       "delete_quarantined": "« {{title}} » supprimé de la quarantaine.",
       "plexFollows": " Plex se met à jour à part : il peut l'afficher encore un moment.",
       "nothingLeft": "« {{title}} » : il n'y avait plus rien à faire.",
+      "restoredInPart": "« {{title}} » est de retour, sauf des fichiers dont un autre a pris la place : ils restent où ils avaient été rangés.",
       "nothingLeftStaged": "« {{title}} » n'est plus dans la zone de tri : rangé ou retiré entre-temps, il n'y avait plus rien à faire.",
       "kept": "« {{title}} » est gardé. {{reason}}",
       "refused": "« {{title}} » : demande refusée, rien n'a été fait. {{reason}}",

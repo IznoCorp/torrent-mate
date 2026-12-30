@@ -932,7 +932,7 @@ class TestReclassify:
         assert (filed.json()["ok"], filed.json()["destination"]) == (True, ebooks.name)
         assert not folder.exists()
         restored = client.delete(f"/staging/media/{filed.json()['mediaId']}/reclassify")
-        assert (restored.status_code, restored.json()) == (200, {"ok": True})
+        assert (restored.status_code, restored.json()) == (200, {"ok": True, "left": []})
         assert (folder / "video.mkv").is_file()
 
     def test_reclassify_answers_the_address_its_restore_takes(
