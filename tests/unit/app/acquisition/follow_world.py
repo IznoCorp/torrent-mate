@@ -181,6 +181,14 @@ class FakeOwnership:
         """
         return set(self.pairs)
 
+    def why_unknown(self) -> str | None:
+        """Why the library cannot answer.
+
+        Returns:
+            What the test says.
+        """
+        return self.unknown
+
     def live_titles(self) -> LiveTitles:
         """Every title held: the ids the test names, or any film (``movies``) and any show (``pairs``).
 

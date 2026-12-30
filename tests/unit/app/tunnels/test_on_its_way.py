@@ -8,14 +8,17 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
+from personalscraper.acquire.arriving import read_arriving
 from personalscraper.acquire.domain import WantedItem
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.tunnels.facts import AcquireFacts
 from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.on_its_way import NOTHING_COMING, OnItsWay
+from personalscraper.core.ownership import OwnershipUnknown
 from tests.unit.app.acquisition.follow_world import ALICE, NOW, FollowWorld, actor
 
 SHOW = AcquisitionKey.parse("tvdb:81189")
@@ -288,6 +291,45 @@ def test_a_season_added_by_hand_says_one_thing_on_the_follows_and_in_the_queue(
         (follow,) = world.follows.read_follows(actor(ALICE))
         assert follow.next_search_at is not None
         assert len(cards.open_acquisitions()) == 1
+    finally:
+        world.close()
+
+
+@pytest.mark.parametrize(
+    ("unknown", "held_back"), [(None, False), ("scan_running", True)], ids=["library read", "library unread"]
+)
+def test_a_season_of_a_library_nobody_can_read_waits_for_what_comes(
+    tmp_path: Path, unknown: str | None, held_back: bool
+) -> None:
+    """One episode of two comes: the season is asked, but not while nobody can say what the library lacks."""
+    world = FollowWorld(tmp_path)
+    try:
+        show = AcquisitionKey.parse("tvdb:81189")
+        world.follows.create(actor(ALICE), show, title="Breaking Bad", kind="show", year=2008)
+        world.settle_all()
+        world.aired(1, [(3, 1, "2020-01-01"), (3, 2, "2020-01-08")])
+        season = WantedItem(
+            media_ref=show.ref(),
+            kind="season",
+            status="pending",
+            enqueued_at=NOW,
+            followed_id=1,
+            season=3,
+            last_search_at=NOW - 3_600,
+        )
+        world.store.wanted.add(season)
+        journey = Tunnel(
+            id=TunnelId("t"), created_at=NOW, updated_at=NOW, info_hash=HASH, media_key=show.wire, carried=((3, 1),)
+        )
+        world.app_store.tunnels.save(journey)
+        world.ownership.unknown = unknown
+
+        engine = MagicMock()
+        engine.owns.side_effect = OwnershipUnknown("scan_running") if unknown else (lambda *_a, **_k: False)
+        del engine.why_unknown  # the engine's checker raises
+        assert read_arriving(world.store, world.on_its_way, engine).holds_back(season) is held_back
+        (follow,) = world.follows.read_follows(actor(ALICE))
+        assert (follow.next_search_at is None) is held_back
     finally:
         world.close()
 
