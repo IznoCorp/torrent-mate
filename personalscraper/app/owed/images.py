@@ -20,7 +20,7 @@ from personalscraper.lock import FolderBusy
 from personalscraper.owed import OwedKindId
 from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
 from personalscraper.scraper.lacks import lacks_of_folder
-from personalscraper.scraper.missing_images import ProvidersAsked, repair_missing_image
+from personalscraper.scraper.missing_images import TITLE_UNREAD, ProvidersAsked, repair_missing_image
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
@@ -192,9 +192,11 @@ def _worst(causes: Mapping[str, str], *, came: bool) -> Attempt:
 
     Returns:
         A failure, or no provider that could be asked, is tried along the ladder, which ends; a disk or a journal that
-        refuses is a wait; else no provider has any.
+        refuses is a wait, as a title that was not read is; else no provider has any.
     """
     detail = ", ".join(sorted(f"{cause} ({error})" for cause, error in causes.items())) or "still missing"
+    if causes.get("failed") == TITLE_UNREAD and "unasked" not in causes:
+        return Attempt(Outcome.UNANSWERED, detail, came=came)
     if not causes.keys() - {"gone"} or causes.keys() & {"failed", "unasked"}:
         return Attempt(Outcome.FAILED, detail, came=came)
     if causes.keys() <= {"none", "gone"}:

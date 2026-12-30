@@ -9,9 +9,8 @@ frame it took before: that image is chosen.
   later wins, and one left on would pass for a person's. It is ours when there was none just before we asked. What is
   asked is written down first, so that the next pass ends what a stop or a refusal left.
 * ONE TRY AN IMAGE THAT DID NOT HOLD: it is said once, and not given again until the folder's image changes.
-* A FAILURE LIVES until what failed succeeds, is no longer needed, or the folder's image changes. It is tried again
-  after the waits of :data:`_WAITS_S`; an image refused at each of them is not sent again. Each show with one has its
-  row, which the maintenance page and the health check say.
+* A FAILURE IS SAID ONCE, AND TRIED AGAIN until it succeeds or is no longer needed, after the waits of :data:`_WAITS_S`,
+  the last one each time. Each show with one has its row, which the maintenance page and the health check say.
 * ONE FAILURE HOLDS NOTHING ELSE: the pass goes past it. Only a Plex that is away as a whole ends it.
 * PRODUCTION ALONE SENDS: an image sent reaches every section of the server, so a sandbox counts what production would
   send. It chooses among the images Plex lists, which touches its own item alone.
@@ -139,17 +138,15 @@ class _Failure:
         show: The show, by its key.
         since: Since when.
         attempts: How many times in a row.
-        next_try: When it is tried again; ``None`` when it is not.
+        next_try: When it is tried again.
         detail: What was seen.
-        sha1: The image Plex refused, if it is one.
     """
 
     show: str
     since: float
     attempts: int
-    next_try: float | None
+    next_try: float
     detail: str
-    sha1: str | None = None
 
 
 class _Unanswered(Exception):
@@ -245,7 +242,7 @@ class EpisodeImages:
             _Away: Plex answers nothing any more.
         """
         now = self._clock()
-        again = {one.show for one in self._failing.values() if one.next_try is not None and self._is_due(one)}
+        again = {one.show for one in self._failing.values() if self._is_due(one)}
         due = [
             (looked, key)
             for key in shows
@@ -295,9 +292,7 @@ class EpisodeImages:
                 return False
             one = episode.rating_key
             failure = self._failing.get(one)
-            if one in self._asked or (
-                failure is not None and failure.next_try is not None and not self._is_due(failure)
-            ):
+            if one in self._asked or (failure is not None and not self._is_due(failure)):
                 continue
             try:
                 if self._look_at(key, show, episode, holding):
@@ -357,25 +352,7 @@ class EpisodeImages:
             # The folder's image is another than the one we sent, and its agent's took that one's place.
             self._given.pop(one)
             return True
-        return not self._refused_for_good(one, sha1) and self._give(one, key, image, sha1, content)
-
-    def _refused_for_good(self, one: str, sha1: str) -> bool:
-        """Say whether Plex refused an image at every try; what failed with a former image is forgotten.
-
-        Args:
-            one: The episode's key.
-            sha1: The image the folder holds now.
-
-        Returns:
-            Whether it did.
-        """
-        failure = self._failing.get(one)
-        if failure is None or failure.sha1 is None:
-            return False
-        if failure.sha1 != sha1:
-            self._failing.pop(one)
-            return False
-        return failure.next_try is None
+        return self._give(one, key, image, sha1, content)
 
     def _give(self, one: str, show: str, image: Path, sha1: str, content: bytes) -> bool:
         """Give an episode the image its folder holds.
@@ -487,9 +464,7 @@ class EpisodeImages:
             self._given.pop(one, None)
             return True
         if not accepted or still_former:
-            self._fail(
-                one, asked.show, "Plex refused our image" if not accepted else "Plex kept the former", asked.sha1
-            )
+            self._fail(one, asked.show, "Plex refused our image" if not accepted else "Plex kept the former")
             return False
         self._not_kept(one, asked, "Plex accepted it and does not show it")
         return True
@@ -545,9 +520,9 @@ class EpisodeImages:
             failure: What failed.
 
         Returns:
-            Whether it has, or there is no time set.
+            Whether it has.
         """
-        return failure.next_try is None or failure.next_try <= self._clock() + TAKEN_EARLY_S
+        return failure.next_try <= self._clock() + TAKEN_EARLY_S
 
     def _go_past(self, one: str, show: str, detail: str) -> None:
         """Note that Plex did not answer about one thing, if it still answers at all.
@@ -564,26 +539,22 @@ class EpisodeImages:
             raise _Away
         self._fail(one, show, detail)
 
-    def _fail(self, one: str, show: str, detail: str, sha1: str | None = None) -> None:
-        """Note a failure, and when it is tried again.
+    def _fail(self, one: str, show: str, detail: str) -> None:
+        """Note a failure, and when it is tried again; it is said the first time.
 
         Args:
             one: The episode's key, or the show's for the show itself.
             show: The show's key.
             detail: What was seen.
-            sha1: The image Plex refused: it is tried again at each wait, then no more.
         """
         now = self._clock()
         before = self._failing.get(one)
-        sha1 = sha1 or (before.sha1 if before is not None else None)
         attempts = 1 if before is None else before.attempts + 1
         wait = _WAITS_S[min(attempts, len(_WAITS_S)) - 1]
-        ended = sha1 is not None and attempts > len(_WAITS_S)
-        self._failing[one] = _Failure(
-            show, now if before is None else before.since, attempts, None if ended else now + wait, detail, sha1
-        )
+        self._failing[one] = _Failure(show, now if before is None else before.since, attempts, now + wait, detail)
         self._failed += 1
-        log.warning("owed.episode_image_failed", show=show, rating_key=one, detail=detail, attempts=attempts)
+        if before is None:
+            log.warning("owed.episode_image_failed", show=show, rating_key=one, detail=detail)
 
     def _say_what_fails(self) -> None:
         """Keep one row for each show something fails for: the maintenance page and the health check read them."""
@@ -603,7 +574,7 @@ class EpisodeImages:
                     cause=Cause.FAILED,
                     detail=oldest.detail,
                     attempts=max(failure.attempts for failure in failures),
-                    next_try=min((each.next_try for each in failures if each.next_try is not None), default=None),
+                    next_try=min(failure.next_try for failure in failures),
                     failing_since=oldest.since,
                 )
             )

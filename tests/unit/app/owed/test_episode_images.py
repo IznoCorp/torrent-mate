@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pytest
+from structlog.testing import capture_logs
 
 from personalscraper.api.plex import PlexItem
 from personalscraper.api.plex_images import PlexImage, PlexImages
@@ -393,28 +394,29 @@ def test_a_former_image_is_known_as_ours_until_the_new_one_is_shown(world: _Worl
     assert (world.plex.shown("7"), world.library.reads().overdue()) == (_sent(image), 0)
 
 
-def test_an_image_always_refused_is_tried_less_and_less_then_said_until_it_changes(world: _World) -> None:
-    """An hour, three, twelve, a day; then no more, and the failure stays said."""
-    video = world.episode("7")
+def test_an_image_always_refused_is_said_once_and_tried_less_and_less(world: _World) -> None:
+    """After an hour, three, twelve, then a day each time; the alert stays until Plex takes it."""
+    world.episode("7")
     world.plex.accepts = False
     sent: list[int] = []
-    for hour in range(5 * 24):
-        before = world.plex.asked.count(("send", "7"))
-        world.run()
-        if world.plex.asked.count(("send", "7")) > before:
-            sent.append(hour)
-        assert world.library.reads().overdue() == (1 if hour > 24 else 0)
-        world.library.now += HOUR
+    with capture_logs() as logs:
+        for hour in range(5 * 24):
+            before = world.plex.asked.count(("send", "7"))
+            world.run()
+            if world.plex.asked.count(("send", "7")) > before:
+                sent.append(hour)
+            assert world.library.reads().overdue() == (1 if hour > 24 else 0)
+            world.library.now += HOUR
 
-    assert sent == [0, 1, 4, 16, 40]
+    assert sent == [0, 1, 4, 16, 40, 64, 88, 112]
+    assert [log["event"] for log in logs if log["log_level"] == "warning"] == ["owed.episode_image_failed"]
     (medium,) = world.library.reads().read(_ADMIN)
-    assert [(thing.kind, thing.next_try_at) for thing in medium.things] == [(OwedKindId.EPISODE_IMAGES_UNTOLD, None)]
+    assert [thing.kind for thing in medium.things] == [OwedKindId.EPISODE_IMAGES_UNTOLD]
 
     world.plex.accepts = True
-    assert world.next_day() == {}
-    video.with_name(f"{_ACCENTED}-thumb.jpg").write_bytes(jpeg(shade=200, size=(90, 60)))
     assert world.next_day() == {"episode_images_for_plex": 1}
     assert world.library.reads().overdue() == 0
+    assert world.library.reads().read(_ADMIN) == ()
 
 
 def test_what_is_asked_is_written_down_before_plex_is_asked(world: _World, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -58,7 +58,7 @@ from personalscraper.owed import POSTER_UNTOLD, note_owed
 from personalscraper.process._journal import JournalUnreachable, journaled
 from personalscraper.reports.reasons import MissingPart, ReasonParam, StepReason, StepReasonCode
 from personalscraper.scraper._shared import _find_video_file, unwritten_cause
-from personalscraper.scraper.found_poster import give_found_poster
+from personalscraper.scraper.found_poster import give_found_poster, give_found_season_posters
 from personalscraper.scraper.held_images import best_of, images_showing
 from personalscraper.scraper.image_sources import UNREAD_DETAILS, MediumImages, ids_of, order_images
 from personalscraper.scraper.video_frame import frame_of
@@ -244,6 +244,19 @@ def _absolute(address: str) -> str:
 
 
 _STANDS_IN: Final = StepReasonCode.SCRAPE_IMAGE_STAND_IN
+
+
+def _remembered_first(medium: str) -> int:
+    """Rank a medium's names: the one the library remembers it under first.
+
+    Args:
+        medium: ``"<movie|tvshow>:<provider>:<id>"``.
+
+    Returns:
+        Its rank.
+    """
+    kind, provider, _id = medium.split(":", 2)
+    return (("tvdb", "tmdb", "imdb") if kind == "tvshow" else ("tmdb", "tvdb", "imdb")).index(provider)
 
 
 @dataclass(frozen=True, slots=True)
@@ -677,13 +690,13 @@ class ArtworkDownloader:
         return came if found is None or found in came else [found, *came]
 
     @contextmanager
-    def _owing_plex_the_word(self, movie_dir: Path) -> Iterator[None]:
-        """Take a film's folder for the poster Plex finds, the word of it being owed to Plex before it is written.
+    def _owing_plex_the_word(self, folder: Path) -> Iterator[None]:
+        """Take a medium's folder for the posters Plex finds, the word of it being owed to Plex before it is written.
 
         The folder shows nothing missing after it: were the caller to stop, or Plex to be away, nobody would tell it.
 
         Args:
-            movie_dir: The film's folder.
+            folder: The medium's.
 
         Yields:
             Nothing.
@@ -692,10 +705,10 @@ class ArtworkDownloader:
             FolderBusy: The folder is in use.
         """
         with self._holding():
-            # One word, under the name the library remembers a film by.
-            named = sorted(media_named_by(movie_dir), key=lambda one: ("tmdb", "tvdb", "imdb").index(one.split(":")[1]))
+            # One word, under the name the library remembers the medium by.
+            named = sorted(media_named_by(folder), key=_remembered_first)
             for medium in named[:1]:
-                note_owed(self._written.app_db, medium, POSTER_UNTOLD, "poster.jpg written")
+                note_owed(self._written.app_db, medium, POSTER_UNTOLD, "poster written")
             yield
 
     def download_tvshow_artwork(
@@ -724,8 +737,15 @@ class ArtworkDownloader:
             season: The one season whose poster is asked; ``None`` for each.
 
         Returns:
-            The images downloaded.
+            The images put in place: those downloaded, and the season posters written again under the names Plex reads.
         """
+        found: list[Path] = []
+        if not self.dry_run and only in (None, MissingPart.SEASON_POSTER):
+            # Those an earlier version named in French are kept, not asked for anew.
+            try:
+                found = give_found_season_posters(show_dir, holding=partial(self._owing_plex_the_word, show_dir))
+            except (OSError, PlaceKept) as exc:
+                log.warning("poster_not_named_for_plex", folder=show_dir.name, error=str(exc))
         images = self._images_of(show_data, MediaType.TV)
         places: list[tuple[_Place, Iterable[str]]] = [
             (_Place(MissingPart.POSTER, show_dir / patterns.tvshow_poster, show_dir), images.addresses("poster")),
@@ -749,7 +769,8 @@ class ArtworkDownloader:
             # One another tool wrote (``season-specials-poster.jpg``) is the season's own: no second one is fetched.
             if self._held_otherwise(place) is not ImageState.REAL:
                 places.append((place, addresses))
-        return self._obtain_each([one for one in places if only in (None, one[0].part)], images, reasons)
+        came = self._obtain_each([one for one in places if only in (None, one[0].part)], images, reasons)
+        return [*(one for one in found if one not in came), *came]
 
     def download_episode_image(
         self,

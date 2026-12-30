@@ -110,9 +110,6 @@ _ALLOWLIST: dict[str, str] = {
     "personalscraper/naming_patterns.py": (
         "artwork filename formatting templates + season-dir regex, not presence detection"
     ),
-    # A correction moves out of a folder the files bearing the names the application
-    # gives; what each file IS is read from its name, never whether an image is there.
-    "personalscraper/former_files.py": "names the application gives, to move them apart, not presence detection",
 }
 
 

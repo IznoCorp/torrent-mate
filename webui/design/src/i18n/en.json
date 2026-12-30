@@ -943,10 +943,12 @@
       "selectorMeta": "Each tracker with the number of its torrents in the client.",
       "obligationFilter": {
         "title": "Show the torrents by their obligation",
-        "meta": "The number of torrents and the room they take.",
+        "meta": "The number of torrents and the room they take, or give back once the obligation is fulfilled.",
         "all": "All obligations",
         "done": "Obligation fulfilled",
         "open": "Obligation not fulfilled",
+        "owedElsewhere_one": "{{count}} still owed to another tracker",
+        "owedElsewhere_other": "{{count}} still owed to another tracker",
         "empty": "No torrent in this case.",
         "emptyBody": "“All obligations” lifts the filter."
       },
@@ -1422,7 +1424,9 @@
           "episode_sheet": "Episode sheet",
           "episode_image": "Episode thumbnail",
           "trailer": "Trailer",
-          "plex_hint": "Hint for Plex"
+          "plex_hint": "Hint for Plex",
+          "theme": "Theme tune",
+          "other_image": "Other image"
         }
       }
     },
@@ -6616,14 +6620,14 @@
     "poster_untold": {
       "coming": "Filed poster Plex does not show yet, next try {{when}}.",
       "noneFound": "Filed poster Plex does not show yet, next try {{when}}.",
-      "noneFoundEnded": "Plex does not take the poster filed with the movie.",
-      "failedEnded": "Plex does not take the poster filed with the movie."
+      "noneFoundEnded": "Plex does not take the filed poster.",
+      "failedEnded": "Plex does not take the filed poster."
     },
     "episode_images_untold": {
       "coming": "Episode image Plex does not show yet, next try {{when}}.",
       "noneFound": "Episode image Plex does not show yet, next try {{when}}.",
-      "noneFoundEnded": "Plex refuses an episode's image: it is given again if the file changes.",
-      "failedEnded": "Plex refuses an episode's image: it is given again if the file changes."
+      "noneFoundEnded": "Plex does not take an episode's image.",
+      "failedEnded": "Plex does not take an episode's image."
     },
     "episode_nfo": {
       "coming": "Episode sheet to come, next try {{when}}.",

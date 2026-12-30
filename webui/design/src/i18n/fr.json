@@ -943,10 +943,12 @@
       "selectorMeta": "Chaque tracker avec le nombre de ses torrents dans le client.",
       "obligationFilter": {
         "title": "Afficher les torrents selon leur obligation",
-        "meta": "Le nombre de torrents et la place qu'ils occupent.",
+        "meta": "Le nombre de torrents et la place qu'ils occupent, ou qu'ils libèrent une fois l'obligation terminée.",
         "all": "Toutes les obligations",
         "done": "Obligation terminée",
         "open": "Obligation non terminée",
+        "owedElsewhere_one": "{{count}} encore dû à un autre tracker",
+        "owedElsewhere_other": "{{count}} encore dus à un autre tracker",
         "empty": "Aucun torrent dans ce cas.",
         "emptyBody": "« Toutes les obligations » lève le filtre."
       },
@@ -1422,7 +1424,9 @@
           "episode_sheet": "Fiche d'épisode",
           "episode_image": "Vignette d'épisode",
           "trailer": "Bande-annonce",
-          "plex_hint": "Repère pour Plex"
+          "plex_hint": "Repère pour Plex",
+          "theme": "Musique du générique",
+          "other_image": "Autre image"
         }
       }
     },
@@ -6616,14 +6620,14 @@
     "poster_untold": {
       "coming": "Affiche rangée que Plex ne montre pas encore, prochain essai {{when}}.",
       "noneFound": "Affiche rangée que Plex ne montre pas encore, prochain essai {{when}}.",
-      "noneFoundEnded": "Plex ne prend pas l'affiche rangée avec le film.",
-      "failedEnded": "Plex ne prend pas l'affiche rangée avec le film."
+      "noneFoundEnded": "Plex ne prend pas l'affiche rangée.",
+      "failedEnded": "Plex ne prend pas l'affiche rangée."
     },
     "episode_images_untold": {
       "coming": "Image d'épisode que Plex ne montre pas encore, prochain essai {{when}}.",
       "noneFound": "Image d'épisode que Plex ne montre pas encore, prochain essai {{when}}.",
-      "noneFoundEnded": "Plex refuse l'image d'un épisode : elle lui sera redonnée si le fichier change.",
-      "failedEnded": "Plex refuse l'image d'un épisode : elle lui sera redonnée si le fichier change."
+      "noneFoundEnded": "Plex ne prend pas l'image d'un épisode.",
+      "failedEnded": "Plex ne prend pas l'image d'un épisode."
     },
     "episode_nfo": {
       "coming": "Fiche d'épisode à venir, prochain essai {{when}}.",

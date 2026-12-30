@@ -39,7 +39,7 @@ from personalscraper.indexer.destructive_journal import list_recent, read_page
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.lock import library_folder_lock
 from personalscraper.naming_patterns import CASE_RENAME_MARK, PATTERNS
-from personalscraper.scraper.found_poster import give_found_poster
+from personalscraper.scraper.found_poster import give_found_poster, give_found_season_posters
 from tests._destruction_journal import RecordingJournal
 from tests._images import jpeg
 from tests.unit.app.tunnels.test_corrected_identity import (
@@ -384,6 +384,69 @@ def test_a_person_s_own_files_never_move(filed: Callable[[str], _Unrecorded]) ->
     assert {name: left[name] for name in mine if name in left} == {
         name: content for name, content in mine.items() if not name.endswith(".srt")
     }
+
+
+_OLDER_FILES = {
+    "tvshow": {
+        "theme.mp3",
+        "Saison01-poster.jpg",
+        "saison-specials-poster.jpg",
+        "Saison01-landscape.jpg",
+        "season01-banner.jpg",
+        "fanart.jpg",
+        "banner.jpg",
+        "clearlogo.png",
+        "Autumn Quarry (2018)-fanart.jpg",
+        "Saison 01/saison01-poster.jpg",
+    },
+    "movie": {"folder.jpg", "Autumn Quarry (2018)-poster.png", "Autumn Quarry-fanart.jpg", "Autumn Quarry-logo.png"},
+}
+
+
+@pytest.mark.parametrize("kind", ["movie", "tvshow"])
+def test_what_an_older_tool_left_of_the_former_medium_goes_too(filed: Callable[[str], _Unrecorded], kind: str) -> None:
+    """Plex reads the tune and those images as the medium's own: a corrected show played the former one's music.
+
+    Args:
+        filed: What files a medium.
+        kind: ``movie`` or ``tvshow``.
+    """
+    medium = filed(kind)
+    older = _OLDER_FILES[kind]
+    for name in older:
+        (medium.folder / name).write_bytes(name.encode())
+    mine = {"Autumn Quarry Saison 1 behind.jpg", "Another-fanart.jpg", "my tune.mp3"}
+    for name in mine:
+        (medium.folder / name).write_bytes(b"mine")
+
+    assert older <= medium.listed() and not mine & medium.listed()
+    medium.correct()
+    assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+
+    assert not older & set(_content(medium.now)) and mine <= set(_content(medium.now))
+    assert {name: medium.kept()[name] for name in older} == {name: name.encode() for name in older}
+
+
+def test_a_corrected_show_keeps_neither_a_season_s_poster_nor_the_one_written_for_plex(
+    filed: Callable[[str], _Unrecorded],
+) -> None:
+    """Else Plex would show the former show's season for ever.
+
+    Args:
+        filed: What files a medium.
+    """
+    medium = filed("tvshow")
+    mine = jpeg(size=(60, 90), comment=b"mine")
+    (medium.folder / "season01-poster.jpg").unlink(missing_ok=True)
+    (medium.folder / "Saison01-poster.jpg").write_bytes(mine)
+    assert give_found_season_posters(medium.folder) == [medium.folder / "season01-poster.jpg"]
+    assert {"Saison01-poster.jpg", "season01-poster.jpg"} <= medium.listed()
+
+    medium.correct()
+    medium.run()
+
+    assert not [name for name, content in _content(medium.now).items() if content == mine]
+    assert mine in medium.kept().values()
 
 
 @pytest.mark.parametrize("kind", ["movie", "tvshow"])

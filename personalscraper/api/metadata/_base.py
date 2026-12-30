@@ -215,6 +215,8 @@ class MediaDetails:
             acquisition heal reads it to keep the name releases may carry.
         directors: Everyone the provider names as its director, in its order; empty for a show TMDB answers,
             which names its creator only (``creator``).
+        production_country_names: The names of ``production_countries``, one each, as the provider spells them (TMDB:
+            in English whatever the language asked); empty when it gives none.
         overview_localized: Whether ``overview`` is in the configured language: TMDB answers that
             language or nothing, TVDB only where it holds the translation (else its default-language
             text stands in, usually English).
@@ -250,6 +252,7 @@ class MediaDetails:
     release_status: str | None = None
     overview_localized: bool = False
     directors: list[str] = field(default_factory=list)
+    production_country_names: list[str] = field(default_factory=list)
 
 
 def original_language_of(value: object) -> str | None:

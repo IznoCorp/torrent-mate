@@ -178,12 +178,17 @@ what the disk lists. HFS+ lists every name decomposed, whatever form was written
 | A film's trailer | read | read |
 | A subtitle and its language | read | read |
 
+An earlier version named a season's images in French (« Saison01-poster.jpg »). Plex reads none of them: of the 46
+seasons of production that have no other poster on the disk, 22 show one from its own sources and 24 none (read on
+2026-12-30). The application reads them as the season's (`core/artwork_naming.py`), and writes such a poster a second
+time under the name Plex reads (`season01-poster.jpg`, `season-specials-poster.jpg`), as an accented film's below.
+
 So the poster of an accented film is named `poster.jpg` from its scrape on. One filed under its title is written a second
-time under that name (`scraper/found_poster.py`) by the hourly retry, twenty films a pass, and Plex is told; the run
+time under that name (`scraper/found_poster.py`) by the hourly retry, twenty media a pass, and Plex is told; the run
 counts them (`posters_for_plex`). That Plex is to be told is kept in `app.db` (`owed`, « poster_untold ») from before the
 poster is written, by the retry and by a rescrape alike: Plex away, or a process killed, leaves it to a later pass, after
-an hour, three, twelve, then a day each time. Only a film Plex took the word of is counted. The copy is `poster.jpg`
-whatever the first one's ending. Nothing is renamed nor removed: a torrent may seed from the folder. Every film is
+an hour, three, twelve, then a day each time. Only a medium Plex took the word of is counted. A film's copy is `poster.jpg`
+whatever the first one's ending. Nothing is renamed nor removed: a torrent may seed from the folder. Every medium is
 looked at once a day, so one that comes back is repaired. The poster a person chose in Plex stays the one it shows.
 
 An accent here is any character whose composed and decomposed forms differ: é, ç, ñ, and the Japanese voiced kana (グ).
@@ -230,11 +235,11 @@ given to it: sent as a body when the name has an accent, chosen in Plex's own li
 - **What a person chose outlives the application's notice** (`changed`: scan, then refresh of the medium): poster,
   background, title and summary, on a film, a show, a season and an episode, with new images put beside them.
 - Twenty images a pass, given or failed, each show looked at once a day, a thousand episodes a pass.
-- **What fails is tried again after an hour, three, twelve, then a day**; an image refused each time is not sent again
-  until the folder's changes. It holds nothing else: the pass goes past it, and a show is left after three episodes in a
+- **What fails is said once and tried again after an hour, three, twelve, then a day each time**, until it succeeds. It
+  holds nothing else: the pass goes past it, and a show is left after three episodes in a
   row Plex says nothing of. Only a Plex that no longer answers `GET /identity` ends the pass, and that is no failure of
   a medium.
-- A show something fails for has its row in `owed` (`episode_images_untold`), as a film whose poster Plex could not be
+- A show something fails for has its row in `owed` (`episode_images_untold`), as a medium whose poster Plex could not be
   told of has (`poster_untold`): Maintenance lists it once a try failed, and the health check says it past a day.
 - What was given, asked and what fails is one row of `app.db` (`owed`, `episode_images_given`, under the medium `plex`).
 

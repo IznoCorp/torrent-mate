@@ -22,6 +22,7 @@ __all__ = [
     "EPISODE_IMAGES_GIVEN",
     "EPISODE_IMAGES_UNTOLD",
     "PLEX_ITSELF",
+    "POSTER_REFUSED",
     "POSTER_UNTOLD",
     "OwedKindId",
     "is_owed",
@@ -35,6 +36,9 @@ log = get_logger("owed")
 #: one row, of Plex itself and of no medium, which no screen lists.
 EPISODE_IMAGES_GIVEN: Final = "episode_images_given"
 PLEX_ITSELF: Final = "plex"
+#: A medium whose disk refused a poster under a name Plex finds: said once, and tried again at each look, until it is
+#: written.
+POSTER_REFUSED: Final = "poster_refused"
 
 
 class OwedKindId(StrEnum):
@@ -56,7 +60,7 @@ class OwedKindId(StrEnum):
     EPISODE_IMAGES_UNTOLD = "episode_images_untold"
 
 
-#: What a film is owed when its poster was written under a name Plex finds: that Plex be told.
+#: What a film, or a show for its seasons, is owed when a poster was written under a name Plex finds: that Plex be told.
 POSTER_UNTOLD: Final = OwedKindId.POSTER_UNTOLD
 #: What a show is owed when Plex does not take the image of one of its episodes.
 EPISODE_IMAGES_UNTOLD: Final = OwedKindId.EPISODE_IMAGES_UNTOLD
