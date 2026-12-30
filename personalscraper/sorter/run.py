@@ -24,7 +24,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
 from personalscraper.logger import get_logger
 from personalscraper.models import SortResult, StepReport
-from personalscraper.namesakes import ids_contradict
+from personalscraper.namesakes import ids_agree, ids_contradict
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.pipeline_protocol import record
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode, staging_relative
@@ -84,7 +84,8 @@ def provenance_other_work(provenance: "StagingProvenanceWriter") -> Callable[[Pa
         provenance: The advisory provenance registry (its ``refs_under`` read).
 
     Returns:
-        A lookup giving, for an item and a folder of two works, the item's own mark (« tvdb-76156 »), else ``None``.
+        A lookup giving, for an item and a folder of two works, the item's own mark (« tvdb-76156 »); ``""`` when both
+        were grabbed for one work; ``None`` when nothing says.
     """
 
     def _other(item: Path, folder: Path) -> str | None:
@@ -96,6 +97,8 @@ def provenance_other_work(provenance: "StagingProvenanceWriter") -> Callable[[Pa
         if len(ours) != 1 or not theirs:
             return None
         own = next(iter(ours))
+        if all(ids_agree(own, one) for one in theirs):
+            return ""
         if not all(ids_contradict(own, one) for one in theirs):
             return None
         named = (("tvdb", own.tvdb_id), ("tmdb", own.tmdb_id), ("imdb", own.imdb_id))

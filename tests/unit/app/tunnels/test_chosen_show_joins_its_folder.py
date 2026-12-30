@@ -200,6 +200,36 @@ def test_a_name_alone_joins_nothing(
     assert StepReasonCode.SCRAPE_MERGE_IDENTITY_UNVERIFIED in str(_read(store, "a").block_details)
 
 
+def test_a_show_identified_alone_joins_as_one_a_person_chose(
+    config: Config,
+    store: AppStore,
+    acquire: ConcreteAcquireStore,
+    scrape: Callable[[str], TunnelRunOutcome],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Nobody is asked: its scrape waits for the journey at work on the show's folder, then puts its files there."""
+    monkeypatch.setattr(
+        EngineKernels,
+        "_decisions",
+        lambda _self: SimpleNamespace(operator_choice=lambda _folder: None, of_folder=lambda _folder: None),
+    )
+    monkeypatch.setattr(
+        Scraper, "scrape_tvshow", lambda self, folder: self.scrape_tvshow_forced(folder, "tvdb", _TVDB, by_grab=True)
+    )
+    show = _staged(config)
+    folder = _incoming(config, store, acquire)
+    other = acquire_tunnel_lock(show, lambda: False, tunnel_locks_dir_for(config.paths.data_dir))
+    assert other is not None
+
+    assert scrape("a") is TunnelRunOutcome.LOCKED
+    assert folder.is_dir()
+
+    release_tunnel_lock(other)
+    assert scrape("a") is TunnelRunOutcome.DONE
+    assert not folder.exists()
+    assert (show / "Saison 01" / "S01E02 - Two.mkv").is_file()
+
+
 def test_it_waits_for_a_journey_at_work_on_the_folder(
     config: Config, store: AppStore, acquire: ConcreteAcquireStore, scrape: Callable[[str], TunnelRunOutcome]
 ) -> None:

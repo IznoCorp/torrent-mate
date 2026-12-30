@@ -107,7 +107,7 @@ class Sorter:
             dry_run: If True, simulate moves without actually moving.
             destruction: The destructive journal: a replace's removal of the old film is recorded intent
                 first, then closed. ``None`` records nothing.
-            other_work: Tells, for an item and a staged folder, whether they were grabbed for two works
+            other_work: Tells, for an item and a staged folder, whether they were grabbed for two works or for one
                 (:func:`~personalscraper.sorter.run.provenance_other_work`); ``None`` leaves the names to say it.
         """
         self.config = config

@@ -12,6 +12,7 @@ from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_trailers_folder, is_sample_path
 from personalscraper.logger import get_logger
 from personalscraper.namesakes import aired_years, of_another_show
 from personalscraper.naming_patterns import season_number_from_dir
@@ -39,6 +40,31 @@ def say_names_another(folder: Path, files: Iterable[Path], reasons: list[StepRea
     said = StepReason(StepReasonCode.SCRAPE_NAMES_ANOTHER, {"files": list(names)})
     if reasons is not None and said not in reasons:
         reasons.append(said)
+
+
+def names_only_another_show(
+    show_dir: Path, year: int | None, episodes: Mapping[tuple[int, int], Mapping[str, Any]]
+) -> bool:
+    """Whether every video of a folder states a year the show a grab names for it cannot explain.
+
+    Args:
+        show_dir: The show's folder.
+        year: The year of the show named.
+        episodes: That show's episodes, as the provider dates them.
+
+    Returns:
+        ``True`` when each states a year before the show, or one its dated season did not air in; ``False`` for a
+        season nothing dates, and for a folder with no video.
+    """
+    videos = {
+        one
+        for one in show_dir.rglob("*")
+        if one.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
+        and one.is_file()
+        and not in_trailers_folder(show_dir, one)
+        and not is_sample_path(show_dir, one)
+    }
+    return bool(videos) and videos == set(of_another_show(show_dir, videos, year, aired_years(episodes), doubts=False))
 
 
 def left_for_another_show(

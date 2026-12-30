@@ -19,7 +19,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import find_by_file_type, staging_path
 from personalscraper.core.media_types import FileType
 from personalscraper.logger import get_logger
-from personalscraper.namesakes import YEAR_TOLERANCE, stated_show_year, years_of_folder, years_part
+from personalscraper.namesakes import YEAR_TOLERANCE, stated_years, years_apart, years_of_folder
 from personalscraper.sorter.cleaner import NameCleaner
 from personalscraper.sorter.matcher import find_matching_directory
 
@@ -30,29 +30,32 @@ _log = get_logger("sorter.strategies")
 _COUNTRY = re.compile(r"\([A-Z]{2}\)")
 
 #: Tells of a staged folder whether it holds another work than the item sorted, by the ids both were grabbed for:
-#: the mark that names the item's own folder then, or ``None`` when nothing says so.
+#: the mark that names the item's own folder then, ``""`` when it holds the same work, ``None`` when nothing says.
 type OtherWork = Callable[[Path], str | None]
 
 
-def _by_ids(candidates: Iterable[Path], other_work: OtherWork | None) -> tuple[list[Path], str | None]:
-    """Leave out the staged folders known to hold another work.
+def _by_ids(candidates: Iterable[Path], other_work: OtherWork | None) -> tuple[list[Path], str | None, bool]:
+    """Leave out the staged folders known to hold another work, and all but those known to hold the item's.
 
     Args:
         candidates: The staged folders of the category.
         other_work: What tells it; ``None`` when no grab is recorded.
 
     Returns:
-        The others, and the item's own mark when one was left out.
+        The others, the item's own mark when one was left out, and whether those left are known to be its work's.
     """
     kept: list[Path] = []
+    same: list[Path] = []
     mark: str | None = None
     for candidate in candidates:
         said = None if other_work is None else other_work(candidate)
         if said is None:
             kept.append(candidate)
+        elif not said:
+            same.append(candidate)
         else:
             mark = said
-    return kept, mark
+    return same or kept, mark, bool(same)
 
 
 def _own_folder(category: Path, name: str, mark: str | None) -> Path:
@@ -141,7 +144,7 @@ class MovieStrategy(SortingStrategy):
         if movies_dir.is_dir():
             # A hidden folder is a parked or staged copy (``.tmp_sort_old_*``, ``.ingest_tmp_*``), never a film
             # to sort onto; a cleaned folder name never starts with a dot, so no film is lost from the match.
-            candidates, mark = _by_ids(
+            candidates, mark, _ = _by_ids(
                 (d for d in movies_dir.iterdir() if d.is_dir() and not d.name.startswith(".")), other_work
             )
             match = find_matching_directory(clean_name, candidates, respect_year=True, fuzzy_config=config.fuzzy_match)
@@ -160,7 +163,11 @@ class TVShowStrategy(SortingStrategy):
 
     Two shows of one title never share a folder: a release that states another
     year than the staged folder of its title goes into 'Show Name (Year)/', and
-    one that states none, met by the folders of several, into 'Show Name/'.
+    one that states none, met by the folders of several, into 'Show Name/'. That
+    other year may be the season's own ('Top.Chef.2025.S16E01' of a show begun in
+    2010): the sort has no air dates, so the release waits apart, and the scrape,
+    which has them, puts it into its show's folder. What both were grabbed for
+    comes before any year.
     """
 
     def get_destination(
@@ -205,27 +212,29 @@ class TVShowStrategy(SortingStrategy):
         if country is not None and not show_name.endswith(")"):
             show_name = f"{show_name} {country}"
 
-        year = stated_show_year(name)
-        if year is not None and str(year) in show_name:
-            year = None  # a word of the title, whatever else it looks like
+        stated = stated_years(name)
+        if stated is not None and str(stated[0]) in show_name:
+            stated = None  # a word of the title, whatever else it looks like
         if not tvshows_dir.is_dir():
             return tvshows_dir / show_name
 
         # A folder that states another country, or none, holds another show or one nobody told yet: the scrape
         # names both by their provider's title and joins them when their ids are the same.
-        stated = _COUNTRY.search(show_name)
+        country_said = _COUNTRY.search(show_name)
         alike = [
             d
             for d in tvshows_dir.iterdir()
             if d.is_dir()
-            and ((said := _COUNTRY.search(d.name)) and said[0]) == (stated and stated[0])
+            and ((said := _COUNTRY.search(d.name)) and said[0]) == (country_said and country_said[0])
             and find_matching_directory(show_name, [d], respect_year=False, fuzzy_config=config.fuzzy_match)
         ]
-        candidates, mark = _by_ids(alike, other_work)
+        candidates, mark, known = _by_ids(alike, other_work)
         years = {d: years_of_folder(d) for d in candidates}
         parted = False
-        if year is not None:
-            same = [d for d in candidates if any(not years_part(year, one) for one in years[d])]
+        if known:
+            pass  # they were grabbed for one show: a year either states is its season's, or an error
+        elif stated is not None:
+            same = [d for d in candidates if any(not years_apart(one, stated) for one in years[d])]
             silent = [d for d in candidates if not years[d]]
             parted = len(same) + len(silent) < len(candidates)
             candidates = same or silent
@@ -235,10 +244,10 @@ class TVShowStrategy(SortingStrategy):
         match = find_matching_directory(show_name, candidates, respect_year=False, fuzzy_config=config.fuzzy_match)
         if match is not None:
             return match
-        return _own_folder(tvshows_dir, f"{show_name} ({year})" if parted else show_name, mark)
+        return _own_folder(tvshows_dir, f"{show_name} ({stated[0]})" if stated and parted else show_name, mark)
 
 
-def _hold_several_shows(years: Iterable[frozenset[int]]) -> bool:
+def _hold_several_shows(years: Iterable[frozenset[tuple[int, int]]]) -> bool:
     """Whether the staged folders of one title state the years of several shows.
 
     Args:
@@ -247,7 +256,7 @@ def _hold_several_shows(years: Iterable[frozenset[int]]) -> bool:
     Returns:
         ``True`` when two of those years are too far apart to be one show's.
     """
-    stated = frozenset[int]().union(*years)
+    stated = {first for one in years for first, _ in one}
     return bool(stated) and max(stated) - min(stated) > YEAR_TOLERANCE
 
 

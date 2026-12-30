@@ -12,6 +12,7 @@ import pytest
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.namesakes import stated_years
 from personalscraper.sorter.cleaner import NameCleaner
 from personalscraper.sorter.matcher import find_matching_directory
 from personalscraper.sorter.run import media_root_for, sort_one
@@ -57,6 +58,12 @@ _SHOWS = [
     ("1923.S01E01.1080p.WEB.H264-GRP", "1923.S01E02.1080p.WEB.H264-GRP", True),
     ("Shogun.1980.S01.1080p.WEB.H264-GRP", "Shogun.2024.S01.1080p.WEB.H264-GRP", False),
     ("Shogun.2024.S01.1080p.WEB.H264-GRP", "Shogun.2024.S02.1080p.WEB.H264-GRP", True),
+    ("Doctor.Who.2005.S01E01.1080p.WEB.H264-GRP", "Doctor.Who.2005-2014.S01-S08.COMPLETE.1080p.WEB-GRP", True),
+    ("Doctor.Who.2005-2014.S01-S08.COMPLETE.1080p.WEB-GRP", "Doctor.Who.2005.S09E01.1080p.WEB.H264-GRP", True),
+    ("Doctor.Who.2023.S01E01.1080p.WEB.H264-GRP", "Doctor.Who.2005-2014.S01-S08.COMPLETE.1080p.WEB-GRP", False),
+    ("Breaking.Bad.2008.S01E01.1080p.WEB.H264-GRP", "Breaking.Bad.2008-2013.S01-S05.1080p.BluRay-GRP", True),
+    ("Breaking.Bad.S01E01.1080p.WEB.H264-GRP", "Breaking.Bad.2008-13.S01-S05.1080p.BluRay-GRP", True),
+    ("Naruto.2002-2007.S01-S05.1080p.WEB.H264-GRP", "Naruto.2005.S03E01.1080p.WEB.H264-GRP", True),
 ]
 
 
@@ -160,7 +167,9 @@ def test_a_film_joins_only_its_own_folder(config: Config, folder: str, arriving:
 @pytest.mark.parametrize(("first", "arriving", "one_work"), _SHOWS)
 def test_an_episode_joins_only_its_own_show(config: Config, first: str, arriving: str, one_work: bool) -> None:
     """An episode finds the staged folder of the same show, never of its namesake."""
-    assert (_sort(config, arriving) == _sort(config, first)) is one_work
+    in_place = _sort(config, first)
+
+    assert (_sort(config, arriving) == in_place) is one_work
 
 
 def test_an_undated_episode_joins_neither_of_two_namesakes(config: Config) -> None:
@@ -182,6 +191,64 @@ def test_two_followed_shows_of_one_title_are_told_apart_by_their_ids(config: Con
 
     assert first != second
     assert _sort(config, "Scrubs.S01E02.OLD-GRP", grabs) == first
+
+
+def test_the_year_of_an_episode_put_in_its_season_is_read(config: Config) -> None:
+    """The show waits for an answer: its file is in ``Saison 01`` under its own name, and still says 2005."""
+    old = _sort(config, "Doctor.Who.2005.S01E01.1080p.WEB.H264-GRP")
+    season = old / "Saison 01"
+    season.mkdir()
+    for one in old.glob("*.mkv"):
+        one.rename(season / one.name)
+
+    assert _sort(config, "Doctor.Who.2023.S01E01.1080p.WEB.H264-GRP") != old
+
+
+def test_what_both_were_grabbed_for_comes_before_the_year(config: Config) -> None:
+    """The season's year does not part a release from its own show's folder."""
+    show = MediaRef(tvdb_id=255968)
+    first, late = "Top.Chef.2010.S01E01.1080p.WEB-GRP", "Top.Chef.2025.S16E01.1080p.WEB-GRP"
+    grabs = _Grabs({first: show, late: show})
+    in_place = _sort(config, first, grabs)
+
+    assert _sort(config, late, grabs) == in_place
+
+
+@pytest.mark.parametrize(
+    ("release", "years"),
+    [
+        ("Doctor.Who.S01E01", None),
+        ("Doctor.Who.2005.S01E01", (2005, 2005)),
+        ("Doctor.Who.2005-2014.S01-S08.COMPLETE", (2005, 2014)),
+        ("Doctor Who (2005-2014) S01-S08", (2005, 2014)),
+        ("Doctor Who 2005 - 2014 S01-S08", (2005, 2014)),
+        ("Doctor.Who.2005\u20132014.S01-S08", (2005, 2014)),
+        ("Doctor.Who.S01-S08.2005-2014.1080p", (2005, 2014)),
+        ("Breaking.Bad.2008-13.S01-S05", (2008, 2013)),
+        ("Chernobyl.S01.INTEGRALE.2019", (2019, 2019)),
+        ("Top.Chef.2025.S16E01", (2025, 2025)),
+        ("Fargo.S01E02.1979", None),
+        ("1923.S01E01", None),
+        ("Blade.Runner.2099.2026.S01E01", (2026, 2026)),
+        ("The.Daily.Show.2025-10-12.S30E01", (2025, 2025)),
+        ("The.Daily.Show.2005-10.S10E01", (2005, 2010)),
+    ],
+)
+def test_the_years_a_release_states(release: str, years: tuple[int, int] | None) -> None:
+    """Each shape a year takes in a show's release."""
+    assert stated_years(release) == years
+
+
+@pytest.mark.parametrize(
+    ("release", "folder"),
+    [
+        ("Breaking.Bad.2008-2013.S01-S05.1080p.BluRay-GRP", "Breaking Bad"),
+        ("Doctor Who (2005-2014) S01-S08 1080p", "Doctor Who"),
+    ],
+)
+def test_a_run_of_years_leaves_none_in_the_folder(config: Config, release: str, folder: str) -> None:
+    """One of the two years stayed in the title: the folder was « Breaking Bad 2008 »."""
+    assert _sort(config, release).name == folder
 
 
 @pytest.mark.parametrize(

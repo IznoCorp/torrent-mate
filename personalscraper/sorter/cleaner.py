@@ -16,6 +16,8 @@ from typing import Any
 
 from guessit import guessit as guess
 
+from personalscraper.namesakes import one_year_named
+
 # Fields whose values can appear as tokens in the filename AFTER the title.
 # Used to locate the title/metadata boundary when no year anchor is present.
 _METADATA_FIELDS = (
@@ -455,6 +457,7 @@ def _guess_cached(name: str) -> dict[str, Any]:
     Returns:
         Dictionary of guessit results (title, year, season, episode, type, etc.).
     """
+    name = one_year_named(name)
     result = dict(guess(name))
     result["title"] = unicodedata.normalize("NFC", str(result.get("title", "")))
 
@@ -551,6 +554,7 @@ class NameCleaner:
         Returns:
             ``(US)``, ``(UK)``, ``Australia``…; ``None`` when none stands between the title and the season.
         """
+        name = one_year_named(name)
         parsed = dict(guess(name, {"advanced": True}))
         countries, titles = _matches(parsed, "country"), _matches(parsed, "title")
         marks = [m.start for key in ("season", "episode") for m in _matches(parsed, key)]

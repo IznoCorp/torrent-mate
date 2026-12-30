@@ -1213,7 +1213,8 @@ class EngineKernels:
                     context.scraper.former = former
                     return scrape_item_forced(folder, chosen.media_kind, chosen.provider, chosen.provider_id, context)
             context.reopens = left
-            return scrape_item(folder, context)
+            with self._entering_staged(folder) as context.scraper.enter_staged:
+                return scrape_item(folder, context)
 
     def _former(self, tunnel: Tunnel, folder: Path, chosen: OperatorChoice) -> FormerAside | None:
         """What moves out of a filed medium's folder the files its operator confirmed, before the new ones come.
