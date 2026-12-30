@@ -198,6 +198,18 @@ class SeasonAsked:
     reused: bool
 
 
+def _numbers(pairs: set[tuple[int, int]] | frozenset[tuple[int, int]]) -> frozenset[int]:
+    """The episode numbers of one season's pairs.
+
+    Args:
+        pairs: ``(season, episode)`` pairs of one season.
+
+    Returns:
+        The numbers.
+    """
+    return frozenset(episode for _, episode in pairs)
+
+
 class _NothingToTake(Exception):
     """The season is on its way or held whole: raised inside the transaction, so the ask writes nothing."""
 
@@ -332,17 +344,20 @@ class SeasonAsk:
                 # THE PERSON'S NEWER WORD: asking the season whole takes back what was set aside in it, or its
                 # row would be written and never claimed (the passes skip a season holding a mark).
                 store.set_aside.lift_season(int(follow_id), season)
-                counted = self._aired_unowned(store, ownership, subject, season)
-                if counted is None:
+                listed = self._aired_unowned(store, ownership, subject, season)
+                if listed is None:
                     # Raised inside the transaction: the request row it opened is undone with it.
                     raise refuse_season_unknown(key)
-                aired_count, absorbed_count = counted
+                aired, lacking = listed
+                absorbed_count = len(lacking)
                 covering = SeasonRecovery(store).covering(follow_id, season)
                 if covering is None:
-                    on_its_way = self._app_store.tunnels.carries_season(
+                    coming = self._app_store.tunnels.coming_of_season(
                         int(follow_id), {key.wire, AcquisitionKey.of(subject.row.media_ref, "show").wire}, season
                     )
-                    if on_its_way or (aired_count > 0 and absorbed_count == 0):
+                    # ONE EPISODE NOTHING BRINGS IS ENOUGH TO SEARCH: half a season on its way refuses no ask.
+                    on_its_way = coming is None or (bool(lacking) and lacking <= coming)
+                    if on_its_way or (aired and not lacking):
                         raise _NothingToTake(SeasonAsked(season, absorbed_count, False, None, reused=on_its_way))
                 started = subject.started
                 if covering is None and subject.follow.legacy is not None:
@@ -536,12 +551,12 @@ class SeasonAsk:
 
     def _aired_unowned(
         self, store: AcquireStore, ownership: OwnershipReader, subject: _Subject, season: int
-    ) -> tuple[int, int] | None:
-        """Count the season's aired episodes, and those of them the library does not hold (B-380).
+    ) -> tuple[frozenset[int], frozenset[int]] | None:
+        """The season's aired episodes, and those of them the library does not hold (B-380).
 
         A follow reads its aired cache; a request reads the library's aired catalogue, and its own
         cache when the library has none. A request with neither does not know; a follow whose cache
-        is empty counts 0 until its first poll fills it.
+        is empty lists none until its first poll fills it.
 
         Args:
             store: The open store.
@@ -550,12 +565,12 @@ class SeasonAsk:
             season: The season.
 
         Returns:
-            Both counts, ``None`` for a request whose show nothing lists the episodes of.
+            Both, by number; ``None`` for a request whose show nothing lists the episodes of.
         """
         held = subject.held
         if subject.follow.scope is Scope.REQUEST and held is not None and held.aired is not None:
             listed = {pair for pair in held.aired if pair[0] == season}
-            return len(listed), len(listed - held.owned)
+            return _numbers(listed), _numbers(listed - held.owned)
         today = self._today().isoformat()
         cached = store.aired.list_for_followed(subject.follow.id)
         if subject.follow.scope is Scope.REQUEST and not cached:
@@ -566,8 +581,8 @@ class SeasonAsk:
             if one.season == season and (not one.air_date or one.air_date <= today)
         }
         if not aired:
-            return 0, 0
-        return len(aired), len(aired - ownership.owned_pairs(subject.row.media_ref))
+            return frozenset(), frozenset()
+        return _numbers(aired), _numbers(aired - ownership.owned_pairs(subject.row.media_ref))
 
     def _ask_prime(self, actor: Actor, follow_id: FollowId) -> str | None:
         """Ask the supervisor for a prime of the subject; a refusal or a failure is logged.

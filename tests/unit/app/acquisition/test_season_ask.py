@@ -649,3 +649,28 @@ def test_a_season_held_whole_of_a_show_nobody_follows_opens_no_request(world: Fo
     assert (asked.reused, asked.absorbed_count, asked.run_uid) == (False, 0, None)
     assert world.store.follow.list_all() == []
     assert world.primes() == []
+
+
+@pytest.mark.parametrize(
+    ("season", "carried", "taken_again"),
+    [
+        (1, ((1, 1), (1, 2)), True),
+        (1, ((1, 1), (1, 2), (1, 3)), False),
+        (None, ((1, 1), (1, 2), (1, 3), (2, 1)), False),
+    ],
+    ids=["a double episode", "the whole season", "a pack of two seasons"],
+)
+def test_what_a_journeys_files_name_says_whether_the_season_is_coming(
+    world: FollowWorld, season: int | None, carried: tuple[tuple[int, int], ...], taken_again: bool
+) -> None:
+    """A season an episode of which nothing brings is searched; one wholly inside a wider pack is not."""
+    row = _followed(world)
+    world.aired(row, [(1, 1, "2026-01-01"), (1, 2, "2026-01-08"), (1, 3, "2026-01-15"), (2, 1, "2026-02-01")])
+    world.app_store.tunnels.save(
+        Tunnel(id=TunnelId("t"), created_at=NOW, updated_at=NOW, media_key=SHOW.wire, season=season, carried=carried)
+    )
+
+    asked = world.seasons.ask(actor(ALICE), SHOW, 1)
+
+    assert asked.reused is not taken_again
+    assert world.primes() == ([row] if taken_again else [])

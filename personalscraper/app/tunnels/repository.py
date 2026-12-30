@@ -573,8 +573,11 @@ class TunnelRepository:
         return [tunnel for tunnel in (self._tunnel(row) for row in rows) if tunnel is not None]
 
     @serialised
-    def carries_season(self, followed_id: int, media_keys: Collection[str], season: int) -> bool:
-        """Whether a journey not ended carries a whole season of a show, its Plex check included.
+    def coming_of_season(self, followed_id: int, media_keys: Collection[str], season: int) -> frozenset[int] | None:
+        """The episodes of a season the journeys not ended carry, their Plex check included.
+
+        WHAT THE FILES NAME DECIDES, never the journey's own season: a double episode and half a season stand for a
+        season with no episode, and a pack of several seasons for none.
 
         Args:
             followed_id: The show's follow or request.
@@ -582,16 +585,25 @@ class TunnelRepository:
             season: The season.
 
         Returns:
-            True while one is on its way, or stopped waiting for an answer.
+            Their numbers; ``None`` for the season whole: one not sorted yet was taken for it.
         """
         live = (TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED)
-        found = self._conn.execute(
-            "SELECT 1 FROM tunnel WHERE season = ? AND episode IS NULL"  # noqa: S608 — placeholders only
-            f" AND state IN ({', '.join('?' * len(live))})"
-            f" AND (followed_id = ? OR media_key IN ({', '.join('?' * len(media_keys))})) LIMIT 1",
-            (season, *live, followed_id, *media_keys),
-        ).fetchone()
-        return found is not None
+        rows = self._conn.execute(
+            "SELECT season, episode, carried_json FROM tunnel"  # noqa: S608 — placeholders only
+            f" WHERE state IN ({', '.join('?' * len(live))})"
+            f" AND (followed_id = ? OR media_key IN ({', '.join('?' * len(media_keys))}))",
+            (*live, followed_id, *media_keys),
+        ).fetchall()
+        coming: set[int] = set()
+        for taken_season, taken_episode, carried_json in rows:
+            carried = json.loads(carried_json or "[]")
+            if carried:
+                coming.update(int(number) for one, number in carried if one == season)
+            elif taken_season == season:
+                if taken_episode is None:
+                    return None
+                coming.add(int(taken_episode))
+        return frozenset(coming)
 
     @serialised
     def save(self, tunnel: Tunnel) -> None:
