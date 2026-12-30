@@ -5,6 +5,7 @@ if parents became empty. Treats directories containing only .DS_Store
 as empty. Never removes the category root directory itself.
 """
 
+import os
 from pathlib import Path
 
 from personalscraper.core.destruction_port import DestructionPort
@@ -52,12 +53,29 @@ def _remove_listed(directory: Path, entries: list[Path]) -> None:
     directory.rmdir()
 
 
+def _is_in_a_held(directory: Path, category_dir: Path) -> bool:
+    """Whether a directory is, or is inside, a first-level folder that holds a file.
+
+    Args:
+        directory: The directory, below the category.
+        category_dir: The category.
+
+    Returns:
+        True when that folder holds a file other than junk, or something of it cannot be read.
+    """
+    first = category_dir / directory.relative_to(category_dir).parts[0]
+    unread: list[OSError] = []
+    held = any(name not in _JUNK_FILES for _, _, names in os.walk(first, onerror=unread.append) for name in names)
+    return held or bool(unread)
+
+
 def cleanup_empty_dirs(
     category_dir: Path,
     dry_run: bool = False,
     *,
     journal: DestructionPort,
     staging_dir: Path | None = None,
+    whole_trees: bool = False,
 ) -> StepReport:
     """Recursively remove empty directories within a category.
 
@@ -71,6 +89,8 @@ def cleanup_empty_dirs(
         journal: The destructive journal: each removal is recorded before and after it.
         staging_dir: The staging root a reason names a directory from;
             ``category_dir``'s parent when not given.
+        whole_trees: Look only into the first-level folders that hold no file but junk, anywhere in them: a folder
+            that holds something keeps its empty directories.
 
     Returns:
         StepReport with success_count = dirs removed. Its ``details`` hold the directories'
@@ -86,7 +106,7 @@ def cleanup_empty_dirs(
     # Bottom-up: walk deepest directories first
     # sorted(reverse=True) by path length gives bottom-up order
     all_dirs = sorted(
-        [d for d in category_dir.rglob("*") if d.is_dir()],
+        [d for d in category_dir.rglob("*") if d.is_dir() and not (whole_trees and _is_in_a_held(d, category_dir))],
         key=lambda d: len(d.parts),
         reverse=True,
     )
