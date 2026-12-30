@@ -72,12 +72,12 @@ class TestMediaDirHasContent:
 
 
 def test_the_film_is_never_listed_among_its_own_trailers(tmp_path: Path) -> None:
-    """A film titled « …-Trailer » the index does not know: the purge takes its trailers, under any name, never it."""
-    film = tmp_path / "The Long-Trailer (1954)"
-    _make_file(film / "The Long-Trailer.mkv")
+    """A film titled « …-trailer » the index does not know: the purge takes its trailers, under any name, never it."""
+    film = tmp_path / "The Long-trailer (1954)"
+    _make_file(film / "The Long-trailer.mkv")
     trailers = {
-        film / "The Long-Trailer (1954) - trailer #1 -trailer.mp4",
-        film / "The Long-Trailer (1954)-trailer.mp4",
+        film / "The Long-trailer (1954) - trailer #1 -trailer.mp4",
+        film / "The Long-trailer (1954)-trailer.mp4",
     }
     for one in trailers:
         _make_file(one)

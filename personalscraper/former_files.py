@@ -391,7 +391,11 @@ def _named_by_the_application(folder: Path, kind: str, patterns: NamingPatterns)
         stems = _stems_of(folder) | {
             fold_text(one) for title in titles | own for one in (title, sanitize_filename(title))
         }
-        trailers = film_trailers(folder)
+        # Alone in a folder of another name, a video named « …-trailer » may be the film itself, which never moves.
+        filmed = bool(_stems_of(folder))
+        trailers = [
+            one for one in film_trailers(folder) if filmed or fold_text(one.stem).removesuffix("-trailer") in stems
+        ]
         return [(one, FormerPart.TRAILER) for one in trailers] + [
             (one, part) for one in root if (part := _film_part(one.name, stems, patterns)) is not None
         ]

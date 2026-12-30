@@ -293,6 +293,24 @@ class TestShape:
             (DownloadStatus.SUCCESS, None, True) if reason is None else (DownloadStatus.NOT_A_TRAILER, reason, False)
         )
 
+    def test_a_judge_that_cannot_answer_is_no_refusal(self, tmp_path: Path) -> None:
+        """An outage met while judging is let through, not told as a video that is no trailer."""
+
+        def refuse(_title: str, _duration_s: float | None) -> str | None:
+            """Fail, as TMDB away does."""
+            raise ConnectionError("TMDB is away")
+
+        def tried(_self: Any, _url: str, output: Path, opts: dict[str, Any], _within: int) -> None:
+            """Stand for yt-dlp: its filter alone."""
+            assert opts["match_filter"]({"title": "x"}, incomplete=False) is not None
+
+        downloader = YtdlpDownloader(
+            output_dir=tmp_path, ytdlp_format="best", socket_timeout_sec=10, retries=0, cookie_config=None
+        )
+        with patch.object(YtdlpDownloader, "_attempt_download", tried), pytest.raises(ConnectionError):
+            downloader.download("https://www.youtube.com/watch?v=x", tmp_path / "t.mp4", refuse=refuse)
+        assert not (tmp_path / "t.mp4").exists()
+
 
 class TestSolver:
     """What yt-dlp needs to solve YouTube's challenges."""

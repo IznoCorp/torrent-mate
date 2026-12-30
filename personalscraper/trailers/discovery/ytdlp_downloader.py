@@ -504,7 +504,7 @@ class YtdlpDownloader:
         trailer is copied into the media folder, never over a file that is there; the work
         folder is removed on every way out, a raise included.
 
-        Never raises by itself — returns DownloadResult.
+        Never raises by itself — returns DownloadResult; what *before_placing* and *refuse* raise is let through.
 
         Args:
             url: YouTube (or other yt-dlp-supported) video URL.
@@ -669,12 +669,17 @@ class YtdlpDownloader:
             (nothing of it is downloaded), ``YTDLP_ERROR`` for the rest.
         """
         reasons: list[str] = []
+        unjudged: list[Exception] = []
 
         def by_what_it_is(info: Mapping[str, Any], **_incomplete: object) -> str | None:
             """yt-dlp's own filter: a reason leaves the video undownloaded, without an error."""
             reason = _shape_refused(info)
             if reason is None and refuse is not None and (title := info.get("title")):
-                reason = refuse(title, info.get("duration"))
+                try:
+                    reason = refuse(title, info.get("duration"))
+                except Exception as exc:  # noqa: BLE001 — raised again below: yt-dlp would tell it as its own
+                    unjudged.append(exc)
+                    reason = "it could not be judged"
             if reason is not None:
                 reasons.append(reason)
             return reason
@@ -686,6 +691,8 @@ class YtdlpDownloader:
             logger.warning("ytdlp_download_timeout", url=url, wall_clock_sec=within_sec)
             return DownloadResult(status=DownloadStatus.YTDLP_ERROR, error_message="wall-clock timeout")
         except Exception as exc:  # noqa: BLE001 — yt-dlp raises untyped errors
+            if unjudged:
+                raise unjudged[0] from exc
             message = str(exc)
             if is_machine_refusal(message):
                 logger.warning("ytdlp_bot_detected", url=url, error=message, with_cookies=with_cookies)
@@ -695,6 +702,8 @@ class YtdlpDownloader:
             return DownloadResult(
                 status=DownloadStatus.HTTP_ERROR if refused else DownloadStatus.YTDLP_ERROR, error_message=message
             )
+        if unjudged:
+            raise unjudged[0]
         if reasons:
             logger.info("ytdlp_not_a_trailer", url=url, reason=reasons[0])
             return DownloadResult(status=DownloadStatus.NOT_A_TRAILER, error_message=reasons[0])

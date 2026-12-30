@@ -407,8 +407,11 @@ def test_every_trailer_of_the_former_medium_goes(filed: Callable[[str], _Unrecor
     )
     for name in held:
         (medium.folder / name).write_bytes(name.encode())
+    listed = medium.listed()
+    for name in (".DS_Store", "._Autumn Quarry-trailer.mp4"):
+        (medium.folder / held[0]).with_name(name).write_bytes(b"macOS")
 
-    assert set(held) <= medium.listed()
+    assert medium.listed() == listed >= set(held), "what macOS writes beside them is no trailer"
     medium.correct()
     assert medium.run() is TunnelRunOutcome.DONE
 
@@ -419,8 +422,25 @@ def test_every_trailer_of_the_former_medium_goes(filed: Callable[[str], _Unrecor
     medium.give_back()
 
     trailers = medium.now if kind == "movie" else medium.now / "Trailers"
-    back = {one.read_bytes() for one in trailers.iterdir() if kind == "tvshow" or is_trailer_filename(one.name)}
+    back = {
+        one.read_bytes()
+        for one in trailers.iterdir()
+        if not one.name.startswith(".") and (kind == "tvshow" or is_trailer_filename(one.name))
+    }
     assert back == {b"trailer", *(name.encode() for name in held)}
+
+
+def test_a_film_named_trailer_in_a_folder_of_another_name_never_moves(filed: Callable[[str], _Unrecorded]) -> None:
+    """The very folder a correction is for: misnamed, the film in it is the only video, and is left where it is.
+
+    Args:
+        filed: What files a medium.
+    """
+    medium = filed("movie")
+    (medium.folder / "Autumn Quarry.mkv").rename(medium.folder / "The Long-trailer.mkv")
+
+    assert "Autumn Quarry (2018)-trailer.mp4" in medium.listed()
+    assert "The Long-trailer.mkv" not in medium.listed()
 
 
 def test_a_show_two_folders_hold_is_corrected_in_both(filed: Callable[[str], _Unrecorded]) -> None:

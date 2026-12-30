@@ -78,10 +78,17 @@ _OTHER_THINGS: Final = frozenset(
 )
 
 #: What a video TMDB lists says when it is something about the medium, and does not call itself a trailer.
-_ABOUT_IT: Final = frozenset(
+_ABOUT_IT: Final = _OTHER_THINGS | {
+    *("video", "song", "theme", "opening", "ending", "prologue", "epilogue", "wins", "winning", "won"),
+    *("oscar", "oscars", "bafta", "cesar", "critics", "critic"),
+}
+
+#: What a video that calls itself a trailer says when it is about one, or an imitation of one. The other words of
+#: :data:`_OTHER_THINGS` are left: a trailer may well be of « The Rules of the Game ».
+_ABOUT_A_TRAILER: Final = frozenset(
     {
-        *("video", "song", "theme", "opening", "ending", "prologue", "epilogue", "wins", "winning", "won"),
-        *("oscar", "oscars", "bafta", "cesar", "critics", "critic"),
+        *("review", "reviews", "critique", "reaction", "reactions", "reacts", "reagit", "explained", "analyse"),
+        *("analysis", "breakdown", "parody", "parodie", "fan", "fanmade", "concept", "recut", "honest", "sweded"),
     }
 )
 
@@ -101,6 +108,17 @@ def _tokens(text: str) -> list[str]:
     """
     plain = unicodedata.normalize("NFKD", text.casefold().replace("’", " ").replace("'", " "))
     return _TOKEN.findall("".join(char for char in plain if not unicodedata.combining(char)))
+
+
+#: How a video calls itself a trailer, across languages and scripts; some write no space around the word.
+_CALLS_ITSELF: Final = tuple(
+    "".join(_tokens(word))
+    for word in (
+        *("trailer", "teaser", "annonce", "zwiastun", "fragman", "upoutavka", "elozetes", "forhandsvisning"),
+        *("трейлер", "тизер", "τρέιλερ", "טריילר", "تريلر", "إعلان", "ट्रेलर", "ตัวอย่าง"),
+        *("予告", "特報", "预告", "預告", "예고"),
+    )
+)
 
 
 def _is_word(token: str) -> bool:
@@ -218,7 +236,7 @@ def other_than_the_trailer(title: str, duration_s: float | None, titles: Sequenc
     Args:
         title: The video's title.
         duration_s: Its length in seconds, or ``None`` when the site does not say it: not judged on it.
-        titles: The medium's title, then its original one when it has another.
+        titles: Every title the medium is known by: their words say nothing against it.
 
     Returns:
         The reason, or ``None`` when it is taken.
@@ -233,13 +251,10 @@ def other_than_the_trailer(title: str, duration_s: float | None, titles: Sequenc
         for start, end in _title_spans(tokens, words) if words else ():
             said -= set(words)
             bears_title = bears_title or start == 0 or _stands_whole(tokens, start, end)
-    if about := said & _OTHER_THINGS:
+    trailer = any(mark in word for word in said for mark in _CALLS_ITSELF)
+    if about := said & (_ABOUT_A_TRAILER if trailer else _ABOUT_IT):
         return f"it says « {sorted(about)[0]} »"
-    if said & _KIND_WORDS:
-        return None
-    if about := said & _ABOUT_IT:
-        return f"it says « {sorted(about)[0]} »"
-    return None if bears_title else "it neither calls itself a trailer nor bears the title"
+    return None if trailer or bears_title else "it neither calls itself a trailer nor bears the title"
 
 
 def _year_agrees(others: Sequence[str], year: int | None, *, telling: bool) -> bool:

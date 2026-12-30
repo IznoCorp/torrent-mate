@@ -19,6 +19,8 @@ import re
 from enum import Enum
 from pathlib import Path
 
+from personalscraper.core.path_forms import fold_text
+
 # ---------------------------------------------------------------------------
 # Extension sets
 # ---------------------------------------------------------------------------
@@ -390,15 +392,19 @@ def trailers_in_folder(folder: Path) -> list[Path]:
         folder: The trailer folder.
 
     Returns:
-        Its files that are neither a sidecar nor an interrupted download, by path.
+        Its files that are neither a sidecar, an interrupted download nor a hidden file (macOS's own), by path.
 
     Raises:
         OSError: The folder cannot be read.
     """
-    return [one for one in sorted(folder.iterdir()) if not _is_not_a_trailer(one.name) and one.is_file()]
+    return [
+        one
+        for one in sorted(folder.iterdir())
+        if not one.name.startswith(".") and not _is_not_a_trailer(one.name) and one.is_file()
+    ]
 
 
-def film_trailers(media_dir: Path, minimum_size_bytes: int = 0) -> list[Path]:
+def film_trailers(media_dir: Path, minimum_size_bytes: int = 0, *, film: str | None = None) -> list[Path]:
     """Return every trailer of a film: the videos at its folder's root named ``…-trailer``.
 
     THE single rule for a film, as :func:`find_trailer_in_media_dir` is for a show. What stands before the
@@ -412,6 +418,7 @@ def film_trailers(media_dir: Path, minimum_size_bytes: int = 0) -> list[Path]:
     Args:
         media_dir: The film's folder.
         minimum_size_bytes: Smallest size counting as a trailer.
+        film: The film's folder name, when the folder bears another for the moment (parked by a replacement).
 
     Returns:
         Them, by path.
@@ -419,7 +426,7 @@ def film_trailers(media_dir: Path, minimum_size_bytes: int = 0) -> list[Path]:
     Raises:
         OSError: The folder cannot be read.
     """
-    folder = media_dir.name.casefold()
+    folder = fold_text(media_dir.name if film is None else film)
     own = {folder, folder.rpartition(" (")[0]}
     return sorted(
         entry
@@ -427,7 +434,7 @@ def film_trailers(media_dir: Path, minimum_size_bytes: int = 0) -> list[Path]:
         if is_trailer_filename(entry.name)
         and entry.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
         and not entry.name.startswith(".")
-        and entry.stem.casefold() not in own
+        and fold_text(entry.stem) not in own
         and entry.is_file()
         and entry.stat().st_size >= minimum_size_bytes
     )

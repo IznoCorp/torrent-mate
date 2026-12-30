@@ -129,3 +129,18 @@ def test_every_trailer_an_earlier_version_wrote_is_carried(tmp_path: Path) -> No
     assert _movie.replace(source, dest)
 
     assert _held(dest) == {f"{_NAME}.mkv": b"new film", **held}
+
+
+def test_a_film_titled_trailer_is_not_carried_as_its_own(tmp_path: Path) -> None:
+    """Replaced by a copy in another container: the old film goes, its trailer alone follows."""
+    name = "The Long-trailer (1954)"
+    source, dest = tmp_path / "staging" / name, tmp_path / "Disk1" / "films" / name
+    for folder in (source, dest):
+        folder.mkdir(parents=True)
+    (source / "The Long-trailer.mkv").write_bytes(b"new film")
+    (dest / "The Long-trailer.avi").write_bytes(b"old film")
+    (dest / f"{name}-trailer.mp4").write_bytes(b"trailer")
+
+    assert _movie.replace(source, dest)
+
+    assert _held(dest) == {"The Long-trailer.mkv": b"new film", f"{name}-trailer.mp4": b"trailer"}

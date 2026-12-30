@@ -67,6 +67,7 @@ class TrailerFinder:
         _cache: What both answered, for a week.
         _languages: The languages of the settings, in order.
         _listed: The addresses TMDB gave, each with the medium's TMDB id, type and title.
+        _titles: Every title of the media whose videos were in doubt.
     """
 
     def __init__(
@@ -92,6 +93,7 @@ class TrailerFinder:
         self._cache = cache
         self._languages = languages
         self._listed: dict[str, tuple[int, str, str]] = {}
+        self._titles: dict[tuple[int, str], tuple[str, ...]] = {}
 
     def candidates(
         self,
@@ -162,7 +164,8 @@ class TrailerFinder:
 
         TMDB files under « trailer » critics' reviews, prize speeches, whole films and memes: 13 of the 96 media
         measured on 2026-12-30 had one first, that would have been filed. One the search answered was judged by
-        its own, stricter rule.
+        its own, stricter rule. One the medium's title alone would refuse is judged again with every title TMDB knows
+        the medium by.
 
         Args:
             url: The address, as :meth:`candidates` yielded it.
@@ -171,14 +174,40 @@ class TrailerFinder:
 
         Returns:
             The reason, or ``None`` when it is taken.
+
+        Raises:
+            Exception: TMDB did not say what else the medium is called: an outage is not an answer.
         """
         if (listed := self._listed.get(url)) is None:
             return None
         tmdb_id, media_type, own = listed
-        reason = other_than_the_trailer(title, duration_s, [own])
-        if reason is not None and (original := self._original(tmdb_id, media_type)[1]):
-            reason = other_than_the_trailer(title, duration_s, [own, original])
-        return reason
+        if other_than_the_trailer(title, duration_s, [own]) is None:
+            return None
+        return other_than_the_trailer(title, duration_s, [own, *self._titles_of(tmdb_id, media_type)])
+
+    def _titles_of(self, tmdb_id: int, media_type: str) -> tuple[str, ...]:
+        """Every title TMDB knows a medium by, asked once by this finder.
+
+        Args:
+            tmdb_id: Its TMDB id.
+            media_type: ``"movie"`` or ``"tv"``.
+
+        Returns:
+            Them; none when TMDB does not know the medium.
+
+        Raises:
+            Exception: TMDB did not answer: what the medium is called is not known, and nothing may be refused.
+        """
+        key = (tmdb_id, media_type)
+        if key not in self._titles:
+            client = cast("TMDBClient", self._registry.get("tmdb"))
+            try:
+                self._titles[key] = client.titles_of("movie" if media_type == "movie" else "tv", tmdb_id)
+            except ApiError as exc:
+                if exc.http_status != 404:
+                    raise
+                self._titles[key] = ()
+        return self._titles[key]
 
     def _provider_urls(
         self,

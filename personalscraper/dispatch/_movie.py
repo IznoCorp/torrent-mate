@@ -255,7 +255,8 @@ def _carry_trailer(parked: Path, dest: Path) -> None:
     try:
         if not parked.is_dir() or film_trailers(dest, 1):
             return
-        for trailer in film_trailers(parked, 1):
+        # Parked, the folder bears another name: the film's own must be told, or a film titled « …-trailer » is one.
+        for trailer in film_trailers(parked, 1, film=dest.name):
             target = dest / trailer.name
             if not target.exists():
                 os.rename(trailer, target)
