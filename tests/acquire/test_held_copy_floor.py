@@ -41,12 +41,15 @@ _NAME = "Quiet.Harbour.2021.MULTi.{res}.{source}.x264-NOGRP"
 _GB = 1_000_000_000
 
 #: The operator's ranking: the resolution first, then the source; seeders and a freeleech bonus
-#: beside, which say nothing of the film's quality.
+#: beside, which say nothing of the film's quality, and the points of the size an older file still holds.
 RANKING = RankingConfig(
     min_seeders=0,
     criteria=[
         RankingCriterion(field="resolution", weight=4, values={"2160p": 20, "1080p": 15, "720p": 10}),
         RankingCriterion(field="source", weight=2, values={"BluRay": 15, "WEB-DL": 10}),
+        RankingCriterion(
+            field="size", thresholds=[ThresholdEntry(at=0, score=0), ThresholdEntry(at=5 * _GB, score=10)]
+        ),
         RankingCriterion(
             field="seeders",
             weight=2,
