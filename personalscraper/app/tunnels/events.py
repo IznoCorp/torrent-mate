@@ -28,6 +28,7 @@ __all__ = [
     "TunnelAdmitted",
     "TunnelBlocked",
     "TunnelClosed",
+    "TunnelClosureSeen",
     "TunnelDone",
     "TunnelIdentity",
     "TunnelProgressed",
@@ -144,6 +145,11 @@ class TunnelClosed(Event, _TunnelFields):
     """
 
     reason: ClosureReason
+
+
+@dataclass(frozen=True, kw_only=True)
+class TunnelClosureSeen(Event, _TunnelFields):
+    """Somebody marked a tunnel's closure seen: it is no account's to handle any more."""
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -18,7 +18,7 @@ import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { offeredFeet } from "./act-rights";
-import { onFolder, onJourney, todoFeet } from "./todo-feet";
+import { onFolder, onJourney, onRemoval, todoFeet } from "./todo-feet";
 import { useRights } from "../../lib/account";
 import { lostSeedCardMarkup, mediumCardMarkup, onSchedule, outageCardMarkup, triggerHoldCardMarkup } from "./card-markup";
 import { setAsideCards } from "../../lib/arrival-slots";
@@ -171,7 +171,7 @@ export function TodoTab(): ReactElement {
                           },
                           {
                             label: t("screens.acquisition.deleteFoot"),
-                            attributes: { "data-staging-delete": card.title, ...onFolder(card) },
+                            attributes: { "data-staging-delete": card.title, ...onRemoval(card), ...onJourney(card) },
                           },
                         ],
                         card,

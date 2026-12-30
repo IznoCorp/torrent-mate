@@ -173,13 +173,21 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["TunnelQueued", "TunnelAdmitted", "TunnelProgressed", "TunnelBlocked",
-            "TunnelResumed", "TunnelClosed", "TunnelDone"],
+            "TunnelResumed", "TunnelClosed", "TunnelClosureSeen", "TunnelDone"],
     keys: [QUEUE_KEY, STAGING_KEY, JOURNEY_KEY],
     because:
       "each is a move of one tunnel: its card changes list or rung, wherever the "
       + "queue or the staging read holds it, and its journey gains the line. A "
       + "cause the engine sees lifted (Q7, maquette-blocked § 1.4) takes the card "
-      + "from « À traiter » to « En cours » with no gesture",
+      + "from « À traiter » to « En cours » with no gesture, and a closure one "
+      + "account marked seen leaves everybody's list",
+  },
+  {
+    types: ["DownloadsMoved"],
+    keys: [QUEUE_KEY, JOURNEY_KEY],
+    because:
+      "a download gained a percent, was paused, stands still or was removed from the torrent client: the card and "
+      + "the journey say it on « téléchargement ». The supervisor sends it at most every ten seconds",
   },
   {
     types: ["FilingProgressed"],

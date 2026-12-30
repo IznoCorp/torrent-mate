@@ -30,6 +30,7 @@ import { richTextMarkup } from "./rich-text";
 import { originRow, footRow } from "./variants";
 import { currentRung, rungName } from "../../lib/current-rung";
 import { sizeOf } from "../../lib/byte-size";
+import { downloadCardLine, downloadSentences, downloadShare, downloadStep } from "../../lib/download-standing";
 import { filingCardLine, filingLine, filingShare } from "../../lib/filing-progress";
 import { notAskedSaid } from "../../lib/not-asked";
 import { wholeSeasonSaid } from "../../lib/whole-season";
@@ -37,6 +38,7 @@ import { tracksSaid } from "../../lib/real-tracks";
 import { withheldSince } from "../../lib/replacement-withheld";
 import type { Right, Rights } from "../../lib/rights";
 import { CLOSED_TONE, closureMarkup, closureWords } from "./closure-markup";
+import { requesterName } from "../../lib/co-followers";
 import type { Schemas } from "../../lib/contract-schemas";
 import { lacksSentences } from "../../lib/lacks";
 import { asksAudio, isStop, namesArchives, namesFolderTaken, reasonInWords, shortReasonInWords, stopInWords } from "../../lib/reasons";
@@ -69,6 +71,8 @@ type Rung = {
   replacementWithheld?: Schemas["ReplacementWithheld"] | null;
   /** On « rangé » while its copy onto a disk runs: where that copy stands. */
   filing?: Schemas["FilingProgress"];
+  /** On « téléchargement » while it is not done: where the download stands. */
+  download?: Schemas["DownloadStanding"];
 };
 /** A medium as an acquisition list holds one, in the engine's field names. */
 export type MediumCard = {
@@ -158,7 +162,7 @@ export type MediumCard = {
   searchRefusals?: Schemas["SearchRefusals"];
   /** The environment schedules no search: the verdict promises none (the tab says it, from the scheduler's answer). */
   searchStopped?: boolean;
-  /** The tunnel's closure, until the account has seen it (Q8, Q9). */
+  /** The tunnel's closure, to read (Q8, Q9), or settled for everybody (`seenAt`). */
   closure?: { reason: string; at: number; winner: string | null; folderGone?: boolean; libraryFolder?: boolean } | null;
 };
 
@@ -511,15 +515,32 @@ function withheldLine(rung: Rung, steady: boolean): string | undefined {
 }
 
 /**
- * What a card says of the rung that runs: the copy it makes, or the replacement of its dead download held back.
+ * What a card says of the rung that runs: the copy it makes, its download and why it does not move, or the replacement
+ * of its dead download held back.
  *
  * @param rung The rung the card stands on.
  * @param steady Whether it must hold on one line.
  * @returns The sentence, or undefined where the rung says nothing more.
  */
 function runningLine(rung: Rung, steady: boolean): string | undefined {
-  if (rung.filing === undefined) return withheldLine(rung, steady);
-  return steady ? filingCardLine(rung.filing) : filingLine(rung.filing);
+  if (rung.filing !== undefined) return steady ? filingCardLine(rung.filing) : filingLine(rung.filing);
+  const withheld = withheldLine(rung, steady);
+  if (rung.download == null) return withheld;
+  // ONE LINE ALONE: a silent client first, what it last gave may be true no more; then what holds the replacement back.
+  if (steady) return rung.download.knownAt == null && withheld !== undefined ? withheld : downloadCardLine(rung.download);
+  const said = downloadSentences(rung.download, withheld !== undefined);
+  return [...said, ...(withheld === undefined ? [] : [withheld])].join(" ") || undefined;
+}
+
+/**
+ * The share of the rung's own work that is done, for its bar: the copy's, or the download's.
+ *
+ * @param rung The rung the card stands on.
+ * @returns The share, or undefined where the rung has none to say.
+ */
+function runningShare(rung: Rung) {
+  if (rung.filing !== undefined) return filingShare(rung.filing);
+  return rung.download == null ? undefined : downloadShare(rung.download);
 }
 
 /**
@@ -553,12 +574,13 @@ function ladderMarkup(ladder: Rung[], match: MediumCard["plexMatch"], searchNoth
     // invented « 0 ».
     reason: reason === undefined ? runningLine(ladder[current], steady)
       : steady ? causeLine(ladder[current]) : causeSentence(ladder[current]),
-    progress: ladder[current].filing === undefined ? undefined : filingShare(ladder[current].filing),
+    progress: runningShare(ladder[current]),
     fraction: i18next.t("surfaces.ladder.figure", { position: current + 1, count: ladder.length }),
     chip: {
       tone: reason === TO_CONFIRM ? AWAITING_ANSWER_TONE : searchNothing !== null ? RUNG_TONE.pending : RUNG_TONE[ladder[current].state],
       // A SEARCH THAT FOUND NOTHING says so, not the rung it has not reached (row 585, I-01).
-      label: searchNothing ?? chipLabel(name, reason, match),
+      label: searchNothing ?? (ladder[current].download == null
+        ? chipLabel(name, reason, match) : downloadStep(ladder[current].download, name)),
     },
   };
 }
@@ -569,16 +591,6 @@ const ASKED = "asked";
 
 // What the answer's own `via` on each requester is read against.
 const KNOWN_VIA = new Set(["follow", "followRemoved", "qbittorrent", "request", "requestRemoved"]);
-
-/**
- * How a requester is named: a deleted account keeps the name it had, said to be removed (§ 17).
- *
- * @param one The requester.
- * @returns Its name, in words.
- */
-export function requesterName(one: { name: string; removed?: boolean }): string {
-  return one.removed ? i18next.t("surfaces.card.requester.removedAccount", { name: one.name }) : one.name;
-}
 
 /**
  * The line saying where an acquisition came from — ONE composition, read by its

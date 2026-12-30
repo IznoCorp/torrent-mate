@@ -70,6 +70,8 @@ function card(episode: number, mediaId: string | null, fields: Record<string, un
 const STOPPED = { ladder: [{ rung: "scraped", state: "blocked", reason: "no_match", at: null }] };
 const FAILED = { failedStep: "scrape", ladder: [{ rung: "scraped", state: "blocked", reason: "step_error", at: null }] };
 const STRAY = { ...FAILED, failedReason: { code: "step.not_a_medium", params: { name: TITLE, directory: "098-AUTRES" } } };
+/** What draws « Choisir » in place of « Relancer ». */
+const AUDIO = { code: "step.verify.audio_missing", params: { accepted: ["fr"], found: ["en"] } };
 const ASIDE = { ladder: [{ rung: "sorted", state: "aside", reason: null, at: null }] };
 
 /**
@@ -109,6 +111,19 @@ describe("the feet « À traiter » draws on a card's folder", () => {
 
   it("abandon each card in error's own staged medium, and offer nothing where there is no folder to set aside", () => {
     expect(carriedBy(markup, "journey-abandon")).toEqual(["aaaaaaaaaaaaaaaa"]);
+  });
+
+  it("are offered on the earlier journey of a folder a later one uses, each act naming its own journey", async () => {
+    const before = [held.blocked, held.arrivals];
+    held.blocked = [{ ...card(4, null, { ...FAILED, failedReason: AUDIO }), removalMediaId: "bbbbbbbbbbbbbbbb" }, card(5, "bbbbbbbbbbbbbbbb", FAILED)];
+    held.arrivals = [{ ...card(8, null, ASIDE), removalMediaId: "bbbbbbbbbbbbbbbb" }];
+    const drawn = await drawnTab();
+    [held.blocked, held.arrivals] = before;
+    const named = (verb: string) => [...drawn.matchAll(new RegExp(`<[a-z]+\\b[^>]*data-${verb}="[^>]*>`, "g"))]
+      .map(([tag]) => /data-journey-id="([^"]*)"/.exec(tag)?.[1]);
+    expect(carriedBy(drawn, "journey-abandon")).toEqual(["bbbbbbbbbbbbbbbb", "bbbbbbbbbbbbbbbb"]);
+    expect(named("journey-abandon")).toEqual(["tunnel-4", "tunnel-5"]);
+    expect([carriedBy(drawn, "staging-delete"), named("staging-delete")]).toEqual([["bbbbbbbbbbbbbbbb"], ["tunnel-8"]]);
   });
 
   it("end the journey alone of what is neither a film nor a show, whose folder stays where it is", async () => {

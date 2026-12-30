@@ -562,8 +562,9 @@ def test_a_resume_by_hand_through_the_web_composition_reaches_the_event_stream(
     """
     entries = _serve_and_resume_by_hand(cli_runner, test_config, monkeypatch)
 
-    assert [fields["type"] for _, fields in entries] == ["TunnelResumed"]
-    assert json.loads(entries[0][1]["envelope"])["data"]["reason"] == "provider_unreachable"
+    # The service says its own start first: what it serves may differ from what an open page read.
+    assert [fields["type"] for _, fields in entries] == ["ConfigurationChanged", "TunnelResumed"]
+    assert json.loads(entries[1][1]["envelope"])["data"]["reason"] == "provider_unreachable"
 
 
 def test_the_web_publishes_its_own_health_event_once(

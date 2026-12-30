@@ -10,13 +10,15 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from playwright.sync_api import Browser, BrowserContext, Page, Route, expect
 
 from personalscraper.conf.models.config import Config
 from tests.app_e2e.conftest import PAGE_TIMEOUT_MS, AppServer
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Browser, BrowserContext, Page, Route
 
 pytestmark = pytest.mark.app_e2e
 
@@ -43,6 +45,18 @@ STEPS: dict[str, tuple[str, str, dict[str, Any]]] = {
     "tracker silent": ("searched", "waiting", {"reason": "tracker_unreachable", "resumes": "auto", "tracker": "c411"}),
     "trackers silent": ("grabbed", "waiting", {"reason": "tracker_unreachable", "resumes": "auto", "tracker": "a, b"}),
     "downloading": ("downloading", "now", {}),
+    **{
+        f"download {name}": ("downloading", rung, {"download": {"progress": 0.42, "since": SINCE, **said}})
+        for name, rung, said in (
+            ("running", "now", {"state": "running"}),
+            ("queued", "now", {"state": "queued"}),
+            ("paused", "waiting", {"state": "paused"}),
+            ("still", "now", {"state": "still"}),
+            ("in error", "waiting", {"state": "broken"}),
+            ("removed", "waiting", {"state": "removed"}),
+            ("unheard", "waiting", {"state": "paused", "knownAt": SINCE}),
+        )
+    },
     "queued": ("arrived", "waiting", {"reason": "queued"}),
     "held": ("arrived", "waiting", {"reason": "medium_held"}),
     "paused": ("arrived", "waiting", {"reason": "pipeline_paused"}),
@@ -65,7 +79,7 @@ STEPS: dict[str, tuple[str, str, dict[str, Any]]] = {
 }
 
 
-def _card(season: int, rung: str, state: str, stage: dict[str, Any]) -> dict[str, Any]:
+def _card(season: int, rung: str, state: str, stage: dict[str, Any], title: str = "Kestrel") -> dict[str, Any]:
     """A season's card as the queue serves it.
 
     Args:
@@ -73,6 +87,7 @@ def _card(season: int, rung: str, state: str, stage: dict[str, Any]) -> dict[str
         rung: The rung it stands on.
         state: How it stands there.
         stage: What the rung says beside its state.
+        title: The show's title.
 
     Returns:
         The card.
@@ -80,7 +95,7 @@ def _card(season: int, rung: str, state: str, stage: dict[str, Any]) -> dict[str
     at = RUNGS.index(rung)
     plex = {"since": SINCE, **({"until": SINCE + 1800} if state == "now" else {})}
     return {
-        "title": "Kestrel",
+        "title": title,
         "kind": "show",
         "ids": IDS,
         "season": season,
@@ -155,17 +170,20 @@ def _heights(page: Page) -> list[int]:
     return heights
 
 
+@pytest.mark.parametrize("title", ["Kestrel", "The Long and Winding Chronicle of the Kestrels of Invented Harbour"])
 def test_a_card_keeps_its_height_at_every_step(
-    test_config: Config, app_server: AppServer, signed_in_page: Page
+    test_config: Config, app_server: AppServer, signed_in_page: Page, title: str
 ) -> None:
     """A sentence, a bar and an act come and go: the card under it stays where it was, in the longer language."""
+    from playwright.sync_api import expect  # noqa: PLC0415 — absent from the jobs that run no browser
+
     with closing(sqlite3.connect(test_config.app_db_path)) as database, database:
         database.execute("UPDATE account SET language = 'fr'")
     page, queue = signed_in_page, {"takeable": [], "arrivals": [], "blocked": [], "outages": [], "lostSeeds": []}
     _answer(page, {"/acquisition/to-handle": queue, "/acquisition/followed": []})
     heights, lines = {}, {}
     for name, (rung, state, stage) in STEPS.items():
-        queue["inFlight"] = [_card(4, rung, state, stage), _card(5, "searched", "pending", {})]
+        queue["inFlight"] = [_card(4, rung, state, stage, title), _card(5, "searched", "pending", {})]
         page.goto(f"{app_server.origin}/acquisition")
         page.get_by_role("tab").nth(1).click()
         expect(page.locator("[data-part=card]")).to_have_count(2)
@@ -173,12 +191,14 @@ def test_a_card_keeps_its_height_at_every_step(
         lines[name] = page.locator("[data-part='card/reason']").first.evaluate(
             "(room) => Math.round(room.getBoundingClientRect().height / parseFloat(getComputedStyle(room).lineHeight))"
         )
-    assert set(lines.values()) == {1}, lines
+    assert {name for name, count in lines.items() if count != 1} == set()
     assert len({tuple(both) for both in heights.values()}) == 1, heights
 
 
 def test_the_sheet_opens_without_moving_what_it_drew(app_server: AppServer, signed_in_page: Page) -> None:
     """Its reads land one after the other: nothing already drawn is pushed (0.45 at 390 px before)."""
+    from playwright.sync_api import expect  # noqa: PLC0415 — absent from the jobs that run no browser
+
     page, numbers = signed_in_page, list(range(1, 9))
     seasons = [{"number": one, "episodes": 8, "airDate": "2021-01-01", "offCatalogue": []} for one in (1, 2, 3)]
     follow = {
@@ -231,8 +251,13 @@ def test_the_sheet_opens_without_moving_what_it_drew(app_server: AppServer, sign
     assert page.evaluate("window.shift") < 0.02
 
 
-def test_a_follow_keeps_its_height_from_its_ask_to_its_downloads(app_server: AppServer, signed_in_page: Page) -> None:
-    """Its line of asks and its chip change: the follow under it stays where it was."""
+@pytest.mark.parametrize("requesters", [[], [{"id": "a", "name": "Camille", "via": "follow"}]], ids=["alone", "theirs"])
+def test_a_follow_keeps_its_height_from_its_ask_to_its_downloads(
+    app_server: AppServer, signed_in_page: Page, requesters: list[dict[str, str]]
+) -> None:
+    """Its line of asks and its chip change: the follow under it stays where it was, « Suivre aussi » on it or not."""
+    from playwright.sync_api import expect  # noqa: PLC0415 — absent from the jobs that run no browser
+
     page, follows = signed_in_page, [{}, {}]
     _answer(page, {"/acquisition/followed": follows})
     asks = {"foundNothing": 0, "allFiltered": 0, "inconclusive": 0, "notSearched": 5, "foundOthers": 0}
@@ -242,7 +267,7 @@ def test_a_follow_keeps_its_height_from_its_ask_to_its_downloads(app_server: App
             "nextAirDate": None,
             "owned": 10,
             "aired": 46,
-            "requesters": [{"id": "a", "name": "Camille", "via": "follow"}],
+            "requesters": requesters,
         },
     }
     states: dict[str, dict[str, Any]] = {

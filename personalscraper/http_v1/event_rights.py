@@ -130,6 +130,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readLibraryIncomplete",
             "readMediaSeasons",
         ),
+        "TunnelClosureSeen": ("readAcquisitionQueue", "readStaging", "readJourney"),
         "TunnelDone": (
             "readAcquisitionQueue",
             "readStaging",
@@ -369,6 +370,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readLibraryIncomplete",
             "readMediaSeasons",
         ),
+        "DownloadsMoved": ("readAcquisitionQueue", "readJourney"),
         "GrabSucceeded": (
             "readJourney",
             "readAcquisitionQueue",

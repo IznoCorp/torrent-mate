@@ -46,8 +46,9 @@ describe("the count of « À traiter »", () => {
     expect(said).toContain(row("closed", 0));
   });
 
-  it("counts the closure another account's title left, which this one may mark seen for all", () => {
-    expect(todoCount({ ...queue, arrivals: [theirs] }, rights, null)).toBe(1);
+  it("leaves out the closure of a title another account asked for, which this one may not mark seen", () => {
+    expect(todoCount({ ...queue, arrivals: [mine] }, { ...rights, holdsAny: () => true }, null)).toBe(1);
+    expect(todoCount({ ...queue, arrivals: [theirs] }, rights, null)).toBe(0);
   });
 });
 

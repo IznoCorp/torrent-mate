@@ -1,4 +1,4 @@
-// THE JOURNEYS UNDER WAY OF ONE MEDIUM, and the one act that leads to them.
+// THE JOURNEYS OF ONE MEDIUM, under way then settled, and the one act that leads to them.
 //
 // A SHOW HAS ONE JOURNEY PER SEASON (operator, 2026-12-30): five seasons downloading are five cards in « En cours »,
 // and the show's own panel opened the first one alone. One journey is opened; several are listed, each by its season.
@@ -14,7 +14,23 @@ import type { Action } from "../../ui/panel/contract";
 export const JOURNEYS = "journeys";
 
 /** What the act that leads to them needs: which they are, and the subject their list is addressed by. */
-export type JourneysHeld = { cards: readonly QueueCard[]; subject: string };
+export type JourneysHeld = {
+  /** Those under way, a closed one still to read included. */
+  cards: readonly QueueCard[];
+  /** Those closed that somebody marked seen: still read from here, and saying nothing of where the medium stands. */
+  settled?: readonly QueueCard[];
+  subject: string;
+};
+
+/**
+ * How many journeys their list holds.
+ *
+ * @param journeys The medium's journeys.
+ * @returns The number of lines.
+ */
+export function readableJourneys({ cards, settled = [] }: JourneysHeld): number {
+  return cards.length + settled.length;
+}
 
 /**
  * What one journey is of, beside the others of its show.
@@ -28,7 +44,7 @@ export function journeyItem(card: QueueCard): string {
 }
 
 /**
- * The journeys under way of a medium, with what addresses their list.
+ * The journeys of a medium, with what addresses their list.
  *
  * @param queue The queue as it answered, if it has.
  * @param medium The medium: its title, and its identity where one is known.
@@ -41,16 +57,26 @@ export function journeysOf(
   isMediums: (card: QueueCard) => boolean,
 ): JourneysHeld {
   const address = mediumAddress(medium.title, medium);
-  return { cards: queue === undefined ? [] : journeysUnderWay(queue, isMediums), subject: address.slice(address.indexOf(":") + 1) };
+  const cards = queue === undefined ? [] : journeysUnderWay(queue, isMediums);
+  // ONE LINE PER SHEET: a journey under way speaks for the closed one of its acquisition.
+  const sheets = new Set(cards.map(ladderIdOf));
+  const settled = (queue?.closed ?? []).filter((card) => {
+    const id = ladderIdOf(card);
+    if (id === null || sheets.has(id) || !isMediums(card)) return false;
+    sheets.add(id);
+    return true;
+  });
+  return { cards, settled, subject: address.slice(address.indexOf(":") + 1) };
 }
 
 /**
- * « Voir le parcours », or « Voir les parcours (5) » where several are under way.
+ * « Voir le parcours », or « Voir les parcours (5) » where there are several.
  *
- * @param journeys The journeys under way.
+ * @param journeys The medium's journeys.
  * @returns The act, or null where none is.
  */
-export function journeysAct({ cards, subject }: JourneysHeld): Action | null {
+export function journeysAct({ cards: underWay, settled = [], subject }: JourneysHeld): Action | null {
+  const cards = [...underWay, ...settled];
   if (cards.length === 0) return null;
   if (cards.length > 1) {
     return {

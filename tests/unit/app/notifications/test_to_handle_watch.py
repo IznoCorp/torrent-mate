@@ -102,9 +102,7 @@ def store(tmp_path: Path) -> Iterator[AppStore]:
     }
     for name, rights in roles.items():
         app_store.roles.insert_role(Role(id=RoleId(name), name=name, kind=RoleKind.ORDINARY, rights=rights), now=1.0)
-    app_store.roles.insert_role(
-        Role(id=RoleId("admin"), name="admin", kind=RoleKind.ADMIN, rights=frozenset()), now=1.0
-    )
+    admin = next(role for role in app_store.roles.roles() if role.is_admin)
     for account_id, role in (
         (_ASKER, "member"),
         (_OTHER, "member"),
@@ -112,7 +110,7 @@ def store(tmp_path: Path) -> Iterator[AppStore]:
         (_NO_LIST, "no-list"),
         (_READER, "reader"),
         (_DECIDER, "decider"),
-        (_ADMIN, "admin"),
+        (_ADMIN, admin.id),
     ):
         app_store.accounts.insert_account(
             Account(

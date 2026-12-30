@@ -1376,6 +1376,8 @@
         "followKept": "Suivi en attente d'envoi"
       },
       "alreadyRequested": "Déjà demandé",
+      "followedBy": "Suivi par {{names}}",
+      "alreadyFollowedWith": "Déjà suivi, avec {{names}}",
       "alreadyFollowed": "Déjà suivi",
       "idChoice_one": "L'identifiant {{prov}} « {{typed}} » désigne un seul média : vérifiez que c'est le bon.",
       "idChoice_other": "L'identifiant {{prov}} « {{typed}} » désigne {{count}} médias : choisissez le bon.",
@@ -2455,6 +2457,8 @@
       "emptyOnlyPaused": "Seuls des suivis en pause correspondent.",
       "emptyAllPaused": "Tous les suivis sont en pause.",
       "emptyAllPausedBody": " Ils sont repliés plus bas, sous « En pause » : aucun n'est cherché tant qu'il n'est pas repris.",
+      "swipePauseOwn": "Pause pour moi",
+      "swipeResumeOwn": "Reprendre pour moi",
       "swipePause": "Pause",
       "swipeStopSearching": "Ne plus chercher",
       "swipeResume": "Reprendre",
@@ -3866,6 +3870,9 @@
       "subject": "l'identification de ce média"
     },
     "card": {
+      "followedBy": "suivi par {{names}}",
+      "pausedOwn": "en pause pour vous",
+      "followedWith": "suivi avec {{names}}",
       "subtitlesAccepted": "VOSTFR acceptée",
       "takenInstead": "Téléchargé : {{taken}}. Ce n'est pas le film demandé.",
       "wholeSeason": "Saison entière demandée pour {{episodes}}, faute d'autre release.",
@@ -3966,6 +3973,8 @@
       "failedStep": "L'étape « {{step}} » a échoué.",
       "failedStepShort": "L'étape « {{step}} » a échoué : {{reason}}",
       "closure": {
+        "seen": "Marqué comme vu le {{day}} : réglé pour tout le monde.",
+        "seenBy": "Vu par {{name}}, le {{day}} : réglé pour tout le monde.",
         "torrent_removed": "Le torrent a été retiré de qBittorrent : ce parcours est clos.",
         "files_absent": "Ses fichiers ont disparu du disque de qBittorrent : ce parcours est clos.",
         "folder_gone": "Son dossier n'est plus dans la zone de tri : ce parcours est clos.",
@@ -4176,6 +4185,42 @@
       "unread": "Copie vers {{disk}} en cours : {{total}} à copier, avancement non mesurable",
       "turn": "« {{item}} », média {{position}} sur {{queue}} de ce passage",
       "destination": "Destination : {{disk}}, dossier {{folder}}"
+    },
+    "download": {
+      "chip": {
+        "paused": "en pause dans qBittorrent",
+        "still": "à l'arrêt",
+        "broken": "en erreur dans qBittorrent",
+        "removed": "retiré de qBittorrent"
+      },
+      "said": {
+        "paused": "En pause dans qBittorrent.",
+        "queued": "En attente dans qBittorrent.",
+        "still": "À l'arrêt : personne ne partage ce torrent en ce moment.",
+        "broken": "En erreur dans qBittorrent.",
+        "removed": "Retiré de qBittorrent."
+      },
+      "since": {
+        "still": "À l'arrêt depuis {{moment}} : personne ne partage ce torrent en ce moment.",
+        "broken": "En erreur dans qBittorrent depuis {{moment}}.",
+        "removed": "Retiré de qBittorrent (constaté : {{moment}})."
+      },
+      "next": {
+        "paused": "Il continue une fois relancé là-bas.",
+        "still": "Après au moins 2 h sans rien recevoir, une autre release peut être cherchée.",
+        "broken": "Après au moins 2 h sans rien recevoir, une autre release peut être cherchée.",
+        "removed": "La demande est cherchée de nouveau seule, une fois ce retrait confirmé."
+      },
+      "knownAt": "qBittorrent ne répond pas : dernier état donné, {{moment}}."
+    },
+    "downloadCard": {
+      "paused": "Relancez-le dans qBittorrent",
+      "queued": "Attend son tour dans qBittorrent",
+      "still": "À l'arrêt depuis {{moment}}",
+      "broken": "En erreur depuis {{moment}}",
+      "removed": "Cherché de nouveau dès que confirmé",
+      "silent": "qBittorrent muet depuis {{moment}}",
+      "silentDay": "qBittorrent muet depuis le {{day}}"
     },
     "withheld": {
       "chip": "Remplacement suspendu",
@@ -4914,6 +4959,21 @@
       "series": "Série",
       "episodesSuffix": " épisodes",
       "resolve": "Résoudre →",
+      "followToo": "Suivre aussi",
+      "followedBy": "Suivi par {{names}}.",
+      "followedWith": "Vous le suivez avec {{names}}.",
+      "joinNote": "Le suivre aussi ne relance aucune recherche déjà faite : les recherches continuent tant que l'un de vous ne le met pas en pause.",
+      "joinWakes": "En pause pour ceux qui le suivent : si vous le suivez aussi, les recherches reprennent.",
+      "goesOnShow_one": "{{names}} la suit encore : les recherches continuent.",
+      "goesOnShow_other": "{{names}} la suivent encore : les recherches continuent.",
+      "goesOnFilm_one": "{{names}} le suit encore : les recherches continuent.",
+      "goesOnFilm_other": "{{names}} le suivent encore : les recherches continuent.",
+      "lastToPause": "Personne d'autre ne garde ce suivi actif : les recherches s'arrêtent.",
+      "leave": "Ne plus suivre",
+      "leaveFilm_one": "{{names}} le suit encore.",
+      "leaveFilm_other": "{{names}} le suivent encore.",
+      "leaveShow_one": "{{names}} la suit encore.",
+      "leaveShow_other": "{{names}} la suivent encore.",
       "offerFollow": "Suivre",
       "takeNow": "Récupérer maintenant",
       "complete": "Chercher ce qui manque",
@@ -4954,7 +5014,7 @@
       "pauseOwn": "Mettre en pause pour moi",
       "resumeOwn": "Reprendre pour moi",
       "pausedForAll": "En pause : chaque demandeur qui peut la mettre en pause l'a demandé.",
-      "pauseWaitsForOthers": "Votre pause est notée ; l'acquisition continue tant que les autres demandeurs ne l'ont pas mise en pause.",
+      "pausedOwn": "En pause pour vous.",
       "folderAmbiguous": "Plusieurs dossiers de la médiathèque portent ce titre : ce panneau ne peut pas savoir lequel ouvrir.",
       "subtitlesAccepted": "VOSTFR acceptée pour cette acquisition : une version française passe toujours avant. L'exception se règle dans son profil de qualité.",
       "replacing": "Remplacement demandé : la version en place reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée.",
@@ -5068,8 +5128,12 @@
           "nothingDeleted": "La nouvelle version n'a pas pu être mise en quarantaine : rien n'a été supprimé de la médiathèque. {{why}}"
         },
         "followedTextStopped": "La recherche automatique est arrêtée : sans action de votre part, ce qui est suivi sera re-téléchargé quand elle reprendra.",
+        "followedByOthers": "« {{title}} » est suivi par {{names}} aussi.",
         "deleteAndStop": "Supprimer et arrêter le suivi",
         "followStopped": "Le suivi est arrêté.",
+        "deleteAndLeave": "Supprimer et ne plus suivre",
+        "followLeft": "Vous ne le suivez plus ; d'autres le suivent encore.",
+        "followLeftSome": "Vos suivis sont arrêtés ; ce que d'autres suivent aussi continue pour eux.",
         "deleteAndKeep": "Supprimer, garder le suivi",
         "followKept": "Le suivi est conservé.",
         "delete": "Supprimer",
@@ -5174,6 +5238,11 @@
         "heading": "Abandonner « {{title}} » ?",
         "bodyBefore": "Le dossier ",
         "bodyAfter": " sera mis en quarantaine dans la zone de tri et le déplacement journalisé. Rien n'est supprimé.",
+        "ownBefore": "Les fichiers de ",
+        "ownAfter": " seront mis en quarantaine dans la zone de tri et le déplacement journalisé. Rien n'est supprimé, et les autres fichiers du dossier y restent.",
+        "bodyNone": "Aucun fichier du dossier n'est sûrement à ce parcours : rien ne sera déplacé, et il sera fermé.",
+        "confirmNone": "Fermer le parcours",
+        "doneNone": "« {{title}} » abandonné : aucun fichier n'a bougé.",
         "bodyWaiting": " Il attend son disque : il en sera retiré avant que sa copie commence.",
         "bodyCopying": " Sa copie sur le disque a commencé et ira à son terme : s'il est rangé avant, il reste dans la médiathèque et il n'y a plus rien à mettre en quarantaine.",
         "bodyFollow": " Le suivi continue : une autre release sera cherchée.",
@@ -5217,6 +5286,8 @@
         "failed": "Le réseau n'a pas répondu : l'abandon de la demande de « {{title}} » n'est pas confirmé."
       },
       "stagedRemoval": {
+        "staying": "Ces fichiers restent dans le dossier : on ne sait pas quel parcours les a amenés.",
+        "partUnread": "D'autres parcours utilisent aussi ce dossier et son contenu n'a pas pu être lu : rien ne peut en être retiré pour l'instant. Réessayez dans un instant.",
         "gone": "Le dossier de « {{title}} » n'est plus dans la zone de tri : il n'y a plus rien à en retirer.",
         "notThere": "Le dossier de « {{title}} » n'est plus à la place indiquée : il a pu être renommé ou rangé entre-temps. Rien n'a été retiré.",
         "others": "Voir les {{count}} autres vidéos",
@@ -5227,6 +5298,13 @@
         "heading": "Supprimer « {{title}} » du disque ?",
         "bodyBefore": "Le dossier ",
         "bodyAfter": " sera supprimé du disque et la suppression journalisée. ",
+        "ownBefore": "Les fichiers de ",
+        "ownAfter": " seront supprimés du disque et la suppression journalisée. Les autres fichiers du dossier y restent. ",
+        "caseKeepsOwn": "Le torrent garde ses fichiers dans qBittorrent : ceux-ci n'en sont qu'une copie.",
+        "caseOnlyOwn": "C'est le seul exemplaire : aucun torrent ne garde ces fichiers.",
+        "bodyNone": "Aucun fichier du dossier n'est sûrement à ce parcours : rien ne sera supprimé, et il sera fermé.",
+        "confirmNone": "Fermer le parcours",
+        "doneNone": "« {{title}} » fermé : aucun fichier n'a été supprimé.",
         "caseKeepsFiles": "Le torrent garde ses fichiers dans qBittorrent : ce dossier n'en est qu'une copie.",
         "caseOnlyCopy": "C'est le seul exemplaire : aucun torrent ne garde ces fichiers.",
         "caseUnknown": "qBittorrent n'a pas répondu : ce dossier est traité comme le seul exemplaire.",
@@ -5337,6 +5415,8 @@
     "follows": {
       "added": "« {{title}} » ajouté à votre liste — il apparaît en tête de « Suivis », marqué Nouveau.",
       "followed": "« {{title}} » ajouté à vos suivis — il apparaît en tête de « Suivis », marqué Nouveau.",
+      "joined": "Vous suivez aussi « {{title}} », avec {{names}}.",
+      "left": "Vous ne suivez plus « {{title}} ».",
       "resumed": "« {{title}} » réactivé.",
       "searchStopped": "« {{title}} » ne sera plus cherché.",
       "paused": "« {{title}} » mis en pause.",
@@ -5427,6 +5507,7 @@
     },
     "acquisitionSettings": {
       "paused": "Pause notée pour vous.",
+      "stopped": "Plus personne ne garde ce suivi actif : les recherches s'arrêtent.",
       "resumed": "Pause levée pour vous.",
       "refused": "Ce réglage a été refusé."
     },

@@ -128,6 +128,27 @@ def test_the_loop_ticks_the_to_handle_watch_under_the_lease_alone(store: AppStor
     assert ticks == [1000.0]
 
 
+def test_the_loop_reads_the_downloads_every_ten_seconds_and_keeps_the_watch_cadence(
+    store: AppStore, test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The figure follows the client closer than the watcher's own poll, whose cadence does not move."""
+    now = [1000.0]
+    downloads: list[float] = []
+    watches: list[float] = []
+    supervisor = _supervisor(store, test_config, _Looks())
+    monkeypatch.setattr(supervisor, "_clock", lambda: now[0])
+    supervisor.attach_download_reader(downloads.append)
+    supervisor.attach_to_handle_watch(watches.append)
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    supervisor.run(lambda: now[0] > 1061.0, sleep=sleep)
+
+    assert downloads == [1000.0 + 10 * turn for turn in range(7)]
+    assert watches == [1000.0, 1000.0 + test_config.watch.poll_interval_s]
+
+
 def test_the_loop_ends_the_asks_of_removed_follows_under_the_lease_alone(store: AppStore, test_config: Config) -> None:
     """What removed follows still ask is looked at once per watch cadence, before « À traiter » is read."""
     ticks: list[str] = []

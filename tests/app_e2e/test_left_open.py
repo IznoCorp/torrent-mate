@@ -336,7 +336,8 @@ def test_the_badge_the_tab_and_the_first_view_say_what_the_account_can_do(
     pill = page.locator("[data-todo-filter-pill]")
     count = str(len(offered))
     expect(page.locator("[data-acqtab=todo] [data-part='segment/count']")).to_have_text(count)
-    expect(page.locator("[data-part='shell/tab-badge']:visible")).to_have_text(count)
+    # The bar's button on a phone, the side navigation's entry on a desktop.
+    expect(page.locator("a[data-navgo=acq]:visible, button[data-page=acq]:visible").first).to_contain_text(count)
     expect(pill).to_have_text(f"For you{count}")
     expect(titles).to_have_count(len(offered))
     assert sorted(titles.all_inner_texts()) == sorted(offered)

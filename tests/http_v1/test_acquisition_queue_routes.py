@@ -312,11 +312,11 @@ class TestReadAcquisitionQueue:
 
         assert (card["poster"], card.get("withoutPoster")) == (_POSTER, None)
 
-    def test_a_closure_seen_by_the_reader_is_no_longer_served_to_them(
+    def test_a_closure_marked_seen_leaves_what_is_to_handle_and_says_who(
         self, v1_client: Callable[..., TestClient]
     ) -> None:
-        """Once ``dismissClosure`` answered, the reader's queue no longer carries the closed card (BK5)."""
-        client = v1_client(rights=_READER)
+        """Once ``dismissClosure`` answered, ``closed`` alone carries the card, with who marked it and when."""
+        client = v1_client(rights=_PILOT)
         tunnel = _stored(client)
         _moved(client, tunnel, lambda one: one.close(ClosureReason.TORRENT_REMOVED, None, 1300))
         assert [card["closure"]["reason"] for card in client.get("/acquisition/to-handle").json()["arrivals"]] == [
@@ -325,7 +325,11 @@ class TestReadAcquisitionQueue:
 
         assert client.post("/acquisition/journeys/tunnel-1/closure/seen").status_code == 200
 
-        assert client.get("/acquisition/to-handle").json()["arrivals"] == []
+        queue = client.get("/acquisition/to-handle").json()
+        assert queue["arrivals"] == []
+        [card] = queue["closed"]
+        assert (card["journeyId"], card["closure"]["seenBy"]) == ("tunnel-1", {"id": "account-1", "name": "Account 1"})
+        assert card["closure"]["seenAt"] >= card["closure"]["at"]
 
     def test_the_maquette_s_dial_is_ignored(self, v1_client: Callable[..., TestClient]) -> None:
         """``scenario`` is the maquette's data dial: v1 answers its one body of data whatever it says."""
@@ -1129,11 +1133,21 @@ class TestAbandonJourney:
 
 
 class TestDismissClosure:
-    """``dismissClosure``: the account's own seen mark on a closed tunnel."""
+    """``dismissClosure``: the seen mark of a closed tunnel, one for everybody."""
+
+    def test_a_mere_reader_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """An account that sees the others' acquisitions reads the closure and settles nothing: 403."""
+        client = v1_client(rights=_READER)
+        _closed(client)
+
+        response = client.post("/acquisition/journeys/tunnel-1/closure/seen")
+
+        assert _problem(response) == (403, "right.missing")
+        assert len(client.get("/acquisition/to-handle").json()["arrivals"]) == 1
 
     def test_a_closure_is_marked_seen_twice_alike(self, v1_client: Callable[..., TestClient]) -> None:
         """Seen again, the same answer."""
-        client = v1_client(rights=_READER)
+        client = v1_client(rights=_PILOT)
         tunnel = _stored(client)
         _moved(client, tunnel, lambda one: one.close(ClosureReason.SUPERSEDED, "The.Matrix.2160p", 1300))
 
@@ -1145,7 +1159,7 @@ class TestDismissClosure:
 
     def test_a_journey_not_closed_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
         """No closure to see: 409 ``journey.not_closed``."""
-        client = v1_client(rights=_READER)
+        client = v1_client(rights=_PILOT)
         _stored(client)
 
         assert _problem(client.post("/acquisition/journeys/tunnel-1/closure/seen")) == (409, "journey.not_closed")

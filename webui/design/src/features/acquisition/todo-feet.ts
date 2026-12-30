@@ -10,6 +10,7 @@ import { FOLLOW_KEY, JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids"
 import { followKeyOf } from "../../lib/follow-key";
 import { costDoor, waitsForAPick } from "../../lib/follow-outcome";
 import { ladderIdOf } from "../../lib/arrival-slots";
+import { removalMedium } from "../../lib/staged-removal";
 import { STAGED_MEDIUM, carriedMedium } from "../../lib/queue";
 import { abandonedInPlace, asksAudio, asksYear } from "../../lib/reasons";
 import { actOffered, offeredFeet } from "./act-rights";
@@ -24,6 +25,8 @@ import { causeOf, opensProfile } from "./todo-order";
 // AN ACT ON THE CARD'S FOLDER CARRIES THE CARD'S OWN STAGED MEDIUM beside its verb (row 106): two
 // cards share a title, and a verb re-finding its card by title could reach the other's folder.
 export const onFolder = (card: QueueCard) => ({ [`data-${STAGED_MEDIUM}`]: carriedMedium(card.mediaId) });
+// A REMOVAL NAMES THE FOLDER ITS CARD'S FILES ARE IN, a later journey's included, and the journey beside it.
+export const onRemoval = (card: QueueCard) => ({ [`data-${STAGED_MEDIUM}`]: carriedMedium(removalMedium(card)) });
 // A TUNNEL'S ACT CARRIES THE CARD'S OWN JOURNEY beside its verb (served-state P1): the tunnel's key the
 // card served, never found again by the title two cards share. A CARD NO TUNNEL CARRIES YET (`journeyId`
 // null) is not offered the act — no title stands in for the key.
@@ -56,7 +59,7 @@ export function todoFeet(card: QueueCard, rights: Rights): MediumCardFoot | Medi
       // NO FOLDER, NOTHING TO SET ASIDE: the act is not offered where it could only refuse. A FOLDER NOT FOUND since a
       // step was cut short, or what is no medium and stays where it is, leaves the journey itself to give up.
       ...(abandonedInPlace(card) ? ofJourney(card, { label: i18next.t("screens.acquisition.abandonFoot"), attributes: { "data-lost-abandon": card.title, ...onJourney(card) } }) : []),
-      ...(card.mediaId == null || abandonedInPlace(card) ? [] : [{ label: i18next.t("screens.acquisition.abandonFoot"), attributes: { "data-journey-abandon": card.title, ...onFolder(card) } }]),
+      ...(removalMedium(card) === null || abandonedInPlace(card) ? [] : [{ label: i18next.t("screens.acquisition.abandonFoot"), attributes: { "data-journey-abandon": card.title, ...onRemoval(card), ...onJourney(card) } }]),
     ], card, rights);
   // NOTHING FOUND, NOTHING TO CONFIRM: « Corriger » looks the item up again, « Revérifier »
   // runs the Plex check again, and « Abandonner » is the way out when Plex never shows it.
@@ -88,7 +91,8 @@ export function todoFeet(card: QueueCard, rights: Rights): MediumCardFoot | Medi
   // journey serves cannot be marked: it keeps « Voir la fiche ».
   if (cause === "closed") {
     if (idOffered(card.journeyId))
-      return { label: i18next.t("panels.journey.markSeen"), attributes: { "data-closure-seen": card.title, ...onJourney(card) } };
+      return offeredFeet({ label: i18next.t("panels.journey.markSeen"), attributes: { "data-closure-seen": card.title, ...onJourney(card) } }, card, rights)
+        ?? closureFoot(card);
     // A DOWNLOAD COMPLETE THAT WILL NEVER BE FILED: the act that ends its request, where the account may end
     // it (its own film or one-off) — the card stood here with no way out but qBittorrent.
     // A FOLLOWED SHOW'S EPISODE has its own act: « Ne plus attendre cet épisode », the follow going on.
