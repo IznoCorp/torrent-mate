@@ -28,6 +28,7 @@ from personalscraper.app.trackers.corrected import CorrectedMedia, CorrectedMedi
 from personalscraper.app.trackers.entries import ClientSession, read_client
 from personalscraper.app.trackers.entry_tracker import EntryTracker
 from personalscraper.app.trackers.media import (
+    asked_title,
     follow_title,
     held_instead,
     ids_of,
@@ -668,7 +669,7 @@ class DownloadsRead:
                 ids=ids_of_keys(identified.keys),
                 poster=identified.poster,
                 folder=_folder_of(store, item.hash.lower(), tunnel),
-                asked_for=follow_title(store, wanted.followed_id),
+                asked_for=asked_title(store, wanted.followed_id),
             )
         if since is None and (other := taken_instead(store, wanted)) is not None:
             # NAMED BY WHAT IT HOLDS, with neither the ids nor the poster of the film it was asked for.
@@ -680,7 +681,7 @@ class DownloadsRead:
                 ids=None,
                 poster=None,
                 folder=_folder_of(store, item.hash.lower(), tunnel),
-                asked_for=follow_title(store, wanted.followed_id if wanted is not None else None),
+                asked_for=asked_title(store, wanted.followed_id if wanted is not None else None),
             )
         # ITS FOLDER CORRECTED SINCE, it is what the library holds there, no longer what its journey filed.
         since = held_instead(store, wanted, since)
@@ -711,7 +712,7 @@ class DownloadsRead:
             or named
             or item.name
         )
-        asked = follow_title(store, wanted.followed_id) if wanted is not None and since is not None else None
+        asked = asked_title(store, wanted.followed_id) if wanted is not None and since is not None else None
         poster = library_poster(ids, medium_kind) or (None if card is None else card.poster_url)
         # NO POSTER ON ITS FOLLOW: the card draws what the library's tile of the same medium draws, so one
         # film is never drawn with a poster on one screen and none, or another, on the other.

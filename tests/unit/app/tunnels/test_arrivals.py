@@ -57,6 +57,8 @@ from personalscraper.app.tunnels.model import (
     FilingPrecedence,
     FilingUnit,
     Rung,
+    RungEntry,
+    RungState,
     Tunnel,
     TunnelId,
     TunnelKind,
@@ -713,6 +715,59 @@ def test_a_filed_tunnel_waiting_on_plex_holds_its_folder_s_name_no_longer(
     later = [asked for tick in range(2, 4) for asked in world.watch.tick(None, 2000 + tick * _SETTLE_S)]
 
     assert len(later) == 1 and later[0] != first
+
+
+def _filed_from(store: AppStore, path: Path, *, at: int) -> None:
+    """Record the journey that filed a staged folder's medium.
+
+    Args:
+        store: The store.
+        path: The folder it was filed from.
+        at: When its filing passed.
+    """
+    store.tunnels.save(
+        Tunnel(
+            id=TunnelId("filed"),
+            created_at=1,
+            updated_at=at,
+            staging_path=str(path),
+            filed_path="/disk/series/Silo",
+            rung=Rung.PLEX,
+            state=TunnelState.DONE,
+            rungs=[RungEntry(Rung.DISPATCH, RungState.DONE, at - 1, at)],
+        )
+    )
+
+
+@pytest.mark.parametrize("since_filing", [5, -5])
+def test_what_a_filing_left_in_the_staging_opens_at_the_first_tick(
+    store: AppStore, tmp_path: Path, since_filing: int
+) -> None:
+    """The rest of a partly placed pack had its card a minute late; what changed after the filing still settles."""
+    world = _World(store)
+    left = tmp_path / "Silo"
+    left.mkdir()
+    (left / "Silo.S02E05.mkv").write_bytes(b"episode")
+    now = int(left.stat().st_ctime)
+    _filed_from(store, left, at=now + since_filing)
+    world.folders.held.append(StagedFolder(str(left), kind=TunnelKind.EPISODE))
+
+    first = world.watch.tick(None, now + 10)
+    again = world.watch.tick(None, now + 11)
+    settled = world.watch.tick(None, now + 11 + _SETTLE_S)
+
+    assert [len(one) for one in (first, again, settled)] == ([1, 0, 0] if since_filing > 0 else [0, 0, 1])
+
+
+def test_a_file_that_cannot_be_read_proves_nothing_untouched(tmp_path: Path) -> None:
+    """A folder gone, or changed, is not what the filing left."""
+    folder = tmp_path / "Silo"
+    folder.mkdir()
+    changed = int(folder.stat().st_ctime)
+
+    assert arrivals.untouched_since(str(folder), changed)
+    assert not arrivals.untouched_since(str(folder), changed - 1)
+    assert not arrivals.untouched_since(str(tmp_path / "gone"), changed)
 
 
 def test_a_folder_a_person_left_as_it_is_gets_no_new_tunnel(store: AppStore, world: _World) -> None:

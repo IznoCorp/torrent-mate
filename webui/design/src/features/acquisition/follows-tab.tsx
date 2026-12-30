@@ -5,7 +5,7 @@ import { type Follow } from "./types";
 import { useFollows, useGrabCadence, useGrabNextSearch } from "./queries";
 import { useUiState } from "../../lib/store-access";
 import { FollowsFilters, followFilterInForce, followFilterWord, followSortInForce } from "./follows-filters";
-import { FOLLOW_FILTERS, followMarks, followsInView, orderFollows } from "./follow-order";
+import { FOLLOW_FILTERS, followMarks, followsInView, pausedInView, orderFollows } from "./follow-order";
 import { body, emptyNote, foldedCards, posterGrid, section as sectionClass, swipeAction } from "../../ui/variants";
 import { Markup, emptyNoteMarkup, sectionInnerMarkup } from "../../ui/markup";
 import { IndexedRows } from "../../ui/indexed-rows";
@@ -37,6 +37,7 @@ import {
   nextSearchSentence,
   askSentence,
 } from "./follow-vocabulary";
+import { searchAgainFoot } from "./search-again-foot";
 import { costDoor, grabFailedSentence, heldPickSentence, outcomeSentence, refusedByProfile, waitsForAPick } from "../../lib/follow-outcome";
 
 // The swipe action a follow that can be searched again reveals. It is a
@@ -73,14 +74,16 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
   const follows = followsRead ?? [];
   // REFUSED AND HOLDING NOTHING: a refused REFETCH keeps the cache's data, which stays drawn.
   const followsRefused = followsIsError && followsRead === undefined;
-  // A PAUSED FOLLOW WAITS FOR HIM, folded at the end of the list and outside
-  // its counts — the list and its pills are the follows being looked for.
-  const paused = follows.filter((follow) => follow.status === "disabled");
   // The search typed in the filter zone, which the empty note names.
   const term = String(state.filter ?? "").trim();
   // THE ONE PILL (§ 1.9): the filter and the sort in force, ONE derivation for
   // the list, the pill's count and its panel's (`follow-order.ts`).
   const visible = orderFollows(followsInView(follows, String(state.filter ?? "")), followFilterInForce(state),
+    followSortInForce(state));
+  // A PAUSED FOLLOW WAITS FOR HIM, folded at the end of the list and outside
+  // its counts — the list and its pills are the follows being looked for. The
+  // search, the filter and the sort in force are the fold's too.
+  const paused = orderFollows(pausedInView(follows, String(state.filter ?? "")), followFilterInForce(state),
     followSortInForce(state));
   // WHERE EACH LETTER OR MONTH STARTS in it, for the list and the gallery; grouped by status, no order runs through it.
   const marks = followMarks(visible, followSortInForce(state));
@@ -123,7 +126,7 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
     // WHAT THE FOLLOW'S ASKS SAY, counted per outcome, whatever its status (row 633): a follow with no catalogue reads
     // « Non vérifié » and still says what its rows found. A server that counts none leaves the older sentence.
     // THE RELEASE HE PICKED WAS NOT TAKEN, AND WHY, FIRST: the limit is said on the card, never in the log alone.
-    reason: [
+    reason: follow.answeredBy !== undefined ? t("screens.acquisition.answeredBy", { other: follow.answeredBy }) : [
       heldPickSentence(follow.pickHeld, t),
       // FOUND AND NOT TAKEN, or taken and lost: a follow that stays « à récupérer » says what stopped it.
       grabFailedSentence(follow.grabFailed, t),
@@ -178,6 +181,8 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
   // THE WAY OUT OF A SEARCH THAT REFUSED EVERY RELEASE, one tap away (row 857): the setting where a cost limit of the
   // configuration did, his profile where one of its demands did — the profile lifts no ceiling.
   const wayOutOf = (follow: Follow): MediumCardFoot | undefined => {
+    // ANOTHER FILM CAME FOR IT: searched again on a tap, never by itself.
+    if (follow.answeredBy !== undefined) return searchAgainFoot(follow.title, follow.ids);
     // THE RELEASES KEPT FOR A PICK stay there while the searches that follow conclude nothing (« non vérifié »).
     if ((follow.status === "pending" || follow.status === "unverified") && waitsForAPick(follow.searchRefusals))
       return { label: t("screens.acquisition.pickDoor"), attributes: { "data-releases": follow.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(follow)) } };
@@ -265,13 +270,21 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
     content = (
       <div className={sectionClass()} data-part="section"><Skeletons count={5} shape="card" /></div>
     );
-  } else if (term === "" && follows.length > 0 && paused.length === follows.length) {
+  } else if (term === "" && follows.length > 0 && follows.every((follow) => follow.status === "disabled")) {
     // EVERY FOLLOW IS PAUSED: the list is empty, the fold below is not — never
     // « Aucun suivi. » above « En pause 1 » (row 410, D13).
     content = (
       <Markup
         className={emptyNote()} data-part="empty-state"
         html={emptyNoteMarkup(t("screens.acquisition.emptyAllPaused"), t("screens.acquisition.emptyAllPausedBody"))}
+      />
+    );
+  } else if (visible.length === 0 && paused.length > 0) {
+    // WHAT IS ASKED FOR IS PAUSED: never « none has this name » above the fold that holds it.
+    content = (
+      <Markup
+        className={emptyNote()} data-part="empty-state"
+        html={emptyNoteMarkup(t("screens.acquisition.emptyOnlyPaused"), t("screens.acquisition.emptyAllPausedBody"))}
       />
     );
   } else if (visible.length === 0) {

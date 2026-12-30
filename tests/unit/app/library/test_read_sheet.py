@@ -388,6 +388,33 @@ def test_an_imdb_id_the_library_holds(world: World) -> None:
     assert world.sheets.read_sheet(world.actor, MediaRef(imdb_id="tt0113277")).title == "Heat"
 
 
+def test_a_film_held_under_an_imdb_id_alone_is_shown(world: World) -> None:
+    """No provider reads it, and the library holds it: its sheet is the library's facts, never « not found »."""
+    movie = world.index.item("Heat", imdb="tt0113277", year=1995, overview="Library synopsis.")
+    world.index.movie_file(movie, "films/Heat")
+
+    sheet = world.sheets.read_sheet(world.actor, MediaRef(imdb_id="tt0113277"))
+
+    assert (sheet.title, sheet.year, sheet.overview, sheet.owned) == ("Heat", 1995, "Library synopsis.", True)
+    assert dict(sheet.ids) == {"imdb": "tt0113277"}
+    assert sheet.provider_refusal is RefusalCode.MEDIA_NOT_FOUND
+
+
+def test_a_held_medium_is_dated_as_its_folder_is(world: World) -> None:
+    """The list, the folder and Plex say one year; the sheet said the provider's. With none held, the provider's."""
+    dated = world.index.item("Heat", tmdb="949", year=1996)
+    world.index.movie_file(dated, "films/Heat")
+    undated = world.index.item("Heat", tmdb="950", year=None)
+    world.index.movie_file(undated, "films/Heat again")
+    world.tmdb.movies["949"] = _movie_details()
+    world.tmdb.movies["950"] = replace(_movie_details(), provider_id="950")
+    world.tmdb.movies["951"] = replace(_movie_details(), provider_id="951")
+
+    years = [world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=one)).year for one in (949, 950, 951)]
+
+    assert years == [1996, 1995, 1995]
+
+
 def test_a_provider_down_for_a_medium_the_library_does_not_hold(world: World) -> None:
     """A provider that does not answer, and nothing held to show: ``provider.unavailable``, never a 500."""
     world.tmdb.down = True

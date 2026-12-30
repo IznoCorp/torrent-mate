@@ -18,6 +18,11 @@ vi.mock("../../lib/store-access", () => ({
   store: { read: () => ({ state: { scen: "" } }), touch: () => undefined },
 }));
 
+vi.mock("../../lib/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/account")>()),
+  heldRights: () => ({ known: true, id: "a", forbidden: [], holds: () => true, holdsAny: () => true }),
+}));
+
 const { producerFor } = await import("../../ui/panel/contract");
 await import("./panel-journey");
 await import("./panel-follow");
@@ -32,8 +37,11 @@ const CARD = {
 const FILM = i18next.t("screens.torrents.notAsked", { asked: "Autumn Quarry" });
 const SHOW = i18next.t("screens.torrents.notAskedShow", { asked: "Autumn Quarry" });
 
-/** The notes a panel holds over the queue holding one card. */
-function notesOf(producer: string, subject: string, card: object): string[] {
+/** What a panel's blocks say, by their type. */
+type Block = { type: string; text?: string; actions?: { target?: Record<string, unknown> }[] } | null;
+
+/** The blocks a panel holds over the queue holding one card. */
+function blocksOf(producer: string, subject: string, card: object): Block[] {
   const cache: PanelCache = {
     held: <Result>(key: readonly unknown[]) => {
       const address = String(key[0]);
@@ -44,9 +52,17 @@ function notesOf(producer: string, subject: string, card: object): string[] {
       return (address.includes("membership") ? { inLibrary: false } : undefined) as Result;
     },
   };
-  const blocks = (producerFor(producer)!(subject, cache)?.blocs ?? []) as ({ type: string; text?: string } | null)[];
-  return blocks.flatMap((block) => (block?.type === "note" && block.text !== undefined ? [block.text] : []));
+  return (producerFor(producer)!(subject, cache)?.blocs ?? []) as Block[];
 }
+
+/** The notes a panel holds over the queue holding one card. */
+const notesOf = (producer: string, subject: string, card: object): string[] =>
+  blocksOf(producer, subject, card).flatMap((block) => (block?.type === "note" && block.text !== undefined ? [block.text] : []));
+
+/** What the panel's « Chercher à nouveau » sends, if it offers it. */ // french-ok: the act named by its words
+const actsOf = (producer: string, subject: string, card: object): unknown[] =>
+  blocksOf(producer, subject, card).flatMap((block) => block?.actions ?? [])
+    .flatMap((act) => (act?.target?.follow === undefined ? [] : [act.target]));
 
 describe("a medium identified otherwise than asked", () => {
   it("says what was asked for on its card, and still what it waits on", () => {
@@ -63,6 +79,14 @@ describe("a medium identified otherwise than asked", () => {
     const address = /data-panel="([^":]+):([^"]+)"/.exec(mediumCardMarkup(CARD as unknown as MediumCard));
     expect(notesOf("ladder", "1", CARD)).toContain(FILM);
     expect(notesOf(address![1], address![2], CARD)).toContain(FILM);
+  });
+
+  it("offers, once filed, to search the film asked for again from the panel its card opens", () => {
+    const filed = { ...CARD, askedForIds: { tmdb: 7000001 } };
+    expect(actsOf("ladder", "1", CARD)).toEqual([]);
+    expect(actsOf("ladder", "1", filed)).toEqual([{
+      follow: "Autumn Quarry", fkind: "movie", followIds: JSON.stringify({ tmdb: 7000001 }),
+    }]);
   });
 
   it("says nothing of a medium identified as asked", () => {

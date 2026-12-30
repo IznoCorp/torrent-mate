@@ -67,6 +67,9 @@ _WRITERS: Final[dict[str, tuple[_Told, ...]]] = {
         ("personalscraper.app.supervisor.execution:rescrape_item", "owe_written"),
     ),
     "commands/library/analyze.py::_rescrape": (("personalscraper.commands.library.analyze:_rescrape", "owe_written"),),
+    "maintenance/subtitle_names.py::name_filed_subtitles": (
+        ("personalscraper.commands.library.name_subtitles:library_name_subtitles", "owe_written"),
+    ),
     # A correction: its scrape, one that broke off, and a folder whose renaming a kill cut short.
     "app/tunnels/kernels.py::EngineKernels._scraped": (
         (f"{_TUNNELS}.kernels:EngineKernels.scrape", "refresh_corrected"),

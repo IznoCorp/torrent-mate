@@ -185,7 +185,7 @@ The interface runs the maintenance commands as **actions**: the same commands as
 
 ### The catalogue
 
-`app/maintenance/actions.py` builds v1's catalogue (32 actions) from the shared registry (`app/maintenance/registry.py`,
+`app/maintenance/actions.py` builds v1's catalogue (33 actions) from the shared registry (`app/maintenance/registry.py`,
 one `MaintenanceAction` per `library-*` command) less the actions with a mandatory option, which no request carries, plus
 two acquisition commands (`acquisition-follow-duplicates`, `acquisition-follows-reproject`). An entry carries:
 
@@ -198,7 +198,8 @@ two acquisition commands (`acquisition-follow-duplicates`, `acquisition-follows-
 actions are `library-clean`, `library-validate`, `library-rescrape`, `library-fix-nfo`,
 `library-dedup-titles`, `library-keep-best-copy`, `library-remove-phantom-rows`, `library-merge-duplicate-items` and
 `library-retire-ghost-items`. `library-fix-orphan-files` is a write: its two purge flags are the command line's alone
-(no option is served), so the run the interface asks for re-links rows and deletes none. An entry carries no wording: the interface words the id.
+(no option is served), so the run the interface asks for re-links rows and deletes none. `library-name-subtitles` is a write too: it renames
+subtitles, and deletes none. An entry carries no wording: the interface words the id.
 
 ### Asking
 
@@ -313,8 +314,8 @@ of another show is not handled, and the form says so.
 ## What the filed media still miss
 
 `app/owed/` (migration 045, tables `owed`, `owed_lane`, `owed_look`), run hourly by the `owed-retry` job. A medium filed
-without its trailer, or a show filed under another language's episode titles, is tried again where it is filed until it
-comes or its tries end.
+without its trailer, a show filed under another language's episode titles, or a poster filed in another language than the
+medium's because a provider was down, is tried again where it is filed until it comes or its tries end.
 
 - **A kind** (`OwedKind`, listed in `kinds.py`) says how to obtain one thing, and how the disk shows that it is missing. What
   the disk does not show is noted at the filing (`personalscraper/owed.py`, `note_owed`). Adding a kind is one entry: the job,
@@ -326,7 +327,8 @@ comes or its tries end.
 - **Tried**: four tries a pass at most, two of them for the backlog, spaced (about 48 a day for the backlog). The medium's
   folder is held as a filing holds it (tunnel lock, then library lock), for the writes alone when the kind downloads (trailer,
   images): a filing never waits behind a download, and what is missing is looked at again once the folder is held. Nothing is
-  tried while a writer runs or the folder is in use, nor when the folder's own sheet names another medium. A real file there is never replaced.
+  tried while a writer runs or the folder is in use, nor when the folder's own sheet names another medium. A real file there is never replaced,
+  but the poster the filing itself noted (`poster_language`), told by its content.
 - **Refused by its disk** (`BLOCKED`: no room, no right, folder or disk away): the medium waits an hour, no try is spent and its
   place in the pass goes to the next. After a disk with no room, the other media it holds are left for the next pass. A folder
   that went away during a try is never taken for one that lacks nothing.
@@ -357,8 +359,8 @@ asked; it renames the episodes of a show owed its titles, which no other rescrap
 by its size and date. One never seen is judged by its two ends (128 bytes) and read whole only when they do not settle it; one
 that changed is read whole.
 
-**An open sheet** is read again when a trailer comes (`TrailerDownloaded`, relayed without its fields). A try that gave nothing
-says nothing on the stream: the new date shows at the next read.
+**An open sheet** is read again when a trailer comes (`TrailerDownloaded`) and after each try, whatever it gave (`OwedTried`),
+both relayed without their fields: the image that came shows, or the date of the next try.
 
 The images (`images.py`): one kind a part (poster, landscape, seasons' posters, episodes' images), over the reading the
 sheet shows (`scraper/lacks.py`) and the scraper's own repair (`scraper/missing_images.py`). An image of the video that
@@ -398,4 +400,6 @@ Both acts wait their turn behind a run or another work on the folder. The folder
 person's hand. An item is announced once it has waited five minutes, which leaves out what resolves by itself; those that
 arrive together make one notice, at most fifteen minutes after the first. An item is announced once, ever; the first reading
 of an instance announces nothing of what already waited; an account whose preference is off is not caught up when it turns
-it on. The tap opens the item, or the list when there are several.
+it on. The tap opens the item, or the list when there are several. A request whose every release was refused by a demand of
+its quality profile, or by a cost limit, is announced too, by the demand (`acquisition.to_handle.refused_<demand>`): at
+once when it was asked by hand, two days after a follow asked for it.

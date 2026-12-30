@@ -536,6 +536,7 @@ class QueueCardModel(ContractModel):
         release: The release it follows, once one is taken.
         asked_for: What its request asked for, when its medium was identified as another: the title, the ids and the
             poster are the medium identified's; left out else.
+        asked_for_ids: The film ``asked_for`` names, once the other one is filed; left out else.
         taken_instead: What that release names when it is another film than the one asked for; left out else.
         release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.
         closure: The tunnel's closure, until the reader saw it.
@@ -545,6 +546,7 @@ class QueueCardModel(ContractModel):
         release_date: Its film's release date while it is ahead and the request waits on a search (row 813): no
             search runs before it; left out otherwise.
         release_undated: Its film is announced with no date; left out otherwise.
+        release_unread: With it: the provider was not asked for the date yet; left out otherwise.
         next_search_at: The search pass that finds it due again, epoch seconds; left out when
             the row is not waiting on one.
         replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends
@@ -588,12 +590,14 @@ class QueueCardModel(ContractModel):
     trigger: _Trigger = None
     release: str | None = None
     asked_for: str | None = None
+    asked_for_ids: dict[str, ProviderIdValue] | None = None
     taken_instead: str | None = None
     release_cost: RatioCostModel | None = None
     closure: ClosureModel | None = None
     found_nothing: bool | None = None
     release_date: str | None = None
     release_undated: bool | None = None
+    release_unread: bool | None = None
     all_filtered: bool | None = None
     next_search_at: float | None = None
     replacing: bool | None = None
@@ -657,6 +661,7 @@ class QueueCardModel(ContractModel):
             "grab_failed": card.grab_failed,
             "release_date": card.release_date,
             "asked_for": card.asked_for,
+            "asked_for_ids": _ids_of_key(card.asked_for_key),
             "taken_instead": card.taken_instead,
             "folder_holds": list(card.folder_holds) or None,
             "tracks_read": TracksReadModel.worth_saying(card.tracks_read),
@@ -683,6 +688,7 @@ class QueueCardModel(ContractModel):
             "search_queued": card.search_queued,
             "tracker_key_refused": card.tracker_key_refused,
             "release_undated": card.release_undated,
+            "release_unread": card.release_unread,
         }
         values.update({name: True for name, holds in said.items() if holds})
         return cls(**values)

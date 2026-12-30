@@ -319,6 +319,7 @@ class MediaSheets:
         language_synopses: SynopsesReader = no_synopses,
         owed: Callable[[IndexItem, set[str] | None], tuple[OwedThing, ...]] = lambda _held, _lacking: (),
         judging: Callable[[], Callable[[Path], ImageState] | None] = lambda: None,
+        answered_by: Callable[[Mapping[str, int | str]], str | None] = lambda _ids: None,
     ) -> None:
         """Hold the index, the catalogue view and the providers; nothing is opened yet.
 
@@ -332,7 +333,10 @@ class MediaSheets:
             owed: Reads what a filed medium still misses, from what its folder lacks now; nothing by default.
             judging: Gives, a sheet at a time, what judges its images: a show has one an episode, and those the daily
                 look remembers need not be opened; by default each is read.
+            answered_by: Names the film a film's request brought in its place, by the ids of the one asked for;
+                nothing by default.
         """
+        self._answered_by = answered_by
         self._owed = owed
         self._judging = judging
         self._language_posters = language_posters
@@ -365,7 +369,7 @@ class MediaSheets:
 
         Raises:
             AppNotFound: ``media.not_found`` when the library does not hold the id and the provider does not
-                know it as that kind, or for an IMDb id (no client reads a sheet by IMDb id).
+                know it as that kind, or for an IMDb id it does not hold (no client reads a sheet by IMDb id).
             AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read;
                 ``provider.unavailable`` when the provider is not configured or
                 does not answer for a medium the library does not hold.
@@ -377,9 +381,12 @@ class MediaSheets:
             live = [row for row in holders if row.item_id in folders]
             held = next((row for row in live if kind in (None, row.kind)), None)
             mounted = reader.mounted_media_folders(held.item_id) if held is not None else []
-        provider, provider_id = self._provider_for(ref, held)
         refusal: RefusalCode | None = None
+        # The id asked, until the row names the one its provider reads: an IMDb id the row holds alone has none.
+        named, provider_id = ref_key(ref)
+        provider = named.value
         try:
+            provider, provider_id = self._provider_for(ref, held)
             answer = self.provider_sheet(provider, provider_id, held.kind if held is not None else kind)
         except (AppUnavailable, AppNotFound) as refused:
             if held is None:
@@ -414,7 +421,8 @@ class MediaSheets:
         return MediaSheetFacts(
             title=held.title if held is not None else details.title,
             kind=answer.kind,
-            year=details.year if details.year is not None else (held.year if held is not None else None),
+            # ONE YEAR FOR ONE MEDIUM, as its title: the library's own, which its folder, its card and Plex say.
+            year=held.year if held is not None and held.year is not None else details.year,
             rating=details.rating,
             genres=genres_of(details),
             runtime=details.runtime_minutes,
@@ -429,6 +437,7 @@ class MediaSheets:
             ids=ids,
             status=status_of(details),
             owned=held is not None,
+            answered_by=self._answered_by(ids) if held is None and not is_show else None,
             episodes=self._episode_facts(episodes) if is_show else None,
             seasons=self._season_summaries(details, episodes) if is_show else None,
             tmdb_television_id=str(tmdb_tv) if tmdb_tv is not None else None,
@@ -504,7 +513,7 @@ class MediaSheets:
             ``(provider, id as text)``.
 
         Raises:
-            AppNotFound: ``media.not_found`` for an IMDb id no live row resolves.
+            AppNotFound: ``media.not_found`` for an IMDb id no live row resolves, or whose row holds no other id.
         """
         provider, provider_id = ref_key(ref)
         if provider is not Provider.IMDB:

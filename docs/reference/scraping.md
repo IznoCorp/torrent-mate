@@ -107,6 +107,14 @@ language are numbered. Two outcomes are said, as reasons of the scrape:
 - `step.scrape.subtitle_left`: whose it is cannot be told, or it is another cut's or another year's. It stays where it is.
 - `step.scrape.subtitle_language_unknown`: beside its video, without a language (images, or too short a text).
 
+**Those already filed** are read by `library-name-subtitles` (`maintenance/subtitle_names.py`), with the same rules: it
+proposes the names, and gives them when a person runs it for real. It is never run by itself: a torrent may seed from the
+library's own files, and one renamed no longer seeds. A subtitle a torrent still owed its seeding seeds from keeps its
+name, and so does one whose seeding cannot be read; nothing is renamed over a file, and no video is touched. The index and
+Plex are told of each folder, and the outcome names a medium Plex could not be told of. A film's folder of two videos, and
+a release's name of another year beside the video, are left as they are. The outcome says each subtitle left (its video is
+not known, its language could not be read) and each folder that could not be listed, whose medium is not counted as read.
+
 A featurette's and a sample's are not the medium's, and one beside a video the scrape did not place, under its name, waits
 with it.
 Before the scrape, the cleaning extracts the archives of a `Subs/` folder, and the archive of images one often holds.
@@ -202,7 +210,9 @@ One chain for films, shows, seasons and episodes (`scraper/artwork.py`, `scraper
    the order is the settings' of before: English, French, no text, any other. A season takes its own poster in that
    language, then the provider's pick for it, then the show's. Backgrounds are not concerned. The codes of the two
    providers are folded onto one (`image_sources.one_language`): `fra`, `cn` (Cantonese, whose posters TMDB lists as
-   `zh`), `nb`, `xx` (no language);
+   `zh`), `nb`, `xx` (no language). A provider that does not answer at that moment leaves a poster in another language:
+   the medium, or the season, is owed its own (`poster_language`, `app/owed/poster_language.py`), which takes the place of
+   that very file once it comes. A poster in place before, or put there since, never moves;
 3. a frame of the video (`scraper/video_frame.py`, ffmpeg), which carries the application's mark in a JPEG comment: a real
    image replaces it at the next scrape or repair.
 
@@ -314,6 +324,12 @@ local title (« Rome » in « Les Secrets de Rome ») is not certain for that.
   apart by the seasons of the folder, then by TMDB's votes (`settle_namesakes`); failing both, a person is asked.
   The votes never name a show of another year than the stated one, nor one that lacks the season. A person is asked
   too when the year points to one show and the seasons to another.
+- **The other titles** (`_other_titles.py`): a search shows two titles of a film. When none found bears the local one, the
+  best known film of the stated year is read once for every title TMDB gives it (« Spirited Away », « The Intouchables »);
+  without a year nothing is read. The same read is made when the film that bears the title came out a year off and a better
+  known one of the exact year was found beside it: it is taken if it bears the title, else a person is asked. A show TVDB
+  does not know gets one such read of TMDB's likeliest. « X AKA Y » is matched whole, then by each side, and two sides
+  that name two media are asked; two titles of one medium side by side are that medium.
 - **What the library holds** (`LiveTitles`, read once a run) is never outvoted: when TMDB's votes would set aside a show
   or a film that is held, or a show that is followed, a person is asked, and every candidate held says so
   (`DecisionCandidate.held`). A show held does not settle the tie by itself either. A library that cannot be read

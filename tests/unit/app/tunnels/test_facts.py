@@ -503,11 +503,16 @@ class TestAcquisition:
             CardRequester(AccountId("account-b"), "name of account-b", RequesterVia.FOLLOW),
         )
 
-    def test_a_follow_holding_no_title_is_titled_by_its_key(self, test_config: Config) -> None:
-        """Migration 038 leaves the follow it recreates untitled: the card falls back to the medium's key."""
+    @pytest.mark.parametrize(("original", "said"), [(None, "tvdb:81189"), ("Harbour Lights", "Harbour Lights")])
+    def test_a_follow_holding_no_title_is_titled_by_its_original_one_or_its_key(
+        self, test_config: Config, original: str | None, said: str
+    ) -> None:
+        """Migration 038 leaves the follow it recreates untitled: its card is named as everywhere else."""
         with _store(test_config) as store:
             followed = store.follow.add(
-                FollowedSeries(media_ref=MediaRef(tvdb_id=81189), title="", added_at=10, active=False)
+                FollowedSeries(
+                    media_ref=MediaRef(tvdb_id=81189), title="", original_title=original, added_at=10, active=False
+                )
             )
             wanted = store.wanted.add(
                 WantedItem(
@@ -524,7 +529,7 @@ class TestAcquisition:
         acquisition = _facts(test_config).acquisition(wanted)
 
         assert acquisition is not None
-        assert acquisition.title == "tvdb:81189"
+        assert acquisition.title == said
 
     def test_a_follow_nobody_asked_for_is_the_owner_s(self, test_config: Config) -> None:
         """No requester through the model: the owner, asking as the follow's scope does (ruling 9)."""

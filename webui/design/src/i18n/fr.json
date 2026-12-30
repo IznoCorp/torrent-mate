@@ -1001,11 +1001,13 @@
       "alreadyTaken": "Une release a déjà été prise pour ce titre, et plus rien n'est cherché : aucune autre n'est à choisir.",
       "subject": "les releases",
       "notReleased": "Pas encore cherché : la sortie est prévue le {{date}}, et rien n'est cherché automatiquement avant.",
+      "notReleasedUnread": "Pas encore cherché : la date de sortie du film n'a pas encore été lue, et rien n'est cherché automatiquement avant.",
       "notReleasedUndated": "Pas encore cherché : le film est annoncé sans date de sortie, et rien n'est cherché automatiquement avant.",
       "neverSearched": "Pas encore cherché : aucune recherche n'a eu lieu pour ce titre.",
       "yearUnsaid": "le nom ne dit pas l'année",
       "yearUnsaidAll": "Aucune n'est prise automatiquement : un autre film porte ce titre, et aucun de ces noms ne dit l'année. C'est à vous de choisir.",
-      "pickThis": "Prendre celle-ci"
+      "pickThis": "Prendre celle-ci",
+      "undersizedAll": "Aucune n'est prise automatiquement : chacune est trop légère pour la durée du film à la qualité annoncée, ce peut être un faux. C'est à vous de choisir."
     },
     "error": {
       "message": "Cet écran a échoué à s'afficher. Détail dans la console."
@@ -1020,6 +1022,7 @@
       "seasonAiredUnknown": "Diffusion inconnue : le nombre d'épisodes diffusés de cette saison n'a pas encore été lu.",
       "acquisition": "Acquisition",
       "acquisitionAwaited": "sort le {{date}}, pas cherché avant",
+      "acquisitionAwaitedUnread": "annoncé, date pas encore lue",
       "acquisitionAwaitedUndated": "annoncé, date inconnue",
       "acquisitionToHandle": "à traiter",
       "seeRequest": "Voir la demande",
@@ -1108,7 +1111,7 @@
       "followVerb": "Suivre",
       "sheetSubject": "cette fiche",
       "providerSubject": "les informations du fournisseur de ce média",
-      "providerUnknown": "Le fournisseur de métadonnées ne connaît plus ce média : la fiche montre ce que la médiathèque en sait.",
+      "providerUnknown": "Le fournisseur de métadonnées ne connaît pas ce média : la fiche montre ce que la médiathèque en sait.",
       "synopsisUnread": "Synopsis non lu.",
       "trailerUnread": "Bande-annonce non lue.",
       "titleUnread": "Titre non lu",
@@ -1174,7 +1177,9 @@
         "in_production": "en production",
         "planned": "prévue"
       },
-      "replace": "Remplacer…"
+      "replace": "Remplacer…",
+      "answeredBy": "non recherché : le fichier reçu était « {{other}} »",
+      "askAgain": "Chercher à nouveau"
     },
     "profile": {
       "back": "Retour",
@@ -2259,15 +2264,6 @@
         },
         "noneKept_one": "{{count}} trouvée, non retenue",
         "noneKept_other": "{{count}} trouvées, aucune retenue",
-        "noMedium": {
-          "several": "{{total}} trouvées : {{kinds}}",
-          "disc_one": "{{count}} copie de disque que Plex ne lit pas",
-          "disc_other": "{{count}} copies de disque que Plex ne lit pas",
-          "extras_one": "{{count}} avec uniquement des bonus",
-          "extras_other": "{{count}} avec uniquement des bonus",
-          "not_video_one": "{{count}} qui n'est pas une vidéo",
-          "not_video_other": "{{count}} qui ne sont pas des vidéos"
-        },
         "adult": {
           "only_one": "{{count}} trouvée, pour adultes",
           "only_other": "{{count}} trouvées, toutes pour adultes"
@@ -2295,8 +2291,6 @@
           "onTrackers_one": "{{count}} release hors freeleech sur {{trackers}}",
           "onTrackers_other": "{{count}} releases hors freeleech sur {{trackers}}"
         },
-        "offProfile_one": "{{count}} release hors profil",
-        "offProfile_other": "{{count}} releases hors profil",
         "year": {
           "notStated_one": "{{count}} conforme au profil, mais son nom ne dit pas l'année et un autre film porte ce titre",
           "notStated_other": "{{count}} conformes au profil, mais aucun nom ne dit l'année et un autre film porte ce titre"
@@ -2316,6 +2310,47 @@
         "better_off_profile": {
           "setAside_one": "{{count}} meilleure que la version en place, écartée par le profil de ce titre",
           "setAside_other": "{{count}} meilleures que la version en place, écartées par le profil de ce titre"
+        },
+        "several": "{{total}} trouvées : {{kinds}}",
+        "part": {
+          "language_one": "{{count}} dans aucune langue acceptée par le profil",
+          "language_other": "{{count}} dans aucune langue acceptée par le profil",
+          "resolution_one": "{{count}} pas à la résolution du profil",
+          "resolution_other": "{{count}} pas à la résolution du profil",
+          "source_one": "{{count}} d'une source pas gardée pour ce titre",
+          "source_other": "{{count}} d'une source pas gardée pour ce titre",
+          "codec_one": "{{count}} dans un codec pas gardé pour ce titre",
+          "codec_other": "{{count}} dans un codec pas gardé pour ce titre",
+          "track_one": "{{count}} sans piste française gardée pour ce titre",
+          "track_other": "{{count}} sans piste française gardée pour ce titre",
+          "stereo_3d_one": "{{count}} en 3D",
+          "stereo_3d_other": "{{count}} en 3D",
+          "seeders_one": "{{count}} sans assez de sources",
+          "seeders_other": "{{count}} sans assez de sources",
+          "not_video_one": "{{count}} qui n'est pas une vidéo",
+          "not_video_other": "{{count}} qui ne sont pas des vidéos",
+          "disc_one": "{{count}} copie de disque que Plex ne lit pas",
+          "disc_other": "{{count}} copies de disque que Plex ne lit pas",
+          "extras_one": "{{count}} avec uniquement des bonus",
+          "extras_other": "{{count}} avec uniquement des bonus",
+          "recorded_one": "{{count}} filmée en salle",
+          "recorded_other": "{{count}} filmées en salle",
+          "too_small_one": "{{count}} bien trop petite",
+          "too_small_other": "{{count}} bien trop petites",
+          "adult_one": "{{count}} pour adultes",
+          "adult_other": "{{count}} pour adultes",
+          "identity_one": "{{count}} d'un autre titre",
+          "identity_other": "{{count}} d'un autre titre",
+          "french_one": "{{count}} pas en français",
+          "french_other": "{{count}} pas en français",
+          "not_the_season_one": "{{count}} d'une autre saison",
+          "not_the_season_other": "{{count}} d'une autre saison",
+          "not_the_episode_one": "{{count}} d'un autre épisode",
+          "not_the_episode_other": "{{count}} d'un autre épisode"
+        },
+        "undersized": {
+          "kept_one": "{{count}} trouvée, trop légère pour la durée du film à la qualité annoncée : à vous de juger",
+          "kept_other": "{{count}} trouvées, trop légères pour la durée du film à la qualité annoncée : à vous de juger"
         }
       },
       "setAsideByLastSearch": "Laissées de côté par la dernière recherche : {{causes}}.",
@@ -2359,6 +2394,7 @@
       "emptyNoFollowsBodyAfter": " en bas à droite ajoute un film ou une série.",
       "emptyPill": "Aucun suivi dans « {{pill}} ».",
       "emptyPillBody": " « {{all}} » lève le filtre et montre les autres suivis.",
+      "emptyOnlyPaused": "Seuls des suivis en pause correspondent.",
       "emptyAllPaused": "Tous les suivis sont en pause.",
       "emptyAllPausedBody": " Ils sont repliés plus bas, sous « En pause » : aucun n'est cherché tant qu'il n'est pas repris.",
       "swipePause": "Pause",
@@ -2396,10 +2432,12 @@
       },
       "announcedOn": "Annoncé · {{date}}",
       "releaseOn": "Sortie prévue le {{date}}",
+      "releaseUnread": "Annoncé, date pas encore lue",
       "releaseUndated": "Annoncé, date inconnue",
       "noSearchWhilePaused": "Aucune recherche pendant la pause.",
       "noSearchBeforeRelease": "Pas de recherche automatique avant la sortie.",
       "movieStatus": {
+        "answered": "Non recherché",
         "up_to_date": "Acquis",
         "ended": "Acquis",
         "disabled": "Recherche arrêtée"
@@ -2518,7 +2556,9 @@
       },
       "emptyFilterBody_one": " Votre seul suivi ne porte pas ce nom. Le filtre ignore la casse et les accents.",
       "emptyFilterBody_other": " Aucun de vos {{count}} suivis ne porte ce nom. Le filtre ignore la casse et les accents.",
-      "pickDoor": "Choisir une release"
+      "pickDoor": "Choisir une release",
+      "answeredBy": "Le fichier reçu pour ce film était « {{other}} ». Ce film n'est ni dans la médiathèque ni recherché.",
+      "askAgainFoot": "Chercher à nouveau « {{title}} »"
     },
     "accountPage": {
       "install": {
@@ -2814,6 +2854,7 @@
       },
       "op": {
         "overwrite": "contenu remplacé par une nouvelle version",
+        "overwrite-show": "des épisodes remplacés par une nouvelle version",
         "delete": "supprimé",
         "metadata-refresh": "fichiers d'accompagnement réécrits (le journal ne notait pas encore lesquels)",
         "move": "renommé ou déplacé",
@@ -2979,6 +3020,10 @@
         "library-keep-best-copy": {
           "title": "Garder la meilleure copie",
           "description": "Supprime les copies les moins bien notées d'un média tenu dans plusieurs dossiers."
+        },
+        "library-name-subtitles": {
+          "title": "Nommer les sous-titres pour Plex",
+          "description": "Place chaque sous-titre à côté de sa vidéo et écrit sa langue dans son nom, pour que Plex le propose. Aucune vidéo n'est touchée, rien n'est supprimé."
         },
         "library-remove-phantom-rows": {
           "title": "Supprimer les lignes fantômes",
@@ -3509,6 +3554,7 @@
         "settleNo": "Elle n'y est pas",
         "draftSince": "brouillon sur {{tracker}} depuis le {{date}}",
         "draftDetail": "Rien n'est public. Les fichiers sont déjà partagés : vous pouvez le publier depuis le site.",
+        "publicationCorrected": "Ce titre a été corrigé depuis cette publication : sa page sur {{tracker}} décrit peut-être l'ancien. TorrentMate n'y change rien : corrigez-la sur le site, ou demandez-y son retrait.",
         "draftCorrected": "Ce titre a été corrigé depuis ce brouillon : il décrit peut-être l'ancien. Ne le publiez pas : supprimez-le, puis préparez-en un nouveau.",
         "draftSee": "Voir sur {{tracker}}",
         "draftPublished": "Je l'ai publié",
@@ -3806,6 +3852,7 @@
       "searchVerdictDue": "Cherché, rien trouvé — prochaine recherche à la prochaine passe.",
       "searchVerdictBare": "Cherché, rien trouvé.",
       "awaitedRelease": "Sortie prévue le {{date}} — pas de recherche automatique avant cette date.",
+      "awaitedUnread": "Annoncé, date pas encore lue : elle le sera à la prochaine mise à jour des suivis.",
       "awaitedUndated": "Annoncé, date inconnue.",
       "plexChecking": "Rangé dans la médiathèque — vérification Plex en cours.",
       "plexCheckingUntil": "Rangé dans la médiathèque — vérification Plex en cours depuis {{since}}. Réponse au plus tard à {{until}}.",
@@ -3990,7 +4037,8 @@
       "liftWithoutThreshold": "Il repart seul dès que ce ratio l'atteint.",
       "verifiedEpisode": "épisode vérifié dans Plex",
       "verifiedSeason": "épisodes vérifiés dans Plex",
-      "yearUnsaid": "année non dite"
+      "yearUnsaid": "année non dite",
+      "undersized": "trop légère pour ce film"
     },
     "filing": {
       "share": "{{percent}} %",
@@ -4426,6 +4474,11 @@
           "copies_not_deleted": "Copies dont la suppression a échoué",
           "kept_whole": "Médias dont toutes les copies sont gardées",
           "copy_groups": "Médias en plusieurs copies",
+          "subtitles_named": "Sous-titres nommés",
+          "subtitles_to_name": "Sous-titres à nommer",
+          "subtitles_kept": "Sous-titres qui gardent leur nom",
+          "plex_untold": "Médias dont Plex n'a pas pu être prévenu",
+          "subtitle_groups": "Médias concernés",
           "files_not_found": "Fichiers introuvables, encore comptés comme possédés",
           "reprojected": "Suivis recalculés",
           "follows": "Suivis concernés"
@@ -6024,6 +6077,46 @@
         "several": {
           "title": "À traiter",
           "body": "{{count}} éléments attendent que vous les débloquiez."
+        },
+        "refused_language": {
+          "title": "Aucune version retenue",
+          "body": "{{title}} : des releases existent, aucune dans une langue acceptée."
+        },
+        "refused_resolution": {
+          "title": "Aucune version retenue",
+          "body": "{{title}} : des releases existent, aucune à la résolution demandée."
+        },
+        "refused_source": {
+          "title": "Aucune version retenue",
+          "body": "{{title}} : des releases existent, aucune d'une source gardée pour ce titre."
+        },
+        "refused_codec": {
+          "title": "Aucune version retenue",
+          "body": "{{title}} : des releases existent, aucune dans un codec gardé pour ce titre."
+        },
+        "refused_track": {
+          "title": "Aucune version retenue",
+          "body": "{{title}} : des releases existent, aucune avec une piste française gardée pour ce titre."
+        },
+        "refused_stereo_3d": {
+          "title": "Aucune version retenue",
+          "body": "{{title}} : des releases existent, toutes en 3D."
+        },
+        "refused_over_size": {
+          "title": "Aucune version retenue",
+          "body": "{{title}} : des releases existent, toutes au-dessus de la taille maximale."
+        },
+        "refused_not_freeleech": {
+          "title": "Aucune version retenue",
+          "body": "{{title}} : des releases existent, aucune en freeleech sur un tracker qui l'exige."
+        },
+        "refused_several": {
+          "title": "Aucune version retenue",
+          "body": "{{title}} : des releases existent, chacune refusée par un critère du profil ou une limite."
+        },
+        "refused_pick": {
+          "title": "Aucune version retenue",
+          "body": "{{title}} : des releases existent, aucune n'est prise automatiquement : à vous de choisir."
         }
       }
     },
@@ -6137,7 +6230,7 @@
         },
         "to_handle": {
           "label": "À traiter",
-          "description": "Un élément reste arrêté plus de cinq minutes tant que vous ne l'avez pas débloqué : média à identifier, correspondance Plex à vérifier, étape en échec. Une fois par élément ; jamais pour ce qui reprend tout seul."
+          "description": "Un élément reste arrêté plus de cinq minutes tant que vous ne l'avez pas débloqué : média à identifier, correspondance Plex à vérifier, étape en échec, ou demande dont toutes les releases ont été refusées par le profil ou une limite. Une fois par élément ; jamais pour ce qui reprend tout seul."
         }
       },
       "system": {
@@ -6414,7 +6507,7 @@
         "image_unread": "{{name}} : {{partSaid}} est là, mais n'a pas pu être vérifiée. Elle a été laissée telle quelle.",
         "episode_nfo_failed": "{{name}} : fiche de l'épisode {{season}}×{{episode}} non écrite ({{errorClass}})",
         "episode_nfo_unreadable": "{{name}} : fiche de l'épisode {{season}}×{{episode}} illisible, gardée telle quelle ({{errorClass}})",
-        "special_kept": "{{name}} : {{file}} est gardé à côté de {{filesSaid}} — le même numéro d'épisode spécial, mais pas le même titre",
+        "special_kept": "{{name}} : {{file}} est gardé à côté de {{filesSaid}} — le même numéro d'épisode spécial, mais rien ne dit que c'est le même",
         "episode_exists": "{{name}} : {{file}} existe déjà dans {{destination}}",
         "episodes_not_renamed_one": "{{name}} : {{count}} épisode non renommé",
         "episodes_not_renamed_other": "{{name}} : {{count}} épisodes non renommés",
@@ -6479,7 +6572,8 @@
       },
       "dispatch": {
         "moved": "{{name}} → rangé sur {{disk}}",
-        "special_kept": "{{name}} : {{file}} est gardé à côté de {{filesSaid}} — le même numéro d'épisode spécial, mais pas le même titre",
+        "special_kept": "{{name}} : {{file}} est gardé à côté de {{filesSaid}} — le même numéro d'épisode spécial, mais rien ne dit que c'est le même",
+        "special_not_renamed": "{{name}} : pas rangé, l'épisode spécial {{file}} n'a pas pu être renommé ; sous ce nom, il en remplacerait peut-être un autre",
         "merged": "{{name}} → fusionné sur {{disk}}",
         "replaced": "{{name}} → remplacé sur {{disk}}",
         "no_category": "{{name}} : aucune catégorie, rien rangé",
@@ -6674,6 +6768,12 @@
       "noneFound": "Aucun titre d'épisode trouvé dans cette langue, nouvel essai {{when}}.",
       "noneFoundEnded": "Aucun titre d'épisode trouvé dans cette langue.",
       "failedEnded": "Les titres des épisodes n'ont pas pu être relus."
+    },
+    "poster_language": {
+      "coming": "Affiche dans la langue d'origine à venir, prochain essai {{when}}.",
+      "noneFound": "Aucune affiche trouvée dans la langue d'origine, nouvel essai {{when}}.",
+      "noneFoundEnded": "Aucune affiche trouvée dans la langue d'origine.",
+      "failedEnded": "L'affiche dans la langue d'origine n'a pas pu être récupérée."
     },
     "poster": {
       "coming": "Affiche à venir, prochain essai {{when}}.",

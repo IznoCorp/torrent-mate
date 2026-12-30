@@ -66,9 +66,9 @@ class _Index:
         return list(self.items)
 
 
-def _held(kind: str, title: str, poster: bool = False, **ids: int | str) -> SimpleNamespace:
+def _held(kind: str, title: str, poster: bool = False, year: int | None = None, **ids: int | str) -> SimpleNamespace:
     """One row of the library index, its folder holding a poster file or not."""
-    return SimpleNamespace(kind=kind, title=title, ids=ids, has_local_poster=poster)
+    return SimpleNamespace(kind=kind, title=title, ids=ids, has_local_poster=poster, year=year)
 
 
 class _Tmdb:
@@ -151,6 +151,17 @@ class TestOneTitle:
         assert _only(follows.read_follows(actor(ALICE))).title == "Invented Mice (library)"
         # No stored row is rewritten: the trackers are still searched under the follow's own title.
         assert world.row(_followed_id(world, SHOW, "show")).title == "Invented Mice (provider)"
+
+    def test_a_follow_the_library_holds_reads_the_librarys_year_and_keeps_its_own(self, world: FollowWorld) -> None:
+        """Its sheet and its card say one year; the one a tracker's releases are told apart by is not rewritten."""
+        key = AcquisitionKey.parse("tvdb:990072")
+        titles = OneTitle(_Index(_held("show", "Invented Mice", year=1997, tvdb=990072)), kept_s=0)
+        follows = _service(world, titles=titles)
+
+        follows.create(actor(ALICE), key, title="Invented Mice", kind="show", year=1998, prime=False)
+
+        assert _only(follows.read_follows(actor(ALICE))).year == 1997
+        assert world.store.follow.get(_followed_id(world, key, "show")).year == 1998
 
     def test_a_follow_the_library_does_not_hold_keeps_its_own_title(self, world: FollowWorld) -> None:
         """Another medium's row, or a film of the same number, names nothing."""

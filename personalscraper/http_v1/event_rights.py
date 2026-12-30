@@ -44,6 +44,8 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
     {
         # A trailer that came: the retry of a filed medium, or a filing.
         "TrailerDownloaded": ("readMediaSheet", "readMediaSeasons", "readMediaFiles", "readOwedMedia"),
+        # A try of that retry, whatever it gave: the sheet says when the next one is.
+        "OwedTried": ("readMediaSheet", "readMediaSeasons", "readMediaFiles", "readOwedMedia"),
         # The accounts, to whoever reads them; E8 below reaches the accounts it concerns.
         "RosterChanged": ("readAccounts",),
         # The pipeline.

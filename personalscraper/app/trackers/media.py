@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "HeldMedium",
+    "asked_title",
     "composed_title",
     "follow_title",
     "held_instead",
@@ -102,16 +103,32 @@ def follow_title(store: AcquireStore, followed_id: int | None) -> str | None:
         followed_id: The follow, if any.
 
     Returns:
-        The title, ``None`` with no follow or an empty title.
+        The title, else the follow's original one; ``None`` with no follow, or one with neither: the torrent's own name
+        then says more than an id.
     """
     if followed_id is None:
         return None
     follow = store.follow.get(followed_id)
-    if follow is None or not follow.title:
+    if follow is None:
         return None
-    if _library_titles is None:
-        return follow.title
-    return _library_titles.book().of(follow.media_ref, follow.kind, follow.title)
+    held = None if _library_titles is None else _library_titles.book().held(follow.media_ref, follow.kind)
+    return held or follow.title.strip() or (follow.original_title or "").strip() or None
+
+
+def asked_title(store: AcquireStore, followed_id: int | None) -> str | None:
+    """Say what a follow asked for, where nothing else names it: :func:`follow_title`, else the medium's id.
+
+    Args:
+        store: The open store.
+        followed_id: The follow, if any.
+
+    Returns:
+        Its name, never blank; ``None`` with no follow.
+    """
+    if (title := follow_title(store, followed_id)) is not None or followed_id is None:
+        return title
+    follow = store.follow.get(followed_id)
+    return None if follow is None else follow.shown_title
 
 
 def library_title(media_key: str | None, kind: MediumKind | None) -> str | None:

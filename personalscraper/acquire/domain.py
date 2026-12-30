@@ -187,7 +187,7 @@ _HELD_PICK: dict[str, str] = {
 def takes_a_pick(row: WantedItem) -> bool:
     """Tell whether a person can pick a release for a row: one found takeable, or one kept for their choice.
 
-    A search whose releases all leave a doubt only a person can lift (``RefusalCause.YEAR``) puts its row back in
+    A search whose releases all leave a doubt only a person can lift (``refusals.PICK_CAUSES``) puts its row back in
     the queue, so the engine goes on looking, and keeps the releases for the pick list.
 
     Args:
@@ -393,6 +393,15 @@ class FollowedSeries:
             raise ValueError(f'Invalid FollowedSeries.kind={self.kind!r}; must be "movie" or "show"')
         if self.scope not in ("follow", "request"):
             raise ValueError(f'Invalid FollowedSeries.scope={self.scope!r}; must be "follow" or "request"')
+
+    @property
+    def shown_title(self) -> str:
+        """What the medium is called where a person reads it: never blank, an old follow holding no title.
+
+        Returns:
+            Its title, else its original one, else its id at its provider (``tvdb:81189``).
+        """
+        return self.title.strip() or (self.original_title or "").strip() or self.media_ref.name
 
     @property
     def is_following(self) -> bool:

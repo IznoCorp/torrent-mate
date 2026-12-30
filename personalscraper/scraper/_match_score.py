@@ -64,6 +64,10 @@ _BEGAN_BEFORE_SCORE = 0.87
 _LONGER_TITLE_SCORE = 0.97
 
 
+#: From how many letters a title is told from a word or a number beside another one.
+_TITLE_OF_ITS_OWN = 5
+
+
 @dataclass
 class MatchResult:
     """Result of matching a local media item to an API result.
@@ -318,6 +322,23 @@ def is_same_title(local_title: str, api_title: str) -> bool:
     return bool(wanted) and wanted in {_title_key(api_title), _title_key(without_qualifier(api_title))}
 
 
+def _is_two_titles(local_title: str, titles: Sequence[str]) -> bool:
+    """Tell whether the local title is two titles of one medium, one after the other, and nothing else.
+
+    « Frieren Beyond Journeys End Sousou no Frieren » says the show twice.
+
+    Args:
+        local_title: The title read from the folder.
+        titles: The candidate's titles.
+
+    Returns:
+        Whether it is. A title of a letter or two proves nothing beside another.
+    """
+    wanted = _title_key(local_title)
+    keys = {key for key in map(_title_key, titles) if len(key) >= _TITLE_OF_ITS_OWN}
+    return any(wanted.startswith(key) and wanted != key + key and wanted[len(key) :] in keys for key in keys)
+
+
 def _same_title_score(local_year: int | None, result: SearchResult) -> float:
     """Score a candidate that bears the local title, by its year.
 
@@ -463,7 +484,7 @@ def _score_result(
     if result.original_title and result.original_title != result.title:
         titles.append(result.original_title)
     titles.extend(alias for alias in result.aliases if alias and alias not in titles)
-    if any(is_same_title(local_title, api_title) for api_title in titles):
+    if any(is_same_title(local_title, api_title) for api_title in titles) or _is_two_titles(local_title, titles):
         return _same_title_score(local_year, result)
     best = 0.0
     for api_title in titles:

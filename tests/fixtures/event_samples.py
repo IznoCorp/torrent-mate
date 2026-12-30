@@ -17,6 +17,7 @@ from personalscraper.app.accounts.events import (
     RightsChangeCause,
     RosterChanged,
 )
+from personalscraper.app.owed.events import OwedTried
 from personalscraper.app.store.component_repository import ComponentKind
 from personalscraper.app.supervisor.events import RunAdmitted, RunProgressed, RunQueued, RunSettled
 from personalscraper.app.supervisor.ids import RunUid
@@ -262,6 +263,12 @@ def make_plex_session_opened() -> PlexSessionOpened:
 def make_roster_changed() -> RosterChanged:
     """The :class:`RosterChanged` factory: it carries nothing."""
     return RosterChanged()
+
+
+@register_factory(OwedTried)
+def make_owed_tried() -> OwedTried:
+    """Realistic :class:`OwedTried` factory."""
+    return OwedTried(medium="movie:tmdb:7", kind="trailer", outcome="nothing")
 
 
 # ---------------------------------------------------------------------------

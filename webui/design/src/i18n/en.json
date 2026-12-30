@@ -1001,11 +1001,13 @@
       "alreadyTaken": "A release was already taken for this title, and nothing more is sought: there is no other to pick.",
       "subject": "the releases",
       "notReleased": "Not searched yet: the release is due on {{date}}, and nothing is searched automatically before then.",
+      "notReleasedUnread": "Not searched yet: the film's release date was not read yet, and nothing is searched automatically before it is.",
       "notReleasedUndated": "Not searched yet: the film is announced with no release date, and nothing is searched automatically before it is out.",
       "neverSearched": "Not searched yet: no search has run for this title.",
       "yearUnsaid": "the name does not state the year",
       "yearUnsaidAll": "None is taken automatically: another film has this title, and none of these names states the year. The choice is yours.",
-      "pickThis": "Take this one"
+      "pickThis": "Take this one",
+      "undersizedAll": "None is taken automatically: each is too light for the film's length at the quality stated, and may be a fake. The choice is yours."
     },
     "error": {
       "message": "This screen failed to render. Details in the console."
@@ -1020,6 +1022,7 @@
       "seasonAiredUnknown": "Airing unknown: how many episodes of this season have aired has not been read yet.",
       "acquisition": "Download",
       "acquisitionAwaited": "out on {{date}}, not searched before",
+      "acquisitionAwaitedUnread": "announced, date not read yet",
       "acquisitionAwaitedUndated": "announced, date unknown",
       "acquisitionToHandle": "to handle",
       "seeRequest": "See the request",
@@ -1108,7 +1111,7 @@
       "followVerb": "Follow",
       "sheetSubject": "this sheet",
       "providerSubject": "this medium's provider information",
-      "providerUnknown": "The metadata provider no longer knows this medium: the sheet shows what the library knows of it.",
+      "providerUnknown": "The metadata provider does not know this medium: the sheet shows what the library knows of it.",
       "synopsisUnread": "Synopsis not read.",
       "trailerUnread": "Trailer not read.",
       "titleUnread": "Title not read",
@@ -1174,7 +1177,9 @@
         "in_production": "in production",
         "planned": "planned"
       },
-      "replace": "Replace…"
+      "replace": "Replace…",
+      "answeredBy": "not searched for: the file that came was “{{other}}”",
+      "askAgain": "Search again"
     },
     "profile": {
       "back": "Back",
@@ -2259,15 +2264,6 @@
         },
         "noneKept_one": "{{count}} found, not kept",
         "noneKept_other": "{{count}} found, none kept",
-        "noMedium": {
-          "several": "{{total}} found: {{kinds}}",
-          "disc_one": "{{count}} disc copy that Plex does not play",
-          "disc_other": "{{count}} disc copies that Plex does not play",
-          "extras_one": "{{count}} with extras only",
-          "extras_other": "{{count}} with extras only",
-          "not_video_one": "{{count}} that is not a video",
-          "not_video_other": "{{count}} that are not videos"
-        },
         "adult": {
           "only_one": "{{count}} found, adult content",
           "only_other": "{{count}} found, all adult content"
@@ -2295,8 +2291,6 @@
           "onTrackers_one": "{{count}} release not freeleech on {{trackers}}",
           "onTrackers_other": "{{count}} releases not freeleech on {{trackers}}"
         },
-        "offProfile_one": "{{count}} release off profile",
-        "offProfile_other": "{{count}} releases off profile",
         "year": {
           "notStated_one": "{{count}} passes the profile, but its name does not state the year and another film has this title",
           "notStated_other": "{{count}} pass the profile, but no name states the year and another film has this title"
@@ -2316,6 +2310,47 @@
         "better_off_profile": {
           "setAside_one": "{{count}} better than the version in place, set aside by this title's profile",
           "setAside_other": "{{count}} better than the version in place, set aside by this title's profile"
+        },
+        "several": "{{total}} found: {{kinds}}",
+        "part": {
+          "language_one": "{{count}} in no language the profile accepts",
+          "language_other": "{{count}} in no language the profile accepts",
+          "resolution_one": "{{count}} not at the profile's resolution",
+          "resolution_other": "{{count}} not at the profile's resolution",
+          "source_one": "{{count}} from a source not kept for this title",
+          "source_other": "{{count}} from a source not kept for this title",
+          "codec_one": "{{count}} in a codec not kept for this title",
+          "codec_other": "{{count}} in a codec not kept for this title",
+          "track_one": "{{count}} without a French track kept for this title",
+          "track_other": "{{count}} without a French track kept for this title",
+          "stereo_3d_one": "{{count}} in 3D",
+          "stereo_3d_other": "{{count}} in 3D",
+          "seeders_one": "{{count}} without enough sources",
+          "seeders_other": "{{count}} without enough sources",
+          "not_video_one": "{{count}} that is not a video",
+          "not_video_other": "{{count}} that are not videos",
+          "disc_one": "{{count}} disc copy that Plex does not play",
+          "disc_other": "{{count}} disc copies that Plex does not play",
+          "extras_one": "{{count}} with extras only",
+          "extras_other": "{{count}} with extras only",
+          "recorded_one": "{{count}} filmed in a cinema",
+          "recorded_other": "{{count}} filmed in a cinema",
+          "too_small_one": "{{count}} far too small",
+          "too_small_other": "{{count}} far too small",
+          "adult_one": "{{count}} for adults",
+          "adult_other": "{{count}} for adults",
+          "identity_one": "{{count}} of another title",
+          "identity_other": "{{count}} of another title",
+          "french_one": "{{count}} not in French",
+          "french_other": "{{count}} not in French",
+          "not_the_season_one": "{{count}} of another season",
+          "not_the_season_other": "{{count}} of another season",
+          "not_the_episode_one": "{{count}} of another episode",
+          "not_the_episode_other": "{{count}} of another episode"
+        },
+        "undersized": {
+          "kept_one": "{{count}} found, too light for the film's length at the quality stated: yours to judge",
+          "kept_other": "{{count}} found, too light for the film's length at the quality stated: yours to judge"
         }
       },
       "setAsideByLastSearch": "Left aside by the last search: {{causes}}.",
@@ -2359,6 +2394,7 @@
       "emptyNoFollowsBodyAfter": " at the bottom right adds a movie or a series.",
       "emptyPill": "No follow in “{{pill}}”.",
       "emptyPillBody": " “{{all}}” lifts the filter and shows the other follows.",
+      "emptyOnlyPaused": "Only paused follows match.",
       "emptyAllPaused": "Every follow is paused.",
       "emptyAllPausedBody": " They are folded below, under “Paused”: none is searched until it is resumed.",
       "swipePause": "Pause",
@@ -2396,10 +2432,12 @@
       },
       "announcedOn": "Announced · {{date}}",
       "releaseOn": "Release expected on {{date}}",
+      "releaseUnread": "Announced, date not read yet",
       "releaseUndated": "Announced, date unknown",
       "noSearchWhilePaused": "No search while paused.",
       "noSearchBeforeRelease": "No automatic search before the release.",
       "movieStatus": {
+        "answered": "Not searched for",
         "up_to_date": "Acquired",
         "ended": "Acquired",
         "disabled": "Search stopped"
@@ -2518,7 +2556,9 @@
       },
       "emptyFilterBody_one": " Your only follow does not have this name. The filter ignores case and accents.",
       "emptyFilterBody_other": " None of your {{count}} follows has this name. The filter ignores case and accents.",
-      "pickDoor": "Choose a release"
+      "pickDoor": "Choose a release",
+      "answeredBy": "The file that came for this film was “{{other}}”. This film is neither in the library nor searched for.",
+      "askAgainFoot": "Search “{{title}}” again"
     },
     "accountPage": {
       "install": {
@@ -2814,6 +2854,7 @@
       },
       "op": {
         "overwrite": "content replaced by a new version",
+        "overwrite-show": "some episodes replaced by a new version",
         "delete": "deleted",
         "metadata-refresh": "companion files rewritten (the journal did not yet note which)",
         "move": "renamed or moved",
@@ -2979,6 +3020,10 @@
         "library-keep-best-copy": {
           "title": "Keep the best copy",
           "description": "Deletes the lower-ranked copies of a medium held in several folders."
+        },
+        "library-name-subtitles": {
+          "title": "Name the subtitles for Plex",
+          "description": "Puts each subtitle beside its video and writes its language in its name, so that Plex offers it. No video is touched, nothing is deleted."
         },
         "library-remove-phantom-rows": {
           "title": "Remove phantom rows",
@@ -3509,6 +3554,7 @@
         "settleNo": "It is not there",
         "draftSince": "draft on {{tracker}} since {{date}}",
         "draftDetail": "Nothing is public. The files are already shared: you can publish it from the site.",
+        "publicationCorrected": "This title was corrected after this publication: its page on {{tracker}} may describe the former one. TorrentMate changes nothing there: correct it on the site, or ask for its removal there.",
         "draftCorrected": "This title was corrected after this draft was written: it may describe the former one. Do not publish it: delete it, then prepare a new one.",
         "draftSee": "See on {{tracker}}",
         "draftPublished": "I published it",
@@ -3806,6 +3852,7 @@
       "searchVerdictDue": "Searched, nothing found — next search on the next pass.",
       "searchVerdictBare": "Searched, nothing found.",
       "awaitedRelease": "Release expected on {{date}} — no automatic search before that date.",
+      "awaitedUnread": "Announced, date not read yet: it will be at the next update of the follows.",
       "awaitedUndated": "Announced, date unknown.",
       "plexChecking": "Shelved in the library — Plex check under way.",
       "plexCheckingUntil": "Shelved in the library — Plex check under way since {{since}}. Answer by {{until}} at the latest.",
@@ -3990,7 +4037,8 @@
       "liftWithoutThreshold": "It resumes on its own once this ratio reaches it.",
       "verifiedEpisode": "episode verified in Plex",
       "verifiedSeason": "episodes verified in Plex",
-      "yearUnsaid": "year not stated"
+      "yearUnsaid": "year not stated",
+      "undersized": "too light for this film"
     },
     "filing": {
       "share": "{{percent}}%",
@@ -4426,6 +4474,11 @@
           "copies_not_deleted": "Copies whose deletion failed",
           "kept_whole": "Titles whose copies are all kept",
           "copy_groups": "Titles with several copies",
+          "subtitles_named": "Subtitles named",
+          "subtitles_to_name": "Subtitles to name",
+          "subtitles_kept": "Subtitles that keep their name",
+          "plex_untold": "Titles Plex could not be told of",
+          "subtitle_groups": "Titles concerned",
           "files_not_found": "Files not found, still counted as owned",
           "reprojected": "Follows recomputed",
           "follows": "Follows involved"
@@ -6024,6 +6077,46 @@
         "several": {
           "title": "To handle",
           "body": "{{count}} items are waiting for you to unblock them."
+        },
+        "refused_language": {
+          "title": "No version kept",
+          "body": "{{title}}: releases exist, none in an accepted language."
+        },
+        "refused_resolution": {
+          "title": "No version kept",
+          "body": "{{title}}: releases exist, none at the resolution asked."
+        },
+        "refused_source": {
+          "title": "No version kept",
+          "body": "{{title}}: releases exist, none from a source kept for this title."
+        },
+        "refused_codec": {
+          "title": "No version kept",
+          "body": "{{title}}: releases exist, none in a codec kept for this title."
+        },
+        "refused_track": {
+          "title": "No version kept",
+          "body": "{{title}}: releases exist, none with a French track kept for this title."
+        },
+        "refused_stereo_3d": {
+          "title": "No version kept",
+          "body": "{{title}}: releases exist, all in 3D."
+        },
+        "refused_over_size": {
+          "title": "No version kept",
+          "body": "{{title}}: releases exist, all above the maximum size."
+        },
+        "refused_not_freeleech": {
+          "title": "No version kept",
+          "body": "{{title}}: releases exist, none freeleech on a tracker that requires it."
+        },
+        "refused_several": {
+          "title": "No version kept",
+          "body": "{{title}}: releases exist, each refused by a demand of the profile or a limit."
+        },
+        "refused_pick": {
+          "title": "No version kept",
+          "body": "{{title}}: releases exist, none is taken automatically: the choice is yours."
         }
       }
     },
@@ -6137,7 +6230,7 @@
         },
         "to_handle": {
           "label": "To handle",
-          "description": "An item stays stopped for more than five minutes until you unblock it: a title to identify, a Plex match to check, a failed step. Once per item; never for what resumes on its own."
+          "description": "An item stays stopped for more than five minutes until you unblock it: a title to identify, a Plex match to check, a failed step, or a request whose every release was refused by the profile or a limit. Once per item; never for what resumes on its own."
         }
       },
       "system": {
@@ -6414,7 +6507,7 @@
         "image_unread": "{{name}}: {{partSaid}} is there, but could not be checked. It was left as it is.",
         "episode_nfo_failed": "{{name}}: sheet of episode {{season}}×{{episode}} not written ({{errorClass}})",
         "episode_nfo_unreadable": "{{name}}: sheet of episode {{season}}×{{episode}} unreadable, kept as it is ({{errorClass}})",
-        "special_kept": "{{name}}: {{file}} is kept beside {{filesSaid}} — the same special number, but not the same title",
+        "special_kept": "{{name}}: {{file}} is kept beside {{filesSaid}} — the same special number, but nothing says they are the same one",
         "episode_exists": "{{name}}: {{file}} already exists in {{destination}}",
         "episodes_not_renamed_one": "{{name}}: {{count}} episode not renamed",
         "episodes_not_renamed_other": "{{name}}: {{count}} episodes not renamed",
@@ -6479,7 +6572,8 @@
       },
       "dispatch": {
         "moved": "{{name}} → filed on {{disk}}",
-        "special_kept": "{{name}}: {{file}} is kept beside {{filesSaid}} — the same special number, but not the same title",
+        "special_kept": "{{name}}: {{file}} is kept beside {{filesSaid}} — the same special number, but nothing says they are the same one",
+        "special_not_renamed": "{{name}}: not filed, the special {{file}} could not be renamed; under that name it might replace another one",
         "merged": "{{name}} → merged on {{disk}}",
         "replaced": "{{name}} → replaced on {{disk}}",
         "no_category": "{{name}}: no category, nothing filed",
@@ -6674,6 +6768,12 @@
       "noneFound": "No episode title found in this language, next try {{when}}.",
       "noneFoundEnded": "No episode title found in this language.",
       "failedEnded": "The episode titles could not be read again."
+    },
+    "poster_language": {
+      "coming": "Poster in the original language to come, next try {{when}}.",
+      "noneFound": "No poster found in the original language, next try {{when}}.",
+      "noneFoundEnded": "No poster found in the original language.",
+      "failedEnded": "The poster in the original language could not be fetched."
     },
     "poster": {
       "coming": "Poster to come, next try {{when}}.",

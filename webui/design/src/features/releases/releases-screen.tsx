@@ -39,7 +39,7 @@ import { liveCards, tabHolding } from "../../lib/arrival-slots";
 import { useFollowOf, useFollowsRead } from "../../lib/own-quality";
 import { heldRights } from "../../lib/account";
 import { followKeyOf } from "../../lib/follow-key";
-import { costDoor, heldPickSentence, nothingOnTrackers, nothingSought, ownNextSearchSentence, refusalSentence, unansweredOf, unansweredSentence, unconcludedSentence, waitsForAPick } from "../../lib/follow-outcome";
+import { costDoor, heldPickSentence, keptForTheirSize, nothingOnTrackers, nothingSought, ownNextSearchSentence, refusalSentence, unansweredOf, unansweredSentence, unconcludedSentence, waitsForAPick } from "../../lib/follow-outcome";
 
 /**
  * The whole-season recoveries live for one title — a series' alone: a film has
@@ -82,12 +82,12 @@ function pastGrab(card: { ladder?: readonly { rung: string; state: string }[] | 
  * @returns The sentence, or null where a search has concluded or nothing says otherwise.
  */
 export function unsearchedSentence(
-  awaited: { releaseDate?: string; releaseUndated?: boolean } | null, searches: number | undefined, t: TFunction,
+  awaited: { releaseDate?: string; releaseUndated?: boolean; releaseUnread?: boolean } | null, searches: number | undefined, t: TFunction,
   unconcluded: string | null = null,
 ): string | null {
   if (awaited !== null && awaitsRelease(awaited)) {
     return awaited.releaseDate === undefined
-      ? t("screens.releases.notReleasedUndated")
+      ? t(awaited.releaseUnread === true ? "screens.releases.notReleasedUnread" : "screens.releases.notReleasedUndated")
       : t("screens.releases.notReleased", { date: dateLabel(awaited.releaseDate) ?? awaited.releaseDate });
   }
   if (unconcluded !== null) return unconcluded;
@@ -152,8 +152,11 @@ export function ReleasesScreen() {
   const followsRead = useFollowsRead();
   const cards = queue === undefined ? [] : liveCards(queue).filter((card) => ofMedium(card, baseTitle(title), followKey));
   // KEPT FOR A PERSON'S PICK: no name says which film of the title it is, so none is « retenue » and the engine takes none.
-  const undecided = RELEASES.length > 0 && RELEASES.every((release) => release.yearUnsaid)
-    && waitsForAPick(follow?.searchRefusals ?? cards.find((card) => card.searchRefusals !== undefined)?.searchRefusals);
+  // NOR IS ONE TAKEN THAT IS TOO LIGHT FOR THE FILM'S LENGTH, alone for its film: it may be a fake.
+  const lastRefusals = follow?.searchRefusals ?? cards.find((card) => card.searchRefusals !== undefined)?.searchRefusals;
+  const suspect = RELEASES.length > 0 && keptForTheirSize(lastRefusals);
+  const undecided = suspect
+    || (RELEASES.length > 0 && RELEASES.every((release) => release.yearUnsaid) && waitsForAPick(lastRefusals));
   const unanswered = RELEASES.length === 0 ? null : unansweredSentence(unansweredOf(follow, cards), t);
   const sought = follow !== undefined && !nothingSought(follow.status);
   const held = heldPickSentence(follow?.pickHeld ?? cards.find((card) => card.pickHeld != null)?.pickHeld, t);
@@ -235,7 +238,7 @@ export function ReleasesScreen() {
             <p className={resultCount({ flush: true })} data-part="result/unanswered">{unanswered}</p>
           )}
           {undecided ? (
-            <p className={resultCount({ flush: true })} data-part="result/undecided">{t("screens.releases.yearUnsaidAll")}</p>
+            <p className={resultCount({ flush: true })} data-part="result/undecided">{t(suspect ? "screens.releases.undersizedAll" : "screens.releases.yearUnsaidAll")}</p>
           ) : null}
           {RELEASES.map((release, index) => (
             <Fragment key={release.id}>

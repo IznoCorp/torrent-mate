@@ -20,11 +20,14 @@ holds was filed (:meth:`FilmJourneys.filed_at`) then deleted, and its follow end
 
 from __future__ import annotations
 
+import json
+import sqlite3
 import time
-from collections.abc import Callable
+import unicodedata
+from collections.abc import Callable, Mapping
 from contextlib import closing
 from datetime import date
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Protocol
 
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES
@@ -140,6 +143,71 @@ class FilmJourneys:
         )
         return max(self._of(film, query, (Rung.DISPATCH.value,)), default=None)
 
+    def answered_by(self, film: FollowedSeries) -> str | None:
+        """Name the film a film's request brought in its place: the last folder it filed is another medium's now.
+
+        Corrected since its filing, or identified as another before it. The film asked for is then neither held nor
+        sought, and nothing asks it again but a person: a second download is their ratio.
+
+        Args:
+            film: The film's follow, standing or removed.
+
+        Returns:
+            The other film's title, as its library folder is named; ``None`` when the last one filed is the film
+            asked for, when nothing was filed, or while a correction has not been scraped yet.
+        """
+        return None if film.id is None else self._brought(film.id, _keys(film))
+
+    def answered_ids(self, acquire_db: Path, ids: Mapping[str, int | str]) -> str | None:
+        """Name the same for the film a sheet names by its ids, its follow standing or removed.
+
+        Fail-soft: a store that cannot be read loses this line, never the sheet.
+
+        Args:
+            acquire_db: ``acquire.db``, read only.
+            ids: ``"tmdb"`` / ``"tvdb"`` / ``"imdb"`` → the id.
+
+        Returns:
+            The other film's title; ``None`` for a film nobody asked for too.
+        """
+        asked = {f"{provider}:{value}" for provider, value in ids.items()}
+        try:
+            with closing(connect_read_only(acquire_db)) as conn:
+                rows = conn.execute(
+                    "SELECT id, media_ref_json FROM followed_series WHERE kind = 'movie' ORDER BY id DESC"
+                ).fetchall()
+            for followed_id, ref in rows:
+                if asked & {f"{key.removesuffix('_id')}:{value}" for key, value in json.loads(ref).items() if value}:
+                    return self._brought(int(followed_id), frozenset(asked))
+        except (sqlite3.Error, ValueError):
+            log.warning("app.tunnels.answered_by_unread", exc_info=True)
+        return None
+
+    def _brought(self, followed_id: int, keys: frozenset[str]) -> str | None:
+        """Name the film the last folder a follow's journeys filed holds, when it is another one.
+
+        Args:
+            followed_id: The follow.
+            keys: The keys of the film asked for.
+
+        Returns:
+            Its title, or ``None``.
+        """
+        if not self._app_db.is_file():
+            return None
+        with closing(connect_read_only(self._app_db)) as conn:
+            last = conn.execute(
+                "SELECT media_key, filed_path FROM tunnel WHERE followed_id = ? AND filed_path IS NOT NULL"
+                " ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                (followed_id,),
+            ).fetchone()
+        if last is None or last[0] is None or last[0] in keys:
+            return None
+        # Two providers' ids are never compared: a key of a provider the follow holds no id of tells nothing.
+        if last[0].partition(":")[0] not in {one.partition(":")[0] for one in keys}:
+            return None
+        return unicodedata.normalize("NFC", PurePosixPath(last[1]).name)
+
     def _of(self, film: FollowedSeries, query: str, values: tuple[str, ...]) -> list[int]:
         """Read one figure of each journey a query finds, for those of one film.
 
@@ -236,7 +304,7 @@ class FollowEnding:
             return
         self._say(tunnel, StepReasonCode.FOLLOW_FILM_ENDED, film)
         log.info("tunnel.film_follow_ended", tunnel_id=event.tunnel_id, followed_id=film.id)
-        bus.emit(FilmAcquired(media_ref=film.media_ref, title=film.title, followed_id=film.id))
+        bus.emit(FilmAcquired(media_ref=film.media_ref, title=film.shown_title, followed_id=film.id))
 
     def _say(self, tunnel: Tunnel, code: StepReasonCode, followed: FollowedSeries) -> None:
         """Keep, for the journey's line in the history, that it ended a follow.
@@ -246,7 +314,7 @@ class FollowEnding:
             code: Whether a film's or a show's.
             followed: The follow that ended.
         """
-        keep_follow_remark(self._data_dir, tunnel.id, StepReason(code, {"name": followed.title}))
+        keep_follow_remark(self._data_dir, tunnel.id, StepReason(code, {"name": followed.shown_title}))
 
 
 def _film_of(store: AcquireStore, tunnel: Tunnel) -> FollowedSeries | None:

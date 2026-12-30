@@ -8,8 +8,10 @@ card's section: it serves the ladder and the closure; the interface sections the
 **The ladder** is the contract's ``JourneyStage``: eight rungs, « rangé » (``shelved``) carrying the
 steps ``sorted``, ``enriched``, ``shelved``, and « enrichi » carrying ``metadata``, ``posters``,
 ``trailer`` (L24 OPEN 5 = B). The rungs before « arrivé » are read from the acquisition and the
-client, the rest from the tunnel's rungs, each mapped by its MEANING, not by the engine's order
-(O-16 A): ``sorted`` reads done as soon as the tunnel's sort passed, which is before « identifié ».
+client, the rest from the tunnel's rungs. **A journey stands on the first rung not done** (the operator,
+2026-12-30: the card tells the truth): the sort and the clean run before the identification, so a
+journey that waits, runs or stops on either stands on « identifié », never on « rangé » past it.
+Their outcome keeps its own line under « rangé »: ``sorted`` reads done as soon as the sort passed.
 
 **The buckets** (``AcquisitionQueue``): ``arrivals`` holds a card per tunnel still on its way or
 closed and not yet seen by the reader; ``takeable``, ``blocked`` and ``inFlight`` hold K3's
@@ -280,6 +282,7 @@ class Acquisition:
         release_date: Its film's release date while that date is ahead, ISO-8601 (row 813): the pass does not
             search the film before it; ``None`` for an episode, a season, or a film that is out.
         release_undated: The provider announces its film and names no date for it.
+        release_unread: With it: nobody read that date yet.
     """
 
     wanted_id: int
@@ -316,6 +319,7 @@ class Acquisition:
     search_under_way: bool = False
     release_date: str | None = None
     release_undated: bool = False
+    release_unread: bool = False
     asked_keys: frozenset[str] = frozenset()
 
 
@@ -644,6 +648,8 @@ class Card:
         release: The release it follows, once one is taken.
         asked_for: The title its request asked for, when its medium was identified as another: ``title``, ``poster``
             and ``media_key`` are then the medium identified's.
+        asked_for_key: The film ``asked_for`` names, once the medium identified instead is filed: nothing seeks the
+            one asked for any more, and the card offers to search it again.
         taken_instead: What that release names when it is another film than the one asked for: the card says what
             was downloaded, never that it is the film. ``None`` else.
         release_cost: What taking that release added to the account's counted download; ``None`` when no grab
@@ -674,6 +680,7 @@ class Card:
         release_date: Its film's release date while it is ahead and the row waits on a search (row 813): the
             card says « sortie prévue le … », and that no search runs before it.
         release_undated: Its film is announced with no date, and the row waits on a search.
+        release_unread: With it: nobody read that date yet.
         replacing: Its acquisition replaces a copy the library holds, from the ask until the replacement ends
             (row 1012): the card says the held version will be replaced at the filing.
         subtitles_accepted: Its acquisition also takes a release subtitled in French, asked for it alone.
@@ -700,6 +707,7 @@ class Card:
     absorbed_by: TunnelId | None = None
     release: str | None = None
     asked_for: str | None = None
+    asked_for_key: str | None = None
     taken_instead: str | None = None
     release_cost: RatioCost | None = None
     plex_match: PlexMatch | None = None
@@ -719,6 +727,7 @@ class Card:
     found_nothing: bool = False
     release_date: str | None = None
     release_undated: bool = False
+    release_unread: bool = False
     all_filtered: bool = False
     next_search_at: int | None = None
     replacing: bool = False
@@ -778,10 +787,17 @@ class StagingBuckets:
 #: The rungs before « arrivé »: the acquisition's and the client's, never the tunnel's.
 _BEFORE_ARRIVAL: Final = (LadderRung.REQUESTED, LadderRung.SEARCHED, LadderRung.GRABBED, LadderRung.DOWNLOADING)
 
-#: The tunnel's rungs each ladder element reads, by meaning (DESIGN § 2.9, O-16 A).
+#: The tunnel's rungs, in the order the engine climbs them.
+_ENGINE_ORDER: Final = tuple(Rung)
+
+#: The tunnel's rungs each ladder element stands on, in the engine's order.
 _ARRIVED: Final = frozenset({Rung.INGEST})
+#: What runs before the medium is known stands on « identifié », which only the scrape passes.
+_IDENTIFYING: Final = frozenset({Rung.SORT, Rung.CLEAN, Rung.SCRAPE})
 _IDENTIFIED: Final = frozenset({Rung.SCRAPE})
-_SORTED: Final = frozenset({Rung.SORT, Rung.CLEAN, Rung.CLEANUP, Rung.ENFORCE})
+#: « trié » stands on what tidies the folder once identified; the sort passes it from before.
+_TIDYING: Final = frozenset({Rung.CLEANUP, Rung.ENFORCE})
+_SORTED: Final = frozenset({Rung.SORT}) | _TIDYING
 _TRAILER: Final = frozenset({Rung.TRAILERS})
 _FILED: Final = frozenset({Rung.VERIFY, Rung.DISPATCH})
 #: « rangé » › ``shelved`` is the filing: done only once the dispatch passed, never on verify alone.
@@ -1104,6 +1120,24 @@ def _entered(tunnel: Tunnel) -> int | None:
     return None
 
 
+def _stands_on(tunnel: Tunnel) -> Rung | None:
+    """The rung a tunnel stands on: the first one not done.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        Its rung, or the next one when it left that rung done and has not entered the next yet (paused, or
+        waiting its turn, between two rungs); ``None`` for a tunnel on none.
+    """
+    last = tunnel.rungs[-1] if tunnel.rungs else None
+    if tunnel.rung is None or tunnel.state not in (TunnelState.QUEUED, TunnelState.RUNNING) or last is None:
+        return tunnel.rung
+    if last.rung is not tunnel.rung or last.state is not RungState.DONE or last.left_at is None:
+        return tunnel.rung
+    return next(iter(_ENGINE_ORDER[_ENGINE_ORDER.index(tunnel.rung) + 1 :]), tunnel.rung)
+
+
 def _laid(
     token: LadderRung, tunnel: Tunnel, rungs: frozenset[Rung], *, done_on: frozenset[Rung] | None = None
 ) -> Stage:
@@ -1133,13 +1167,13 @@ def _laid(
         if tunnel.filed_path is not None and finished <= _FILING:
             return Stage(token, StageState.DONE, at=left, blocks=lifted)
         # Ended standing on a rung of this element, its stay not left done: the element is not passed,
-        # whichever of its other rungs passed before (« trié » stands on sort, clean, cleanup, enforce).
+        # whichever of its other rungs passed before (« identifié » stands on sort, clean, scrape).
         if tunnel.rung in rungs and not (tunnel.rungs and tunnel.rungs[-1].state is RungState.DONE):
             return Stage(token, StageState.ASIDE, at=tunnel.updated_at, blocks=lifted)
         if left is not None:
             return Stage(token, StageState.DONE, at=left, blocks=lifted)
         return Stage(token, StageState.PENDING, blocks=lifted)
-    if tunnel.rung in rungs:
+    if _stands_on(tunnel) in rungs:
         if tunnel.state is TunnelState.RUNNING:
             return Stage(token, StageState.NOW, at=_entered(tunnel), blocks=lifted)
         if tunnel.state is TunnelState.QUEUED:
@@ -1438,6 +1472,8 @@ _NOT_FOUND_OUTCOMES: Final = frozenset({"no_candidates", "no_matching_episode", 
 #: :data:`_NOT_FOUND_OUTCOMES` it stays a block, in « À traiter » (the auditor's ruling of 2026-12-22): only a
 #: new profile or a conforming release lifts it. Nothing is being grabbed either, so its card says « cherché ».
 _FILTERED_OUTCOME: Final = "all_filtered"
+#: How long a follow's own request waits before its refused releases are told: the French ones come days later.
+_REFUSED_AFTER_S: Final = 2 * 24 * 3600
 
 #: The outcomes of a search that stored what refused its releases (the follow's reading, row 857): every release
 #: failed the profile or a cost limit, or the swarm was dead.
@@ -2024,7 +2060,8 @@ class CardReads:
         """Read the cards of « À traiter » a person alone can lift: what its push announces.
 
         A rung blocked whose block a hand lifts (:class:`Resumes`): never an outage or a full disk, which the
-        engine resumes itself, a closure, a folder set aside, a download kept for seeding, which only waits.
+        engine resumes itself, a closure, a folder set aside, a download kept for seeding, which only waits. And a
+        request whose every release was refused by a demand a person can change (:func:`_refused_item`).
 
         Args:
             actor: The reader.
@@ -2032,8 +2069,9 @@ class CardReads:
         Returns:
             The items, as :meth:`queue` orders their cards; one the reader may not see is left out.
         """
-        found = []
-        for card in self.queue(actor).arrivals:
+        queue = self.queue(actor)
+        found = [item for card in queue.blocked if (item := _refused_item(card, self._owner.account_id)) is not None]
+        for card in queue.arrivals:
             key = card.journey_id or card.media_id
             if key is None or card.closure is not None:
                 continue
@@ -2043,12 +2081,10 @@ class CardReads:
             )
             if stopped is None or any(one.state is StageState.ASIDE for one in card.ladder):
                 continue
-            numbers = "" if card.season is None else f" S{card.season:02d}"
-            numbers += "" if card.season is None or card.episode is None else f"E{card.episode:02d}"
             found.append(
                 WaitingItem(
                     key=key,
-                    title=f"{card.title}{numbers}",
+                    title=_numbered(card),
                     journey_id=card.journey_id,
                     since=stopped.blocked_since,
                     askers=frozenset(one.account_id for one in card.requesters or (self._owner,)),
@@ -2221,6 +2257,10 @@ class CardReads:
             remarks=() if self._remarks is None else self._remarks(tunnel.id),
             release=tunnel.release_name,
             asked_for=acquisition.title if other is not None and acquisition is not None else None,
+            # Only once filed: until then its request still stands, and asking again would ask twice.
+            asked_for_key=acquisition.media_key
+            if other is not None and acquisition is not None and tunnel.filed and tunnel.kind is TunnelKind.MOVIE
+            else None,
             taken_instead=next(
                 (
                     one.taken_instead
@@ -2428,7 +2468,8 @@ class CardReads:
     def _parked_card(self, parked: ParkedFolder) -> Card:
         """Build the card of a film the sorter parked and that is still beside its place (row 694).
 
-        No tunnel carries it and none will: it stands blocked at the sort, by a hand's answer alone. Its
+        No tunnel carries it and none will: the sort left it aside, so it stands blocked before
+        its identification, until a hand answers. Its
         ``media_id`` is the parked folder's own, so « Abandonner » moves that folder, and no other, to the
         quarantine; the film in place has its own card.
 
@@ -2436,11 +2477,8 @@ class CardReads:
             parked: The parked folder.
 
         Returns:
-            Its card: the owner's, a film, blocked at « trié » with the reason that names the folder.
+            Its card: the owner's, a film, blocked at « identifié » with the reason that names the folder.
         """
-        sorting = Stage(LadderRung.SORTED, StageState.BLOCKED, reason=BlockReason.STEP_ERROR, resumes=Resumes.HAND)
-        pending = _pending_shelf()
-        steps = (sorting, *pending.steps[1:])
         return Card(
             journey_id=None,
             title=parked.name,
@@ -2450,8 +2488,8 @@ class CardReads:
             ladder=(
                 *(Stage(token, StageState.SKIPPED) for token in _BEFORE_ARRIVAL),
                 Stage(LadderRung.ARRIVED, StageState.DONE),
-                Stage(LadderRung.IDENTIFIED, StageState.PENDING),
-                _carrying(LadderRung.SHELVED, steps),
+                Stage(LadderRung.IDENTIFIED, StageState.BLOCKED, reason=BlockReason.STEP_ERROR, resumes=Resumes.HAND),
+                _pending_shelf(),
                 Stage(LadderRung.VERIFIED, StageState.PENDING),
             ),
             requesters=(),
@@ -2610,14 +2648,14 @@ class CardReads:
             passed = _carrying(LadderRung.ENRICHED, enriched.steps[:-1])
             enriched = replace(passed, steps=(*passed.steps, Stage(LadderRung.TRAILER, StageState.WAITING)))
         steps = (
-            _laid(LadderRung.SORTED, tunnel, _SORTED),
+            _laid(LadderRung.SORTED, tunnel, _TIDYING, done_on=_SORTED),
             enriched,
             _laid(LadderRung.SHELVED, tunnel, _FILED, done_on=_DISPATCHED),
         )
         ladder = (
             *before,
             _arrived(tunnel),
-            _laid(LadderRung.IDENTIFIED, tunnel, _IDENTIFIED),
+            _laid(LadderRung.IDENTIFIED, tunnel, _IDENTIFYING, done_on=_IDENTIFIED),
             replace(_carrying(LadderRung.SHELVED, steps, self._kept_newer(tunnel)), filing=self._filing_of(tunnel)),
             _laid(LadderRung.VERIFIED, tunnel, _VERIFIED),
         )
@@ -2760,6 +2798,7 @@ class CardReads:
             # A FILM NOT OUT YET (row 813), said while its row still waits on a search.
             release_date=acquisition.release_date if acquisition.status == _PENDING else None,
             release_undated=acquisition.release_undated and acquisition.status == _PENDING,
+            release_unread=acquisition.release_unread and acquisition.status == _PENDING,
             replacing=acquisition.replacing,
             subtitles_accepted=acquisition.subtitles_accepted,
             # Said only while the row still waits to be taken: a release grabbed since is the pick met.
@@ -2867,3 +2906,46 @@ class CardReads:
             _pending_shelf(),
             Stage(LadderRung.VERIFIED, StageState.PENDING),
         )
+
+
+def _numbered(card: Card) -> str:
+    """A card's title with its season and episode.
+
+    Args:
+        card: The card.
+
+    Returns:
+        « Title S02E03 », or the title alone for a film.
+    """
+    numbers = "" if card.season is None else f" S{card.season:02d}"
+    numbers += "" if card.season is None or card.episode is None else f"E{card.episode:02d}"
+    return f"{card.title}{numbers}"
+
+
+def _refused_item(card: Card, owner: AccountId) -> WaitingItem | None:
+    """What a request whose last search refused every release announces.
+
+    Asked by hand, it is told at once. Asked by a follow, only once it waited :data:`_REFUSED_AFTER_S`: on the day an
+    episode airs no release is in French yet, which is no news.
+
+    Args:
+        card: A card no journey carries.
+        owner: The account a card with no requester belongs to.
+
+    Returns:
+        The item; ``None`` when nothing was refused, or by nothing a person can change.
+    """
+    refusals, asked_at = card.search_refusals, card.ladder[0].at
+    demand = refusals.demand if card.all_filtered and refusals is not None else None
+    if demand is None or card.wanted_id is None or card.searched_at is None:
+        return None
+    if card.trigger != "manual" and (asked_at is None or card.searched_at - asked_at < _REFUSED_AFTER_S):
+        return None
+    return WaitingItem(
+        key=f"refused:{card.wanted_id}",
+        title=_numbered(card),
+        journey_id=None,
+        since=card.searched_at,
+        askers=frozenset(one.account_id for one in card.requesters) or frozenset({owner}),
+        refused=demand,
+    )

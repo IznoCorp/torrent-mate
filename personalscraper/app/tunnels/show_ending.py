@@ -174,7 +174,7 @@ class EndedShows:
             if held is None:
                 return False
             if not self._shown(show, held):
-                log.info("tunnel.show_awaits_plex", followed_id=show.id, title=show.title)
+                log.info("tunnel.show_awaits_plex", followed_id=show.id, title=show.shown_title)
                 return False
             with store.transaction():
                 # Plex was asked meanwhile: what a person asked since then stands.
@@ -182,9 +182,9 @@ class EndedShows:
                     return False
                 store.follow.delete(show.id)
         except Exception:
-            log.warning("tunnel.show_follow_not_ended", followed_id=show.id, title=show.title, exc_info=True)
+            log.warning("tunnel.show_follow_not_ended", followed_id=show.id, title=show.shown_title, exc_info=True)
             return False
-        log.info("tunnel.show_follow_ended", followed_id=show.id, title=show.title, episodes=len(aired))
+        log.info("tunnel.show_follow_ended", followed_id=show.id, title=show.shown_title, episodes=len(aired))
         bus.emit(SeriesUnfollowed(media_ref=show.media_ref))
         return True
 
@@ -220,7 +220,7 @@ class EndedShows:
             held = self._held(show.media_ref, aired)
             return held is not None and self._shown(show, held)
         except Exception:
-            log.warning("tunnel.show_ending_not_previewed", followed_id=show.id, title=show.title, exc_info=True)
+            log.warning("tunnel.show_ending_not_previewed", followed_id=show.id, title=show.shown_title, exc_info=True)
             return False
 
     @staticmethod

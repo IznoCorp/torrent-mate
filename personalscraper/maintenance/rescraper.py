@@ -1447,7 +1447,7 @@ def _rescrape_episodes(
     if not all_episodes:
         return
     if source == "tvdb" and not dry_run:
-        note_unread_titles(app_db, api_id, all_episodes)
+        note_unread_titles(app_db, api_id, all_episodes, show_dir)
 
     # A trailer or a sample named with an episode marker is not an episode to file: matched, it would be
     # renamed into its season as the episode it advertises.
