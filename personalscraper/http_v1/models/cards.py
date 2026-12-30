@@ -31,7 +31,15 @@ from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
 from personalscraper.app.tunnels.model import BlockDetails, FilingUnit, LiftedBlock, TracksRead, TunnelKind
 from personalscraper.app.tunnels.plex_wait import PlexCheck
-from personalscraper.app.tunnels.read_model import Card, CardRequester, Closure, PlexMatch, Stage, was_stopped
+from personalscraper.app.tunnels.read_model import (
+    Card,
+    CardRequester,
+    Closure,
+    PlexMatch,
+    Stage,
+    WholeSeason,
+    was_stopped,
+)
 from personalscraper.app.tunnels.real_audio import search_asked
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.acquisition import GrabFailure, HeldPick, SearchRefusalsModel
@@ -502,6 +510,33 @@ class TracksReadModel(ContractModel):
         return cls(**values)
 
 
+class WholeSeasonModel(ContractModel):
+    """The contract's ``WholeSeason``: what a season held for the most part is taken whole for.
+
+    Attributes:
+        missing: The episodes it is taken for.
+        aired: How many episodes the season has.
+        size_bytes: The pack's size; left out before one is found, or when its tracker stated none.
+    """
+
+    missing: list[int]
+    aired: int
+    size_bytes: int | None = None
+
+    @classmethod
+    def from_season(cls, whole: WholeSeason) -> WholeSeasonModel:
+        """Map one season taken whole.
+
+        Args:
+            whole: What it is taken for.
+
+        Returns:
+            The body; the size is left out, never null, when none is known.
+        """
+        size = {} if whole.size_bytes is None else {"size_bytes": whole.size_bytes}
+        return cls(missing=list(whole.missing), aired=whole.aired, **size)
+
+
 class QueueCardModel(ContractModel):
     """The contract's ``QueueCard``: one acquisition's card, on its ladder.
 
@@ -538,6 +573,7 @@ class QueueCardModel(ContractModel):
             poster are the medium identified's; left out else.
         taken_instead: What that release names when it is another film than the one asked for; left out else.
         release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.
+        whole_season: What its whole season is taken for, when the library holds most of it; left out otherwise.
         closure: The tunnel's closure, until the reader saw it.
         found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the
             profile rejects every one there is); left out otherwise.
@@ -590,6 +626,7 @@ class QueueCardModel(ContractModel):
     asked_for: str | None = None
     taken_instead: str | None = None
     release_cost: RatioCostModel | None = None
+    whole_season: WholeSeasonModel | None = None
     closure: ClosureModel | None = None
     found_nothing: bool | None = None
     release_date: str | None = None
@@ -660,6 +697,7 @@ class QueueCardModel(ContractModel):
             "taken_instead": card.taken_instead,
             "folder_holds": list(card.folder_holds) or None,
             "tracks_read": TracksReadModel.worth_saying(card.tracks_read),
+            "whole_season": card.whole_season and WholeSeasonModel.from_season(card.whole_season),
             "lacks": [StepReason(code=one.code, params=one.params) for one in card.lacks] or None,
             "remarks": [StepReason(code=one.code, params=one.params) for one in card.remarks] or None,
             "plex_check": card.plex_check and PlexCheckModel.from_check(card.plex_check),

@@ -60,6 +60,7 @@ from personalscraper.app.tunnels.read_model import (
     StageWait,
     TrackerDown,
     TrackerOutage,
+    WholeSeason,
     media_id_for,
 )
 from personalscraper.app.tunnels.repository import TunnelRepository
@@ -4123,6 +4124,22 @@ def test_a_card_says_what_its_own_release_cost(
     acquisitions.add(_acquisition(1, ALICE, release_cost=cost, grabbed_hash="b" * 40))
     [arrival] = reads.queue(_actor(ALICE)).arrivals
     assert arrival.release_cost is None
+
+
+def test_a_season_taken_whole_for_what_it_lacks_says_so_before_and_after_its_journey_opens(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """From the grab to the filing: the sentence must not go with the opening of the journey."""
+    whole = WholeSeason((21, 22), 22, 48)
+    acquisitions.add(_acquisition(1, ALICE, whole_season=whole))
+    assert _only(reads.queue(_actor(ALICE)).in_flight).whole_season == whole
+
+    repository.save(
+        _tunnel(
+            "t-1", rung=Rung.INGEST, state=TunnelState.RUNNING, rungs=[RungEntry(Rung.INGEST, RungState.RUNNING, 100)]
+        )
+    )
+    assert _only(reads.queue(_actor(ALICE)).arrivals).whole_season == whole
 
 
 def _identified(

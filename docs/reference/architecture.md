@@ -433,8 +433,10 @@ gates (tier interval, 30-day cutoff) → `claim_for_search` → resolve the qual
 filters → dedup → rank → persist the verdict (`available` or `pending`). It never touches the torrent
 client. An episode searched twice in vain (nothing found, or every release of it refused) asks its season once per pass:
 a pack that search takes, under the profile and the cost limits, turns the request into the season's; one merely seen
-among the episode's answers proves nothing. A season the library holds more than half of, or cannot tell, is never asked
-so: its missing episodes go on being searched for themselves. A season that had been split into its episodes is reopened
+among the episode's answers proves nothing. A season the library holds more than half of is asked so only for an episode
+requested thirty days ago (the cadence's cutoff): until then it may still come by itself, and the pack brings the
+others again. Its card then says which episodes the whole season is taken for, how many are already here, and the pack's
+size. A library that cannot be read asks no season so. A season that had been split into its episodes is reopened
 the same way, unless one of its episodes is under way, a person's own pick for it still awaits their answer, or the pack
 is one it already took (by its hash, or by its release name where the tracker publishes none).
 

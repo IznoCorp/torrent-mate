@@ -184,6 +184,15 @@ class _SeasonOwnership:
     aired: int
     missing: tuple[int, ...] | None
 
+    @property
+    def mostly_held(self) -> bool | None:
+        """Whether the library has more than half of the season, past which its gaps are asked episode by episode.
+
+        Returns:
+            ``None`` when no answer could be derived.
+        """
+        return None if self.missing is None else self.aired - len(self.missing) > self.aired / 2
+
 
 def season_ownership(
     store: AcquireStore,

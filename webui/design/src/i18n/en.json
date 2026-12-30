@@ -3758,6 +3758,8 @@
     "card": {
       "subtitlesAccepted": "VOSTFR accepted",
       "takenInstead": "Downloaded: {{taken}}. This is not the film asked for.",
+      "wholeSeason": "Whole season asked for {{missing}}, as no other release has it: {{held}} of the {{aired}} episodes are already here.",
+      "wholeSeasonSized": "Whole season taken for {{missing}}, as no other release has it: {{size}}, with {{held}} of the {{aired}} episodes already here.",
       "remarks": "Note: {{said}}.",
       "folderHolds": "Its folder holds: {{held}}. An act on this folder takes them all.",
       "tracks": {

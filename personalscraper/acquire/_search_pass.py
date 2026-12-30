@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 
 from personalscraper.acquire._pass_gates import MOST_PROFILE_MOVES, PassGatesMixin
 from personalscraper.acquire._search_record import SearchRecordMixin, refusals_of, set_aside_of
+from personalscraper.acquire.cadence import is_past_cutoff
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_GONE,
     HOLD_REASONS,
@@ -206,7 +207,8 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         # Episode → season escalation: :meth:`_may_escalate` says whether this episode MAY, and the proof that a
         # pack it could take exists is asked only once it said yes.
         if self._may_escalate(current, verdict, now):
-            if self._season_pack_proven(current, profile, season_probed):
+            waited = is_past_cutoff(cadence, now=now, enqueued_at=current.enqueued_at)
+            if self._season_pack_proven(current, profile, season_probed, waited=waited):
                 # Verdict BEFORE status (the #320 order): an absorbed episode must still state WHY its own
                 # search concluded (review F12). ``found`` is 0 — both outcomes are concluded not_found,
                 # never an outage.
@@ -286,7 +288,7 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         return item.id not in self._store.wanted.ids_with_grab_reason(HOLD_REASONS)
 
     def _season_pack_proven(
-        self, item: WantedItem, profile: QualityProfile, season_probed: set[tuple[int, int]]
+        self, item: WantedItem, profile: QualityProfile, season_probed: set[tuple[int, int]], *, waited: bool
     ) -> bool:
         """Prove that a season pack this request could take exists, for an episode the rule let escalate.
 
@@ -296,13 +298,19 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         finale into a season request, and the finale itself, posted in French two days later, was asked again
         thirty days after.
 
-        NEVER FOR A SEASON MOSTLY HELD: the pack would download it all again for the few it lacks, and those go
-        on being searched for themselves. No tracker is asked for a season nothing may bring back.
+        A SEASON MOSTLY HELD WAITS: its pack would download it all again for the few it lacks, and those may
+        still come by themselves. Only an episode searched for the whole cadence cutoff, thirty days, with
+        nothing it could take lets its pack answer (American Dad! S15E21, 20 of 22 held, that no tracker had
+        alone); the season's card then says what the whole is taken for. A library that gives no answer never does.
+
+        The memo is written only once the trackers are to be asked: a young episode refused for its age leaves
+        the question to an older sibling of the same pass.
 
         Args:
             item: The episode that may escalate (``item.season`` is not None).
             profile: The effective quality profile (the probe applies it).
             season_probed: Per-pass memo of the (follow, season) pairs already probed.
+            waited: Whether the episode was searched for the whole cadence cutoff.
 
         Returns:
             Whether a pack is there to take.
@@ -311,18 +319,19 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         key = (item.followed_id, item.season)
         if key in season_probed:
             return False
-        season_probed.add(key)
         ended = self._season_ended(item)
         if ended and not self._may_reopen(item, ended):
             return False
-        if not self._library_holds_half_at_most(item):
+        mostly_held = self._library_holds_most(item)
+        if mostly_held is None or (mostly_held and not waited):
             log.info(
                 "acquire.service.season_escalation_refused",
                 followed_id=item.followed_id,
                 season=item.season,
-                reason="mostly_held",
+                reason="library_unread" if mostly_held is None else "mostly_held",
             )
             return False
+        season_probed.add(key)
         return self._probe_season_pack(item, profile, self._tried_by(ended))
 
     def _season_ended(self, item: WantedItem) -> tuple[WantedItem, ...]:
@@ -406,8 +415,8 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         journey = self._store.provenance.by_hash(season.grabbed_hash) if season.grabbed_hash is not None else None
         return journey is not None and journey.dispatched_at is None
 
-    def _library_holds_half_at_most(self, item: WantedItem) -> bool:
-        """Tell whether the library holds at most half of a season's aired episodes.
+    def _library_holds_most(self, item: WantedItem) -> bool | None:
+        """Tell whether the library holds more than half of a season's aired episodes.
 
         The rule by which the detection asks a season whole
         (:meth:`~personalscraper.acquire.detect.DetectService._detect_seasons`).
@@ -416,17 +425,16 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
             item: A row of the season, its own or an episode's.
 
         Returns:
-            ``False`` when it holds more, and when it or the aired catalogue gives no answer: a blind library
-            asks no season whole.
+            ``None`` when it or the aired catalogue gives no answer: a blind library asks no season whole.
         """
         if self._ownership is None:
-            return False
+            return None
         try:
             held = season_ownership(self._store, self._ownership, item)
         except OwnershipUnknown as exc:
             log.warning("acquire.service.season_escalation_library_unread", wanted_id=item.id, reason=reason_of(exc))
-            return False
-        return held.missing is not None and held.aired - len(held.missing) <= held.aired / 2
+            return None
+        return held.mostly_held
 
     def _apply_search_verdict(self, item: WantedItem, verdict: SearchVerdict) -> _SearchItemOutcome:
         """Persist ONE :class:`SearchVerdict` — verdict first, then status.

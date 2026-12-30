@@ -31,6 +31,7 @@ import { currentRung, rungName } from "../../lib/current-rung";
 import { sizeOf } from "../../lib/byte-size";
 import { filingLine, filingShare } from "../../lib/filing-progress";
 import { notAskedSaid } from "../../lib/not-asked";
+import { wholeSeasonSaid } from "../../lib/whole-season";
 import { tracksSaid } from "../../lib/real-tracks";
 import { withheldSince } from "../../lib/replacement-withheld";
 import type { Right, Rights } from "../../lib/rights";
@@ -135,6 +136,8 @@ export type MediumCard = {
   askedFor?: string;
   /** What the release taken names, when it is another film than the one asked for. */
   takenInstead?: string;
+  /** What its whole season is taken for, when the library holds most of it. */
+  wholeSeason?: Schemas["WholeSeason"];
   /** Its film is announced with no release date (row 813). */
   releaseUndated?: boolean;
   /** Why the release a person picked for it was not taken, while its row is held for that pick. */
@@ -680,7 +683,9 @@ function afterNotAsked(medium: MediumCard, reason: string | undefined): string |
   const tracks = tracksSaid(medium.tracksRead, asksAudio(medium.failedReason));
   // A SHORT REASON ENDS WITHOUT A STOP: one is put where a sentence follows it.
   if (tracks !== null && reason !== undefined && !/[.?!]$/.test(reason.replace(/<[^>]*>/g, ""))) reason += ".";
-  const said = [notAsked === null ? "" : escapeMarkup(notAsked), reason, tracks === null ? "" : escapeMarkup(tracks)];
+  const whole = wholeSeasonSaid(medium);
+  const said = [notAsked === null ? "" : escapeMarkup(notAsked), whole === null ? "" : escapeMarkup(whole), reason,
+    tracks === null ? "" : escapeMarkup(tracks)];
   return said.filter(Boolean).join(" ") || undefined;
 }
 

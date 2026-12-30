@@ -12274,6 +12274,10 @@
             "$ref": "#/components/schemas/RatioCost",
             "description": "what taking that release added to the account's counted download, fixed at the grab; left out when no grab recorded it"
           },
+          "wholeSeason": {
+            "$ref": "#/components/schemas/WholeSeason",
+            "description": "the whole season is asked again though the library holds most of it, because nothing gave the missing episodes alone; the card says so until it is filed; left out otherwise, and for a season a person asked whole"
+          },
           "closure": {
             "oneOf": [
               {
@@ -17049,6 +17053,31 @@
           "ratio",
           "ratioInfinite",
           "uploadedBytes"
+        ]
+      },
+      "WholeSeason": {
+        "type": "object",
+        "description": "what a season held for the most part is taken whole for",
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "the episodes it is taken for, the others being in the library already"
+          },
+          "aired": {
+            "type": "integer",
+            "description": "how many episodes the season has"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "description": "the pack's size, of which most is downloaded again; left out before a pack is found, or when its tracker stated none"
+          }
+        },
+        "required": [
+          "aired",
+          "missing"
         ]
       },
       "RatioCost": {

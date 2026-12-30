@@ -324,20 +324,26 @@ def test_a_pack_with_no_hash_reopens_a_season_that_never_took_one(store: Concret
 
 
 @pytest.mark.parametrize(
-    ("held", "asked"),
-    [((), True), ((1, 2, 3), True), ((1, 2, 3, 4, 5), False)],
-    ids=["none held", "half held", "the finale alone missing"],
+    ("held", "age", "asked"),
+    [
+        ((), 0, True),
+        ((1, 2, 3), 0, True),
+        ((1, 2, 3, 4, 5), 0, False),
+        ((1, 2, 3, 4, 5), 30 * _DAY - 1, False),
+        ((1, 2, 3, 4, 5), 30 * _DAY, True),
+    ],
+    ids=["none held", "half held", "the finale alone missing", "a second before thirty days", "thirty days"],
 )
-def test_a_missing_finale_is_never_taken_as_its_whole_season(
-    store: ConcreteAcquireStore, held: tuple[int, ...], asked: bool
+def test_a_missing_finale_is_taken_as_its_whole_season_only_after_the_cutoff(
+    store: ConcreteAcquireStore, held: tuple[int, ...], age: int, asked: bool
 ) -> None:
-    """Five of six held and a pack to take: the whole season was downloaded again for one episode."""
+    """Five of six held and a pack to take: the episode is given its thirty days to come by itself."""
     finale = store.wanted.add(
         WantedItem(
             media_ref=_REF,
             kind="episode",
             status="pending",
-            enqueued_at=_NOW,
+            enqueued_at=_NOW - age,
             followed_id=1,
             season=3,
             episode=6,
@@ -354,9 +360,23 @@ def test_a_missing_finale_is_never_taken_as_its_whole_season(
     assert trackers.seasons_asked == ([3] if asked else []), "no tracker is asked for a season nothing may bring back"
 
 
-def test_an_unread_library_asks_no_whole_season(store: ConcreteAcquireStore) -> None:
-    """Nobody knows how much of it is held: the episode goes on, the next pass asks again."""
+def test_an_older_sibling_asks_what_a_younger_one_may_not(store: ConcreteAcquireStore) -> None:
+    """The memo of the pass is the trackers' alone: a refusal for the young episode's age hid the old one's turn."""
     row = WantedItem(media_ref=_REF, kind="episode", status="pending", enqueued_at=_NOW, followed_id=1, season=3)
+    young = store.wanted.add(replace(row, episode=5, attempts=1))
+    old = store.wanted.add(replace(row, episode=6, attempts=1, enqueued_at=_LONG_AGO))
+    trackers = _Trackers(packs={"pack"})
+
+    _search(store, trackers, _Library((1, 2, 3, 4)))
+
+    assert trackers.seasons_asked == [3]
+    assert {store.wanted.get(one).status for one in (young, old)} == {"absorbed"}  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize("enqueued_at", [_NOW, _LONG_AGO], ids=["asked today", "past the cutoff"])
+def test_an_unread_library_asks_no_whole_season(store: ConcreteAcquireStore, enqueued_at: int) -> None:
+    """Nobody knows how much of it is held: the episode goes on, the next pass asks again."""
+    row = WantedItem(media_ref=_REF, kind="episode", status="pending", enqueued_at=enqueued_at, followed_id=1, season=3)
     store.wanted.add(replace(row, episode=6, attempts=1))
 
     _search(store, _Trackers(packs={"pack"}), _Library(blind=True))
@@ -369,8 +389,11 @@ def test_an_unread_library_asks_no_whole_season(store: ConcreteAcquireStore) -> 
     [("MULTi.VFF", 8, True), ("VOSTFR", 8, False), ("MULTi.VFF", 40, False)],
     ids=["one it takes", "no French audio", "over the ceiling"],
 )
+@pytest.mark.parametrize(
+    ("held", "enqueued_at"), [((), _NOW), ((1, 2, 3, 4, 5), _LONG_AGO)], ids=["none held", "mostly held, long asked"]
+)
 def test_a_pack_among_an_episode_s_answers_is_judged_by_the_season_s_own_search(
-    store: ConcreteAcquireStore, audio: str, size: int, asked: bool
+    store: ConcreteAcquireStore, held: tuple[int, ...], enqueued_at: int, audio: str, size: int, asked: bool
 ) -> None:
     """The real search and filters: a pack nobody would take turned an episode into a season request."""
     pack = _release(f"Test.Show.S03.{audio}.1080p.WEB.H264-GRP", "ab" * 20)
@@ -390,10 +413,10 @@ def test_a_pack_among_an_episode_s_answers_is_judged_by_the_season_s_own_search(
         cost_limits=CostLimits(max_size_gb=15),
         bandwidth=BandwidthConfig(),
     )
-    row = WantedItem(media_ref=_REF, kind="episode", status="pending", enqueued_at=_NOW, followed_id=1, season=3)
+    row = WantedItem(media_ref=_REF, kind="episode", status="pending", enqueued_at=enqueued_at, followed_id=1, season=3)
     episode = store.wanted.add(replace(row, episode=6, attempts=1))
 
-    _search(store, chain)  # type: ignore[arg-type]
+    _search(store, chain, _Library(held))  # type: ignore[arg-type]
 
     assert bool(store.wanted.list_for_followed(1, kind="season")) is asked
     assert store.wanted.get(episode).status == ("absorbed" if asked else "pending")  # type: ignore[union-attr]

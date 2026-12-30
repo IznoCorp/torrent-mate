@@ -2787,6 +2787,8 @@ export interface components {
             takenInstead?: string;
             /** @description what taking that release added to the account's counted download, fixed at the grab; left out when no grab recorded it */
             releaseCost?: components["schemas"]["RatioCost"];
+            /** @description the whole season is asked again though the library holds most of it, because nothing gave the missing episodes alone; the card says so until it is filed; left out otherwise, and for a season a person asked whole */
+            wholeSeason?: components["schemas"]["WholeSeason"];
             /** @description the tunnel's closure, until the account has seen it — the card then sits in « À traiter » (Q8, Q9) */
             closure?: components["schemas"]["Closure"] | null;
             /** @description the acquisition's last search concluded and nothing is being grabbed — no release is there yet, or releases exist and the quality profile rejects every one (`allFiltered`): the card says so, and when it searches again, rather than speak a rung it has not reached. Left out otherwise (row 585, I-02; row 616). */
@@ -4277,6 +4279,15 @@ export interface components {
             uploadedBytes: number;
             /** @description when the engine read these figures from the tracker, Unix-epoch seconds */
             observedAt: number;
+        };
+        /** @description what a season held for the most part is taken whole for */
+        WholeSeason: {
+            /** @description the episodes it is taken for, the others being in the library already */
+            missing: number[];
+            /** @description how many episodes the season has */
+            aired: number;
+            /** @description the pack's size, of which most is downloaded again; left out before a pack is found, or when its tracker stated none */
+            sizeBytes?: number;
         };
         /** @description WHAT TAKING ONE RELEASE ADDS TO THE ACCOUNT'S COUNTED DOWNLOAD, computed from what its tracker stated: its size times the share of it the tracker counts. Shown and recorded only: nothing prefers, refuses or stops a download by it */
         RatioCost: {

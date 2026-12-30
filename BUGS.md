@@ -61,6 +61,13 @@ Nothing is lost by it: it comes late, or shows nowhere.
   event sent by the retry after each try, with the medium's id and the kind, its line in `http_v1/event_rights.py` and one
   rule in `features/media/live.ts`.
 
+- A season whose every episode is undated at TVDB is never asked, though its show ended: the catalogue keeps no number
+  for an undated episode, so nothing could say what is held nor when the request is met. 21 seasons in 6 of 421 shows:
+  Père Castor S2 to S9, « SAV des émissions » (6, no date in the whole show), T'choupi et Doudou S2 to S4, T'Choupi et
+  ses amis (2, no date in the whole show), Didou S2, Mini-Loup S2. Replay, 2026-12-30.
+- A season with few dated episodes of an ended show is judged on those alone: Père Castor S1 has 1 dated of 15,
+  T'choupi et Doudou S1 1 of 66, Mini-Loup S1 1 of 78, Père Castor S10 1 of 17. A lone S01E01 can pass for the whole
+  season, and close its request. Replay, 2026-12-30.
 - The title search misses a film TMDB does not return under the words typed, when it returns a lesser one called so:
   « les intouchables » gives a namesake and not « Intouchables », « le problème à trois corps » the Chinese show and not
   « Le Problème à 3 corps ». A provider that lists one show twice, each entry with a text, shows it twice, which is

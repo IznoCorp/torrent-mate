@@ -6,7 +6,7 @@ import logging
 import math
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +18,7 @@ import personalscraper.app.tunnels.facts as facts_module
 from personalscraper.acquire.cadence import Cadence, CadenceTier
 from personalscraper.acquire.desired import cadence_from_config
 from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE, FollowedSeries, FollowRequester, WantedItem
+from personalscraper.acquire.ratio_cost import GrabCost, RatioCost
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.acquire.store import ConcreteAcquireStore, _FollowSubStore, build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
@@ -34,7 +35,14 @@ from personalscraper.app.tunnels.facts import (
     searches_under_way,
 )
 from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind, TunnelState
-from personalscraper.app.tunnels.read_model import CardRequester, Download, RequesterVia, StageWait, TrackerDown
+from personalscraper.app.tunnels.read_model import (
+    CardRequester,
+    Download,
+    RequesterVia,
+    StageWait,
+    TrackerDown,
+    WholeSeason,
+)
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.acquire import CadenceConfig
 from personalscraper.conf.models.api_config import TorrentScope
@@ -916,6 +924,62 @@ class TestAcquisition:
         listed = _facts(test_config, open_ownership=lambda: reader).open_acquisitions()
 
         assert [(one.wanted_id, one.owned, one.replacing) for one in listed] == [(wanted, False, True)]
+
+    @pytest.mark.parametrize(
+        ("lacks", "trigger", "asked_for_it", "said"),
+        [
+            ({4, 5}, "automatic", True, ((4, 5), 5)),
+            ({4, 5}, "manual", True, None),
+            ({4, 5}, "automatic", False, None),
+            ({2, 3, 4, 5}, "automatic", True, None),
+        ],
+        ids=["mostly held", "asked whole by a person", "asked whole by the detection", "mostly missing"],
+    )
+    def test_a_season_mostly_held_says_what_it_is_taken_whole_for(
+        self,
+        test_config: Config,
+        lacks: set[int],
+        trigger: str,
+        asked_for_it: bool,
+        said: tuple[tuple[int, ...], int] | None,
+    ) -> None:
+        """What it lacks, and the pack's size from the take until it is filed; an unread library loses no card."""
+        ref = MediaRef(tvdb_id=81189)
+        with _store(test_config) as store:
+            followed = _show(store)
+            store.aired.replace_for_followed(followed, [(1, n, f"E{n}", "2010-01-01") for n in range(1, 6)], now=1)
+            row = WantedItem(
+                media_ref=ref, kind="season", status="pending", enqueued_at=20, followed_id=followed, season=1
+            )
+            season = store.wanted.add(replace(row, trigger=trigger))  # type: ignore[arg-type]
+            episode = store.wanted.add(replace(row, kind="episode", episode=4))
+            if asked_for_it:
+                store.wanted.absorb_episodes(season, (episode,))
+        # Half the season is « not mostly »: five aired, three held.
+        reader = _Ownership(held={(1, n) for n in range(1, 6) if n not in lacks})
+        facts = _facts(test_config, open_ownership=lambda: reader)
+
+        def whole() -> Any:
+            """The season's own fact."""
+            read = facts.acquisition(season)
+            assert read is not None
+            return read.whole_season
+
+        assert whole() == (None if said is None else WholeSeason(*said))
+        if said is None:
+            return
+        with _store(test_config) as store:
+            store.wanted.mark_grabbed(season, "a" * 40)
+            store.provenance.upsert_grab("a" * 40, followed_id=followed, media_ref=ref, kind="season", grabbed_at=30)
+            store.grab_costs.record(GrabCost("a" * 40, 30, "c411", RatioCost(48_000_000_000, 1.0)))
+        assert whole() == WholeSeason(*said, size_bytes=48_000_000_000)
+        reader.broken = True
+        assert whole() is None
+        reader.broken = False
+        with _store(test_config) as store:
+            store._conn.execute("UPDATE staging_provenance SET dispatched_at = 40")
+            store._conn.commit()
+        assert whole() is None
 
     def test_an_unreadable_library_reads_nothing_owned_and_keeps_every_row(
         self, test_config: Config, caplog: pytest.LogCaptureFixture

@@ -35,7 +35,7 @@ from personalscraper.acquire.cadence import Cadence
 from personalscraper.acquire.desired import accepts_subtitles, cadence_from_json, effective_cadence
 from personalscraper.acquire.domain import HOLD_REASONS, OPEN_WANTED_STATUSES, FollowCard, WantedItem, grab_failure_of
 from personalscraper.acquire.film_release import followed_film_awaited, other_film_taken, released_at
-from personalscraper.acquire.reconcile import owned_for
+from personalscraper.acquire.reconcile import owned_for, season_ownership
 from personalscraper.acquire.season import without_covered
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, list_whole, triage_skip_reason
 from personalscraper.app.accounts.ids import AccountId
@@ -51,6 +51,7 @@ from personalscraper.app.tunnels.read_model import (
     Download,
     RequesterVia,
     TrackerDown,
+    WholeSeason,
     watch_refusal,
 )
 from personalscraper.core import ApiError
@@ -426,6 +427,9 @@ class AcquireFacts:
             release_name=(provenance.release_name or None) if provenance is not None else None,
             taken_instead=other_film_taken(provenance.release_name, follow, card) if provenance is not None else None,
             release_cost=self._release_cost(store, item.grabbed_hash),
+            whole_season=self._whole_season(store, item)
+            if provenance is None or provenance.dispatched_at is None
+            else None,
             trigger=item.trigger,
             absorbed_by=item.absorbed_by,
             poster=poster,
@@ -442,6 +446,44 @@ class AcquireFacts:
             search_queued=item.status == _PENDING_ROW and item.grabbed_hash is None and item.followed_id in queued,
             search_under_way=under_way,
         )
+
+    def _whole_season(self, store: AcquireStore, item: WantedItem) -> WholeSeason | None:
+        """Read what a season the engine asked whole is taken for, when the library holds most of it already.
+
+        Such a season is asked only for an episode nothing gave alone; its size and what it brings again are said
+        until it is filed. One a person asked whole says nothing: they chose it.
+
+        Args:
+            store: The open store.
+            item: The wanted row.
+
+        Returns:
+            The episodes missing, how many the season has, and the pack's size once one is found; ``None`` for any
+            other row, and when the library cannot be read.
+        """
+        if (
+            item.kind != "season"
+            or item.trigger != "automatic"
+            or item.status not in OPEN_WANTED_STATUSES
+            or item.id is None
+            or self._open_ownership is None
+            # Asked for an episode: it absorbed one. The seasons the detection asks whole are not read one by one.
+            or not any(row.absorbed_by == item.id for row in store.wanted.list_for_followed(item.followed_id))
+        ):
+            return None
+        try:
+            with closing(self._open_ownership()) as ownership:
+                held = season_ownership(store, ownership, item)
+        except Exception:  # an unreadable library is no reason to lose the card: it says nothing of the season
+            log.warning("app.tunnels.facts.ownership_unreadable", exc_info=True)
+            return None
+        if not held.missing or not held.mostly_held:
+            return None
+        cost = self._release_cost(store, item.grabbed_hash)
+        # The best release its last search kept: the one the next pass takes.
+        found = store.candidates.list_for(item.id)[:1] if item.status == "available" else []
+        size = cost.size_bytes if cost is not None else next((one.size_bytes for one in found), 0)
+        return WholeSeason(missing=held.missing, aired=held.aired, size_bytes=size or None)
 
     @staticmethod
     def _release_cost(store: AcquireStore, grabbed_hash: str | None) -> RatioCost | None:
