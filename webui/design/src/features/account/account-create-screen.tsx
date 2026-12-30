@@ -25,9 +25,9 @@ import { neverHeldWords } from "../../lib/unsent-words";
 import { bypassesRights } from "../../lib/rights";
 import { PASSWORD_MINIMUM, passwordShortfall } from "../../lib/password-policy";
 import { CreationForm, CreationScreen, Field } from "../../ui/creation-form";
-import { emptyNote, formControl, surfaceError } from "../../ui/variants";
+import { formControl, surfaceError } from "../../ui/variants";
 import { leaveCreated } from "./created";
-import { useAccount, useRights } from "./queries";
+import { useAccount } from "./queries";
 import { withinReach } from "./roster-panels";
 import { sendNow } from "./send-now";
 
@@ -80,20 +80,14 @@ export function readsAsEmail(typed: string): boolean {
 /**
  * « Nouveau compte »' screen: an account's creation form, every field empty.
  *
- * @returns The form, or the reserved note when the viewer lacks `accounts.manage`.
+ * @returns The form. Its route draws it to whoever holds `accounts.manage`, and unmounts it with
+ * the right: what was typed, a password included, goes with it.
  */
 export function AccountCreateScreen(): ReactElement {
   const { t } = useTranslation();
-  const rights = useRights();
   return (
     <CreationScreen screenKey={KEY} title={t("screens.accounts.accountCreate.title")} back={t("screens.accounts.back")}>
-      {/* THE FORM IS MOUNTED WHILE THE RIGHT IS READ, and unmounted with it: a session that ends empties what was read,
-          and the password typed goes with the form that held it. */}
-      {rights.holds("accounts.manage") ? <AccountForm /> : (
-        <p className={emptyNote()} data-part="access/reserved" data-right="accounts.manage">
-          {t("access.reservedBody", { right: t("access.rights.accounts.manage") })}
-        </p>
-      )}
+      <AccountForm />
     </CreationScreen>
   );
 }

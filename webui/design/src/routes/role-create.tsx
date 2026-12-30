@@ -3,10 +3,11 @@
 // validation »).
 import { createRoute } from "@tanstack/react-router";
 import { rootRoute } from "../app/root-route";
+import { gatedScreen } from "../app/screen-gate";
 import { RoleCreateScreen } from "../features/account/role-create-screen";
 
 export const roleCreateRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/accounts/roles/new",
-  component: RoleCreateScreen,
+  component: gatedScreen(() => "accounts", RoleCreateScreen),
 });

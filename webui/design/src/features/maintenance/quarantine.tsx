@@ -122,12 +122,11 @@ export function QuarantineSection(): ReactElement {
               className={`${option()} check`}
               data-part="quarantine/entry"
               data-fact={entry.id}
-              role="checkbox"
-              aria-checked={chosen.has(entry.id) && canGo(entry, ofLibrary)}
+              {...(mayDelete ? { role: "checkbox", "aria-checked": chosen.has(entry.id) && canGo(entry, ofLibrary) } : {})}
               disabled={!mayDelete || !canGo(entry, ofLibrary)}
               onClick={() => toggle(entry.id)}
             >
-              <span className={optionMark({ kind: "check" })} />
+              {mayDelete ? <span className={optionMark({ kind: "check" })} /> : null}
               <span className={optionLabel({ wraps: true })}>
                 {marksUnbroken(entry.title)}
                 <small>{entryLine(entry, t)}</small>
@@ -158,7 +157,7 @@ export function QuarantineSection(): ReactElement {
                   count: going.length, size: sizeOf(going.reduce((bytes, entry) => bytes + entry.sizeBytes, 0)),
                 })}
             </button>
-          )) : <p className={guidance()}>{t("screens.maintenance.quarantine.noRight")}</p>}
+          )) : null}
         </div>
       )}
     </>

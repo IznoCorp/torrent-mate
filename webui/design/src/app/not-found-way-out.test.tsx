@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import i18next from "../i18n";
 
-const account = vi.hoisted(() => ({ held: ["library.read"] as string[], notFound: "" }));
+const account = vi.hoisted(() => ({ held: ["library.read"] as string[], notFound: "", page: "404" }));
 vi.mock("../lib/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/account")>()),
   useRights: () => ({
@@ -17,7 +17,7 @@ vi.mock("../lib/account", async (importOriginal) => ({
     holdsAny: (rights: readonly string[]) => rights.some((right) => account.held.includes(right)),
   }),
 }));
-vi.mock("../lib/store-access", () => ({ useUiState: () => ({ notFound: account.notFound }), useStoreContent: () => 0 }));
+vi.mock("../lib/store-access", () => ({ useUiState: () => ({ notFound: account.notFound, page: account.page }), useStoreContent: () => 0 }));
 // THE NAVIGATION TABLE LOADS EVERY PAGE, and one of them wires a `resize` listener as it loads.
 vi.hoisted(() => {
   vi.stubGlobal("window", { addEventListener: () => undefined });
@@ -34,6 +34,7 @@ afterEach(() => {
   vi.stubGlobal("location", undefined);
   account.held = ["library.read"];
   account.notFound = "";
+  account.page = "404";
 });
 
 describe("the not-found page drawn for a page the account does not have", () => {
@@ -48,6 +49,12 @@ describe("the not-found page drawn for a page the account does not have", () => 
     vi.stubGlobal("location", { pathname: "/" });
     account.notFound = "/nowhere?x=1";
     expect(await page()).toContain("<code>/nowhere?x=1</code>");
+  });
+
+  it("prints the address in the bar over one an earlier dead link recorded", async () => {
+    vi.stubGlobal("location", { pathname: "/trackers" });
+    Object.assign(account, { notFound: "/nowhere", page: "trackers" });
+    expect(await page()).toContain("<code>/trackers</code>");
   });
 
   it("leads to the library for an account that only reads it, never to Acquisition", async () => {

@@ -128,7 +128,7 @@ describe("the signed-in account", () => {
   // A MEMBER GIVEN « see everyone's » saw nothing more until the page was loaded again, and kept it all once withdrawn.
   it("AccountRightsChanged reads it again, with every read the server cuts by right, and forgets the undrawn ones", () => {
     const cut = [
-      "/api/v1/acquisition/followed", "/api/v1/acquisition/rules", "/api/v1/acquisition/suggestions", "/api/v1/acts",
+      "/api/v1/acquisition/followed", "/api/v1/acquisition/releases", "/api/v1/acquisition/rules", "/api/v1/acquisition/suggestions", "/api/v1/acts",
       DECISIONS, JOURNEYS, QUEUE, STAGING,
     ].sort();
     forgotten.length = 0;

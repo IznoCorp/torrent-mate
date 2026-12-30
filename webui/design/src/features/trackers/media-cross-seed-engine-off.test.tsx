@@ -12,7 +12,7 @@ import i18next from "../../i18n";
 import { MediaCrossSeed } from "./media-cross-seed";
 import { trackersKey } from "./queries";
 
-const held = vi.hoisted(() => ({ torrents: [] as unknown[], engineEnabled: false }));
+const held = vi.hoisted(() => ({ torrents: [] as unknown[], engineEnabled: false, sees: true }));
 
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-query")>()),
@@ -26,7 +26,7 @@ vi.mock("@tanstack/react-query", async (importOriginal) => ({
 }));
 vi.mock("../../lib/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/account")>()),
-  useRights: () => ({ holds: () => true }),
+  useRights: () => ({ holds: () => held.sees }),
 }));
 
 const ALONE = { infoHash: "a".repeat(40), name: "Film", tracker: "c411", pairs: [], titleExcluded: false };
@@ -72,6 +72,14 @@ describe("the sheet's cross-seed block while the engine is off", () => {
     expect(html).toContain(">LaCale<");
     expect(html).toContain("C411");
     expect(html).toContain('data-tracker="lacale"');
+  });
+
+  it("draws nothing at all for an account that does not see the trackers, whatever the cache holds", () => {
+    Object.assign(held, { torrents: [ALONE], engineEnabled: false, sees: false });
+    const html = sheet();
+    held.sees = true;
+
+    expect(html).toBe("");
   });
 
   it("draws no block for a medium no torrent carries, whatever the engine", () => {

@@ -54,10 +54,10 @@ function DetectionBlock(): ReactElement {
       })}
       {/* WHAT A TAP DOES, WHICH CAN DOWNLOAD, before the tap. The account is READ here: the sheet's own explanation is
           written once, at its opening, and said nothing of the tap when the account had not been read by then. */}
-      {scope === null ? null : (
+      {scope === null || scope === "refused" ? null : (
         <p className={watchEffect()} data-part="sheet/check-effect">{t(`screens.system.watchEffect.${scope}`)}</p>
       )}
-      {/* OFFERED TO WHO MAY PRESS IT: the sentence above says why it is not there. */}
+      {/* OFFERED TO WHO MAY PRESS IT. */}
       {scope === "refused" ? null : drawn({
         type: "actions",
         actions: [{

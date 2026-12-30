@@ -20,9 +20,8 @@ import type { ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useUiState } from "../lib/store-access";
-import { opensFor, rowFor } from "./navigation";
+import { NOT_FOUND_ROW, opensFor, rowFor } from "./navigation";
 import { NotFoundPage } from "./not-found";
-import { ReservedPlace } from "./reserved-place";
 import { CeilingNotice } from "./ceiling-notice";
 import { useAccount, useRights } from "../lib/account";
 import { isRequestFailure } from "../lib/query-client";
@@ -87,8 +86,9 @@ export function PageHost(): ReactElement | null {
   if (!view) return null;
   // A PAGE ASKING FOR A RIGHT WAITS FOR THE ACCOUNT, so nothing it offers is
   // drawn to an account that will turn out not to hold it. Held, it draws; not
-  // held, a reserved page explains itself in its place and an absent one is an
-  // address this account does not have (DESIGN maquette-l18 § 3.3, § 3.4).
+  // held, its address answers as one nobody serves (product-intent § 17): the
+  // hidden heading too. The rights are observed, so one given while the page
+  // stands draws it.
   // MEANWHILE THE PAGE SAYS SO: on a slow network it was blank under its header, with nothing to tell a page that
   // comes from one that never will. And an account that could not be read says why, with « Réessayer ». A session
   // that is over (401) is the sign-in's to say, over the whole page.
@@ -105,15 +105,11 @@ export function PageHost(): ReactElement | null {
     );
   }
   const held = opensFor(migrated, rights);
-  const { root } = migrated;
-  const Body = held
-    ? migrated.Body
-    : migrated.lacking === "reserved"
-      ? () => <ReservedPlace row={migrated} />
-      : NotFoundPage;
+  const { root } = held ? migrated : NOT_FOUND_ROW;
+  const Body = held ? migrated.Body : NotFoundPage;
   return createPortal(
     <>
-      <PageHeading page={page as string} />
+      <PageHeading page={held ? page as string : NOT_FOUND_ROW.id} />
       {root ? (
         <div
           // THE ROOT IS A NAME, AND THE VARIANT IS ITS STYLE. Five pages declare
