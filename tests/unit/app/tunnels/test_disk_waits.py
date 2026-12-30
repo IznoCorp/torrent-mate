@@ -303,11 +303,8 @@ def test_a_disk_s_fault_is_what_the_probe_waits_out(config: Config, monkeypatch:
     assert probes.receives("disk_a") and probes.receives("disk_gone")
 
     with monkeypatch.context() as patched:
-        patched.setattr(
-            os,
-            "statvfs",
-            lambda path: SimpleNamespace(f_flag=os.ST_RDONLY, f_bavail=1, f_blocks=2, f_bfree=1, f_frsize=1),
-        )
+        read_only = SimpleNamespace(f_flag=os.ST_RDONLY, f_bavail=1, f_blocks=2, f_bfree=1, f_frsize=1)
+        patched.setattr(os, "statvfs", lambda path: read_only)
         assert disk_scanner.disk_fault(disk) is disk_scanner.DiskFault.READ_ONLY
         assert not probes.receives("disk_a")
     with monkeypatch.context() as patched:
