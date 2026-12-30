@@ -26,6 +26,7 @@ from personalscraper.app.notifications.push_events import (
 from personalscraper.app.notifications.push_memory import HEALTH_FINDING, push_memory_of
 from personalscraper.app.notifications.titles import disk_name, medium_title, shown_title
 from personalscraper.app.store.store import build_app_store
+from personalscraper.core.closing import close_each
 from personalscraper.logger import get_logger
 from personalscraper.push.dispatch import PushChannel, UnconfiguredPush, build_push_channel
 
@@ -217,8 +218,7 @@ def attach_push_relay(
 
     def close() -> None:
         """Drain the relay, then close its store."""
-        relay.close()
-        store.close()
+        close_each(relay.close, store.close)
 
     return AttachedRelay(close)
 

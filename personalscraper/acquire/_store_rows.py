@@ -126,7 +126,7 @@ def holds_removed_mark(blob: str | None) -> bool:
     Returns:
         Whether one of its entries is a :func:`removed_mark`.
     """
-    return any(one.startswith(_REMOVED) for one in decode_tried_entries(blob))
+    return bool(decode_removed_hashes(blob))
 
 
 def decode_tried_entries(blob: str | None) -> tuple[str, ...]:
@@ -168,6 +168,18 @@ def decode_tried_hashes(blob: str | None) -> tuple[str, ...]:
         The tried info-hashes, and the tokens of the releases with none, lower-case; empty for a malformed value.
     """
     return tuple(one for one in decode_tried_entries(blob) if not one.startswith(_REMOVED))
+
+
+def decode_removed_hashes(blob: str | None) -> tuple[str, ...]:
+    """Decode the releases of the ``tried_hashes_json`` column that were removed, and did not fail.
+
+    Args:
+        blob: The raw ``tried_hashes_json`` value, or ``None``.
+
+    Returns:
+        Their info-hashes, lower-case; empty for a malformed value.
+    """
+    return tuple(one.removeprefix(_REMOVED) for one in decode_tried_entries(blob) if one.startswith(_REMOVED))
 
 
 def _row_to_wanted(row: sqlite3.Row) -> WantedItem:
@@ -213,6 +225,7 @@ def _row_to_wanted(row: sqlite3.Row) -> WantedItem:
         last_search_outcome=row["last_search_outcome"],
         last_search_found=row["last_search_found"],
         tried_hashes=decode_tried_hashes(tried_blob),
+        removed_hashes=decode_removed_hashes(tried_blob),
         absorbed_by=absorbed_by,
         trigger=trigger,
         last_search_refusals=SearchRefusals.from_json(refusals_blob),

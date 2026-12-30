@@ -42,6 +42,7 @@ from personalscraper.conf.ids import TV_CATEGORY_IDS
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox
 from personalscraper.conf.staging import media_folder_names
 from personalscraper.core.clips import read_videos
+from personalscraper.core.closing import close_each
 from personalscraper.core.event_bus import current_correlation_id
 from personalscraper.core.media_types import film_trailers, find_trailer, trailer_folders_in
 from personalscraper.core.sqlite._fs_probe import is_mounted
@@ -90,8 +91,7 @@ def _trailers_boundary(config: Any, *, trial: bool = False):  # type: ignore[no-
     try:
         yield app_context
     finally:
-        push_relay.close()
-        current_correlation_id.reset(token)
+        close_each(push_relay.close, lambda: current_correlation_id.reset(token))
 
 
 log = get_logger("trailers.cli")

@@ -314,7 +314,26 @@ by the « verify » rung and again just before the dispatch). Each video is judg
 | absent | every audio track names its language, none is French, and `VF` alone is accepted | the journey stops, `step.verify.audio_missing` |
 | unknown | a track names no language, or a title contradicts its tag; the file is unreadable; French subtitles are accepted and none is found (they may be burned in) | nothing is held back, the card says it |
 
-Only a journey a request asked for stops: a medium added by hand is filed, and its card says what it holds. A resolution
+A video that is empty, unreadable or stops before its end (`core/video_length.played_minutes` says 0) asks the same
+question first, `step.verify.video_broken`, whoever added the release and whether or not the library holds the medium:
+nothing is filed nor announced before the answer. Its journey may be relaunched too, which reads the file again. Where
+a part of a file is nothing but zeros (`empty_part`: a block of 4 KiB is read every megabyte, a run of 512 KiB of zeros being one), its download was copied
+before all of it had come: its size, its header and its end are right, and it is broken all the same, with its own
+words. `library-doctor --read-videos` names those the library holds; one of them gives way to a whole arrival. Where
+nothing could tell the length (no ffprobe, a disk that does not answer), the medium goes on. Each question has its own
+answer: a broken video kept as it is does not settle its audio. Both are answered before anything moves, since looking
+for another release closes a season's request: one act then does what the answers ask together. Where the library holds
+the work of the broken video, « keep » is not offered (`held`): the filing would refuse it, and what came with it. A copy
+that came after the answer has the question asked again.
+
+A video cut on the disk after its download is told before that, at the ingest: a file the client lists as asked for and
+whole, whose size on the disk is another, stops its journey (`step.ingest.size_differs`, `cut_video`) with nothing copied.
+The lift watch resumes it once the torrent is complete and the client lists its videos with the sizes they have: a
+client that checks the files again lists none, which proves nothing. « Abandon » ends such a journey, nothing being in the
+staging yet. A client that gives no size, a file deselected or not
+found, is no doubt.
+
+For the audio, only a journey a request asked for stops: a medium added by hand is filed, and its card says what it holds. A resolution
 lower than the one the name announces is said too, and never stops anything (a crop reduces one direction only, a smaller
 frame both).
 
@@ -328,6 +347,9 @@ Cut short, it is done again: a release grabbed since is left as it is. Of a seas
 named are set aside, and each is asked again by itself, the season's request closing as `fallback_episodes`; the season
 waits whole for the answer. The question says why no other release can be looked for, and offers « keep » alone, when the
 request is closed, when one of the wrong episodes is no longer awaited, or when a wrong file's name says no episode.
+The whole episodes of a pack never wait for its broken one: « replace » files them, and where no other release can be
+looked for, « leave » does: the broken one goes to the quarantine, and the others are filed. An episode the library
+holds already keeps its copy.
 
 Whose file a video is, is read in one place (`app/tunnels/video_owners.py`), for this check and for what the filing
 records: the identity of the file on the disk (inode, size, date), kept on the journey as it is sorted, then the

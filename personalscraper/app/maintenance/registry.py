@@ -514,6 +514,11 @@ REGISTRY: list[MaintenanceAction] = [
                 type="int",
                 default=3600,
             ),
+            ActionOption(
+                name="read-videos",
+                type="bool",
+                default=False,
+            ),
         ],
     ),
     # ── gc.py (1 command) ─────────────────────────────────────────────────

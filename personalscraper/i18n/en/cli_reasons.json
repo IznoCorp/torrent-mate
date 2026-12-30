@@ -21,6 +21,7 @@
       "transfer_failed": "{{name}}: transfer failed",
       "transfer_refused": "{{name}}: transfer refused at {{path}}, nothing was changed and the source is kept",
       "symlink_refused": "{{name}}: not transferred, {{path}} is a symbolic link: nothing was changed and the source is kept",
+      "size_differs": "{{name}}: {{file}} does not have, on the disk, the size the download client gives it: the video is probably cut short. Nothing was filed nor deleted. It goes on by itself once the size is right: check this torrent in the client, or abandon this journey.",
       "dest_collision": "{{name}}: a different copy is already at {{dest}} (first difference: {{path}}), nothing was changed and the files at {{source}} are kept",
       "source_left": "{{name}}: moved, but its files could not be removed from {{path}}: the torrent is kept in the client",
       "item_failed": "{{name}}: arrival failed ({{errorClass}})",
@@ -164,6 +165,19 @@
       "blocked": "{{name}}: blocked by verification — points not met: {{checksSaid}}",
       "blockedUndated": "{{name}}: blocked by verification, no source gives the film's year. Enter it so it goes on.",
       "blockedUndatedAmong": "{{name}}: blocked by verification, no source gives the film's year: type it in. Other points not met: {{othersSaid}}.",
+      "video_broken": "{{name}}: the video {{causeSaid}}. Look for another version, relaunch if it was replaced, or keep it as it is to file it anyway.",
+      "video_brokenOthers": "The other episodes received can be filed without waiting.",
+      "video_brokenClosed": "{{name}}: the video {{causeSaid}}. No request lets another one be looked for from here: relaunch if it was replaced, keep it as it is to file it anyway, or abandon it.",
+      "video_brokenEpisodes": "{{name}}: the video of {{episodesSaid}} {{causeSaid}}. Look for another version, relaunch if it was replaced, or keep it as it is to file it anyway.",
+      "video_brokenEpisodesClosed": "{{name}}: the video of {{episodesSaid}} {{causeSaid}}. No request lets another one be looked for from here: relaunch if it was replaced, keep it as it is to file it anyway, or abandon it.",
+      "video_brokenHeld": "{{name}}: the video {{causeSaid}}. The library already holds this title and a damaged video never takes its place: this one cannot be kept as it is.",
+      "video_brokenEpisodesHeld": "{{name}}: the video of {{episodesSaid}} {{causeSaid}}. The library already holds one of these episodes and a damaged video never takes its place: it cannot be kept as it is.",
+      "video_brokenHeldAgain": "Look for another version, relaunch if it was replaced, or abandon it.",
+      "video_brokenHeldNoOther": "No other version can be looked for from here: relaunch if it was replaced, or abandon it.",
+      "video_brokenShared": "{{name}}: the video {{causeSaid}}. Several versions are in this folder and nothing says which one brought this file, so none can be set aside alone: keep it as it is, or abandon it.",
+      "video_brokenEpisodesShared": "{{name}}: the video of {{episodesSaid}} {{causeSaid}}. Several versions are in this folder and nothing says which one brought this file, so none can be set aside alone: keep it as it is, or abandon it.",
+      "video_brokenEpisodesGivenUp": "{{name}}: the video of {{episodesSaid}} {{causeSaid}}. One of these episodes is no longer awaited, so no other version will be looked for: keep it as it is, or abandon it.",
+      "video_brokenEpisodesUnnumbered": "{{name}}: the video of {{episodesSaid}} {{causeSaid}}. The name of one of these files does not say its episode, so no other version can be looked for: keep it as it is, or abandon it.",
       "audio_missing": "{{name}}: the audio asked for ({{acceptedSaid}}) is not in the file received, which holds: {{foundSaid}}. Keep it as it is, or look for another version.",
       "audio_missingClosed": "{{name}}: the audio asked for ({{acceptedSaid}}) is not in the file received, which holds: {{foundSaid}}. Its request is closed, no other version will be looked for: keep it as it is, or abandon it.",
       "audio_missingEpisodes": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. Keep these files as they are, or look for another version.",
@@ -197,6 +211,7 @@
       "merge_identity_conflict": "{{name}}: not merged, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
       "identity_unverified": "{{name}}: not filed, {{causeSaid}}",
       "length_unread": "{{name}}: not filed, {{causeSaid}}",
+      "shorter_keptDamaged": "{{name}}: not filed, what arrived is much shorter than {{file}}, already in the library ({{minutesSaid}}). That copy is damaged too: a part of its file is empty. Both are kept. Look for another version, a whole one.",
       "shorter_kept": "{{name}}: not filed, what arrived is much shorter than {{file}}, already in the library ({{minutesSaid}}). Both are kept. To take the arrival, delete the other from its page, then relaunch.",
       "merge_landing_kept": "{{name}}: not filed, {{path}} holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
       "folder_unlisted": "{{name}}: not filed, {{path}} could not be read whole: what it holds is unknown",
@@ -248,6 +263,10 @@
     "beside": "waits: the same episode is already there, cut another way, in several parts or in one file",
     "unknown": "is far too short to be the whole work"
   },
+  "videoDamage": {
+    "unknown": "is empty, unreadable or cut short",
+    "empty_part": "is incomplete: a part of this file is empty"
+  },
   "lengthCause": {
     "arrival": "the copy that arrives ({{file}}) stops before its end or cannot be read. The library's is kept. Look for another version.",
     "arrival_unmeasured": "the copy that arrives ({{file}}) could not be measured: nothing is replaced. Relaunch when its disk answers.",
@@ -271,6 +290,11 @@
       "folder_lost": {
         "unknown": "folder not found since a step was cut short"
       },
+      "ingest": {
+        "size_differs": {
+          "unknown": "the video is not its whole size on the disk; goes on by itself once it is"
+        }
+      },
       "not_a_medium": {
         "unknown": "neither a film nor a show, left as it is"
       },
@@ -279,6 +303,10 @@
           "undated": "the film's year is unknown",
           "undatedAmong": "the film's year is unknown; other points not met: {{othersSaid}}",
           "unknown": "points not met, {{checksSaid}}"
+        },
+        "video_broken": {
+          "unknown": "the video {{causeSaid}}",
+          "episodes": "the video of {{episodesSaid}} {{causeSaid}}"
         },
         "audio_missing": {
           "unknown": "the audio asked for is not in the file",

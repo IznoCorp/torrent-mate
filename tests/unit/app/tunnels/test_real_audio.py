@@ -440,7 +440,7 @@ def test_a_wrong_episode_holds_no_other_back(
     assert sorted(one.suffix for one in shared.rglob("S01E02*")) == [".mkv", ".nfo", ".srt"]
 
 
-@pytest.mark.parametrize("answer", list(AudioAnswer))
+@pytest.mark.parametrize("answer", [AudioAnswer.KEEP, AudioAnswer.REPLACE])
 def test_the_episode_left_is_answered_after_the_others_were_filed(
     config: Config, store: AppStore, acquire: ConcreteAcquireStore, run: Run, shared: Path, answer: AudioAnswer
 ) -> None:

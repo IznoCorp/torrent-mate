@@ -5110,12 +5110,13 @@
       },
       "JourneyAudio": {
         "additionalProperties": false,
-        "description": "``answerJourneyAudio``'s body.\n\nAttributes:\n    answer: ``keep`` the files as they are, or ``replace``: set them aside and search for another release.",
+        "description": "``answerJourneyAudio``'s body.\n\nAttributes:\n    answer: ``keep`` the files as they are, or ``replace``: set them aside and search for another release,\n        or ``leave``: set the broken episodes of a pack aside and file its others.",
         "properties": {
           "answer": {
             "enum": [
               "keep",
-              "replace"
+              "replace",
+              "leave"
             ],
             "title": "Answer",
             "type": "string"
@@ -10647,6 +10648,7 @@
           "better_off_profile",
           "held_copy",
           "tried",
+          "removed",
           "year"
         ],
         "title": "RefusalCause",
@@ -14119,6 +14121,7 @@
           "step.ingest.transfer_refused",
           "step.ingest.symlink_refused",
           "step.ingest.dest_collision",
+          "step.ingest.size_differs",
           "step.ingest.source_left",
           "step.ingest.item_failed",
           "step.ingest.aborted",
@@ -14236,6 +14239,7 @@
           "step.verify.valid",
           "step.verify.fixed",
           "step.verify.blocked",
+          "step.verify.video_broken",
           "step.verify.audio_missing",
           "step.trailers.missing",
           "step.trailers.state_locked",

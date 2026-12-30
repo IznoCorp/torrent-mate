@@ -15,11 +15,12 @@ Verifies:
 
 from __future__ import annotations
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from typer.testing import CliRunner
 
 from personalscraper.cli import app
+from personalscraper.core.event_bus import current_correlation_id
 
 runner = CliRunner()
 
@@ -120,3 +121,20 @@ class TestLibraryScanReturnCode:
             result = runner.invoke(app, ["library-scan"])
 
         assert result.exit_code == 0, result.output
+
+    def test_a_stop_while_its_pushes_are_sent_resets_its_id(self, test_config) -> None:
+        """A Ctrl-C at the relay's closing: the process's next work would else carry this scan's id."""
+        relay = MagicMock()
+        relay.close.side_effect = KeyboardInterrupt
+        try:
+            with (
+                patch(_DELEGATE_PATH, return_value=0),
+                patch("personalscraper.app.composition.build_app_context"),
+                patch("personalscraper.app.notifications.wiring.attach_push_relay", return_value=relay),
+            ):
+                runner.invoke(app, ["library-scan"])
+
+            relay.close.assert_called_once()
+            assert current_correlation_id.get() is None
+        finally:
+            current_correlation_id.set(None)

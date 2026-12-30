@@ -158,9 +158,56 @@ describe("the question", () => {
     expect(notesOver(closed).join(" ")).toContain("aucune autre version ne sera cherchée"); // french-ok: the rendered words
   });
 
+  it.each([
+    [{}, true], [{ episodes: ["S01E02"] }, true], [{ request: "closed" }, false], [{ request: "shared", episodes: ["S01E02"] }, false],
+  ])("asks the same of a broken video, which a relaunch may read again: %j", (more, other) => {
+    const reason = { code: "step.verify.video_broken" as const, params: { name: TITLE, release: RELEASE, episodes: [], ...more } };
+    const verbs = verbsOver({ failedReason: reason });
+    expect(verbs).toEqual(expect.arrayContaining(["audio-keep", "journey-requeue"]));
+    expect(verbs.includes("audio-replace")).toBe(other);
+    for (const words of [reasonInWords(reason), shortReasonInWords(reason)]) {
+      expect(words).toContain("vide, illisible ou coupée"); // french-ok: the rendered words
+      if ("episodes" in more) expect(words).toContain("S01E02");
+    }
+  });
+
+  it.each([[{ request: "closed" }, true], [{ request: "given_up" }, true], [{}, false], [{ request: "shared", others: 0 }, false]])(
+    "files the other episodes of a pack without its broken one: %j", (more, leave) => {
+      const params = { name: TITLE, release: RELEASE, episodes: ["S01E02"], others: 2, ...more };
+      const reason = { code: "step.verify.video_broken" as const, params };
+      const verbs = verbsOver({ failedReason: reason });
+      expect(verbs.includes("audio-leave")).toBe(leave);
+      // Where another release can be looked for, that answer files them.
+      expect(verbs.includes("audio-replace")).toBe(!("request" in more));
+      const others = i18next.t("reasons.step.verify.video_brokenOthers");
+      expect(reasonInWords(reason).includes(others)).toBe(params.others > 0);
+    });
+
+  it.each([[[]], [["S01E02"]]])("says that a part of the file is empty, in place of the plain words: %j", (episodes) => {
+    const reason = { code: "step.verify.video_broken" as const, params: { name: TITLE, release: RELEASE, episodes, cause: "empty_part" } };
+    for (const words of [reasonInWords(reason), shortReasonInWords(reason)]) expect(words).toContain("une partie de ce fichier est vide"); // french-ok: the rendered words
+  });
+
   it("offers nothing to an account that may not answer", () => {
     world.rights = false;
     expect(verbsOver()).not.toContain("audio-keep");
+  });
+
+  it.each([
+    [{}, "video_brokenHeldAgain", true, false],
+    [{ request: "closed" }, "video_brokenHeldNoOther", false, false],
+    [{ request: "closed", episodes: ["S01E02"], others: 2 }, "video_brokenHeldNoOther", false, true],
+  ])("never offers to keep a broken video whose work the library holds, and says why: %j", (more, way, other, leave) => {
+    const params = { name: TITLE, release: RELEASE, episodes: [] as string[], held: "library", ...more };
+    const reason = { code: "step.verify.video_broken" as const, params };
+    const verbs = verbsOver({ failedReason: reason });
+    expect(verbs).toContain("journey-requeue");
+    expect(["audio-keep", "audio-replace", "audio-leave"].map((verb) => verbs.includes(verb))).toEqual([false, other, leave]);
+    const said = reasonInWords(reason);
+    expect(said).toContain(i18next.t(`reasons.step.verify.${way}`));
+    expect(said).toContain("n'en prend jamais la place"); // french-ok: the rendered words
+    expect(said.includes("S01E02")).toBe(params.episodes.length > 0);
+    expect(said.includes(i18next.t("reasons.step.verify.video_brokenOthers"))).toBe(leave);
   });
 
   it("leads the card's own panel to the journey the choice is made in", () => {
@@ -175,6 +222,13 @@ describe("the answer", () => {
     await tap("audio-keep");
     expect(world.sent).toEqual([["POST", "/api/v1/acquisition/journeys/journey-41/audio", { answer: "keep" }]]);
     expect(world.toasts).toEqual([i18next.t("verbs.audio.keepAsked")]);
+    expect(world.watched).toBe(1);
+  });
+
+  it("files the other episodes of a pack at once", async () => {
+    await tap("audio-leave");
+    expect(world.sent).toEqual([["POST", "/api/v1/acquisition/journeys/journey-41/audio", { answer: "leave" }]]);
+    expect(world.toasts).toEqual([i18next.t("verbs.audio.leaveAsked")]);
     expect(world.watched).toBe(1);
   });
 

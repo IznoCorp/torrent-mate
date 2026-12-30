@@ -360,7 +360,15 @@ class EngineKernels:
     def _audio(self) -> AudioCheck:
         """The check of what the received files hold against the audio asked."""
         store = getattr(self.acquire, "store", None)
-        return AudioCheck(self.config, store, self.filings, self.destruction, self.event_bus, self.ask_search)
+        return AudioCheck(
+            self.config, store, self.filings, self.destruction, self.event_bus, self.ask_search, self._replacing
+        )
+
+    def _replacing(self, folder: Path) -> frozenset[Path]:
+        """The videos of a staged folder its filing would put in the place of library ones, by path below it."""
+        from personalscraper.dispatch.run import replacing_library_videos  # noqa: PLC0415 — the engine loads lazily
+
+        return replacing_library_videos(folder, self.settings, self.config, event_bus=self.event_bus)
 
     def by_rung(self) -> dict[Rung, RungKernel]:
         """The kernel of each rung the engine runs.
@@ -1918,11 +1926,13 @@ class EngineKernels:
             RungSuperseded: A release chosen later holds the medium's place: nothing was filed.
         """
         from personalscraper.app.store.filing_board import AppFilingBoard  # noqa: PLC0415 — the engine loads lazily
+        from personalscraper.core.video_length import each_length_read_once  # noqa: PLC0415 — idem
         from personalscraper.dispatch.copy_hold import files_copied  # noqa: PLC0415 — idem
         from personalscraper.dispatch.filing_progress import reporting_filings  # noqa: PLC0415 — idem
 
         staged = {} if medium is None else files_copied(medium)
-        with reporting_filings(AppFilingBoard(self.config.app_db_path, tunnel.id)):
+        # What is judged here and what the filing judges next go by one reading of each length.
+        with reporting_filings(AppFilingBoard(self.config.app_db_path, tunnel.id)), each_length_read_once():
             filed = self._file(tunnel, medium)
         self._drop_cut_copies({} if medium is None else {r: f for r, f in staged.items() if not (medium / r).exists()})
         return filed

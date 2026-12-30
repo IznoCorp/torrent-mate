@@ -160,6 +160,26 @@ class TorrentInspector(Protocol):
 
 
 @runtime_checkable
+class WholeFilesReader(Protocol):
+    """Capability — list the files of a torrent the client says it holds whole, with the size it gives each.
+
+    Lets the ingest tell a file cut on the disk since. Composed by
+    :class:`~personalscraper.api.torrent.qbittorrent.QBitClient`; a client that omits it concludes nothing.
+    """
+
+    def whole_files(self, info_hash: str) -> list[tuple[str, int]]:
+        """Return the files asked for and wholly downloaded.
+
+        Args:
+            info_hash: The torrent's info hash.
+
+        Returns:
+            Each one's path under the torrent's save path, and its size.
+        """
+        ...
+
+
+@runtime_checkable
 class AuthenticatedClient(Protocol):
     """Capability — establish an authenticated session against the client.
 
