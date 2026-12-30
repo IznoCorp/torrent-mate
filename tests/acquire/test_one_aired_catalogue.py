@@ -205,3 +205,18 @@ def test_an_ended_show_that_comes_back_is_seen_by_every_caller_at_once(
     _detect(store, BACK)
 
     assert _answers(tmp_path, store, fid, ref, "tvdb") == _BACK
+
+
+@pytest.mark.parametrize("answer", [("Continuing", {}), ("Continuing", {1: [(1, PAST)]})], ids=["empty", "shortened"])
+def test_a_refresh_never_takes_from_the_follows_what_the_detection_read(
+    tmp_path: Path, store: ConcreteAcquireStore, answer: Reading
+) -> None:
+    """The library's refresh writes the list the engine reads: a provider's short answer erases nothing."""
+    ref = MediaRef(tvdb_id=468000)
+    fid = store.follow.add(FollowedSeries(media_ref=ref, title="Show", added_at=1))
+    _detect(store, RUNNING)
+    before = _answers(tmp_path, store, fid, ref, "tvdb")
+
+    _refresh(tmp_path, ref, answer, 2_000_000_000 + 86_400)
+
+    assert _answers(tmp_path, store, fid, ref, "tvdb") == before

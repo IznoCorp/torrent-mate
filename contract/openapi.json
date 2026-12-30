@@ -3123,7 +3123,7 @@
             "$ref": "#/components/responses/Problem"
           },
           "409": {
-            "description": "refused: `acquisition.season_unknown` on a one-off request of a show whose episode list is not known yet — neither the library's aired catalogue nor an aired cache lists it, so nothing is asked for and `absorbedCount` is never answered 0, an open season included; or `follow.ambiguous`",
+            "description": "refused: `acquisition.season_unknown` on a one-off request of a show whose episode list is not known yet — the aired catalogue has never read it, so nothing is asked for and `absorbedCount` is never answered 0, an open season included; or `follow.ambiguous`",
             "content": {
               "application/json": {
                 "schema": {

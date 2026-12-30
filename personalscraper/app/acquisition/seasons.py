@@ -23,9 +23,8 @@ screen left open offers it still: written again, the season would be searched an
 a season a journey carries answers ``reused``; one of a season the library holds whole answers a count of 0 and no
 request. Neither writes anything.
 
-``absorbedCount`` counts the season's AIRED episodes the library does not hold (B-380), from the
-follow's aired cache, or for a request from the library's aired catalogue — not the rows absorbed.
-A request whose show neither that catalogue nor an aired cache knows is refused
+``absorbedCount`` counts the season's AIRED episodes the library does not hold (B-380), from the one
+aired catalogue — not the rows absorbed. A show that catalogue never read is refused
 ``409 acquisition.season_unknown``, a ``reused`` ask included, never answered 0.
 """
 
