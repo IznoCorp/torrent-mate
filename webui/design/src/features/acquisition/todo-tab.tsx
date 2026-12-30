@@ -18,18 +18,17 @@ import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { actOffered, offeredFeet } from "./act-rights";
-import { isOwn } from "../../lib/rights";
 import { askedOnce, requestDropFoot } from "./request-drop";
 import { episodeSetAsideFoot } from "./episode-set-aside";
 import { useRights } from "../../lib/account";
 import { blockDoor, lostSeedCardMarkup, mediumCardMarkup, onSchedule, outageCardMarkup, plexFoundNothing, plexNoSection, plexTitleSuspect, triggerHoldCardMarkup } from "./card-markup";
 import { closureFoot } from "./closure-markup";
-import { lostSeedCards, outageCards, setAsideCards, todoCards, ladderIdOf } from "../../lib/arrival-slots";
+import { setAsideCards, ladderIdOf } from "../../lib/arrival-slots";
 import { causeOf, opensProfile, orderTodo, orderTodoItems, todoMarks } from "./todo-order";
 import { TODO_SEARCH_KEY, TodoPills, todoFilterInForce, todoSortInForce } from "./todo-pills";
 import { useResumedMessage } from "./resumed";
 import { useGrabNextSearch, useTriggerOff } from "./queries";
-import { triggerHolds } from "./trigger-wait";
+import { todoList } from "./todo-list";
 import { IndexedRows } from "../../ui/indexed-rows";
 import { Disclosure } from "../../ui/disclosure";
 import { STAGED_MEDIUM, carriedMedium, useAcquisitionQueue, useStaging } from "../../lib/queue";
@@ -88,14 +87,12 @@ export function TodoTab(): ReactElement {
       </>
     );
   }
-  const blocked = queue ? todoCards(queue, (card) => isOwn(card, rights)) : [];
+  // WHAT THE TAB HOLDS, the one list its badge, its filter's counts and the bar's badge count (`todo-list.ts`).
+  const { cards: blocked, outages, holds, lost } = todoList(queue, rights, off);
   // A TRACKER THAT DOES NOT ANSWER IS ONE CARD (ruling A of 2026-12-10), ordered and filtered with the rest;
   // the media its outage holds stay in « En cours », the reason on their card.
-  const outages = queue ? outageCards(queue) : [];
   // THE TRIGGER OFF HOLDING DOWNLOADS IS ONE CARD (row 403), as an outage is; its downloads stay in « En cours ».
-  const holds = triggerHolds(queue, off);
   // A TORRENT WHOSE FILES LEFT THE DISK while it was owed: its card says it, and nothing is removed for him.
-  const lost = queue ? lostSeedCards(queue) : [];
   const filter = todoFilterInForce(state);
   const drawn = orderTodoItems(blocked, outages, filter, todoSortInForce(state), String(state[TODO_SEARCH_KEY] ?? ""),
     holds, lost);

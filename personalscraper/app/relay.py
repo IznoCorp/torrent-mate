@@ -37,6 +37,10 @@ READ_BLOCK_MS = 5000
 SOCKET_TIMEOUT = READ_BLOCK_MS / 1000 + 5.0
 
 
+#: Where an empty stream stands: the id before any entry's.
+EMPTY_STREAM_ID = "0-0"
+
+
 class Broadcaster(Protocol):
     """What the live loop hands each entry to: v1's registry, which filters it per socket."""
 
@@ -187,7 +191,7 @@ async def last_entry_id(redis_pool: aioredis.Redis, stream_key: str) -> str | No
     except Exception:  # noqa: BLE001 — best-effort, as the replay is
         logger.warning("redis_head_read_failed", stream_key=stream_key)
         return None
-    return newest[0][0] if newest else "0-0"
+    return newest[0][0] if newest else EMPTY_STREAM_ID
 
 
 async def replay_events(
@@ -229,6 +233,32 @@ async def replay_events(
         except (KeyError, ValueError, TypeError) as exc:
             logger.warning("relay_entry_skipped", entry_id=entry_id, error=str(exc))
     return messages
+
+
+async def cursor_is_lost(redis_pool: aioredis.Redis, stream_key: str, last_id: str) -> bool:
+    """Say whether what came after a client's cursor can no longer be replayed whole.
+
+    The stream keeps its newest entries alone: a cursor older than the oldest one kept missed
+    those trimmed since. Asked AFTER the replay was read, so that a trim in between is seen.
+
+    Args:
+        redis_pool: An async Redis client.
+        stream_key: The Redis Stream key.
+        last_id: The last stream entry id the client saw.
+
+    Returns:
+        ``True`` when the cursor lies outside the stream kept (trimmed past it, emptied, or
+        remade by a Redis that lost it), is no stream id, or when Redis cannot be read.
+    """
+    try:
+        oldest = cast("list[tuple[str, dict[str, str]]]", await redis_pool.xrange(stream_key, count=1))
+        newest = cast("list[tuple[str, dict[str, str]]]", await redis_pool.xrevrange(stream_key, count=1))
+        if not oldest or not newest:
+            return last_id != EMPTY_STREAM_ID
+        return not (_stream_id_le(oldest[0][0], last_id) and _stream_id_le(last_id, newest[0][0]))
+    except Exception:  # noqa: BLE001 — an unread stream is one whose gap cannot be told
+        logger.warning("redis_gap_read_failed", stream_key=stream_key)
+        return True
 
 
 def _stream_id_le(a: str, b: str) -> bool:

@@ -364,6 +364,56 @@ def test_the_hello_names_where_the_stream_stands(relay: _Relay) -> None:
         assert socket.receive_json()["id"] == missed
 
 
+def test_a_cursor_the_stream_no_longer_holds_is_said_a_gap(relay: _Relay) -> None:
+    """The entries after it were trimmed: the hello says so, and what is kept is still replayed."""
+    _, token = relay.sign_in()
+    cursor = relay.publish(_grab())
+    relay.publish(_grab())
+    kept = [relay.publish(_grab()) for _ in range(2)]
+    relay._stream.xtrim(relay.config.web.stream_key, maxlen=2, approximate=False)
+
+    with relay.socket(token, query=f"?last_id={cursor}") as socket:
+        assert socket.receive_json()["data"] == {
+            "build_commit": BUILD_INFO.commit,
+            "last_id": kept[-1],
+            "gap": True,
+        }
+        assert [socket.receive_json()["id"] for _ in kept] == kept
+
+
+@pytest.mark.parametrize("cursor", ["9999999999999-0", "not-an-id"])
+def test_a_cursor_past_the_stream_or_unreadable_is_a_gap(relay: _Relay, cursor: str) -> None:
+    """A Redis that lost its stream begins another: the client's cursor is ahead of all it holds."""
+    _, token = relay.sign_in()
+    relay.publish(_grab())
+
+    with relay.socket(token, query=f"?last_id={cursor}") as socket:
+        assert socket.receive_json()["data"]["gap"] is True
+
+
+def test_a_cursor_over_an_emptied_stream_is_a_gap(relay: _Relay) -> None:
+    """Redis restarted with nothing kept."""
+    _, token = relay.sign_in()
+
+    with relay.socket(token, query="?last_id=1700000000000-0") as socket:
+        assert socket.receive_json()["data"]["gap"] is True
+
+
+def test_events_dropped_are_said_to_every_account_live_and_replayed(relay: _Relay) -> None:
+    """``ws.gap`` names nothing, so no right filters it; an entry a publisher wrote after Redis came back."""
+    _, token = relay.sign_in()
+    cursor = relay.publish(_grab())
+    fields = {"envelope": json.dumps({"_type": "ws.gap", "data": {}}), "type": "ws.gap", "origin": "web:1"}
+    with relay.socket(token) as socket:
+        _hello(socket)
+        said = str(relay._stream.xadd(relay.config.web.stream_key, fields))  # type: ignore[arg-type]
+        assert socket.receive_json() == {"id": said, "type": "ws.gap", "data": {}}
+
+    with relay.socket(token, query=f"?last_id={cursor}") as socket:
+        _hello(socket)
+        assert socket.receive_json() == {"id": said, "type": "ws.gap", "data": {}}
+
+
 def test_what_lands_before_the_socket_is_registered_still_reaches_it(
     relay: _Relay, monkeypatch: pytest.MonkeyPatch
 ) -> None:

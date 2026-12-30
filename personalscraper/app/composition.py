@@ -28,6 +28,7 @@ from personalscraper.app.accounts.sessions import SessionService
 from personalscraper.app.accounts.sign_in_notice import SignInNotifier
 from personalscraper.app.accounts.token_vault import MalformedTokenKey, TokenVault
 from personalscraper.app.build_info import BUILD_INFO
+from personalscraper.app.configuration.events import ConfigurationChanged
 from personalscraper.app.configuration.restart import BootProcess, record_boot
 from personalscraper.app.idempotency.service import IdempotencyService, fingerprint_key_path, load_or_make_key
 from personalscraper.app.notifications.devices import PushDevices
@@ -616,8 +617,10 @@ class LazyProviders:
             return self._registry
 
 
-def record_configuration_boot(config: Config, process: BootProcess, *, config_dir: Path) -> None:
-    """Write what a long-running process loaded as it started, in the environment's ``app.db``.
+def record_configuration_boot(config: Config, process: BootProcess, *, config_dir: Path, event_bus: EventBus) -> None:
+    """Write what a long-running process loaded as it started, in the environment's ``app.db``, and say it started.
+
+    A screen left open says a restart is owed until it hears that it was made.
 
     Fail-soft: the row only says whether a restart is owed, so failing to write it stops no boot.
 
@@ -625,6 +628,7 @@ def record_configuration_boot(config: Config, process: BootProcess, *, config_di
         config: The loaded configuration, which names the ``app`` store.
         process: The process starting.
         config_dir: The directory it booted with.
+        event_bus: Where ``ConfigurationChanged`` is published once the row is written.
     """
     try:
         store = build_app_store(config)
@@ -632,6 +636,7 @@ def record_configuration_boot(config: Config, process: BootProcess, *, config_di
             record_boot(store.boots, process, config_dir=config_dir, env_path=env_file_path())
         finally:
             store.close()
+        event_bus.emit(ConfigurationChanged())
     except Exception:  # visibility only
         log.warning("configuration_boot_not_recorded", process=process.value, exc_info=True)
 
@@ -773,7 +778,9 @@ def build_app_services(
         acquisition=acquisition,
         tunnels=tunnels,
         trackers=trackers,
-        notifications=NotificationServices(devices=PushDevices(app_store, config.push.fcm.web, sessions)),
+        notifications=NotificationServices(
+            devices=PushDevices(app_store, config.push.fcm.web, sessions, bus=event_bus)
+        ),
         system=_build_system_services(config, app_store, runs, plex_token_set=bool(settings.plex_token)),
         configuration=_build_configuration_services(config, app_store, event_bus, trackers.cross_seed),
         acts=HandActs(
@@ -959,7 +966,9 @@ def _build_configuration_services(
             restart_owed=restart.owed,
             cross_seeds=cross_seeds,
         ),
-        secrets=ConfigurationSecrets(example_path=_ENV_EXAMPLE, env_path=env_path, restart_owed=restart.owed),
+        secrets=ConfigurationSecrets(
+            example_path=_ENV_EXAMPLE, env_path=env_path, event_bus=event_bus, restart_owed=restart.owed
+        ),
         restart=restart,
     )
 

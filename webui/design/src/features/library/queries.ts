@@ -252,6 +252,7 @@ export function installLibraryDelete(queryClient: QueryClient): void {
       void queryClient.invalidateQueries({ queryKey: ["/api/v1/library/index"] });
       if (!isDeletionRefused(refusal)) {
         void queryClient.invalidateQueries({ queryKey: ["/api/v1/media"] });
+        void queryClient.invalidateQueries({ queryKey: ["/api/v1/media/seasons"] });
         void queryClient.invalidateQueries({ queryKey: ["/api/v1/library/membership"] });
         void queryClient.invalidateQueries({ queryKey: libraryIncompleteQuery.queryKey });
       }
@@ -301,6 +302,7 @@ export function installLibraryDelete(queryClient: QueryClient): void {
       queryKey: ["/api/v1/media"],
       predicate: (query) => !isFilesOf(queryClient, query, gone),
     });
+    void queryClient.invalidateQueries({ queryKey: ["/api/v1/media/seasons"] });
     // AND WHAT THE LIBRARY SAYS IT HOLDS is REMOVED, not merely marked
     // stale: a producer reads the cache synchronously and would still see
     // the answer from before, so every panel opened about a removed title

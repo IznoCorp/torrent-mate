@@ -25,6 +25,7 @@ export type RelayEvent = {
 type EventListener = (event: RelayEvent) => void;
 
 const listeners = new Set<EventListener>();
+const gapListeners = new Set<() => void>();
 
 /** How far this client has got, and what a reconnect asks to resume from. */
 let cursor: string | null = null;
@@ -100,6 +101,24 @@ export function subscribeToEvents(listener: EventListener): () => void {
   return () => {
     listeners.delete(listener);
   };
+}
+
+/**
+ * Subscribes to the gaps: events were lost, and no replay will bring them.
+ *
+ * @param listener What to call for each one said.
+ * @returns The unsubscribe.
+ */
+export function subscribeToGaps(listener: () => void): () => void {
+  gapListeners.add(listener);
+  return () => {
+    gapListeners.delete(listener);
+  };
+}
+
+/** Tells everyone listening that events were lost: what they would have refreshed is stale, and nothing names it. */
+export function announceGap(): void {
+  for (const listener of [...gapListeners]) listener();
 }
 
 /**

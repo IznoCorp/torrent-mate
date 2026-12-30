@@ -14,7 +14,8 @@ import type { Schemas } from "../../lib/contract-schemas";
 import type { ActOutcome, AddOutcome, Follow } from "./types";
 import { queueKey, useAcquisitionQueue, type AcquisitionQueue } from "../../lib/queue";
 import { store, useUiState } from "../../lib/store-access";
-import { drawnFor, lostSeedCards, outageCards, todoCards } from "../../lib/arrival-slots";
+import { drawnFor } from "../../lib/arrival-slots";
+import { todoCount } from "./todo-list";
 import { fillFollowedTitlesDoor, fillSearchScheduledDoor, fillStopFollowDoor } from "../../lib/shell-doors";
 import { scheduleInWords } from "../../lib/setting-words";
 import { unreadIn } from "../../lib/unread";
@@ -22,7 +23,7 @@ import { sentIdentity } from "./sent-identity";
 import { followKeptAdds } from "./kept-adds";
 import { followReserve } from "./reserve-positions";
 import { recommendationSourcesQuery } from "../../lib/recommendation-sources";
-import { PIPELINE_STATUS_KEY, triggerHolds, triggerOff, type PipelineStatus, type TriggerOff } from "./trigger-wait";
+import { PIPELINE_STATUS_KEY, triggerOff, type PipelineStatus, type TriggerOff } from "./trigger-wait";
 
 /**
  * The suggestions the discover deck draws, as a query definition.
@@ -620,10 +621,7 @@ export function acquisitionBadge(): number {
   if (!rights.holds("acquisition.todo.view")) return 0;
   // THE TRIGGER'S HOLD IS ONE CARD of it, as an outage is (row 403).
   const off = triggerOff(sharedQueryClient?.getQueryData<PipelineStatus>(PIPELINE_STATUS_KEY));
-  return queue
-    ? todoCards(queue, (card) => isOwn(card, rights)).filter((card) => isOwn(card, rights)).length + outageCards(queue).length
-      + triggerHolds(queue, off).length + lostSeedCards(queue).length
-    : 0;
+  return queue ? todoCount(queue, rights, off) : 0;
 }
 
 /**

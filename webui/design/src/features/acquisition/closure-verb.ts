@@ -14,6 +14,7 @@ import { sayWriteHeld } from "../../lib/say-write-failure";
 import { HELD, send, sharedQueryClient } from "../../lib/query-client";
 import { journeyAddress } from "../../lib/queue";
 import { idOn } from "../../lib/act-ids";
+import { onEachList } from "../../lib/card-lists";
 import type { Schemas } from "../../lib/contract-schemas";
 
 /** The queue's reads, in every world the cache holds one for. */
@@ -34,10 +35,8 @@ function takeOut(journeyId: string): [readonly unknown[], Queue | undefined][] {
   const held = sharedQueryClient?.getQueriesData<Queue>({ queryKey: QUEUE }) ?? [];
   for (const [key, queue] of held) {
     if (queue === undefined) continue;
-    sharedQueryClient?.setQueryData<Queue>(key, Object.fromEntries(Object.entries(queue).map(([name, cards]) => [
-      name,
-      Array.isArray(cards) ? cards.filter((card) => card.closure == null || card.journeyId !== journeyId) : cards,
-    ])));
+    sharedQueryClient?.setQueryData<Queue>(key, onEachList<Schemas["QueueCard"], Queue>(queue,
+      (cards) => cards.filter((card) => card.closure == null || card.journeyId !== journeyId)));
   }
   return held;
 }

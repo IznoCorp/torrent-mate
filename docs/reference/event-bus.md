@@ -90,7 +90,8 @@ Producers, by module:
 - `personalscraper.app.tunnels.events`: the tunnel service and its rung runner (`Tunnel*`), the decision, staging and
   global-lever services (`DecisionsChanged`, `StagingChanged`, `PipelineStateChanged`).
 - `personalscraper.app.system.events`: the component monitor (`ServiceStateChanged`).
-- `personalscraper.app.configuration.events`: a configuration save (`ConfigurationChanged`, the file's name only, no key
+- `personalscraper.app.configuration.events`: a configuration save, a secret set or a service started
+  (`ConfigurationChanged`, the file's name only, no key
   and no value).
 - `personalscraper.app.accounts.events`: the role and roster writes, a Plex sign-in, and what an account reads of itself in
   Profil, its sessions and its notices (`AccountRightsChanged`, `RosterChanged`, `PlexSessionOpened`, `OwnAccountMoved`).
@@ -182,7 +183,7 @@ The payload fields of every class, generated from the code:
 | `StagingChanged` | `personalscraper.app.tunnels.events` | `media_id: str` |
 | `PipelineStateChanged` | `personalscraper.app.tunnels.events` | `state: PipelineState` |
 | `ServiceStateChanged` | `personalscraper.app.system.events` | `component: str`, `kind: ComponentKind`, `state: ServiceState`, `since: float \| None`, `key_refused: bool` |
-| `ConfigurationChanged` | `personalscraper.app.configuration.events` | `file: str` |
+| `ConfigurationChanged` | `personalscraper.app.configuration.events` | `file: str \| None` |
 | `AccountRightsChanged` | `personalscraper.app.accounts.events` | `account_ids: tuple[str, ...]`, `cause: RightsChangeCause` |
 | `PlexSessionOpened` | `personalscraper.app.accounts.events` | `account_id: AccountId`, `device: str \| None` |
 | `OwnAccountMoved` | `personalscraper.app.accounts.events` | `account_ids: tuple[str, ...]` |
@@ -299,7 +300,9 @@ The interface opens `/api/v1/events` (`http_v1/routes/events.py`); the one proto
    tell a sign-out from a network failure.
 3. The first message is `{"type": "ws.hello", "data": {"build_commit": …, "last_id": …}}`: the commit the server booted
    with (the interface compares it with its own build and updates itself on a difference) and the stream's newest entry. A
-   client holding no cursor adopts that `last_id`, so a reconnection before any event still reads the gap.
+   client holding no cursor adopts that `last_id`, so a reconnection before any event still reads the gap. The hello
+   carries `"gap": true` when the client's `?last_id=` lies outside the entries the stream keeps, or the stream cannot be
+   read: the replay is not all that was missed, so the interface reads everything again.
 4. The entries after the client's `?last_id=` (an exclusive lower bound, a stream id) are replayed under the same rights as
    live delivery, then live events follow, each as `{"id": <stream id>, "type": …, "data": …}`.
 5. A `{"type": "ws.ping"}` is sent at a fixed interval to every socket whose session lives; a socket whose session has
@@ -307,6 +310,10 @@ The interface opens `/api/v1/events` (`http_v1/routes/events.py`); the one proto
    and ignored.
 6. A page may close at any moment, under the accept, a send or a close: its socket ends there, logged at debug, and is no
    error. Any other failure leaves the route and is logged as one.
+
+A publisher that dropped events (Redis down, its queue full) writes one entry of type `ws.gap`, with no data, as soon as
+Redis takes entries again. It is no bus event: every signed-in socket receives it, live or replayed, and the interface
+reads everything again.
 
 An event reaches an account only if its type is mapped to a right the account holds, or to a list of accounts it is on
 (`http_v1/event_rights.py`); a type with no mapping reaches nobody. Rights are checked again at every delivery, so a right

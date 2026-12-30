@@ -68,7 +68,8 @@ export function heldOverTotal(held: number, total: number | null | undefined): s
  */
 export function seasonsQuery(provider: string, identifier: string, kind?: MediaKind | null) {
   return {
-    queryKey: ["/api/v1/media", provider, identifier, kind ?? null, "seasons"] as const,
+    // ITS OWN ADDRESS, never a child of the sheet's: a figure that moves asks it alone (`features/media/live.ts`).
+    queryKey: ["/api/v1/media/seasons", provider, identifier, kind ?? null] as const,
     queryFn: async (): Promise<SeasonsAnswer> => {
       const answered = await read<Record<string, unknown>>(
         mediaReadPath({ provider, id: identifier, ...(kind ? { kind } : {}) }, "seasons"));

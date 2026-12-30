@@ -12,7 +12,8 @@ const QUEUE = "/api/v1/acquisition/to-handle";
 // The three reads that count a show's episodes held, on their way and missing.
 const FOLLOWS = "/api/v1/acquisition/followed";
 const INCOMPLETE = "/api/v1/library/incomplete";
-const SHEETS = "/api/v1/media";
+const SHEETS = "/api/v1/media/seasons";
+const DISKS = "/api/v1/maintenance/disks";
 
 const asked: string[] = [];
 installLiveUpdates({
@@ -48,7 +49,7 @@ describe("the events of a download client and its trackers", () => {
   // the follows, on « Incomplets » and on the sheet.
   it("TorrentRemoved moves the entries, what was owed, each tracker's summary and the show's figures", () => {
     expect(refreshedBy("TorrentRemoved"))
-      .toEqual([DOWNLOADS, MEDIA_CROSS_SEED, OBLIGATIONS, TRACKERS, FOLLOWS, INCOMPLETE, SHEETS].sort());
+      .toEqual([DOWNLOADS, MEDIA_CROSS_SEED, OBLIGATIONS, TRACKERS, FOLLOWS, INCOMPLETE, SHEETS, DISKS].sort());
   });
 
   it("DownloadRates moves the entries alone", () => {

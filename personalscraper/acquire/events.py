@@ -791,8 +791,8 @@ class DownloadRates(Event):
     """The torrents moving bytes at one watcher poll, batched (K5 E10, DESIGN O-16 A).
 
     Emitted by the supervisor's watcher cycle from the listings its poll already made: no client
-    call is added for it. It carries only the entries with a non-zero rate, so a poll that saw
-    none emits nothing and an idle client is silent. One event per poll, never one per torrent.
+    call is added for it. It carries only the entries with a non-zero rate: the first poll that
+    sees none says so with no entry, then an idle client is silent. One event per poll, never one per torrent.
 
     Attributes:
         entries: The torrents with a non-zero download or upload rate, in the client's order.

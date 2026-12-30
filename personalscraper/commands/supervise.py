@@ -661,7 +661,12 @@ def supervise(ctx: typer.Context) -> None:
             dependencies=dependency_probes(config, registry=app_context.provider_registry, plex=plex),
         )
     )
-    record_configuration_boot(config, BootProcess.SUPERVISOR, config_dir=resolve_config_path(ctx.obj.config_override))
+    record_configuration_boot(
+        config,
+        BootProcess.SUPERVISOR,
+        config_dir=resolve_config_path(ctx.obj.config_override),
+        event_bus=app_context.event_bus,
+    )
     typer.echo(t("cli_core.supervise.started", pid=os.getpid()))
     try:
         supervisor.run(lambda: _stop_requested)

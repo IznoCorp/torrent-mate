@@ -11,6 +11,7 @@
 // optimistic half of one verb of that module, and only that module calls it.
 import type { QueryClient } from "@tanstack/react-query";
 import { epochOfDay, today } from "./clock.ts";
+import { onEachList } from "./card-lists.ts";
 import { currentRung } from "./current-rung.ts";
 import type { Schemas } from "./contract-schemas";
 
@@ -69,10 +70,7 @@ export function setAsideInQueue<Queue extends Lists>(
 ): Queue | undefined {
   const queue = queryClient.getQueryData<Queue>(key);
   if (queue === undefined) return undefined;
-  const aside = (value: unknown) => (Array.isArray(value)
-    ? (value as Card[]).map((card) => (matches(card) ? setAsideOn(card) : card))
-    : value);
-  queryClient.setQueryData<Queue>(key, Object.fromEntries(
-    Object.entries(queue).map(([name, value]) => [name, aside(value)])) as Queue);
+  queryClient.setQueryData<Queue>(key, onEachList<Card, Queue>(queue,
+    (cards) => cards.map((card) => (matches(card) ? setAsideOn(card) : card))));
   return queue;
 }

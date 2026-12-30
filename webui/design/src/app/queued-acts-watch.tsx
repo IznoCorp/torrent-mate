@@ -3,7 +3,6 @@
 // An act asked on one page ends while the reader is on another: only something mounted for the document's lifetime
 // can say it. It draws nothing; the lists are `ui/queued-acts`.
 import { useEffect, useRef } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { useAccount } from "../lib/account";
 import { endedSince, sayEnds, useQueuedActs, type QueuedAct } from "../lib/queued-acts";
 
@@ -13,15 +12,14 @@ import { endedSince, sayEnds, useQueuedActs, type QueuedAct } from "../lib/queue
  * @returns Nothing drawn.
  */
 function Watch(): null {
-  const client = useQueryClient();
   const { data } = useQueuedActs();
   const before = useRef<readonly QueuedAct[] | undefined>(undefined);
   useEffect(() => {
     if (data === undefined) return;
     const ended = endedSince(before.current, data.acts);
     before.current = data.acts;
-    sayEnds(client, ended);
-  }, [client, data]);
+    sayEnds(ended);
+  }, [data]);
   return null;
 }
 

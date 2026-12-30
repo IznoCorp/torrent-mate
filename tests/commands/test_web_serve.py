@@ -36,7 +36,7 @@ from personalscraper.conf.environment import Environment, StoreName, store_path
 from personalscraper.conf.models.config import Config
 from personalscraper.core.app_context import AppContext
 from personalscraper.core.circuit import CircuitBreakerOpened, CircuitState
-from personalscraper.core.event_bus import Event
+from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.http_v1.app import V1_PREFIX
 from personalscraper.i18n import Language
 from personalscraper.indexer.db import IndexerLockError, IndexerMigrationError
@@ -422,6 +422,7 @@ def test_serving_records_what_the_web_process_loaded(
 
     assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
     record.assert_called_once()
+    assert isinstance(record.call_args.kwargs["event_bus"], EventBus)
     assert record.call_args.args == (test_config, BootProcess.WEB)
 
 
