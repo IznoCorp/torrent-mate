@@ -376,7 +376,7 @@ def test_a_pack_among_an_episode_s_answers_is_judged_by_the_season_s_own_search(
     pack = _release(f"Test.Show.S03.{audio}.1080p.WEB.H264-GRP", "ab" * 20)
     pack = replace(pack, size=ByteSize(size * 1_000_000_000))
     registry = MagicMock()
-    registry.search.side_effect = lambda *_a, **_k: SearchOutcome(
+    registry.search_candidates.side_effect = lambda *_a, **_k: SearchOutcome(
         results=[pack], trackers_queried=1, trackers_errored=0
     )
     chain = GrabOrchestrator(
