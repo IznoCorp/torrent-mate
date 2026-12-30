@@ -1,9 +1,9 @@
 """What a release brought beside its video, and what of it may be left out of the medium.
 
-WHAT MAY BE LEFT OUT IS A SHORT CLOSED LIST (:data:`LEFT_OUT_EXTENSIONS`): a release's texts, links and images, and its
-NFO when it names no provider. Every other kind is kept, one nobody thought of first of all: listed the other way round,
-the kinds to keep left out a DVD's menus and an archive's last volumes. Of the list itself, a file stays when it is in a
-disc's structure, empty, big, or named by a file that stays.
+WHAT MAY BE LEFT OUT IS A SHORT CLOSED LIST (:data:`LEFT_OUT_EXTENSIONS`): a release's texts, links, images and fonts,
+and its NFO when it names no provider. Every other kind is kept, one nobody thought of first of all: listed the other
+way round, the kinds to keep left out a DVD's menus and an archive's last volumes. Of the list itself, a file stays
+when it is in a disc's structure, empty, big, or named by a file that stays.
 
 A file of the list goes only on the proof that it is the release's own. The ingest records each as it lands (``app.db``,
 ``brought_file``): its release, its place in it, its content and its identity on the disk. A person's file has none, a
@@ -39,8 +39,10 @@ log = get_logger("brought_files")
 
 _IMAGES: Final = frozenset({"jpg", "jpeg", "png", "gif", "bmp", "webp"})
 _TEXTS: Final = frozenset({"txt", "url", "website", "html", "htm", "lnk", "desktop", "md5", "sfv", "diz"})
+#: The fonts a release gives with its subtitles, for a computer to install: no player of the library reads them there.
+_FONTS: Final = frozenset({"ttf", "otf", "ttc", "woff", "woff2"})
 #: The only kinds of file ever left out. A kind is added here when it is seen in a release, never by exclusion.
-LEFT_OUT_EXTENSIONS: Final = _IMAGES | _TEXTS | {"nfo"}
+LEFT_OUT_EXTENSIONS: Final = _IMAGES | _TEXTS | _FONTS | {"nfo"}
 
 #: From this size on, a file is kept whatever its kind: a screenshot of a 4K film stays under it.
 NOTABLE_BYTES: Final = 32 * 1024 * 1024

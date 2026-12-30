@@ -81,6 +81,7 @@ _OTHER_THINGS: Final = frozenset(
 _ABOUT_IT: Final = _OTHER_THINGS | {
     *("video", "song", "theme", "opening", "ending", "prologue", "epilogue", "wins", "winning", "won"),
     *("oscar", "oscars", "bafta", "cesar", "critics", "critic"),
+    *("trecho", "cena", "extracto", "escena", "fragmento", "estratto", "scena", "ausschnitt", "szene"),
 }
 
 #: What a video that calls itself a trailer says when it is about one, or an imitation of one. The other words of
@@ -190,6 +191,45 @@ def same_title(one: str, other: str) -> bool:
         Whether they are.
     """
     return [token for token in _tokens(one) if _is_word(token)] == [t for t in _tokens(other) if _is_word(t)]
+
+
+def bears_a_title(title: str, titles: Sequence[str]) -> bool:
+    """Whether a video's title holds one of the medium's.
+
+    Args:
+        title: The video's title.
+        titles: The medium's.
+
+    Returns:
+        Whether it does.
+    """
+    tokens = _tokens(title)
+    own = ([token for token in _tokens(one) if _is_word(token)] for one in titles)
+    return any(next(iter(_title_spans(tokens, words)), None) is not None for words in own if words)
+
+
+def medium_named(title: str) -> str | None:
+    """Read which medium a trailer's title names: « blue planet ii » in « Blue Planet II Official Trailer 2 | BBC ».
+
+    Args:
+        title: The video's title.
+
+    Returns:
+        The first words that are neither the trailers' vocabulary nor a year, folded, up to a mark or to the word
+        « trailer »; ``None`` when there is none.
+    """
+    named: list[str] = []
+    for token in (*_tokens(title), "|"):
+        ends = token in _SEPARATORS or token == ":" or any(mark in token for mark in _CALLS_ITSELF)
+        if not ends:
+            named.append(token)
+            continue
+        while named and (named[-1] in _PLAIN_WORDS or _YEAR.fullmatch(named[-1])):
+            named.pop()
+        if any(word not in _PLAIN_WORDS and _is_word(word) for word in named):
+            return " ".join(named)
+        named = []
+    return None
 
 
 def is_the_trailer(
