@@ -9421,6 +9421,8 @@ export interface operations {
                     destination: string;
                     /** @description the journey said to be no medium: while other journeys use the folder, its own files go alone, under its release's name, and it ends alone. Left out or null, the whole folder goes; refused `library.folders_changed` while several journeys use the folder, when the one named uses it no more, or when no file is surely its own */
                     journeyId?: string | null;
+                    /** @description every journey of the folder, as `readStagedMediaCopies` names them: the folder is said whole to be no medium, and goes whole; refused `library.folders_changed` when they are not exactly those that use it */
+                    journeys?: string[] | null;
                 };
             };
         };

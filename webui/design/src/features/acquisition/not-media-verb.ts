@@ -28,7 +28,7 @@ import { STAGED_MEDIUM, carriedMedium, heldMediaIdOf, stagedMediaAddress, staged
 import { store } from "../../lib/store-access";
 import { heldCards, searchesOn } from "./abandon-verb";
 import { JOURNEY_ID, carriedId, idOn } from "../../lib/act-ids";
-import { sharedFolderQuery, type FolderPart } from "../../lib/staged-removal";
+import { sharedFolderQuery, type FolderPart, type SharedFolder } from "../../lib/staged-removal";
 import { DECISIONS_KEY } from "../../lib/decision-resolution";
 import { CHOICES_STAND, registerProducer, type PanelBlock, type PanelDescriptor } from "../../ui/panel/contract";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -56,26 +56,26 @@ async function readAgain(): Promise<void> {
 }
 
 /**
- * The journeys that share a staged folder, as the choice read them.
+ * A staged folder several journeys share, as the choice read it.
  *
  * @param mediaId The staged medium.
- * @returns Them; none for a folder of one.
+ * @returns It; undefined for a folder of one journey.
  */
-function partsOf(mediaId: string): FolderPart[] {
-  const read = sharedQueryClient?.getQueryData<{ parts?: FolderPart[] }>(sharedFolderQuery(mediaId).queryKey);
-  return read?.parts ?? [];
+function sharedOf(mediaId: string): SharedFolder | undefined {
+  const read = sharedQueryClient?.getQueryData<SharedFolder>(sharedFolderQuery(mediaId).queryKey);
+  return read?.journeys?.length ? read : undefined;
 }
 
 /**
- * What the choice offers: the destinations, or, where several journeys share the folder, each of them with its own.
+ * What the choice offers: the destinations; where several journeys share the folder, those of each, then of them all.
  *
- * @param parts The journeys.
+ * @param shared The folder they share; undefined for a folder of one.
  * @param destinations Builds the actions, for one journey or for the folder.
  * @returns The blocks.
  */
-function choices(parts: FolderPart[], destinations: (part: FolderPart | null) => PanelBlock): PanelBlock[] {
-  if (parts.length === 0) return [destinations(null)];
-  return parts.flatMap((part): PanelBlock[] => [
+function choices(shared: SharedFolder | undefined, destinations: (part: FolderPart | null) => PanelBlock): PanelBlock[] {
+  if (shared === undefined) return [destinations(null)];
+  const each = shared.parts.flatMap((part): PanelBlock[] => [
     { type: "note", text: part.label },
     ...(part.staying.length === 0 ? [] : [{
       type: "note" as const,
@@ -83,6 +83,7 @@ function choices(parts: FolderPart[], destinations: (part: FolderPart | null) =>
     }]),
     destinations(part),
   ]);
+  return [...each, { type: "note", text: i18next.t("panels.notMedia.whole", { label: shared.label }) }, destinations(null)];
 }
 
 /**
@@ -98,12 +99,12 @@ function choicePanel(subject?: string): PanelDescriptor | null {
   const mediaId = subject.slice(0, at);
   const folder = subject.slice(at + SEPARATOR.length);
   const goesOn = heldCards().some((card) => card.mediaId === mediaId && searchesOn(card));
-  const parts = partsOf(mediaId);
+  const shared = sharedOf(mediaId);
   return {
     title: i18next.t("panels.notMedia.title"),
-    meta: i18next.t(`panels.notMedia.${parts.length === 0 ? "meta" : "metaShared"}`, { folder: folderTitle(folder) })
+    meta: i18next.t(`panels.notMedia.${shared === undefined ? "meta" : "metaShared"}`, { folder: folderTitle(folder) })
       + (goesOn ? i18next.t("verbs.acquisition.abandon.bodyFollow") : ""),
-    blocs: choices(parts, (part) => ({
+    blocs: choices(shared, (part) => ({
       type: "actions",
       actions: offered.map((destination) => ({
         text: destination.name,
@@ -149,9 +150,12 @@ function refuseUnnamed(): void {
  */
 async function reclassify(folder: string, destination: string, mediaId: string, journeyId: string | null): Promise<void> {
   // ONE SEASON OF THE FOLDER IS NAMED BY WHAT IT IS, never by the folder the others stay in.
-  const title = partsOf(mediaId).find((one) => one.journeyId === journeyId)?.label ?? folderTitle(folder);
+  const shared = sharedOf(mediaId);
+  const title = shared?.parts.find((one) => one.journeyId === journeyId)?.label ?? folderTitle(folder);
+  // THE WHOLE OF A SHARED FOLDER is asked with every journey it was shown to hold.
+  const named = journeyId === null ? (shared === undefined ? {} : { journeys: shared.journeys }) : { journeyId };
   const path = stagedMediaAddress(mediaId, "reclassify");
-  const sent = await sendVerb<{ destination?: string; mediaId?: string }>("POST", path, journeyId === null ? { destination } : { destination, journeyId });
+  const sent = await sendVerb<{ destination?: string; mediaId?: string }>("POST", path, { destination, ...named });
   // HELD: the outbox keeps the filing, the folder has not moved, and there is nothing to undo yet.
   if (sent.kind === "held") return void toast?.show({ message: i18next.t("verbs.acquisition.held") });
   if (sent.kind === "refused") return void toast?.show({ message: refusalWords(sent.failure, "verbs.acquisition.refused") });

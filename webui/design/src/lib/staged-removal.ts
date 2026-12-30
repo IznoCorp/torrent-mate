@@ -87,29 +87,32 @@ export function absentWords(failure: RequestFailure, title: string): string | un
 /** One journey of a staged folder others use: what its own files are, as a person names them. */
 export type FolderPart = { journeyId: string; label: string; staying: string[] };
 
+/** A staged folder several journeys share: what it is said to be, all of them, and those with files of their own. */
+export type SharedFolder = { label: string; journeys: string[]; parts: FolderPart[] };
+
 /**
  * The read of a staged folder shared by several journeys: each with its own files.
  *
  * WHAT CANNOT BE READ IS NOT SHARED FOR THIS READ: the server refuses an act that names none of several journeys.
  *
  * @param mediaId The staged medium; null where none is named.
- * @returns The query: the whole folder's label and its journeys; no journey for a folder of one.
+ * @returns The query: the folder's label, every journey of it, and those with files of their own; none for a folder of one.
  */
 export function sharedFolderQuery(mediaId: string | null) {
   return {
     queryKey: ["/api/v1/staging/media", mediaId, "shared"],
     enabled: mediaId !== null,
-    queryFn: async (): Promise<{ label: string; parts: FolderPart[] }> => {
+    queryFn: async (): Promise<SharedFolder> => {
       const whole = mediaId === null ? { failed: true as const } : await readStagedFolder(mediaId);
       const journeys = "folder" in whole ? whole.folder.journeys ?? [] : [];
-      if (mediaId === null || !("folder" in whole) || journeys.length < 2) return { label: "", parts: [] };
+      if (mediaId === null || !("folder" in whole) || journeys.length < 2) return { label: "", journeys: [], parts: [] };
       const parts = await Promise.all(journeys.map(async (journeyId): Promise<FolderPart[]> => {
         const own = await readStagedFolder(mediaId, journeyId);
         // ONE WITH NO FILE SURELY ITS OWN has nothing to file: it is not offered.
         return "folder" in own && own.folder.videos?.length
           ? [{ journeyId, label: own.folder.label, staying: own.folder.staying ?? [] }] : [];
       }));
-      return { label: whole.folder.label, parts: parts.flat() };
+      return { label: whole.folder.label, journeys, parts: parts.flat() };
     },
   };
 }

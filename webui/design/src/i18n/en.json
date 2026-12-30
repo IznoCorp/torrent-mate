@@ -4883,7 +4883,8 @@
     "notMedia": {
       "title": "This is not a title",
       "meta": "Where should “{{folder}}” be shelved? It leaves the acquisitions.",
-      "metaShared": "Several seasons or episodes share “{{folder}}”: choose where to file what is not a medium. The rest keeps its place and goes on."
+      "whole": "The whole folder: {{label}}",
+      "metaShared": "Several seasons or episodes share “{{folder}}”: choose where to file what is not a medium. Choosing one season leaves the rest in place."
     },
     "standby": {
       "title": "New-release detection",

@@ -363,11 +363,13 @@ class ReclassifyAsk(ContractModel):
     Attributes:
         destination: The label of a destination ``readStagingDestinations`` lists.
         journey_id: The journey said to be no medium: while others use the folder, its own files go alone. Left out,
-            the folder goes whole, and is refused while several journeys use it.
+            the folder goes whole, and is refused while several journeys use it unless they are all named.
+        journeys: Every journey of the folder, as ``readStagedMediaCopies`` named them: it goes whole.
     """
 
     destination: str
     journey_id: str | None = None
+    journeys: list[str] | None = None
 
 
 class ReclassifiedModel(ContractModel):

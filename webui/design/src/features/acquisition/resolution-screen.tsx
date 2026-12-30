@@ -239,7 +239,7 @@ export function ResolutionScreen() {
               ? t("screens.resolution.settledHere")
               : t("screens.resolution.noMediaIdentified")}
           </p>}
-          {unread || corrected || !shared?.parts.length ? null : (
+          {unread || corrected || !shared?.journeys.length ? null : (
             <p className={ruleNote()} data-part="resolution/whole-folder">
               {t("screens.resolution.wholeFolder", { label: shared.label })}
             </p>

@@ -410,10 +410,12 @@ def reclassify_staged_media(
         AppNotFound: ``media.not_found``.
         AppBadRequest: ``request.invalid`` naming ``destination``.
         AppConflict: ``staging.place_taken``, ``staging.in_tunnel`` while a tunnel carrying it runs, or
-            ``library.folders_changed`` when several journeys use the folder and none that does is named.
+            ``library.folders_changed`` when several journeys use the folder and neither one nor all of them are named.
         AppForbidden: ``right.missing`` for a folder holding files of requesters the actor does not see.
     """
-    reclassified = app_services.acts.reclassify_staged(signed_in, media_id, ask.destination, ask.journey_id)
+    reclassified = app_services.acts.reclassify_staged(
+        signed_in, media_id, ask.destination, ask.journey_id, ask.journeys
+    )
     if isinstance(reclassified, QueuedAct):
         return _waits(reclassified)
     return ReclassifiedModel(ok=True, destination=reclassified.destination, media_id=reclassified.media_id)

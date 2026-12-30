@@ -248,6 +248,23 @@ def test_a_season_with_no_file_surely_its_own_is_refused(show: _Shared) -> None:
     assert show.journey(4).state is TunnelState.BLOCKED
 
 
+@pytest.mark.parametrize("named", [("season-4",), ("season-4", "season-5")], ids=["one is missing", "both"])
+def test_the_whole_folder_leaves_when_every_season_is_named(show: _Shared, named: tuple[str, ...]) -> None:
+    """The person was shown both: it goes with both. A season it was not shown to hold keeps it."""
+    held, whole = show.files(), len(named) == 2
+    ask = {"destination": show.destination, "journeys": named}
+
+    filed = show.client.post(f"/staging/media/{show.media_id}/reclassify", json=ask)
+
+    assert filed.status_code == (200 if whole else 409)
+    assert show.files() == (set() if whole else held)
+    states = [show.journey(one).state is TunnelState.DONE for one in (4, 5)]
+    assert states == [whole, whole]
+    if whole:
+        assert show.client.delete(f"/staging/media/{filed.json()['mediaId']}/reclassify").json()["left"] == []
+        assert show.files() == held
+
+
 def _cut(monkeypatch: pytest.MonkeyPatch, at: int, how: type[BaseException]) -> None:
     """Have one rename of season 4's files fail, or the process end there; those that put back are let through.
 

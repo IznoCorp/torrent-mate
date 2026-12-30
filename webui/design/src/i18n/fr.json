@@ -4883,7 +4883,8 @@
     "notMedia": {
       "title": "Ce n'est pas un média",
       "meta": "Où ranger « {{folder}} » ? Il quitte les acquisitions.",
-      "metaShared": "Plusieurs saisons ou épisodes partagent « {{folder}} » : choisissez où ranger ce qui n'est pas un média. Le reste garde sa place et continue."
+      "whole": "Tout le dossier : {{label}}",
+      "metaShared": "Plusieurs saisons ou épisodes partagent « {{folder}} » : choisissez où ranger ce qui n'est pas un média. Choisir une seule saison laisse le reste en place."
     },
     "standby": {
       "title": "Détection des nouveautés",

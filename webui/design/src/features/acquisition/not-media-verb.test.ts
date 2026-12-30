@@ -46,7 +46,7 @@ vi.mock("../../lib/query-client", () => ({
   isRequestFailure: (failure: unknown) => typeof failure === "object" && failure !== null && "status" in failure,
   sharedQueryClient: {
     invalidateQueries: async (filters: unknown) => void invalidated.push(filters),
-    getQueryData: (key: string[]) => (key[2] === "shared" ? { label: "", parts } : [{ name: "Docs" }]),
+    getQueryData: (key: string[]) => (key[2] === "shared" ? { label: "Owl", journeys: parts.map((one) => one.journeyId), parts } : [{ name: "Docs" }]),
     getQueriesData: () => [[[], { arrivals: queued }]],
   },
 }));
@@ -219,7 +219,8 @@ describe("« ce n'est pas un média »", () => {
 
     expect(choice?.meta).toContain(i18next.t("panels.notMedia.metaShared", { folder: "Folder" }));
     const words = choice?.blocs?.map((one) => one.text ?? one.actions?.map((act) => act.target["journey-id"]).join());
-    expect(words).toEqual(["Owl · S04E01", expect.stringContaining("Bonus.srt"), "j4", "Owl · S05E01", "j5"]);
+    expect(words).toEqual(["Owl · S04E01", expect.stringContaining("Bonus.srt"), "j4", "Owl · S05E01", "j5",
+      i18next.t("panels.notMedia.whole", { label: "Owl" }), ""]);
   });
 
   it("files the season chosen, named, and says it by what it is", async () => {
@@ -230,6 +231,13 @@ describe("« ce n'est pas un média »", () => {
 
     expect(bodies).toEqual([{ destination: "Docs", journeyId: "j4" }]);
     expect(shown[0].message).toContain("Owl · S04E01");
+  });
+
+  it("files the whole of a shared folder with every season it was shown to hold", async () => {
+    parts = [{ journeyId: "j4", label: "Owl · S04E01", staying: [] }, { journeyId: "j5", label: "Owl · S05E01", staying: [] }];
+    sends.push(FILED);
+    await reclassify();
+    expect(bodies).toEqual([{ destination: "Docs", journeys: ["j4", "j5"] }]);
   });
 
   it("names no season where the folder is one journey's", async () => {

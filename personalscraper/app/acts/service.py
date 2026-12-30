@@ -648,7 +648,12 @@ class HandActs:
 
     @requires("reclassifyStagedMedia")
     def reclassify_staged(
-        self, actor: Actor, media_id: str, destination: str, journey_id: str | None = None
+        self,
+        actor: Actor,
+        media_id: str,
+        destination: str,
+        journey_id: str | None = None,
+        journeys: Sequence[str] | None = None,
     ) -> Reclassified | QueuedAct:
         """File a staged folder said to be no medium into another directory, now or once no writer is at work.
 
@@ -657,6 +662,7 @@ class HandActs:
             media_id: The medium.
             destination: The directory's label.
             journey_id: The journey said to be no medium, if one is named: it goes alone while others use the folder.
+            journeys: Every journey of the folder, when it is said whole to be no medium.
 
         Returns:
             Where it is, or the act that waits.
@@ -668,9 +674,9 @@ class HandActs:
             actor,
             ActVerb.RECLASSIFY_STAGED,
             media_id,
-            {"destination": destination, "journey_id": journey_id},
+            {"destination": destination, "journey_id": journey_id, "journeys": journeys},
             lambda: self._staged.reclassify(
-                actor, media_id, destination, self._decisions.dismiss_waiting_on, journey_id
+                actor, media_id, destination, self._decisions.dismiss_waiting_on, journey_id, journeys
             ),
         )
 
@@ -1076,6 +1082,7 @@ class HandActs:
                     said["destination"],
                     self._decisions.dismiss_waiting_on,
                     said.get("journey_id"),
+                    said.get("journeys"),
                 )
             elif act.verb is ActVerb.RESTORE_RECLASSIFIED:
                 if self._staged.restore(actor, media_id, self._decisions.ask_again).left:
