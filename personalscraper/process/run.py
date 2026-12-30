@@ -204,6 +204,7 @@ def run_clean(
         SandboxGuardError: In a sandbox, the staging tree is outside the sandbox's marked,
             mounted roots. Nothing is touched.
     """
+    from personalscraper.process.bonuses import bring_bonuses_up
     from personalscraper.process.dedup import dedup_folders
     from personalscraper.process.extract import extract_release_archives, strip_sample_artifacts
     from personalscraper.process.reclean import _has_polluted_folders, reclean_folders
@@ -248,6 +249,7 @@ def run_clean(
                 left_report = leave_out_release_files(
                     folder, app_db=config.app_db_path, staging_dir=staging, journal=journal, dry_run=dry_run
                 )
+                bring_bonuses_up(folder, journal=journal, dry_run=dry_run)
                 left_out_total += left_report.success_count
                 clean_report.reasons.extend(left_report.reasons)
 
@@ -331,7 +333,8 @@ def clean_item(
 ) -> CleanedItem:
     """Clean one medium folder: the clean step's kernel for a tunnel.
 
-    Extracts the release's archives, strips its sample clips and leaves out what else it carried (all act on the
+    Extracts the release's archives, strips its sample clips, leaves out what else it carried and brings its bonus
+    videos up under the medium (all act on the
     folder they are given, nothing beside it), then re-cleans its name — the
     polluted-name check is the folder's own, where the batch checks the whole
     staging once. The dedup stays the batch's: it compares folders with each other.
@@ -351,6 +354,7 @@ def clean_item(
             mounted roots. Nothing is touched.
         ValueError: The folder is not of the movie or TV category: nothing says it is a medium, nothing is touched.
     """
+    from personalscraper.process.bonuses import bring_bonuses_up
     from personalscraper.process.extract import extract_release_archives, strip_sample_artifacts
     from personalscraper.process.reclean import reclean_folder
     from personalscraper.process.release_files import leave_out_release_files
@@ -372,6 +376,7 @@ def clean_item(
     left_report = leave_out_release_files(
         folder, app_db=config.app_db_path, staging_dir=config.paths.staging_dir, journal=journal, dry_run=dry_run
     )
+    bring_bonuses_up(folder, journal=journal, dry_run=dry_run)
     report.error_count += strip_report.error_count
     report.reasons.extend(extract_report.reasons)
     report.reasons.extend(strip_report.reasons)

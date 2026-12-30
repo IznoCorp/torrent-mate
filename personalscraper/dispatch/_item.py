@@ -405,6 +405,8 @@ def _merge_impact(
         may_be_another_special,
     )
 
+    from personalscraper.dispatch.doubles import singles_met  # noqa: PLC0415 — it reads this module
+
     if not dest.is_dir():
         return [], frozenset()
 
@@ -443,6 +445,12 @@ def _merge_impact(
             d_season, d_episode = _extract_season_episode(dest_file.name)
             if (d_season, d_episode) == (season, episode) and not may_be_another_special(src_file.name, dest_file.name):
                 destroyed[dest_file] = None
+    for season_dir in (one for one in source.iterdir() if one.is_dir() and (dest / one.name).is_dir()):
+        staged = [one for one in season_dir.iterdir() if not is_unplaced(one.relative_to(source), leave)]
+        singles = singles_met((dest / season_dir.name).iterdir(), staged)
+        for single in singles.apart:
+            destroyed.pop(single, None)
+        destroyed.update(dict.fromkeys(f for f in sorted(singles.held) if _is_library_content(f.relative_to(dest))))
     return list(destroyed), frozenset(rewritten)
 
 

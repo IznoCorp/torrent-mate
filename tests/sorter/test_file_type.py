@@ -294,3 +294,38 @@ class TestDetectDirType:
         (d / "fitgirl.r00").touch()
         (d / "fitgirl.sfv").touch()
         assert detect_dir_type(d) == FileType.OTHER
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "One.Piece.E1071.VOSTFR.1080p.WEB.x264-FANSUB.mkv",
+        "Les.Entrechats.Ep01-59.FRENCH.DVDRIP.x264-Casper2b.mkv",
+        "[SubsPlease] Sousou no Frieren - 28 (1080p) [4A3B2C1D].mkv",
+        "[SubsPlease] One Piece - 1100 (1080p) [7E9A3B4C].mkv",
+        "[Erai-raws] Jujutsu Kaisen 2nd Season - 05 [1080p][Multiple Subtitle].mkv",
+        "[SubsPlease] Dandadan - 05v2 (1080p).mkv",
+        "[Group] Bleach - 366.mkv",
+    ],
+)
+def test_an_episode_numbered_without_its_season_is_a_shows(name: str) -> None:
+    """An anime's episode bears its number alone: it was filed with the films."""
+    assert detect_file_type(Path(name)) == FileType.TVSHOW
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "WALL-E.2008.MULTi.1080p.mkv",
+        "Apollo.13.1995.1080p.mkv",
+        "Room.237.VOSTFR.1080p.mkv",
+        "[Group] Your Name - 2016 [1080p].mkv",
+        "[Group] Detective Conan Movie - 05 [BD].mkv",
+        "[Group] Akira (1988) [1080p][E1071F2C].mkv",
+        "[Group] Evangelion - 3.0 [1080p].mkv",
+        "S.W.A.T.2003.1080p.E-AC3.mkv",
+    ],
+)
+def test_a_film_with_a_number_stays_a_film(name: str) -> None:
+    """A year, a title's number, a numbered film and a checksum are no episode."""
+    assert detect_file_type(Path(name)) == FileType.MOVIE

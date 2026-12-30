@@ -55,6 +55,19 @@ _TVSHOW_PATTERN: re.Pattern[str] = re.compile(
     r"|(?:season[\s.]*\d{1,2})"  # Season 01, Season.01
 )
 
+#: An episode numbered without its season, as anime releases are: « One.Piece.E1071 », « Les.Entrechats.Ep01-59 ».
+#: The number touches the mark: « WALL-E.2008 » is a film. A checksum (« [E1071F2C] ») is none.
+_NUMBERED_EPISODE_PATTERN: re.Pattern[str] = re.compile(r"(?i)(?<![a-z0-9])ep?\d{2,4}(?:v\d)?(?![a-z0-9])")
+
+#: « [SubsPlease] Sousou no Frieren - 28 (1080p) »: a team first, then the number between a dash and a bracket or the
+#: end. A year there is a film's.
+_FANSUB_EPISODE_PATTERN: re.Pattern[str] = re.compile(
+    r"^\[[^\]]+\].*\S - (?!(?:19|20)\d\d(?!\d))\d{2,4}(?:v\d)?(?=\s*(?:$|[\[(]|\.[a-z0-9]{2,4}$))", re.IGNORECASE
+)
+
+#: What says that a numbered release is a film.
+_FILM_WORD_PATTERN: re.Pattern[str] = re.compile(r"(?i)(?<![a-z0-9])(?:movie|film)(?![a-z0-9])")
+
 #: Tokens that mark a directory NAME as a VIDEO release (resolution / source /
 #: video codec). Used ONLY to gate the archive-packed → movie fallback, so a
 #: non-media pack (a game/app RePack in a .rar with a filmish name) is not
@@ -109,7 +122,7 @@ def _extension_of(path: Path) -> str:
 
 
 def _has_tvshow_markers(name: str) -> bool:
-    """Check if a filename contains TV show markers (S01E04, Saison, etc.).
+    """Check if a filename contains TV show markers (S01E04, Saison, an anime's episode number, etc.).
 
     Args:
         name: Filename or directory name to check.
@@ -117,7 +130,10 @@ def _has_tvshow_markers(name: str) -> bool:
     Returns:
         True if the name contains recognizable TV show patterns.
     """
-    return bool(_TVSHOW_PATTERN.search(name))
+    if _TVSHOW_PATTERN.search(name):
+        return True
+    numbered = _NUMBERED_EPISODE_PATTERN.search(name) or _FANSUB_EPISODE_PATTERN.search(name)
+    return numbered is not None and _FILM_WORD_PATTERN.search(name) is None
 
 
 def _looks_like_video_release(name: str) -> bool:

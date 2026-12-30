@@ -17,6 +17,7 @@ from personalscraper.dispatch._item import (
 )
 from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort, GuardVeto
 from personalscraper.dispatch.copy_hold import holding_copy
+from personalscraper.dispatch.doubles import singles_met
 from personalscraper.dispatch.filing_signal import announce_filed
 from personalscraper.dispatch.real_images import (
     holds_images_alone,
@@ -364,6 +365,8 @@ def purge_episode_conflicts(
     A destination file is moved only when the source files of its season cover EVERY episode it
     covers (row 645): a double episode ``S01E01E02`` or a season pack ``S02E01-E10`` met by a
     single ``S01E01`` stays, or its other episodes would be in no copy once the backup is cleared.
+    The other way round, a staged double long enough to hold them takes every single it names, and one too short
+    takes none (:mod:`personalscraper.dispatch.doubles`).
 
     For season 0 the number is not the key: a special is moved only when a staged one that is filed says the same words
     (:mod:`personalscraper.dispatch.specials`), and what lies beside it only with it.
@@ -433,6 +436,7 @@ def purge_episode_conflicts(
                 src_filenames_for_keys.setdefault((s, e), set()).add(f.name)
 
         filed = list(dest_season.iterdir())
+        singles = singles_met(filed, [f for f in src_season.iterdir() if not is_unplaced(f.relative_to(source), leave)])
         staged_videos = videos_of(f for f in src_season.iterdir() if not is_unplaced(f.relative_to(source), leave))
         for f in filed:
             if not f.is_file():
@@ -444,7 +448,7 @@ def purge_episode_conflicts(
             s, e = _extract_season_episode(f.name)
             if s is None or e is None:
                 continue
-            if (s, e) not in keys:
+            if ((s, e) not in keys and f not in singles.held) or f in singles.apart:
                 continue
             if f in stay:
                 log.warning("dispatch.merge_unread_image_kept", path=str(f))
