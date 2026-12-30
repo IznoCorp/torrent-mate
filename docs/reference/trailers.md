@@ -203,8 +203,8 @@ failed, or a bad argument), 4 (an ffprobe error).
 
 Removes the orphan trailers, those whose media's video is gone, on the disks and in the staging's movie and show folders.
 **A doubt deletes no video**: only what is certainly a trailer goes, one in a `Trailers/` folder or one named after its
-medium's folder (`{title}-trailer`, `{folder}-trailer`, `{folder} - trailer #1 -trailer`, punctuation and accents aside)
-and under 100 MB. Any other video named `…-trailer` may be the film itself: it stays with the rest of its folder and is
+medium's folder, punctuation and accents aside: `{folder} - trailer #1 -trailer`, or `{title}-trailer` and
+`{folder}-trailer` under 100 MB. Any other video named `…-trailer` may be the film itself: it stays with the rest of its folder and is
 listed, « left: may be the film », on a trial as on a real purge. `may_be_the_medium` (`core/media_types.py`) says it for
 every act that deletes on a name: the removal of the library's leftover folders, that of the lesser copies. Options: `--dry-run`, `--disk`, `--since`,
 `--include-state`, `--level`, `--season`. Exit codes: 0 (ok), 1 (error), 2 (a bad `--since`, `--level` or `--season`).

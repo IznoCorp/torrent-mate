@@ -88,7 +88,8 @@ def _purge(cfg: MagicMock, *options: str, ledger: dict[str, Any] | None = None) 
     [
         ("Heat (1995)", "Heat-trailer.mp4", _SHORT, False),
         ("Heat (1995)", "Heat (1995)-trailer.mp4", _SHORT, False),
-        ("Heat (1995)", "Heat (1995) - trailer #1 -trailer.mp4", _SHORT, False),
+        ("Heat (1995)", "Heat (1995) - trailer #1 -trailer.mp4", SAMPLE_MAX_BYTES, False),
+        ("Heat (1995)", "Ronin (1998) - trailer #1 -trailer.mp4", _SHORT, True),
         ("L'Âge de glace 4 La dérive (2012)", "L'Âge de glace 4  La dérive-trailer.mp4", _SHORT, False),
         ("Ahsoka (2023)", "trailers/Ahsoka - Saison 1 - trailer.mp4", SAMPLE_MAX_BYTES, False),
         ("Heat (1995)", "heat-sample.mkv", _SHORT, False),

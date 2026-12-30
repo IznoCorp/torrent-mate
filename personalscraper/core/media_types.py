@@ -242,17 +242,17 @@ def may_be_the_medium(below: PurePath, folder: str, size_bytes: int) -> bool:
     Returns:
         False for what lies in a ``Trailers/`` folder, for a trailer named after the medium's folder, and for another
         clip that does not bear the folder's name. True from :data:`SAMPLE_MAX_BYTES` up, where no reader takes a
-        name's word, and for a « …-trailer » named after anything else.
+        name's word (a numbered trailer of the folder's excepted), and for a « …-trailer » named after anything else.
     """
     if any(part.casefold() == TV_TRAILER_SUBFOLDER.casefold() for part in below.parts[:-1]):
         return False
+    # What the version before this one wrote, « {folder} - trailer #1 -trailer », is no film's title at any size.
+    numbered = re.fullmatch(r"(.+) - trailer #\d+ -trailer", fold_text(below.stem))
+    if numbered and _words(numbered[1]) in _names_of(folder):
+        return False
     if size_bytes >= SAMPLE_MAX_BYTES or bears_its_folders_name(below.name, folder):
         return True
-    if not is_trailer_filename(below.name):
-        return False
-    # « {medium}-trailer », and what the version before this one wrote: « {folder} - trailer #1 -trailer ».
-    medium = re.sub(r" - trailer #\d+ $", "", fold_text(below.stem)[: -len("-trailer")])
-    return _words(medium) not in _names_of(folder)
+    return is_trailer_filename(below.name) and _words(below.stem[: -len("-trailer")]) not in _names_of(folder)
 
 
 def is_sample_path(path: Path) -> bool:
