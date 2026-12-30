@@ -1150,26 +1150,48 @@ class Supervisor:
             return False
         if not self._tunnel_left_on_its_way(request):
             return False
-        before = self._failed_starts.get(request.uid)
-        attempt = 1 if before is None else before.attempts + 1
-        since = now if before is None else before.since
         log.error(
             "supervisor.tunnel_worker_failed",
             uid=request.uid,
             tunnel_id=request.tunnel_job.tunnel_id,
             exit_code=code,
-            attempt=attempt,
         )
-        if now - since < FAILED_START_PATIENCE_S:
-            first, longest = FAILED_START_WAITS_S
-            request.back_to_queue(WaitReason.WORKER_START_FAILED)
-            if self._store.runs.save(request):
-                wait = min(longest, first * 2 ** (attempt - 1))
-                self._failed_starts[request.uid] = _FailedStart(since, attempt, now + wait)
-            return True
-        if self._block_not_started(request, attempt, unread=code == SETTINGS_EXIT):
-            self._failed_starts.pop(request.uid, None)
+        if not self._tried_again_later(request, now, unread=code == SETTINGS_EXIT):
             self._settle(request, _settlement_of(code), now, exit_code=code)
+        return True
+
+    def _tried_again_later(self, request: RunRequest, now: float, *, unread: bool) -> bool:
+        """Put back in the queue a tunnel's request whose worker did not start, or block its tunnel once it lasted.
+
+        Its next try waits longer than the last. A block that fails or is refused gives nothing up: the request stays
+        in the queue, and the next try asks the block again.
+
+        Args:
+            request: The running request.
+            now: The tick's epoch.
+            unread: Whether its worker said that the settings could not be read.
+
+        Returns:
+            Whether it is in the queue again; ``False`` once its tunnel is blocked, for the caller to settle it.
+        """
+        before = self._failed_starts.get(request.uid)
+        attempt = 1 if before is None else before.attempts + 1
+        since = now if before is None else before.since
+        if now - since >= FAILED_START_PATIENCE_S:
+            try:
+                blocked = self._block_not_started(request, attempt, unread=unread)
+            except Exception:  # what kept the worker from starting may keep the block from being written
+                log.exception("supervisor.tunnel_not_blocked", uid=request.uid)
+                blocked = False
+            if blocked:
+                self._failed_starts.pop(request.uid, None)
+                return False
+        first, longest = FAILED_START_WAITS_S
+        request.back_to_queue(WaitReason.WORKER_START_FAILED)
+        if self._store.runs.save(request):
+            self._failed_starts[request.uid] = _FailedStart(
+                since, attempt, now + min(longest, first * 2 ** (attempt - 1))
+            )
         return True
 
     def _block_not_started(self, request: RunRequest, attempts: int, *, unread: bool) -> bool:
@@ -1627,6 +1649,14 @@ class Supervisor:
             now: The tick's epoch.
             exc: Why the start failed.
         """
+        if self._tunnel_left_on_its_way(request):
+            log.error("supervisor.worker_start_failed", uid=request.uid, kind=request.kind, error=str(exc))
+            if self._tried_again_later(request, now, unread=False):
+                return
+            request.back_to_queue(WaitReason.WORKER_START_FAILED)
+            request.abandon(now)
+            self._save_settled(request, Settlement.ABANDONED, now, exit_code=None)
+            return
         transient = isinstance(exc, OSError) and exc.errno in _TRANSIENT_START_ERRNOS
         attempt = self._start_failures.get(request.uid, 0) + 1
         log.error(
@@ -1643,8 +1673,6 @@ class Supervisor:
             self._store.runs.save(request)
             return
         self._start_failures.pop(request.uid, None)
-        if self._tunnel_left_on_its_way(request):
-            self._block_not_started(request, attempt, unread=False)
         request.abandon(now)
         self._save_settled(request, Settlement.ABANDONED, now, exit_code=None)
 

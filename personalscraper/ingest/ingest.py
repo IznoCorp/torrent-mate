@@ -62,6 +62,8 @@ STAGING_TMP_PREFIX = ".ingest_tmp_"
 COPY_NOTE_PREFIX = ".ingest_copy_"
 #: The tracker action of a move whose destination was verified but whose source could not be removed.
 SOURCE_LEFT_ACTION = "moved_source_left"
+#: The tracker action of a torrent whose files were in the staging already, under its name.
+FOUND_ACTION = "found_in_staging"
 
 
 def _is_orphan_tracker_entry(entry: dict[str, object], ingest_dir: Path | None = None) -> bool:
@@ -524,7 +526,7 @@ def _place_to_copy(dest: Path) -> Iterator[Path]:
     """
     from personalscraper.dispatch.copy_hold import _open_locked, _read, _write  # noqa: PLC0415 — the engine's own lock
 
-    note = dest.parent / f"{COPY_NOTE_PREFIX}{hashlib.sha256(os.fsencode(dest.name)).hexdigest()[:24]}"
+    note = _copy_note(dest)
     fd = _open_locked(note, create=True)
     if fd is None:
         raise OSError(errno.EBUSY, "another copy to this place is under way", str(dest))
@@ -552,6 +554,33 @@ def _place_to_copy(dest: Path) -> Iterator[Path]:
         except OSError as exc:
             log.warning("ingest.copy_note_left", path=str(note), error=str(exc))
         os.close(fd)
+
+
+def _drop_cut_copy(dest: Path) -> None:
+    """Remove what a copy to *dest* cut short left, on the same proof as the copy itself; best effort.
+
+    Args:
+        dest: The final destination.
+    """
+    if not os.path.lexists(_copy_note(dest)):
+        return
+    try:
+        with _place_to_copy(dest):
+            pass
+    except OSError as exc:
+        log.warning("ingest.cut_copy_kept", dest=str(dest), error=str(exc))
+
+
+def _copy_note(dest: Path) -> Path:
+    """Name the note a copy to *dest* keeps.
+
+    Args:
+        dest: The final destination.
+
+    Returns:
+        Its path, beside it.
+    """
+    return dest.parent / f"{COPY_NOTE_PREFIX}{hashlib.sha256(os.fsencode(dest.name)).hexdigest()[:24]}"
 
 
 def copy_verified(source: Path, dest: Path, *, clone: bool, refused: list[Path] | None = None) -> bool:
@@ -1136,14 +1165,16 @@ def landed_before(info_hash: str, torrent: TorrentItem | None, ctx: IngestContex
         ctx: The ingest's context.
 
     Returns:
-        The staged folder or file, still in the ingest directory; ``None`` when it is not proven.
+        The staged folder or file, where the ingest had it; ``None`` when it is not proven.
     """
     entry = ctx.tracker.get_entry(info_hash) or {}
     recorded, action = entry.get("dest_path"), entry.get("action")
     if not isinstance(recorded, str) or not recorded or (torrent is None and action != "moved"):
         return None
     dest = Path(recorded)
-    if dest.parent != ctx.ingest_dir or _read_presence(dest) is not True:
+    # What was found in the staging may have been in its category already; what is copied never is.
+    placed = dest.parent == ctx.ingest_dir or (action == FOUND_ACTION and dest.is_relative_to(ctx.staging_dir))
+    if not placed or _read_presence(dest) is not True:
         return None
     source = None if torrent is None else ctx.client.get_content_path(torrent)
     if source is not None and _read_presence(source) is not False:
@@ -1328,13 +1359,14 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
         )
         if staging_dest is not None:
             log.info("already_in_staging", name=name)
+            # Before the tracker says it done: killed after, the place is proven by this record.
+            _record_staged(torrent, staging_dest, ctx)
             tracker.mark_ingested(
                 torrent_hash,
                 name,
-                "found_in_staging",
+                FOUND_ACTION,
                 dest_path=str(staging_dest),
             )
-            _record_staged(torrent, staging_dest, ctx)
             _mark_taken(torrent, ctx)
             report.skip_count += 1
             tally.skipped_present.append(name)
@@ -1401,6 +1433,8 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
         event_bus.emit(ItemProgressed(step="ingest", item=name, status="skipped", details={"reason": "already_exists"}))
         return IngestOutcome(OutcomeKind.SKIPPED, reason="already_exists", dest=dest)
 
+    if not ctx.dry_run:
+        _drop_cut_copy(dest)  # the room it takes is this copy's
     # Check disk space
     source_size = _get_dir_size(source)
     min_free = config.thresholds.min_free_space_staging_gb

@@ -176,6 +176,8 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   recorded once it matches the torrent's files path by path, or, those moved away, once the provenance names it too
   (`landed_before`). Killed after the sort's rename, it finds its medium in the category folders by the mark it kept
   before the move (`folder_mark.py`), and the provenance and the ingest's record follow it (`follow_sorted`).
+  A sibling's step on the same show's folder first says where such an episode is, on its journey and in the provenance
+  (`_take_in_cut_sorts`), before it puts it in its season's folder or files it.
 - **A tunnel's worker that ends before its work** (a settings file cut while it was written: each worker reads them
   again) is started again, each try waiting longer than the last (five minutes at most), for an hour; then its
   journey is blocked by hand, once, with the reason

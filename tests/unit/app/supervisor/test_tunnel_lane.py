@@ -9,6 +9,7 @@ One tick at a time over a ``tmp_path`` ``app.db``, a fake launcher and the test'
 
 from __future__ import annotations
 
+import errno
 import os
 from collections.abc import Iterator
 from itertools import pairwise
@@ -38,6 +39,7 @@ from personalscraper.app.supervisor.model import (
 )
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import FAILED_START_PATIENCE_S, FAILED_START_WAITS_S, Supervisor
+from personalscraper.app.tunnels import steps
 from personalscraper.app.tunnels.blocks import step_reason_kept
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.service import TunnelService
@@ -745,19 +747,41 @@ class TestATunnelWorkerThatNeverStarts:
         assert (asked.uid != left, asked.state) == (True, RequestState.QUEUED)
         assert store.runs.open_for_tunnel("tunnel-done") == ()
 
+    @pytest.mark.parametrize("refused", [False, True], ids=["said", "the-block-fails-first"])
     def test_one_the_system_never_starts_is_said_too(
-        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
+        self,
+        store: AppStore,
+        tunnels_on: Config,
+        launcher: FakeWorkerLauncher,
+        clock: _Clock,
+        monkeypatch: pytest.MonkeyPatch,
+        refused: bool,
     ) -> None:
-        """Its request is given up: its tunnel is blocked with it, never left queued with nothing to start it."""
+        """Tried again for an hour, then blocked; where even the block fails, it is not given up: it is tried again."""
         self._queued(store)
         uid = _ask_tunnel(store, clock, "tunnel-0")
-        launcher.fail_with = PermissionError("not allowed")
+        launcher.fail_with = OSError(errno.EMFILE, "too many open files")
+        supervisor = _supervisor(store, tunnels_on, launcher, clock)
+        began, real, failures = clock.now, steps.block_failed_execution, []
 
-        _supervisor(store, tunnels_on, launcher, clock).tick_admission()
+        def block(*args: object, **kwargs: object) -> object:
+            """Fail once, as the lock's own file cannot be opened either."""
+            if refused and not failures:
+                failures.append(clock.now)
+                raise OSError(errno.EMFILE, "too many open files")
+            return real(*args, **kwargs)  # type: ignore[arg-type]
 
-        tunnel = store.tunnels.get(TunnelId("tunnel-0"))
-        assert _state(store, uid)[:2] == (RequestState.SETTLED, Settlement.ABANDONED)
-        assert tunnel is not None and tunnel.state is TunnelState.BLOCKED
+        monkeypatch.setattr(steps, "block_failed_execution", block)
+        while clock.now < began + 2 * FAILED_START_PATIENCE_S:
+            supervisor.tick_admission()
+            tunnel = store.tunnels.get(TunnelId("tunnel-0"))
+            assert tunnel is not None
+            settled = _state(store, uid)[0] is RequestState.SETTLED
+            assert settled is (tunnel.state is TunnelState.BLOCKED), "queued with nothing to start it"
+            clock.now += 30
+
+        assert settled and _state(store, uid)[1] is Settlement.ABANDONED
+        assert len(failures) == int(refused)
 
 
 class TestTheLevers:
