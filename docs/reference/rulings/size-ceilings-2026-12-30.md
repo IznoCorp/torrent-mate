@@ -11,8 +11,8 @@ How it is read:
   each stays editable in the settings. The former single ceiling, `acquire.max_release_size_gb`, is read no more.
 - What is **asked** picks the ceiling, and the whole torrent is weighed, since every file of it is downloaded. A film
   offered in a collection weighs the collection.
-- A release whose name spells several episodes may weigh 3 for each, never more than a season. A name that does not
-  spell them is one episode.
+- A double or a triple episode is one piece of work: a release whose name spells two or three episodes may weigh 3 for
+  each, 9 at most. A name that lists more than three is a pack, held to 3 in all, like a name that does not spell them.
 - A pack of several seasons, or a whole show, is never taken for one season, and a season's pack never for one episode:
   no part of a torrent is downloaded alone, and the weight of one season in it is not known.
 - A size the tracker does not state is refused.

@@ -153,16 +153,18 @@ def test_what_is_asked_picks_the_ceiling(kind: WantedKind, ceiling: float) -> No
         ("S01E05", 3),
         ("S01E05E06", 6),
         ("S01E05-E06", 6),
-        ("S01E05-E08", 12),
+        ("S01E05-E07", 9),
         ("S01E05.E06.E07", 9),
-        ("S01E01-E30", 50),
+        ("S01E01-E04", 3),
+        ("S01E01E02E03E04", 3),
+        ("S01E01-E12", 3),
         ("S01E05-06", 3),
         ("S01E05E09", 3),
         ("S01E05-1080p", 3),
     ],
 )
-def test_a_release_of_several_episodes_may_weigh_a_ceiling_for_each_it_names(numbers: str, allowed: float) -> None:
-    """Never more than a season, and a name that does not spell them is one episode: refused rather than guessed."""
+def test_a_double_or_a_triple_episode_may_weigh_a_ceiling_for_each_it_names(numbers: str, allowed: float) -> None:
+    """More than three is a pack, held to one episode's in all, like a name that does not spell them."""
     name, limits = f"Quiet.Harbour.{numbers}.MULTi.1080p.WEB.x264-SMALL", _ASKED.asked("episode")
 
     assert _cause(_release(name, size_gb=allowed), limits) is None

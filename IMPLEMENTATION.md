@@ -15,7 +15,7 @@ says of the application is marked « played » only when a journey was run on th
 | --- | --- | --- | --- |
 | prod (`tm`) | `prod` at `6fddba725` | v0, the previous application | in service; its last two hotfixes (`e0fd6e8dd`, `6fddba725`, of 2026-12-24) are merged back into `develop`, whose own code guards both cases |
 | preprod (`tm-staging`) | `staging` | v1 | takes `develop` at each delivery; emptied on the operator's order on 2026-12-28, he fills it by his own requests |
-| dev (`tm-design`) | `develop` | v1 | follows `develop` at every merge; both cost limits are set in its overlay (a 1.5 GB ceiling; a list of trackers taken in freeleech only) |
+| dev (`tm-design`) | `develop` | v1 | follows `develop` at every merge; the size ceilings are the code's (3, 15 and 50 GB); a list of trackers taken in freeleech only is set in its overlay |
 
 The commit v1 serves is read on the environment itself, `buildCommit` of `/api/v1/health`; what waits for the next
 delivery is `git log origin/staging..origin/develop`.

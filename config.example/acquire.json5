@@ -23,8 +23,8 @@
     // person picks.
     // max_episode_size_gb, max_film_size_gb, max_season_size_gb: no release of
     // an episode, a film or a whole season above its own size is taken (decimal
-    // gigabytes). A release that names several episodes may weigh the first for
-    // each, never more than a season. The defaults hold
+    // gigabytes). A double or a triple episode may weigh the first for each it
+    // names; a pack of more is held to it in all. The defaults hold
     // where a key is left out.
     // freeleech_only_trackers: on these trackers (their tracker.providers name),
     // only a release the tracker states freeleech is taken; one it says nothing

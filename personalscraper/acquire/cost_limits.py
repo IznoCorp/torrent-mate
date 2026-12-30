@@ -13,8 +13,9 @@ choice, a release a person names):
 
 THE WHOLE WEIGHT OF THE TORRENT COUNTS, since the engine downloads every file of it: a film offered in a collection
 weighs the collection. A pack of several seasons is refused before any ceiling (``filter_to_season``), and so is a
-season's pack for one episode (``filter_to_episode``). A release that NAMES several episodes may weigh the ceiling of
-an episode for each, and never more than a season (:func:`episodes_named`).
+season's pack for one episode (``filter_to_episode``). A double or a triple episode is one piece
+of work, and may weigh the ceiling of an episode for each it NAMES (:func:`episodes_named`); more is a pack, held to
+that of one episode in all.
 
 A ceiling only refuses: what the quality profile refuses stays refused, whatever it weighs.
 :data:`NO_COST_LIMITS` refuses nothing: it is what a caller that states no limit runs under, never a configuration.
@@ -40,25 +41,30 @@ BYTES_PER_GIGABYTE: Final = 1_000_000_000
 _EPISODES_SPELLED: Final = re.compile(r"(?<![0-9])s\d{1,3}(e\d{1,4}(?:[-._ ]{0,3}e\d{1,4})+)(?![0-9])", re.IGNORECASE)
 
 
-def episodes_named(release_name: str) -> int:
-    """Count the episodes a release's name says it holds.
+#: The most episodes one piece of work holds: a triple one. A name that lists more is a pack.
+_MOST_IN_ONE_PIECE: Final = 3
 
-    REFUSE RATHER THAN GUESS: only a list or a range whose every end is written ``E..`` counts. ``S01E05-06`` or a name
-    that says nothing is one episode.
+
+def episodes_named(release_name: str) -> int:
+    """Count the episodes of the double or triple episode a release's name says it is.
+
+    REFUSE RATHER THAN GUESS: only a list or a range whose every end is written ``E..`` counts. ``S01E05-06``, a name
+    that says nothing and a pack (:data:`_MOST_IN_ONE_PIECE`) count as one.
 
     Args:
         release_name: The release's name.
 
     Returns:
-        Their number, 1 at least.
+        Their number, from 1 to 3.
     """
     spelled = _EPISODES_SPELLED.search(release_name)
     if spelled is None:
         return 1
     numbers = [int(one) for one in re.findall(r"\d+", spelled.group(1))]
     if len(numbers) == 2 and "-" in spelled.group(1) and numbers[1] > numbers[0]:
-        return numbers[1] - numbers[0] + 1
-    return len(numbers) if numbers == list(range(numbers[0], numbers[0] + len(numbers))) else 1
+        numbers = list(range(numbers[0], numbers[1] + 1))
+    followed = numbers == list(range(numbers[0], numbers[0] + len(numbers)))
+    return len(numbers) if followed and len(numbers) <= _MOST_IN_ONE_PIECE else 1
 
 
 @dataclass(frozen=True)
@@ -68,15 +74,12 @@ class AskLimits:
     Attributes:
         max_size_gb: The ceiling of what is asked, in decimal gigabytes; ``None`` for no ceiling.
         kind: What is asked, as the request names it; ``None`` when no ceiling stands.
-        most_gb: What a release naming several episodes may weigh in all, in decimal gigabytes: a season's ceiling.
-            ``None`` where a release is held to :attr:`max_size_gb` whatever it names.
         freeleech_only: The trackers, by their lowercase name, of which only a freeleech
             release is taken; empty for none.
     """
 
     max_size_gb: float | None = None
     kind: WantedKind | None = None
-    most_gb: float | None = None
     freeleech_only: frozenset[str] = frozenset()
 
     def refusal_of(self, result: TrackerResult) -> RefusalCause | None:
@@ -104,10 +107,7 @@ class AskLimits:
     def _ceiling_for(self, release_name: str) -> float:
         """What a release of this name may weigh, in decimal gigabytes: an episode's ceiling for each it names."""
         assert self.max_size_gb is not None  # the caller checked
-        if self.most_gb is None:
-            return self.max_size_gb
-        several = min(self.max_size_gb * episodes_named(release_name), self.most_gb)
-        return max(self.max_size_gb, several)
+        return self.max_size_gb * (episodes_named(release_name) if self.kind == "episode" else 1)
 
 
 @dataclass(frozen=True)
@@ -140,7 +140,6 @@ class CostLimits:
         return AskLimits(
             max_size_gb=ceiling,
             kind=None if ceiling is None else kind,
-            most_gb=self.max_season_gb if kind == "episode" else None,
             freeleech_only=self.freeleech_only,
         )
 

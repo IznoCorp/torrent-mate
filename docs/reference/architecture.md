@@ -575,8 +575,8 @@ come out is made due without a pass being asked.
 
 **Cost limits.** An episode, a film and a season each have a size ceiling (`acquire.max_episode_size_gb`,
 `acquire.max_film_size_gb`, `acquire.max_season_size_gb`; `CostLimits.asked`), which refuses a release above it, and one
-whose size the tracker does not state (zero). What weighs is the whole torrent; a release that names several episodes is
-allowed an episode's for each, a season's at most. `acquire.freeleech_only_trackers` refuses, on a tracker it lists, a release
+whose size the tracker does not state (zero). What weighs is the whole torrent; a double or a triple episode is
+allowed an episode's for each it names, a pack of more than three an episode's in all. `acquire.freeleech_only_trackers` refuses, on a tracker it lists, a release
 the tracker does not state freeleech: a tracker client sets `TrackerResult.freeleech_stated` when its answer carried the
 field, and `TrackerResult.freeleech` reads `True`, `False`, or `None` when it did not say; `None` is refused (unknown is
 never free). A search they refuse whole is `all_filtered` with the cause counted: the row stays pending and is searched
