@@ -140,6 +140,27 @@ def _invoke(cli_runner: CliRunner, config: Config, leases: list[Lease | None], *
 class TestEnvironment:
     """The supervisor works in its environment's store, and only on its own data directory."""
 
+    def test_the_supervisor_asks_for_a_client_it_can_wait_for(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Its client down at the start, it runs all the same: what needs none goes on (journeys past their ingest)."""
+        config = _staging(test_config, monkeypatch, "staging")
+        asked: list[dict[str, object]] = []
+
+        def _context(*_: object, **kwargs: object) -> None:
+            asked.append(kwargs)
+            raise RuntimeError("seen")
+
+        with (
+            patch(_PATCH_RESOLVE_PATH, return_value=config.paths.data_dir / "fake.json5"),
+            patch(_PATCH_LOAD_CONFIG, return_value=config),
+            patch("personalscraper.cli.configure_logging"),
+            patch("personalscraper.commands.supervise.build_app_context", side_effect=_context),
+        ):
+            cli_runner.invoke(cli_app, ["supervise"])
+
+        assert [one["torrent_client_awaited"] for one in asked] == [True]
+
     def test_the_supervisor_records_what_it_loaded_at_its_start(
         self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
     ) -> None:

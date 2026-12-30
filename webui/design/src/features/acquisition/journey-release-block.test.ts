@@ -82,4 +82,12 @@ describe("the journey sheet's block line", () => {
     expect(line?.c).toBe(i18next.t("surfaces.ladder.blockedLine", { cause: i18next.t("surfaces.ladder.causeShort.plex_match") }));
     expect(line?.c).not.toContain("surfaces.");
   });
+
+  it("says of a disk what was wrong with it", async () => {
+    await i18next.changeLanguage("fr");
+    const blocks = [{ reason: "content_missing", since: AT, resumedAt: AT, diskState: "read_only" }];
+    const facts = JSON.stringify(sheet(cacheWith(RELEASE, [{ rung: "shelved", state: "done", at: AT, blocks }])).blocs);
+    expect(facts).toContain(i18next.t("surfaces.ladder.blockedLine", { cause: i18next.t("surfaces.ladder.diskShort.read_only") }));
+    expect(facts).not.toContain(i18next.t("surfaces.ladder.causeShort.content_missing"));
+  });
 });

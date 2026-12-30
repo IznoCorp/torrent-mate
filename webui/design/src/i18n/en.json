@@ -4023,7 +4023,7 @@
         "tracker_unreachable_other": "{{tracker}} are not answering: the torrent cannot be retrieved.",
         "provider_unreachable": "{{provider}} is not answering: identification is waiting.",
         "plex_unreachable": "Plex is not answering: the match cannot be verified.",
-        "client_unreachable": "qBittorrent is not answering: the download is no longer tracked.",
+        "client_unreachable": "qBittorrent is not answering: this journey waits.",
         "identity_pending": "Identification is waiting for your choice.",
         "step_error": "A step failed: only a relaunch or an abandon unblocks it.",
         "kept_for_seeding": "Downloaded, but kept for seeding only: it will not be shelved while its torrent carries that tag in qBittorrent.",
@@ -4040,7 +4040,32 @@
         "tracker_unreachable_other": "It resumes on its own once {{tracker}} answer.",
         "provider_unreachable": "It resumes on its own once {{provider}} answers.",
         "plex_unreachable": "The check resumes on its own once Plex answers.",
-        "client_unreachable": "Tracking resumes on its own once qBittorrent answers."
+        "client_unreachable": "It resumes on its own once qBittorrent answers."
+      },
+      "diskReasons": {
+        "absent_one": "Deferred: disk {{disk}} is absent.",
+        "absent_other": "Deferred: disks {{disk}} are absent.",
+        "unreadable_one": "Deferred: disk {{disk}} cannot be read.",
+        "unreadable_other": "Deferred: disks {{disk}} cannot be read.",
+        "read_only_one": "Deferred: disk {{disk}} is read-only, nothing can be written to it.",
+        "read_only_other": "Deferred: disks {{disk}} are read-only, nothing can be written to them."
+      },
+      "diskLifts": {
+        "absent_one": "It resumes on its own once this disk is back.",
+        "absent_other": "It resumes on its own once these disks are back.",
+        "unreadable_one": "It resumes on its own once this disk can be read again.",
+        "unreadable_other": "It resumes on its own once these disks can be read again.",
+        "read_only_one": "It resumes on its own once this disk takes writes.",
+        "read_only_other": "It resumes on its own once these disks take writes."
+      },
+      "clientRefusals": {
+        "banned": "qBittorrent blocks TorrentMate's address for a while, after too many refused sign-ins: this journey waits. It resumes on its own once that block is lifted.",
+        "login": "qBittorrent refuses the saved user name or password: this journey waits. It resumes on its own once the sign-in is accepted, at most one hour after the fix."
+      },
+      "diskShort": {
+        "absent": "disk absent",
+        "read_only": "disk read-only",
+        "unreadable": "disk unreadable"
       },
       "searchReasons": {
         "tracker_unreachable_one": "{{tracker}} is not answering: the search waits.",
@@ -4052,7 +4077,7 @@
       "causeShort": {
         "ratio_below_threshold": "ratio too low",
         "insufficient_space": "disk of the sorting area full",
-        "content_missing": "qBittorrent disk unreadable",
+        "content_missing": "disk unavailable",
         "library_full": "library full",
         "tracker_unreachable": "tracker unreachable",
         "provider_unreachable": "provider unreachable",
@@ -6639,6 +6664,7 @@
         "merge_landing_kept": "{{name}}: not filed, {{path}} holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
         "folder_unlisted": "{{name}}: not filed, {{path}} could not be read whole: what it holds is unknown",
         "existing_copy_unknown": "{{name}}: not filed, disk {{disk}} could not be read and an existing copy may live there",
+        "disk_failing": "{{name}}: not filed, {{count}} copies in a row failed on disk {{disk}}; check that disk, then relaunch",
         "seed_obligations_unknown": "{{name}}: not filed, the sharing obligation of the folder in place could not be read",
         "seed_owed": "{{name}}: not filed yet, the folder in place still seeds a torrent whose sharing is owed; it is filed once that sharing is done",
         "seed_rules_unwritten": "{{name}}: not filed, the folder in place seeds a torrent whose tracker's sharing rules are not written; write them in Settings or remove the torrent",

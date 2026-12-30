@@ -70,6 +70,7 @@ from personalscraper.app.tunnels.blocks import (
     RungWithout,
     step_reason_json,
 )
+from personalscraper.app.tunnels.disk_waits import staging_wait
 from personalscraper.app.tunnels.events import (
     TunnelAdmitted,
     TunnelBlocked,
@@ -1024,6 +1025,9 @@ def _stopped(tunnel: Tunnel, rung: Rung, raised: Exception, ctx: TunnelRunContex
             log.info("tunnel.blocked", tunnel_id=tunnel.id, rung=rung, reason=raised.reason)
             return _block(tunnel, raised.reason, raised.details, ctx)
         case _:  # a step's failure blocks its tunnel, never the worker
+            gone = staging_wait(tunnel, rung, raised)
+            if gone is not None:
+                return _stopped(tunnel, rung, gone, ctx)
             log.warning("tunnel.step_error", tunnel_id=tunnel.id, rung=rung, exc_info=raised)
             return _block(tunnel, BlockReason.STEP_ERROR, _step_error_details(raised), ctx)
 

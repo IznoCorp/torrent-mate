@@ -32,10 +32,11 @@ from personalscraper.acquire.domain import FollowedSeries
 from personalscraper.acquire.reconcile import ReconcileSummary
 from personalscraper.acquire.service import RunSummary
 from personalscraper.acquire.store import build_acquire_store
+from personalscraper.api.torrent import TorrentUnreachableError
 from personalscraper.app.composition import build_ownership_checker
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import worker
-from personalscraper.app.supervisor.acquisition_execution import AcquisitionEngine
+from personalscraper.app.supervisor.acquisition_execution import AcquisitionEngine, PassRefused
 from personalscraper.app.supervisor.events import RunProgressed
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import (
@@ -53,6 +54,7 @@ from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.run_history_port import RunErrorCode
 from tests.conftest import LoggedEvents
 from tests.fixtures.torrent_scope import SCOPE, SCOPED_TORRENT_CONFIG
 from tests.unit.app.supervisor import test_acquisition_kind as kind
@@ -838,3 +840,30 @@ def _removes(acquire: AcquireStore, follow: int) -> None:
         follow: The follow's row.
     """
     acquire.requesters.save_follow(follow, [], removed_at=5, min_resolution=None, active=False, scope="follow")
+
+
+class TestAPassWhoseTorrentClientDoesNotAnswer:
+    """A follow made while qBittorrent is down is detected and searched; only its grab waits."""
+
+    @pytest.mark.parametrize("kind_", [JobKind.PRIME, JobKind.CHECK, JobKind.GRAB])
+    def test_the_engine_opens_and_only_the_grab_is_refused(self, test_config: Config, kind_: JobKind) -> None:
+        """The three services are there; the grab says the client did not answer, before trying any release."""
+        client = MagicMock()
+        client.get_all_hashes.side_effect = TorrentUnreachableError(
+            provider="qbittorrent", http_status=0, message="refused"
+        )
+        context = _Context(_Acquire(grab=_GrabCore()))
+        context.torrent_client = client  # type: ignore[attr-defined]
+        order: list[str] = []
+        job = AcquisitionJob(kind_, followed_id=None if kind_ is JobKind.CHECK else 7)
+
+        with _opened(test_config, job, order, context=context) as engine:
+            client.get_all_hashes.assert_not_called()
+            if kind_ is not JobKind.GRAB:
+                assert engine.detect is not None and engine.search is not None
+                engine.before_search()
+            with pytest.raises(PassRefused) as refused:
+                engine.before_grab()
+
+        assert refused.value.code is RunErrorCode.TORRENT_CLIENT_UNREAD
+        assert "reconcile_before_run" not in order and "reswitch_before_run" not in order

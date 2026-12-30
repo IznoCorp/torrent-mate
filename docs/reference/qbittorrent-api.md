@@ -259,6 +259,11 @@ PM2 cron from accumulating attempts across scheduled runs. This is implemented i
 `build_client` (raw `GET /` pre-check via `requests`) and `QBitClient.login`
 (`_check_lockout` / `_set_lockout`) in `personalscraper/api/torrent/qbittorrent.py`.
 
+`qbittorrentapi` also signs in by itself on any call answered `403`. `_SignInGuard` holds those sign-ins to the same
+lockout: while it stands, a client whose session is not open sends nothing at all and raises `TorrentAuthError`.
+A client built with `connect=False` (the supervisor, a journey, an acquisition pass) signs in that way at its first
+call, so it can be built while qBittorrent is down and is taken up once it answers.
+
 ## Version compatibility
 
 - **qBit 4.x**: CSRF token required in `X-QBITTORRENT-CSRF` header for state-changing requests.
