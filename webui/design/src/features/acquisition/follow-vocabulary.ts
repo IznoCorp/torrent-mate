@@ -15,6 +15,9 @@ import type { Follow, FollowSubject } from "./types";
 // The status of a follow its requesters paused, as the contract names it.
 const PAUSED_STATUS = "disabled";
 
+// The status of a follow that waits on a search: its card and its panel say what the last one met.
+const WAITING_STATUS = "pending";
+
 /** The tone of a status chip, by status token. */
 export const STATUS_TONE: Record<string, string> = {
   disabled: "neutral",
@@ -275,6 +278,7 @@ export function ownNextSearchAfter(follow: Pick<Follow, "nextSearchAt">, fire: s
 /** The outcomes a follow's asks are counted under, in the order the line says them, with the word of each. */
 const ASK_OUTCOMES = [
   ["foundNothing", "surfaces.ladder.foundNothing"],
+  ["foundOthers", "surfaces.ladder.foundOthers"],
   ["allFiltered", "surfaces.ladder.allFiltered"],
   ["inconclusive", "screens.acquisition.askInconclusive"],
   ["notSearched", "screens.acquisition.askNotSearched"],
@@ -292,9 +296,12 @@ const ASK_OUTCOMES = [
  * @returns The line, or null where no ask is counted.
  */
 export function askLine(counts: NonNullable<Follow["askCounts"]>, refusals?: Follow["searchRefusals"]): string | null {
+  // THE SERVER COUNTS THE ASKS THAT MET OTHER RELEASES AMONG THOSE THAT FOUND NOTHING OF THEIRS: said apart here.
+  const others = counts.foundOthers ?? 0;
+  const said = { ...counts, foundNothing: counts.foundNothing - others, foundOthers: others };
   const present = ASK_OUTCOMES.map(([name, key]) => ({
-    count: counts[name],
-    word: name === "allFiltered" && counts.allFiltered === 1 ? filteredWord(refusals, i18next.t) : i18next.t(key, { count: counts[name] }),
+    count: said[name],
+    word: name === "allFiltered" && said.allFiltered === 1 ? filteredWord(refusals, i18next.t) : i18next.t(key, { count: said[name] }),
   }))
     .filter((outcome) => outcome.count > 0);
   if (present.length === 0) return null;
@@ -350,8 +357,13 @@ export function askSentence(
 ): string | null {
   const line = follow.askCounts === undefined ? null : askLine(follow.askCounts, follow.searchRefusals);
   if (line === null) return null;
+  // RELEASES CAME BACK, NONE OF THEM THE ONE ASKED: the latest search says how many. A follow that waits says it in its
+  // own sentence, on its card and in its panel.
+  const others = (follow.askCounts?.foundOthers ?? 0) > 0 && (follow.searchRefusals?.rawCount ?? 0) > 0
+    && follow.status !== undefined && follow.status !== WAITING_STATUS;
   // SEVERAL ASKS REFUSED: the latest search says which row a cost limit refused, and by how much.
-  const costly = (follow.askCounts?.allFiltered ?? 0) > 1 && costDoor(follow.searchRefusals, i18next.t) !== null
+  const costly = (follow.askCounts?.allFiltered ?? 0) > 1 && costDoor(follow.searchRefusals, i18next.t) !== null;
+  const latest = others || costly
     ? refusalSentence(follow, i18next.t) : null;
-  return [`${line}.`, costly === null ? null : `${costly}.`, nextSearchSentence(follow, fire)].filter(Boolean).join(" ");
+  return [`${line}.`, latest === null ? null : `${latest}.`, nextSearchSentence(follow, fire)].filter(Boolean).join(" ");
 }

@@ -732,7 +732,10 @@ class TestAskCounts:
 
         (view,) = world.follows.read_follows(actor(ALICE))
 
-        assert view.ask_counts == AskCounts(found_nothing=1, all_filtered=2, inconclusive=1, not_searched=1)
+        # The season's search met releases, none of that season: « rien trouvé » would be false of it.
+        assert view.ask_counts == AskCounts(
+            found_nothing=1, all_filtered=2, inconclusive=1, not_searched=1, found_others=1
+        )
 
     def test_the_row_being_searched_stays_counted(self, world: FollowWorld) -> None:
         """A pass searching one season of three: the card still says three asks, as « En cours » shows three."""

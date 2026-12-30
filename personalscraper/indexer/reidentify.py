@@ -7,11 +7,17 @@ row of its own, the folder's files stayed under the medium it is no longer, or u
 Two moves, around that refresh. :func:`stage_corrected_folder` gives the folder the row its new NFO names, once
 the row it leaves points at another folder of its own, if it has one: a row in two folders is never renamed whole
 by one of them. :func:`retire_emptied` removes the rows the folder left holding no file.
+
+THE DATE IT ENTERED THE LIBRARY GOES WITH THE FOLDER: it is the same video, and « Ajout récent » follows that date.
+A FOLDER IS NAMED BY :func:`~personalscraper.indexer.repos.item_repo.dispatch_path_key`: the index may spell an accent
+as the disk lists it, and the correction as the scrape wrote it.
 """
 
 from __future__ import annotations
 
 import sqlite3
+import time
+import unicodedata
 from collections.abc import Sequence
 from contextlib import closing
 from pathlib import Path
@@ -23,15 +29,19 @@ from personalscraper.core.sqlite import apply_pragmas, refuse_newer_schema
 from personalscraper.indexer.deletion import forget_copy_files, remove_items
 from personalscraper.indexer.duplicates import item_copies
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
+from personalscraper.indexer.own_folder import folder_stands
 from personalscraper.indexer.release_linker import relink_after_rename
 from personalscraper.indexer.repos.item_repo import (
     _ATTR_DISPATCH_PATH,
+    _ATTR_REIDENTIFIED_AT,
     dispatch_path_key,
     find_id_by_dispatch_path,
     get_attr,
+    upsert_attr,
 )
 from personalscraper.indexer.repos.unidentified_repo import forget
 from personalscraper.indexer.scanner._modes._item_stage import _category_dirs_on_disk, scan_and_stage_dir
+from personalscraper.indexer.schema import ItemAttributeRow
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -73,7 +83,13 @@ def _files_of(conn: sqlite3.Connection, folders: Sequence[Path]) -> list[tuple[i
         Each file's id, the row holding it (``None`` when none does) and its path.
     """
     found: list[tuple[int, int | None, str]] = []
-    for folder in folders:
+    # In each spelling the index may hold: as the scrape wrote the name, or as the disk lists it.
+    spelt = [
+        one
+        for folder in folders
+        for one in (str(folder), unicodedata.normalize("NFC", str(folder)), unicodedata.normalize("NFD", str(folder)))
+    ]
+    for folder in dict.fromkeys(spelt):
         found.extend(
             conn.execute(
                 "SELECT f.id, COALESCE(r.item_id, s.item_id), d.mount_path || '/' || p.rel_path || '/' || f.filename"
@@ -124,8 +140,53 @@ def owners_of(config: Config, folder: Path, scraped: Path) -> list[int]:
         return _owners(conn, list(dict.fromkeys((folder, scraped))))
 
 
+def _other_copies(conn: sqlite3.Connection, owner: int, own_keys: set[str]) -> list[tuple[str, Path]]:
+    """The folders a row has beside the one being corrected, that are still there.
+
+    Args:
+        conn: The index.
+        owner: The row.
+        own_keys: The keys of the folder corrected, under the name it had and the one it has.
+
+    Returns:
+        Each one's disk label and path. One an earlier rename left in the index until its next scan is not among them.
+    """
+    copies = [
+        (copy.disk_label, Path(copy.mount_path) / copy.spellings[0])
+        for copy in item_copies(conn, owner)
+        if copy.mount_path is not None
+    ]
+    return [
+        (label, path)
+        for label, path in copies
+        if dispatch_path_key(str(path)) not in own_keys and folder_stands(conn, str(path)) is not False
+    ]
+
+
+def _keep_entry_date(conn: sqlite3.Connection, staged: int, left: Sequence[int], own_keys: set[str]) -> None:
+    """Give the row of a corrected folder the date its medium entered the library: the video is the same.
+
+    Args:
+        conn: The index.
+        staged: The folder's row now.
+        left: The rows that had the folder.
+        own_keys: The keys of the folder, under the name it had and the one it has.
+    """
+    former = [one for one in left if one != staged]
+    # A medium the library also holds elsewhere entered it by itself: its date is its own.
+    if not former or _other_copies(conn, staged, own_keys):
+        return
+    entered = conn.execute(
+        f"SELECT MIN(date_created) FROM media_item WHERE id IN ({', '.join('?' * len(former))})", former
+    ).fetchone()[0]
+    if entered is None:
+        return
+    conn.execute("UPDATE media_item SET date_created = ? WHERE id = ?", (entered, staged))
+    upsert_attr(conn, ItemAttributeRow(item_id=staged, key=_ATTR_REIDENTIFIED_AT, value=str(int(time.time()))))
+
+
 def stage_corrected_folder(
-    config: Config, disk: DiskConfig, folder: Path, scraped: Path, kind: MediaItemKind
+    config: Config, disk: DiskConfig, folder: Path, scraped: Path, kind: MediaItemKind, *, left: Sequence[int] = ()
 ) -> int | None:
     """Give a corrected folder the row its new NFO names, before its files are refreshed.
 
@@ -137,6 +198,7 @@ def stage_corrected_folder(
         folder: The folder before its scrape.
         scraped: The folder after it.
         kind: ``"movie"`` or ``"show"``.
+        left: What :func:`owners_of` said: a scan since may have given the folder its new row already.
 
     Returns:
         Its row now; ``None`` when the folder lies in no category of the disk, or its sheet names nothing: it has
@@ -153,14 +215,9 @@ def stage_corrected_folder(
         return None
     with closing(_connected(db_path)) as conn:
         owners = _owners(conn, list(dict.fromkeys((folder, scraped))))
-        own = {str(folder), str(scraped)}
-        own_keys = {dispatch_path_key(one) for one in own}
+        own_keys = {dispatch_path_key(str(one)) for one in (folder, scraped)}
         for owner in owners:
-            others = [
-                (copy.disk_label, Path(copy.mount_path) / copy.spellings[0])
-                for copy in item_copies(conn, owner)
-                if copy.mount_path is not None and str(Path(copy.mount_path) / copy.spellings[0]) not in own
-            ]
+            others = _other_copies(conn, owner, own_keys)
             recorded = get_attr(conn, owner, _ATTR_DISPATCH_PATH)
             leaves = recorded is None or not recorded.value or dispatch_path_key(recorded.value) in own_keys
             # A ROW WHOSE OWN FOLDER IS ANOTHER ONE KEEPS IT: it only leaves the folder being corrected.
@@ -172,6 +229,7 @@ def stage_corrected_folder(
         staged = scan_and_stage_dir(conn, scraped, disk, category, kind, disks=config.disks)
         if staged is not None:
             forget(conn, str(folder))  # the name it had: the scrape renames a folder nothing identified
+            _keep_entry_date(conn, staged, list(dict.fromkeys((*left, *owners))), own_keys)
         # A folder that kept its name keeps its files' rows: the refresh sees nothing moved, so they follow here.
         for file_id, _item_id, path in _files_of(conn, [scraped]) if staged is not None else ():
             relink_after_rename(conn, file_id, path)

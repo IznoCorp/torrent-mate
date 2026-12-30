@@ -19,6 +19,8 @@ let reload: ReturnType<typeof vi.fn>;
 let waiting: { postMessage: ReturnType<typeof vi.fn> };
 let registration: Registration;
 let containerListeners: Record<string, () => void>;
+/** The build the host answers now: a test moves it under an open page. */
+let servedNow: string;
 
 /**
  * Stands up one browser, one worker container and one host answering `served` as its build.
@@ -28,6 +30,7 @@ let containerListeners: Record<string, () => void>;
  */
 function world(options: { standalone: boolean; served: string; hasWaiting: boolean; remembered?: string }): void {
   reload = vi.fn();
+  servedNow = options.served;
   containerListeners = {};
   waiting = { postMessage: vi.fn() };
   registration = {
@@ -48,7 +51,7 @@ function world(options: { standalone: boolean; served: string; hasWaiting: boole
   vi.stubGlobal("location", { reload });
   vi.stubGlobal("sessionStorage", { getItem: () => options.remembered ?? null, setItem: () => {} });
   vi.stubGlobal("setInterval", () => 0);
-  vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ build: options.served }), { status: 200 }));
+  vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ build: servedNow }), { status: 200 }));
 }
 
 /** Boots the discipline and lets its first check settle. */
@@ -82,6 +85,67 @@ describe("a tab", () => {
     world({ standalone: false, served: "a-newer-build", hasWaiting: false });
     await boot();
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a server that changed under an open page", () => {
+  /** Says what the live stream's hello says: the commit the server runs. */
+  async function hello(commit: string): Promise<void> {
+    const { reportCondition } = await import("../lib/relay-condition");
+    reportCondition({ condition: "connected", buildCommit: commit });
+    await new Promise((settle) => setTimeout(settle, 20));
+  }
+
+  it("is checked at the reconnection that says it, and the tab reloads into it", async () => {
+    world({ standalone: false, served: __BUILD_ID__, hasWaiting: false });
+    await boot();
+    await hello("before");
+    servedNow = "a-newer-build";
+    const { reportCondition } = await import("../lib/relay-condition");
+    reportCondition({ condition: "reconnecting" });
+    expect(reload).not.toHaveBeenCalled();
+    await hello("after");
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks nothing at a reconnection to the same version — the control", async () => {
+    world({ standalone: false, served: __BUILD_ID__, hasWaiting: false });
+    await boot();
+    await hello("before");
+    const asked = vi.spyOn(registration, "update");
+    await hello("before");
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it("reloads nothing when the interface served is the one that runs", async () => {
+    world({ standalone: false, served: __BUILD_ID__, hasWaiting: false });
+    await boot();
+    await hello("before");
+    await hello("after");
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("only says so in an installed application", async () => {
+    world({ standalone: true, served: __BUILD_ID__, hasWaiting: false });
+    const install = await boot();
+    await hello("before");
+    servedNow = "a-newer-build";
+    await hello("after");
+    expect(reload).not.toHaveBeenCalled();
+    expect(install.installFace()).toBe("update");
+  });
+});
+
+describe("a tab under a person's hand", () => {
+  it("neither swaps nor reloads while a field is being typed in", async () => {
+    world({ standalone: false, served: "a-newer-build", hasWaiting: true });
+    vi.stubGlobal("document", {
+      addEventListener: () => {}, visibilityState: "visible", activeElement: { tagName: "INPUT", type: "text" },
+    });
+    await boot();
+    containerListeners.controllerchange();
+    expect(waiting.postMessage).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
   });
 });
 

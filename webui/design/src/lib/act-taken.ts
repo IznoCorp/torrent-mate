@@ -33,6 +33,11 @@ export function actIsTaken(key: string): boolean {
   return taken.has(key);
 }
 
+/** Whether any act is taken and not yet ended. */
+export function anyActTaken(): boolean {
+  return taken.size > 0;
+}
+
 /**
  * Takes an act: its control turns busy, and a standing message says it is in progress.
  *

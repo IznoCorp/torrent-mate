@@ -38,6 +38,7 @@ import { baseTitle, folderTitle } from "../../lib/titles";
 import { whenSeen } from "../../lib/when-seen";
 import { answerMatch, heldMatch, journeyOfMatch } from "./plex-verbs";
 import { chosenNamed } from "./chosen-name";
+import { followCorrection, type Following } from "./followed-correction";
 import { decisionOf, DECISIONS_QUERY, filedDecisionOf, filedFolderOf, pendingMediumOf } from "./decision-queries";
 import { addressedFolder, correctedOf } from "./pending-decision";
 
@@ -132,6 +133,17 @@ export function sayResolved(
   // A RUN AT WORK: nothing resumes yet, and the queue shows it.
   if (outcome === "queued") return void sayWaiting("correct_identity", baseTitle(folderTitle(target)));
   say(outcome === "continued" ? "continuedNotIdentified" : outcome === "unread" ? "decisionsUnread" : "identified");
+}
+
+/**
+ * Tells a correction followed what its choice came to. One kept until the network is back is neither taken nor refused.
+ *
+ * @param following The correction.
+ * @param outcome What the act came to.
+ */
+export function tellFollowed(following: Following, outcome: ResolveOutcome | undefined): void {
+  if (outcome === "identified" || outcome === "queued") following.answered();
+  else if (outcome !== "held") following.forget();
 }
 
 // WHAT WAS KEPT OFFLINE SENDS THE FOLDER ON, AND NAMES NO MEDIUM: the decision it answers could not be read then. Said
@@ -250,14 +262,19 @@ registerVerb("resolve", (choice, element) => {
   const chosen = choice || folderTitle(target);
   const named = identity === undefined ? mediumNamed({ title: chosen })
     : chosenNamed({ ...identity, title: chosen }, decisionOf(subject), target);
-  const undo = queueActions?.pick(target, choice, subject, identity,
-    (outcome) => whenSeen(() => sayResolved(outcome, target, choice || target, named)));
+  const following = followCorrection(target, subject, identity, chosen);
+  const undo = queueActions?.pick(target, choice, subject, identity, (outcome) => {
+    tellFollowed(following, outcome);
+    whenSeen(() => sayResolved(outcome, target, choice || target, named));
+  });
   store.touch();
   const message = i18next.t("verbs.acquisition.chosen", { medium: named });
   toast?.show(typeof undo === "function"
     ? { message, undo: () => {
         // TOO LATE ONCE IT HAS LEFT, the page hidden meanwhile: « annulé » would be false.
-        const key = undo() ? "choiceUndone" : "choiceGone";
+        const undone = undo();
+        if (undone) following.forget();
+        const key = undone ? "choiceUndone" : "choiceGone";
         toast?.show({ message: i18next.t(`verbs.acquisition.${key}`, { title: baseTitle(folderTitle(target)) }) });
       } }
     : { message });

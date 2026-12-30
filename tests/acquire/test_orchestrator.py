@@ -46,6 +46,7 @@ from personalscraper.acquire.orchestrator import (
     filter_to_season,
     rank_candidates,
 )
+from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.torrent._base import TorrentSource
 from personalscraper.api.torrent._contracts import TorrentAdder
@@ -941,6 +942,8 @@ def test_search_no_matching_episode_concludes_zero() -> None:
     verdict = orchestrator.search(_make_wanted_episode(season=9, episode=5), QualityProfile())
 
     assert (verdict.disposition, verdict.outcome, verdict.found) == ("not_found", "no_matching_episode", 0)
+    # Two releases came back: the search says so, and that neither is the episode.
+    assert (verdict.raw_count, dict(verdict.refusals)) == (2, {RefusalCause.NOT_THE_EPISODE: 2})
     _assert_no_side_effects(spy, torrent_client)
 
 
@@ -975,6 +978,8 @@ def test_search_no_matching_season_concludes_zero() -> None:
     verdict = orchestrator.search(season_item, QualityProfile())
 
     assert (verdict.disposition, verdict.outcome, verdict.found) == ("not_found", "no_matching_season", 0)
+    # Two releases came back: the search says so, and that neither is the season whole.
+    assert (verdict.raw_count, dict(verdict.refusals)) == (2, {RefusalCause.NOT_THE_SEASON: 2})
     _assert_no_side_effects(spy, torrent_client)
 
 
@@ -1544,6 +1549,38 @@ class TestOriginalTitleRetryQuery:
 
         assert self._queries(registry) == ["La Defunte S01E03", "Dead to Me S01E03"]
         assert verdict.disposition == "available"
+
+    def test_a_later_spelling_that_found_other_episodes_is_counted(self) -> None:
+        """The first spelling returns nothing, the second another episode: one was found, not the one asked."""
+        other = _make_result(title="Dead.to.Me.S01E01.MULTi.1080p.WEB.x264-GRP", info_hash="ep010101")
+        registry = self._registry({"Dead to Me S01E03": [other]})
+        item = WantedItem(
+            media_ref=MediaRef(tvdb_id=359570),
+            kind="episode",
+            status="searching",
+            enqueued_at=0,
+            season=1,
+            episode=3,
+            followed_id=7,
+        )
+
+        verdict = self._orchestrator(registry, kind="episode").search(item, QualityProfile())
+
+        assert verdict.outcome == "no_matching_episode"
+        assert (verdict.raw_count, dict(verdict.refusals)) == (1, {RefusalCause.NOT_THE_EPISODE: 1})
+
+    def test_a_later_spelling_that_found_other_films_is_counted_and_blocks_nothing(self) -> None:
+        """The first spelling returns nothing, the second another film: it is said, and the film goes on waiting."""
+        other = _make_result(title="Before.We.Go.2014.MULTI.1080p.BluRay.x265-notag", info_hash="f0000001")
+        registry = self._registry({"Before I Go to Sleep 2014": [other]})
+        item = WantedItem(
+            media_ref=MediaRef(tmdb_id=204922), kind="movie", status="searching", enqueued_at=0, followed_id=34
+        )
+
+        verdict = self._orchestrator(registry).search(item, QualityProfile())
+
+        assert (verdict.disposition, verdict.outcome) == ("not_found", "no_candidates")
+        assert (verdict.raw_count, dict(verdict.refusals)) == (1, {RefusalCause.TITLE: 1})
 
     def test_both_queries_empty_keep_first_verdict(self) -> None:
         """A fruitless retry states the FIRST attempt's healthy-empty verdict."""
