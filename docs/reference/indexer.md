@@ -197,8 +197,9 @@ Four things follow a filing, each apart from the others: the index scan of what 
 end of the acquisition it answers, the reading of its files' quality (`app/tunnels/filed_index.py`, for the tunnel, the
 batch and `personalscraper dispatch`). They are written down in `<data_dir>/filed-refreshes/` before the copy
 begins and leave it once done. While the process that files lives the record is its own; killed, or failed after the
-move, it leaves it to the supervisor, and a tunnel resumed past its filing asks for it all again. A folder not there is
-waited for a day, the crash recovery may put it back. The supervisor does what is left, that folder alone, at growing intervals (one minute, up to
+move, it leaves it to the supervisor, and a tunnel resumed past its filing tells the index that folder at once
+(`tell_at_once`), then asks for the rest again. A folder not there is waited for a day, the crash recovery may put it
+back. The supervisor does what is left, that folder alone, at growing intervals (one minute, up to
 six hours, then once a day after 12 failures), also after a restart; an index held by a scan counts for no failure.
 `library-doctor` counts what has waited for more than a day (`filings_unindexed`), corrections included.
 

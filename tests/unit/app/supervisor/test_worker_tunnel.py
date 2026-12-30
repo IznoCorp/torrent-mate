@@ -1474,6 +1474,35 @@ def test_a_filing_whose_journey_could_not_be_saved_is_taken_up_by_the_next_worke
     assert checked == [tunnel.filed_path]
 
 
+def test_a_tunnel_resumed_past_its_filing_has_its_folder_in_the_index_before_it_goes_on(
+    store: AppStore, test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Told by the supervisor's next cycle alone, a film announced was « not in the library » for up to a minute."""
+    config = test_config.model_copy(
+        update={"disks": [DiskConfig(id="disk1", path=tmp_path / "Disk1", categories=[CID.MOVIES])]}
+    )
+    folder = tmp_path / "Disk1" / "movies" / "Film (2020)"
+    folder.mkdir(parents=True)
+    request = _running_tunnel(store)
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None
+    tunnel.advance(Rung.DISPATCH, 950)
+    tunnel.filing_complete(str(folder), 960)
+    store.tunnels.save(tunnel)
+    said: list[str] = []
+    monkeypatch.setattr("personalscraper.app.tunnels.filed_index.is_mounted", lambda _path: True)
+    monkeypatch.setattr(
+        "personalscraper.app.tunnels.filed_index._index_folder",
+        lambda _config, _disk, told, _bus: said.append(f"index {told}") is None,
+    )
+    kernels: dict[Rung, RungKernel] = {rung: _passing for rung in Rung}
+    kernels[Rung.PLEX] = lambda _tunnel, _medium: said.append("plex")
+
+    assert worker.tunnel_body(_opener(kernels))(config, None, request, store) == 0  # type: ignore[arg-type]
+
+    assert said == [f"index {folder}", "plex"]
+
+
 def test_a_block_after_filing_is_resumed_after_the_filing(
     store: AppStore, test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
