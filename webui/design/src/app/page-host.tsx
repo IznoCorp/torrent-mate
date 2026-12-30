@@ -105,7 +105,7 @@ export function PageHost(): ReactElement | null {
     );
   }
   const held = opensFor(migrated, rights);
-  const { root } = migrated;
+  const { root } = held ? migrated : NOT_FOUND_ROW;
   const Body = held ? migrated.Body : NotFoundPage;
   return createPortal(
     <>

@@ -182,7 +182,7 @@ def test_a_follow_left_open_closes_when_its_medium_is_hidden(
         "nextAirDate": None,
         "searches": 1,
         "showStatus": None,
-        "addedAt": "2031-01-01T00:00:00Z",
+        "addedAt": 1790000000,
         "requesters": [{"id": "somebody", "name": "Somebody Else"}],
     }
     page.route(
@@ -193,7 +193,8 @@ def test_a_follow_left_open_closes_when_its_medium_is_hidden(
     page.route("**/api/v1/media/tvdb/77/seasons*", lambda route: route.fulfill(json={"seasons": []}))
     # THE MEDIUM'S OWN SHEET STAYS: whoever reads the library may read it.
     page.route("**/api/v1/media/tvdb/77?*", lambda route: route.fulfill(json={**show, "seasons": []}))
-    page.goto(f"{app_server.origin}/acquisition?panel=media:show:tvdb:77")
+    page.goto(f"{app_server.origin}/acquisition")
+    page.locator("#view").get_by_text(_TITLE).first.click()
     page.locator("#sheet[data-open]").get_by_text(_TITLE).first.wait_for()
     _keep(page, f"follow-before-{width}")
 
