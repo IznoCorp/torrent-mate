@@ -3232,7 +3232,7 @@ export interface components {
             season: number | null;
             /** @description the episode the release is of, 1-based; null for a whole season and for a film (demand SR6) */
             episode: number | null;
-            /** @description the release is a film's and its name states no year: which film of that title it is, the name does not tell; false for a season and for an episode */
+            /** @description the release's name states no year, though it is a film's or a show's whose title carries its year: which one of that title it is, the name does not tell; false for any other show's */
             yearUnsaid: boolean;
         };
         /** @description one step of the pipeline, by its code: the interface words it (D-L08-5, row 106) */

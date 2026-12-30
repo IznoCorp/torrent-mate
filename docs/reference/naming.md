@@ -90,8 +90,8 @@ Show Name (Year)/
   Otherwise the staged one is renamed first, with its sheet, its image and its subtitles, after its release's own words
   (`S00E03 - The Making Of`) or, without any or with that name taken, after the title and the next free number
   (`S00E03 - The Bride (2)`): both stay, and `special_kept` says so. A rename the disk refuses holds the show, and
-  `special_not_renamed` names the file. A staged special whose readable sheet does not keep that name (scraped before it
-  was written) is filed as before.
+  `special_not_renamed` names the file. A staged special whose sheet does not keep that name (scraped before it was
+  written) is a doubt too: it is filed beside. One with no sheet, kept under its own words, is filed as before.
 - After a correction, a special takes the right show's title only when the sheet beside it proves that the application
   had given it the wrong show's (an id and that very title); otherwise it keeps its words.
 - Episode files follow the pattern: `S{nn}E{nn} - {Episode Title}.{ext}`.

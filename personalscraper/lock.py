@@ -708,6 +708,22 @@ def clear_tunnel_wait(waiter: str, tunnel_locks_dir: Path) -> None:
     _tunnel_wait_path(waiter, tunnel_locks_dir).unlink(missing_ok=True)
 
 
+def tunnel_wait_of(waiter: str, tunnel_locks_dir: Path) -> Path | None:
+    """Read the folder a tunnel waits on.
+
+    Args:
+        waiter: The tunnel's id.
+        tunnel_locks_dir: The directory holding the tunnel locks.
+
+    Returns:
+        It; ``None`` when none is recorded, or the record is unreadable.
+    """
+    try:
+        return Path(_tunnel_wait_path(waiter, tunnel_locks_dir).read_text(encoding="utf-8"))
+    except OSError:
+        return None
+
+
 def tunnel_waits_on_held(waiter: str, tunnel_locks_dir: Path) -> bool:
     """Return ``True`` when a tunnel was refused at an item lock that is still held live.
 
@@ -719,11 +735,8 @@ def tunnel_waits_on_held(waiter: str, tunnel_locks_dir: Path) -> bool:
         ``True`` while the lock its last execution was refused at is held by a live process;
         ``False`` when it recorded no refusal, the record is unreadable, or that lock is free.
     """
-    try:
-        held = _tunnel_wait_path(waiter, tunnel_locks_dir).read_text(encoding="utf-8")
-    except OSError:
-        return False
-    return is_tunnel_lock_held(Path(held), tunnel_locks_dir)
+    held = tunnel_wait_of(waiter, tunnel_locks_dir)
+    return held is not None and is_tunnel_lock_held(held, tunnel_locks_dir)
 
 
 def is_index_held(index_db: Path) -> bool:

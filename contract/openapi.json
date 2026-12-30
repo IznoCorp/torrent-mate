@@ -13582,7 +13582,7 @@
           },
           "yearUnsaid": {
             "type": "boolean",
-            "description": "the release is a film's and its name states no year: which film of that title it is, the name does not tell; false for a season and for an episode"
+            "description": "the release's name states no year, though it is a film's or a show's whose title carries its year: which one of that title it is, the name does not tell; false for any other show's"
           }
         },
         "required": [

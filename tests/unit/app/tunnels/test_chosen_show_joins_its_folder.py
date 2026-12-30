@@ -10,14 +10,21 @@ import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
 from personalscraper.acquire.store import ConcreteAcquireStore
+from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.decisions import OperatorChoice
+from personalscraper.app.tunnels.first_folder import sheet_settled
 from personalscraper.app.tunnels.kernels import EngineKernels
-from personalscraper.app.tunnels.model import Rung, TunnelId
+from personalscraper.app.tunnels.lifts import LiftProbes, LiftWatch
+from personalscraper.app.tunnels.model import ClosureReason, Rung, TunnelId
+from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import find_ingest_dir, staging_path
@@ -198,6 +205,65 @@ def test_a_name_alone_joins_nothing(
     assert {path: path.read_bytes() for path in show.parent.rglob("*") if path.is_file()} == before
     assert _read(store, "a").staging_path == str(folder)
     assert StepReasonCode.SCRAPE_MERGE_IDENTITY_UNVERIFIED in str(_read(store, "a").block_details)
+
+
+@pytest.mark.parametrize("then", ["its-sheet-written", "filed", "ended-without-a-sheet"])
+def test_it_waits_for_the_sheet_another_journey_is_to_write(
+    config: Config,
+    store: AppStore,
+    acquire: ConcreteAcquireStore,
+    scrape: Callable[[str], TunnelRunOutcome],
+    then: str,
+) -> None:
+    """« Top Chef (2025) » scraped before « Top Chef (2010) » had its sheet was asked of a person (2026-12-30)."""
+    show = _staged(config)
+    said = (show / "tvshow.nfo").read_text()
+    (show / "tvshow.nfo").unlink()
+    first = _journey("p", "Drift.S01E01.1080p.WEB-GRP", show)
+    store.tunnels.save(first)
+    folder = _incoming(config, store, acquire)
+    before = _tree(config)
+    service = TunnelService(store=store, event_bus=EventBus(), clock=lambda: 3000.0)
+    ceiling = InstanceCeiling(forbidden=frozenset(), read_only=False)
+    actor = Actor.system(ceiling, account_id=AccountId("account-admin"), name="admin")
+    locks = tunnel_locks_dir_for(config.paths.data_dir)
+    watch = LiftWatch(
+        store.tunnels,
+        resume=lambda _tunnel: None,
+        recheck=lambda tunnel: service.recheck(actor, tunnel),
+        sheet_settled=lambda tunnel: sheet_settled(tunnel, store.tunnels, locks),
+    )
+
+    def asked() -> int:
+        """Let the watch look once.
+
+        Returns:
+            How many runs of the journey are asked.
+        """
+        watch.tick(cast(LiftProbes, None), 3000)
+        return len(store.runs.open_for_tunnel(TunnelId("a")))
+
+    assert scrape("a") is TunnelRunOutcome.WAITING
+    assert _tree(config) == before
+    assert asked() == 0
+
+    if then == "its-sheet-written":
+        (show / "tvshow.nfo").write_text(said)
+    elif then == "filed":
+        show.rename(config.paths.staging_dir.parent / "filed")
+    else:
+        first.close(ClosureReason.TORRENT_REMOVED, None, 2000)
+        store.tunnels.save(first)
+    assert asked() == 1
+
+    ended = scrape("a")
+    if then == "ended-without-a-sheet":
+        assert ended is TunnelRunOutcome.BLOCKED
+        assert _tree(config) == before
+        return
+    assert ended is TunnelRunOutcome.DONE
+    assert not folder.exists()
+    assert (show / "Saison 01" / "S01E02 - Two.mkv").read_bytes() == f"{_RAW_02}.mkv".encode()
 
 
 def test_a_show_identified_alone_joins_as_one_a_person_chose(
