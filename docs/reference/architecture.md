@@ -499,7 +499,9 @@ torrent behind it, the episodes absorbed by a season that ended included: no pas
 them.
 
 **A torrent removed from the client** (`app/acquisition/removed_downloads.py`). The supervisor reads it as removed at a
-second answer without it, a minute after the first (`acquire/download_readings.py`): its card says so, `on_its_way.py`
+second answer without it, a minute after the first (`acquire/download_readings.py`). A client that restarts answers
+before it has loaded its torrents: a silence, or a whole list that changed, starts the count again, and the proof takes
+thirty minutes when the client answers for less than five, or when its list is empty or lacks many others. Its card says so, `on_its_way.py`
 no longer counts it as coming, and the reconciliation's count starts from that first answer; its second reading, thirty
 minutes later, still requeues the request by itself. A person's ask of the season, or a search of the follow, does it
 at once: the client is asked once more, and only an answer without the torrent requeues the request, the release

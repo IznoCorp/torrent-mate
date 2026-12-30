@@ -656,10 +656,12 @@ def supervise(ctx: typer.Context) -> None:
         from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — idem
         from personalscraper.app.tunnels.facts import SharedTorrentClient  # noqa: PLC0415 — idem
 
+        client = SharedTorrentClient(config.torrent)
         supervisor.attach_download_reader(
             DownloadReader(
                 lambda: closing(build_acquire_store(config.acquire)),
-                SharedTorrentClient(config.torrent).listed,
+                client.listed,
+                lambda: {one.hash.lower() for one in client.every()},
                 app_context.event_bus,
             ).tick
         )
