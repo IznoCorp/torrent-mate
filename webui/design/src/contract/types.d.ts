@@ -7068,6 +7068,8 @@ export interface operations {
             query?: {
                 /** @description THE MAQUETTE'S DATA DIAL, not a parameter of the operation: v1 ignores it and answers the one body of data it holds. In the maquette it picks the body of data to answer with — the same dial `readAcquisitionQueue` takes. A follow's status reads what is on its way IN THAT WORLD: a whole season's recovery seeded in the dense one serves its follow `acquiring` there, never in the real one, where nothing of it runs. */
                 scenario?: "real" | "loaded";
+                /** @description A show's key (`<provider>:<providerId>`): answers its standing one-off request (a season asked once, never listed among the follows) in place of the follows, for its quality page; empty when none stands or the reader may not read it. */
+                requestOf?: string;
             };
             header?: never;
             path?: never;

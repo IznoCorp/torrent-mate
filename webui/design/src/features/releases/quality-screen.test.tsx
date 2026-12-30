@@ -17,6 +17,8 @@ const releases = vi.hoisted(() => ({ data: [] as unknown[] | undefined }));
 const held = vi.hoisted(() => ({
   follow: undefined as Record<string, unknown> | undefined,
   ambiguous: false,
+  // Whether what stands at the address is a season asked once.
+  request: false,
   // Why the follows were not read, when their read is refused.
   failure: undefined as unknown,
   audio: { identifier: "acquire:acquire.accepted_audio", value: ["VF"] } as {
@@ -52,10 +54,12 @@ vi.mock("../../lib/shell-doors", () => ({
   toast: { show: vi.fn() },
 }));
 vi.mock("../../lib/own-quality", () => ({
+  FOLLOW_KEY_ADDRESS: /^[a-z]+:[^:\s]+$/,
   useFollowOf: () => held.follow,
   useFollowAt: () => ({
     follow: held.follow,
     ambiguous: held.ambiguous,
+    request: held.request,
     read: held.failure === undefined,
     ...(held.failure === undefined ? {} : { failure: held.failure }),
   }),
@@ -134,6 +138,7 @@ beforeEach(() => {
   route.search = {};
   held.follow = undefined;
   held.ambiguous = false;
+  held.request = false;
   held.audio = { identifier: "acquire:acquire.accepted_audio", value: ["VF"] };
   held.rights = true;
   held.requester = true;
@@ -657,5 +662,22 @@ describe("the quality screen over a read that failed", () => {
     } finally {
       held.audio = kept;
     }
+  });
+});
+
+describe("the quality screen of a season asked once", () => {
+  it("draws the same choices and save, in the request's own words", async () => {
+    route.name = "tvdb:4242";
+    held.follow = { ...DUNE, title: "Nebula", kind: "show", ids: { tvdb: 4242 } };
+    held.request = true;
+
+    const { text, html } = await readQualityScreen();
+
+    expect(html).toContain("data-save-profile");
+    expect(checked(html, "data-qres")).toEqual(["1080p"]);
+    for (const key of ["requestNote", "scopeThisRequest", "requestRulenote"])
+      expect(text).toContain(i18next.t(`screens.profile.${key}`));
+    expect(text).not.toContain(i18next.t("screens.profile.followNote"));
+    expect(text).not.toContain(i18next.t("screens.profile.scopeThisFollow"));
   });
 });

@@ -1209,6 +1209,11 @@
       "askAgain": "Search again"
     },
     "profile": {
+      "requestNote": "This request starts from the default profile and changes only what you choose here, for itself alone. If you follow the show, these choices stay; otherwise they end with the request.",
+      "scopeThisRequest": "this request only",
+      "requestRulenote": "If this profile no longer accepts any torrent, the request reports it once the queued search has run.",
+      "requestNotOwn": "You do not set this request's quality: only an account that made it, whose role chooses its quality, can.",
+      "requestFloorNotOwn": "You did not make this request: its minimum resolution is set by the accounts that did.",
       "back": "Back",
       "defaultProfile": "default profile",
       "defaultProfileHeading": "Default profile",

@@ -17244,7 +17244,7 @@
     },
     "/acquisition/followed": {
       "get": {
-        "description": "Everything the signed-in account may read of what is followed.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    scenario: The maquette's data dial; ignored.\n\nReturns:\n    The standing follows the account asked for, or every one with ``acquisition.see.others``.",
+        "description": "Everything the signed-in account may read of what is followed.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    scenario: The maquette's data dial; ignored.\n    request_of: The show whose one-off request is read in place of the follows.\n\nReturns:\n    The standing follows the account asked for, or every one with ``acquisition.see.others``; with\n    ``requestOf``, that show's standing one-off request alone.\n\nRaises:\n    AppBadRequest: ``request.invalid`` for a malformed ``requestOf`` key.",
         "operationId": "readFollows",
         "parameters": [
           {
@@ -17267,6 +17267,24 @@
               ],
               "description": "THE MAQUETTE'S DATA DIAL, not a parameter of the operation: v1 ignores it and answers the one body of data it holds.",
               "title": "Scenario"
+            }
+          },
+          {
+            "description": "a show's key: answers its standing one-off request (a season asked once) in place of the follows, for its quality page; empty when none stands",
+            "in": "query",
+            "name": "requestOf",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "a show's key: answers its standing one-off request (a season asked once) in place of the follows, for its quality page; empty when none stands",
+              "title": "Requestof"
             }
           }
         ],

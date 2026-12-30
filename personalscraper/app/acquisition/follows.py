@@ -638,16 +638,18 @@ class FollowService:
     # ── reads ────────────────────────────────────────────────────────────
 
     @requires("readFollows")
-    def read_follows(self, actor: Actor) -> list[FollowView]:
-        """The standing follows the actor may read, oldest first.
+    def read_follows(self, actor: Actor, request_of: AcquisitionKey | None = None) -> list[FollowView]:
+        """The standing follows the actor may read, oldest first, or the one-off request of one medium.
 
-        A one-off request and a removed follow are not follows: neither is listed.
+        A one-off request and a removed follow are not follows: neither is listed. A request is read by its key
+        alone (*request_of*), for its quality page, which a follow and a request share.
 
         Args:
             actor: Who reads; every follow with ``acquisition.see.others``, else those it asked for.
+            request_of: The show whose standing one-off request is read in place of the follows.
 
         Returns:
-            The follows, each as the actor reads it.
+            The follows, or the request, each as the actor reads it; empty when nothing the actor reads answers.
         """
         owner = self._owner()
         holds = account_rights(self._app_store)
@@ -657,8 +659,14 @@ class FollowService:
         with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
             repository = FollowRepository(store)
             views: list[FollowView] = []
+            scope = Scope.FOLLOW if request_of is None else Scope.REQUEST
+            # A SEASON IS ASKED OF A SHOW: the key's film of the same number is no request. Two rows under one key
+            # are a damaged store: nothing is picked for the reader, and every write refuses it (`follow.ambiguous`).
+            named = None if request_of is None else store.follow.find_all_by_ref(request_of.ref(), kind="show")
             for row in store.follow.list_all():
-                if row.id is None or row.scope != Scope.FOLLOW.value or row.removed_at is not None:
+                if row.id is None or row.scope != scope.value or row.removed_at is not None:
+                    continue
+                if named is not None and [one.id for one in named] != [row.id]:
                     continue
                 follow = repository.get_by_id(FollowId(row.id))
                 whole = repository.row(FollowId(row.id))  # every column: the listing's read omits the year

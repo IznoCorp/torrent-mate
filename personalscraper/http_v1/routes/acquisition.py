@@ -129,6 +129,16 @@ def read_follows(
             )
         ),
     ] = None,
+    request_of: Annotated[
+        str | None,
+        Query(
+            alias="requestOf",
+            description=(
+                "a show's key: answers its standing one-off request (a season asked once) in place of the follows, "
+                "for its quality page; empty when none stands"
+            ),
+        ),
+    ] = None,
 ) -> list[FollowModel]:
     """Everything the signed-in account may read of what is followed.
 
@@ -136,13 +146,20 @@ def read_follows(
         signed_in: The signed-in actor.
         app_services: The application services.
         scenario: The maquette's data dial; ignored.
+        request_of: The show whose one-off request is read in place of the follows.
 
     Returns:
-        The standing follows the account asked for, or every one with ``acquisition.see.others``.
+        The standing follows the account asked for, or every one with ``acquisition.see.others``; with
+        ``requestOf``, that show's standing one-off request alone.
+
+    Raises:
+        AppBadRequest: ``request.invalid`` for a malformed ``requestOf`` key.
     """
     del scenario  # the maquette's dial: v1 has one world
     now = _now()
-    return [FollowModel.from_view(view, now) for view in app_services.acquisition.follows.read_follows(signed_in)]
+    asked = None if request_of is None else AcquisitionKey.parse(request_of)
+    views = app_services.acquisition.follows.read_follows(signed_in, request_of=asked)
+    return [FollowModel.from_view(view, now) for view in views]
 
 
 @router.post(

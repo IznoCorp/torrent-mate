@@ -177,14 +177,12 @@ export function TodoTab(): ReactElement {
     const cost = opensProfile(card) ? costDoor(card.searchRefusals, t) : null;
     if (cost !== null)
       return offeredFeet({ label: cost.label, attributes: { "data-open-setting": cost.setting } }, card, rights);
-    // A SEASON ASKED ONCE HAS NO PROFILE PAGE: its way out is the request's own.
-    if (opensProfile(card) && askedOnce(card)) {
-      const drop = requestDropFoot(card, card.title, rights.id);
-      return drop === undefined ? undefined : offeredFeet(drop, card, rights);
+    if (opensProfile(card)) {
+      const profile = { label: t("screens.releases.openProfile"), attributes: { "data-profile": card.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(card)) } };
+      // A SEASON ASKED ONCE has the same page, and keeps its own way out beside it.
+      const drop = askedOnce(card) ? requestDropFoot(card, card.title, rights.id) : undefined;
+      return offeredFeet(drop === undefined ? profile : [profile, drop], card, rights);
     }
-    if (opensProfile(card))
-      return offeredFeet({ label: t("screens.releases.openProfile"), attributes: { "data-profile": card.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(card)) } },
-        card, rights);
     if (cause === "resolve")
       return offeredFeet({ label: t("screens.acquisition.blockedFoot"), attributes: { "data-resolution": card.title, ...onFolder(card), ...onJourney(card) } },
         card, rights);

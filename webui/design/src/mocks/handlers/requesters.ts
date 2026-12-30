@@ -16,6 +16,7 @@ import {
 } from "../identity";
 import { acquisitionStands, followForKey, titlesOfKey } from "../follow-key";
 import { refused, type MockRoute } from "../router";
+import { oneOffRequest } from "./one-off-drop";
 import { POST, PUT, field, route, text } from "./shared";
 import type { components } from "../../contract/types";
 import type { Right } from "../../lib/rights";
@@ -104,7 +105,7 @@ export function withAcquisitionFacts(follows: Schemas["Follow"][]): Schemas["Fol
  * @returns The follow, decorated, or a refusal.
  */
 function setOwn(followedId: string, change: Preference): unknown {
-  const follow = followForKey(followedId);
+  const follow = followForKey(followedId) ?? oneOffRequest(followedId);
   if (follow === undefined) return refused(MISSING, NO_SUCH);
   // THE EXCEPTION AND THE OVERRIDE ARE THE ACQUISITION'S: who pilots every one settles them too. A floor and a pause
   // are each account's own.

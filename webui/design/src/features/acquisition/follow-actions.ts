@@ -29,6 +29,14 @@ const say = (key: string) => i18next.t(`panels.follow.${key}`);
 const onJourney = (facts: FollowFacts, journeyId: string | null = facts.journeyId) => ({ [JOURNEY_ID]: carriedId(journeyId) });
 const onFollow = (facts: FollowFacts) => ({ [FOLLOW_KEY]: carriedId(facts.followKey) });
 
+/**
+ * Whether a panel's medium has a quality page: it is followed, or a season of it was asked once.
+ *
+ * @param facts The panel's facts.
+ * @returns True when the page has something to set.
+ */
+const hasProfile = (facts: FollowFacts) => facts.isFollowed || (facts.askedOnce === true && idOffered(facts.followKey));
+
 // How far ahead of its date a film may still be searched by hand, as the server accepts it (`SEARCH_LEAD_DAYS`).
 const SEARCH_LEAD_MS = 30 * 86_400_000;
 
@@ -174,8 +182,8 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
     };
   if (facts.toProfile && facts.costDoor != null)
     return { text: facts.costDoor.label, icone: icons.sort, ton: "primary", target: { "open-setting": facts.costDoor.setting } };
-  // A PROFILE IS A STANDING FOLLOW'S: a season asked once has no page for it, nor a folder to identify.
-  if (facts.toProfile && facts.isFollowed)
+  // A PROFILE IS A STANDING ACQUISITION'S: a follow's, or a season asked once.
+  if (facts.toProfile && hasProfile(facts))
     return {
       text: i18next.t("screens.releases.openProfile"), icone: icons.sort, ton: "primary",
       target: { profile: follow.title, ...onFollow(facts) },
@@ -330,8 +338,8 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     limitDoor != null && lead?.target?.["open-setting"] === undefined
       ? { text: limitDoor.label, icone: icons.sort, target: { "open-setting": limitDoor.setting } }
       : null,
-    // A PROFILE IS A FOLLOW'S: without one the screen can only say « Média non suivi ».
-    facts.isFollowed && !facts.toProfile
+    // A PROFILE IS AN ACQUISITION'S: without one the screen can only say « Média non suivi ».
+    hasProfile(facts) && !facts.toProfile
       ? { text: say("qualityProfile"), icone: icons.sort, target: { profile: follow.title, ...onFollow(facts) } }
       : null,
     // BY ITS IDENTITY, and not offered without one: a title names no medium to re-scrape.
