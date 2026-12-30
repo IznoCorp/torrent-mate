@@ -37,6 +37,17 @@ export function heldCards(): Schemas["QueueCard"][] {
 }
 
 /**
+ * Whether another release is searched once a card's own is given up, as the server does it: a follow goes on, and the
+ * replacement of a film the library holds ends with its release.
+ *
+ * @param card The card.
+ * @returns True when one is.
+ */
+export function searchesOn(card: Schemas["QueueCard"]): boolean {
+  return card.requester?.via === ASKED_BY_FOLLOW && card.replacing !== true;
+}
+
+/**
  * What the confirmation says of a medium being filed: one that waits for its disk is taken out in time, one whose
  * copy has begun may be filed before the act's turn, since a copy is never cut.
  *
@@ -47,16 +58,6 @@ function filingSaid(mediaId: string | null): "bodyWaiting" | "bodyCopying" | nul
   if (mediaId === null) return null;
   const filing = heldCards().find((card) => card.mediaId === mediaId)?.ladder?.find((rung) => rung.filing != null)?.filing;
   return filing == null ? null : filing.state === "waiting" ? "bodyWaiting" : "bodyCopying";
-}
-
-/**
- * Whether the card a title names was asked for by a follow, in the queue as read.
- *
- * @param title The medium.
- * @returns True when a follow asked for it.
- */
-function askedByFollow(title: string): boolean {
-  return heldCards().some((card) => card.title === title && card.requester?.via === ASKED_BY_FOLLOW);
 }
 
 /** Reads again what a folder that left the staging moves. */
@@ -143,7 +144,7 @@ async function openAbandonConfirm(title: string, mediaId: string | null, control
           { text: say("bodyAfter") },
           ...(filing === null ? [] : [{ text: say(filing) }]),
           ...(folder.videos === null ? [{ text: say("unreadable") }] : []),
-          ...(askedByFollow(title) ? [{ text: say("bodyFollow") }] : []),
+          ...(heldCards().some((card) => card.title === title && searchesOn(card)) ? [{ text: say("bodyFollow") }] : []),
         ],
       },
       ...listed(folder.videos ?? []),

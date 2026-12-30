@@ -552,10 +552,10 @@ class WantedItem:
             one included; ``0`` once every tracker answered, and for a row read by a SELECT that does
             not read the column. It bounds the retries the cadence grants after an outage
             (:data:`personalscraper.acquire.cadence.MAX_OUTAGE_RETRIES`).
-        carried: The row was written by the reprise from v0's store, with the status v0 left it
-            in. A closed row v0 left stands for what it closed whatever the library holds: v0's
-            history is not judged against v1's index, so the switchover asks again nothing v0 had
-            ended. ``False`` for every row v1 writes, and for a row read by a SELECT that does not
+        carried: The row was written by the reprise from v0's store, with the status v0 left it in; v1 taking
+            a release for it, or closing it with one, ends that. A closed row v0 left stands for what it closed
+            whatever the library holds: v0's history is not judged against v1's index, so the switchover asks
+            again nothing v0 had ended. ``False`` for every row v1 writes, and for a row read by a SELECT that does not
             read the column.
         trigger: What put the row in the queue: ``"manual"`` (a person's ask) or
             ``"automatic"`` (detect, the search conversions). ``None`` is an honest

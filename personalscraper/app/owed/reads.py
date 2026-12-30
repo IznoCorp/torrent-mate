@@ -23,9 +23,13 @@ from personalscraper.conf.staging import library_series_of
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.indexer.destructive_journal import media_deleted_at
 from personalscraper.indexer.library_view import IndexItem, LibraryIndex
-from personalscraper.owed import OwedKindId
+from personalscraper.owed import EPISODE_IMAGES_UNTOLD, POSTER_UNTOLD, OwedKindId
 
 __all__ = ["DeletedMedium", "OwedMediumFact", "OwedReads", "OwedThing", "StillInPlex"]
+
+
+#: What Plex is owed, and no medium lacks: said once Plex failed to take it.
+_TOLD_TO_PLEX = frozenset({POSTER_UNTOLD, EPISODE_IMAGES_UNTOLD})
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,7 +240,7 @@ class OwedReads:
         return sum(row.attempts >= TOLD_FOR_A_DAY for row in self._kept())
 
     def overdue(self) -> int:
-        """How many things have been failing to come for more than a day.
+        """How many things have been failing to come, or to reach Plex, for more than a day.
 
         What was found to exist nowhere, what was never tried, and what is tried no more are not among them: the
         lists say those, and an alert on them would never end.
@@ -247,14 +251,28 @@ class OwedReads:
         since = self._clock() - DAY_S
         refused = {name for name, lane in self._store.owed.lanes().items() if lane.refused_since < since}
         return sum(
-            row.next_try is not None
-            and (kind := self._kinds.get(row.kind)) is not None
-            and (
-                (row.failing_since is not None and row.failing_since < since)
-                or (kind.lane in refused and row.since < since and row.cause != Cause.NONE_FOUND)
+            (row.kind in _TOLD_TO_PLEX and self._fails_since_a_day(row))
+            or (
+                row.next_try is not None
+                and (kind := self._kinds.get(row.kind)) is not None
+                and (
+                    (row.failing_since is not None and row.failing_since < since)
+                    or (kind.lane in refused and row.since < since and row.cause != Cause.NONE_FOUND)
+                )
             )
             for row in self._store.owed.rows()
         )
+
+    def _fails_since_a_day(self, row: OwedRow) -> bool:
+        """Say whether a thing has been failing for more than a day.
+
+        Args:
+            row: Its row.
+
+        Returns:
+            Whether it has.
+        """
+        return row.failing_since is not None and row.failing_since < self._clock() - DAY_S
 
     def _pass_at(self, due: float, not_before: float = 0.0) -> float:
         """When what falls due at an instant is really tried.
@@ -309,6 +327,11 @@ class OwedReads:
         """
         things: dict[str, OwedThing] = {}
         for row in rows:
+            if row.kind in _TOLD_TO_PLEX and (row.attempts or self._fails_since_a_day(row)):
+                things[row.kind] = OwedThing(
+                    OwedKindId(row.kind), Cause.FAILED, None if row.next_try is None else self._pass_at(row.next_try)
+                )
+                continue
             if (kind := self._kinds.get(row.kind)) is None:
                 continue
             lane = lanes.get(kind.lane)

@@ -58,11 +58,11 @@ def test_every_caller_of_the_refresh_builder_hands_it_the_library_settings() -> 
 
 
 def test_the_only_clients_of_the_plex_server_are_built_where_the_switch_is_read() -> None:
-    """``PlexClient(`` is built in the seven places known, each beside ``library_settings``."""
+    """``PlexClient(``, or its ``PlexImages(``, is built in the seven places known, each beside ``library_settings``."""
     builders = {
         path
         for path, text in _sources().items()
-        if re.search(r"\bPlexClient\(|partial\(PlexClient", text) and not path.startswith("api/")
+        if re.search(r"\bPlex(?:Client|Images)\(|partial\(PlexClient", text) and not path.startswith("api/")
     }
 
     assert builders == {

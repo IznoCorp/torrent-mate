@@ -32,6 +32,7 @@ describe("what is said of one thing missing", () => {
     [{ cause: "none_found" }, "Aucune bande-annonce trouvée, nouvel essai le 6 janvier."], // french-ok: idem
     [{ cause: "none_found", nextTryAt: null }, "Aucune bande-annonce trouvée."], // french-ok: idem
     [{ nextTryAt: null }, "La bande-annonce n'a pas pu être récupérée."], // french-ok: idem
+    [{ kind: "episode_images_untold" }, "Image d'épisode que Plex ne montre pas encore, prochain essai le 6 janvier."], // french-ok: idem
   ] as [Partial<Thing>, string][])("%j", (over, said) => {
     expect(owedWords(trailer(over))).toBe(said);
   });
@@ -39,7 +40,8 @@ describe("what is said of one thing missing", () => {
   it("has words for every kind and every state, in both languages", async () => {
     for (const language of ["fr", "en"]) {
       await i18next.changeLanguage(language);
-      for (const kind of ["trailer", "episode_titles", "poster", "landscape", "season_poster", "episode_image", "episode_nfo"] as const) {
+      for (const kind of ["trailer", "episode_titles", "poster", "landscape", "season_poster", "episode_image", "episode_nfo",
+        "poster_untold", "episode_images_untold"] as const) {
         for (const cause of [null, "none_found", "failed", "asked", "unanswered", "blocked"] as const) {
           for (const nextTryAt of [null, at(1)]) expect(owedWords({ kind, cause, nextTryAt })).not.toContain("owed.");
         }

@@ -319,6 +319,8 @@ comes or its tries end.
 - **A kind** (`OwedKind`, listed in `kinds.py`) says how to obtain one thing, and how the disk shows that it is missing. What
   the disk does not show is noted at the filing (`personalscraper/owed.py`, `note_owed`). Adding a kind is one entry: the job,
   the sheet, the list of Maintenance (`readOwedMedia`) and the health check then have it.
+- **Not shown by Plex** (`poster_untold`, `episode_images_untold`): an image the folder holds and Plex failed to take is in the
+  same list and the same health check, and is no `OwedKind`: `docs/reference/plex-api.md`.
 - **Found**: the whole library is looked at once a day, what was just filed at each pass. A medium filed more than two days
   before it is found is of the backlog.
 - **Tried**: four tries a pass at most, two of them for the backlog, spaced (about 48 a day for the backlog). The medium's

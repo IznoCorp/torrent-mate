@@ -253,6 +253,10 @@ class ActVerb(StrEnum):
     DELETE_QUARANTINED = "delete_quarantined"
     #: Give a library folder back the files its correction moved out of it.
     RETURN_QUARANTINED = "return_quarantined"
+    #: File a staged folder said to be no medium into a directory of its kind.
+    RECLASSIFY_STAGED = "reclassify_staged"
+    #: Put such a folder back where it came from.
+    RESTORE_RECLASSIFIED = "restore_reclassified"
 
 
 @dataclass(frozen=True)
@@ -868,6 +872,19 @@ class RunRequest:
         self.settlement = Settlement.ABANDONED
         self.settled_at = now
         self.wait_reason = None
+
+    def wait_again(self) -> None:
+        """Queue it again at its place, the act that gave it up undone: ``settled`` (``abandoned``) → ``queued``.
+
+        Raises:
+            RunRequestStateError: If it ended any other way.
+        """
+        self._require(RequestState.SETTLED, "wait_again")
+        if self.settlement is not Settlement.ABANDONED:
+            raise RunRequestStateError(f"wait_again of request {self.uid} refused: it ended {self.settlement}")
+        self.state = RequestState.QUEUED
+        self.settlement = None
+        self.settled_at = None
 
     def stale(self, now: float) -> bool:
         """Whether it is running and its worker has not shown a sign of life for three heartbeats.
