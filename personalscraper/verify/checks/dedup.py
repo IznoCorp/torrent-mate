@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_path
+from personalscraper.core.whole_work import same_parts
 from personalscraper.i18n import t
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
 from personalscraper.verify.checks.registry import register_check
@@ -21,7 +22,7 @@ if TYPE_CHECKING:
 
 @register_check
 class NoDuplicateVideos:
-    """Verify a movie directory holds at most one (non-trailer) root video."""
+    """Verify a movie directory holds at most one (non-trailer) root video, or the parts of one, all there."""
 
     name = "no_duplicate_videos"
     group = "dedup"
@@ -36,7 +37,8 @@ class NoDuplicateVideos:
         The scan is non-recursive (root only): videos inside sub-dirs such
         as ``Extras/`` are legitimate and ignored. The flat Plex movie
         trailer ``{media_name}-trailer.{ext}`` is EXEMPT — filtered out
-        before the count.
+        before the count. The parts of one film (« Title - cd1 », « Title - cd2 »)
+        are one copy of it, which Plex joins.
 
         Args:
             ctx: Shared check context.
@@ -45,7 +47,7 @@ class NoDuplicateVideos:
             Single-element list with the ``no_duplicate_videos`` result.
         """
         videos = [f for f in _find_video_files(ctx.media_dir) if not is_trailer_path(ctx.media_dir, f)]
-        passed = len(videos) <= 1
+        passed = len(videos) <= 1 or same_parts([f.stem for f in videos]) is not None
         filenames = sorted(f.name for f in videos)
         return [
             CheckResult(

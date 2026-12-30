@@ -9,13 +9,15 @@ These functions are used by the TV show orchestrator (scraper.py)
 to organize episodes after metadata matching.
 """
 
+from __future__ import annotations
+
 import os
 import re
 import unicodedata
 import xml.etree.ElementTree as ET
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from personalscraper.api.metadata._tmdb_parsers import is_placeholder_episode_title
 from personalscraper.core.media_types import SUBTITLE_EXTENSIONS
@@ -23,8 +25,12 @@ from personalscraper.core.path_forms import fold_text
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, is_merge_landing
 from personalscraper.nfo_utils import read_episode_nfo_roots
+from personalscraper.scraper._pieces import episode_pieces
 from personalscraper.scraper._subtitle_episodes import same_episodes
 from personalscraper.text_utils import media_processor
+
+if TYPE_CHECKING:
+    from personalscraper.reports.reasons import StepReason
 
 log = get_logger("episode_manager")
 
@@ -136,6 +142,18 @@ def episode_file_stem(
             "episode_video_range", Season=season, EpisodeStart=episode, EpisodeEnd=episode_end, EpisodeTitle=title
         )
     return patterns.format("episode_video", Season=season, Episode=episode, EpisodeTitle=title)
+
+
+def titled_with_part(info: Mapping[str, Any]) -> str:
+    """The title a match's file bears: the episode's, and which part of it the file is (« Title - pt1 »).
+
+    Args:
+        info: Its entry from :func:`match_episode_files`.
+
+    Returns:
+        It.
+    """
+    return f"{info['api_title']}{info.get('part', '')}"
 
 
 def episode_name_span(name: str) -> tuple[int, int, int] | None:
@@ -684,6 +702,7 @@ def match_episode_files(
     provider_seasons: set[int] | None = None,
     coverage_unknown: list[Path] | None = None,
     titled_for_another: Collection[Path] = (),
+    pieces: dict[Path, StepReason] | None = None,
 ) -> dict[Path, dict[str, Any]]:
     """Match video files to API episode data by season/episode numbers.
 
@@ -744,6 +763,8 @@ def match_episode_files(
             unknown (:func:`episode_name_span`): renaming it would name its first episode alone.
         titled_for_another: The specials the application itself named, after the medium their folder was first taken
             for: their words are that one's, and are not kept.
+        pieces: When given, receives each file that is no whole episode (a bonus, a part whose others are missing)
+            with why: it is left out, for named after the episode it would take its place.
 
     Returns:
         Dict mapping video path to match info:
@@ -758,6 +779,9 @@ def match_episode_files(
         ``episode_end``; a file whose coverage is unknown is absent.
     """
     matched: dict[Path, dict[str, Any]] = {}
+    whole = episode_pieces(video_files, api_episodes)
+    if pieces is not None:
+        pieces.update(whole.held)
     available_seasons = {s for s, _ in api_episodes.keys()}
     # A season the provider lists but that was not fetched is a real season, not
     # a phantom one: only a season the provider does not know may be remapped.
@@ -766,6 +790,9 @@ def match_episode_files(
     max_season = max(available_seasons - {0}, default=None)
 
     for video_path in video_files:
+        if video_path in whole.held:
+            continue
+        part: dict[str, Any] = {"part": whole.parts[video_path]} if video_path in whole.parts else {}
         # Idempotence: a file already named as a range (S02E01-E151 - Title) is
         # a season pack this feature placed earlier. Re-affirm it as-is so a
         # re-scrape does NOT collapse it back to a single S02E01. Independent of
@@ -841,6 +868,7 @@ def match_episode_files(
                 "fallback": False,
                 "title_fallback": bool(ep_info.get("title_fallback")),
                 **episode_range,
+                **part,
                 **_episode_facts(ep_info),
                 # Its number alone gave it that title: the name that would prove it is kept for the filing.
                 **({RELEASED_AS: said} if season == 0 and (said := _release_to_keep(video_path)) else {}),
@@ -873,6 +901,7 @@ def match_episode_files(
                     "fallback": False,
                     "title_fallback": bool(ep_info.get("title_fallback")),
                     **episode_range,
+                    **part,
                     **_episode_facts(ep_info),
                 }
                 continue
@@ -915,6 +944,7 @@ def match_episode_files(
             "still_path": "",
             "fallback": True,
             **episode_range,
+            **part,
         }
 
     return matched
@@ -978,7 +1008,7 @@ def rename_episodes(
 
         # A file covering several episodes (a double, a season pack) gets the Kodi multi-episode
         # form S01E01-E02; single episodes keep S01E01.
-        new_stem = episode_file_stem(patterns, season, episode, api_title, episode_end)
+        new_stem = episode_file_stem(patterns, season, episode, titled_with_part(info), episode_end)
         new_video_name = f"{new_stem}{video_path.suffix}"
         dest = season_dir / new_video_name
 
@@ -1123,6 +1153,8 @@ def kept_filed_title(video_path: Path, info: dict[str, Any], show_dir: Path, pat
     stem = video_path.stem
     # The pattern strips the separator's trailing space when the title is empty: strip the rest.
     title = stem[len(prefix) :].strip() if stem.startswith(prefix) else ""
+    # The part it is stays said apart (``info["part"]``), never in the title.
+    title = title.removesuffix(info.get("part", "")).strip()
     if is_placeholder_episode_title(title, episode):
         return None
     return title

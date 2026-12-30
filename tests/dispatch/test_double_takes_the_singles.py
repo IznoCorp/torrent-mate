@@ -27,7 +27,7 @@ def _filing(
     Returns:
         What stays in the library before the merge, and the videos the merge says it destroys.
     """
-    monkeypatch.setattr(doubles, "seconds_of", lambda video: lengths.get(video.name, 0.0))
+    monkeypatch.setattr(doubles, "seconds_of", lambda video, **_: lengths.get(video.name, 0.0))
     source, dest = tmp_path / "staging" / "Show (2016)", tmp_path / "library" / "Show (2016)"
     for show, names in (
         (source, staged),
@@ -92,9 +92,9 @@ def _both(tmp_path: Path) -> tuple[Path, Path]:
 def test_a_filing_reads_the_lengths_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Unread when the seeding was asked and read at the removal, a length would remove what nobody was asked about."""
     source, dest = _both(tmp_path)
-    monkeypatch.setattr(doubles, "seconds_of", lambda _video: 0.0)
+    monkeypatch.setattr(doubles, "seconds_of", lambda _video, **_: 0.0)
     decided = doubles.singles_met(source, dest)
-    monkeypatch.setattr(doubles, "seconds_of", lambda video: _LENGTHS[video.name])
+    monkeypatch.setattr(doubles, "seconds_of", lambda video, **_: _LENGTHS[video.name])
     purge_episode_conflicts(source, dest, tmp_path / "backup", singles=decided)
     assert len(list((dest / "Saison 01").iterdir())) == 2
 
@@ -102,7 +102,7 @@ def test_a_filing_reads_the_lengths_once(tmp_path: Path, monkeypatch: pytest.Mon
 def test_a_double_set_aside_since_replaces_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A later choice took the double out of the staged show after the decision: the singles stay."""
     source, dest = _both(tmp_path)
-    monkeypatch.setattr(doubles, "seconds_of", lambda video: _LENGTHS[video.name])
+    monkeypatch.setattr(doubles, "seconds_of", lambda video, **_: _LENGTHS[video.name])
     decided = doubles.singles_met(source, dest)
     assert len(decided.held) == 2
     (source / "Saison 01" / "S01E05-E06 - Both.mkv").unlink()

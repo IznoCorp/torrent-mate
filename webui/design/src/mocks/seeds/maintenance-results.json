@@ -86,6 +86,11 @@
           "count": 3
         },
         {
+          "check": "short_works",
+          "status": "warn",
+          "count": 1
+        },
+        {
           "check": "phantom_paths",
           "status": "warn",
           "count": 2,

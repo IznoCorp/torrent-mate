@@ -1,0 +1,92 @@
+"""The length read from a real file: what its header announces, and whether the file goes to that end."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from personalscraper.core.video_length import played_minutes, video_minutes
+
+pytestmark = pytest.mark.real_lengths
+
+
+@pytest.fixture
+def film(ffmpeg: None, tmp_path: Path) -> Path:
+    """Make a real film of two minutes.
+
+    Args:
+        ffmpeg: Its maker.
+        tmp_path: The test's directory.
+
+    Returns:
+        A Matroska file.
+    """
+    made = tmp_path / "film.mkv"
+    source = "testsrc=size=64x64:rate=5:duration=120"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", source, "-c:v", "mpeg4", "-g", "25", str(made)], check=True
+    )
+    return made
+
+
+@pytest.mark.parametrize("name", ["whole.mkv", "whole.mp4", "whole.avi"])
+def test_a_whole_file_plays_to_the_end_it_announces(film: Path, name: str) -> None:
+    """Whatever its container."""
+    copy = film.with_name(name)
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(film), "-c", "copy", str(copy)], check=True)
+
+    assert video_minutes(copy) == pytest.approx(2, abs=0.02)
+    assert played_minutes(copy) == pytest.approx(2, abs=0.02)
+
+
+@pytest.mark.parametrize("share", [0.1, 0.5, 0.8])
+def test_a_cut_file_still_announces_its_whole_length_and_is_known_to_be_cut(film: Path, share: float) -> None:
+    """A header is a promise: the last picture says what is really there."""
+    cut = film.with_name("cut.mkv")
+    data = film.read_bytes()
+    cut.write_bytes(data[: int(len(data) * share)])
+
+    assert video_minutes(cut) == pytest.approx(2, abs=0.02)
+    assert played_minutes(cut) == 0
+
+
+def test_a_cut_avi_is_as_long_as_what_is_left_of_it(film: Path) -> None:
+    """Its length is read from the file itself: no second read is needed."""
+    whole, cut = film.with_name("whole.avi"), film.with_name("cut.avi")
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(film), "-c", "copy", str(whole)], check=True)
+    data = whole.read_bytes()
+    cut.write_bytes(data[: len(data) // 2])
+
+    minutes = played_minutes(cut)
+    assert minutes is not None and minutes < 1.4
+
+
+def test_a_file_that_is_no_video_is_a_fact(ffmpeg: None, tmp_path: Path) -> None:
+    """It is told from a length nothing could read."""
+    broken = tmp_path / "broken.mkv"
+    broken.write_bytes(b"not a video at all" * 100)
+
+    assert video_minutes(broken) == 0
+    assert played_minutes(broken) == 0
+
+
+@pytest.mark.parametrize("failure", [FileNotFoundError("ffprobe"), subprocess.TimeoutExpired("ffprobe", 30)])
+def test_a_tool_missing_or_slow_says_nothing_of_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: Exception
+) -> None:
+    """Our failure is not a length of 0."""
+
+    def fails(*_args: object, **_kwargs: object) -> None:
+        raise failure
+
+    monkeypatch.setattr("personalscraper.core.video_length.subprocess.run", fails)
+
+    assert video_minutes(tmp_path / "film.mkv") is None
+    assert played_minutes(tmp_path / "film.mkv") is None
+
+
+def test_a_file_that_is_gone_says_nothing(ffmpeg: None, tmp_path: Path) -> None:
+    """A disk that does not answer is no broken film."""
+    assert video_minutes(tmp_path / "gone.mkv") is None

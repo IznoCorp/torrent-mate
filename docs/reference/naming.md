@@ -124,6 +124,13 @@ Show Name (Year)/
   `step.scrape.names_another`): the scrape and its repair neither rename it, nor replace an episode with it, and a person
   is asked. The year a season aired in counts as the show's own (`Show.2025.S03E01` of a show of 2022).
 
+## Works in several files
+
+A film or an episode that came in several files (« CD1 »/« CD2 », « Part 1 »/« Part 2 ») is filed only when all its parts
+are there, under the names Plex joins into one: `Amadeus - cd1.avi` and `Amadeus - cd2.avi`, each with its subtitles;
+`S01E01 - Title - pt1.mkv` and `S01E01 - Title - pt2.mkv`. A word of the title is no part (« Kill Bill Vol. 1 », an
+episode titled « Part 1 »).
+
 ## Filename Sanitization
 
 `sanitize_filename()` (in `personalscraper/text_utils.py`) strips `<>:"/\|?*` and normalizes U+00A0→space. Applied:

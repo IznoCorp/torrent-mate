@@ -15,7 +15,7 @@ from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.path_forms import fold_text
 from personalscraper.naming_patterns import NamingPatterns, season_number_from_dir
 from personalscraper.owed import OwedKindId, episodes_in
-from personalscraper.scraper.episode_manager import episode_file_stem, match_episode_files
+from personalscraper.scraper.episode_manager import episode_file_stem, match_episode_files, titled_with_part
 from personalscraper.scraper.existing_validator_repair import fetch_season_episodes_tvdb
 
 __all__ = ["EPISODE_TITLES"]
@@ -62,7 +62,9 @@ def _obtain(context: OwedContext, medium: OwedMedium) -> Attempt:
     ]
     patterns = NamingPatterns()
     for video, info in match_episode_files(videos, episodes, allow_synthetic_rename=False).items():
-        stem = episode_file_stem(patterns, info["season"], info["episode"], info["api_title"], info.get("episode_end"))
+        stem = episode_file_stem(
+            patterns, info["season"], info["episode"], titled_with_part(info), info.get("episode_end")
+        )
         # A title the language does not have never replaces the filed one: nothing more will come.
         if not info.get("title_fallback") and fold_text(video.stem) != fold_text(stem):
             context.ask_rescrape(medium.item.item_id)
