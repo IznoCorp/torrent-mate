@@ -11,7 +11,8 @@ This module runs in the CLEAN sub-step, BEFORE scrape:
 
 - :func:`extract_release_archives` (C): extracts each multi-part RAR set in
   place (next to the archives) so the scraper finds the real video, then
-  removes the consumed archive parts on success. Fail-soft — a missing
+  removes the consumed archive parts once every file the set lists is on the disk,
+  whole. Fail-soft — a missing
   ``unrar`` backend or a corrupt archive logs a warning and leaves the archives
   untouched so the downstream ``no_archive_files`` verify check blocks the item
   from dispatch (no silent data loss, no archive ever shipped).
@@ -29,8 +30,11 @@ import filecmp
 import os
 import re
 import shutil
-from collections.abc import Collection
+import zlib
+from collections.abc import Collection, Iterable
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, Final
 
 from personalscraper.brought_files import BroughtFiles
 from personalscraper.core.clips import films_among, read_videos
@@ -74,6 +78,119 @@ class _SymlinkMemberError(Exception):
 
 class _MemberNameTakenError(Exception):
     """A member's name is held, in the release folder, by a file of another content: nothing is written over."""
+
+
+class _IncompleteSetError(Exception):
+    """An extraction ended, and a file the archive lists is missing from what came out, or has not its size."""
+
+
+@dataclass(frozen=True)
+class _Member:
+    """A file an archive set lists.
+
+    Attributes:
+        path: Where it comes out, below the release's folder.
+        size: The size the archive states; ``None`` when it states none, and nothing then proves it whole.
+        crc: Its checksum; ``None`` when the archive gives none.
+    """
+
+    path: Path
+    size: int | None
+    crc: int | None
+
+
+#: How much of a file is read at once to compute its checksum.
+_READ_AT_ONCE: Final = 4 * 1024 * 1024
+
+
+def _listed_members(infos: Iterable[Any]) -> list[_Member]:
+    """The files an archive set lists, each where the extraction writes it.
+
+    Args:
+        infos: The archive's own list (``rarfile``'s ``infolist``).
+
+    Returns:
+        Them, its folders left out.
+    """
+    from rarfile import sanitize_filename
+
+    return [
+        _Member(Path(sanitize_filename(info.filename, os.path.sep, False)), info.file_size, info.CRC)
+        for info in infos
+        if not info.is_dir()
+    ]
+
+
+def _has_its_size(place: Path, member: _Member) -> bool:
+    """Whether a file is there, a plain one, with the size the archive states for a member."""
+    try:
+        return not place.is_symlink() and place.is_file() and place.stat().st_size == member.size
+    except OSError:
+        return False
+
+
+def _is_the_member(place: Path, member: _Member) -> bool:
+    """Whether a file that stood there before is a member of a set: its size, and its checksum when the set gives it.
+
+    Args:
+        place: The file.
+        member: The member.
+
+    Returns:
+        Whether it is; False for one that cannot be read.
+    """
+    if not _has_its_size(place, member):
+        return False
+    if member.crc is None:
+        return True
+    crc = 0
+    try:
+        with place.open("rb") as file:
+            while block := file.read(_READ_AT_ONCE):
+                crc = zlib.crc32(block, crc)
+    except OSError:
+        return False
+    return crc == member.crc
+
+
+def _not_whole(folder: Path, members: Collection[_Member]) -> list[str]:
+    """The files of a set that are not in a folder with the size the archive states.
+
+    Args:
+        folder: The folder.
+        members: The files the set lists.
+
+    Returns:
+        Their paths below it; none when the set is there, whole.
+    """
+    return [member.path.as_posix() for member in members if not _has_its_size(folder / member.path, member)]
+
+
+def _renamed_since(medium: Path, release_dir: Path, members: Collection[_Member]) -> Path | None:
+    """The video of a set that an earlier run extracted, and that bears another name now.
+
+    Args:
+        medium: The medium's folder.
+        release_dir: The archives' folder.
+        members: The files the set lists.
+
+    Returns:
+        It; ``None`` when no video of the set is missing from its place and found under another name in the medium.
+    """
+    missing = [
+        one for one in members if one.size and _is_video(one.path) and not os.path.lexists(release_dir / one.path)
+    ]
+    if not missing or not medium.is_dir():
+        return None
+    for video in sorted(one for one in medium.rglob("*") if _is_video(one) and not one.name.startswith(".")):
+        if any(_is_the_member(video, member) for member in missing):
+            return video
+    return None
+
+
+def _is_video(path: Path) -> bool:
+    """Whether a file has a video's extension."""
+    return path.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
 
 
 #: The hidden folder, beside the archives, a set is extracted into before its members take their place.
@@ -309,9 +426,9 @@ def extract_release_archives(
     discovery finds the real video) and removes ONLY that set's consumed volumes
     on success. Idempotence is structural: once a set is extracted its volumes
     are removed, so a finished release has no entry volume left and re-runs are a
-    no-op — while a partial extraction, a sibling set, or a redundant loose video
-    next to still-present archives keeps its entry volume and is (re-)extracted so
-    the archives are always consumed (and never left to block dispatch).
+    no-op — while a partial extraction or a sibling set keeps its entry volume and is
+    extracted again. A set an earlier, interrupted run had extracted is recognised by
+    its files, each of the size and checksum the archive states, and consumed.
 
     Safety guards (review-hardened):
     - Set-scoped removal (never deletes a sibling set's archives — BUG-1).
@@ -320,13 +437,17 @@ def extract_release_archives(
     - Nothing is written over: the set is extracted in a hidden landing beside the
       archives, and a member whose name is held by a file of another content
       refuses the set (the file and the archives stay).
-    - Archives are removed only after a real video is verified present, or once
-      what came out is the release's subtitles (``Subs/*.rar``, whose own archive of
-      images is then extracted in turn): a backend that exits 0 without producing
-      either keeps its source.
+    - A SET IS REMOVED ONLY ONCE EVERY FILE IT LISTS IS ON THE DISK, with the size the
+      archive states: the set may be the only copy, and a video that stood there before
+      says nothing of it. A backend that exits 0 with a file missing or cut short keeps
+      its source, and what came out is not placed.
+    - Nor is it removed when no video is there and what came out is not the release's
+      subtitles (``Subs/*.rar``, whose own archive of images is then extracted in turn).
+    - A set whose video bears another name now (an earlier run extracted it, and the
+      scrape named it) is neither extracted a second time nor removed: it is said.
     Fail-soft throughout: a missing ``unrar`` backend, a corrupt/locked archive,
     a symlink member, or a no-video result logs a warning, leaves the archives in
-    place, and counts as an error — the ``no_archive_files`` verify check then
+    place, and counts as an error, tried again by the next run — the ``no_archive_files`` verify check then
     blocks the item from dispatch.
 
     Args:
@@ -364,19 +485,28 @@ def extract_release_archives(
             import rarfile
 
             with rarfile.RarFile(str(entry)) as rf:
-                if any(info.is_symlink() for info in rf.infolist()):
+                infos = rf.infolist()
+                if any(info.is_symlink() for info in infos):
                     raise _SymlinkMemberError(entry.name)
                 volumes = [Path(v) for v in rf.volumelist()]
-                # Extracted beside the archives, never over them: a member takes its place only when
-                # that place is free, or holds its equal.
+                listed = _listed_members(infos)
+                renamed = _renamed_since(_medium_of(entry, category_dir, holds_media), release_dir, listed)
                 _clear_landing(landing, journal)
-                landing.mkdir()
-                rf.extractall(path=str(landing))
-            if brought is not None:
-                brought.note(landing, release_dir.name)
-            members = _landed_members(landing)
-            _place_landed_members(landing, release_dir)
-            _clear_landing(landing, journal)
+                there = bool(listed) and all(_is_the_member(release_dir / one.path, one) for one in listed)
+                if not there and renamed is None:
+                    # Extracted beside the archives, never over them: a member takes its place only when
+                    # that place is free, or holds its equal.
+                    landing.mkdir()
+                    rf.extractall(path=str(landing))
+            if landing.exists():
+                if lacking := _not_whole(landing, listed):
+                    raise _IncompleteSetError(", ".join(lacking))
+                if brought is not None:
+                    brought.note(landing, release_dir.name)
+                _place_landed_members(landing, release_dir)
+                _clear_landing(landing, journal)
+            if renamed is None and (lacking := _not_whole(release_dir, listed)):
+                raise _IncompleteSetError(", ".join(lacking))
         except Exception as exc:  # rarfile.Error subclasses + OSError + symlink + a taken name (fail-soft)
             try:
                 _clear_landing(landing, journal)
@@ -390,13 +520,25 @@ def extract_release_archives(
                 error=f"{type(exc).__name__}: {exc}",
             )
             report.error_count += 1
+            reason = StepReason(
+                StepReasonCode.CLEAN_EXTRACT_FAILED, {"name": entry.name, "errorClass": type(exc).__name__}
+            )
+            if isinstance(exc, _IncompleteSetError):
+                reason = StepReason(StepReasonCode.CLEAN_EXTRACT_INCOMPLETE, {"name": entry.name, "files": str(exc)})
+            report.reasons.append(reason)
+            continue
+
+        if renamed is not None:
+            log.warning("process_extract_renamed_since", archive=entry.name, video=renamed.name)
+            report.error_count += 1
             report.reasons.append(
-                StepReason(StepReasonCode.CLEAN_EXTRACT_FAILED, {"name": entry.name, "errorClass": type(exc).__name__})
+                StepReason(StepReasonCode.CLEAN_EXTRACT_RENAMED, {"name": entry.name, "file": renamed.name})
             )
             continue
 
-        # Only delete the archives once a real video, or the release's subtitles, are verified present.
-        if not _has_real_video(release_dir, members) and not _holds_subtitles_only(members):
+        # Every file the set lists is there, whole. With no video at all, what the set is for is unknown: it stays.
+        members = [one.path for one in listed]
+        if not members or (not _has_real_video(release_dir, members) and not _holds_subtitles_only(members)):
             log.warning("process_extract_no_video", archive=entry.name, directory=release_dir.name)
             report.error_count += 1
             report.reasons.append(StepReason(StepReasonCode.CLEAN_EXTRACT_NO_VIDEO, {"name": entry.name}))

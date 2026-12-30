@@ -49,6 +49,8 @@
       "would_extract": "{{name}}: the archive would be extracted",
       "extract_failed": "{{name}}: extraction failed ({{errorClass}})",
       "extract_no_video": "{{name}}: the archive holds no video",
+      "extract_incomplete": "{{name}}: incomplete extraction ({{files}}), archive kept",
+      "extract_renamed": "{{name}}: already extracted under the name {{file}}, archive kept",
       "sample_stripped": "Sample removed: {{path}}",
       "would_strip_sample": "Sample that would be removed: {{path}}",
       "sample_strip_failed": "The sample {{path}} could not be removed ({{errorClass}})",

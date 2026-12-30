@@ -31,6 +31,7 @@ from personalscraper.process.run import clean_item, run_clean
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper.rename_service import _merge_dirs
 from personalscraper.sorter.cleaner import NameCleaner
+from tests._archives import listed
 from tests._destruction_journal import RecordingJournal
 from tests._provider_ids import same_identity, write_id_nfo
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
@@ -426,8 +427,8 @@ def test_extraction_journals_each_consumed_volume(tmp_path: Path) -> None:
             """Close."""
 
         def infolist(self) -> list[object]:
-            """No member."""
-            return []
+            """The video."""
+            return [listed("movie.mkv", b"video")]
 
         def volumelist(self) -> list[str]:
             """The one volume."""

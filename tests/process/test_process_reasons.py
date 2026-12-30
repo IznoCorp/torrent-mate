@@ -16,6 +16,7 @@ from personalscraper.process.reclean import reclean_folder, reclean_folders
 from personalscraper.process.run import clean_item, run_clean, run_cleanup, run_process
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.sorter.cleaner import NameCleaner
+from tests._archives import listed
 from tests._destruction_journal import RecordingJournal
 from tests._provider_ids import same_identity
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
@@ -74,7 +75,7 @@ def _fake_rar(*, video: bool = True, error: Exception | None = None) -> type:
     """
 
     class _Rar:
-        """One archive: no symlink member, no volume to remove."""
+        """One archive: no volume to remove."""
 
         def __init__(self, path: str) -> None:
             """Hold nothing: the path is not read."""
@@ -87,8 +88,8 @@ def _fake_rar(*, video: bool = True, error: Exception | None = None) -> type:
             """Close."""
 
         def infolist(self) -> list[object]:
-            """No member."""
-            return []
+            """The video, or nothing."""
+            return [listed("movie.mkv", b"\x00")] if video else []
 
         def volumelist(self) -> list[str]:
             """No volume."""
