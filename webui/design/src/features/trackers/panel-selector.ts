@@ -29,7 +29,9 @@ function selectorPanel(_subject: string, cache: PanelCache): PanelDescriptor | n
   if (trackers === undefined || downloads === undefined) return null;
   const say = (key: string, values: Record<string, string | number> = {}) =>
     i18next.t(`screens.torrents.${key}`, values);
-  const current = String(store.read().state.trackersFilter ?? "");
+  // EACH CHOICE COUNTS WHAT THE LIST WOULD SHOW ONCE CHOSEN: the obligation in force stays.
+  const { tracker: current, obligation } = torrentFilters(store.read().state);
+  const kept = (tracker: string): number => torrentsInView(downloads, { tracker, obligation }).length;
   const choice = (name: string, label: string, count: number, off: string | null = null): Choice => ({
     text: label,
     // A TRACKER SWITCHED OFF SAYS SO beside its name, in the roster's own words.
@@ -42,10 +44,9 @@ function selectorPanel(_subject: string, cache: PanelCache): PanelDescriptor | n
   // THE HEAD SAYS WHAT THE COUNTS ARE, and it keeps the first choice clear of
   // the band a finger drags the panel by.
   return choicesDescriptor(say("selectorTitle"), say("selectorMeta"), [
-    choice("", say("selectorAll"), downloads.length),
+    choice("", say("selectorAll"), kept("")),
     ...trackers.map((tracker) =>
-      choice(tracker.name, trackerName(tracker.name), downloads.filter((entry) => entry.tracker === tracker.name).length,
-        offWord(tracker))),
+      choice(tracker.name, trackerName(tracker.name), kept(tracker.name), offWord(tracker))),
   ]);
 }
 

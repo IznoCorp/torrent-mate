@@ -24,7 +24,10 @@ vi.mock("./queries", async (importOriginal) => ({
 import { TrackerSelector } from "./tracker-selector";
 import "./panel-selector";
 
-const cache = { held: () => ({ downloads: [...DOWNLOADS, ...held.more] }) } as unknown as PanelCache;
+const TRACKERS = [{ name: "c411", disabled: null }, { name: "tr4ker", disabled: null }];
+const cache = {
+  held: (key: readonly unknown[]) => String(key[0]).endsWith("/trackers") ? TRACKERS : { downloads: [...DOWNLOADS, ...held.more] },
+} as unknown as PanelCache;
 /** What a panel's choices say, whitespace folded. */
 const said = (id: string) => JSON.stringify(producerFor(id)?.("", cache)).replace(/\s/g, " ");
 
@@ -34,14 +37,20 @@ it("draws the pill, names the choice in force and says how many both filters kee
   expect(renderToStaticMarkup(<TrackerSelector />)).toContain("Toutes les obligations"); // french-ok: the pill at rest
   held.state = { trackersFilter: "c411", trackersObligation: "done" };
   const words = renderToStaticMarkup(<TrackerSelector />).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-  // THE TRACKER'S PILL KEEPS ITS OWN COUNT: its two entries, one of them over.
-  expect(words).toBe("C411 2 Obligation terminée 1 · 2,0 Gio"); // french-ok: the two pills' words
+  // THE TRACKER'S PILL COUNTS WHAT THE LIST SHOWS: one of its two entries is over.
+  expect(words).toBe("C411 1 Obligation terminée 1 · 2,0 Gio"); // french-ok: the two pills' words
 });
 
 it("says of each choice how many torrents it holds and what they weigh, on the tracker in force", () => {
   expect(said("obligation-selector")).toContain("2 torrents · 5,0 Gio"); // french-ok: the choice's hint
   held.state = { trackersFilter: "c411" };
   expect(said("obligation-selector")).toContain("1 torrent · 2,0 Gio"); // french-ok: the choice's hint
+});
+
+it("says of each tracker how many torrents the obligation in force keeps", () => {
+  expect(said("trackers-selector")).toMatch(/3 torrents.*2 torrents.*1 torrent"/);
+  held.state = { trackersObligation: "open" };
+  expect(said("trackers-selector")).toMatch(/1 torrent".*1 torrent".*0 torrent"/);
 });
 
 it("says that a file still owed to another tracker frees nothing, and keeps its size out", () => {

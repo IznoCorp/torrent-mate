@@ -550,18 +550,19 @@ def test_a_medium_nothing_asks_for_any_more_promises_no_trailer(world: _World) -
     assert reason.params["ended"] == 1
 
 
-def test_a_followed_medium_is_titled_by_its_follow(world: _World) -> None:
-    """A tunnel of a follow is titled by it, not by its release's name."""
+@pytest.mark.parametrize(("title", "said"), [("A Show", "A Show"), ("", "tvdb:1")])
+def test_a_followed_medium_is_titled_by_its_follow(world: _World, title: str, said: str) -> None:
+    """A tunnel of a follow is titled by it, not by its release's name; one with no title by its id, never blank."""
     acquire = build_acquire_store(world.config.acquire)
     try:
-        followed = acquire.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=1), title="A Show", added_at=10))
+        followed = acquire.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=1), title=title, added_at=10))
     finally:
         acquire.close()
     world.tunnel(release_name="A.Show.S01E01", followed_id=followed)
 
     world.run(_passes(world, Rung.INGEST))
 
-    assert [row.subject for row in world.rows()] == ["A Show"]
+    assert [row.subject for row in world.rows()] == [said]
 
 
 def test_a_blocked_medium_says_the_step_it_stopped_at(world: _World) -> None:

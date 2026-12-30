@@ -148,7 +148,7 @@ class DetectAction:
 
     Attributes:
         kind: ``"movie"`` or ``"episode"`` (selects the column layout).
-        title: Series/film title (column 1).
+        title: Series/film title (column 1), its id's for one followed without a title.
         season: Season number, or ``None`` for a film row.
         episode: Episode number, or ``None`` for a film row.
         air_date: ISO air-date string, or ``None`` for a film row.
@@ -440,8 +440,8 @@ class DetectService:
                 active = [s for s in active if s.id == filter_id]
                 requests = [s for s in requests if s.id == filter_id]
             except ValueError:
-                active = [s for s in active if series.lower() in s.title.lower()]
-                requests = [s for s in requests if series.lower() in s.title.lower()]
+                active = [s for s in active if series.lower() in s.shown_title.lower()]
+                requests = [s for s in requests if series.lower() in s.shown_title.lower()]
             if not active and not requests:
                 return DetectResult(DetectStatus.NO_MATCH, [], DetectSummary())
 
@@ -523,13 +523,13 @@ class DetectService:
             log.warning(
                 "acquire.detect.show_withheld",
                 reason=REASON_SEASON_UNREAD,
-                title=fs.title,
+                title=fs.shown_title,
                 unread_seasons=list(catalog.unread_seasons),
             )
             actions.append(
                 DetectAction(
                     kind="show",
-                    title=fs.title,
+                    title=fs.shown_title,
                     season=None,
                     episode=None,
                     air_date=None,
@@ -556,7 +556,7 @@ class DetectService:
                     if dry_run
                     else self._ended_shows.end(self._store, show, self._event_bus, today=today, now=now, polled=catalog)
                 ):
-                    ended = DetectAction("show", show.title, None, None, None, None, DetectOutcome.SHOW_ENDED)
+                    ended = DetectAction("show", show.shown_title, None, None, None, None, DetectOutcome.SHOW_ENDED)
                     actions.append(replace(ended, media_ref=show.media_ref))
 
         summary = DetectSummary(
@@ -827,7 +827,7 @@ class DetectService:
                 log.info(
                     "acquire.detect.original_title_backfilled",
                     followed_id=mf.id,
-                    title=mf.title,
+                    title=mf.shown_title,
                     original_title=original,
                     original_language=language,
                 )
@@ -835,7 +835,7 @@ class DetectService:
                 log.warning(
                     "acquire.detect.original_title_backfill_failed",
                     followed_id=mf.id,
-                    title=mf.title,
+                    title=mf.shown_title,
                     error=str(exc),
                 )
         return asked
@@ -982,7 +982,7 @@ class DetectService:
             log.warning(
                 "acquire.detect.tvdb_title_heal_failed",
                 followed_id=mf.id,
-                title=mf.title,
+                title=mf.shown_title,
                 error=str(exc),
             )
 
@@ -1210,7 +1210,7 @@ class DetectService:
         try:
             return self._journeys.on_their_way(film)
         except Exception as exc:  # noqa: BLE001 — fail-soft: one unread journey never stops the pass
-            log.warning("acquire.detect.film_journey_unread", series=film.title, error=str(exc))
+            log.warning("acquire.detect.film_journey_unread", series=film.shown_title, error=str(exc))
             return True
 
     def _filed_since_asked(self, film: FollowedSeries) -> bool:
@@ -1232,7 +1232,7 @@ class DetectService:
         try:
             return filed_since_asked(self._journeys, self._store.requesters, film)
         except Exception as exc:  # noqa: BLE001 — fail-soft: one unread journey never stops the pass
-            log.warning("acquire.detect.film_journey_unread", series=film.title, error=str(exc))
+            log.warning("acquire.detect.film_journey_unread", series=film.shown_title, error=str(exc))
             return True
 
     def _detect_movie(
@@ -1247,18 +1247,20 @@ class DetectService:
             owned = owned_for(self._store, self._ownership, self._film_want(mf.id, mf.media_ref, now))
         except Exception as exc:  # noqa: BLE001 — a library that cannot answer is no « not owned »
             self._record_unknown(
-                DetectAction("movie", mf.title, None, None, None, None, DetectOutcome.OWNERSHIP_UNKNOWN),
+                DetectAction("movie", mf.shown_title, None, None, None, None, DetectOutcome.OWNERSHIP_UNKNOWN),
                 actions,
                 counts,
                 exc,
             )
             return
         if not owned and mf.replace_owned:
-            log.info("acquire.detect.film_replacement_authorised", series=mf.title)
+            log.info("acquire.detect.film_replacement_authorised", series=mf.shown_title)
 
         if owned:
             if self._awaits_plex(mf):
-                actions.append(DetectAction("movie", mf.title, None, None, None, None, DetectOutcome.SKIPPED_OWNED))
+                actions.append(
+                    DetectAction("movie", mf.shown_title, None, None, None, None, DetectOutcome.SKIPPED_OWNED)
+                )
                 counts.skipped_owned += 1
                 return
             if not dry_run:
@@ -1279,9 +1281,9 @@ class DetectService:
                     # the confirmation this needs: ownership.owns() means a LIVE
                     # file is in the library.
                     self._store.follow.delete(mf.id)
-                    self._event_bus.emit(FilmAcquired(media_ref=mf.media_ref, title=mf.title, followed_id=mf.id))
-                    log.info("acquire.detect.film_acquired_unfollowed", series=mf.title)
-                    ended = DetectAction("movie", mf.title, None, None, None, None, DetectOutcome.FILM_ACQUIRED)
+                    self._event_bus.emit(FilmAcquired(media_ref=mf.media_ref, title=mf.shown_title, followed_id=mf.id))
+                    log.info("acquire.detect.film_acquired_unfollowed", series=mf.shown_title)
+                    ended = DetectAction("movie", mf.shown_title, None, None, None, None, DetectOutcome.FILM_ACQUIRED)
                     actions.append(replace(ended, media_ref=mf.media_ref))
                     counts.skipped_owned += 1
                     return
@@ -1289,7 +1291,7 @@ class DetectService:
                     log.warning("acquire.detect.film_unfollow_failed", error=str(exc))
             # A preview says the follow would end; a real pass that comes here failed to end it.
             outcome = DetectOutcome.FILM_ACQUIRED if dry_run else DetectOutcome.SKIPPED_OWNED
-            actions.append(DetectAction("movie", mf.title, None, None, None, None, outcome))
+            actions.append(DetectAction("movie", mf.shown_title, None, None, None, None, outcome))
             counts.skipped_owned += 1
             return
 
@@ -1309,29 +1311,29 @@ class DetectService:
         # reopened with a fresh clock, never left to skip the film for life.
         reopen = self._abandoned_to_reopen(existing, followed_id=mf.id, kind="movie", season=None, episode=None)
         if reopen is not None and reopen.id is not None and (dry_run or self._store.wanted.resurrect(reopen.id, now)):
-            actions.append(DetectAction("movie", mf.title, None, None, None, None, DetectOutcome.RESURRECTED))
+            actions.append(DetectAction("movie", mf.shown_title, None, None, None, None, DetectOutcome.RESURRECTED))
             counts.resurrected += 1
             counts.opened.append(reopen.id)
-            log.info("acquire.detect.resurrected", series=mf.title, kind="movie", dry_run=dry_run)
+            log.info("acquire.detect.resurrected", series=mf.shown_title, kind="movie", dry_run=dry_run)
             return
         if existing is not None:
-            actions.append(DetectAction("movie", mf.title, None, None, None, None, DetectOutcome.SKIPPED_DUP))
+            actions.append(DetectAction("movie", mf.shown_title, None, None, None, None, DetectOutcome.SKIPPED_DUP))
             counts.skipped_dup += 1
             return
 
         if not mf.replace_owned and self._filed_since_asked(mf):
-            actions.append(DetectAction("movie", mf.title, None, None, None, None, DetectOutcome.SKIPPED_DUP))
+            actions.append(DetectAction("movie", mf.shown_title, None, None, None, None, DetectOutcome.SKIPPED_DUP))
             counts.skipped_dup += 1
             if not dry_run and not self._awaits_plex(mf):
                 try:
                     # What it asked was done, and its journey is over: the follow ends, as its filing's end has it.
                     self._store.follow.delete(mf.id)
-                    log.info("acquire.detect.deleted_film_unfollowed", series=mf.title)
+                    log.info("acquire.detect.deleted_film_unfollowed", series=mf.shown_title)
                 except Exception as exc:  # noqa: BLE001 — fail-soft; retried next run
                     log.warning("acquire.detect.film_unfollow_failed", error=str(exc))
             return
 
-        actions.append(DetectAction("movie", mf.title, None, None, None, None, DetectOutcome.ENQUEUED))
+        actions.append(DetectAction("movie", mf.shown_title, None, None, None, None, DetectOutcome.ENQUEUED))
         counts.enqueued += 1
         if not dry_run:
             opened = self._store.wanted.add(
@@ -1348,7 +1350,7 @@ class DetectService:
             self._event_bus.emit(
                 WantedEnqueued(media_ref=mf.media_ref, kind="movie", season=None, episode=None, trigger="automatic")
             )
-            log.info("acquire.detect.enqueued", series=mf.title, kind="movie")
+            log.info("acquire.detect.enqueued", series=mf.shown_title, kind="movie")
 
     def _detect_episode(
         self,
@@ -1371,7 +1373,7 @@ class DetectService:
             self._record_unknown(
                 DetectAction(
                     "episode",
-                    fs.title,
+                    fs.shown_title,
                     ep.season,
                     ep.episode,
                     str(ep.air_date),
@@ -1387,7 +1389,13 @@ class DetectService:
         if owned:
             actions.append(
                 DetectAction(
-                    "episode", fs.title, ep.season, ep.episode, str(ep.air_date), ep.title, DetectOutcome.SKIPPED_OWNED
+                    "episode",
+                    fs.shown_title,
+                    ep.season,
+                    ep.episode,
+                    str(ep.air_date),
+                    ep.title,
+                    DetectOutcome.SKIPPED_OWNED,
                 )
             )
             counts.skipped_owned += 1
@@ -1408,7 +1416,7 @@ class DetectService:
             actions.append(
                 DetectAction(
                     "episode",
-                    fs.title,
+                    fs.shown_title,
                     ep.season,
                     ep.episode,
                     str(ep.air_date),
@@ -1447,7 +1455,7 @@ class DetectService:
                 actions.append(
                     DetectAction(
                         "episode",
-                        fs.title,
+                        fs.shown_title,
                         ep.season,
                         ep.episode,
                         str(ep.air_date),
@@ -1458,12 +1466,22 @@ class DetectService:
                 counts.resurrected += 1
                 counts.opened.append(reopen.id)
                 log.info(
-                    "acquire.detect.resurrected", series=fs.title, season=ep.season, episode=ep.episode, dry_run=dry_run
+                    "acquire.detect.resurrected",
+                    series=fs.shown_title,
+                    season=ep.season,
+                    episode=ep.episode,
+                    dry_run=dry_run,
                 )
                 return
             actions.append(
                 DetectAction(
-                    "episode", fs.title, ep.season, ep.episode, str(ep.air_date), ep.title, DetectOutcome.SKIPPED_DUP
+                    "episode",
+                    fs.shown_title,
+                    ep.season,
+                    ep.episode,
+                    str(ep.air_date),
+                    ep.title,
+                    DetectOutcome.SKIPPED_DUP,
                 )
             )
             counts.skipped_dup += 1
@@ -1475,7 +1493,9 @@ class DetectService:
             return
 
         actions.append(
-            DetectAction("episode", fs.title, ep.season, ep.episode, str(ep.air_date), ep.title, DetectOutcome.ENQUEUED)
+            DetectAction(
+                "episode", fs.shown_title, ep.season, ep.episode, str(ep.air_date), ep.title, DetectOutcome.ENQUEUED
+            )
         )
         counts.enqueued += 1
         if not dry_run:
@@ -1503,7 +1523,7 @@ class DetectService:
                     trigger="automatic",
                 )
             )
-            log.info("acquire.detect.enqueued", series=fs.title, season=ep.season, episode=ep.episode)
+            log.info("acquire.detect.enqueued", series=fs.shown_title, season=ep.season, episode=ep.episode)
 
     @staticmethod
     def _record_covered(
@@ -1525,7 +1545,7 @@ class DetectService:
         actions.append(
             DetectAction(
                 "episode",
-                fs.title,
+                fs.shown_title,
                 ep.season,
                 ep.episode,
                 str(ep.air_date),
@@ -1536,7 +1556,7 @@ class DetectService:
         counts.skipped_covered += 1
         log.info(
             "acquire.season.covered_skip",
-            series=fs.title,
+            series=fs.shown_title,
             season=ep.season,
             episode=ep.episode,
             season_wanted_id=cover.id,
@@ -1619,7 +1639,7 @@ class DetectService:
                     if counts.holds(ep):
                         owned += 1
             except Exception as exc:  # noqa: BLE001 — a blind index counts no episode: it mints and absorbs nothing
-                title = by_ref[eps[0].media_ref].title
+                title = by_ref[eps[0].media_ref].shown_title
                 self._record_unknown(
                     DetectAction(
                         "season", title, season_num, None, str(last_air), None, DetectOutcome.OWNERSHIP_UNKNOWN
@@ -1658,7 +1678,7 @@ class DetectService:
                 and reopen.id is not None
                 and (dry_run or self._store.wanted.resurrect(reopen.id, now))
             ):
-                fs_title = next((s.title for s in by_ref.values() if s.id == followed_id), "")
+                fs_title = next((s.shown_title for s in by_ref.values() if s.id == followed_id), "")
                 actions.append(
                     DetectAction("season", fs_title, season_num, None, str(last_air), None, DetectOutcome.RESURRECTED)
                 )
@@ -1690,7 +1710,7 @@ class DetectService:
             actions.append(
                 DetectAction(
                     "season",
-                    fs.title,
+                    fs.shown_title,
                     season_num,
                     None,
                     str(last_air),
@@ -1726,7 +1746,7 @@ class DetectService:
             )
             log.info(
                 "acquire.detect.season_enqueued",
-                series=fs.title,
+                series=fs.shown_title,
                 season=season_num,
                 aired=total,
                 owned=owned,

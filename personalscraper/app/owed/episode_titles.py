@@ -6,6 +6,7 @@ differs are renamed by the one act that renames filed episodes, the item's rescr
 
 from __future__ import annotations
 
+import json
 from typing import Final
 
 from personalscraper.app.owed.model import Attempt, Outcome, OwedContext, OwedKind, OwedMedium
@@ -13,7 +14,7 @@ from personalscraper.core import ApiError, CircuitOpenError
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.path_forms import fold_text
 from personalscraper.naming_patterns import NamingPatterns, season_number_from_dir
-from personalscraper.owed import OwedKindId
+from personalscraper.owed import OwedKindId, episodes_in
 from personalscraper.scraper.episode_manager import episode_file_stem, match_episode_files, titled_with_part
 from personalscraper.scraper.existing_validator_repair import fetch_season_episodes_tvdb
 
@@ -28,8 +29,14 @@ def _obtain(context: OwedContext, medium: OwedMedium) -> Attempt:
         medium: The show.
 
     Returns:
-        ``REFUSED`` while TVDB does not answer: it is down for every show.
+        ``REFUSED`` while TVDB does not answer: it is down for every show. ``BUSY`` while none of the episodes noted is
+        filed: the scrape noted them before.
     """
+    noted = set(json.loads(medium.progress or "{}"))
+    there = {f"S{season:02d}E{number:02d}" for season, number in episodes_in(medium.folder)}
+    waiting = noted - there
+    if waiting and waiting == noted:
+        return Attempt(Outcome.BUSY, "the episodes noted are not filed yet", unfiled=True)
     tvdb_id = medium.item.ids.get("tvdb")
     if tvdb_id is None:
         return Attempt(Outcome.OBTAINED)
@@ -61,7 +68,10 @@ def _obtain(context: OwedContext, medium: OwedMedium) -> Attempt:
         # A title the language does not have never replaces the filed one: nothing more will come.
         if not info.get("title_fallback") and fold_text(video.stem) != fold_text(stem):
             context.ask_rescrape(medium.item.item_id)
-            return Attempt(Outcome.ASKED, f"{video.name} is to be named {stem}")
+            return Attempt(Outcome.ASKED, f"{video.name} is to be named {stem}", progress=medium.progress)
+    if waiting:
+        still = json.dumps(dict.fromkeys(sorted(waiting), True))
+        return Attempt(Outcome.FAILED, f"not filed yet: {', '.join(sorted(waiting))}", progress=still, unfiled=True)
     return Attempt(Outcome.OBTAINED)
 
 

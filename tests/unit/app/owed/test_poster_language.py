@@ -5,6 +5,7 @@ The real filing's downloader, the real pass and the real ``app.db``; the provide
 
 from __future__ import annotations
 
+import time
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
@@ -59,6 +60,7 @@ class _World:
         self.served = {"en": _ENGLISH, "fr": _FRENCH, "wide": jpeg(size=(160, 90))}
         self.asked = 0
         self.down = False
+        library.now = time.time()  # the filing notes on the real clock
         self.details: dict[str, Any] = {
             "id": 593,
             "title": "Solaris",
@@ -127,8 +129,6 @@ class _World:
 
     def retry(self) -> None:
         """Run a pass, on a clock past everything due."""
-        import time  # noqa: PLC0415 — the filing notes on the real clock
-
         self.library.now = max(self.library.now, time.time()) + DAY
         self.library.work(POSTER_LANGUAGE).run()
 
@@ -308,6 +308,26 @@ def test_a_poster_not_filed_yet_waits_for_its_filing(world: _World, filed: Path)
     world.retry()
     assert poster.read_bytes() == _FRENCH
     assert world.owed() == []
+
+
+@pytest.mark.parametrize(("days", "owed"), [(6, True), (8, False)])
+def test_a_poster_never_filed_is_waited_for_a_week(world: _World, filed: Path, days: int, owed: bool) -> None:
+    """Its season was given up in the staging: the poster stayed owed for ever, and every pass looked for it."""
+    (filed / _name(filed)).unlink()
+    world.library.now = time.time() + (days - 1) * DAY
+
+    world.retry()
+
+    assert world.owed() == (["movie:tmdb:593"] if owed else [])
+
+
+def test_a_poster_in_place_is_owed_however_long_its_provider_is_down(world: _World, filed: Path) -> None:
+    """The week is for what is not filed: this one is, and its provider still says nothing."""
+    world.library.now = time.time() + 20 * DAY
+
+    world.retry()
+
+    assert world.owed() == ["movie:tmdb:593"]
 
 
 def test_an_image_of_the_video_in_that_place_is_no_choice(world: _World, filed: Path) -> None:

@@ -878,13 +878,13 @@ def _follow_titles(config: Config, ids: frozenset[int]) -> dict[int, str]:
         ids: The follows.
 
     Returns:
-        ``{follow id: title}`` for those that exist and carry a title.
+        ``{follow id: title}`` for those that exist.
     """
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
-    from personalscraper.app.trackers.media import follow_title  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.media import asked_title  # noqa: PLC0415 — idem
 
     with closing(build_acquire_store(config.acquire)) as store:
-        return {followed: title for followed in ids if (title := follow_title(store, followed)) is not None}
+        return {followed: title for followed in ids if (title := asked_title(store, followed)) is not None}
 
 
 def _build_configuration_services(

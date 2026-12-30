@@ -95,6 +95,8 @@ class Attempt:
         progress: Where it stopped, for the next pass to go on from.
         came: Whether something was put in the folder, whatever is still missing.
         disk_full: Whether the disk has no room: the other media it holds are not tried in this pass.
+        unfiled: Whether what is still missing belongs to files that are not filed yet: past the time a filing is
+            waited for, they were given up, and nothing is owed for them.
     """
 
     outcome: Outcome
@@ -103,6 +105,7 @@ class Attempt:
     progress: str | None = None
     came: bool = False
     disk_full: bool = False
+    unfiled: bool = False
 
 
 @dataclass(frozen=True, slots=True)

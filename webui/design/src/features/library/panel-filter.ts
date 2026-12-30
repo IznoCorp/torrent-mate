@@ -35,9 +35,10 @@ function filterPanel(_subject: string, cache: PanelCache): PanelDescriptor | nul
   const recent = cache.held<{ pages: LibraryPage[] }>(
     ["/api/v1/library/items", String(q ?? ""), "", order.sort, order.reversed],
   )?.pages.flatMap((page) => page.items);
-  // NO COUNT OF A LENS THAT IS NOT READ, as on its pill.
+  // NO COUNT OF A LENS THAT IS NOT READ, as on its pill. A SEARCH ON « Médias » is counted by the server for the
+  // category in force alone: the others' own counts, the search ignored, are not what a choice would show.
   const lens = String(libLens);
-  const isRead = lens === "inc" ? incomplete !== undefined : lens !== "rec" || recent !== undefined;
+  const isRead = lens === "inc" ? incomplete !== undefined : lens === "rec" ? recent !== undefined : String(q ?? "").trim() === "";
   return choicesDescriptor(
     i18next.t("screens.library.filterTitle"),
     i18next.t("screens.library.filterMeta"),

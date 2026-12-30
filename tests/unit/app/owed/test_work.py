@@ -12,6 +12,7 @@ import pytest
 from structlog.testing import capture_logs
 
 from personalscraper.app.owed import work
+from personalscraper.app.owed.events import OwedTried
 from personalscraper.app.owed.model import Attempt, Outcome, OwedContext, OwedKind, OwedMedium
 from personalscraper.app.store.owed_repository import OwedRow
 from personalscraper.app.store.store import AppStore
@@ -44,6 +45,25 @@ def test_a_film_filed_without_its_trailer_has_it_an_hour_later(library: Library)
     assert library.row("movie:tmdb:1") is None
     assert library.plex == ["New"]
     assert counts == {"found": 0, "tried": 1, "obtained": 1, "still_owed": 0}
+
+
+def test_every_try_is_told_whatever_it_gave(library: Library) -> None:
+    """A sheet left open said a trailer was to come at a time already past, and showed no image put in place."""
+    library.answers |= {"Hard": _FAILED, "Obscure": Attempt(Outcome.NOTHING)}
+    for number, title in enumerate(("Hard", "Obscure", "Easy"), start=1):
+        library.movie(title, str(number), age=30 * DAY)
+    told: list[OwedTried] = []
+    library.bus.subscribe(OwedTried, told.append)
+
+    # A pass takes a few media: the second takes the last.
+    library.work().run()
+    library.work().run()
+
+    assert sorted((one.medium, one.kind, one.outcome) for one in told) == [
+        ("movie:tmdb:1", "trailer", "failed"),
+        ("movie:tmdb:2", "trailer", "nothing"),
+        ("movie:tmdb:3", "trailer", "obtained"),
+    ]
 
 
 def test_a_failure_is_tried_along_the_ladder_across_restarts_and_then_no_more(library: Library) -> None:
