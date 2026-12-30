@@ -227,7 +227,7 @@ class TestEveryAddressIsTried:
     """One address refused goes to the next; one refusal of the machine stops them all."""
 
     def _run(
-        self, orchestrator: "TrailersOrchestrator", candidates: Any, results: list[DownloadResult]
+        self, orchestrator: "TrailersOrchestrator", candidates: Any, results: Any
     ) -> tuple[dict[str, int], MagicMock]:
         """Run one film over the addresses and answers given.
 
@@ -276,6 +276,44 @@ class TestEveryAddressIsTried:
         """Nothing refused a trailer: there is none."""
         counts, _ = self._run(orchestrator, ["a"], [_refused(DownloadStatus.NOT_A_TRAILER, "a Short")])
         assert (counts["no_trailer"], counts["ytdlp_error"]) == (1, 0)
+
+    def test_each_address_is_judged_by_the_finder(self, orchestrator: "TrailersOrchestrator") -> None:
+        """What yt-dlp reads of a video goes to the finder's judge with its address: the first is refused."""
+
+        def judged(url: str, _path: Path, **options: Any) -> DownloadResult:
+            """Stand for the download: it asks the judge, as yt-dlp's filter does."""
+            reason = options["refuse"](f"title of {url}", 100)
+            return _PLACED if reason is None else _refused(DownloadStatus.NOT_A_TRAILER, reason)
+
+        with patch.object(
+            orchestrator._finder, "refusal", side_effect=lambda url, *_: "a review" if url == "a" else None
+        ) as refusal:
+            counts, download = self._run(orchestrator, ["a", "b", "c"], judged)
+        assert [call.args for call in refusal.call_args_list] == [("a", "title of a", 100), ("b", "title of b", 100)]
+        assert (counts["downloaded"], download.call_count) == (1, 2)
+
+    def test_tmdb_away_while_judging_is_no_answer(self, orchestrator: "TrailersOrchestrator") -> None:
+        """Not « no trailer », which would be remembered."""
+        counts, _ = self._run(orchestrator, ["a"], ConnectionError("TMDB is away"))
+        assert (counts["unanswered"], counts["no_trailer"]) == (1, 0)
+
+    @pytest.mark.parametrize("name", ["{film}-trailer.mp4", "{film} - trailer #1 -trailer.mp4"])
+    def test_a_trailer_that_came_while_the_address_was_looked_for_is_enough(
+        self, orchestrator: "TrailersOrchestrator", tmp_path: Path, name: str
+    ) -> None:
+        """Whatever its name, it is seen right before the download, which is not started."""
+        film = tmp_path / "Dune (2021)"
+        film.mkdir()
+
+        def addresses() -> Any:
+            """A trailer is put there, then the address comes."""
+            (film / name.format(film=film.name)).write_bytes(b"x" * 1024 * 1024)
+            yield "a"
+
+        with patch(f"{__name__}._SCAN_ITEM", dataclasses.replace(_SCAN_ITEM, path=film)):
+            counts, download = self._run(orchestrator, addresses(), [_PLACED])
+        assert download.call_count == 0
+        assert (counts["already_present"], counts["downloaded"]) == (1, 0)
 
     def test_a_vertical_video_hides_no_refusal_nor_outage(self, orchestrator: "TrailersOrchestrator") -> None:
         """A trailer refused before it stays the outcome; a source unread after it is an outage."""

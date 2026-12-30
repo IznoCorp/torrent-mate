@@ -643,8 +643,8 @@ class TestTrailerAlreadyOnDisk:
             is False
         )
 
-    def test_a_movie_reads_its_exact_path_only(self, tmp_path: Path) -> None:
-        """Movies place flat, have no trailer folder, and never changed layout."""
+    def test_a_movie_reads_no_trailer_folder(self, tmp_path: Path) -> None:
+        """A film's trailer is at its root: a folder of that name is not one a film has."""
         movie_dir = tmp_path / "Fight Club (1999)"
         (movie_dir / "trailers").mkdir(parents=True)
         (movie_dir / "trailers" / "whatever.mp4").write_bytes(b"\0" * 4096)
