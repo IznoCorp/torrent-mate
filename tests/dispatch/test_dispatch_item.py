@@ -57,6 +57,7 @@ from personalscraper.dispatch._item import (
 from personalscraper.dispatch._movie import dispatch_movie
 from personalscraper.dispatch._tv import dispatch_tvshow
 from personalscraper.dispatch._types import DispatchResult
+from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir
 from personalscraper.dispatch.disk_scanner import DiskStatus
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.events import ItemDispatched
@@ -1482,6 +1483,36 @@ def test_a_new_media_move_rereads_the_picked_disk_free_space_under_the_lock(
         assert moved == []
     else:
         assert result.action == "moved"
+
+
+def test_a_new_medium_goes_on_onto_the_disk_that_holds_its_interrupted_copy(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+) -> None:
+    """The half copied made its disk the less free of the two: the copy began again on another, the half left there."""
+    copied = 4 * 1024 * 1024
+    free = {str(disk): 1 * _GB for disk in char_disks}
+    free[str(char_disks[0])] = 100 * _GB - copied // 2
+    free[str(char_disks[1])] = 100 * _GB
+    _patch_disk_usage(monkeypatch, free)
+    source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 2 * copied})
+    films = char_disks[0] / char_config.category(CID.MOVIES).folder_name
+    films.mkdir(parents=True, exist_ok=True)
+    _make_media_dir(char_disks[0], dispatch_tmp_dir(films / source.name).name, {"movie.mkv": b"\x00" * copied})
+    spec = _spec(existing_action="replaced", transfer_fn=_FakeTransfer(success=True, destroyed=False))
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    monkeypatch.setattr(dispatcher, "_move_new", lambda *args, **kwargs: True)
+    try:
+        result = _dispatch_item(dispatcher, source, CID.MOVIES, spec)
+    finally:
+        index.close()
+
+    assert (result.action, result.disk) == ("moved", "disk1")
 
 
 # ---------------------------------------------------------------------------

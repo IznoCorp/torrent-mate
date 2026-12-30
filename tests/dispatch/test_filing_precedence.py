@@ -435,7 +435,7 @@ def test_a_failed_merge_puts_the_held_episode_back_in_the_pack(
     """The merge fails: the staged pack is whole again, the held episode with it, the library unchanged."""
     in_place = _show_in_place(config, disk)
     source = _pack(tmp_path)
-    monkeypatch.setattr("personalscraper.dispatch._transfer.rsync_merge", lambda *args, **kwargs: False)
+    monkeypatch.setattr("personalscraper.dispatch._transfer.rsync", lambda *args, **kwargs: False)
 
     result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100, _NEWER_E2))
 
@@ -663,7 +663,7 @@ def test_a_raising_merge_keeps_its_error_and_leaves_its_aside_named(
     def _merge(*args: object, **kwargs: object) -> bool:
         raise RuntimeError("rsync died")
 
-    monkeypatch.setattr("personalscraper.dispatch._transfer.rsync_merge", _merge)
+    monkeypatch.setattr("personalscraper.dispatch._transfer.rsync", _merge)
 
     with pytest.raises(RuntimeError) as raised:
         _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100, _NEWER_E2))
@@ -849,10 +849,13 @@ class _Stop(BaseException):
     """A stop raised as an exception (SystemExit, KeyboardInterrupt, a cancellation)."""
 
 
-def test_a_stop_after_the_merge_filed_leaves_its_aside_held(
+def test_a_stop_after_the_merge_filed_is_taken_up_and_its_aside_goes(
     config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A's merge files, a stop is raised while its staged copy is removed: the aside stays, the next pass holds."""
+    """A's merge files, a stop is raised while its staged copy is removed: the next pass says it filed, once.
+
+    The record of the merge proves it: the superseded episode set aside goes with the staged show, never back in it.
+    """
     in_place = _show_in_place(config, disk)
     source = _pack(tmp_path)
     aside = _aside(source)
@@ -869,11 +872,11 @@ def test_a_stop_after_the_merge_filed_leaves_its_aside_held(
     monkeypatch.setattr("personalscraper.dispatch._transfer.force_rmtree", real_rmtree)
     assert (aside / _SEASON / "Silo S01E02.mkv").read_bytes() == b"pack-e2"
     assert any(str(aside) in note for note in getattr(raised.value, "__notes__", []))
-    later = _folder(tmp_path / "staging", "Silo (2023)", {"tvshow.nfo": b"<tvshow/>"})
 
-    result = _dispatch(config, later, CID.TV_SHOWS, None)
+    result = _dispatch(config, source, CID.TV_SHOWS, None)
 
-    _assert_waits_on(result, aside)
+    assert (result.action, result.kept_newer) == ("merged", ((1, 2),))
+    assert not aside.exists() and not (source / _SEASON).exists()
     assert (in_place / _SEASON / "Silo S01E02 - The Newer.mkv").read_bytes() == b"newer-e2"
     assert not (in_place / _SEASON / "Silo S01E02.mkv").exists()
 

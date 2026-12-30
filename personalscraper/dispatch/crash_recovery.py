@@ -7,7 +7,7 @@ into ONE declarative sweep.
 
 The **artifact table** (:data:`ARTIFACT_TABLE`) is the single home for every
 orphan marker (``.tmp_dispatch_*`` staging dirs and their legacy
-``_tmp_dispatch_*`` form, ``.merge_backup/`` restore
+``_tmp_dispatch_*`` form, ``.tmp_merge_*`` merge stages, ``.merge_backup/`` restore
 snapshots, ``.ingest_tmp_*`` copy stages) and the stale qBittorrent auth-lockout
 file.  Each :class:`SweepRoot` a caller supplies is tagged with a
 :class:`RootKind` (how the root is walked) and a :class:`DryRunPolicy` (what the
@@ -53,10 +53,12 @@ from personalscraper.core.dispatch_marks import (
     KEPT_DIR,
     LEGACY_DISPATCH_TMP_PREFIX,
     MERGE_BACKUP_NAME,
+    MERGE_TMP_PREFIX,
     REPLACE_NEW_PREFIX,
     REPLACE_OLD_PREFIX,
 )
 from personalscraper.dispatch._transfer import force_rmtree, list_tree_entries, remove_emptied_tree
+from personalscraper.dispatch.commit_record import held_by_commits, settle_cut_filings
 from personalscraper.dispatch.copy_hold import copy_running, forget_ended_copy
 from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE, OP_MOVE
 from personalscraper.logger import get_logger
@@ -162,6 +164,7 @@ class SweepRoot:
 #: every orphan the sweep recognises. This is the ONE place markers live.
 ARTIFACT_TABLE: tuple[OrphanArtifact, ...] = (
     OrphanArtifact(DISPATCH_TMP_PREFIX, RootKind.MEDIA_TREE, Shape.TOP_LEVEL_DIR),
+    OrphanArtifact(MERGE_TMP_PREFIX, RootKind.MEDIA_TREE, Shape.TOP_LEVEL_DIR),
     OrphanArtifact(LEGACY_DISPATCH_TMP_PREFIX, RootKind.MEDIA_TREE, Shape.MEDIA_DIR),
     OrphanArtifact(MERGE_BACKUP_NAME, RootKind.MEDIA_TREE, Shape.MEDIA_SUBDIR),
     OrphanArtifact(SORT_PARKED_PREFIX, RootKind.MEDIA_TREE, Shape.PARKED_MEDIA_DIR),
@@ -207,7 +210,7 @@ def stage_medium_name(entry_name: str, prefix: str) -> str:
         The media name.
     """
     rest = entry_name[len(prefix) :]
-    if prefix in (DISPATCH_TMP_PREFIX, REPLACE_NEW_PREFIX, REPLACE_OLD_PREFIX):
+    if prefix in (DISPATCH_TMP_PREFIX, REPLACE_NEW_PREFIX, REPLACE_OLD_PREFIX, MERGE_TMP_PREFIX):
         length, sep, tail = rest.partition("_")
         if sep and length.isdigit() and tail[int(length) : int(length) + 1] == "_":
             return tail[int(length) + 1 :]
@@ -248,6 +251,65 @@ def replace_tmp_dirs(dest: Path) -> tuple[Path, Path]:
     """
     root = dest.parent.parent
     return root / _stage_name(REPLACE_NEW_PREFIX, dest), root / _stage_name(REPLACE_OLD_PREFIX, dest)
+
+
+def merge_tmp_dir(dest: Path) -> Path:
+    """Return the directory a show's merge copies into before any file of it takes its place in the library.
+
+    ``<disk>/.tmp_merge_<len>_<category>_<name>`` for a destination ``<disk>/<category>/<name>``
+    (:func:`_stage_name`): hidden, beside the category folders and on the destination's volume, as
+    :func:`dispatch_tmp_dir` is.
+
+    Args:
+        dest: The show's library folder.
+
+    Returns:
+        The directory path (not created).
+    """
+    return dest.parent.parent / _stage_name(MERGE_TMP_PREFIX, dest)
+
+
+def give_back_parked(
+    root: Path, held: frozenset[Path], *, name: str | None = None, destruction: DestructionPort | None = None
+) -> int:
+    """Put a film a cut replacement parked back in its place, when that place is empty.
+
+    Its commit's record settles a cut replacement (:mod:`~personalscraper.dispatch.commit_record`): what is left here
+    has none. A film whose place is taken stays parked, and the next replacement of it says so.
+
+    Args:
+        root: A library disk.
+        held: The folders of a commit that is not over: left to its record.
+        name: The only medium looked for; ``None`` for all.
+        destruction: The destructive journal (one move row per film), or ``None``.
+
+    Returns:
+        How many were put back.
+    """
+    count = 0
+    try:
+        parked = [entry for entry in root.iterdir() if entry.name.startswith(REPLACE_OLD_PREFIX)]
+    except OSError as exc:
+        log.warning("orphan_scan_failed", path=str(root), error=str(exc))
+        return 0
+    for entry in parked:
+        medium = stage_medium_name(entry.name, REPLACE_OLD_PREFIX)
+        length, _, rest = entry.name[len(REPLACE_OLD_PREFIX) :].partition("_")
+        if (name is not None and medium != name) or not length.isdigit() or entry in held:
+            continue
+        original = root / rest[: int(length)] / medium
+        try:
+            if original.exists() or original.is_symlink() or not original.parent.is_dir():
+                continue
+            entry.rename(original)
+        except OSError as exc:
+            log.error("replace_parked_left", path=str(entry), error=str(exc))
+            continue
+        log.warning("replace_parked_restored", path=str(original))
+        if destruction is not None:
+            destruction.record(op=OP_MOVE, path=entry, actor=JOURNAL_ACTOR, detail=f"{entry} -> {original}")
+        count += 1
+    return count
 
 
 def sweep_orphans(
@@ -300,6 +362,12 @@ def sweep_orphans(
         raise SandboxGuardError("cannot sweep orphans: a sandbox needs the config to know its roots")
     total = 0
     found: list[Path] = []
+    data_dir = config.paths.data_dir if config is not None else None
+    held: frozenset[Path] = frozenset()
+    if not dry_run and isinstance(data_dir, Path):
+        # What a cut filing left is told by its record, before any rule that only knows names.
+        settle_cut_filings(data_dir)
+        held = held_by_commits(data_dir)
     staged = _staged_media_names(resumable_from) if resumable_from is not None else frozenset()
     for root in roots:
         if config is not None and root.kind is not RootKind.LOCKOUT_FILE:
@@ -312,7 +380,7 @@ def sweep_orphans(
         if root.kind is RootKind.MEDIA_TREE:
             try:
                 total += _sweep_media_tree(
-                    root, rules, dry_run=dry_run, staged=staged, destruction=destruction, left=found
+                    root, rules, dry_run=dry_run, staged=staged, destruction=destruction, left=found, held=held
                 )
             except OSError as exc:  # a disk that answers errors: the others are swept, and it is at the next sweep
                 log.error("orphan_sweep_root_unread", path=str(root.path), error=str(exc))
@@ -554,6 +622,7 @@ def _sweep_media_tree(
     staged: frozenset[str] = frozenset(),
     destruction: DestructionPort | None = None,
     left: list[Path] | None = None,
+    held: frozenset[Path] = frozenset(),
 ) -> int:
     """Sweep a ``<root>/<category>/<media>`` tree for its media-level artifacts.
 
@@ -564,6 +633,7 @@ def _sweep_media_tree(
         staged: Names of the media still in staging: a ``.tmp_dispatch_*`` stage named after one is kept.
         destruction: The destructive journal, or ``None``.
         left: When given, receives every ``.merge_backup/`` left in place.
+        held: The folders of a commit that is not over (:func:`held_by_commits`): left to its record.
 
     Returns:
         Number of artifacts cleaned (or counted in dry-run REPORT mode).
@@ -576,7 +646,7 @@ def _sweep_media_tree(
         log.warning("orphan_scan_failed", path=str(root.path), error=str(exc))
         return 0
 
-    count = 0
+    count = 0 if dry_run else give_back_parked(root.path, held, destruction=destruction)
     top_level = tuple(r for r in rules if r.shape is Shape.TOP_LEVEL_DIR)
     for category in categories:
         if not category.is_dir():
@@ -590,10 +660,10 @@ def _sweep_media_tree(
         if stage_rule is not None:
             # A dispatch stage beside the categories: removed whole, never walked as a category,
             # unless its medium is still staged (a dispatch will resume the copy).
-            if stage_medium_name(category.name, stage_rule.marker) in staged:
+            if category in held or stage_medium_name(category.name, stage_rule.marker) in staged:
                 log.info("orphan_kept", path=str(category), kind="tmp_dispatch")
                 continue
-            if copy_running(category, staged=True):
+            if copy_running(category):
                 log.info("orphan_kept", path=str(category), kind="tmp_dispatch", reason="an rsync still writes it")
                 continue
             count += _remove_dir(category, root, dry_run=dry_run, kind="tmp_dispatch", destruction=destruction)
@@ -614,8 +684,7 @@ def _sweep_media_tree(
                         count += _remove_dir(media, root, dry_run=dry_run, kind="tmp_dispatch", destruction=destruction)
                 elif rule.shape is Shape.MEDIA_SUBDIR:
                     subdir = media / rule.marker
-                    # A merge whose worker was killed may still be writing: its backup is not given back under it.
-                    if subdir.exists() and not copy_running(media, staged=False):
+                    if subdir.exists() and media not in held:
                         count += _recover_merge_backup(
                             media, subdir, root, dry_run=dry_run, destruction=destruction, left_backups=left
                         )
@@ -703,6 +772,7 @@ __all__ = [
     "LEGACY_REPLACE_BACKUP_SUFFIX",
     "LOCKOUT_STALE_AGE_S",
     "MERGE_BACKUP_NAME",
+    "MERGE_TMP_PREFIX",
     "REPLACE_NEW_PREFIX",
     "REPLACE_OLD_PREFIX",
     "SORT_PARKED_PREFIX",
@@ -712,6 +782,8 @@ __all__ = [
     "Shape",
     "SweepRoot",
     "dispatch_tmp_dir",
+    "give_back_parked",
+    "merge_tmp_dir",
     "replace_tmp_dirs",
     "stage_medium_name",
     "sweep_orphans",

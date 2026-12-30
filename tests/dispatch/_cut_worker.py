@@ -1,0 +1,126 @@
+"""A worker that files a medium, and dies at the change of a file it is told: a real process, a real SIGKILL.
+
+Run as a program, it loads the engine once, then forks a worker for each order read on its input: a file change is
+counted as Python announces it (its audit events), and the worker kills itself just before the one it is told.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import pickle
+import signal
+import sys
+import traceback
+from pathlib import Path
+from typing import Any
+
+#: The changes counted: every one a dispatch makes itself, the start of its rsync among them.
+_CHANGES = frozenset({"os.rename", "os.remove", "os.rmdir", "os.mkdir", "subprocess.Popen", "shutil.rmtree"})
+
+
+def _say(order: dict[str, Any], **said: Any) -> None:
+    """Append a line to what the workers of one filing said, on the disk before the next change.
+
+    Args:
+        order: The order.
+        said: What to say.
+    """
+    with open(order["said"], "a", encoding="utf-8") as out:
+        out.write(json.dumps(said) + "\n")
+
+
+def _die_at(order: dict[str, Any]) -> None:
+    """Have this process killed just before its Nth change of a file.
+
+    Args:
+        order: The order: ``at`` is the N, and ``under`` what a change counted touches.
+    """
+    met = 0
+
+    def hook(event: str, args: tuple[object, ...]) -> None:
+        nonlocal met
+        if event not in _CHANGES or not any(root in f"{args[0]} {args[1:2]}" for root in order["under"]):
+            return
+        met += 1
+        if met == order["at"]:
+            with open(order["said"], "a", encoding="utf-8") as out:
+                out.write(json.dumps({"killed_before": f"{event} {args[0]}"}) + "\n")
+            os.kill(os.getpid(), signal.SIGKILL)
+
+    sys.addaudithook(hook)
+
+
+def _file(order: dict[str, Any]) -> None:
+    """File the medium as its journey's worker does.
+
+    Args:
+        order: The order.
+    """
+    from uuid import uuid4
+
+    from personalscraper.config import Settings
+    from personalscraper.core.event_bus import EventBus, current_correlation_id
+    from personalscraper.core.sqlite import _fs_probe
+    from personalscraper.dispatch import commit_record
+    from personalscraper.dispatch.dispatcher import Dispatcher
+    from personalscraper.dispatch.events import ItemDispatched
+    from personalscraper.dispatch.filing_signal import listening_for_complete_filing
+    from personalscraper.dispatch.media_index import MediaIndex
+
+    config = pickle.loads(Path(order["config"]).read_bytes())
+    source, bus = Path(order["source"]), EventBus()
+    real, disk = _fs_probe._is_mount_root, order["under"][0]
+    # The library disk is a mounted one, a folder standing in for it or not.
+    _fs_probe._is_mount_root = lambda path: path == disk or real(path)
+    current_correlation_id.set(str(uuid4()))
+
+    def dispatched(event: ItemDispatched) -> None:
+        _say(
+            order, notice=event.correlation_id, action=event.action, adds=event.adds_media, path=str(event.target_path)
+        )
+
+    bus.subscribe(ItemDispatched, dispatched)
+    # What the kernel of a tunnel asks before it reads the staged folder.
+    cut = commit_record.cut_filing_of(config.paths.data_dir, source, order["journey"])
+    if cut is None and not source.is_dir():
+        _say(order, result="files_absent")
+        return
+    index = MediaIndex(config.indexer.db_path, event_bus=bus)
+    dispatcher = Dispatcher(config, Settings(_env_file=None), index, event_bus=bus)
+    _die_at(order)
+    dispatch = dispatcher.dispatch_movie if order["category"] == "movies" else dispatcher.dispatch_tvshow
+    with (
+        commit_record.filing_for_journey(order["journey"]),
+        listening_for_complete_filing(lambda folder: _say(order, saved=str(folder))),
+    ):
+        result = dispatch(source, order["category"], disk_lock=True)
+    reason = result.step_reason
+    _say(order, result=result.action, why=None if reason is None else [reason.code.value, dict(reason.params)])
+
+
+def main() -> None:
+    """Fork a worker for each order, and answer how it ended."""
+    from personalscraper.config import Settings  # noqa: F401 — loaded once, for every worker
+    from personalscraper.dispatch import commit_record, dispatcher, media_index  # noqa: F401 — idem
+    from personalscraper.scraper import episode_manager  # noqa: F401 — idem
+
+    for line in sys.stdin:
+        order = json.loads(line)
+        worker = os.fork()
+        if worker == 0:
+            status = 0
+            try:
+                sys.stdout = sys.stderr
+                _file(order)
+            except BaseException:
+                traceback.print_exc()
+                status = 1
+            finally:
+                os._exit(status)
+        _pid, ended = os.waitpid(worker, 0)
+        print(json.dumps(-ended if os.WIFSIGNALED(ended) else os.waitstatus_to_exitcode(ended)), flush=True)
+
+
+if __name__ == "__main__":
+    main()

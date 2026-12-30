@@ -703,6 +703,25 @@ def test_a_medium_whose_volume_is_gone_blocks_its_tunnel_content_missing(config:
     assert blocked.value.details == {"path": str(gone), "volume": "/Volumes/TMScratch-absent"}
 
 
+def test_a_film_filed_onto_a_disk_pulled_out_waits_for_it(config: Config) -> None:
+    """Cut once its film was in the library, its staged folder gone, the disk away: it waits, it is not closed."""
+    from personalscraper.dispatch.commit_record import Commit, Filing
+
+    medium = config.paths.staging_dir / "001-MOVIES" / "Inception (2010)"
+    dest = Path("/Volumes/TMScratch-absent/films/Inception (2010)")
+    cut = Filing(config.paths.data_dir, "tunnel-1")
+    cut.write(
+        Commit("new", medium, dest, dest.parent.parent / ".stage", None, {"f.mkv": 9}, origin={"f.mkv": [9, 1, 2]})
+    )
+    cut.close()  # as its worker's death does
+
+    with pytest.raises(RungBlocked) as blocked:
+        _kernels(config).by_rung()[Rung.DISPATCH](_tunnel(None), medium)
+
+    assert blocked.value.reason is BlockReason.CONTENT_MISSING
+    assert blocked.value.details == {"path": str(dest), "volume": "/Volumes/TMScratch-absent"}
+
+
 def test_a_relaunched_arrival_whose_folder_is_gone_ends_closed_not_blocked_again(
     config: Config, store_for_runs: tuple[AppStore, Path]
 ) -> None:

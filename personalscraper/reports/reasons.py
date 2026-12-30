@@ -223,7 +223,7 @@ class StepReasonCode(StrEnum):
     DISPATCH_FAILED = "step.dispatch.failed"  # name
     DISPATCH_ORPHANS_CLEANED = "step.dispatch.orphans_cleaned"  # count
     DISPATCH_WOULD_CLEAN_ORPHANS = "step.dispatch.would_clean_orphans"  # count
-    DISPATCH_MERGE_BACKUP_LEFT = "step.dispatch.merge_backup_left"  # path: a .merge_backup the sweep left in place
+    DISPATCH_MERGE_BACKUP_LEFT = "step.dispatch.merge_backup_left"  # path: former files nothing proves replaced
 
 
 #: The codes that say a problem: something failed, was refused, held or left for the operator.

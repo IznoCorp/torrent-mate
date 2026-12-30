@@ -1,0 +1,716 @@
+"""What a filing is about to put in the library, written down before the first rename: what a cut left is told by it.
+
+Every filing copies into a hidden stage at the root of its disk, then commits it: the library's former files go to
+their backup and the staged ones take their final names, renames alone. A video never bears its final name before it
+is whole. The renames last an instant, but a power cut may fall between two of them, or between the last one and the
+moment the journey that files knows it. The *record* of the commit (``<data_dir>/filings/<digest>.json``) then says:
+
+- what the stage held, whole and measured, and which library files gave their place;
+- from which staged files it was copied (size, modification time, inode): the only ones that may be removed;
+- which journey files it, where, and what its dispatch had still to tell.
+
+The next dispatch, whatever its medium, or the crash-recovery sweep, reads the records whose worker is dead
+(:func:`settle_cut_filings`): the file is locked by the worker as long as it lives. A commit that had begun goes on to
+its end, one that had not is forgotten, and the medium is filed again from its stage. The journey's own dispatch is
+handed its record (:meth:`Filing.taken_up`), which is all it needs to say the medium filed, once.
+
+A disk that is not mounted keeps its records waiting. Nothing is deleted on a doubt: a backup that holds a file the
+record does not name stays, and so does one whose new video is not found.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import os
+import stat
+import time
+import unicodedata
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager, suppress
+from contextvars import ContextVar
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, Final
+
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_trailers_folder
+from personalscraper.core.sqlite import SqliteLockError, is_mounted
+from personalscraper.io_utils import sync_folder
+from personalscraper.lock import library_folder_lock
+from personalscraper.logger import get_logger
+from personalscraper.verify.unplaced import is_unplaced
+
+log = get_logger("dispatcher.commit")
+
+__all__ = [
+    "NOT_MERGED_MARK",
+    "Commit",
+    "DiskAway",
+    "Filing",
+    "NotBegun",
+    "NotProven",
+    "current_filing",
+    "cut_filing_of",
+    "facts_of",
+    "filing_for_journey",
+    "held_by_commits",
+    "following_commit",
+    "is_video",
+    "remove_origin",
+    "settle_cut_filings",
+    "size_of",
+    "spelled",
+    "files_below",
+    "sync_files",
+]
+
+_SUBDIR: Final = "filings"
+
+#: The line that ends the record of a commit whose library side is over: what is left is its journey's to say.
+_SETTLED: Final = b'"settled"\n'
+
+#: How long a settled record waits for its journey, in seconds.
+_KEPT_S: Final = 30 * 86400.0
+
+#: What an aside folder of a show carries until the show is filed (:mod:`~personalscraper.dispatch._item`).
+NOT_MERGED_MARK: Final = ".not-merged"
+
+#: What macOS leaves beside any file: no part of a medium, never copied.
+_JUNK_PREFIX: Final = "._"
+_JUNK_NAME: Final = ".DS_Store"
+
+
+class NotBegun(Exception):
+    """No rename of the commit was made: the medium is still in the staging, and its stage is resumed."""
+
+
+class NotProven(Exception):
+    """A video the commit placed is not found where it was put: nothing is removed."""
+
+
+class DiskAway(Exception):
+    """The disk a cut filing was committed on is not mounted: what became of the medium cannot be read."""
+
+    def __init__(self, folder: Path) -> None:
+        """Name the folder.
+
+        Args:
+            folder: The library folder filed into.
+        """
+        super().__init__(f"the disk of a cut filing is not mounted: {folder}")
+        self.folder = folder
+
+
+@dataclass
+class Commit:
+    """One commit: from which files, through which stage, over which files.
+
+    Attributes:
+        kind: ``new``, ``replace`` or ``merge``.
+        source: The staged medium.
+        dest: Its library folder.
+        stage: The copy, whole, at the disk's root.
+        parked: Where the library's former files go: a film's folder, a show's ``.merge_backup``; ``None`` for a new
+            medium.
+        files: What the stage held: the size of each file, by path.
+        olds: The library files that give their place, the same way.
+        origin: What each staged file was when its copy began (size, modification time, inode).
+        leave: What the filing leaves in the staging, by path.
+        brought: The digests of the images it brings.
+        facts: What the dispatch has still to tell once the medium is filed.
+        journey: The journey that files; ``None`` for the batch.
+        correlation_id: The run's, so that what is told twice is known to be one.
+        at: When it was written (epoch seconds).
+        settled: Whether its library side is over.
+    """
+
+    kind: str
+    source: Path
+    dest: Path
+    stage: Path
+    parked: Path | None
+    files: dict[str, int]
+    olds: dict[str, int] = field(default_factory=dict)
+    origin: dict[str, list[int]] = field(default_factory=dict)
+    leave: frozenset[Path] = frozenset()
+    brought: frozenset[bytes] = frozenset()
+    facts: dict[str, Any] = field(default_factory=dict)
+    journey: str | None = None
+    correlation_id: str | None = None
+    at: float = 0.0
+    settled: bool = False
+
+    def as_line(self) -> bytes:
+        """Spell it as the record's first line.
+
+        Returns:
+            The JSON text, ended.
+        """
+        said = asdict(self)
+        said.pop("settled")
+        said["leave"] = sorted(map(str, self.leave))
+        said["brought"] = sorted(digest.hex() for digest in self.brought)
+        return json.dumps(said, default=str).encode() + b"\n"
+
+    @classmethod
+    def read(cls, text: bytes) -> Commit | None:
+        """Read a record back.
+
+        Args:
+            text: The file's content.
+
+        Returns:
+            It; ``None`` for one cut while it was written: no rename follows an unwritten record.
+        """
+        line, ended, rest = text.partition(b"\n")
+        try:
+            said = json.loads(line)
+            for name in ("source", "dest", "stage"):
+                said[name] = Path(said[name])
+            said["parked"] = None if said["parked"] is None else Path(said["parked"])
+            said["leave"] = frozenset(map(Path, said["leave"]))
+            said["brought"] = frozenset(map(bytes.fromhex, said["brought"]))
+            return cls(**said, settled=rest == _SETTLED) if ended else None
+        except (ValueError, TypeError, KeyError):
+            return None
+
+
+def spelled(rel: str) -> str:
+    """One spelling for a name's accents: a disk may give back another than it was given.
+
+    Args:
+        rel: A relative path.
+
+    Returns:
+        It, composed.
+    """
+    return unicodedata.normalize("NFC", rel)
+
+
+def _is_junk(name: str) -> bool:
+    """Whether a file is one macOS leaves beside the others.
+
+    Args:
+        name: Its name.
+
+    Returns:
+        Whether it is.
+    """
+    return name == _JUNK_NAME or name.startswith(_JUNK_PREFIX)
+
+
+def is_video(rel: str) -> bool:
+    """Whether a path is a medium's video, a trailer left out: what is never lost on a doubt.
+
+    Args:
+        rel: The path, below the medium's folder.
+
+    Returns:
+        Whether it is.
+    """
+    path = Path(rel)
+    return path.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and not in_trailers_folder(Path(), path)
+
+
+def size_of(path: Path) -> int | None:
+    """The size of an entry, a link's own.
+
+    Args:
+        path: It.
+
+    Returns:
+        Its size; ``None`` when there is none.
+
+    Raises:
+        OSError: The disk cannot say.
+    """
+    try:
+        return path.lstat().st_size
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
+def files_below(folder: Path) -> dict[str, Path]:
+    """List what a folder holds, its subfolders read, what macOS leaves beside files left out.
+
+    Args:
+        folder: The folder.
+
+    Returns:
+        Each file and link by its composed path; empty when the folder is not there.
+
+    Raises:
+        OSError: A folder cannot be listed.
+    """
+    found: dict[str, Path] = {}
+    if not os.path.lexists(folder):
+        return found
+
+    def refuse(error: OSError) -> None:
+        """Raise what could not be listed."""
+        raise error
+
+    for base, dirs, names in os.walk(folder, onerror=refuse):
+        for name in (*names, *(one for one in dirs if (Path(base) / one).is_symlink())):
+            if not _is_junk(name):
+                path = Path(base) / name
+                found[spelled(str(path.relative_to(folder)))] = path
+    return found
+
+
+def facts_of(source: Path) -> dict[str, list[int]]:
+    """What each file of a staged medium is: its size, its modification time and its inode.
+
+    Args:
+        source: The staged folder.
+
+    Returns:
+        The three by composed path; an entry that cannot be read, or a link, is left out.
+    """
+    files: dict[str, list[int]] = {}
+    for base, _dirs, names in os.walk(source):
+        for name in names:
+            path = Path(base) / name
+            with suppress(OSError):
+                found = path.lstat()
+                if stat.S_ISREG(found.st_mode):
+                    rel = spelled(str(path.relative_to(source)))
+                    files[rel] = [found.st_size, found.st_mtime_ns, found.st_ino]
+    return files
+
+
+def sync_files(files: Iterable[Path]) -> None:
+    """Have the disk hold a copy's bytes before any name says it is whole.
+
+    Without it a power cut shortly after the rename leaves a file of the right name and size, its end never written.
+
+    Args:
+        files: The files copied.
+
+    Raises:
+        OSError: The disk refused.
+    """
+    last: int | None = None
+    try:
+        for file in files:
+            if file.is_symlink():
+                continue
+            if last is not None:
+                os.close(last)
+            last = os.open(file, os.O_RDONLY | os.O_CLOEXEC)
+            os.fsync(last)
+        if last is not None and hasattr(fcntl, "F_FULLFSYNC"):
+            with suppress(OSError):  # the drive's own cache, where the disk knows the order
+                fcntl.fcntl(last, fcntl.F_FULLFSYNC)
+    finally:
+        if last is not None:
+            os.close(last)
+
+
+class Filing:
+    """One dispatch, from its start to the moment its journey knows the medium filed; it owns the commit's record."""
+
+    def __init__(self, data_dir: Path | None, journey: str | None) -> None:
+        """Bind nothing yet.
+
+        Args:
+            data_dir: The environment's data directory; ``None`` keeps no record.
+            journey: The journey that files.
+        """
+        self._data_dir = data_dir
+        self._journey = journey
+        self._facts: dict[str, Any] = {}
+        self._held: tuple[int, Path] | None = None
+
+    def say(self, **facts: Any) -> None:
+        """Add to what the record will tell of the filing.
+
+        Args:
+            facts: JSON values.
+        """
+        self._facts.update(facts)
+
+    def write(self, commit: Commit) -> None:
+        """Write the commit down, on the disk before its first rename.
+
+        Args:
+            commit: The commit.
+
+        Raises:
+            OSError: The record cannot be written: the caller renames nothing.
+        """
+        from personalscraper.core.event_bus import current_correlation_id  # noqa: PLC0415 — keeps the module light
+
+        if self._data_dir is None:
+            return
+        commit.facts, commit.journey = dict(self._facts), self._journey
+        commit.correlation_id, commit.at = current_correlation_id.get(), time.time()
+        folder = self._data_dir / _SUBDIR
+        folder.mkdir(parents=True, exist_ok=True)
+        named = hashlib.sha256("\n".join((str(commit.source), str(commit.dest), self._journey or "")).encode())
+        record = folder / f"{named.hexdigest()[:32]}.json"
+        fd = _take(record, create=True)
+        if fd is None:
+            raise OSError(f"another process holds the record of this filing: {record}")
+        self._held = (fd, record)
+        os.ftruncate(fd, 0)
+        os.pwrite(fd, commit.as_line(), 0)
+        os.fsync(fd)
+        with suppress(OSError):
+            if hasattr(fcntl, "F_FULLFSYNC"):
+                fcntl.fcntl(fd, fcntl.F_FULLFSYNC)
+        sync_folder(folder)
+
+    def forget(self) -> None:
+        """Remove the record: the journey knows, or nothing was renamed."""
+        if self._held is not None:
+            fd, record = self._held
+            self._held = None
+            _drop(fd, record)
+
+    def taken_up(self, source: Path) -> Commit | None:
+        """Settle every cut filing, then take up the one of this very medium by this very journey.
+
+        Args:
+            source: The staged medium about to be dispatched.
+
+        Returns:
+            Its commit when the medium is in the library already; ``None`` when it is still to file.
+        """
+        if self._data_dir is None:
+            return None
+        settle_cut_filings(self._data_dir, waiting_for=(source, self._journey))
+        for record, commit in _records(self._data_dir):
+            if commit.settled and _is_of(commit, source, self._journey):
+                fd = _take(record, create=False)
+                if fd is None:
+                    continue
+                if _still_of(commit):
+                    self._held = (fd, record)
+                    return commit
+                # Other files stand in the staging under these names: another release, to file.
+                _drop(fd, record)
+        return None
+
+    def close(self) -> None:
+        """Let go of a record that was not forgotten: whoever comes next settles it."""
+        if self._held is not None:
+            fd, _record = self._held
+            self._held = None
+            os.close(fd)
+
+
+_FILING: ContextVar[Filing | None] = ContextVar("commit_filing", default=None)
+_JOURNEY: ContextVar[str | None] = ContextVar("commit_journey", default=None)
+
+
+@contextmanager
+def filing_for_journey(journey: str) -> Iterator[None]:
+    """Name the journey the filings of the block are for.
+
+    Args:
+        journey: Its id.
+
+    Yields:
+        Once, the name in place.
+    """
+    token = _JOURNEY.set(journey)
+    try:
+        yield
+    finally:
+        _JOURNEY.reset(token)
+
+
+@contextmanager
+def following_commit(data_dir: object) -> Iterator[Filing]:
+    """Keep the record of the one filing of the block.
+
+    Args:
+        data_dir: The environment's data directory; anything but a path (a preview, a test's stand-in) keeps none.
+
+    Yields:
+        The filing. Its record stays, for the next dispatch to settle, unless :meth:`Filing.forget` removed it.
+    """
+    filing = Filing(data_dir if isinstance(data_dir, Path) else None, _JOURNEY.get())
+    token = _FILING.set(filing)
+    try:
+        yield filing
+    finally:
+        _FILING.reset(token)
+        filing.close()
+
+
+def current_filing() -> Filing:
+    """The filing being dispatched.
+
+    Returns:
+        It; one that keeps no record outside :func:`following_commit`.
+    """
+    return _FILING.get() or Filing(None, None)
+
+
+def _take(record: Path, *, create: bool) -> int | None:
+    """Lock a record, without waiting.
+
+    Args:
+        record: Its file.
+        create: Whether to create one that does not exist.
+
+    Returns:
+        Its descriptor, locked; ``None`` when a living worker holds it, or when it is gone.
+
+    Raises:
+        OSError: It cannot be opened.
+    """
+    while True:
+        try:
+            fd = os.open(record, os.O_RDWR | os.O_CLOEXEC | (os.O_CREAT if create else 0), 0o644)
+        except FileNotFoundError:
+            return None
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if os.path.samestat(os.fstat(fd), os.stat(record)):
+                return fd
+        except BlockingIOError:
+            os.close(fd)
+            return None
+        except FileNotFoundError:
+            pass  # removed by its holder between the opening and the lock
+        os.close(fd)
+
+
+def _drop(fd: int, record: Path) -> None:
+    """Remove a record, then let go of it.
+
+    Args:
+        fd: Its descriptor, locked.
+        record: Its file.
+    """
+    try:
+        record.unlink(missing_ok=True)
+    except OSError:
+        log.warning("filing_record_left", record=str(record), exc_info=True)
+    finally:
+        os.close(fd)
+
+
+def _records(data_dir: Path) -> list[tuple[Path, Commit]]:
+    """Read every record, whoever holds it.
+
+    Args:
+        data_dir: The environment's data directory.
+
+    Returns:
+        Each file with its commit; one that cannot be read is left out.
+    """
+    found = []
+    for record in sorted((data_dir / _SUBDIR).glob("*.json")):
+        with suppress(OSError):
+            commit = Commit.read(record.read_bytes())
+            if commit is not None:
+                found.append((record, commit))
+    return found
+
+
+def _is_of(commit: Commit, source: Path, journey: str | None) -> bool:
+    """Whether a commit is of this staged medium, by this journey.
+
+    Args:
+        commit: The commit.
+        source: The staged medium.
+        journey: The journey that files; ``None`` for the batch.
+
+    Returns:
+        Whether it is.
+    """
+    return commit.source == source and commit.journey == journey
+
+
+def _still_of(commit: Commit) -> bool:
+    """Whether the staging holds nothing of the commit's names but the files it was copied from.
+
+    Args:
+        commit: The commit.
+
+    Returns:
+        ``False`` when a file of the staging took one of their places since. For the batch, which files the whole
+        folder, also when it holds another video.
+    """
+    known = {tuple(facts) for facts in commit.origin.values()}
+    for rel, facts in facts_of(commit.source).items():
+        if not is_video(rel) or is_unplaced(Path(rel), commit.leave) or tuple(facts) in known:
+            continue
+        if commit.journey is None or rel in commit.origin:
+            return False
+    return True
+
+
+def cut_filing_of(data_dir: Path, source: Path, journey: str) -> Commit | None:
+    """The commit a cut left of a journey's medium, settled: the medium is in the library.
+
+    Asked before the staged folder is read: the cut may have come while it was being removed.
+
+    Args:
+        data_dir: The environment's data directory.
+        source: The staged medium.
+        journey: The journey.
+
+    Returns:
+        The commit; ``None`` when the medium is still to file.
+
+    Raises:
+        DiskAway: Its disk is not mounted, and the staging does not hold the medium whole any more.
+    """
+    settle_cut_filings(data_dir, waiting_for=(source, journey))
+    for _record, commit in _records(data_dir):
+        if not _is_of(commit, source, journey):
+            continue
+        if commit.settled:
+            return commit if _still_of(commit) else None
+        there = facts_of(source)
+        if not _disk_there(commit) and any(
+            there.get(rel) != facts for rel, facts in commit.origin.items() if not is_unplaced(Path(rel), commit.leave)
+        ):
+            raise DiskAway(commit.dest)
+    return None
+
+
+def held_by_commits(data_dir: object) -> frozenset[Path]:
+    """The folders of the disks that belong to a commit not over: nothing else may move or remove them.
+
+    Args:
+        data_dir: The environment's data directory; anything but a path (a test's stand-in) holds none.
+
+    Returns:
+        Their library folders, stages and parked films.
+    """
+    if not isinstance(data_dir, Path):
+        return frozenset()
+    waiting = [commit for _record, commit in _records(data_dir) if not commit.settled]
+    return frozenset(path for one in waiting for path in (one.dest, one.stage, one.parked) if path is not None)
+
+
+def _disk_there(commit: Commit) -> bool:
+    """Whether the disk a commit was made on is mounted.
+
+    Args:
+        commit: The commit.
+
+    Returns:
+        Whether it is.
+    """
+    root = commit.dest.parent.parent
+    return is_mounted(str(root)) and root.is_dir()
+
+
+def settle_cut_filings(data_dir: Path, *, waiting_for: tuple[Path, str | None] | None = None) -> None:
+    """Bring to their end the commits whose worker died, their library side alone.
+
+    The staged files are left to the journey that brought them: another one may be reading them.
+
+    Args:
+        data_dir: The environment's data directory.
+        waiting_for: The staged medium and the journey whose commit is waited for when its library folder is held;
+            any other is then left to the next pass.
+    """
+    for record, _said in _records(data_dir):
+        try:
+            fd = _take(record, create=False)
+        except OSError:
+            log.warning("filing_record_unread", record=str(record), exc_info=True)
+            continue
+        if fd is None:
+            continue  # its worker lives
+        try:
+            commit = Commit.read(os.pread(fd, os.fstat(fd).st_size, 0))
+            if commit is None or (commit.settled and commit.at < time.time() - _KEPT_S):
+                record.unlink(missing_ok=True)
+            elif not commit.settled and _disk_there(commit):
+                wait = float("inf") if waiting_for is not None and _is_of(commit, *waiting_for) else 0.0
+                with library_folder_lock(commit.dest, data_dir, timeout=wait):
+                    _settle(commit, fd, record)
+        except (OSError, SqliteLockError) as exc:  # its folder is held, or the disk answers errors
+            log.warning("cut_filing_waits", folder=str(record), error=str(exc))
+        except Exception:  # never the end of the dispatch that came by
+            log.error("cut_filing_not_settled", record=str(record), exc_info=True)
+        finally:
+            os.close(fd)
+
+
+def _settle(commit: Commit, fd: int, record: Path) -> None:
+    """Bring one commit to its end, its folder held.
+
+    Args:
+        commit: The commit.
+        fd: Its record's descriptor.
+        record: Its record's file.
+
+    Raises:
+        OSError: The disk refused: the record stays, for the next pass.
+    """
+    from personalscraper.dispatch import _movie, _tv, dispatcher  # noqa: PLC0415 — they write the records
+    from personalscraper.dispatch.copy_hold import forget_copy_into  # noqa: PLC0415 — idem
+
+    finish: dict[str, Callable[[Commit], None]] = {
+        "new": dispatcher.finish_new,
+        "replace": _movie.finish_replace,
+        "merge": _tv.finish_merge,
+    }
+    said = {"kind": commit.kind, "folder": str(commit.dest)}
+    try:
+        finish[commit.kind](commit)
+    except NotBegun:
+        log.info("cut_filing_not_begun", **said)
+        record.unlink(missing_ok=True)
+        return
+    except NotProven as exc:
+        # Nothing removed: the library keeps its backup, which the next filing of this medium says.
+        log.error("cut_filing_not_proven", missing=str(exc), **said)
+        record.unlink(missing_ok=True)
+        return
+    forget_copy_into(commit.stage)
+    aside = commit.facts.get("aside")
+    if aside is not None:
+        with suppress(OSError):
+            # The show is filed without them: the episodes set aside never go back into it.
+            (Path(aside) / NOT_MERGED_MARK).unlink()
+    log.warning("cut_filing_finished", **said)
+    os.pwrite(fd, _SETTLED, os.fstat(fd).st_size)
+    os.fsync(fd)
+
+
+def remove_origin(commit: Commit) -> None:
+    """Remove from the staging the files a filed medium was copied from, each proven to be still the same.
+
+    A file that changed since, or that came since, stays with its folders. No error is raised, the medium being filed.
+
+    Args:
+        commit: The commit, settled.
+    """
+    from personalscraper.dispatch._transfer import force_rmtree  # noqa: PLC0415 — it is below this module
+
+    source = commit.source
+    there = facts_of(source)
+    others = [rel for rel, facts in there.items() if commit.origin.get(rel) != facts and not _is_junk(Path(rel).name)]
+    try:
+        if not source.is_dir():
+            return
+        if not others and not commit.leave:
+            force_rmtree(source)
+            return
+    except OSError as exc:
+        log.warning("cut_filing_source_left", path=str(source), error=str(exc))
+        return
+    for rel, facts in there.items():
+        path = source / rel
+        # The files at the root of a show that stays say whose it is.
+        names_it = len(Path(rel).parts) == 1 and not is_video(rel)
+        if commit.origin.get(rel) != facts or is_unplaced(Path(rel), commit.leave) or names_it:
+            continue
+        with suppress(OSError):
+            path.unlink()
+    for folder, _dirs, _files in os.walk(source, topdown=False):
+        if Path(folder) != source and not is_unplaced(Path(folder).relative_to(source), commit.leave):
+            with suppress(OSError):  # it still holds something
+                os.rmdir(folder)

@@ -41,17 +41,17 @@ import math
 import re
 import unicodedata
 from collections.abc import Callable, Iterator
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 from dataclasses import dataclass, replace
 from functools import partial
-from pathlib import Path, PurePath
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from personalscraper.conf import resolver
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_within_sandbox
 from personalscraper.core.delete_permit import ALLOW, FilingBreak, ObligationsUnreadable, PermitDecision
+from personalscraper.core.event_bus import current_correlation_id
 from personalscraper.core.listed_absent import listed_absent
-from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_trailers_folder
 from personalscraper.dispatch import _transfer
 from personalscraper.dispatch._identity import conflicting_ids, media_ref_from_nfo, unverified_cause
 from personalscraper.dispatch._types import (
@@ -61,10 +61,25 @@ from personalscraper.dispatch._types import (
     FilingPrecedencePort,
     GuardVeto,
 )
+from personalscraper.dispatch.commit_record import (
+    NOT_MERGED_MARK,
+    Commit,
+    current_filing,
+    following_commit,
+    held_by_commits,
+    is_video,
+    remove_origin,
+)
+from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir, give_back_parked, merge_tmp_dir, replace_tmp_dirs
 from personalscraper.dispatch.disk_scanner import get_disk_status
 from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.filing_progress import announce_destination, following_item
-from personalscraper.dispatch.filing_signal import announce_filing_begins, announce_filing_complete, stop_if_asked
+from personalscraper.dispatch.filing_signal import (
+    announce_filed,
+    announce_filing_begins,
+    announce_filing_complete,
+    stop_if_asked,
+)
 from personalscraper.dispatch.media_index import IndexEntry
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.destructive_journal import (
@@ -372,11 +387,7 @@ def _is_library_content(rel: Path) -> bool:
     Returns:
         True for a video that is not a trailer.
     """
-    if rel.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS:
-        return False
-    # Case-insensitive: the storage volumes are NTFS/macFUSE (case-insensitive),
-    # so the on-disk spelling of the folder is not guaranteed.
-    return not in_trailers_folder(PurePath(), rel)
+    return is_video(str(rel))
 
 
 def _merge_impact(
@@ -478,9 +489,10 @@ _FILED_ACTIONS = frozenset({"moved", "replaced", "merged"})
 #: the staged show (every step skips a dot folder), so the merge never sees them.
 _KEPT_NEWER_PREFIX = ".kept-newer-"
 
-#: The proof, at the root of an aside folder, that the merge its episodes were set aside for has not begun: written
-#: before the first episode is set aside, removed before the merge. Only an aside carrying it is put back.
-_NOT_MERGED_MARK = ".not-merged"
+#: The proof, at the root of an aside folder, that the merge its episodes were set aside for has not filed: written
+#: before the first episode is set aside, gone with the aside once the show is filed. A merge cut in its commit is
+#: brought to its end by its record before this proof is read. Only an aside carrying it is put back.
+_NOT_MERGED_MARK = NOT_MERGED_MARK
 
 #: The journal's detail for the removal of an aside folder once its show is filed, followed by the show's name.
 _ASIDE_JOURNAL_DETAIL = "kept-newer aside removed after filing"
@@ -990,12 +1002,9 @@ def _merge_beside(
 ) -> TransferOutcome:
     """Run the family's transfer while the held episodes wait aside, then settle the aside.
 
-    Filed, the aside goes with the staged show; a removal that fails is logged with the folder,
-    never raised: the medium is filed. Not filed (the transfer returned a failure, its restore done), the
-    episodes go back into the show. A transfer that raised may have filed first: the aside stays, without
-    its proof, so the next pass holds the show (row 677), and the exception is noted with it. The aside holds
-    the only copy of the episodes a later choice holds: its removal is journaled, an intent row before
-    and its closing row after (row 645).
+    Filed, the aside goes with the staged show (:func:`_drop_aside`). Not filed (the transfer returned a failure, the
+    library as it was), the episodes go back into the show. A transfer that raised leaves the aside: the record of its
+    commit says whether it filed, and the next pass removes the aside or puts it back (:func:`_recover_aside`).
 
     Args:
         spec: The family.
@@ -1010,18 +1019,37 @@ def _merge_beside(
 
     Raises:
         BaseException: Whatever the transfer raised, noted with the aside left in place.
-        OSError: The aside's proof could not be removed (the merge then never begins).
     """
-    # From here the merge may file: the aside is no longer proven unmerged.
-    (aside / _NOT_MERGED_MARK).unlink()
+    current_filing().say(aside=str(aside))
     try:
         outcome = spec.transfer_fn(src, dest, cap)
     except BaseException as transfer_error:
         transfer_error.add_note(f"the episodes set aside in {aside} were left there: the merge may have filed")
         raise
     if not outcome.success:
+        with suppress(OSError):
+            # As in the recovery: a stop during the put-back leaves an aside without proof, which holds its show.
+            (aside / _NOT_MERGED_MARK).unlink()
         _put_back(aside, src, journal)
         return outcome
+    _drop_aside(aside, src, journal)
+    return outcome
+
+
+def _drop_aside(aside: Path, src: Path, journal: DestructionPort | None) -> None:
+    """Remove the episodes a later choice holds, once the rest of their show is filed.
+
+    The aside holds the only copy of them: its removal is journaled, an intent row before and its closing row after
+    (row 645). One that fails is logged with the folder, never raised: the medium is filed.
+
+    Args:
+        aside: The aside folder.
+        src: The staged show.
+        journal: The destructive journal, or ``None``.
+    """
+    with suppress(OSError):
+        # First: an aside the disk refuses to remove is never taken for one to put back.
+        (aside / _NOT_MERGED_MARK).unlink()
     detail = f"{_ASIDE_JOURNAL_DETAIL} {src.name}"
     if journal is not None:
         journal.record(op=OP_DELETE, path=aside, actor="dispatch", detail=f"{INTENT_PREFIX}{detail}")
@@ -1031,10 +1059,9 @@ def _merge_beside(
         log.error("dispatch.kept_newer_aside_left", item=src.name, aside=str(aside), exc_info=True)
         if journal is not None:
             journal.record(op=OP_DELETE, path=aside, actor="dispatch", detail=f"{FAILED_PREFIX}{detail}")
-        return outcome
+        return
     if journal is not None:
         journal.record(op=OP_DELETE, path=aside, actor="dispatch", detail=detail)
-    return outcome
 
 
 def _superseded_without_room(
@@ -1102,6 +1129,23 @@ def _free_space_gb_now(dispatcher: Dispatcher, disk_id: str) -> float:
             status = get_disk_status(disk_config)
             return status.free_space_gb if status.is_mounted else 0.0
     return 0.0
+
+
+def _copied_gb(spec: DispatchSpec | None, dest: Path) -> float:
+    """What an interrupted attempt already copied of a medium, waiting in its stage.
+
+    Args:
+        spec: The family that supersedes the folder in place; ``None`` for a new medium.
+        dest: The library folder.
+
+    Returns:
+        Its size in GB; ``0.0`` without a stage.
+    """
+    if spec is None:
+        stage = dispatch_tmp_dir(dest)
+    else:
+        stage = replace_tmp_dirs(dest)[0] if spec.existing_action == "replaced" else merge_tmp_dir(dest)
+    return _transfer.dir_size_gb(stage) if stage.is_dir() else 0.0
 
 
 def _hold_destination(
@@ -1201,8 +1245,14 @@ def _dispatch_item(
                 held.enter_context(library_folder_lock(folder, data_dir, timeout=math.inf))
                 log.info("dispatch.library_folder_locked", folder=str(folder))
 
+        # The commit's record outlives a cut, and goes once the journey knows its medium filed: a preview writes none.
+        filing = held.enter_context(following_commit(None if dispatcher.dry_run else dispatcher.config.paths.data_dir))
         with following_item(src.name, dispatcher._event_bus) as keep_report:
-            result = _dispatch_item_holding(dispatcher, src, category_id, spec, hold_disk, precedence, hold_folder)
+            cut = filing.taken_up(src)
+            if cut is not None:
+                result = _finish_cut_filing(dispatcher, src, spec, cut, hold_disk, hold_folder)
+            else:
+                result = _dispatch_item_holding(dispatcher, src, category_id, spec, hold_disk, precedence, hold_folder)
             if result.action in _FILED_ACTIONS:
                 keep_report()
         if not dispatcher.dry_run and result.action in _FILED_ACTIONS:
@@ -1211,9 +1261,111 @@ def _dispatch_item(
                 # waiting on it asks the precedence once this filing's record is in place.
                 precedence.filed(result)
             # Moved and recorded: from here the medium is never filed again from the staging.
-            if result.destination is not None:
-                announce_filing_complete(result.destination)
+            try:
+                if result.destination is not None:
+                    announce_filing_complete(result.destination)
+            finally:
+                # A stop held since the commit is raised here, the folder being saved.
+                filing.forget()
         return result
+
+
+def _finish_cut_filing(
+    dispatcher: Dispatcher,
+    src: Path,
+    spec: DispatchSpec,
+    cut: Commit,
+    hold_disk: Callable[[str, Callable[[], None]], None] | None,
+    hold_folder: Callable[[Path], None] | None,
+) -> DispatchResult:
+    """Say filed, once, a medium whose dispatch was cut after its commit: nothing is copied again.
+
+    The cut may have come at any point between the commit's first rename and the save of the journey: what is left of
+    the staged medium goes, the journal's open row is closed, the index and the bus are told as they would have been,
+    under the correlation id of the dispatch that was cut, so that a notice already sent is not sent again.
+
+    Args:
+        dispatcher: The dispatcher.
+        src: The staged medium.
+        spec: Its family.
+        cut: Its commit, settled.
+        hold_disk: Takes the disk's lock, or ``None``.
+        hold_folder: Takes the folder's lock, or ``None``.
+
+    Returns:
+        The result the dispatch would have given.
+    """
+    facts = cut.facts
+    result = DispatchResult(
+        source=src,
+        destination=cut.dest,
+        disk=facts["disk"],
+        action=facts["action"],
+        episodes_filed=tuple((season, episode) for season, episode in facts["episodes_filed"]),
+        kept_newer=tuple((season, episode) for season, episode in facts["kept_newer"]),
+        specials_kept=tuple((file, tuple(others)) for file, others in facts["specials_kept"]),
+    )
+    log.warning("dispatch.cut_filing_taken_up", item=src.name, destination=str(cut.dest), action=result.action)
+    _hold_destination(dispatcher, facts["disk"], cut.dest, 0.0, hold_disk, hold_folder)
+    announce_filing_begins(facts["disk"], cut.dest)
+    announce_filed()
+    remove_origin(cut)
+    journal = dispatcher._destruction
+    if (aside := facts.get("aside")) is not None and Path(aside).exists():
+        _drop_aside(Path(aside), src, journal)
+    # A commit cut before its end never wrote its row: what the medium replaced is written as it would have been.
+    outcome = TransferOutcome(
+        success=True,
+        destroyed=facts["supersedes"],
+        metadata_refreshed=cut.kind == "merge" and not facts["supersedes"] and bool(cut.olds),
+        rewritten=frozenset(rewritten_kind(Path(rel)) for rel in cut.olds if not is_video(rel)),
+    )
+    _journal_outcome(journal, spec, src, cut.dest, outcome, supersedes=facts["supersedes"])
+    _tell_filed(
+        dispatcher, spec, result, src, facts["category"], facts["adds_media"], correlation_id=cut.correlation_id
+    )
+    return result
+
+
+def _journal_outcome(
+    journal: DestructionPort | None,
+    spec: DispatchSpec,
+    src: Path,
+    dest: Path,
+    outcome: TransferOutcome,
+    *,
+    supersedes: bool,
+) -> None:
+    """Journal what a supersede did, and close the intent row written before it.
+
+    A genuine destruction (F1) records the family's destructive op; a merge that only rewrote regenerated metadata
+    sidecars records the NON-destructive ``metadata-refresh`` kind instead, so ``overwrite`` keeps meaning « library
+    content was lost ». An add-only merge touched nothing pre-existing and journals nothing. Best-effort (never breaks
+    the dispatch); the journal is the environment's ``app.db``.
+
+    Args:
+        journal: The destructive journal, or ``None``.
+        spec: The family.
+        src: The staged medium.
+        dest: Its library folder.
+        outcome: What the transfer did.
+        supersedes: Whether an intent row was written.
+    """
+    if journal is None:
+        return
+    if outcome.success and outcome.destroyed:
+        journal.record(op=spec.journal_op, path=dest, actor="dispatch", detail=spec.journal_detail(src))
+    elif outcome.success and outcome.metadata_refreshed and spec.metadata_journal_detail is not None:
+        journal.record(
+            op=OP_METADATA_REFRESH,
+            path=dest,
+            actor="dispatch",
+            detail=with_rewritten(spec.metadata_journal_detail(src), outcome.rewritten),
+        )
+    # Close an intent no destruction closed: the act failed, or overwrote nothing once done.
+    if supersedes and not outcome.destroyed:
+        closing = NOTHING_DESTROYED_PREFIX if outcome.success else FAILED_PREFIX
+        journal.record(op=spec.journal_op, path=dest, actor="dispatch", detail=f"{closing}{spec.journal_detail(src)}")
 
 
 def _category_held(dispatcher: Dispatcher, dest: Path, category_id: str) -> str:
@@ -1314,6 +1466,12 @@ def _dispatch_item_holding(
     disk_statuses = [get_disk_status(c) for c in dispatcher._disk_configs]
     free_space_by_id = {s.config.id: s.free_space_gb if s.is_mounted else 0.0 for s in disk_statuses}
     item_size_gb = _transfer.dir_size_gb(src, leave)
+    if spec.media_type == "movie" and not dispatcher.dry_run:
+        # A film a cut replacement parked is in no index and under no category: it would be filed again as a new one.
+        held = held_by_commits(dispatcher.config.paths.data_dir)
+        for status in disk_statuses:
+            if status.is_mounted:
+                give_back_parked(status.config.path, held, name=src.name, destruction=dispatcher._destruction)
 
     # Existing-copy detection, validated against the filesystem (index can drift
     # when folders are moved manually; the resolver is year/external-id aware so
@@ -1348,7 +1506,9 @@ def _dispatch_item_holding(
             dispatcher.config.thresholds.min_free_space_disk_gb,
             item_size_gb * 1.5,
         )
-        disk_free = free_space_by_id.get(existing.disk, 0.0)
+        # What an interrupted attempt copied already is room this one has: it goes on from there.
+        copied_gb = _copied_gb(spec, dest)
+        disk_free = free_space_by_id.get(existing.disk, 0.0) + copied_gb
         if disk_free < threshold:
             # A medium a later choice wholly supersedes files nothing, so it needs no room.
             if _superseded_without_room(result, src, dest, spec, precedence, leave):
@@ -1412,7 +1572,7 @@ def _dispatch_item_holding(
                     return result
                 kept_newer = to_leave
             # Another tunnel may have filed onto the disk while this one waited for its lock.
-            if _free_space_gb_now(dispatcher, existing.disk) < threshold:
+            if _free_space_gb_now(dispatcher, existing.disk) + copied_gb < threshold:
                 result.action = "skipped"
                 result.reason = f"Disk {existing.disk} full, cannot {verb}"
                 result.step_reason = _disk_full_reason(src, existing.disk)
@@ -1481,18 +1641,29 @@ def _dispatch_item_holding(
             journal.record(
                 op=spec.journal_op, path=dest, actor="dispatch", detail=f"{INTENT_PREFIX}{spec.journal_detail(src)}"
             )
+        filed_as = "moved" if gone else spec.existing_action
+        beside = () if spec.media_type == "movie" or gone else specials_beside(src, dest, leave)
+        _say_filing(
+            result,
+            existing.disk,
+            category_id,
+            filed_as,
+            adds_media,
+            is_show=spec.media_type != "movie",
+            supersedes=supersedes,
+            beside=beside,
+        )
         if kept_newer:
             # The episodes a later choice holds wait beside the show while the rest is merged: gone with
             # the staged show once it is filed, back in it only if the merge returns a failure; a raise
             # leaves them aside, and the next pass holds the show.
             aside = _set_aside(src, dest, kept_newer, leave)
             beside = () if spec.media_type == "movie" or gone else specials_beside(src, dest, leave)
+            current_filing().say(specials_kept=beside)
             outcome = _merge_beside(spec, src, dest, cap, aside, journal)
             log.info("dispatch.kept_newer", item=src.name, episodes=sorted(kept_newer), filed=outcome.success)
         else:
-            beside = () if spec.media_type == "movie" or gone else specials_beside(src, dest, leave)
             outcome = spec.transfer_fn(src, dest, cap)
-        filed_as = "moved" if gone else spec.existing_action
         result.action = filed_as if outcome.success else "error"
         if outcome.success:
             result.specials_kept = beside
@@ -1501,38 +1672,20 @@ def _dispatch_item_holding(
             # built them, dispatch just emits them).
             for _evt in acquired_events:
                 dispatcher._event_bus.emit(_evt)
-            # §7 / Star City — append-only trail: journal ONCE. A genuine
-            # destruction (F1) records the family's destructive op; a merge that
-            # only rewrote regenerated metadata sidecars records the
-            # NON-destructive `metadata-refresh` kind instead, so `overwrite`
-            # keeps meaning "library content was lost". An add-only merge
-            # touched nothing pre-existing and journals nothing. Best-effort
-            # (never breaks the dispatch); the journal is the environment's ``app.db``.
-            if journal is not None and outcome.destroyed:
-                journal.record(
-                    op=spec.journal_op,
-                    path=dest,
-                    actor="dispatch",
-                    detail=spec.journal_detail(src),
-                )
-            elif journal is not None and outcome.metadata_refreshed and spec.metadata_journal_detail is not None:
-                journal.record(
-                    op=OP_METADATA_REFRESH,
-                    path=dest,
-                    actor="dispatch",
-                    detail=with_rewritten(spec.metadata_journal_detail(src), outcome.rewritten),
-                )
-        # Close an intent no destruction closed: the act failed, or overwrote nothing once done.
-        if journal is not None and supersedes and not outcome.destroyed:
-            closing = NOTHING_DESTROYED_PREFIX if outcome.success else FAILED_PREFIX
-            journal.record(
-                op=spec.journal_op, path=dest, actor="dispatch", detail=f"{closing}{spec.journal_detail(src)}"
-            )
+        # §7 / Star City — append-only trail: journal ONCE.
+        _journal_outcome(journal, spec, src, dest, outcome, supersedes=supersedes)
     else:
         if precedence is not None and spec.media_type != "movie":
             # No copy in place: nothing a later choice holds is here, every episode files.
             result.episodes_filed = _episodes_of(src, leave)
-        # New media — move to the most-free eligible disk via the resolver.
+        # New media — move to the most-free eligible disk via the resolver. The disk an interrupted attempt copied
+        # onto is judged as before that copy: another one picked would start it over and leave the stage behind.
+        copied_by_id = {
+            disk.id: _copied_gb(None, resolver.folder_for(dispatcher.config, disk, category_id) / src.name)
+            for disk in dispatcher._disk_configs
+            if free_space_by_id.get(disk.id)
+        }
+        free_space_by_id = {disk: free + copied_by_id.get(disk, 0.0) for disk, free in free_space_by_id.items()}
         target_disk = resolver.pick_disk_for(
             dispatcher.config,
             category_id,
@@ -1574,7 +1727,7 @@ def _dispatch_item_holding(
             # The disk was picked on free space read before its lock: another tunnel may have
             # filed onto it meanwhile. The pick's own threshold, read again under the lock.
             pick_threshold = max(dispatcher.config.thresholds.min_free_space_disk_gb, item_size_gb * 1.5)
-            if _free_space_gb_now(dispatcher, target_disk.id) < pick_threshold:
+            if _free_space_gb_now(dispatcher, target_disk.id) + copied_by_id.get(target_disk.id, 0.0) < pick_threshold:
                 result.action = "skipped"
                 result.reason = f"Disk {target_disk.id} full, cannot move"
                 result.step_reason = _disk_full_reason(src, target_disk.id)
@@ -1587,11 +1740,85 @@ def _dispatch_item_holding(
         # here — there is no pre-existing library content to delete.
         acquired_events = _record_dispatch(dispatcher, src, dest, leave, precedence)
         announce_filing_begins(target_disk.id, dest)
+        _say_filing(
+            result,
+            target_disk.id,
+            category_id,
+            "moved",
+            True,
+            is_show=spec.media_type != "movie",
+            supersedes=False,
+            beside=(),
+        )
         success = dispatcher._move_new(src, dest, capability=cap, leave=leave)
         result.action = "moved" if success else "error"
         if success:
             for _evt in acquired_events:
                 dispatcher._event_bus.emit(_evt)
+
+    if not dispatcher.dry_run and result.action in _FILED_ACTIONS:
+        _tell_filed(dispatcher, spec, result, src, category_id, adds_media)
+    return result
+
+
+def _say_filing(
+    result: DispatchResult,
+    disk: str,
+    category_id: str,
+    action: str,
+    adds_media: bool,
+    *,
+    is_show: bool,
+    supersedes: bool,
+    beside: tuple[tuple[str, tuple[str, ...]], ...],
+) -> None:
+    """Hand the commit's record what this dispatch will have to tell once its medium is filed.
+
+    Args:
+        result: The dispatch's result so far.
+        disk: The destination disk's id.
+        category_id: The category the medium is filed in.
+        action: What the filing will be called.
+        adds_media: Whether it adds to the library what it did not hold.
+        is_show: Whether it is a show.
+        supersedes: Whether an intent row was journaled.
+        beside: The specials it files beside others of their number.
+    """
+    current_filing().say(
+        is_show=is_show,
+        disk=disk,
+        category=category_id,
+        action=action,
+        adds_media=adds_media,
+        episodes_filed=result.episodes_filed,
+        kept_newer=result.kept_newer,
+        specials_kept=beside,
+        supersedes=supersedes,
+    )
+
+
+def _tell_filed(
+    dispatcher: Dispatcher,
+    spec: DispatchSpec,
+    result: DispatchResult,
+    src: Path,
+    category_id: str,
+    adds_media: bool,
+    *,
+    correlation_id: str | None = None,
+) -> None:
+    """Tell the index and the bus that a medium is filed.
+
+    Args:
+        dispatcher: The dispatcher.
+        spec: The family.
+        result: The filed dispatch's result.
+        src: The staged medium.
+        category_id: The category it is filed in.
+        adds_media: Whether it adds to the library what it did not hold.
+        correlation_id: The one of the dispatch that was cut, when this one says its filing; ``None`` for its own.
+    """
+    from personalscraper.dispatch._movie import _disk_root_for  # noqa: PLC0415 — idem _dispatch_item_holding
 
     # Index write-through (canonical casing rule per family; identical today).
     if result.action in (spec.existing_action, "moved") and result.destination:
@@ -1616,7 +1843,7 @@ def _dispatch_item_holding(
     # Bus emit — only on real completed transfers. Dry-run is excluded because
     # the catalog defines ItemDispatched as the record of completed transfers;
     # the action enum has no "skipped" value so dry-run logically cannot emit.
-    if not dispatcher.dry_run and result.action in ("moved", spec.existing_action) and result.destination is not None:
+    if result.action in ("moved", spec.existing_action) and result.destination is not None:
         target_disk_path = _disk_root_for(dispatcher, result.disk)
         # ``result.action`` is typed ``str`` on DispatchResult; the guard above
         # restricts it to the three ItemDispatched literals, but narrowing a
@@ -1632,6 +1859,7 @@ def _dispatch_item_holding(
         dispatcher._event_bus.emit(
             ItemDispatched(
                 source=spec.bus_source,
+                correlation_id=correlation_id or current_correlation_id.get(),
                 item=src.name,
                 target_disk=target_disk_path,
                 category_id=category_id,
@@ -1647,5 +1875,3 @@ def _dispatch_item_holding(
                 adds_media=adds_media,
             ),
         )
-
-    return result

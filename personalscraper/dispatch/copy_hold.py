@@ -49,6 +49,7 @@ __all__ = [
     "CopyHold",
     "CopyStillRunning",
     "copy_running",
+    "forget_copy_into",
     "forget_ended_copy",
     "holding_copy",
     "run_rsync",
@@ -166,19 +167,17 @@ def _source_files(source: Path) -> dict[str, list[int]]:
     return files
 
 
-def _record_path(target: Path, *, staged: bool) -> Path:
+def _record_path(target: Path) -> Path:
     """Where the record of a copy into *target* is.
 
     Args:
-        target: The stage at a disk's root, or the library folder ``<disk>/<category>/<name>``.
-        staged: Whether it is a stage.
+        target: The stage, at a disk's root.
 
     Returns:
         The record, at the disk's root: its name is a digest, a medium's own may already fill a name.
     """
-    root = target.parent if staged else target.parent.parent
-    digest = hashlib.sha256(_spelled(str(target.relative_to(root))).encode("utf-8", errors="surrogatepass"))
-    return root / f"{COPY_RECORD_PREFIX}{digest.hexdigest()[:24]}"
+    digest = hashlib.sha256(_spelled(target.name).encode("utf-8", errors="surrogatepass"))
+    return target.parent / f"{COPY_RECORD_PREFIX}{digest.hexdigest()[:24]}"
 
 
 def _refuse(error: OSError) -> None:
@@ -265,12 +264,11 @@ def _write(fd: int, said: dict[str, Any]) -> None:
     os.fsync(fd)
 
 
-def _await_leftover(record: Path, *, stop: bool) -> int:
-    """Take a record's lock once the rsync an earlier worker left is over.
+def _await_leftover(record: Path) -> int:
+    """Take a record's lock once the rsync an earlier worker left is over: stopped, its copy being resumed.
 
     Args:
         record: The record.
-        stop: Whether that rsync may be stopped, its copy being resumed; otherwise it ends its work.
 
     Returns:
         The descriptor, locked: from here nobody else writes the copy.
@@ -282,7 +280,7 @@ def _await_leftover(record: Path, *, stop: bool) -> int:
     fd = _open_locked(record, create=True)
     if fd is not None:
         return fd
-    log.warning("copy_leftover_running", record=str(record), stopping=stop)
+    log.warning("copy_leftover_running", record=str(record))
     began = time.monotonic()
     asked: float | None = None
     while time.monotonic() - began < LEFTOVER_WAIT_S:
@@ -290,7 +288,7 @@ def _await_leftover(record: Path, *, stop: bool) -> int:
         if fd is not None:
             log.info("copy_leftover_over", record=str(record), waited_s=round(time.monotonic() - began, 1))
             return fd
-        if stop and (asked is None or time.monotonic() - asked >= STOP_WAIT_S):
+        if asked is None or time.monotonic() - asked >= STOP_WAIT_S:
             _stop_proven(record, signal.SIGTERM if asked is None else signal.SIGKILL)
             asked = time.monotonic()
         time.sleep(_POLL_S)
@@ -415,13 +413,11 @@ _HOLD: ContextVar[CopyHold | None] = ContextVar("copy_hold", default=None)
 
 
 @contextmanager
-def holding_copy(target: Path, *, resumes: bool) -> Iterator[CopyHold]:
+def holding_copy(target: Path) -> Iterator[CopyHold]:
     """Hold the copy into *target* for the block, once no process of an earlier attempt writes it.
 
     Args:
-        target: The stage at a disk's root, or the library folder a show is merged into.
-        resumes: Whether the copy is taken up again where it stands: a leftover rsync is then stopped. A merge writes
-            into the library itself, where a leftover is left to end the file it is replacing.
+        target: The stage, at a disk's root.
 
     Yields:
         The hold; the rsync run within the block (:func:`run_rsync`) shares its lock.
@@ -431,9 +427,9 @@ def holding_copy(target: Path, *, resumes: bool) -> Iterator[CopyHold]:
         FilingStopped: The filing's stop was asked while a leftover was waited for.
         OSError: The record cannot be written.
     """
-    record = _record_path(target, staged=resumes)
+    record = _record_path(target)
     record.parent.mkdir(parents=True, exist_ok=True)
-    fd = _await_leftover(record, stop=resumes)
+    fd = _await_leftover(record)
     hold = CopyHold(fd, target)
     token = _HOLD.set(hold)
     try:
@@ -443,6 +439,15 @@ def holding_copy(target: Path, *, resumes: bool) -> Iterator[CopyHold]:
         # Released, then taken again: an rsync cut at its limit may still be ending, and holds it until then.
         os.close(fd)
         forget_ended_copy(record)
+
+
+def forget_copy_into(target: Path) -> None:
+    """Remove the record of the copy into a stage that was committed, its worker killed before it could.
+
+    Args:
+        target: The stage; one still there keeps its record.
+    """
+    forget_ended_copy(_record_path(target))
 
 
 def forget_ended_copy(record: Path) -> None:
@@ -456,7 +461,7 @@ def forget_ended_copy(record: Path) -> None:
         if fd is None:
             return
         try:
-            # A merge names no stage; a record cut while it was written proves nothing of the one it named.
+            # A record cut while it was written proves nothing of the one it named.
             stage = _read(fd).get("stage")
             if not isinstance(stage, str) or not (record.parent / stage).exists():
                 record.unlink()
@@ -468,18 +473,17 @@ def forget_ended_copy(record: Path) -> None:
         log.warning("copy_record_left", record=str(record), exc_info=True)
 
 
-def copy_running(target: Path, *, staged: bool) -> bool:
+def copy_running(target: Path) -> bool:
     """Whether a process still writes the copy into *target*.
 
     Args:
-        target: The stage, or the library folder a show is merged into.
-        staged: Whether it is a stage.
+        target: The stage.
 
     Returns:
         ``True`` while one lives; a record that cannot be read is taken for one that does.
     """
     try:
-        fd = _open_locked(_record_path(target, staged=staged), create=False)
+        fd = _open_locked(_record_path(target), create=False)
     except FileNotFoundError:
         return False
     except OSError:

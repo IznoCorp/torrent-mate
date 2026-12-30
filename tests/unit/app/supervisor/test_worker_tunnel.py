@@ -51,6 +51,7 @@ from personalscraper.dispatch._movie import replace as replace_folder
 from personalscraper.dispatch._tv import merge as merge_folder
 from personalscraper.dispatch._types import DispatchResult
 from personalscraper.dispatch.dispatcher import Dispatcher
+from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.indexer.scanner._shutdown import install_sigterm_handler, is_shutdown_requested, reset_shutdown
 from personalscraper.lock import (
     acquire_tunnel_lock,
@@ -870,11 +871,12 @@ def test_a_kill_the_post_dispatch_scan_takes_ends_the_tunnel_done(store: AppStor
     assert tunnel is not None and tunnel.state is TunnelState.DONE
 
 
-def _engine_dispatching(config: Config) -> dict[Rung, RungKernel]:
+def _engine_dispatching(config: Config, bus: EventBus | None = None) -> dict[Rung, RungKernel]:
     """The engine's layout with its own dispatch kernel, as ``by_rung`` serves it; the rungs before pass.
 
     Args:
         config: The configuration.
+        bus: What its events are said on; one nobody hears by default.
 
     Returns:
         Every rung's kernel but Plex's, the sort bringing the medium under its category.
@@ -882,7 +884,7 @@ def _engine_dispatching(config: Config) -> dict[Rung, RungKernel]:
     engine = EngineKernels(
         config=config,
         settings=Settings(),
-        event_bus=EventBus(),
+        event_bus=bus or EventBus(),
         registry=MagicMock(),
         torrent_client=None,
         acquire=None,
@@ -1034,9 +1036,6 @@ def _dispatching_by(monkeypatch: pytest.MonkeyPatch, move: str, dest: Path) -> l
         return DispatchResult(source=verified.media_path, action="moved", disk="disk_a")
 
     monkeypatch.setattr("personalscraper.dispatch._transfer.rsync", _copying)
-    monkeypatch.setattr(
-        "personalscraper.dispatch._transfer.rsync_merge", lambda source, dest, backup, **k: _copying(source, dest)
-    )
     monkeypatch.setattr("personalscraper.dispatch.run.dispatch_one", dispatch_one)
     return returned
 
@@ -1094,7 +1093,6 @@ def test_a_kill_while_the_medium_is_still_being_copied_interrupts_the_move(
     _verifying(monkeypatch)
     _dispatching_by(monkeypatch, move, tmp_path / "disk_a" / "movies" / medium.name)
     monkeypatch.setattr("personalscraper.dispatch._transfer.rsync", killed_copy)
-    monkeypatch.setattr("personalscraper.dispatch._transfer.rsync_merge", killed_copy)
 
     code = worker.tunnel_body(_opener(_engine_dispatching(test_config)))(test_config, None, request, store)  # type: ignore[arg-type]
 
@@ -1256,6 +1254,56 @@ def test_a_system_sigterm_after_filing_resumes_after_the_filing(
         (Rung.PLEX, RungState.DONE),
     ]
     assert [entry.rung for entry in tunnel.rungs].count(Rung.DISPATCH) == 1
+
+
+@pytest.mark.usefixtures("sigterm_net")
+@pytest.mark.parametrize("before", ["staged folder removed", "index written", "journey saved"])
+def test_a_worker_killed_outright_once_the_film_is_in_the_library_is_taken_up_as_filed(
+    store: AppStore, test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: str
+) -> None:
+    """SIGKILL, or a power cut, between the film's last rename and the journey's save: filed, told once.
+
+    The journey was closed ``files_absent``, its film in the library, with no notice and no Plex refresh.
+    """
+    if shutil.which("rsync") is None:
+        pytest.skip("rsync not available on this system")
+    config = _filing_disk(test_config, tmp_path / "Disk1")
+    request = _running_tunnel(store)
+    verified = _verifying_what_is_staged(monkeypatch)
+    told: list[ItemDispatched] = []
+    bus = EventBus()
+    bus.subscribe(ItemDispatched, told.append)
+    kernels = _engine_dispatching(config, bus)
+    checked: list[str | None] = []
+    kernels[Rung.PLEX] = lambda tunnel, medium: checked.append(tunnel.filed_path)
+    body = worker.tunnel_body(_opener(kernels))
+    medium = config.paths.staging_dir / "001-MOVIES" / "Inception (2010)"
+
+    if (killed := os.fork()) == 0:
+        try:
+            where = {
+                "staged folder removed": "personalscraper.dispatch._transfer.force_rmtree",
+                "index written": "personalscraper.dispatch.media_index.MediaIndex.add",
+                "journey saved": "personalscraper.dispatch._item.announce_filing_complete",
+            }[before]
+            monkeypatch.setattr(where, lambda *a, **k: os.kill(os.getpid(), signal.SIGKILL))
+            body(config, None, request, store)  # type: ignore[arg-type]
+        finally:
+            os._exit(1)
+    assert os.WTERMSIG(os.waitpid(killed, 0)[1]) == signal.SIGKILL
+    assert medium.exists() is (before == "staged folder removed"), "the kill fell elsewhere"
+    _a_minute_later(store)
+
+    assert body(config, None, request, store) == 0  # type: ignore[arg-type]
+
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None and (tunnel.state, tunnel.closure_reason) == (TunnelState.DONE, None)
+    assert tunnel.filed_path is not None and (Path(tunnel.filed_path) / "movie.mkv").read_bytes() == b"\x00" * 16
+    assert not medium.exists()
+    assert [(event.action, str(event.target_path)) for event in told] == [("moved", tunnel.filed_path)]
+    assert checked == [tunnel.filed_path]
+    assert verified == [], "the medium was read again in the staging"
+    assert list((config.paths.data_dir / "filings").iterdir()) == []
 
 
 def test_a_block_after_filing_is_resumed_after_the_filing(

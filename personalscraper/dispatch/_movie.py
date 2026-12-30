@@ -17,6 +17,17 @@ from personalscraper.dispatch._item import (
     replace_transfer,
 )
 from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort, GuardVeto
+from personalscraper.dispatch.commit_record import (
+    Commit,
+    NotBegun,
+    NotProven,
+    current_filing,
+    facts_of,
+    files_below,
+    is_video,
+    size_of,
+    sync_files,
+)
 from personalscraper.dispatch.copy_hold import holding_copy
 from personalscraper.dispatch.crash_recovery import replace_tmp_dirs
 from personalscraper.dispatch.filing_signal import announce_filed
@@ -63,6 +74,14 @@ def _replace_guard(staging_dir: Path, target_dir: Path) -> str | None:
         The reason the replace is refused (a :class:`GuardVeto` carrying its own step reason for a landing or
         an unlisted folder), or ``None`` when it may proceed.
     """
+    parked = replace_tmp_dirs(target_dir)[1]
+    if parked.exists():
+        # A cut replacement is settled before this by its record: nothing says which of the two films this one is.
+        log.error("dispatch.replace_parked_kept", target=str(target_dir), parked=str(parked))
+        return GuardVeto(
+            f"Not replaced: {parked} holds a film an earlier replacement put aside",
+            StepReason(StepReasonCode.DISPATCH_MERGE_BACKUP_LEFT, {"path": str(parked)}),
+        )
     landings = merge_landings_in(target_dir)
     if landings is None:
         log.warning("dispatch.replace_unlisted", target=str(target_dir))
@@ -221,7 +240,8 @@ def replace(
     # (Dispatcher._move_new), for the files proven to come from this source; the rest of it goes.
     with ExitStack() as held:
         try:
-            hold = held.enter_context(holding_copy(tmp_new, resumes=True))
+            hold = held.enter_context(holding_copy(tmp_new))
+            origin = facts_of(source)
             resume = hold.keep_what_is_of(source)
         except OSError as e:
             # Another rsync still writes there, or the leftover cannot be cleaned: the library's copy stays.
@@ -238,7 +258,7 @@ def replace(
             except OSError as e:
                 log.warning("replace_tmp_cleanup_failed", path=str(tmp_new), error=str(e), exc_info=True)
             return False
-        return _swap_in(source, dest, tmp_new, tmp_old)
+        return _swap_in(source, dest, tmp_new, tmp_old, origin)
 
 
 def _carry_trailer(parked: Path, dest: Path) -> None:
@@ -265,20 +285,77 @@ def _carry_trailer(parked: Path, dest: Path) -> None:
         log.warning("replace_trailer_not_carried", dest=str(dest), error=str(e), exc_info=True)
 
 
-def _swap_in(source: Path, dest: Path, tmp_new: Path, tmp_old: Path) -> bool:
+def _drop_parked(tmp_old: Path, dest: Path) -> None:
+    """Remove the film a replacement parked, what the new copy lacks of it kept (phase 3, never critical).
+
+    Args:
+        tmp_old: The parked film.
+        dest: The new copy, in place.
+    """
+    _carry_trailer(tmp_old, dest)
+    carry_real_images(tmp_old, dest)
+    try:
+        if tmp_old.exists():
+            _transfer.force_rmtree(tmp_old)
+    except OSError as e:
+        log.warning("replace_old_copy_cleanup_failed", path=str(tmp_old), error=str(e), exc_info=True)
+
+
+def finish_replace(commit: Commit) -> None:
+    """Bring a cut replacement to its end in the library; its staged files are left to its journey.
+
+    Args:
+        commit: What its record says.
+
+    Raises:
+        NotBegun: The former film is in its place: the new copy is resumed.
+        NotProven: The new film is not whole in the library, or both films wait beside it: neither is removed.
+        OSError: The disk refused.
+    """
+    dest, stage, parked = commit.dest, commit.stage, commit.parked
+    assert parked is not None  # a replacement always names where it parks the former film
+    if stage.exists():
+        if dest.exists():
+            if parked.exists():
+                raise NotProven(str(parked))
+            raise NotBegun
+        if any(size_of(stage / rel) != size for rel, size in commit.files.items()):
+            if parked.exists():
+                os.rename(parked, dest)
+            raise NotBegun
+        os.rename(stage, dest)
+    elif not dest.exists() and parked.exists():
+        os.rename(parked, dest)
+        raise NotBegun
+    lost = [rel for rel, size in commit.files.items() if is_video(rel) and size_of(dest / rel) != size]
+    if lost:
+        raise NotProven(lost[0])
+    _drop_parked(parked, dest)
+
+
+def _swap_in(source: Path, dest: Path, tmp_new: Path, tmp_old: Path, origin: dict[str, list[int]]) -> bool:
     """Phases 2 and 3 of :func:`replace`: put the verified new copy in the old one's place.
+
+    The swap is written down before its first rename (:mod:`~personalscraper.dispatch.commit_record`): cut between the
+    two, the library would hold neither copy under the film's name, and nothing would say which one is parked.
 
     Args:
         source: Source directory, removed once its copy is in place.
         dest: Destination directory to replace.
         tmp_new: The new copy, whole.
         tmp_old: Where the original is parked during the swap.
+        origin: What the staged files were when their copy began.
 
     Returns:
         True if successful.
     """
     # Phase 2: Atomic swap (critical — rollback on failure)
+    filing = current_filing()
     try:
+        copied = files_below(tmp_new)
+        sync_files(copied.values())
+        files = {str(one.relative_to(tmp_new)): one.lstat().st_size for one in copied.values()}
+        filing.write(Commit("replace", source, dest, tmp_new, tmp_old, files, origin=origin))
         if dest.exists():
             os.rename(dest, tmp_old)
         os.rename(tmp_new, dest)
@@ -311,17 +388,12 @@ def _swap_in(source: Path, dest: Path, tmp_new: Path, tmp_old: Path) -> bool:
                 _transfer.force_rmtree(tmp_new)
         except OSError as e:
             log.warning("replace_tmp_new_cleanup_failed", path=str(tmp_new), error=str(e), exc_info=True)
+        if dest.exists() and not tmp_old.exists():
+            filing.forget()
         return False
 
     announce_filed()
-    _carry_trailer(tmp_old, dest)
-    carry_real_images(tmp_old, dest)
-    # Phase 3: Cleanup (non-critical — replace already succeeded)
-    try:
-        if tmp_old.exists():
-            _transfer.force_rmtree(tmp_old)
-    except OSError as e:
-        log.warning("replace_old_copy_cleanup_failed", path=str(tmp_old), error=str(e), exc_info=True)
+    _drop_parked(tmp_old, dest)
     try:
         _transfer.force_rmtree(source)
     except OSError as e:

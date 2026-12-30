@@ -534,7 +534,7 @@ class TestReplace:
         dest.mkdir(parents=True)
         (dest / "film.mkv").write_bytes(b"old")
         tmp_new, _ = replace_tmp_dirs(dest)
-        with holding_copy(tmp_new, resumes=True) as hold:
+        with holding_copy(tmp_new) as hold:
             hold.keep_what_is_of(source)
             tmp_new.mkdir()
         (tmp_new / "film.mkv").write_bytes(film[:25_000])
@@ -717,7 +717,7 @@ class TestMerge:
         source.mkdir()
         dest.mkdir()
 
-        with patch("personalscraper.dispatch._transfer.rsync_merge", return_value=False):
+        with patch("personalscraper.dispatch._transfer.rsync", return_value=False):
             result = _tv.merge(source, dest)
 
         assert result is False
@@ -731,7 +731,7 @@ class TestMerge:
         (source / "S01E01.mkv").write_bytes(b"\x00" * 1024)
 
         with (
-            patch("personalscraper.dispatch._transfer.rsync_merge", return_value=True),
+            patch("personalscraper.dispatch._transfer.rsync", return_value=True),
             patch("personalscraper.dispatch._transfer.verify_transfer", return_value=False),
         ):
             result = _tv.merge(source, dest)
@@ -747,7 +747,7 @@ class TestMerge:
         (source / "S01E01.mkv").write_bytes(b"\x00" * 1024)
 
         with (
-            patch("personalscraper.dispatch._transfer.rsync_merge", return_value=True),
+            patch("personalscraper.dispatch._transfer.rsync", return_value=True),
             patch("personalscraper.dispatch._transfer.verify_transfer", return_value=True),
         ):
             result = _tv.merge(source, dest)
@@ -762,7 +762,7 @@ class TestMerge:
         source.mkdir()
         dest.mkdir()
 
-        with patch("personalscraper.dispatch._transfer.rsync_merge", side_effect=OSError("disk error")):
+        with patch("personalscraper.dispatch._transfer.rsync", side_effect=OSError("disk error")):
             result = _tv.merge(source, dest)
 
         assert result is False
@@ -967,7 +967,7 @@ class TestMoveNew:
         source.mkdir()
         (source / "file.mkv").write_bytes(b"\x00" * 1024)
         tmp_dir = dispatch_tmp_dir(dest)
-        with holding_copy(tmp_dir, resumes=True) as hold:
+        with holding_copy(tmp_dir) as hold:
             hold.keep_what_is_of(source)
             tmp_dir.mkdir(parents=True)
         (tmp_dir / "file.mkv").write_bytes(b"\x00" * 512)
@@ -1011,7 +1011,7 @@ class TestMoveNew:
             (source / name).write_bytes(data)
         dest = tmp_path / "dest" / "movies" / "Movie (2024)"
         stage = dispatch_tmp_dir(dest)
-        with holding_copy(stage, resumes=True) as hold:
+        with holding_copy(stage) as hold:
             hold.keep_what_is_of(source)
             stage.mkdir(parents=True)
         (stage / "full.bin").write_bytes(payload["full.bin"])
@@ -1232,22 +1232,6 @@ class TestRsync:
         assert "--exclude=.DS_Store" in cmd
         assert "--exclude=._*" in cmd
 
-    def test_rsync_merge_excludes_ds_store(self, tmp_path: Path) -> None:
-        """Rsync merge command should also exclude .DS_Store and ._* files (Bug #1)."""
-        src = tmp_path / "src"
-        dst = tmp_path / "dst"
-        src.mkdir()
-        dst.mkdir()
-        backup = dst / ".merge_backup"
-
-        with patch("personalscraper.dispatch._transfer.run_rsync") as mock_run:
-            mock_run.return_value = MagicMock(returncode=0)
-            _transfer.rsync_merge(src, dst, backup)
-
-        cmd = mock_run.call_args[0][0]
-        assert "--exclude=.DS_Store" in cmd
-        assert "--exclude=._*" in cmd
-
 
 # ---------------------------------------------------------------------------
 # Dispatch dry-run guard
@@ -1334,9 +1318,9 @@ class TestRestoreMergeBackup:
         THE ERROR IS RAISED, never left to a permission bit (B-035): a target
         chmod'ed 0o000 is written all the same by root — the Linux container
         that ran this — so nothing failed, the backup was removed, and the hold
-        read « no backup » over a restore that had worked. The copy of that one
-        file raises instead, through a ``shutil`` private to the transfer module
-        (patching the shared one would refuse every other caller's copy too).
+        read « no backup » over a restore that had worked. The rename of that one
+        file raises instead, through an ``os`` private to the transfer module
+        (patching the shared one would refuse every other caller's rename too).
         """
         from personalscraper.dispatch import _transfer
 
@@ -1350,18 +1334,18 @@ class TestRestoreMergeBackup:
         (backup / "Saison 01").mkdir()
         (backup / "Saison 01" / "ep.mkv").write_bytes(b"ep-data")
         refused = dest / "Saison 01" / "ep.mkv"
-        real_shutil = _transfer.shutil
+        real_os = _transfer.os
 
-        class _RefusingShutil:
+        class _RefusingOs:
             def __getattr__(self, name: str) -> Any:
-                return getattr(real_shutil, name)
+                return getattr(real_os, name)
 
-            def copy2(self, source: Path, target: Path) -> Any:
+            def replace(self, source: Path, target: Path) -> None:
                 if Path(target) == refused:
                     raise PermissionError(13, "Permission denied", str(target))
-                return real_shutil.copy2(source, target)
+                real_os.replace(source, target)
 
-        with patch.object(_transfer, "shutil", _RefusingShutil()):
+        with patch.object(_transfer, "os", _RefusingOs()):
             restored = _transfer.restore_merge_backup(dest, backup)
 
         # At least the good file should be restored
@@ -1858,8 +1842,8 @@ class TestMergeNeverLoses:
     """The TV merge never destroys the only copy of a library file (row 645)."""
 
     @staticmethod
-    def _copying_rsync(source: Path, dest: Path, backup_dir: Path, **_kwargs: object) -> bool:
-        """Stand in for ``rsync_merge``: copy the staged tree over the library one."""
+    def _copying_rsync(source: Path, dest: Path, **_kwargs: object) -> bool:
+        """Stand in for ``rsync``: copy the staged tree into the merge's stage."""
         shutil.copytree(source, dest, dirs_exist_ok=True)
         return True
 
@@ -1882,7 +1866,7 @@ class TestMergeNeverLoses:
             {"Saison 01/S01E03.mkv": b"lib", ".merge_backup/Saison 01/S01E01.mkv": b"only copy"},
         )
 
-        with patch.object(_transfer, "rsync_merge", side_effect=self._copying_rsync):
+        with patch.object(_transfer, "rsync", side_effect=self._copying_rsync):
             assert merge(src, dest) is False
 
         assert (dest / ".merge_backup" / "Saison 01" / "S01E01.mkv").read_bytes() == b"only copy"
@@ -1896,7 +1880,7 @@ class TestMergeNeverLoses:
         dest = self._show(tmp_path / "disk", {"Saison 01/S01E01.mkv": b"lib"})
 
         with (
-            patch.object(_transfer, "rsync_merge", side_effect=self._copying_rsync),
+            patch.object(_transfer, "rsync", side_effect=self._copying_rsync),
             patch.object(_transfer, "force_rmtree", side_effect=OSError("busy")),
         ):
             assert merge(src, dest) is True

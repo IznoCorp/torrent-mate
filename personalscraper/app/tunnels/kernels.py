@@ -1739,32 +1739,15 @@ class EngineKernels:
         """
         from personalscraper.app.tunnels.filed_index import owing_filings, settle_filing  # noqa: PLC0415
         from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415
+        from personalscraper.dispatch.commit_record import filing_for_journey  # noqa: PLC0415
         from personalscraper.dispatch.filing_signal import announce_filed, announce_filing_complete  # noqa: PLC0415
         from personalscraper.dispatch.run import dispatch_one  # noqa: PLC0415
         from personalscraper.subscribers.dispatch_reconcile import (  # noqa: PLC0415
             build_post_dispatch_reconcile_subscriber,
         )
-        from personalscraper.verify.run import verify_one  # noqa: PLC0415
 
-        staged = self._staged(tunnel, medium)
-        self._audio.judge(tunnel, staged, code=RunErrorCode.VERIFY_BLOCKED_AT_DISPATCH)
-        self._audio.part_others(tunnel, staged)
-        verified = verify_one(staged, self.settings, self.config, fix=False, event_bus=self.event_bus)
-        if verified.status not in _DISPATCHABLE:
-            checks = "; ".join(verified.error_codes)
-            raise RungRefused(
-                f"verify {verified.status} at dispatch: {checks}",
-                code=RunErrorCode.VERIFY_BLOCKED_AT_DISPATCH,
-                params={"status": verified.status, "checks": checks},
-                step_reason=_verify_reason(verified.media_path, verified.error_codes),
-            )
-        if verified.media_type == "tvshow" and self._own_left(tunnel, verified.media_path):
-            raise RungRefused(
-                f"verify blocked at dispatch: {_UNPLACED}",
-                code=RunErrorCode.VERIFY_BLOCKED_AT_DISPATCH,
-                params={"status": "blocked", "checks": _UNPLACED},
-                step_reason=_verify_reason(verified.media_path, (_UNPLACED,)),
-            )
+        cut = self._cut_filing(tunnel, medium)
+        verified = cut or self._verified_to_file(tunnel, medium)
         precedence = self._precedence_for(tunnel, verified.media_type)
         journeys = FilmJourneys(self.config.app_db_path)
         reconcile = build_post_dispatch_reconcile_subscriber(
@@ -1774,7 +1757,7 @@ class EngineKernels:
             carried_torrents=journeys.torrents_on_their_way,
         )
         try:
-            with owing_filings(self.config):
+            with owing_filings(self.config), filing_for_journey(tunnel.id):
                 result = dispatch_one(
                     verified,
                     self.settings,
@@ -1783,11 +1766,14 @@ class EngineKernels:
                     disk_lock=True,
                     precedence=precedence,
                     destruction=self.destruction,
-                    **self._dispatch_authority(tunnel, verified),
+                    # What was cut asked its leave and recorded its seeding before it moved anything.
+                    **({} if cut is not None else self._dispatch_authority(tunnel, verified)),
                 )
                 if result.action == _SUPERSEDED and result.winner is not None:
                     raise RungSuperseded(result.winner)
                 if result.action not in _FILED:
+                    if result.destination is not None:
+                        self._refuse_disk_away(result.destination)
                     _raise_lack_of_room(result, verified.category)
                     params = {"action": result.action, "reason": result.reason or _NO_REASON}
                     # A SANDBOX'S GUARD REFUSED THE DESTINATION (row 718): marked beside the raw reason, so the
@@ -1831,6 +1817,96 @@ class EngineKernels:
             if reconcile is not None:
                 reconcile.close()
         return None
+
+    def _cut_filing(self, tunnel: Tunnel, medium: Path | None) -> VerifyResult | None:
+        """The medium of a tunnel whose dispatch was cut once its files were in the library.
+
+        Asked before the staged folder is read: it may be gone, and the tunnel would close on files that are filed.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium was.
+
+        Returns:
+            It, as it was verified when it was filed: the dispatch says it filed and copies nothing. ``None`` when it is
+            still to file.
+
+        Raises:
+            RungBlocked: The disk it was filed onto is not mounted (``content_missing``).
+        """
+        from personalscraper.dispatch.commit_record import DiskAway, cut_filing_of  # noqa: PLC0415 — idem
+        from personalscraper.verify.verifier import VerifyResult as Verified  # noqa: PLC0415 — idem
+
+        data_dir = self.config.paths.data_dir
+        if medium is None or not isinstance(data_dir, Path):
+            return None
+        try:
+            cut = cut_filing_of(data_dir, medium, tunnel.id)
+        except DiskAway as exc:
+            self._refuse_disk_away(exc.folder)
+            raise
+        if cut is None:
+            return None
+        log.warning("tunnel.cut_filing_found", tunnel_id=tunnel.id, folder=str(cut.dest))
+        return Verified(
+            media_path=medium,
+            media_type="tvshow" if cut.facts["is_show"] else "movie",
+            category=cut.facts["category"],
+            status="valid",
+        )
+
+    def _refuse_disk_away(self, folder: Path) -> None:
+        """Have the tunnel wait for the disk of a library folder, when it is not mounted.
+
+        Args:
+            folder: The library folder.
+
+        Raises:
+            RungBlocked: ``content_missing``: the lift watch resumes the tunnel once the disk is back.
+        """
+        volume = volume_of(str(folder))
+        if volume is not None and not self.mounted(volume):
+            raise RungBlocked(
+                BlockReason.CONTENT_MISSING,
+                {"path": str(folder), "volume": volume},
+                f"the destination's volume is not mounted: {volume}",
+            )
+
+    def _verified_to_file(self, tunnel: Tunnel, medium: Path | None) -> VerifyResult:
+        """Verify again the staged medium a dispatch is about to file.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+
+        Returns:
+            Its verify result.
+
+        Raises:
+            RungRefused: No medium, or it no longer verifies.
+        """
+        from personalscraper.verify.run import verify_one  # noqa: PLC0415
+
+        staged = self._staged(tunnel, medium)
+        self._audio.judge(tunnel, staged, code=RunErrorCode.VERIFY_BLOCKED_AT_DISPATCH)
+        self._audio.part_others(tunnel, staged)
+        verified = verify_one(staged, self.settings, self.config, fix=False, event_bus=self.event_bus)
+        if verified.status not in _DISPATCHABLE:
+            checks = "; ".join(verified.error_codes)
+            raise RungRefused(
+                f"verify {verified.status} at dispatch: {checks}",
+                code=RunErrorCode.VERIFY_BLOCKED_AT_DISPATCH,
+                params={"status": verified.status, "checks": checks},
+                step_reason=_verify_reason(verified.media_path, verified.error_codes),
+            )
+        if verified.media_type == "tvshow" and self._own_left(tunnel, verified.media_path):
+            raise RungRefused(
+                f"verify blocked at dispatch: {_UNPLACED}",
+                code=RunErrorCode.VERIFY_BLOCKED_AT_DISPATCH,
+                params={"status": "blocked", "checks": _UNPLACED},
+                step_reason=_verify_reason(verified.media_path, (_UNPLACED,)),
+            )
+        return verified
 
     def _dispatch_authority(self, tunnel: Tunnel, verified: VerifyResult) -> DispatchAuthorityKW:
         """The deletion permit and the recorder of a filing, the recorder told the torrents the journeys file.
@@ -1893,7 +1969,10 @@ class EngineKernels:
             brought alone (it files as the batch does); ``None`` without the records, and for such a film.
         """
         brought_by: dict[str, frozenset[tuple[int, int]]] = {}
-        if media_type != "movie" and isinstance(self.filings, FolderTunnels) and tunnel.staging_path is not None:
+        # A filing that was cut may have removed its staged folder already: the release names say what was brought.
+        there = tunnel.staging_path is not None and Path(tunnel.staging_path).is_dir()
+        if there and media_type != "movie" and isinstance(self.filings, FolderTunnels):
+            assert tunnel.staging_path is not None
             on_folder = self.filings.on_staging_path(tunnel.staging_path)
             brought_by = brought_to(Path(tunnel.staging_path), on_folder)
         if self.filings is None or tunnel.media_key is None or tunnel.chosen_at is None:
@@ -1929,6 +2008,7 @@ class EngineKernels:
         if not isinstance(self.filings, FolderTunnels) or tunnel.staging_path is None:
             return {}, own
         open_here = self.filings.on_staging_path(tunnel.staging_path)
+        there = Path(tunnel.staging_path).is_dir()  # gone once a filing that was cut had begun to remove it
         sharing = {other.id: other for other in open_here if other.state not in _ENDED or other.holds_set_aside} | {
             tunnel.id: tunnel
         }
@@ -1937,7 +2017,7 @@ class EngineKernels:
         for other in sharing.values():
             if other.chosen_at is None:
                 continue
-            if other is not tunnel and left_by_filing(other, Path(tunnel.staging_path), open_here):
+            if other is not tunnel and there and left_by_filing(other, Path(tunnel.staging_path), open_here):
                 continue  # its files stay in the staging: it brought none of the episodes filed
             covered = covered_episodes(other.release_name or "") or other.carried
             if not covered and other is not tunnel:
@@ -1946,7 +2026,8 @@ class EngineKernels:
                 if key not in brought or brought[key].chosen_at < other.chosen_at:
                     brought[key] = EpisodeOwner(other, other.chosen_at)
         # The file itself says whose it is, where its journey kept what the disk knows it by.
-        for key, one in placed_by(Path(tunnel.staging_path), list(sharing.values())).items():
+        placed = placed_by(Path(tunnel.staging_path), list(sharing.values())) if there else {}
+        for key, one in placed.items():
             if one.chosen_at is not None:
                 brought[key] = EpisodeOwner(one, one.chosen_at)
         return brought, min(candidates, key=lambda candidate: candidate.chosen_at)
