@@ -425,7 +425,8 @@ def collect_warnings(config: Config) -> list[str]:
     # Warning 5: the removed torrent client is still listed
     if RETIRED_TORRENT_CLIENT in config.torrent.clients:
         warnings.append(
-            f"torrent.clients.{RETIRED_TORRENT_CLIENT} is ignored: the client was removed. Delete it from torrent.json5."
+            f"torrent.clients.{RETIRED_TORRENT_CLIENT} is ignored: that client was removed. "
+            "Delete the entry from torrent.json5."
         )
 
     return warnings
