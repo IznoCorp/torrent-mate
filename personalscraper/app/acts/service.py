@@ -680,6 +680,15 @@ class HandActs:
             ),
         )
 
+    def settle_cut_filings(self, system: Callable[[], Actor]) -> None:
+        """End the filings of one journey's files cut short after their last one.
+
+        Args:
+            system: Gives the system's actor, asked only when there may be one to end.
+        """
+        if self._staged.cut_filings():
+            self._staged.settle_cut_filings(system(), self._decisions.dismiss_waiting_on)
+
     @requires("restoreReclassifiedMedia")
     def restore_reclassified(self, actor: Actor, media_id: str) -> Restored | QueuedAct:
         """Put a reclassified folder back where it came from, now or once no writer is at work.

@@ -1746,6 +1746,64 @@ class StagedMedia:
         )
         return new_id
 
+    def cut_filings(self) -> list[Reclassification]:
+        """The filings of one journey's files that no end was written of, by the store alone: the disk is not read.
+
+        Its journey, ended, names the folder no more: one that still does was cut short, or is under way.
+
+        Returns:
+            Them.
+        """
+        found = []
+        for record in self._store.tunnels.reclassifications():
+            before = Before.of(record)
+            mine = None if before.part_of is None or before.rest else self._store.tunnels.get(TunnelId(before.part_of))
+            if mine is not None and mine.staging_path == record.from_path and on_its_folder(mine):
+                found.append(record)
+        return found
+
+    @requires("reclassifyStagedMedia")
+    def settle_cut_filings(self, actor: Actor, dismiss: Callable[[Actor, Path], bool] | None = None) -> int:
+        """End the filings cut short once their last file was at its place, as the same act asked again does.
+
+        ONLY THE WRITES ARE LEFT TO MAKE: no file moves here. One cut before its last file, one of whose files is at
+        both places or at none, or whose folder cannot be read, is left as it is for a person.
+
+        Args:
+            actor: The system.
+            dismiss: Dismisses the decision waiting on a folder.
+
+        Returns:
+            How many were ended.
+        """
+        ended = 0
+        for found in self.cut_filings():
+            folder, target = Path(found.from_path), Path(found.to_path)
+            try:
+                self._guard(folder, target)
+                with self._claimed(folder, "end of a filing"):
+                    # READ AGAIN UNDER ITS LOCK: its process may have ended it between the two.
+                    record = next((one for one in self.cut_filings() if one.medium == found.medium), None)
+                    if record is None or record != self._store.tunnels.reclassification_to(str(target)):
+                        continue
+                    before = Before.of(record)
+                    mine = self._store.tunnels.get(TunnelId(before.part_of or ""))
+                    own = None if mine is None else self._own(folder, mine)
+                    if mine is None or own is None or own.going or not before.files:
+                        continue
+                    if any(os.path.lexists(folder / one) or not os.path.lexists(target / one) for one in before.files):
+                        continue
+                    media_id = media_id_for(folder.relative_to(self._config.paths.staging_dir).as_posix())
+                    self._file_own_away(actor, folder, target, media_id, mine, dismiss)
+            except WriterRunning:
+                continue  # its process is at it, or a writer is at work
+            except Exception:  # the supervisor looks again at each of its cycles
+                log.warning("app.tunnels.staging.cut_filing_unsettled", folder=str(folder), exc_info=True)
+            else:
+                ended += 1
+                log.info("app.tunnels.staging.cut_filing_ended", folder=str(folder), target=str(target))
+        return ended
+
     def _move_files(self, files: Sequence[Path], source: Path, target: Path) -> None:
         """Move files from a staged folder to another, each keeping its place below it, onto nothing: all or none.
 

@@ -17,6 +17,7 @@ from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
+from personalscraper.app.library.cut_short import settle_what_is_due
 from personalscraper.app.tunnels.decisions import DecisionRecords
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelState
 from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia, media_id_for
@@ -381,6 +382,37 @@ def test_whatever_came_between_the_undo_puts_everything_back(
     assert (back.state, back.block_reason, back.staging_path) == (stood.state, stood.block_reason, stood.staging_path)
     assert show.requests() == asked
     assert show.services.app_store.tunnels.reclassifications() == []
+
+
+@pytest.mark.parametrize(
+    ("steps", "ended"),
+    [((_killed(-8),), True), ((_killed(3),), False), ((_killed(-8), _twins_came), False)],
+    ids=["after the last file", "before it", "a file at both places"],
+)
+def test_the_next_start_ends_what_was_cut_after_its_last_file(
+    show: _Shared, steps: tuple[Callable[[_Shared], None], ...], ended: bool
+) -> None:
+    """The person has nothing to ask again, and the neighbour is as it was; a doubt changes nothing."""
+    show.ask_identity(4)
+    held, asked = show.files(), show.requests()
+    for step in steps:
+        step(show)
+    files, season, neighbour = (show.files(), show.files(show.away)), show.journey(4), show.journey(5)
+
+    for _start in range(2):
+        settle_what_is_due(show.services)
+
+    assert (show.files(), show.files(show.away)) == files
+    assert show.journey(5) == neighbour
+    if not ended:
+        assert (show.journey(4), show.requests(), show.question()) == (season, asked, "pending")
+        return
+    assert (show.journey(4).state, show.journey(4).staging_path) == (TunnelState.DONE, None)
+    assert show.requests() == {4: ("pending", None), 5: asked[5]}
+    assert show.question() == "dismissed"
+    assert show.undo().json() == {"ok": True, "left": []}
+    assert (show.files(), show.requests(), show.question()) == (held, asked, "pending")
+    assert show.journey(4).state is TunnelState.BLOCKED
 
 
 def test_an_account_that_does_not_see_the_neighbour_is_told_so(
