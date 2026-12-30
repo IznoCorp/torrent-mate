@@ -1922,7 +1922,7 @@ def _build_library_services(
         language_posters=language_posters,
         language_synopses=language_synopses,
         owed=owed.of,
-        judging=lambda: ImageMarks(config.app_db_path).state,
+        judging=lambda: ImageMarks(config.app_db_path),
     )
     return (
         view,

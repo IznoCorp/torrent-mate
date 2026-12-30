@@ -3595,6 +3595,8 @@ export interface components {
             owed?: components["schemas"]["OwedThing"][];
             /** @description what the medium's library folder lacks as this read finds it (a poster, an episode's image or its sheet: `params.part`, with its `season` and `episode`), or holds for want of better (an image of the video). It carries no cause: the folder does not say why. Left out when nothing lacks, or the medium is not held */
             lacks?: components["schemas"]["StepReason"][];
+            /** @description whether the medium's library folder is still being read: judging the images of a long show opens hundreds of files, and the sheet does not wait for it. `lacks` is then not known yet, and the sheet is worth asking again within seconds. Left out once the folder is read, and for a medium the library does not hold. */
+            folderBeingRead?: boolean;
             /** @description the film this film's request brought in its place, corrected or identified as another since: this one is neither held nor sought, and the sheet offers to search it again. Left out otherwise, and for a film the library holds. */
             answeredBy?: string;
             /** @description whether the medium's library folder holds a trailer file while no provider trailer is served (`trailerVideo` null): the engine finds a trailer where the sheet's provider read does not look, in another language, and files it. The sheet then says the trailer is in the library rather than that the provider gives none. */
@@ -6776,7 +6778,7 @@ export interface operations {
                         owned: {
                             [key: string]: number[];
                         };
-                        /** @description how many episodes of each season have AIRED at the server's today, keyed by season number — derived from the catalogue's own episode air dates, never from its total, which counts announced episodes too. A « manquant » is an episode that has aired and is not held, so this is the denominator of every season row. Null when the catalogue gives a total and no episode dates to count. */
+                        /** @description how many episodes of each season have AIRED at the server's today, keyed by season number — derived from the catalogue's own episode air dates, never from its total, which counts announced episodes too. An episode the catalogue gives no date has aired once its show has ended with none dated ahead. A « manquant » is an episode that has aired and is not held, so this is the denominator of every season row. Null when the catalogue gives a total and no episode dates to count, of a show not known to have ended. */
                         aired: {
                             [key: string]: number | null;
                         };

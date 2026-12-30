@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import threading
+import time
 from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
@@ -697,21 +699,78 @@ def test_a_sheet_asks_its_images_to_the_judge_it_is_given(world: World, tmp_path
     (season / "S01E01 - A-thumb.jpg").write_bytes(b"not read")
     asked: list[str] = []
 
-    def judge(image: Path) -> ImageState:
-        """Remember it real."""
-        asked.append(image.name)
-        return ImageState.REAL
+    class Judge:
+        """The application's, which remembers it real."""
+
+        def state(self, path: Path) -> ImageState:
+            """Say it."""
+            asked.append(path.name)
+            return ImageState.REAL
+
+        def keep(self) -> None:
+            """Nothing is judged anew."""
 
     sheets = MediaSheets(
         index=LibraryIndex(world.index.path),
         view=world.view,
         providers=ProviderClients(tvdb=world.tvdb, tmdb=world.tmdb),  # type: ignore[arg-type]
-        judging=lambda: judge,
+        judging=Judge,
     )
 
     lacks = sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101)).lacks
 
     assert (asked, [one for one in lacks if one.params["part"] == "episode_image"]) == (["S01E01 - A-thumb.jpg"], [])
+
+
+def test_a_sheet_does_not_wait_for_a_long_folder(world: World, tmp_path: Path) -> None:
+    """« Les Simpson » opened after forty-four seconds of images: the sheet comes at once, what lacks follows.
+
+    One reading whoever asks; its judgements are kept, and the folder is read anew once its answer was told.
+    """
+    season = _held_show(world, tmp_path) / "Saison 01"
+    season.mkdir(parents=True)
+    (season / "S01E01 - A.mkv").write_bytes(b"x")
+    (season / "S01E01 - A-thumb.jpg").write_bytes(b"not read")
+    free, kept = threading.Event(), threading.Event()
+    readings: list[int] = []
+
+    class Slow:
+        """A disk that gives an image when it pleases."""
+
+        def __init__(self) -> None:
+            """Count the readings."""
+            readings.append(1)
+
+        def state(self, path: Path) -> ImageState:
+            """Wait for the disk."""
+            free.wait(10)
+            return ImageState.BROKEN
+
+        def keep(self) -> None:
+            """Say it was asked."""
+            kept.set()
+
+    recorded: list[object] = []
+    sheets = MediaSheets(
+        index=LibraryIndex(world.index.path),
+        view=world.view,
+        providers=ProviderClients(tvdb=world.tvdb, tmdb=world.tmdb),  # type: ignore[arg-type]
+        judging=Slow,
+        look_wait_s=0.05,
+        owed=lambda _held, lacking: (recorded.append(lacking), ())[1],
+    )
+
+    first, second = (sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101)) for _ in range(2))
+    assert [(one.folder_being_read, one.lacks) for one in (first, second)] == [(True, ())] * 2
+    assert (readings, recorded) == ([1], [None, None]), "one reading, and nothing said of what the folder lacks"
+
+    free.set()
+    assert kept.wait(10)
+    deadline = time.monotonic() + 10
+    while (told := sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101))).folder_being_read:
+        assert time.monotonic() < deadline
+    assert "episode_image" in {one.params["part"] for one in told.lacks}
+    assert readings == [1]
 
 
 def _held_show(world: World, tmp_path: Path) -> Path:

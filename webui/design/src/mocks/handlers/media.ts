@@ -324,6 +324,19 @@ function refreshedAt(titles: string[]): string | null {
 }
 
 /**
+ * Whether a show has ended and dates no episode ahead: its undated ones have then aired, as the server counts them
+ * (`undated_aired_by`).
+ *
+ * @param sheet Its sheet, if any.
+ * @returns Whether it is over.
+ */
+function showIsOver(sheet: Record<string, unknown> | undefined): boolean {
+  if (sheet?.status !== "ended" && sheet?.status !== "canceled") return false;
+  const listed = Object.entries((sheet.episodes ?? {}) as Record<string, { airDate?: string | null }[]>);
+  return !listed.some(([season, episodes]) => season !== "0" && episodes.some(({ airDate }) => airDate && airDate > scenario().now));
+}
+
+/**
  * How many episodes of each season have AIRED at the layer's frozen clock.
  *
  * DERIVED FROM THE CATALOGUE'S OWN EPISODE DATES, never typed a second time. A
@@ -353,11 +366,12 @@ function airedBySeason(
     | undefined;
   if (catalogue !== undefined) {
     const episodes = (sheet?.episodes ?? {}) as Record<string, { airDate?: string }[]>;
+    const over = showIsOver(sheet);
     for (const season of catalogue) {
       const seasonEpisodes = episodes[String(season.number)];
       if (seasonEpisodes !== undefined) {
         aired[String(season.number)] = seasonEpisodes.filter(
-          (episode) => Boolean(episode.airDate) && String(episode.airDate) <= today,
+          (episode) => (episode.airDate ? String(episode.airDate) <= today : over),
         ).length;
       } else {
         aired[String(season.number)] = season.episodes === 0 ? 0 : null;
@@ -432,7 +446,10 @@ function airedNumbers(season: number, aired: number | null, episodes: unknown): 
   if (aired === null || season === 0) return [];
   const today = scenario().now;
   const list = ((episodes ?? {}) as Record<string, { number: number; airDate?: string | null }[]>)[String(season)] ?? [];
+  const all = list.map((one) => one.number);
   const dated = list.filter((episode) => Boolean(episode.airDate) && String(episode.airDate) <= today).map((one) => one.number);
+  // EVERY EPISODE LISTED, undated ones among them, of a show that is over.
+  if (all.length === aired) return [...new Set(all)].sort((left, right) => left - right);
   return dated.length === aired ? [...new Set(dated)].sort((left, right) => left - right)
     : Array.from({ length: aired }, (ignored, index) => index + 1);
 }

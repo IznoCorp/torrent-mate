@@ -202,6 +202,8 @@ class MediaSheet(ContractModel):
             when it answered.
         owed: What the filed medium still misses; unassigned when nothing.
         lacks: What the library folder still lacks, or holds for want of better; unassigned when nothing lacks.
+        folder_being_read: Whether the library folder is still being read, so ``lacks`` is not known yet; unassigned
+            once it is.
         answered_by: The film this film's request brought in its place; unassigned otherwise.
     """
 
@@ -232,6 +234,7 @@ class MediaSheet(ContractModel):
     provider_refusal: ProviderSilence | None = None
     owed: list[OwedThingModel] | None = None
     lacks: list[StepReason] | None = None
+    folder_being_read: bool = False
     answered_by: str | None = None
 
     @classmethod
@@ -275,6 +278,8 @@ class MediaSheet(ContractModel):
             show_block["answered_by"] = facts.answered_by
         if facts.owed:
             show_block["owed"] = [OwedThingModel.of(thing) for thing in facts.owed]
+        if facts.folder_being_read:
+            show_block["folder_being_read"] = True
         if facts.lacks:
             show_block["lacks"] = [StepReason(code=one.code, params=one.params) for one in facts.lacks]
         return cls(

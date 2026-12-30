@@ -243,7 +243,7 @@ def episode_states(
         cached = store.aired.list_for_followed(row.id)
         if not cached:
             source = "catalogue"
-            cached = store.aired.list_from_catalogue(row.id, row.media_ref)
+            cached = store.aired.list_from_catalogue(row.id, row.media_ref, today)
     except Exception:  # fail-soft: a broken cache read is ignorance, not a 500
         log.warning("app.acquisition.completeness_cache_unreadable", followed_id=row.id, exc_info=True)
         return [], None, "unknown"
@@ -284,7 +284,7 @@ def episode_states(
                 season=season,
                 episode=number,
                 title=one.title,
-                air_date=one.air_date,
+                air_date=one.air_date or None,
                 state=derive_episode_state(
                     owned=(season, number) in owned,
                     wanted_status=status,

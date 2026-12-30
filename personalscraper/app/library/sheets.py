@@ -15,7 +15,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal
 
-from personalscraper.acquire.catalogue import CatalogueEpisode, ProviderLookup
+from personalscraper.acquire.catalogue import CatalogueEpisode, ProviderLookup, with_aired_by
 from personalscraper.acquire.follow_posters import FollowPosters, poster_for
 from personalscraper.acquire.library_synopses import SynopsesReader, no_synopses, synopsis_for
 from personalscraper.api.metadata import MediaDetails
@@ -42,15 +42,14 @@ from personalscraper.app.library.facts import (
     status_of,
     trailer_key_of,
 )
+from personalscraper.app.library.folder_look import LOOK_WAIT_S, FolderLook, ImageJudge
 from personalscraper.app.library.identity import MediaKind, Provider, ref_key
-from personalscraper.app.library.lacks import folder_lacks
 from personalscraper.app.library.listing import held_of, open_reader, resolve_media_folder
 from personalscraper.app.library.provider_episodes import SHEET_WAIT_S, ProviderEpisodes
 from personalscraper.app.owed.model import owed_part
 from personalscraper.core.artwork_naming import artwork_inventory
 from personalscraper.core.completeness import MediaType, media_completeness
 from personalscraper.core.identity import MediaRef
-from personalscraper.core.image_file import ImageState
 from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 from personalscraper.logger import get_logger
 from personalscraper.owed import OwedKindId
@@ -228,32 +227,6 @@ def _sheet_ids(
     return ids
 
 
-def _lacks(
-    held: IndexItem | None,
-    mounted: Sequence[tuple[str, str]],
-    kind: MediaKind,
-    judge: Callable[[Path], ImageState] | None,
-) -> tuple[StepReason, ...]:
-    """Say what a held medium's folder lacks, or that it could not be read.
-
-    Args:
-        held: The live row holding the medium, or ``None``: nothing then lacks.
-        mounted: Its media folders on mounted disks.
-        kind: What it is.
-        judge: Judges an image; ``None`` reads each.
-
-    Returns:
-        The reasons.
-    """
-    if held is None:
-        return ()
-    lacks = folder_lacks(mounted, kind, judge)
-    if lacks is None:
-        # UNREAD IS NOT COMPLETE: its disk is away, or its folder is not where the index says.
-        return (StepReason(StepReasonCode.SCRAPE_FOLDER_UNREADABLE, {"name": held.title}),)
-    return lacks
-
-
 def _synopsis(held: IndexItem | None, details: MediaDetails, synopses: SynopsesReader) -> str | None:
     """Choose the synopsis a sheet shows: the configured language's first.
 
@@ -318,7 +291,8 @@ class MediaSheets:
         language_posters: Callable[[], FollowPosters] = dict,
         language_synopses: SynopsesReader = no_synopses,
         owed: Callable[[IndexItem, set[str] | None], tuple[OwedThing, ...]] = lambda _held, _lacking: (),
-        judging: Callable[[], Callable[[Path], ImageState] | None] = lambda: None,
+        judging: Callable[[], ImageJudge | None] = lambda: None,
+        look_wait_s: float = LOOK_WAIT_S,
         answered_by: Callable[[Mapping[str, int | str]], str | None] = lambda _ids: None,
     ) -> None:
         """Hold the index, the catalogue view and the providers; nothing is opened yet.
@@ -333,12 +307,13 @@ class MediaSheets:
             owed: Reads what a filed medium still misses, from what its folder lacks now; nothing by default.
             judging: Gives, a sheet at a time, what judges its images: a show has one an episode, and those the daily
                 look remembers need not be opened; by default each is read.
+            look_wait_s: How long a sheet waits for its folder to be read, seconds.
             answered_by: Names the film a film's request brought in its place, by the ids of the one asked for;
                 nothing by default.
         """
         self._answered_by = answered_by
         self._owed = owed
-        self._judging = judging
+        self._folder_look = FolderLook(judging, wait_s=look_wait_s)
         self._language_posters = language_posters
         self._language_synopses = language_synopses
         self._index = index
@@ -409,15 +384,7 @@ class MediaSheets:
         refreshed = held.date_provider_read if held is not None else None
         tmdb_tv = ids.get("tmdb") if is_show else None
         trailer_key = trailer_key_of(details)
-        lacks = _lacks(held, mounted, answer.kind, self._judging())
-        owed: tuple[OwedThing, ...] = ()
-        if held is not None:
-            lacking: set[str] | None = None
-            if all(one.code is not StepReasonCode.SCRAPE_FOLDER_UNREADABLE for one in lacks):
-                lacking = {part for one in lacks if (part := owed_part(one)) is not None}
-                if not _folder_trailer(mounted, answer.kind):
-                    lacking.add(OwedKindId.TRAILER.value)
-            owed = self._owed(held, lacking)
+        folder_read, lacks, owed = self._folder_facts(held, mounted, answer.kind)
         return MediaSheetFacts(
             title=held.title if held is not None else details.title,
             kind=answer.kind,
@@ -451,6 +418,7 @@ class MediaSheets:
             # said over a folder holding one. Read on disk only when the provider gave none.
             trailer_filed=trailer_key is None and _folder_trailer(mounted, answer.kind),
             lacks=lacks,
+            folder_being_read=not folder_read,
             held_ids=dict(held.ids) if held is not None else {},
             language_poster_url=poster_for(self._language_posters(), answer.kind, held.ids if held else ids),
             provider_refusal=refusal,
@@ -498,6 +466,34 @@ class MediaSheets:
         raise refuse_not_found(provider.value)
 
     # ------------------------------------------------------------------ the sheet's parts
+
+    def _folder_facts(
+        self, held: IndexItem | None, mounted: Sequence[tuple[str, str]], kind: MediaKind
+    ) -> tuple[bool, tuple[StepReason, ...], tuple[OwedThing, ...]]:
+        """Say what a held medium's folder lacks, and what is asked for again.
+
+        Args:
+            held: The live row holding the medium, or ``None``: nothing then lacks.
+            mounted: Its media folders on mounted disks.
+            kind: What it is.
+
+        Returns:
+            Whether the folder was read in time, what it lacks, and what the medium is owed: only what is recorded of
+            it while its folder is not read.
+        """
+        if held is None:
+            return True, (), ()
+        read, lacks = self._folder_look.lacks(mounted, kind)
+        if not read:
+            return False, (), self._owed(held, None)
+        if lacks is None:
+            # UNREAD IS NOT COMPLETE: its disk is away, or its folder is not where the index says.
+            unread = StepReason(StepReasonCode.SCRAPE_FOLDER_UNREADABLE, {"name": held.title})
+            return True, (unread,), self._owed(held, None)
+        lacking = {part for one in lacks if (part := owed_part(one)) is not None}
+        if not _folder_trailer(mounted, kind):
+            lacking.add(OwedKindId.TRAILER.value)
+        return True, lacks, self._owed(held, lacking)
 
     def _provider_for(self, ref: MediaRef, held: IndexItem | None) -> tuple[str, str]:
         """Choose the provider and id a sheet is read at.
@@ -579,7 +575,8 @@ class MediaSheets:
             Its episodes, or ``None`` when the provider does not say them, or not yet.
         """
         seasons = [season.season_number for season in details.seasons]
-        return self._provider_episodes.read(provider, provider_id, seasons, wait_s=wait_s) if seasons else None
+        found = self._provider_episodes.read(provider, provider_id, seasons, wait_s=wait_s) if seasons else None
+        return None if found is None else with_aired_by(details.series_status, found)
 
     @staticmethod
     def _episode_facts(episodes: Sequence[CatalogueEpisode] | None) -> dict[int, tuple[EpisodeFact, ...]] | None:

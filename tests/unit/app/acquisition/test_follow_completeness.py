@@ -258,15 +258,16 @@ _PROVIDER_EPISODES = (
 )
 
 
-def _catalogued(world: FollowWorld) -> None:
+def _catalogued(world: FollowWorld, status: str = "Continuing") -> None:
     """The library catalogue holds :data:`SHOW` under its TVDB id, fetched at ``NOW - 50``.
 
     Args:
         world: The world.
+        status: What its provider says of the show.
     """
     catalogue = CatalogueStore(world.acquire_db)
     try:
-        catalogue.replace_show("tvdb", "81189", "Continuing", _PROVIDER_EPISODES, float(NOW - 50))
+        catalogue.replace_show("tvdb", "81189", status, _PROVIDER_EPISODES, float(NOW - 50))
     finally:
         catalogue.close()
 
@@ -287,6 +288,20 @@ def test_an_empty_aired_cache_reads_the_library_catalogue(world: FollowWorld) ->
     second, first = read.seasons
     assert [(one.episode, one.state) for one in first.episodes] == [(1, "in_library"), (2, "unverified")]
     assert [(one.episode, one.state) for one in second.episodes] == [(1, "unverified"), (2, "announced")]
+
+
+def test_an_undated_episode_of_a_show_that_is_over_is_counted(
+    world: FollowWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The library catalogue gives the follow the episodes its own sheet counts, the forgotten date read as unknown."""
+    monkeypatch.setitem(globals(), "_PROVIDER_EPISODES", _PROVIDER_EPISODES[:4])
+    world.follows.create(actor(ALICE), SHOW, title="Breaking Bad", kind="show", year=2008)
+    _catalogued(world, "Ended")
+
+    (first,) = world.completeness.read(actor(ALICE), SHOW).seasons
+
+    assert first.total == 3
+    assert [(one.episode, one.air_date, one.state) for one in first.episodes][-1] == (3, None, "unverified")
 
 
 class _Provider:

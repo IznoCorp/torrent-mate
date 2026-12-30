@@ -45,6 +45,8 @@ def catalogue_key(ids: Mapping[str, int | str], canonical_provider: str | None) 
 def aired_pairs(episodes: Sequence[CatalogueEpisode], today: date) -> set[tuple[int, int]]:
     """The ``(season, episode)`` pairs that have aired, specials excluded.
 
+    An undated episode has aired once its show is over (:func:`~personalscraper.acquire.domain.undated_aired_by`).
+
     Args:
         episodes: A show's catalogue.
         today: The reference date; an episode airing today has aired.
@@ -52,11 +54,7 @@ def aired_pairs(episodes: Sequence[CatalogueEpisode], today: date) -> set[tuple[
     Returns:
         The aired pairs.
     """
-    return {
-        (ep.season, ep.episode)
-        for ep in episodes
-        if ep.season >= 1 and ep.air_date is not None and ep.air_date <= today
-    }
+    return {(ep.season, ep.episode) for ep in episodes if ep.season >= 1 and ep.aired(today)}
 
 
 @dataclass(frozen=True)
@@ -120,13 +118,11 @@ def aired_of_season(episodes: Sequence[CatalogueEpisode], today: date) -> int | 
         today: The reference date.
 
     Returns:
-        The aired count, or ``None`` when no episode of the season carries a date to count
-        (a total with no dates, or the specials, which never count).
+        The aired count, or ``None`` when nothing says of any episode of the season when it airs
+        (a total with no dates of a show not known to be over, or the specials, which never count).
     """
-    dated = [ep for ep in episodes if ep.air_date is not None and ep.season >= 1]
-    if not dated:
-        return None
-    return sum(1 for ep in dated if ep.air_date is not None and ep.air_date <= today)
+    told = [ep for ep in episodes if ep.season >= 1 and (ep.air_date is not None or ep.aired_by is not None)]
+    return sum(ep.aired(today) for ep in told) if told else None
 
 
 def off_catalogue(held: Sequence[int], catalogued: Sequence[int]) -> tuple[int, ...]:

@@ -782,6 +782,9 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
             # The provider lists an episode of a running show's season with no date (row 706): on a break, not over.
             return False
         for row in rows:
+            if not row.air_date:
+                # Its show is over and no provider gives its date: it has aired.
+                continue
             try:
                 aired_on = date.fromisoformat(str(row.air_date))
             except ValueError:

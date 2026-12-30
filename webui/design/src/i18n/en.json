@@ -1054,6 +1054,8 @@
       "lacks": "Missing",
       "standsIn": "Image of the video, for want of better",
       "unchecked": "There, but not checked",
+      "folder": "Images and episode files",
+      "folderBeingRead": "being checked",
       "synopsis": "Synopsis",
       "synopsisUnknown": "Synopsis unknown — the provider does not supply one.",
       "castHeadingFilm": "Direction and cast",

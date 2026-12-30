@@ -36,7 +36,7 @@ SELECT COALESCE(SUM(CASE q.kind
     WHEN 'movie' THEN q.requested_at > :since
     ELSE q.places * (q.requested_at > :since) + (
         SELECT COUNT(*) FROM (
-            SELECT CAST(strftime('%s', MIN(a.air_date), 'utc') AS INTEGER) AS started FROM aired_episode a
+            SELECT CAST(strftime('%s', MIN(NULLIF(a.air_date, '')), 'utc') AS INTEGER) AS started FROM aired_episode a
             WHERE a.followed_id = q.followed_id AND EXISTS (
                 SELECT 1 FROM wanted w WHERE w.followed_id = a.followed_id AND w.season = a.season)
             GROUP BY a.season

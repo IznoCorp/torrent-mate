@@ -1054,6 +1054,8 @@
       "lacks": "Il manque",
       "standsIn": "Image de la vidéo, faute de mieux",
       "unchecked": "Présent, mais non vérifié",
+      "folder": "Images et fiches d’épisodes",
+      "folderBeingRead": "vérification en cours",
       "synopsis": "Synopsis",
       "synopsisUnknown": "Synopsis inconnu — le fournisseur n'en fournit pas.",
       "castHeadingFilm": "Réalisation et distribution",

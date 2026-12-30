@@ -86,7 +86,9 @@ class _World:
             {f"/d1/{_FOLDER}/Saison 0{season}/s{season}e{one}.mkv" for season in (1, 2) for one in (1, 2)}
         )
         self.status: str | None = "Ended"
-        self.episodes = [(season, one, _LONG_AGO) for season in (1, 2) for one in (1, 2)]
+        self.episodes: list[tuple[int, int, date | None]] = [
+            (season, one, _LONG_AGO) for season in (1, 2) for one in (1, 2)
+        ]
         self.undated: tuple[int, ...] = ()
         self.unread: tuple[int, ...] = ()
         self.answers = True
@@ -198,7 +200,7 @@ class _World:
         """
         self.acquire.aired.replace_for_followed(
             self.follow,
-            [(season, one, None, aired.isoformat()) for season, one, aired in self.episodes],
+            [(season, one, None, aired.isoformat() if aired else "") for season, one, aired in self.episodes],
             now=int(time.time()) - age_s,
             undated_seasons=self.undated,
         )
@@ -345,6 +347,12 @@ def _missing_episode(world: _World) -> None:
     world.episodes.append((2, 3, _LONG_AGO))
 
 
+def _missing_undated_episode(world: _World) -> None:
+    """The library lacks an episode the provider forgot to date."""
+    world.episodes.append((2, 3, None))
+    world.undated = (2,)
+
+
 def _missing_episode_set_aside(world: _World) -> None:
     """The library lacks an aired episode a person stopped waiting for."""
     _missing_episode(world)
@@ -432,6 +440,7 @@ def _paused(world: _World) -> None:
         _unread_season,
         _silent_provider,
         _missing_episode,
+        _missing_undated_episode,
         _missing_episode_set_aside,
         _deleted_file,
         _open_ask,

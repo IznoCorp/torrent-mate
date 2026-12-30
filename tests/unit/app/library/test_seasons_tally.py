@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
 from personalscraper.acquire.catalogue import CatalogueEpisode
 from personalscraper.app.library.catalogue import Completeness
 from personalscraper.core.identity import MediaRef
@@ -20,18 +22,21 @@ _AIRED = date(2026, 1, 1)
 _AHEAD = date(2027, 3, 1)
 
 
-def _catalogue(world: World, provider_id: str, episodes: list[tuple[int, int, date | None]]) -> None:
+def _catalogue(
+    world: World, provider_id: str, episodes: list[tuple[int, int, date | None]], status: str | None = "Continuing"
+) -> None:
     """Write a show's catalogue episode by episode, numbers as given (not 1..N).
 
     Args:
         world: The test world.
         provider_id: The show's TVDB id.
         episodes: ``(season, episode, air date or None)`` per catalogued episode.
+        status: What its provider says of the show.
     """
     world.store.replace_show(
         "tvdb",
         provider_id,
-        "Continuing",
+        status,
         [CatalogueEpisode(season, number, aired, f"S{season}E{number}") for season, number, aired in episodes],
         NOW - 60,
     )
@@ -115,3 +120,40 @@ def test_a_show_never_catalogued_serves_no_tally(world: World) -> None:
     assert dict(facts.held_aired) == {1: None}
     assert dict(facts.missing) == {1: ()}
     assert _row_figure(world, "Unlisted") is None
+
+
+@pytest.mark.parametrize(
+    ("status", "ahead", "counted"),
+    [
+        ("Ended", False, Completeness(aired=6, owned=3)),
+        ("Canceled", False, Completeness(aired=6, owned=3)),
+        ("Ended", True, Completeness(aired=1, owned=1)),
+        ("Continuing", False, Completeness(aired=1, owned=1)),
+        (None, False, Completeness(aired=1, owned=1)),
+    ],
+    ids=["ended", "canceled", "ended with one dated ahead", "running", "status unknown"],
+)
+def test_the_undated_episodes_of_a_show_that_is_over_have_aired(
+    world: World, status: str | None, ahead: bool, counted: Completeness
+) -> None:
+    """Six listed, one dated, three held: « 1 aired, 1 held, 100 % » hid three missing (2026-12-30).
+
+    The special stays out, and what is held beyond the catalogue fills no hole.
+    """
+    show = world.index.item("Little Owl", kind="show", tvdb="5108")
+    world.index.episodes(show, 1, [1, 2, 9])
+    world.index.episodes(show, 2, [1])
+    world.index.episodes(show, 0, [1])
+    listed: list[tuple[int, int, date | None]] = [(0, 1, None), (1, 1, _AIRED), (1, 2, None), (1, 3, None)]
+    listed += [(2, number, None) for number in (1, 2, 3)]
+    _catalogue(world, "5108", [*listed, *([(3, 1, _AHEAD)] if ahead else [])], status)
+
+    facts = world.library.read_seasons(world.actor, MediaRef(tvdb_id=5108))
+
+    assert facts.tally == counted
+    over = counted.missing > 0
+    assert _row_figure(world, "Little Owl") == ((3, 6) if over else None)
+    assert facts.aired[2] == (3 if over else None)
+    assert dict(facts.missing)[1] == ((3,) if over else ())
+    assert facts.aired[0] is None
+    assert next(one for one in facts.seasons if one.number == 1).off_catalogue == (9,)

@@ -441,8 +441,24 @@ class AiredEpisode:
     media_ref: MediaRef
     season: int
     episode: int
-    air_date: date
+    air_date: date | None
     title: str = ""
+
+    def aired(self, today: date) -> bool:
+        """Say whether it has aired.
+
+        Args:
+            today: The reference date.
+
+        Returns:
+            ``True`` too without a date: the poll keeps such an episode of a show that is over alone.
+        """
+        return self.air_date is None or self.air_date <= today
+
+    @property
+    def said_date(self) -> str | None:
+        """Its air date as text, ``None`` when the provider gives none."""
+        return None if self.air_date is None else self.air_date.isoformat()
 
 
 @dataclass(frozen=True)
@@ -462,7 +478,8 @@ class SeriesCatalog:
             / « Ended », TMDB « Returning Series » / « Ended » / « Canceled »),
             or ``None`` when the provider names none. ``None`` is IGNORANCE, not
             « still running » — the card never claims « Terminé » on it.
-        episodes: Every episode with a known air date, futures included.
+        episodes: Every episode with a known air date, futures included, and those without one that have aired
+            (:func:`undated_aired_by`).
         unread_seasons: The seasons of the poll that could not be read, empty for a whole poll.
             The episodes are then a part of the show, and a show is read whole or not at all:
             detect withholds a partial catalogue from the cache, the enqueue and the season mint.
@@ -513,6 +530,27 @@ def series_has_ended(series_status: str | None) -> bool:
     if series_status is None:
         return False
     return series_status.strip().casefold() in SERIES_ENDED_STATUSES
+
+
+def undated_aired_by(series_status: str | None, dates: Iterable[date | None]) -> date | None:
+    """The day by which the episodes a show's catalogue gives no date for have aired.
+
+    THE ONE RULE OF AN EPISODE WITH NO DATE, for the library's counts and for the follows alike: a show that has ended
+    airs nothing more, so its catalogue forgot the date. Counted by dates alone, « T'choupi et Doudou » read « 1 aired,
+    1 held, 100 % » with 65 held of 200. While an episode is still dated ahead, the show is not over whatever its
+    status says; a show that runs, or whose status is unknown, is counted by dates.
+
+    Args:
+        series_status: The provider's raw production status, or ``None``.
+        dates: The air dates its catalogue gives; ``None`` where it gives none.
+
+    Returns:
+        The last date the catalogue gives, ``date.min`` when it gives none at all; ``None`` for a show not ended:
+        nothing then says that such an episode has aired.
+    """
+    if not series_has_ended(series_status):
+        return None
+    return max((one for one in dates if one is not None), default=date.min)
 
 
 def seasons_on_a_break(undated_seasons: Iterable[int], series_status: str | None) -> frozenset[int]:
@@ -862,7 +900,8 @@ class AiredEpisodeRow:
         season: Season number (>= 1; specials are excluded upstream).
         episode: Episode number within the season.
         title: Episode title from the provider, or ``None``.
-        air_date: ISO-8601 air date (``YYYY-MM-DD``).
+        air_date: ISO-8601 air date (``YYYY-MM-DD``); empty for an episode of a show that is over whose date no
+            provider gives: it has aired, and orders as text before every day.
         updated_at: Unix epoch seconds of the detect pass that wrote the row.
     """
 
@@ -874,12 +913,13 @@ class AiredEpisodeRow:
     updated_at: int
 
 
-def aired_cache_admits(season: int, air_date: date | None) -> bool:
+def aired_cache_admits(season: int, air_date: date | None, aired_by: date | None, today: date) -> bool:
     """Whether a provider's episode belongs to a follow's aired catalogue.
 
     The one admission rule of « which episodes a follow has aired »: specials (season 0) never
     count and an episode with no known air date is left out (nothing to announce, nothing to
-    search). Detect's poll writes ``aired_episode`` under it (``acquire.airing.poll_catalog``) and
+    search) unless its show is over (:func:`undated_aired_by`). Detect's poll writes ``aired_episode``
+    under it (``acquire.airing.poll_catalog``) and
     the completeness reads ``catalogue_episode`` through it when that cache is empty, so the two
     tables cannot answer differently about one show; aired or announced is then decided by the
     air date against today, in ``derive_episode_state``.
@@ -887,11 +927,13 @@ def aired_cache_admits(season: int, air_date: date | None) -> bool:
     Args:
         season: The episode's season number.
         air_date: Its air date, ``None`` when unknown.
+        aired_by: The day its show's undated episodes had aired by; ``None`` when nothing says they have.
+        today: The reference date.
 
     Returns:
         True when the episode is part of the aired catalogue (aired or announced).
     """
-    return season >= 1 and air_date is not None
+    return season >= 1 and (air_date is not None or (aired_by is not None and aired_by <= today))
 
 
 def aired_of_season(rows: Iterable[AiredEpisodeRow], season: int, today: date | None = None) -> list[AiredEpisodeRow]:
