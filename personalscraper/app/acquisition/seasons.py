@@ -48,7 +48,6 @@ from personalscraper.acquire.events import (
 )
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.app.accounts.authorise import requires
-from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.completeness import OwnershipReader
 from personalscraper.app.acquisition.follow_repository import FollowAmbiguous, FollowRepository
 from personalscraper.app.acquisition.follows import account_rights, prime
@@ -60,7 +59,7 @@ from personalscraper.app.acquisition.refusals import (
     refuse_season_unknown,
 )
 from personalscraper.app.acquisition.removed_downloads import Freed, RemovedDownloads
-from personalscraper.app.errors import AppBadRequest, AppNotFound, RefusalCode
+from personalscraper.app.errors import AppBadRequest, AppNotFound, AppRefusal, RefusalCode
 from personalscraper.app.library.catalogue import aired_pairs
 from personalscraper.app.library.listing import held_of, open_reader
 from personalscraper.app.tunnels.on_its_way import Coming, brought
@@ -472,14 +471,19 @@ class SeasonAsk:
         if follow is None:
             return frozenset()  # no row, no torrent
         # A REMOVED FOLLOW IS ANYONE'S TO ASK AGAIN: the ask revives its row, its torrents with it.
-        if (
+        theirs = (
             follow.removed_at is None
             and follow.scope is Scope.FOLLOW
-            and actor.holds(Right.ACQUISITION_SEE_OTHERS)
             and not actor.is_requester([one.account_id for one in follow.requesters_or_owner(self._owner())])
-        ):
+        )
+        if not theirs:
+            return self._removed.absent(key, int(follow.id), season)
+        if follow.readable_by(actor, self._owner()):
             return frozenset()  # the ask itself refuses it
-        return self._removed.absent(key, int(follow.id), season)
+        try:
+            return self._removed.absent(key, int(follow.id), season)
+        except AppRefusal:
+            return frozenset()  # it joins what stands, and is told nothing of the torrent somebody unseen holds
 
     def _put_back(self, store: AcquireStore, follow_id: FollowId, gone: frozenset[str], season: int) -> Freed:
         """Put back in the queue the season's requests whose torrent is gone (inside the transaction).

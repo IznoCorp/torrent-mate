@@ -417,7 +417,7 @@ def test_a_member_is_named_nobody_else_who_follows(house: dict[str, TestClient])
     """A title shared with an account it does not see: no name in any read, before and after its own pause."""
     [shared] = [one for one in house[MEMBER].get("/acquisition/followed").json() if one["title"] == "Show shared"]
     assert [one["id"] for one in shared["requesters"]] == [MEMBER]
-    paused = house[MEMBER].put("/acquisition/followed/tvdb:9003:show/pause", json={"paused": True})
+    paused = house[MEMBER].put("/acquisition/followed/tvdb:9003/pause", json={"paused": True})
     assert paused.status_code == 200, paused.text
     # AS IF IT WERE ALONE: its pause is the follow's to it, while the others, who read who follows, see it go on.
     assert (paused.json()["paused"], paused.json()["status"]) == (True, "disabled")

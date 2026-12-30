@@ -63,7 +63,7 @@ describe("a follow created from any surface", () => {
   });
 
   it("carries the year of a search result and of a suggestion, never 0", () => {
-    const result = SEARCH_RESULTS.results.find((one) => !one.followed && one.ids !== null)!;
+    const result = SEARCH_RESULTS.results.find((one) => !one.followed && one.ids !== null && !(one.owned && one.kind === "movie"))!;
     const suggestion = SUGGESTIONS[0];
     for (const entry of [result, suggestion]) {
       const follow = create(entry.title, entry.kind === "Film" || entry.kind === "movie" ? "movie" : "show", entry.ids);
