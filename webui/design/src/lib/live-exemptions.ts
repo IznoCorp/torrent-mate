@@ -26,3 +26,20 @@ export const READS_WITHOUT_EVENTS: Readonly<Record<string, string>> = {
   "/api/v1/health": "no screen reads it: the page's update check reads `/build.json`",
   "/api/v1/version": "no screen reads it",
 };
+
+/** Each of those addresses as a cached read spells it, its parameters filled. */
+const EXEMPTED = new RegExp(`^(?:${
+  Object.keys(READS_WITHOUT_EVENTS)
+    .map((address) => address.split(/\{\w+\}/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^/]+"))
+    .join("|")
+})$`);
+
+/**
+ * Whether nothing refreshes a cached read by itself, not even when events were lost.
+ *
+ * @param key Its key, whose first part is its address.
+ * @returns Whether the table above holds it.
+ */
+export function isWithoutEvents(key: readonly unknown[]): boolean {
+  return typeof key[0] === "string" && EXEMPTED.test(key[0]);
+}

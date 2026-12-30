@@ -402,7 +402,7 @@ def told(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     from personalscraper.app.notifications import wiring
 
     calls: list[tuple[str, str]] = []
-    monkeypatch.setattr(wiring, "push_job_failed", lambda _config, _settings, job: calls.append(("failed", job)))
+    monkeypatch.setattr(wiring, "push_job_failed", lambda _c, _s, job, **_cause: calls.append(("failed", job)))
     monkeypatch.setattr(wiring, "rearm_job_failed", lambda _config, job: calls.append(("rearmed", job)))
     return calls
 

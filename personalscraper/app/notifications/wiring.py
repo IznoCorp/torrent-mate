@@ -253,7 +253,7 @@ def push_health_finding(config: Config, settings: Settings, code: str, params: M
         log.warning("push_health_finding_failed", code=code, exc_info=True)
 
 
-def push_job_failed(config: Config, settings: Settings, job: str) -> None:
+def push_job_failed(config: Config, settings: Settings, job: str, *, client_down: bool = False) -> None:
     """Push that a scheduled job failed, and wait for the sends; a job that dies has no event to emit.
 
     Fail-soft: a push that cannot be made is logged, and never changes the job's outcome.
@@ -262,13 +262,14 @@ def push_job_failed(config: Config, settings: Settings, job: str) -> None:
         config: The typed configuration.
         settings: The env-var settings; ``fcm_service_account_file`` names the push's service account.
         job: The job's id, as the schedulers name it.
+        client_down: Whether it failed because the torrent client did not answer.
     """
     try:
         store = build_app_store(config)
         try:
             channel = push_channel_of(store, settings.fcm_service_account_file)
             relay = build_push_relay(config, store, channel)
-            relay.push_job_failed(job)
+            relay.push_job_failed(job, config.torrent.active if client_down else "")
             relay.close()
         finally:
             store.close()

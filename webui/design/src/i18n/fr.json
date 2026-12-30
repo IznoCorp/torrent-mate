@@ -6375,6 +6375,10 @@
         "job": {
           "title": "Tâche planifiée en échec",
           "body": "La tâche « {{job}} » a échoué. Voir Système."
+        },
+        "client_down": {
+          "title": "Tâche planifiée en échec",
+          "body": "La tâche « {{job}} » a échoué : {{service}} n'a pas répondu. Voir Système."
         }
       },
       "disk_full": {

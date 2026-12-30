@@ -6375,6 +6375,10 @@
         "job": {
           "title": "Scheduled job failed",
           "body": "The job “{{job}}” failed. See System."
+        },
+        "client_down": {
+          "title": "Scheduled job failed",
+          "body": "The job “{{job}}” failed: {{service}} did not answer. See System."
         }
       },
       "disk_full": {
