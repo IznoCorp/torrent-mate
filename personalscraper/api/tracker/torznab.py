@@ -34,7 +34,8 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
-from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Final, Self, cast
+from xml.parsers.expat import ExpatError
 
 from personalscraper.api._contracts import ApiError, MediaType, ProviderName
 from personalscraper.api.tracker._base import TrackerResult, parse_download_factor, wrap_parser_drift
@@ -68,6 +69,9 @@ if TYPE_CHECKING:
 #: Deliberately NOT the 103-107 registration codes (this client never registers)
 #: nor the 200-range request errors (those are OUR bug, not the key's).
 _AUTH_ERROR_CODES: frozenset[int] = frozenset({100, 101, 102})
+
+#: The HTTP status a page sent in the feed's place is read as (503, service unavailable).
+_UNAVAILABLE: Final = 503
 
 
 def _as_list(value: Any) -> list[Any]:
@@ -460,10 +464,12 @@ class TorznabClient(TorrentSearchable, CategoryListable):
 
         Raises:
             TrackerAuthError: The indexer answered 401 or 403.
-            ApiError: Any other transport failure, unchanged.
+            ApiError: A web page in the feed's place (:meth:`_not_a_feed`), or any other transport failure, unchanged.
         """
         try:
-            return self._transport.get(path=self._descriptor.api_path, params=params)
+            raw = self._transport.get(path=self._descriptor.api_path, params=params)
+        except ExpatError as exc:
+            raise self._not_a_feed("no XML") from exc
         except ApiError as exc:
             if exc.http_status in AUTH_HTTP_STATUSES:
                 raise TrackerAuthError(
@@ -472,6 +478,27 @@ class TorznabClient(TorrentSearchable, CategoryListable):
                     message=exc.message,
                 ) from exc
             raise
+        if isinstance(raw, dict) and "html" in raw:
+            raise self._not_a_feed("an HTML page")
+        return raw
+
+    def _not_a_feed(self, found: str) -> ApiError:
+        """The failure of an indexer that sent a web page with HTTP 200: its maintenance notice, a login wall.
+
+        It says nothing of what the indexer holds. It bears the status such a page should have had, so that every
+        reader takes it for the outage it is (``failure_kind``: no answer), never for an empty result.
+
+        Args:
+            found: What came in the feed's place.
+
+        Returns:
+            The error to raise.
+        """
+        return ApiError(
+            provider=self.provider_name,
+            http_status=_UNAVAILABLE,
+            message=f"{self._descriptor.display_name} sent {found} in place of its feed",
+        )
 
     def _parse_rss(self, data: dict[str, Any]) -> list[TrackerResult]:
         """Parse the xmltodict-decoded Torznab RSS response."""
@@ -496,7 +523,9 @@ class TorznabClient(TorrentSearchable, CategoryListable):
                 message=message,
             )
 
-        rss = data.get("rss") or {}
+        if "rss" not in data:
+            raise self._not_a_feed(f"<{next(iter(data), '')}>")
+        rss = data["rss"] or {}
         channel = rss.get("channel") or {}
         items = _as_list(channel.get("item"))
         return [self._parse_item(item) for item in items]

@@ -17,9 +17,11 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 from unittest.mock import MagicMock
+from xml.parsers.expat import ExpatError
 
 import pytest
 import requests
+import xmltodict
 
 from personalscraper.api._contracts import ApiError, MediaType, ProviderName
 from personalscraper.api.tracker._base import TrackerResult
@@ -574,3 +576,60 @@ class TestFailSoftContract:
         results = registry.search_candidates("Inception").results
 
         assert [r.provider for r in results] == ["c411"]
+
+
+class TestAWebPageInPlaceOfTheFeed:
+    """A maintenance or a login page served with HTTP 200 is an outage, never « nothing found »."""
+
+    @staticmethod
+    def _outcome(raw: Any) -> tuple[Any, list[tuple[str, str | None]]]:
+        """Search through the registry an indexer whose transport answers *raw*, or raises it."""
+        client = _client(C411_DESCRIPTOR)
+        get = client._transport.get  # type: ignore[attr-defined]
+        if isinstance(raw, Exception):
+            get.side_effect = raw  # type: ignore[attr-defined]
+        else:
+            get.return_value = raw  # type: ignore[attr-defined]
+        told: list[tuple[str, str | None]] = []
+        registry = TrackerRegistry(
+            {"c411": client}, ["c411"], RankingConfig(), on_outcome=lambda name, kind: told.append((name, kind))
+        )
+        return registry.search_candidates("Some Movie", MediaType.MOVIE), told
+
+    @pytest.mark.parametrize(
+        "page",
+        [
+            xmltodict.parse("<html><head><title>Maintenance</title></head><body><p>Back soon</p></body></html>"),
+            {"maintenance": None},
+            ExpatError("mismatched tag: line 1, column 60"),
+        ],
+        ids=["a well formed page", "another document", "a page that is no XML"],
+    )
+    def test_it_does_not_answer(self, page: Any) -> None:
+        """The search is booked as failed, and the tracker as giving no answer, like a 503."""
+        outcome, told = self._outcome(page)
+        assert (outcome.results, outcome.errored_names) == ([], ["c411"])
+        assert told == [("c411", "timeout")]
+
+    @pytest.mark.parametrize("feed", ["<rss><channel/></rss>", "<rss><channel><title>x</title></channel></rss>"])
+    def test_a_real_empty_feed_found_nothing(self, feed: str) -> None:
+        """A feed with no item is an answer: nothing found, nothing failed."""
+        outcome, told = self._outcome(xmltodict.parse(feed))
+        assert (outcome.results, outcome.errored_names, told) == ([], [], [("c411", None)])
+
+    def test_an_error_the_indexer_says_keeps_its_own_handling(self) -> None:
+        """A torznab ``<error>`` is the tracker's answer: up, and refusing."""
+        _, told = self._outcome(xmltodict.parse('<error code="201" description="Incorrect parameter"/>'))
+        assert told == [("c411", "api")]
+
+    @pytest.mark.parametrize("page", [{"html": {"body": "Back soon"}}, ExpatError("syntax error")])
+    def test_the_probe_that_reads_the_categories_is_not_answered_either(self, page: Any) -> None:
+        """What lifts a tracker's outage asks for its categories: a page does not lift it."""
+        client = _client(C411_DESCRIPTOR)
+        if isinstance(page, Exception):
+            client._transport.get.side_effect = page  # type: ignore[attr-defined]
+        else:
+            client._transport.get.return_value = page  # type: ignore[attr-defined]
+        with pytest.raises(ApiError) as caught:
+            client.get_categories()
+        assert caught.value.http_status == 503
