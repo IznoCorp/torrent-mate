@@ -89,7 +89,7 @@ def shared_client(*, progress: float = 1.0) -> MagicMock:
 
 
 class HashOnlyClient:
-    """A client without categories (Transmission's shape): lists hashes and looks torrents up by hash.
+    """A client without categories (another client's shape): lists hashes and looks torrents up by hash.
 
     Attributes:
         by_hashes_calls: The hash sets ``get_by_hashes`` was asked for.

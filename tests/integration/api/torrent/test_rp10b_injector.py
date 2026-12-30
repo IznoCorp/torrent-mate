@@ -8,7 +8,7 @@ properties behaviour with the qbittorrentapi library interface.
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 import qbittorrentapi
@@ -175,14 +175,6 @@ class TestTorrentInjectorProtocol:
         c = QBitClient("localhost", 8081, "admin", "pass")
         c._client = MagicMock()
         assert isinstance(c, TorrentInjector)
-
-    @patch("personalscraper.api.torrent.transmission.transmission_rpc.Client")
-    def test_torrent_injector_not_transmission(self, mock_client_cls: MagicMock) -> None:
-        """isinstance(TransmissionClient, TorrentInjector) is False (ACC-3)."""
-        from personalscraper.api.torrent.transmission import TransmissionClient  # noqa: PLC0415
-
-        t = TransmissionClient("localhost", 9091, "admin", "pass")
-        assert not isinstance(t, TorrentInjector)
 
 
 class TestTorrentItemMapper:

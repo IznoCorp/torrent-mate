@@ -66,20 +66,17 @@ class TorrentItem:
             Used by ``ingest`` to enforce ``config.ingest.min_ratio``.
         save_path: Absolute path to the torrent's save directory on disk
             (default ``""``). Populated by the qBittorrent mapper from the
-            ``save_path`` field in ``torrents/info``, and by the Transmission
-            mapper from ``t.download_dir`` (falling back to ``""`` when the
-            daemon returns no download directory).
+            ``save_path`` field in ``torrents/info``.
         download_path: The folder the client writes the torrent's data to while it is
             incomplete (qBittorrent's incomplete folder, ``download_path`` in
             ``torrents/info``), or ``""`` when the client does not state one (default
-            ``""``). The Transmission mapper leaves it ``""``: its RPC states no
-            per-torrent incomplete location.
+            ``""``).
         completion_on: Unix timestamp of completion, or ``None`` if never
             completed (default ``None``). qBittorrent returns 0 or -1 for
             never-completed — the mapper normalizes values ≤ 0 to ``None``.
         error_code: Why the client reports the torrent as errored, as a closed
-            :class:`TorrentErrorCode` (qBittorrent ``error`` / ``missingFiles`` states;
-            Transmission ``error`` 2 or above), or ``None`` when the torrent is healthy.
+            :class:`TorrentErrorCode` (qBittorrent ``error`` / ``missingFiles`` states), or ``None`` when the
+            torrent is healthy.
             Surfaced so a broken torrent (data vanished on disk, tracker error) is
             VISIBLE (§8) instead of bucketed as a neutral "in client" state. The
             client's own text is logged by the mapper, never carried.
@@ -94,12 +91,10 @@ class TorrentItem:
         eta_seconds: Estimated seconds until completion, or ``None`` when unknown.
         download_speed: Current download speed in bytes per second, or ``None``
             when the client does not serve it (default ``None``). Populated by the
-            qBittorrent mapper from ``dlspeed`` in ``torrents/info``; the
-            Transmission mapper leaves it ``None`` (``rateDownload`` is not in its
-            field set). ``0`` means the torrent is not advancing, which the
-            watcher uses to keep it out of the quiescence gate's count.
+            qBittorrent mapper from ``dlspeed`` in ``torrents/info``. ``0`` means the torrent is
+            not advancing, which the watcher uses to keep it out of the quiescence gate's count.
         seeding_time_s: Seconds the client reports the torrent as really seeded
-            (qBittorrent ``seeding_time``, Transmission ``secondsSeeding``), or
+            (qBittorrent ``seeding_time``), or
             ``None`` when absent or negative. The seed-obligation sweep reads it
             instead of guessing from the completion date.
         uploaded_bytes: Total bytes uploaded for this torrent over its lifetime, as the
@@ -109,7 +104,7 @@ class TorrentItem:
             ``None`` when not served (default ``None``). qBittorrent ``downloaded``.
         upload_speed: Current upload speed in bytes per second, or ``None`` when not
             served (default ``None``); a genuine ``0`` means « not uploading ». qBittorrent
-            ``upspeed``, Transmission ``rateUpload``.
+            ``upspeed``.
         swarm_leechers: The number of incomplete copies (leechers) the tracker reports in
             the swarm, or ``None`` when unknown (default ``None``). qBittorrent
             ``num_incomplete``.
@@ -135,7 +130,7 @@ class TorrentItem:
     error_code: TorrentErrorCode | None = None
     swarm_seeds: int | None = None
     # Estimated seconds until completion, as the client reports it. None when
-    # unknown (qBit sentinel 8640000, Transmission -1/-2, or absent).
+    # unknown (qBit sentinel 8640000, or absent).
     eta_seconds: int | None = None
     # Current download speed in bytes per second, as the client reports it. None
     # when unknown (field not served by the client); a genuine 0 means « not
@@ -464,7 +459,7 @@ def scoped_hashes(client: TorrentLister, scope: ClientScope | None) -> set[str]:
 
     Under a sandbox's scope a client that lists by category (:class:`CategoryLister`,
     qBittorrent) is asked for that category alone, so the request does not carry
-    every hash of the shared client. A client without categories (Transmission)
+    every hash of the shared client. A client without categories
     cannot filter server-side: it keeps the earlier path, listing its hashes and
     looking those torrents up, then keeping the scope's category. Production's
     scope takes that path too: it is every torrent but the sandboxes'.
@@ -519,7 +514,7 @@ def category_refusal(client: object, scope: ClientScope | None, *, check_save_pa
     torrents under the scope's ``download_root``. Fail closed: anything that cannot
     prove it refuses. Nothing is created.
 
-    A client without categories (Transmission) is not asked and keeps its earlier
+    A client without categories is not asked and keeps its earlier
     path. Without a scope the client is not asked either, nor under production's,
     which files under no category.
 
@@ -888,7 +883,7 @@ def parse_torrent_layout(data: bytes) -> TorrentLayout:
 # The historical monolithic ``TorrentClient(Protocol)`` defined here
 # was dropped in favour of the 7 atomic capability protocols hosted in
 # ``personalscraper.api.torrent._contracts``. The factory returns
-# ``QBitClient | TransmissionClient`` directly ; callers type their
+# ``QBitClient`` directly ; callers type their
 # dependency via the atomic protocol they actually consume, and those
 # that need authentication assert ``AuthenticatedClient`` via isinstance
 # (DESIGN §4 — Composition par client). The former composite

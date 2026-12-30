@@ -574,7 +574,7 @@ def _no_torrent_client(request: pytest.FixtureRequest, monkeypatch: pytest.Monke
     """
     if "e2e" in request.path.relative_to(Path(__file__).parent).parts[:1]:
         return
-    for name in ("QBIT_USERNAME", "QBIT_PASSWORD", "TRANSMISSION_USERNAME", "TRANSMISSION_PASSWORD"):
+    for name in ("QBIT_USERNAME", "QBIT_PASSWORD"):
         monkeypatch.setenv(name, "")
 
 

@@ -9,7 +9,7 @@ ranking share one source of truth.
 
 import math
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, Final
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
@@ -408,6 +408,11 @@ class ProductionScope(_StrictModel):
 type ClientScope = TorrentScope | ProductionScope
 
 
+#: The torrent client removed from the code. An overlay may still list it: the entry is inert, told to be deleted
+#: (``loader.collect_warnings``) and offered by no setting; naming it as the active client is refused.
+RETIRED_TORRENT_CLIENT: Final = "transmission"
+
+
 class TorrentClientEntry(_StrictModel):
     """Configuration for a single torrent client.
 
@@ -470,6 +475,24 @@ class TorrentConfig(_StrictModel):
 
     active: str = ""
     clients: dict[str, TorrentClientEntry] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _not_the_retired_client(self) -> "TorrentConfig":
+        """Refuse the removed client as the active one, saying what to set instead.
+
+        Returns:
+            The section, unchanged.
+
+        Raises:
+            ValueError: ``active`` names the removed client.
+        """
+        if self.active == RETIRED_TORRENT_CLIENT:
+            raise refused_value(
+                "client_removed",
+                'torrent.active: Transmission was removed; set torrent.active to "qbittorrent" and delete '
+                "torrent.clients.transmission",
+            )
+        return self
 
     def active_scope(self) -> ClientScope | None:
         """Return the scope of the active client.

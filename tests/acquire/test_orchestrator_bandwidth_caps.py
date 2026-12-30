@@ -115,7 +115,7 @@ def _make_result() -> TrackerResult:
 def _make_grab_orchestrator(torrent_client: object, bw: BandwidthConfig) -> GrabOrchestrator:
     """Build a GrabOrchestrator whose search chain yields one takeable candidate.
 
-    Mirrors the fixture of ``test_grab_transmission_add.py``: mocked registry
+    Mirrors the fixture of ``test_orchestrator.py``: mocked registry
     returning a single-result SearchOutcome + fresh transports, real EventBus.
 
     Args:

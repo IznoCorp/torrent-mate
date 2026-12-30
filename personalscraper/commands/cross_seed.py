@@ -84,7 +84,7 @@ def cross_seed(
 
     Raises:
         typer.Exit: Exit code 1 when no compatible torrent client is
-            configured (e.g. Transmission which lacks ``TorrentInjector``).
+            configured (a client which lacks ``TorrentInjector``).
         typer.Exit: Exit code 2 when invoked with both ``--sweep`` and
             ``--hash``, or with neither.
     """

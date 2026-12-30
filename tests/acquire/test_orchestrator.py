@@ -214,7 +214,7 @@ def test_grab_happy_path_returns_success_outcome_with_exact_payload() -> None:
 
     # add() was called exactly once carrying the provider tag ATOMICALLY, with
     # category=None (open item #8 FINAL: the tag rides the single add call — the
-    # Transmission "" sentinel / qBit native tags — instead of a separate
+    # qBit native tags — instead of a separate
     # add_tags step).
     assert torrent_client is not None
     torrent_client.add.assert_called_once()

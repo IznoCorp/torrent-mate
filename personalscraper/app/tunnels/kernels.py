@@ -120,7 +120,6 @@ if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import AttemptOutcome, ProviderExhaustedEvent, ProviderRegistry
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.api.torrent.qbittorrent import QBitClient
-    from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.app.tunnels.decisions import DecisionRecords, OperatorChoice
     from personalscraper.app.tunnels.steps import RungKernel, RungKernels
     from personalscraper.conf.models.config import Config
@@ -343,7 +342,7 @@ class EngineKernels:
     settings: Settings
     event_bus: EventBus
     registry: ProviderRegistry
-    torrent_client: QBitClient | TransmissionClient | None
+    torrent_client: QBitClient | None
     acquire: AcquireContext | None
     filings: FilingRecords | None = None
     mounted: Callable[[str], bool] = field(default=is_mounted)
@@ -715,7 +714,7 @@ class EngineKernels:
             step_reason=_ingest_step_reason(outcome, context.tally.report.reasons),
         )
 
-    def _not_completed(self, client: QBitClient | TransmissionClient, tunnel: Tunnel) -> NoReturn:
+    def _not_completed(self, client: QBitClient, tunnel: Tunnel) -> NoReturn:
         """End or refuse an ingest whose torrent the client does not list as completed.
 
         Args:
@@ -754,7 +753,7 @@ class EngineKernels:
             details["client_refusal"] = "banned" if error.http_status == _ADDRESS_BANNED else "login"
         return RungBlocked(BlockReason.CLIENT_UNREACHABLE, details, f"client unreachable: {error}")
 
-    def _raise_removed(self, client: QBitClient | TransmissionClient, tunnel: Tunnel) -> None:
+    def _raise_removed(self, client: QBitClient, tunnel: Tunnel) -> None:
         """Close on a torrent the client holds nowhere, whatever its category: it was removed.
 
         A medium the library owns by its provider ids ends the tunnel ``done`` instead, with no

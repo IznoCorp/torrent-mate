@@ -32,7 +32,6 @@ if TYPE_CHECKING:
     from personalscraper.acquire.service import AcquisitionService
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.torrent.qbittorrent import QBitClient
-    from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.api.tracker._registry import OutcomeCallback
     from personalscraper.api.transport._policy import CircuitPolicy
     from personalscraper.conf.models.api_config import TrackerEconomyConfig
@@ -279,7 +278,7 @@ def build_acquire_context(
     *,
     event_bus: EventBus,
     cb_policy: CircuitPolicy,
-    torrent_client: QBitClient | TransmissionClient | None = None,
+    torrent_client: QBitClient | None = None,
     ownership: OwnershipChecker | None = None,
     store: ConcreteAcquireStore | None = None,
     health: Callable[[str], bool] | None = None,
@@ -463,8 +462,8 @@ def build_acquire_context(
         grab = GrabCore(service=service, orchestrator=orchestrator)
 
     # CrossSeedService: cross-seed orchestration handle.  Built ONLY when the
-    # torrent_client satisfies ALL four required capabilities.  Transmission
-    # lacks TorrentInjector → cross_seed stays None (logged at debug).  The
+    # torrent_client satisfies ALL four required capabilities.  A client
+    # that lacks TorrentInjector leaves cross_seed None (logged at debug).  The
     # service holds no closeable resources of its own — its torrent client,
     # store, and registry are all borrowed from this context.
     cross_seed: CrossSeedService | None = None

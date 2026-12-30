@@ -93,7 +93,7 @@ class DownloadState(StrEnum):
     ERRORED = "errored"
 
 
-#: Raw qBittorrent / Transmission states (lower-cased) → :class:`DownloadState`; v0's table
+#: Raw client states (lower-cased) → :class:`DownloadState`; v0's table
 #: (``web/acquisition/downloads.py``), duplicated: v1 never imports ``web/``.
 _STATES: Final = {
     "downloading": DownloadState.DOWNLOADING,
