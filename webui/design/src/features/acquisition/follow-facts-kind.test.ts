@@ -137,3 +137,22 @@ describe("the stage of a one-off acquisition whose releases all failed the profi
     expect(facts?.stage).toContain(i18next.t("surfaces.ladder.foundNothing"));
   });
 });
+
+// The panel's « Abandonner » follows it: a folder set aside where the files are not the application's was moved.
+describe("whether giving up a card moves its folder", () => {
+  const stray = (fields: object) => ({
+    ...dropped(null), journeyId: "journey-41", failedStep: "clean",
+    failedReason: { code: "step.not_a_medium", params: { name: RELEASE, directory: "098-AUTRES" } },
+    ladder: [{ rung: "scraped", state: "blocked", reason: "step_error", at: null }], ...fields,
+  }) as unknown as QueueCard;
+  const factsOf = (card: QueueCard) => followFacts({ title: RELEASE, own: () => true, card } as never, cacheOf(card));
+
+  it("moves nothing for what is neither a film nor a show", () => {
+    expect(factsOf(stray({}))?.abandonedInPlace).toBe(true);
+  });
+
+  it("sets aside a release a request brought, and any other step in error", () => {
+    expect(factsOf(stray({ acquisitionId: "wanted-7" }))?.abandonedInPlace).toBe(false);
+    expect(factsOf(stray({ failedReason: { code: "step.verify.blocked", params: {} } }))?.abandonedInPlace).toBe(false);
+  });
+});

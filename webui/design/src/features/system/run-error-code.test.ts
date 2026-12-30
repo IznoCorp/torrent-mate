@@ -39,6 +39,7 @@ const CODES: Record<Exclude<Code, typeof HEALTH>, Record<string, string | number
   library_folder_taken: { folder: "Heat (1995)" },
   question_unwritten: {},
   folder_lost: { folder: "Heat (1995)" },
+  not_a_medium: { name: "Rally Masters", directory: "098-AUTRES", movies: "001-MOVIES", shows: "002-TVSHOWS" },
   enforce_failed: { problems: "step.enforce.sanitize_failed" },
   verify_blocked: { status: "blocked", checks: "no_empty_dirs" },
   verify_blocked_at_dispatch: { status: "blocked", checks: "no_empty_dirs" },

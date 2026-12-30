@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 from personalscraper.conf.models.config import Config
-from personalscraper.conf.staging import ensure_staging_tree, find_ingest_dir, staging_path
+from personalscraper.conf.staging import ensure_staging_tree, find_ingest_dir, media_folder_names, staging_path
 from personalscraper.config import Settings
 from personalscraper.core.app_context import AppContext
 from personalscraper.core.event_bus import current_correlation_id, current_pipeline_run_uid
@@ -249,7 +249,11 @@ class Pipeline:
         roots: list[SweepRoot] = [
             SweepRoot(disk_config.path, RootKind.MEDIA_TREE, DryRunPolicy.REPORT) for disk_config in self.config.disks
         ]
-        roots.append(SweepRoot(self.config.paths.staging_dir, RootKind.MEDIA_TREE, DryRunPolicy.SKIP))
+        roots.append(
+            SweepRoot(
+                self.config.paths.staging_dir, RootKind.MEDIA_TREE, DryRunPolicy.SKIP, media_folder_names(self.config)
+            )
+        )
         roots.append(SweepRoot(staging_path(self.config, find_ingest_dir(self.config)), RootKind.INGEST_DIR))
         roots.append(SweepRoot(lockout_path, RootKind.LOCKOUT_FILE))
 
