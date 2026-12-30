@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from personalscraper.app.jobs.base import JobResult, repeat_events
+from personalscraper.core.closing import close_each
 from personalscraper.core.event_bus import EventBus
 
 if TYPE_CHECKING:
@@ -74,8 +75,7 @@ def run(
         if not dry_run:
             conn.commit()
     finally:
-        push_relay.close()
-        conn.close()
+        close_each(push_relay.close, conn.close)
 
     counts = {
         "items_scanned": stats.items_scanned,

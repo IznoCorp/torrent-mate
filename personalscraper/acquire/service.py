@@ -172,6 +172,7 @@ class SearchRunSummary:
         waiting: Items the search concluded on with nothing takeable YET → stay
             ``'pending'`` with a ``found=0`` verdict recorded.
         waiting_tried: Those of them that found nothing but releases already tried, which are not taken again.
+        waiting_removed: Those of them that found nothing but releases somebody removed, which are not either.
         unverified: Items whose search did NOT conclude (outage / open circuit /
             dead swarm) → stay ``'pending'`` with ``found=NULL``. Never counted
             as waiting: we do not know that there is nothing.
@@ -188,6 +189,7 @@ class SearchRunSummary:
     available: int = 0
     waiting: int = 0
     waiting_tried: int = 0
+    waiting_removed: int = 0
     unverified: int = 0
     unverified_causes: Mapping[UnreadCause, int] = field(default_factory=dict)
     abandoned: int = 0
@@ -322,6 +324,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         self._grab_run_uid: str | None = None
         self._unread_causes: Counter[UnreadCause] = Counter()  # per-search-pass (run_search)
         self._only_tried = 0  # idem
+        self._only_removed = 0  # idem
         self._auth_signalled = False  # per-search-pass TrackerAuthFailed latch (run_search)
 
     def run(
@@ -779,6 +782,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         self._auth_signalled = False
         self._unread_causes = Counter()
         self._only_tried = 0
+        self._only_removed = 0
 
         # D1 — per-PASS memo bounding the starvation season probe to ONE extra
         # tracker query per (follow, season). Ten starved siblings of the same
@@ -856,6 +860,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             absorbed=absorbed,
             unverified_causes=dict(self._unread_causes),
             waiting_tried=self._only_tried,
+            waiting_removed=self._only_removed,
         )
 
     def _split_rows(self, season: WantedItem, queue: list[WantedItem], *, limit: int | None) -> list[WantedItem]:

@@ -27,6 +27,7 @@ from personalscraper.app.supervisor.model import (
 from personalscraper.app.tunnels.plex import ConfirmedMatches
 from personalscraper.conf.plex_scope import library_settings
 from personalscraper.core.app_store import ensure_app_schema
+from personalscraper.core.closing import close_each
 from personalscraper.core.sqlite import SqliteMigrationError
 from personalscraper.i18n import t
 from personalscraper.indexer.db import (
@@ -404,19 +405,25 @@ def execute_run(
         if report.has_errors():
             return 1
     finally:
-        push_relay.close()
-        # Dead-man's-switch: ping_fail on any non-clean exit (TrailerStepFailed, unexpected
-        # exception, a non-zero return due to report errors). HealthcheckClient is itself fail-soft
-        # so an unreachable hc-ping.com will not abort the caller's lock release.
-        if healthcheck is not None:
+
+        def ping() -> None:
+            """Tell the dead-man's switch how the run ended.
+
+            A failure on any non-clean exit (TrailerStepFailed, an unexpected exception, a non-zero return due to
+            report errors). HealthcheckClient is itself fail-soft, so an unreachable hc-ping.com will not abort the
+            caller's lock release.
+            """
+            if healthcheck is None:
+                return
             if pipeline_outcome == "success":
                 healthcheck.ping_success()
             else:
                 healthcheck.ping_fail()
+
         # The run context is per invocation: structlog contextvars outlive the command
         # in a long-lived process (a worker, the watcher), so ``run_id`` is taken off
         # here rather than left on every later record. A no-op if it was never bound.
-        structlog.contextvars.unbind_contextvars("run_id")
+        close_each(push_relay.close, ping, lambda: structlog.contextvars.unbind_contextvars("run_id"))
     return 0
 
 

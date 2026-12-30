@@ -297,6 +297,7 @@ def library_scan(
     from personalscraper import cli_helpers  # noqa: PLC0415
     from personalscraper.app.composition import build_app_context  # noqa: PLC0415
     from personalscraper.app.notifications.wiring import AttachedRelay, attach_push_relay  # noqa: PLC0415
+    from personalscraper.core.closing import close_each  # noqa: PLC0415
     from personalscraper.core.event_bus import current_correlation_id  # noqa: PLC0415
     from personalscraper.indexer.cli import library_index_command  # noqa: PLC0415
 
@@ -332,8 +333,7 @@ def library_scan(
             event_bus=event_bus,
         )
     finally:
-        push_relay.close()
-        current_correlation_id.reset(token)
+        close_each(push_relay.close, lambda: current_correlation_id.reset(token))
     if rc != 0:
         raise typer.Exit(rc)
 

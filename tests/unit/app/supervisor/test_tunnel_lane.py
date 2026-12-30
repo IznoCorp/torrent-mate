@@ -643,6 +643,29 @@ class TestATunnelWorkerThatEnds:
         assert launcher.started == [uid]
 
 
+class TestARelaunchWhileItsWorkerCloses:
+    """« Relancer » tapped as the block shows, its worker not gone yet."""
+
+    def test_it_runs_once_as_soon_as_that_worker_is_gone(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """Not started over the tunnel's lock, not lost with the first request, not run twice for two taps."""
+        first = _ask_tunnel(store, clock, "tunnel-0")
+        supervisor = _supervisor(store, tunnels_on, launcher, clock)
+        supervisor.tick_admission()
+        _tunnel_on(store, "tunnel-0", TunnelState.BLOCKED)
+        service = TunnelService(store=store, event_bus=EventBus(), clock=clock)
+        taps = {service.requeue(_ADMIN, TunnelId("tunnel-0")).uid for _ in range(2)}
+
+        supervisor.tick_admission()
+        assert launcher.started == [first], "started while the first worker still holds the tunnel"
+        launcher.exit(first, 0)
+        supervisor.tick_admission()
+
+        assert launcher.started == [first, *taps] and len(taps) == 1
+        assert _state(store, first)[:2] == (RequestState.SETTLED, Settlement.SUCCESS)
+
+
 class TestATunnelWorkerThatNeverStarts:
     """A worker that ends by itself before its work: tried again for an hour, then said, never a queue left for good."""
 

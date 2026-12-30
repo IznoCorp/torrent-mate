@@ -127,6 +127,14 @@ describe("« chercher maintenant »", () => {
     expect(said.at(-1)).toContain(i18next.t("verbs.acquisition.searchOnlyTried", { title: "Lucky", count: 1 }));
   });
 
+  it("says of a search that found only a release whose download was removed that it was", async () => {
+    answer = { queued: true, runUid: "run-1" };
+    counts = { available: 0, waiting: 1, waiting_removed: 1, unverified: 0 };
+    await search();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(said.at(-1)).toContain(i18next.t("verbs.acquisition.searchOnlyRemoved", { title: "Lucky", count: 1 }));
+  });
+
   // THE PAGE LOADED AGAIN meanwhile, its result came with nobody told.
   it("says, once, what a search asked for before the page was loaded came to", async () => {
     answer = { queued: true, runUid: "run-1" };

@@ -20,6 +20,7 @@ import pytest
 from personalscraper.acquire.domain import WantedItem
 from personalscraper.acquire.events import SeasonAbsorbedEpisodes, WantedEnqueued
 from personalscraper.acquire.orchestrator import GrabOrchestrator, SearchVerdict
+from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.tracker._base import TrackerResult
@@ -176,6 +177,24 @@ def test_search_pass_records_available_verdict(store: ConcreteAcquireStore) -> N
     assert item.last_search_found == 5, (
         f"found must equal the count passed by the orchestrator; got {item.last_search_found}"
     )
+
+
+def test_search_pass_counts_what_somebody_removed_apart_from_what_failed(store: ConcreteAcquireStore) -> None:
+    """The run says how many searches found nothing but a removed release, and how many one that failed too."""
+    seeded(store)
+    counted = []
+    for causes in ({RefusalCause.REMOVED: 1}, {RefusalCause.REMOVED: 1, RefusalCause.TRIED: 1}):
+        for row in store.wanted.list_pending():
+            store.wanted.set_status(row.id, "done")  # type: ignore[arg-type]
+        store.wanted.add(_pending_item())
+        orch = MagicMock(spec=GrabOrchestrator)
+        orch.search.return_value = SearchVerdict(
+            disposition="not_found", outcome="all_filtered", found=0, raw_count=sum(causes.values()), refusals=causes
+        )
+        summary = _service(store, orch).run_search()
+        counted.append((summary.waiting, summary.waiting_removed, summary.waiting_tried))
+
+    assert counted == [(1, 1, 0), (1, 0, 1)]
 
 
 def test_search_pass_works_without_torrent_client(store: ConcreteAcquireStore) -> None:

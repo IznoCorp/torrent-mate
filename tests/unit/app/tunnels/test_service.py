@@ -27,10 +27,12 @@ from personalscraper.app.supervisor.model import (
     TunnelAction,
     TunnelJob,
 )
+from personalscraper.app.tunnels.blocks import DETAIL_STEP_REASON, step_reason_json
 from personalscraper.app.tunnels.model import BlockReason, IllegalMove, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.service import TunnelNotFound, TunnelService
 from personalscraper.app.tunnels.typed_year import typed_year, year_details
 from personalscraper.core.event_bus import EventBus
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 _SYSTEM = Actor.system(
     InstanceCeiling(forbidden=frozenset(), read_only=False), account_id=AccountId("account-admin"), name="admin"
@@ -391,6 +393,37 @@ class TestARescrapeOverAnOpenRequest:
 
         assert again.joined and again.uid == rescraped.uid
         assert _jobs(store) == [(RequestState.QUEUED, TunnelJob(TunnelAction.RESCRAPE, "tunnel-1"))]
+
+
+class TestARelaunchWhileTheWorkerThatBlockedCloses:
+    """The block shows about two seconds before its request settles: a relaunch then is a run of its own."""
+
+    def test_it_is_queued_behind_and_a_second_tap_joins_it(self, service: TunnelService, store: AppStore) -> None:
+        """Joined to the request that is ending, it would settle with it and nothing would run."""
+        ended = service.start(_SYSTEM, _tunnel())
+        _admit(store, ended.uid)
+        _blocked(store, Rung.DISPATCH)
+        pilot = _pilot("account-own", Right.ACQUISITION_PILOT_OWN)
+
+        asked = service.requeue(pilot, TunnelId("tunnel-1"))
+        again = service.requeue(pilot, TunnelId("tunnel-1"))
+
+        assert not asked.joined and asked.uid != ended.uid
+        assert again.joined and again.uid == asked.uid
+        assert [state for state, _ in _jobs(store)] == [RequestState.QUEUED, RequestState.RUNNING]
+
+    def test_a_year_typed_then_runs_too(self, service: TunnelService, store: AppStore) -> None:
+        """The other answers that lift a block follow the same rule."""
+        ended = service.start(_SYSTEM, _tunnel())
+        _admit(store, ended.uid)
+        tunnel = _blocked(store, Rung.VERIFY)
+        reason = StepReason(StepReasonCode.VERIFY_BLOCKED, {"name": "X", "checks": [], "missing": "year"})
+        tunnel.block_details = {**tunnel.block_details, DETAIL_STEP_REASON: step_reason_json(reason)}
+        store.tunnels.save(tunnel)
+
+        asked = service.set_year(_pilot("account-own", Right.ACQUISITION_PILOT_OWN), TunnelId("tunnel-1"), 1950)
+
+        assert not asked.joined and _state_of(store, asked.uid) is RequestState.QUEUED
 
 
 def test_a_year_is_corrected_on_no_journey_of_another(store: AppStore, service: TunnelService) -> None:
