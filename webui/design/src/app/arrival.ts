@@ -31,6 +31,8 @@ const INITIAL_STATE = {
      rather than refused. */
   /* Maintenance: which rubric is open. */
   maintTopic: null,
+  /* Système: which section is open; its index where none is. */
+  sysSection: "",
   /* Shows the SIMULATED fault on Système. Everything on this machine is green,
      and a screen that can only be green cannot be judged. */
   fault: false,

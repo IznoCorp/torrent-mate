@@ -166,14 +166,13 @@ moves to v1 on his word, once these are delivered:
 ### What is left before the switchover
 
 What the session still finishes before it proposes the switchover to him. His own
-conditions are the four above; items 1 to 4 are of the groups he ordered after the switchover (below),
+conditions are the four above; items 1 to 3 are of the groups he ordered after the switchover (below),
 built ahead of it.
 
 1. The correction of an episode file that belongs to another show.
-2. The Système index page.
-3. The Plex watchlist.
-4. The 22 duplicate groups of production's library.
-5. The rehearsal of the switchover on a copy of production's data, replayed on the commit that will be
+2. The Plex watchlist.
+3. The 22 duplicate groups of production's library.
+4. The rehearsal of the switchover on a copy of production's data, replayed on the commit that will be
    deployed. It checks that each of production's open seeding obligations reaches v1 with its library
    folder: v0's own rows hold no path, the take-over fills it from the provenance
    (`app/reprise/plan.py::_with_folders`), and that was tested, not yet run on those rows
@@ -202,7 +201,7 @@ He ticked the four groups; none is dropped (detail in § 5):
 - **C** — cross-seed on a second tracker and the publication on c411 played for real, then the
   download-to-seed class once measured.
 - **D** — finishing: the scroll index and the queue of off-catalogue episodes are delivered
-  (torrent-mate#1596, torrent-mate#1595, torrent-mate#1606). Owed: the Système index page, the 22 duplicate
+  (torrent-mate#1596, torrent-mate#1595, torrent-mate#1606). Owed: the 22 duplicate
   groups, the Plex watchlist, the correction of an off-catalogue episode to another show.
 
 ## 5. Asked by the operator, not yet delivered
@@ -375,8 +374,6 @@ are still open.
 
 ### After the switchover — D: finishing
 
-- **Système as an index page**, like a phone's settings: one line per section with its badge, each
-  opening its page. Missing: the page; the split of the sections is his to give.
 - **The correction of an off-catalogue episode to another show**: the queue is built (Maintenance,
   « Épisodes hors catalogue »: the list, « C'est juste », the renaming within the show and its undo);
   missing: a file that belongs to another show, which asks two folders, two locks, one disk and a

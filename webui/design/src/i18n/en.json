@@ -1487,6 +1487,7 @@
       }
     },
     "system": {
+      "noActs": "No action waiting.",
       "errorSubject": "the machine's state",
       "attention": "To look at",
       "services": "Services",
