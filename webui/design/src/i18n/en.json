@@ -1597,8 +1597,7 @@
       "watchEffect": {
         "any": "On demand, it searches for and grabs at once what it has just detected, within your limits: maximum size, freeleech, quality and language.",
         "own": "On demand, it looks at your follows only, then searches for and grabs at once what it has just detected, within your limits: maximum size, freeleech, quality and language.",
-        "detects": "On demand, it only detects: the search and the grab happen at the next automatic passes.",
-        "refused": "Your account may not ask for this check."
+        "detects": "On demand, it only detects: the search and the grab happen at the next automatic passes."
       },
       "watchShowsUnread_one": "{{count}} show could not be checked: its catalogue answered only in part, it will be at the next check.",
       "watchShowsUnread_other": "{{count}} shows could not be checked: their catalogue answered only in part, they will be at the next check.",
@@ -2701,8 +2700,6 @@
       "role": "Role",
       "roleSub": "only one per account; its rights are yours",
       "can": "What this account can do",
-      "cannot": "What it cannot do",
-      "forbiddenHere": "forbidden on this instance, for every account",
       "held": "held",
       "noRight": "No right: this role opens nothing here.",
       "language": {
@@ -2770,7 +2767,7 @@
         },
         "local": {
           "value": "Password",
-          "line": "Local account: your e-mail address is not a user of the Plex server. Your password is changed below."
+          "line": "Local account: your e-mail address is not a user of the Plex server. Your password is changed below. If this address joins the Plex server, you will sign in with Plex and this password will no longer work."
         }
       },
       "password": {
@@ -2817,7 +2814,6 @@
         "choose": "Choose what goes",
         "act_one": "Delete {{count}} folder · {{size}}",
         "act_other": "Delete {{count}} folders · {{size}}",
-        "noRight": "Your account may read the quarantine, not empty it.",
         "deleting_one": "Deleting “{{title}}”…",
         "deleting_other": "Deleting {{count}} folders…",
         "done_one": "“{{title}}” deleted from the quarantine: {{size}} freed.",
@@ -3444,7 +3440,6 @@
         "done": "Temporary password saved: pass it on to {{name}}, who will change it in their Profile.",
         "unknown": "The page was left while {{name}}'s provisional password was being sent: nothing tells whether it was saved. Set one again before you pass it on.",
         "refused": "The reset was refused.",
-        "adminOnly": "Only an Admin resets a password. Everyone changes their own in their Profile.",
         "own": "Your own password is changed in your Profile, with the current one."
       },
       "access": {
@@ -4707,7 +4702,6 @@
       "runForRealMention": "after the dry run",
       "real": {
         "instance": "This instance forbids deleting from the library, for every account: the command only runs dry here.",
-        "right": "Your role does not hold the right to delete from the library: you only run it dry.",
         "reading": "Looking for the last dry run…",
         "unreadable": "The history cannot be read: there is no telling whether a dry run succeeded.",
         "noTrial": "No dry run of this command has succeeded: run it dry first.",
@@ -5748,8 +5742,6 @@
     "airedOn": "Aired on {{date}}"
   },
   "access": {
-    "reservedTitle": "{{page}} — reserved.",
-    "reservedBody": "This account is not allowed to {{right}}.",
     "rights": {
       "library": {
         "read": "view the library",

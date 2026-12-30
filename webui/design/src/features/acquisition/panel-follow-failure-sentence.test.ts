@@ -23,7 +23,7 @@ vi.mock("./follow-facts", async (importOriginal) => ({
 function stopped(...failures: string[]): FollowFacts {
   return {
     follow: { title: "An Invented Film", kind: "movie", status: "pending", year: 2026, requesters: undefined, ids: null, poster: null } as never,
-    seasons: [], seasonsPending: false, catalogue: null, isFilm: true, incomplete: false, isFollowed: false, inLibrary: false,
+    seasons: [], seasonsPending: false, catalogue: null, isFilm: true, statusKnown: true, incomplete: false, isFollowed: false, inLibrary: false,
     stage: null, toTake: false, toResolve: false, plexMatch: false, tunnelError: true, failures, closure: null,
     setAside: false, hasSheet: false, journeyId: "tunnel-9", closureJourneyId: null, followKey: null, takeAcquisitionId: null,
   } as unknown as FollowFacts;

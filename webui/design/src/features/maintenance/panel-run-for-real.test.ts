@@ -35,7 +35,7 @@ describe.each(["fr", "en"])("in %s", (language) => {
   const words = (key: string) => i18next.t(`panels.maintenance.real.${key}`);
   const mention = () => i18next.t("panels.maintenance.runForRealMention");
 
-  it.each(["noTrial", "right", "instance", "reading", "unreadable"] as const)("%s: closed, and says why", async (kind) => {
+  it.each(["noTrial", "instance", "reading", "unreadable"] as const)("%s: closed, and says why", async (kind) => {
     await i18next.changeLanguage(language);
     const html = drawn({ kind });
     expect(pressable(html)).toBe(false);

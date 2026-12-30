@@ -85,4 +85,10 @@ registerProducer(JOURNEYS, {
       ...(named === null ? [] : [mediaSheetQuery(named.provider, named.id, named.kind)])];
   },
   holds: (subject, cache) => targetOfSubject(subject, undefined, cache) !== null,
+  // THE JOURNEYS IT LISTS: its medium stays known by its sheet after they are hidden.
+  names: (subject, cache) => {
+    const queue = cache.held<AcquisitionQueue>(currentQueueQuery().queryKey);
+    const target = targetOf(subject, cache);
+    return queue !== undefined && target !== null && journeysOf(queue, target, target.own).cards.length > 0 ? subject : null;
+  },
 });

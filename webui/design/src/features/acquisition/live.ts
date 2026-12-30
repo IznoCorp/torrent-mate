@@ -20,6 +20,8 @@ const JOURNEY_KEY = ["/api/v1/acquisition/journeys"];
     changes the staging of whichever dataset is being read, and a key naming one
     scenario would leave the other stale until the process ended. */
 const STAGING_KEY = ["/api/v1/staging/media"];
+/** The releases of a medium, its picker's. The title follows in the key. */
+const RELEASES_KEY = ["/api/v1/acquisition/releases"];
 /** The search's cadence and its next pass. */
 const STATUS_KEY = ["/api/v1/acquisition/status"];
 /** The address of the decisions the scrape could not make alone. */
@@ -29,7 +31,8 @@ const DECISIONS_KEY = ["/api/v1/decisions/"];
 export const acquisitionLiveRules: readonly LiveRule[] = [
   {
     types: ["AccountRightsChanged"],
-    keys: [QUEUE_KEY, STAGING_KEY, DECISIONS_KEY, JOURNEY_KEY, FOLLOWED_KEY, SUGGESTIONS_KEY, RULES_KEY],
+    keys: [QUEUE_KEY, STAGING_KEY, DECISIONS_KEY, JOURNEY_KEY, FOLLOWED_KEY, SUGGESTIONS_KEY, RULES_KEY,
+      RELEASES_KEY],
     forgets: true,
     because:
       "each of these answers what the reader's rights let it see: given « see everyone's », the others' cards were "

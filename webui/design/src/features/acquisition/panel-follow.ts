@@ -366,7 +366,8 @@ function followPanel(
     // AND « INTROUVABLE » in the tone its card's chip wears: one chip, one variant.
     // A LIBRARY FOLDER WEARS NO STATUS: its row serves none (the auditor's round 2 on torrent-mate#1416, point 5).
     // A DOWNLOAD THE TRIAGE LEAVES ALONE wears the same neutral tone: nothing is under way for it.
-    puce: target.libraryFolder !== undefined ? null : [facts.ended || facts.triageWait != null ? CLOSED_TONE
+    // NOR A MEDIUM NOTHING SAYS ANYTHING OF: neither followed, nor on its way, nor held, it wore « Acquis ».
+    puce: target.libraryFolder !== undefined || !facts.statusKnown ? null : [facts.ended || facts.triageWait != null ? CLOSED_TONE
       : facts.plexNotFound && facts.stage !== null ? AWAITING_ANSWER_TONE : STATUS_TONE[shownStatus(follow)],
       // A FOLLOW'S JOURNEY HELD UP IS NOT « en cours »: the chip says what holds it, over the sentence below.
       facts.stage ?? (facts.heldUp !== null && follow.status === "acquiring"
@@ -733,18 +734,30 @@ function namedByTitle(title: string, cache: PanelCache): MediumTarget {
   return card !== undefined && card.ids == null ? { ...target, identity: { ids: null, kind: card.kind ?? "" } } : target;
 }
 
+/**
+ * The target a medium's subject names, its follow with it.
+ *
+ * Args:
+ *     subject: The medium, by its kind and provider id, or by its title where nothing identifies it.
+ *     cache: What the query cache holds.
+ *
+ * Returns:
+ *     The target, or null where nothing held says the medium.
+ */
+function mediumTarget(subject: string, cache: PanelCache): MediumTarget | null {
+  return mediumOfSubject(subject) === null
+    ? namedByTitle(subject, cache)
+    : targetOfSubject(subject, cache.held<Follow[]>(followsQuery().queryKey), cache);
+}
+
 registerProducer("media", {
   followsEvents: true,
-  alsoReads: (subject, cache) => seasonReads(mediumOfSubject(subject) === null
-    ? namedByTitle(subject, cache)
-    : targetOfSubject(subject, cache.held<Follow[]>(followsQuery().queryKey), cache), cache),
+  alsoReads: (subject, cache) => seasonReads(mediumTarget(subject, cache), cache),
   // A MEDIUM NAMED BY ITS KIND AND PROVIDER ID (`lib/medium-address.ts`) — a library card, a follows tile — and,
   // where a card serves no id at all, by its title. ITS ADDRESS IS ITS FOLLOW'S where it shows a served follow,
   // else its medium's: a reload reopens exactly what was drawn.
   produce: (subject, cache) => {
-    const target = mediumOfSubject(subject) === null
-      ? namedByTitle(subject, cache)
-      : targetOfSubject(subject, cache.held<Follow[]>(followsQuery().queryKey), cache);
+    const target = mediumTarget(subject, cache);
     return target === null ? null : followPanel(
       (facts) => {
         const key = facts.isFollowed ? followKeyOf(facts.follow) : null;
@@ -774,4 +787,11 @@ registerProducer("media", {
   },
   // HELD ONCE A LIST OR ITS SHEET SAYS IT, for an address of ids; a title is held by no address (ruling).
   holds: (subject, cache) => targetOfSubject(subject, undefined, cache) !== null,
+  // THE FOLLOW IT DRAWS, OR THE CARD: the medium itself stays known after them, by the library or its sheet.
+  names: (subject, cache) => {
+    const target = mediumTarget(subject, cache);
+    if (target === null) return null;
+    const follow = followOf(target, cache.held<Follow[]>(followsQuery().queryKey) ?? []);
+    return follow !== undefined ? followKeyOf(follow) ?? follow.title : heldCardWhere(cache.held, target.own)?.title ?? null;
+  },
 });
