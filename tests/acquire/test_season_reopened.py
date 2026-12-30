@@ -216,3 +216,13 @@ def test_a_pack_seen_by_its_name_alone_does_not_reopen_the_season(store: Concret
     _search(store, _Trackers(episode=seen))
 
     assert store.wanted.get(season_id).status == "fallback_episodes"  # type: ignore[union-attr]
+
+
+def test_a_season_with_an_episode_set_aside_by_hand_stays_split(store: ConcreteAcquireStore) -> None:
+    """Its pack would bring that episode back, and the pass splits such a season at once: reopened, it would loop."""
+    season_id, _episodes = _split_season(store, episodes=range(1, 6))
+    store.set_aside.mark(1, 3, 6, at=_LONG_AGO, account_id=None)
+
+    _search(store, _Trackers(packs={"fresh"}))
+
+    assert store.wanted.get(season_id).status == "fallback_episodes"
