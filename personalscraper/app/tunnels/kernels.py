@@ -105,6 +105,7 @@ from personalscraper.app.tunnels.typed_year import (
 )
 from personalscraper.app.tunnels.video_owners import placed_by, videos_brought
 from personalscraper.conf.plex_scope import library_settings
+from personalscraper.core._contracts import AUTH_HTTP_STATUSES
 from personalscraper.core.folder_renames import following_renames, rename_folder
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
 from personalscraper.core.run_history_port import RunErrorCode
@@ -2612,9 +2613,6 @@ _ERROR_ANSWERS: Final = "error_answers"
 #: The status by which qBittorrent answers an address it has banned, whatever it is asked.
 _ADDRESS_BANNED: Final = 403
 
-#: The statuses by which a provider refuses the key it is given.
-_KEY_REFUSED_STATUSES: Final = frozenset({401, 403})
-
 
 def _unanswered(outcome: AttemptOutcome) -> bool:
     """Say whether a provider's failed attempt got no answer to what was asked: a cause to wait out.
@@ -2675,7 +2673,7 @@ def _key_refused(outcome: AttemptOutcome) -> bool:
     Returns:
         Whether the provider answered 401 or 403.
     """
-    return outcome.reason == "network" and outcome.http_status in _KEY_REFUSED_STATUSES
+    return outcome.reason == "network" and outcome.http_status in AUTH_HTTP_STATUSES
 
 
 @cache
