@@ -13,12 +13,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from personalscraper.api._contracts import MediaType
 from personalscraper.api.metadata._base import ArtworkItem
-from personalscraper.app.owed import poster_language
 from personalscraper.app.owed.poster_language import POSTER_LANGUAGE
 from personalscraper.lock import FolderBusy
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.owed import OwedKindId
+from personalscraper.scraper import missing_images
 from personalscraper.scraper.artwork import ArtworkDownloader
 from personalscraper.written_files import WrittenFiles
 from tests._destruction_journal import RecordingJournal
@@ -39,6 +40,7 @@ class _World:
         listed: The posters the second provider lists, by language; ``None`` when it does not answer.
         served: What the images' server gives, by address; what is not there is refused.
         asked: How many times the second provider was asked.
+        down: Whether the first provider does not answer.
         details: The medium's details, the first provider's.
     """
 
@@ -54,6 +56,7 @@ class _World:
         self.listed: list[str] | None = None
         self.served = {"en": _ENGLISH, "fr": _FRENCH, "wide": jpeg(size=(160, 90))}
         self.asked = 0
+        self.down = False
         self.details: dict[str, Any] = {
             "id": 593,
             "title": "Solaris",
@@ -67,7 +70,13 @@ class _World:
         library.registry.providers_for.return_value = [provider]
         monkeypatch.setattr("personalscraper.core.image_file._decoded", lambda *_asked: True)
         monkeypatch.setattr("requests.Session.get", lambda _session, url, timeout: self._serve(url))
-        monkeypatch.setattr(poster_language, "canonical_details", lambda *_args, **_named: self.details)
+        monkeypatch.setattr(missing_images, "canonical_details", self._read)
+
+    def _read(self, *_args: object, **_named: object) -> dict[str, Any]:
+        """The first provider's details."""
+        if self.down:
+            raise ConnectionError("503")
+        return self.details
 
     def _answer(self, *_asked: object) -> list[ArtworkItem]:
         """The second provider's list."""
@@ -167,6 +176,19 @@ def test_the_poster_in_the_medium_s_language_comes_once_the_provider_answers(wor
     assert WrittenFiles(world.library.config.app_db_path).wrote(filed / _name(filed))
 
 
+def test_a_provider_that_is_down_is_not_taken_for_the_disk(world: _World, filed: Path) -> None:
+    """The medium's own provider does not answer: the poster stays owed, with nothing said of the disk."""
+    world.down, world.listed = True, ["fr"]
+
+    world.retry()
+
+    [row] = [row for row in world.library.store.owed.rows() if row.kind == OwedKindId.POSTER_LANGUAGE]
+    assert row.cause == "failed"
+    world.down = False
+    world.retry()
+    assert (filed / _name(filed)).read_bytes() == _FRENCH
+
+
 def test_a_poster_a_person_chose_since_is_never_replaced(world: _World, filed: Path) -> None:
     """Another image in that place is a choice: nothing is owed any more."""
     (filed / _name(filed)).write_bytes(_PERSON)
@@ -236,7 +258,7 @@ def test_a_folder_in_use_waits_for_the_next_pass(world: _World, filed: Path) -> 
 
     noted = {name: tuple(one) for name, one in json.loads(row.progress or "{}").items()}
     with pytest.raises(FolderBusy):
-        artwork.give_own_language(world.details, poster_language.MediaType.MOVIE, filed, noted)
+        artwork.give_own_language(world.details, MediaType.MOVIE, filed, noted)
     assert (filed / _name(filed)).read_bytes() == _ENGLISH
 
 

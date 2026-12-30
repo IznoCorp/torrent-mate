@@ -7,11 +7,12 @@ it is of (:class:`~personalscraper.reports.reasons.MissingPart`). Those three fa
 
 from __future__ import annotations
 
-from collections.abc import Callable, Hashable
+from collections.abc import Callable, Hashable, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
 
+from personalscraper.api._contracts import MediaType
 from personalscraper.api.metadata.registry._errors import UnknownProviderError
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.core.image_file import ImageState
@@ -35,7 +36,7 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.core.destruction_port import DestructionPort
 
-__all__ = ["TITLE_UNREAD", "ProvidersAsked", "repair_missing_image"]
+__all__ = ["TITLE_UNREAD", "ProvidersAsked", "repair_missing_image", "repair_poster_language"]
 
 #: The class a reason bears when a special may be the one listed, but its title was not read in the reader's language.
 TITLE_UNREAD: Final = "TitleUnread"
@@ -72,6 +73,54 @@ class ProvidersAsked:
         if isinstance(said, Exception):
             raise said
         return said
+
+
+def repair_poster_language(
+    folder: Path,
+    noted: Mapping[str, tuple[str, int | None]],
+    *,
+    config: Config,
+    registry: ProviderRegistry,
+    journal: DestructionPort | None,
+    holding: Callable[[], AbstractContextManager[None]] = nullcontext,
+) -> tuple[list[Path], dict[str, tuple[str, int | None]]]:
+    """Give a filed medium the posters in its own language it was filed without, a provider being down.
+
+    Args:
+        folder: The medium's folder.
+        noted: The posters the filing noted (:meth:`ArtworkDownloader.give_own_language`).
+        config: The configuration: the images' language, the stores.
+        registry: The metadata providers.
+        journal: The destructive journal, which records each poster written over.
+        holding: Takes the folder for a write.
+
+    Returns:
+        The posters replaced, and those still to be asked for.
+
+    Raises:
+        SandboxGuardError: In a sandbox, the folder is outside its own places.
+        FolderBusy: ``holding`` could not take the folder.
+        OSError: The disk or the journal refused: what was there stays.
+        Exception: The medium's own provider did not answer; each client raises its own classes.
+    """
+    from personalscraper.verify.checks.nfo import movie_nfo_of  # noqa: PLC0415 — verify imports the scraper
+
+    assert_all_within_sandbox(config, folder)
+    show = folder / PATTERNS.tvshow_nfo
+    kind, sheet, media_type = (
+        ("tvshow", show, MediaType.TV) if show.is_file() else ("movie", movie_nfo_of(folder, PATTERNS), MediaType.MOVIE)
+    )
+    artwork = ArtworkDownloader(
+        artwork_language=config.scraper.artwork_language,
+        db_path=config.indexer.db_path,
+        written=WrittenFiles(config.app_db_path),
+        registry=registry,
+        journal=journal,
+        holding=holding,
+    )
+    return artwork.give_own_language(
+        canonical_details(sheet, folder, kind=kind, registry=registry), media_type, folder, noted
+    )
 
 
 def repair_missing_image(
