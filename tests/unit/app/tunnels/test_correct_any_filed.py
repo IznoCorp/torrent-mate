@@ -45,7 +45,7 @@ from personalscraper.naming_patterns import CASE_RENAME_MARK, PATTERNS
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.found_poster import give_found_poster, give_found_season_posters
 from tests._destruction_journal import RecordingJournal
-from tests._images import jpeg
+from tests._images import jpeg, stand_in
 from tests.unit.app.tunnels.test_corrected_identity import (
     _CHOSEN,
     _FORMER,
@@ -64,14 +64,14 @@ __all__ = ["chain", "config", "disk"]
 _FILM_FILES = {
     "Autumn Quarry.nfo",
     "Autumn Quarry-poster.jpg",
-    "Autumn Quarry-landscape.jpg",
+    "fanart.jpg",
     "Autumn Quarry (2018)-trailer.mp4",
     ".plexmatch",
 }
 _SHOW_FILES = {
     "tvshow.nfo",
     "poster.jpg",
-    "landscape.jpg",
+    "fanart.jpg",
     "season01-poster.jpg",
     ".plexmatch",
     "Saison 01/S01E01 - Arrivals.nfo",
@@ -427,7 +427,8 @@ def test_what_an_older_tool_left_of_the_former_medium_goes_too(filed: Callable[[
     medium.correct()
     assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
 
-    assert not older & set(_content(medium.now)) and mine <= set(_content(medium.now))
+    now = _content(medium.now)
+    assert not {name.encode() for name in older} & set(now.values()) and mine <= set(now)
     assert {name: medium.kept()[name] for name in older} == {name: name.encode() for name in older}
 
 
@@ -789,7 +790,7 @@ class TestTheWayBack:
 
         assert set(done.back) == {
             "Winter Harbour-poster.jpg",
-            "Winter Harbour-landscape.jpg",
+            "fanart.jpg",
             "Winter Harbour (2021)-trailer.mp4",
         }
         assert dict(done.kept) == {
@@ -926,7 +927,7 @@ class TestTheWayBack:
             filed: What files a medium.
         """
         medium = filed("movie")
-        for one in ("Autumn Quarry-poster.jpg", "Autumn Quarry-landscape.jpg", "Autumn Quarry (2018)-trailer.mp4"):
+        for one in ("Autumn Quarry-poster.jpg", "fanart.jpg", "Autumn Quarry (2018)-trailer.mp4"):
             (medium.folder / one).unlink()
         medium.correct()
         medium.run()
@@ -1144,7 +1145,7 @@ class TestTheWayBack:
         assert {
             ("kept-apart", "move", "Autumn Quarry.nfo"),
             ("given-back", "move", "Autumn Quarry-poster.jpg"),
-            ("exchanged", "delete", "Winter Harbour-landscape.jpg"),
+            ("exchanged", "delete", "fanart.jpg"),
             ("exchanged", "move", "Winter Harbour-poster.jpg"),
         } <= {(kept and kept[0], op, name) for kept, op, name in said}
         assert ("discarded", "delete") in {(kept and kept[0], op) for kept, op, _name in said}
@@ -1166,8 +1167,8 @@ class TestTheWayBack:
         medium = filed("movie")
         medium.correct()
         medium.run()
-        (medium.now / "Winter Harbour-landscape.jpg").write_bytes(b"chosen since")
-        former = medium.kept()["Autumn Quarry-landscape.jpg"]
+        (medium.now / "fanart.jpg").write_bytes(b"chosen since")
+        former = medium.kept()["fanart.jpg"]
         done = iter(range(step - 1))
         move = former_files._move
 
@@ -1185,7 +1186,7 @@ class TestTheWayBack:
 
         medium.give_back()
 
-        assert (medium.now / "Winter Harbour-landscape.jpg").read_bytes() == former
+        assert (medium.now / "fanart.jpg").read_bytes() == former
         assert b"chosen since" in medium.kept().values()
 
     def test_nothing_moves_while_something_works_on_the_folder(self, filed: Callable[[str], _Unrecorded]) -> None:
@@ -1541,3 +1542,59 @@ def test_the_former_medium_s_fanart_is_not_the_new_one_s_background(
     assert former in medium.kept().values()
     assert former not in _content(medium.now).values()
     assert [one for one in medium.now.iterdir() if one.name.endswith(("landscape.jpg", "fanart.jpg"))]
+
+
+@pytest.mark.parametrize("mine", [False, True], ids=["alone", "beside a fanart"])
+@pytest.mark.parametrize("kind", ["movie", "tvshow"])
+def test_a_former_landscape_goes_and_returns_under_the_name_plex_reads(
+    filed: Callable[[str], _Unrecorded], kind: str, mine: bool
+) -> None:
+    """A medium filed by an earlier version holds one: left there it would pass for the new medium's background.
+
+    Args:
+        filed: What files a medium.
+        kind: ``movie`` or ``tvshow``.
+        mine: Whether a fanart was beside it, which takes back its own name.
+    """
+    medium = filed(kind)
+    name = "Autumn Quarry-landscape.jpg" if kind == "movie" else "landscape.jpg"
+    former, fanart = (jpeg(size=(160, 90), comment=one) for one in (b"former", b"mine"))
+    (medium.folder / "fanart.jpg").unlink()
+    (medium.folder / name).write_bytes(former)
+    if mine:
+        (medium.folder / "fanart.jpg").write_bytes(fanart)
+    medium.correct()
+    assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+    assert medium.kept()[name] == former
+    assert not {former, fanart} & set(_content(medium.now).values())
+
+    medium.give_back()
+
+    now = _content(medium.now)
+    beside = "Winter Harbour-landscape.jpg" if kind == "movie" else "landscape.jpg"
+    assert now["fanart.jpg"] == (fanart if mine else former)
+    assert now.get(beside) == (former if mine else None)
+    assert not {former, fanart} & set(medium.kept().values())
+
+
+@pytest.mark.parametrize("kind", ["movie", "tvshow"])
+def test_a_former_frame_does_not_return_as_the_background_plex_reads(
+    filed: Callable[[str], _Unrecorded], kind: str
+) -> None:
+    """A frame of the video stands in for a background: Plex's own is better, and stays the one shown.
+
+    Args:
+        filed: What files a medium.
+        kind: ``movie`` or ``tvshow``.
+    """
+    medium = filed(kind)
+    (medium.folder / "fanart.jpg").unlink()
+    (medium.folder / ("Autumn Quarry-landscape.jpg" if kind == "movie" else "landscape.jpg")).write_bytes(stand_in())
+    medium.correct()
+    assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+
+    medium.give_back()
+
+    now = _content(medium.now)
+    assert now["Winter Harbour-landscape.jpg" if kind == "movie" else "landscape.jpg"] == stand_in()
+    assert now.get("fanart.jpg") != stand_in()

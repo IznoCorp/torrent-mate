@@ -532,7 +532,7 @@ class TestCheckMissingArtwork:
         (movie_dir / poster).write_bytes(jpeg())
         missing = validator._check_missing_movie_artwork(movie_dir, "Inception")
         assert len(missing) == 1
-        assert "landscape" in missing[0].lower()
+        assert missing == ["fanart.jpg"]
 
     @pytest.mark.parametrize("ahead", ["", "Inception-"])
     def test_a_background_under_another_name_is_not_missing(self, tmp_path: Path, ahead: str) -> None:
@@ -550,8 +550,8 @@ class TestCheckMissingArtwork:
         for one in fanarts:
             one.write_bytes(b"")
 
-        assert "Inception-landscape.jpg" in validator._check_missing_movie_artwork(movie, "Inception")
-        assert "landscape.jpg" in validator._check_missing_tvshow_artwork(show)
+        assert "fanart.jpg" in validator._check_missing_movie_artwork(movie, "Inception")
+        assert "fanart.jpg" in validator._check_missing_tvshow_artwork(show)
 
     def test_missing_tvshow_show_artwork(self, tmp_path: Path) -> None:
         """Show-level poster + landscape are both flagged when missing."""
@@ -560,7 +560,7 @@ class TestCheckMissingArtwork:
         show_dir.mkdir()
         missing = validator._check_missing_tvshow_artwork(show_dir)
         assert validator.patterns.tvshow_poster in missing
-        assert validator.patterns.tvshow_landscape in missing
+        assert validator.patterns.background in missing
 
     @pytest.mark.parametrize("name", [None, "season00-poster.jpg", "season-specials-poster.jpg"])
     @pytest.mark.parametrize("folder", ["Saison 00", "Specials"])

@@ -219,13 +219,17 @@ def _detect_needs(
 
     # Every image of the medium, whatever its NFO says, by the rule its sheet and the retry read: the poster alone was
     # looked at, and a rescrape called a success left a season's broken poster in place.
-    from personalscraper.scraper.found_poster import misses_poster  # noqa: PLC0415
+    from personalscraper.scraper.found_poster import misses_background, misses_poster  # noqa: PLC0415
     from personalscraper.scraper.lacks import images_to_repair  # noqa: PLC0415
 
     show = media_type == "tvshow"
     try:
-        # A poster Plex does not find is there, and lacks its name only.
-        needs_artwork = bool(images_to_repair(media_dir, show=show)) or misses_poster(media_dir, show=show)
+        # A poster or a background Plex does not find is there, and lacks its name only.
+        needs_artwork = (
+            bool(images_to_repair(media_dir, show=show))
+            or misses_poster(media_dir, show=show)
+            or misses_background(media_dir)
+        )
     except OSError:
         needs_artwork = True
 

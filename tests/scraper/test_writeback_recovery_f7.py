@@ -110,7 +110,7 @@ def test_tvdb_only_show_recovers_artwork_f7(tmp_path: Path) -> None:
 
     # The canonical family for a TVDB-only show is TVDB — artwork must land.
     assert (show_dir / "poster.jpg").exists(), "F7: TVDB-only show must recover its poster from the TVDB family"
-    assert (show_dir / "landscape.jpg").exists(), "F7: TVDB-only show must recover its landscape from the TVDB family"
+    assert (show_dir / "fanart.jpg").exists(), "F7: TVDB-only show must recover its landscape from the TVDB family"
     assert result.action == "artwork_recovered"
     assert "poster.jpg" in result.artwork_downloaded
 

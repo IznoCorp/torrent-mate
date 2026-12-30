@@ -57,7 +57,8 @@ class NamingPatterns:
         movie_clearlogo: Movie clearlogo pattern.
         movie_clearart: Movie clearart pattern.
         movie_discart: Movie disc art pattern.
-        movie_landscape: Movie landscape/thumb pattern.
+        movie_landscape: The frame standing in for a movie's background.
+        background: The real background, whatever the medium (fixed name).
         tvshow_nfo: TV show NFO pattern (fixed name).
         tvshow_poster: TV show poster pattern (fixed name).
         tvshow_fanart: TV show fanart pattern (fixed name).
@@ -65,7 +66,7 @@ class NamingPatterns:
         tvshow_clearlogo: TV show clearlogo pattern (fixed name).
         tvshow_clearart: TV show clearart pattern (fixed name).
         tvshow_characterart: TV show character art pattern (fixed name).
-        tvshow_landscape: TV show landscape pattern (fixed name).
+        tvshow_landscape: The frame standing in for a show's background (fixed name).
         season_dir: Season directory pattern (French: "Saison 01").
         season_poster: Season poster pattern.
         specials_poster: The poster of season 0, which ``season_poster`` gives for it.
@@ -91,7 +92,13 @@ class NamingPatterns:
     movie_clearlogo: str = "{Title}-clearlogo.png"
     movie_clearart: str = "{Title}-clearart.png"
     movie_discart: str = "{Title}-discart.png"
+    #: The name of a frame of the video standing in for the background, which Plex does not read: its own is better.
+    #: An earlier version gave it to a real one too.
     movie_landscape: str = "{Title}-landscape.jpg"
+
+    # --- The real background, a film's and a show's ---
+    #: Bare: Plex reads it beside every film, one whose title has an accent included (``accented_movie_poster``).
+    background: str = "fanart.jpg"
 
     # --- TV show patterns (show-level, fixed names) ---
     tvshow_nfo: str = "tvshow.nfo"
@@ -101,6 +108,7 @@ class NamingPatterns:
     tvshow_clearlogo: str = "clearlogo.png"
     tvshow_clearart: str = "clearart.png"
     tvshow_characterart: str = "characterart.png"
+    #: As ``movie_landscape``.
     tvshow_landscape: str = "landscape.jpg"
 
     # --- Season patterns ---

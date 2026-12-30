@@ -132,6 +132,18 @@ def posters_plex_misses(names: Iterable[str], titles: Iterable[str]) -> list[str
     return [] if any(one_spelling(name) for name in posters) else posters
 
 
+def background_plex_reads(name: str) -> bool:
+    """Say whether Plex reads a background: a ``fanart``, with no accent in its name.
+
+    Args:
+        name: One of :func:`background_names`.
+
+    Returns:
+        Whether it does.
+    """
+    return ARTWORK_KIND_RES["fanart"].match(name) is not None and one_spelling(name)
+
+
 def season_posters_plex_misses(names: Iterable[str], season: int) -> list[str]:
     """List a season's posters when Plex reads none of them: all named in French, as an earlier version did.
 
@@ -188,8 +200,8 @@ def artwork_names(names: Iterable[str], kind: str) -> list[str]:
 def background_names(names: Iterable[str]) -> list[str]:
     """List every background of a medium: the wide image behind its sheet.
 
-    A ``fanart`` is the one Plex reads. The application writes its own as a ``landscape``, which Kodi reads as another
-    kind of image: a folder that holds either lacks no background.
+    A ``fanart`` is the one Plex reads, and what the application writes. An earlier version wrote a ``landscape``, which
+    Kodi reads as another kind of image: a folder that holds either lacks no background.
 
     Args:
         names: The plain filenames found directly in one directory.
@@ -365,6 +377,7 @@ __all__ = [
     "artwork_names",
     "artwork_status",
     "background_names",
+    "background_plex_reads",
     "has_poster",
     "own_artwork_kind",
     "posters_plex_misses",

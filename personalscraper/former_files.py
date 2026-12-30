@@ -39,7 +39,7 @@ import os
 import re
 import time
 import uuid
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from enum import StrEnum
@@ -48,9 +48,10 @@ from itertools import count
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Final
 
-from personalscraper.core.artwork_naming import SEASON_ARTWORK_RE, own_artwork_kind, season_of_poster
+from personalscraper.core.artwork_naming import BACKGROUND_KINDS, SEASON_ARTWORK_RE, own_artwork_kind, season_of_poster
 from personalscraper.core.clips import read_videos
 from personalscraper.core.dispatch_marks import KEPT_DIR
+from personalscraper.core.image_file import ImageState, image_state
 from personalscraper.core.media_types import (
     TV_TRAILER_SUBFOLDER,
     VIDEO_EXTENSIONS,
@@ -303,7 +304,9 @@ def _read_by_plex(name: str, stems: frozenset[str]) -> FormerPart | None:
     kind = own_artwork_kind(name, stems)
     if kind is None:
         return None
-    return {"poster": FormerPart.POSTER, "landscape": FormerPart.LANDSCAPE}.get(kind, FormerPart.OTHER_IMAGE)
+    if kind in BACKGROUND_KINDS:
+        return FormerPart.LANDSCAPE
+    return FormerPart.POSTER if kind == "poster" else FormerPart.OTHER_IMAGE
 
 
 def _show_part(name: str, stems: frozenset[str], patterns: NamingPatterns) -> FormerPart | None:
@@ -923,7 +926,8 @@ class KeptAside:
             return GivenBack((), tuple((name, LeftKept.NOT_MOVED) for name in names))
         kept = _held_back(names, kind, videos, same=same)
         staying = {name for name, _ in kept}
-        groups = _places_today((name for name in names if name not in staying), kind, folder, videos)
+        going = [name for name in names if name not in staying]
+        groups = _places_today(going, kind, folder, videos, self._real_backgrounds(going, kind))
         for group in groups:
             waits = False
             for name, today in group:
@@ -953,6 +957,22 @@ class KeptAside:
         clear_place(self.place)
         log.info("former_files.given_back", place=str(self.place), back=len(back), kept=len(kept))
         return GivenBack(tuple(back), tuple(kept))
+
+    def _real_backgrounds(self, names: Iterable[str], kind: str) -> frozenset[str]:
+        """Say which kept files are real backgrounds under a name Plex does not read.
+
+        Args:
+            names: The names they had.
+            kind: ``movie`` or ``tvshow``.
+
+        Returns:
+            Them; neither a frame of the video, which would be shown before Plex's own, nor one nothing can judge.
+        """
+        return frozenset(
+            name
+            for name in names
+            if _is_former_background(name, kind) and image_state(self.place / name, decode=True) is ImageState.REAL
+        )
 
     def exchanging(self) -> bool:
         """Whether a return cut short left here a file its folder is without.
@@ -1098,7 +1118,9 @@ def _held_back(names: Iterable[str], kind: str, videos: Sequence[Path], *, same:
     return held
 
 
-def _places_today(names: Iterable[str], kind: str, folder: Path, videos: Sequence[Path]) -> list[list[tuple[str, str]]]:
+def _places_today(
+    names: Iterable[str], kind: str, folder: Path, videos: Sequence[Path], real: Collection[str]
+) -> list[list[tuple[str, str]]]:
     """Where each kept file goes in its folder today, no two at one place.
 
     Args:
@@ -1106,6 +1128,7 @@ def _places_today(names: Iterable[str], kind: str, folder: Path, videos: Sequenc
         kind: ``movie`` or ``tvshow``.
         folder: The media folder now.
         videos: The show's episodes now; none for a film.
+        real: Those that are real backgrounds under a name Plex does not read.
 
     Returns:
         Each with its place, those that would bear one name together, the one that takes it last.
@@ -1113,7 +1136,7 @@ def _places_today(names: Iterable[str], kind: str, folder: Path, videos: Sequenc
     bare = PATTERNS.accented_movie_poster
     alike: dict[str, list[tuple[str, str]]] = {}
     for name in names:
-        today = _name_today(name, kind, folder, videos)
+        today = PATTERNS.background if name in real else _name_today(name, kind, folder, videos)
         alike.setdefault(fold_text(today), []).append((name, today))
     taken = set(alike)
     places: list[list[tuple[str, str]]] = []
@@ -1143,7 +1166,7 @@ def _other_places(name: str, today: str, kind: str, folder: Path) -> Iterator[st
         folder: The media folder now.
 
     Yields:
-        The other name of a film's poster, the name the file had, then its name of today with a number.
+        The other name of a film's poster or background, the name the file had, then its name of today with a number.
     """
     if kind == "movie":
         bare, titled = (
@@ -1152,12 +1175,31 @@ def _other_places(name: str, today: str, kind: str, folder: Path) -> Iterator[st
         )
         if fold_text(today) in (bare, fold_text(titled)):
             yield titled if fold_text(today) == bare else bare
+        if _is_former_background(name, kind):
+            yield PATTERNS.format("movie_landscape", Title=parse_title_year(folder.name)[0])
     yield name
     path = PurePosixPath(today)
     # A trailer is known by the end of its name: numbered after it, it would be a second film.
     ending = "-trailer" if is_trailer_filename(path.name) else ""
     for number in count(1):
         yield str(path.with_name(f"{path.stem.removesuffix(ending)} ({number}){ending}{path.suffix}"))
+
+
+def _is_former_background(name: str, kind: str) -> bool:
+    """Whether a kept file is a background, or a frame standing in for one, under the name Plex does not read.
+
+    Args:
+        name: The name it had.
+        kind: ``movie`` or ``tvshow``.
+
+    Returns:
+        It.
+    """
+    if "/" in name:
+        return False
+    if kind == "movie":
+        return name.lower().endswith(PATTERNS.movie_landscape.removeprefix("{Title}"))
+    return name.lower() == PATTERNS.tvshow_landscape
 
 
 def _name_today(name: str, kind: str, folder: Path, videos: Sequence[Path]) -> str:

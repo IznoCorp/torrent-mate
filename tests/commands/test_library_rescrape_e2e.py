@@ -43,7 +43,7 @@ def _make_rescrape_item_dir(base: Path, title: str, nfo: bool = False, poster: b
         parsed_title = title.split(" (")[0]
         poster_path = item_dir / f"{parsed_title}-poster.jpg"
         poster_path.write_bytes(jpeg())
-        (item_dir / f"{parsed_title}-landscape.jpg").write_bytes(jpeg())
+        (item_dir / f"{parsed_title}-fanart.jpg").write_bytes(jpeg())
     return item_dir
 
 
