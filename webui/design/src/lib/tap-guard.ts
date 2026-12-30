@@ -19,6 +19,9 @@
 //   THE CONTROL UNDER THE LAST TAP HAS JUST CHANGED. The place of a tap is looked at again after it; a tap at that
 //   same place is taken only once the control now there has been there `SETTLE_MILLISECONDS`. The SAME control may
 //   be tapped again at once: a stepper, a switch — an act that must not run twice holds itself.
+//   NOR IS IT A NEWCOMER WHEN IT COMES BACK to a place that stayed empty: « Relancer » left with its card, came back with
+//   it and dropped every tap for a second (dev, 2026-12-30). Nothing else was there to aim at. Where another control had
+//   taken the place, a tap that lands with its return was meant for that one: it is refused, and starts no new wait.
 //
 // WHY 450 ms. It is `--duration-4`, the panel's own slide and the longest movement of the interface: a person cannot
 // have read a control and decided to press it sooner than it has arrived. A refused tap counts as another change
@@ -136,6 +139,8 @@ export type TapGuard = {
 /** The last tap: its place, what stands there, when that changed, and since when it is watched. */
 type LastTap = {
   readonly point: Point; readonly control: Control | null; readonly changedAt: number; readonly since: number;
+  /** The control the last taken tap of this place landed on, kept while the place is empty. */
+  readonly tapped: Control | null;
   /** Null until a tap at this place has been taken. */
   readonly chain: Chain | null;
 };
@@ -166,6 +171,11 @@ function sameControl(before: Control | null, after: Control | null): boolean {
   if (before === null || after === null) return before === after;
   if (before.subject !== after.subject) return false;
   return before.element === after.element || after.subject !== "";
+}
+
+/** Whether a control is the one tapped before, come back. */
+function isBack(tapped: Control | null, control: Control | null): boolean {
+  return tapped !== null && sameControl(tapped, control);
 }
 
 /**
@@ -216,7 +226,10 @@ export function createTapGuard(page: TapGuardPage): TapGuard {
       return false;
     }
     const control = page.controlAt(last.point);
-    if (!sameControl(last.control, control)) last = { ...last, control, changedAt: arrivedAt(now) };
+    if (!sameControl(last.control, control)) {
+      const back = last.control === null && isBack(last.tapped, control);
+      last = { ...last, control, changedAt: back ? Number.NEGATIVE_INFINITY : arrivedAt(now) };
+    }
     return true;
   }
 
@@ -269,7 +282,10 @@ export function createTapGuard(page: TapGuardPage): TapGuard {
       const taken = now >= arrivedStillAt && !onLeavingLayer && !onNewMessage && !onNewcomer(point, now) && after !== null;
       // A REFUSED TAP IS PART OF THE GESTURE: the place is as new after it as it was before, and the chain goes on
       // from the last tap that was taken.
-      last = { point, control, changedAt: taken ? Number.NEGATIVE_INFINITY : now, since: now, chain: taken ? after : chain };
+      const before = last !== null && atLastPlace(point) ? last : null;
+      const tapped = taken && control !== null ? control : before?.tapped ?? null;
+      const refusedAt = before !== null && isBack(tapped, control) ? before.changedAt : now;
+      last = { point, control, changedAt: taken ? Number.NEGATIVE_INFINITY : refusedAt, since: now, tapped, chain: taken ? after : chain };
       return taken;
     },
     layerMoves: (milliseconds, opens, layer = "") => {
@@ -299,8 +315,11 @@ export function createTapGuard(page: TapGuardPage): TapGuard {
 /** What a tap can act on, beside whatever carries a verb. */
 const ACTS = 'button, a, input, select, textarea, label, summary, [role="button"], [role="option"], [tabindex]';
 
+/** What holds the controls and is none: the document, a page, a screen over it. */
+const ROOM: string = 'html, body, main, [data-part="screen"]';
+
 /** What a control's data says of its STATE rather than of what it acts on: it changes under a tap that was taken. */
-const STATE_DATA = new Set(["part", "tone", "active", "open", "shown", "state", "pressing", "feedback", "actTaken", "solid", "pointerArrival"]);
+const STATE_DATA = new Set(["part", "tone", "active", "open", "shown", "state", "pressing", "feedback", "actTaken", "gestureHeld", "solid", "pointerArrival"]);
 
 /**
  * What a control's data says it acts on.
@@ -352,7 +371,8 @@ function doesSomething(element: HTMLElement): boolean {
 function controlOf(target: Element | null): Control | null {
   let element = target as HTMLElement | null;
   while (element !== null && !element.matches(ACTS) && subjectData(element).length === 0) element = element.parentElement;
-  if (element === null) return null;
+  // THE PAGE ITSELF IS NO CONTROL, though it takes the focus or says its name: a tap on its empty room acts on nothing.
+  if (element === null || element.matches(ROOM)) return null;
   const title = element.closest('[data-part="card"]')?.querySelector('[data-part="card/title"]')?.textContent;
   return {
     element,

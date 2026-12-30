@@ -13,6 +13,8 @@
 // (preprod's copy, 2026-12-29). So every act that goes out is held here until its double tap is over, whoever guards it
 // meanwhile, and A SECOND ACT IS NEVER TAKEN FOR A DOUBLE TAP: one second later, its answer seen, the tap goes out: the tap registry (`verbs.ts`) and the acts in flight (`acts-in-flight.ts`), and no feature on its own.
 //
+// A TAP IS NEVER REFUSED IN SILENCE: what is held is drawn held, wherever it stands (`held-controls.ts`).
+//
 // IT NAMES NO DOMAIN: a subject is a string its caller makes.
 
 /** The attribute a control writes what it turns under, when whatever answers its tap must be held: a switch. */
@@ -30,13 +32,51 @@ export const SEEN_MS = 300;
 /** What is known of each subject tapped: how many of its acts are out, and until when its last change is settling. */
 const subjects = new Map<string, { out: number; until: number }>();
 
+/** Told at each hold that begins or changes, with the subject when a tap has just asked its act. */
+let told: (asked?: string) => void = () => undefined;
+
+/**
+ * Follows the holds, for whoever draws them.
+ *
+ * @param listener Called at each hold that begins or changes, with the subject when a tap has just asked its act.
+ */
+export function followHolds(listener: (asked?: string) => void): void {
+  told = listener;
+}
+
+/**
+ * Writes what is known of a subject, and tells it.
+ *
+ * @param subject The subject.
+ * @param known How many of its acts are out, and until when it settles.
+ * @param asked Whether a tap has just asked its act.
+ */
+function hold(subject: string, known: { out: number; until: number }, asked = false): void {
+  subjects.set(subject, known);
+  told(asked ? subject : undefined);
+}
+
+/**
+ * How long until a hold ends by itself, in milliseconds.
+ *
+ * @returns It; infinity while every hold waits for an answer, and null when nothing is held.
+ */
+export function nextRelease(): number | null {
+  let next: number | null = null;
+  for (const [subject, { out, until }] of subjects) {
+    if (!isHeld(subject)) subjects.delete(subject);
+    else next = Math.min(next ?? Infinity, out > 0 ? Infinity : until - performance.now());
+  }
+  return next;
+}
+
 /**
  * Marks that a control has just changed meaning: a tap on it counts again after a moment.
  *
  * @param subject What it turns.
  */
 export function turnedNow(subject: string): void {
-  subjects.set(subject, { out: subjects.get(subject)?.out ?? 0, until: performance.now() + SETTLE_MS });
+  hold(subject, { out: subjects.get(subject)?.out ?? 0, until: performance.now() + SETTLE_MS });
 }
 
 /**
@@ -53,6 +93,7 @@ export function isHeld(subject: string): boolean {
 /** Forgets every subject: a test starts from rest. */
 export function forgetGestures(): void {
   subjects.clear();
+  told();
 }
 
 /**
@@ -75,9 +116,9 @@ export function takeGesture(subject: string): boolean {
  */
 export function holdGesture(subject: string, act: Promise<unknown>): void {
   const known = subjects.get(subject);
-  subjects.set(subject, { out: (known?.out ?? 0) + 1, until: known?.until ?? 0 });
+  hold(subject, { out: (known?.out ?? 0) + 1, until: known?.until ?? 0 });
   const answered = () => {
-    subjects.set(subject, { out: (subjects.get(subject)?.out ?? 1) - 1, until: 0 });
+    hold(subject, { out: (subjects.get(subject)?.out ?? 1) - 1, until: 0 });
     turnedNow(subject);
   };
   void act.then(answered, answered);
@@ -91,8 +132,8 @@ export function holdGesture(subject: string, act: Promise<unknown>): void {
  */
 export function holdAct(subject: string, act: Promise<unknown>): void {
   const tapped = performance.now() + DOUBLE_TAP_MS;
-  subjects.set(subject, { out: (subjects.get(subject)?.out ?? 0) + 1, until: tapped });
-  const answered = () => subjects.set(subject, {
+  hold(subject, { out: (subjects.get(subject)?.out ?? 0) + 1, until: tapped }, true);
+  const answered = () => hold(subject, {
     out: (subjects.get(subject)?.out ?? 1) - 1, until: Math.max(tapped, performance.now() + SEEN_MS),
   });
   void act.then(answered, answered);
