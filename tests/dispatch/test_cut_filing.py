@@ -96,6 +96,16 @@ CASES = {
         "merged",
         True,
     ),
+    # What a double replaces is read once, before the copy: a cut one goes on with what was written down.
+    "a double for two singles": Case(
+        CID.TV_SHOWS,
+        _SHOW,
+        {**_FILED, "Saison 01/S01E02 - Deux.mkv": _video("two"), "Saison 01/S01E03 - Trois.mkv": _video("three")},
+        {"Saison 01/S01E02-E03 - Deux et trois.mkv": _video("two") + _video("three")},
+        {**_FILED, "Saison 01/S01E02-E03 - Deux et trois.mkv": _video("two") + _video("three")},
+        "merged",
+        False,
+    ),
     "an episode replaced": Case(
         CID.TV_SHOWS,
         _SHOW,
