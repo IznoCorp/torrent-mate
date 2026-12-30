@@ -198,7 +198,7 @@ class SeasonAsked:
     reused: bool
 
 
-class _NothingToTake(Exception):  # noqa: N818 — an answer, not an error
+class _NothingToTake(Exception):
     """The season is on its way or held whole: raised inside the transaction, so the ask writes nothing."""
 
     def __init__(self, answer: SeasonAsked) -> None:
