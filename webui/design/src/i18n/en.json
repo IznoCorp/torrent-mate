@@ -1426,7 +1426,9 @@
           "episode_sheet": "Episode sheet",
           "episode_image": "Episode thumbnail",
           "trailer": "Trailer",
-          "plex_hint": "Hint for Plex"
+          "plex_hint": "Hint for Plex",
+          "theme": "Theme tune",
+          "other_image": "Other image"
         }
       }
     },

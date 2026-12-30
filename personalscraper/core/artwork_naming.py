@@ -21,7 +21,7 @@ Import direction: stdlib and ``core`` only — usable from indexer/, maintenance
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -53,8 +53,9 @@ ARTWORK_KIND_RES: dict[str, re.Pattern[str]] = {
 #: The kinds that are a medium's background, whichever tool wrote it (:func:`background_names`).
 BACKGROUND_KINDS: tuple[str, ...] = ("fanart", "landscape")
 
-#: Season-level artwork (``seasonNN-poster.jpg``, ``season-specials-poster.jpg``) — excluded from item flags.
-SEASON_ARTWORK_RE = re.compile(r"^season(?:\d+|-specials)-", re.IGNORECASE)
+#: Season-level artwork (``seasonNN-poster.jpg``, ``season-specials-poster.jpg``) — excluded from item flags. An
+#: earlier version named it in French (« Saison01-poster.jpg »): never the show's own.
+SEASON_ARTWORK_RE = re.compile(r"^s(?:ea|ai)son(?:\d+|-specials)-", re.IGNORECASE)
 
 
 #: The images Plex and Kodi read beside a file.
@@ -62,7 +63,7 @@ IMAGE_SUFFIXES: frozenset[str] = frozenset({".jpg", ".jpeg", ".png"})
 
 
 #: A season's poster, beside its show's or in its own folder.
-_SEASON_POSTER_RE = re.compile(r"^season(?:[ ]?0*(\d+)|-specials)(?:-poster)?\.(?:jpe?g|png)$", re.IGNORECASE)
+_SEASON_POSTER_RE = re.compile(r"^s(?:ea|ai)son(?:[ ]?0*(\d+)|-specials)(?:-poster)?\.(?:jpe?g|png)$", re.IGNORECASE)
 
 
 def season_of_poster(name: str) -> int | None:
@@ -76,6 +77,24 @@ def season_of_poster(name: str) -> int | None:
     """
     named = _SEASON_POSTER_RE.match(name)
     return int(named[1] or 0) if named else None
+
+
+def own_artwork_kind(name: str, stems: Collection[str]) -> str | None:
+    """The kind of an image that is a medium's own by its name: bare, or behind one of the medium's names.
+
+    Args:
+        name: The file's name.
+        stems: What the medium's files may begin with, folded.
+
+    Returns:
+        A kind of :data:`ARTWORK_KIND_RES`, or ``None``.
+    """
+    if SEASON_ARTWORK_RE.match(name):
+        return None
+    prefix, dash, _ending = fold_text(Path(name).stem).rpartition("-")
+    if dash and prefix not in stems:
+        return None
+    return next((kind for kind, pattern in ARTWORK_KIND_RES.items() if pattern.match(name)), None)
 
 
 def _found_first(names: Iterable[str]) -> list[str]:
@@ -111,6 +130,20 @@ def posters_plex_misses(names: Iterable[str], titles: Iterable[str]) -> list[str
         if not dash or stem in own or prefix in own:
             posters.append(name)
     return [] if any(one_spelling(name) for name in posters) else posters
+
+
+def season_posters_plex_misses(names: Iterable[str], season: int) -> list[str]:
+    """List a season's posters when Plex reads none of them: all named in French, as an earlier version did.
+
+    Args:
+        names: Plain filenames, of the show's folder and of the season's.
+        season: The season.
+
+    Returns:
+        Them; empty when there is none, or one Plex reads.
+    """
+    posters = [name for name in names if season_of_poster(name) == season]
+    return posters if all(name.lower().startswith("saison") for name in posters) else []
 
 
 def _video_stems(names: Iterable[str]) -> set[str]:
@@ -333,6 +366,8 @@ __all__ = [
     "artwork_status",
     "background_names",
     "has_poster",
+    "own_artwork_kind",
     "posters_plex_misses",
     "season_of_poster",
+    "season_posters_plex_misses",
 ]
