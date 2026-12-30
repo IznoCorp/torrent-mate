@@ -95,7 +95,8 @@ export function installLiveUpdates(queryClient: QueryClient): void {
   const ask = (key: readonly unknown[], everyMs = 0): void => {
     const hash = hashKey(key);
     const early = (asked.get(hash) ?? -Infinity) + everyMs - Date.now();
-    if (early > 0) {
+    // PAST THE WHOLE TIME, the clock went back: the key would wait for as long as it did.
+    if (early > 0 && early <= everyMs) {
       if (waiting.has(hash)) return;
       waiting.add(hash);
       setTimeout(() => {
