@@ -341,6 +341,18 @@ class ReleasesAgain(Protocol):
         """
         ...
 
+    def take_back(self, wanted_id: int, info_hash: str) -> bool:
+        """Give a request back the release it was searched again without.
+
+        Args:
+            wanted_id: The request.
+            info_hash: The release.
+
+        Returns:
+            Whether it holds that release again.
+        """
+        ...
+
 
 class TunnelService:
     """Moves tunnels and asks their runs of the supervisor."""
@@ -870,6 +882,24 @@ class TunnelService:
             log.error("app.tunnels.request_not_searched_again", tunnel_id=tunnel.id, exc_info=True)
             return
         log.info("app.tunnels.request_after_abandon", tunnel_id=tunnel.id, wanted_id=tunnel.wanted_id, again=again)
+
+    def take_release_back(self, tunnel: Tunnel) -> None:
+        """Give the acquisition of a release given up that release back: the folder it is in was put back.
+
+        Searched on, it would take a second copy of what waits in the staging. A store that cannot be written is
+        logged: the folder is back whatever it says.
+
+        Args:
+            tunnel: The tunnel the folder is given back to.
+        """
+        if self._requests is None or tunnel.filed or tunnel.wanted_id is None or tunnel.info_hash is None:
+            return
+        try:
+            back = self._requests.take_back(tunnel.wanted_id, tunnel.info_hash)
+        except Exception:
+            log.error("app.tunnels.release_not_taken_back", tunnel_id=tunnel.id, exc_info=True)
+            return
+        log.info("app.tunnels.release_taken_back", tunnel_id=tunnel.id, wanted_id=tunnel.wanted_id, back=back)
 
     @requires("dismissClosure")
     def dismiss_closure(self, actor: Actor, tunnel_id: TunnelId) -> None:

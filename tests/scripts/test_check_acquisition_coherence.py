@@ -765,6 +765,25 @@ def test_spine_row_missing_fires_when_a_grab_left_no_provenance_row(tmp_path: Pa
     assert "SPINE_ROW_MISSING" in _rules(acquire, indexer)
 
 
+@pytest.mark.parametrize(
+    ("carried", "status", "counted"),
+    [(1, "done", False), (1, "fallback_episodes", False), (1, "grabbed", True), (0, "done", True)],
+)
+def test_a_closed_row_of_v0_owes_no_journey(tmp_path: Path, carried: int, status: str, counted: bool) -> None:
+    """The take-over leaves v0's filed journeys behind: a note for the rows it closed, an error for any other."""
+    acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)
+    _insert_follow(acquire, 1)
+    _insert_wanted(acquire, 1, followed_id=1, kind="season", season=15, status=status, grabbed_hash="DEADBEEF")
+    acquire.execute("UPDATE wanted SET carried = ? WHERE id = 1", (carried,))
+    acquire.commit()
+
+    [said] = [
+        one for one in collect_anomalies(acquire, indexer, client_hashes=set()) if one.rule == "SPINE_ROW_MISSING"
+    ]
+
+    assert said.counted is counted
+
+
 def test_spine_row_missing_stays_silent_when_the_row_exists(tmp_path: Path) -> None:
     """A grab whose spine row landed is not an anomaly — even matched case-insensitively."""
     acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)

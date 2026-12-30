@@ -392,6 +392,8 @@ def reclassify_staged_media(
 ) -> ReclassifiedModel:
     """File a staged medium into a non-medium directory (« Ce n'est pas un média »).
 
+    The journey waiting on it ends, its request searched again without that release, and its decision is dismissed.
+
     Args:
         media_id: The staged medium.
         ask: The destination.
@@ -404,10 +406,13 @@ def reclassify_staged_media(
     Raises:
         AppNotFound: ``media.not_found``.
         AppBadRequest: ``request.invalid`` naming ``destination``.
-        AppConflict: ``staging.place_taken``, or ``staging.in_tunnel`` while a tunnel on its way carries it.
+        AppConflict: ``staging.place_taken``, ``staging.in_tunnel`` while a tunnel carrying it runs, or
+            ``library.locked`` while a run or another writer is at work.
     """
     with staged_answers():
-        reclassified = app_services.tunnels.staged.reclassify(signed_in, media_id, ask.destination)
+        reclassified = app_services.tunnels.staged.reclassify(
+            signed_in, media_id, ask.destination, app_services.tunnels.decisions.dismiss_waiting_on
+        )
     return ReclassifiedModel(ok=True, destination=reclassified.destination, media_id=reclassified.media_id)
 
 
@@ -439,7 +444,7 @@ def restore_reclassified_media(
             tunnel on its way carries it where it is.
     """
     with staged_answers():
-        app_services.tunnels.staged.restore(signed_in, media_id)
+        app_services.tunnels.staged.restore(signed_in, media_id, app_services.tunnels.decisions.ask_again)
     return Acknowledged(ok=True)
 
 

@@ -1635,7 +1635,7 @@ export interface paths {
         put?: never;
         /**
          * File a folder that is not a medium where the sort files its kind
-         * @description « Ce n'est pas un média » (ruling 5): the folder leaves the staging area for the non-media directory named, and its card leaves the acquisitions. Undone by the DELETE addressed by the `mediaId` it answers, the medium's id where it was filed.
+         * @description « Ce n'est pas un média » (ruling 5): the folder leaves the staging area for the non-media directory named, and its card leaves the acquisitions. The journey waiting on it ends, its request searched again without that release, and its decision is dismissed; refused (`staging.in_tunnel`) while a journey is at work on it, and (`library.locked`) while a run is. Undone by the DELETE addressed by the `mediaId` it answers, the medium's id where it was filed.
          */
         post: operations["reclassifyStagedMedia"];
         /**

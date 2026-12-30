@@ -1210,6 +1210,23 @@ class DecisionService:
         self.dismiss(actor, str(row.id))
         return True
 
+    def ask_again(self, folder: Path) -> None:
+        """Ask again what a folder put back is, the answer that sent it away undone and no journey holding it.
+
+        A scrape never asks again a question a person dismissed: the journey the folder is given would stop on it.
+
+        Args:
+            folder: The folder, back in the staging.
+
+        Raises:
+            AppUnavailable: ``library.unavailable``.
+        """
+        row = self._records_read(lambda records: records.of_folder(folder))
+        if row is None or row.status != "dismissed" or self._aside(_nfc(folder)):
+            return
+        self._write(lambda writer: writer.reopen(row.id, row.candidates_json))
+        self._announce(row.id)
+
     def _aside(self, folder: str) -> list[Tunnel]:
         """The tunnels holding a staged folder a person left as it is (« Laisser tel quel »).
 

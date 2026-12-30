@@ -591,6 +591,26 @@ class AcquireRequests:
                 return False
             return store.wanted.requeue_for_reswitch(wanted_id, info_hash, int(time.time()))
 
+    def take_back(self, wanted_id: int, info_hash: str) -> bool:
+        """Give a request back the release it was searched again without: giving it up was undone.
+
+        Left as it is: a request that did not try that release, holds one, is closed, or is being searched now.
+
+        Args:
+            wanted_id: The request.
+            info_hash: The release, any letter case.
+
+        Returns:
+            Whether it holds that release again.
+        """
+        with closing(self._open_store()) as store, store.transaction():
+            wanted = store.wanted.get(wanted_id)
+            if wanted is None or wanted.grabbed_hash or wanted.status not in {"pending", "available"}:
+                return False
+            if info_hash.lower() not in store.wanted.list_tried_hashes(wanted_id):
+                return False
+            return store.wanted.mark_grabbed(wanted_id, info_hash)
+
 
 class ProvenanceGrabDates:
     """When the engine grabbed a release (a ``GrabDates``), and for which acquisition (a ``GrabLinks``).
@@ -645,6 +665,22 @@ class ProvenanceGrabDates:
                 log.info("app.tunnels.facts.replacement_ended", path=path, followed_ids=ended)
         except Exception as exc:  # noqa: BLE001 — advisory: the removal is done, whatever acquire.db says
             log.warning("app.tunnels.facts.grab_close_failed", path=path, error=str(exc))
+
+    def end_replacements(self, path: str) -> None:
+        """End the replacements whose release is in a folder said to be no medium, its records left on it.
+
+        Advisory: the folder has moved already, so a failure is logged, never raised.
+
+        Args:
+            path: The folder its records name.
+        """
+        try:
+            with closing(self._open_store()) as store, store.transaction():
+                ended = store.follow.end_replacements_of(store.provenance.hashes_under(path))
+            if ended:
+                log.info("app.tunnels.facts.replacement_ended", path=path, followed_ids=ended)
+        except Exception as exc:  # noqa: BLE001 — advisory: the move is done, whatever acquire.db says
+            log.warning("app.tunnels.facts.replacement_end_failed", path=path, error=str(exc))
 
     def of_torrent(self, info_hash: str) -> int | None:
         """Read when a torrent was grabbed.

@@ -73,6 +73,9 @@ landed. One rule per failure mode; they never report the same row:
 - SPINE_ROW_MISSING   — a wanted row carrying a ``grabbed_hash`` with NO
   ``staging_provenance`` row at all: the grab's provenance write never landed (the
   shape a rejected INSERT produces, e.g. a ``kind`` the table's CHECK refused).
+  A CLOSED row the take-over wrote from v0 is expected to have none: v0's filed journeys
+  are not carried, by design. It is said as a note (``info``), not counted; one still
+  open, or that v1 wrote, stays an error.
 - SPINE_DISPATCH_MISSING — a wanted row closed ``done`` with a ``grabbed_hash``
   whose spine row exists but never reached ``dispatched``/``reconciled``: the media
   is in the library but the journey stopped mid-pipeline.
@@ -126,6 +129,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sqlite3
 import sys
@@ -816,6 +820,11 @@ def collect_anomalies(
     else:
         spine_available = True
 
+    #: The rows the take-over wrote from v0; none in a database that predates the mark.
+    carried_ids: set[int] = set()
+    with contextlib.suppress(sqlite3.Error):
+        carried_ids = {row["id"] for row in acquire_conn.execute("SELECT id FROM wanted WHERE carried = 1")}
+
     if spine_available:
         for w in wanted_rows:
             grabbed_hash = (w["grabbed_hash"] or "").lower()
@@ -829,7 +838,17 @@ def collect_anomalies(
                 "wanted_ids": [w["id"]],
                 "followed_id": w["followed_id"],
             }
-            if grabbed_hash not in spine_status:
+            if grabbed_hash not in spine_status and w["id"] in carried_ids and w["id"] not in open_wanted_ids:
+                anomalies.append(
+                    Anomaly(
+                        rule="SPINE_ROW_MISSING",
+                        severity="info",
+                        explanation=f"closed under v0 ('{w['status']}'), carried without its journey: the take-over "
+                        "leaves v0's filed journeys behind, by design",
+                        **common,
+                    )
+                )
+            elif grabbed_hash not in spine_status:
                 anomalies.append(
                     Anomaly(
                         rule="SPINE_ROW_MISSING",

@@ -25,6 +25,8 @@ import { sendVerb, type VerbOutcome } from "./verb-outcome";
 import { bridge, icons, panel, toast } from "../../lib/shell-doors";
 import { STAGED_MEDIUM, carriedMedium, heldMediaIdOf, stagedMediaAddress, stagedMediumOf } from "../../lib/queue";
 import { store } from "../../lib/store-access";
+import { heldCards } from "./abandon-verb";
+import { DECISIONS_KEY } from "../../lib/decision-resolution";
 import { registerProducer, type PanelDescriptor } from "../../ui/panel/contract";
 import type { Schemas } from "../../lib/contract-schemas";
 
@@ -33,8 +35,13 @@ type Destination = Schemas["StagingDestination"];
 /** Where the destinations are read, and cached. */
 const DESTINATION_READ = ["/api/v1/staging/destinations"];
 
-/** The two reads a reclassified folder leaves: the queue, and the staging area. */
-const LEFT = [["/api/v1/acquisition/to-handle"], ["/api/v1/staging/media"]];
+/** The reads a reclassified folder moves: the queue, the staging area, its question, and its follow's releases. */
+const LEFT = [
+  ["/api/v1/acquisition/to-handle"], ["/api/v1/staging/media"], DECISIONS_KEY, ["/api/v1/acquisition/releases"],
+];
+
+// The requester token of a card a follow asked for: its release said to be no medium, another is searched.
+const ASKED_BY_FOLLOW = "follow";
 
 // Between the folder and the destination in a choice's target: a folder name
 // is the operator's disk, a destination a configured directory name. And between the staged medium
@@ -42,7 +49,7 @@ const LEFT = [["/api/v1/acquisition/to-handle"], ["/api/v1/staging/media"]];
 const SEPARATOR = "|";
 
 /**
- * Asks both reads a reclassification moves again.
+ * Asks the reads a reclassification moves again.
  */
 async function readAgain(): Promise<void> {
   for (const queryKey of LEFT) await sharedQueryClient?.invalidateQueries({ queryKey });
@@ -60,9 +67,11 @@ function choicePanel(subject?: string): PanelDescriptor | null {
   const at = subject.indexOf(SEPARATOR);
   const mediaId = subject.slice(0, at);
   const folder = subject.slice(at + SEPARATOR.length);
+  const goesOn = heldCards().some((card) => card.mediaId === mediaId && card.requester?.via === ASKED_BY_FOLLOW);
   return {
     title: i18next.t("panels.notMedia.title"),
-    meta: i18next.t("panels.notMedia.meta", { folder: folderTitle(folder) }),
+    meta: i18next.t("panels.notMedia.meta", { folder: folderTitle(folder) })
+      + (goesOn ? i18next.t("verbs.acquisition.abandon.bodyFollow") : ""),
     blocs: [
       {
         type: "actions",
