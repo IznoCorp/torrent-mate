@@ -3063,6 +3063,8 @@ export interface components {
             profileOverride?: components["schemas"]["ProfileOverride"];
             /** @description how many of its requests its profile stands in the way of (refused by one of its demands, or held because it refused the release a person picked): a change of the profile searches them again, and downloads a release that then suits. The screen says so before the save. Left out when none, or while it is paused */
             refusedByProfile?: number;
+            /** @description who else follows it, holds `acquisition.pause.own` and has not paused it: while there is one, THE CALLER's own pause stops nothing (operator, 2026-12-30: « Tant que tout le monde l'a pas mis […] en pause »). Left out when nobody */
+            keptGoingBy?: components["schemas"]["AccountRef"][];
         };
         /** @description the copy the library holds of a film: its folders and quality, what filing a replacement over it meets of its torrent's seeding, whether its disk answers, whether a replacement is already asked */
         OwnedCopy: {
@@ -3093,6 +3095,7 @@ export interface components {
             kind: "movie" | "show";
             overview: string;
             owned: boolean;
+            /** @description whether THE CALLER follows it: a title only others follow is offered to be followed too (operator, 2026-12-30) */
             followed: boolean;
             /** @description the medium's provider identity — the key its sheet is addressed by — or null when no sheet identifies it */
             ids: components["schemas"]["ProviderIds"] | null;

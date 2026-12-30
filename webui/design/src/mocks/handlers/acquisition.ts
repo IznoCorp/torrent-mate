@@ -557,6 +557,7 @@ export function acquisitionRoutes(): MockRoute[] {
           .map((card) => whileQueued(onTheWire(card))),
         inFlight: withRequesters(onTheLadder(inFlight)).map((card) => whileQueued(onTheWire(card))),
         arrivals: withRequesters(arrivals).map((card) => onTheWire(card, directAdd(card))),
+        closed: withRequesters(onTheLadder(state.closed)).map((card) => onTheWire(card)),
         // ONE PER TRACKER THAT DOES NOT ANSWER (ruling A): none at rest.
         outages: [],
         // None for an account without `trackers.view`, as the server serves it.

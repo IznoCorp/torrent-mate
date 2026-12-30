@@ -158,7 +158,7 @@ export type MediumCard = {
   searchRefusals?: Schemas["SearchRefusals"];
   /** The environment schedules no search: the verdict promises none (the tab says it, from the scheduler's answer). */
   searchStopped?: boolean;
-  /** The tunnel's closure, until the account has seen it (Q8, Q9). */
+  /** The tunnel's closure, to read (Q8, Q9), or settled for everybody (`seenAt`). */
   closure?: { reason: string; at: number; winner: string | null; folderGone?: boolean; libraryFolder?: boolean } | null;
 };
 

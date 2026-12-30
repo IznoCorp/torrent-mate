@@ -22,7 +22,7 @@ import type { Action } from "../../ui/panel/contract";
  * the WHOLE acquisition, which a co-requester may not take for the others
  * (round 10 Q6) — `acquisition.pilot.any` lifts it, as it lifts `own`.
  */
-type Asked = { rights: readonly Right[]; own?: true; sole?: true };
+type Asked = { /** One of these; empty, none is asked. */ rights: readonly Right[]; own?: true; sole?: true };
 
 // Piloting a tunnel: one's own acquisition, or any.
 const PILOT: Asked = { rights: ["acquisition.pilot.own", "acquisition.pilot.any"], own: true };
@@ -48,8 +48,9 @@ const ACTS: Readonly<Record<string, Asked>> = {
   "audio-keep": PILOT,
   "audio-replace": PILOT,
   "audio-leave": PILOT,
-  // « closure-seen » is NOT here: the account's own seen mark on a closed tunnel is a
-  // session write, offered to any signed-in account as the server serves it (K4b-G11).
+  // ONE MARK FOR EVERYBODY (operator, 2026-12-30), so it is offered to whom the closure is about: who asked for the
+  // medium, and who pilots every acquisition. An account that only reads the others' settles nothing of theirs.
+  "closure-seen": { rights: [], own: true },
   "journey-rescrape": PILOT,
   take: PILOT,
   sheetprim: PILOT,
@@ -87,7 +88,7 @@ const ACTS: Readonly<Record<string, Asked>> = {
 export function actOffered(verb: string, subject: { requesters?: readonly { id: string }[] }, rights: Rights): boolean {
   const asked = ACTS[verb.replace(/^data-/, "")];
   if (asked === undefined) return true;
-  if (!rights.holdsAny(asked.rights)) return false;
+  if (asked.rights.length > 0 && !rights.holdsAny(asked.rights)) return false;
   if (asked.own === true && !isOwn(subject, rights)) return false;
   return asked.sole !== true || rights.holds("acquisition.pilot.any")
     || (subject.requesters ?? []).every((one) => one.id === rights.id);

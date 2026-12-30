@@ -909,6 +909,24 @@ class TestPrime:
         assert world.row(row).active is True
         assert world.primes() == ([row] if paused else [])
 
+    def test_a_follow_names_who_keeps_it_going_beside_the_reader(self, world: FollowWorld) -> None:
+        """The pause of one says who still follows; once the other pauses too, nobody does (operator, 2026-12-30)."""
+        _create(world, ALICE)
+        _create(world, CAROL)
+
+        assert [one.id for one in world.follows.read_follows(actor(ALICE))[0].kept_going_by] == [CAROL]
+        first = world.follows.set_pause(actor(ALICE), SHOW, True)
+        assert (first.paused, [one.id for one in first.kept_going_by]) == (False, [CAROL])
+        last = world.follows.set_pause(actor(CAROL), SHOW, True)
+        assert (last.paused, last.kept_going_by) == (True, ())
+        # ONE RESUMES: it goes on again, and the other reads who keeps it going.
+        world.follows.set_pause(actor(CAROL), SHOW, False)
+        again = world.follows.read_follows(actor(ALICE))[0]
+        assert (again.paused, [one.id for one in again.kept_going_by]) == (False, [CAROL])
+        world.follows.remove(actor(CAROL), SHOW)
+        left = world.follows.read_follows(actor(ALICE))[0]
+        assert (left.paused, left.kept_going_by) == (True, ())
+
     def test_a_request_that_becomes_a_follow_is_primed(self, world: FollowWorld) -> None:
         """A season asked, then the show followed: its other seasons get their first look at once."""
         row = world.legacy_follow(SHOW.ref(), title="Breaking Bad")

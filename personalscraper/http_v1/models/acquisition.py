@@ -399,6 +399,7 @@ class FollowModel(ContractModel):
         subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.
         profile_override: What this acquisition changes in the quality profile for itself; left out when nothing.
         refused_by_profile: How many of its requests a change of the profile searches again; left out when none.
+        kept_going_by: Who else follows it, may pause it and has not; left out when nobody.
         grab_failed: Why one of its requests still waits after a grab; left out when none does.
         rule: The follow rule that asked for it; left out when a person did.
     """
@@ -438,6 +439,7 @@ class FollowModel(ContractModel):
     subtitles_accepted: bool | None = None
     profile_override: ProfileOverrideModel | None = None
     refused_by_profile: int | None = None
+    kept_going_by: list[AccountRefModel] | None = None
     grab_failed: GrabFailure | None = None
     rule: FollowRuleRefModel | None = None
 
@@ -506,6 +508,8 @@ class FollowModel(ContractModel):
             exception["profile_override"] = ProfileOverrideModel(**view.profile_override.to_dict())
         if view.refused_by_profile > 0:
             exception["refused_by_profile"] = view.refused_by_profile
+        if view.kept_going_by:
+            exception["kept_going_by"] = [AccountRefModel.from_ref(one) for one in view.kept_going_by]
         return cls(
             **held,
             **awaited,

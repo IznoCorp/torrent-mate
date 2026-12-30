@@ -19,7 +19,7 @@ import { PAUSED, pauseAct } from "./follow-pause";
 import { heldRights } from "../../lib/account";
 import { nothingSought } from "../../lib/follow-outcome";
 import { today } from "../../lib/clock";
-import { journeysAct } from "./journeys";
+import { journeysAct, readableJourneys } from "./journeys";
 
 const say = (key: string) => i18next.t(`panels.follow.${key}`);
 
@@ -61,7 +61,7 @@ const ofItem = (item: string | null | undefined): Pick<Action, "mention"> => (it
  * @returns The act, or null where no journey is served.
  */
 function seeJourney(facts: FollowFacts): Action | null {
-  if (facts.journeys !== undefined && facts.journeys.cards.length > 1) return journeysAct(facts.journeys);
+  if (facts.journeys !== undefined && readableJourneys(facts.journeys) > 1) return journeysAct(facts.journeys);
   return facts.journey === null ? null : { text: say("seeJourney"), icone: icons.list, target: { journey: facts.journey } };
 }
 
@@ -148,7 +148,9 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
     };
   // A CLOSED TUNNEL ASKS TO BE READ, once (Q8, Q9): « Marquer comme vu » is the
   // card's own act, in its panel and never as a « × » on it (DECIDED 2).
-  if (facts.closure !== null && idOffered(facts.closureJourneyId))
+  // BY WHOM IT IS ABOUT: a mere reader is led by what the medium offers next.
+  if (facts.closure !== null && idOffered(facts.closureJourneyId)
+    && (rights === undefined || actOffered("closure-seen", follow, rights)))
     return {
       text: i18next.t("panels.journey.markSeen"), icone: icons.check, ton: "primary", ...ofItem(facts.closureItem),
       target: { "closure-seen": facts.closure, ...onJourney(facts, facts.closureJourneyId) },

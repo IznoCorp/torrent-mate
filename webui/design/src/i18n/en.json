@@ -3951,6 +3951,8 @@
       "failedStep": "The “{{step}}” step failed.",
       "failedStepShort": "The “{{step}}” step failed: {{reason}}",
       "closure": {
+        "seen": "Marked as seen on {{day}}: settled for everybody.",
+        "seenBy": "Seen by {{name}} on {{day}}: settled for everybody.",
         "torrent_removed": "The torrent was removed from qBittorrent: this journey is closed.",
         "files_absent": "Its files have disappeared from qBittorrent's disk: this journey is closed.",
         "folder_gone": "Its folder is no longer in the sorting area: this journey is closed.",

@@ -13050,6 +13050,13 @@
             "type": "integer",
             "minimum": 1,
             "description": "how many of its requests its profile stands in the way of (refused by one of its demands, or held because it refused the release a person picked): a change of the profile searches them again, and downloads a release that then suits. The screen says so before the save. Left out when none, or while it is paused"
+          },
+          "keptGoingBy": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountRef"
+            },
+            "description": "who else follows it, holds `acquisition.pause.own` and has not paused it: while there is one, THE CALLER's own pause stops nothing (operator, 2026-12-30: « Tant que tout le monde l'a pas mis […] en pause »). Left out when nobody"
           }
         },
         "required": [
@@ -13150,7 +13157,8 @@
             "type": "boolean"
           },
           "followed": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "whether THE CALLER follows it: a title only others follow is offered to be followed too (operator, 2026-12-30)"
           },
           "ids": {
             "oneOf": [

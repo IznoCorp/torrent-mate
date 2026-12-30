@@ -152,6 +152,20 @@ export function everyCard(
   ];
 }
 
+/**
+ * Every card a journey may be read from: those above, then the closed ones somebody marked seen.
+ *
+ * SEEN IS GONE FROM THE LISTS, NOT FROM THE RECORD: « Marquer comme vu » settles a closure for everybody, and its
+ * journey is still read from its show, its film or its history.
+ *
+ * @param queue The queue's answer, if held.
+ * @param staging The staging's answer, if held.
+ * @returns The cards, the settled ones last.
+ */
+export function readableCards(queue: AcquisitionQueue | undefined, staging?: Staging): QueueCard[] {
+  return [...everyCard(queue, staging), ...(queue?.closed ?? [])];
+}
+
 /** The world the store's `scen` names — the key the queue and the staging are cached under carry it. */
 export function currentWorld(): string {
   return String(store?.read().state.scen ?? "") === "loaded" ? "loaded" : "";
@@ -197,7 +211,7 @@ export function heldCardWhere(
 ): QueueCard | undefined {
   const queue = held<AcquisitionQueue>(currentQueueQuery().queryKey);
   const staging = held<Staging>(currentStagingQuery().queryKey);
-  return liveFirst(everyCard(queue, staging), which);
+  return liveFirst(readableCards(queue, staging), which);
 }
 
 /**
@@ -233,7 +247,7 @@ export async function servedCardWhere(which: (card: QueueCard) => boolean): Prom
   // A FOLDER IN STAGING IS SERVED BY THE STAGING READ: its journey is opened from a decision or a
   // folder as much as from the queue, so a cold open reads that answer too.
   const staging = await client.ensureQueryData(currentStagingQuery());
-  return liveFirst(everyCard(queue, staging), which);
+  return liveFirst(readableCards(queue, staging), which);
 }
 
 /**

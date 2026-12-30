@@ -3951,6 +3951,8 @@
       "failedStep": "L'étape « {{step}} » a échoué.",
       "failedStepShort": "L'étape « {{step}} » a échoué : {{reason}}",
       "closure": {
+        "seen": "Marqué comme vu le {{day}} : réglé pour tout le monde.",
+        "seenBy": "Vu par {{name}}, le {{day}} : réglé pour tout le monde.",
         "torrent_removed": "Le torrent a été retiré de qBittorrent : ce parcours est clos.",
         "files_absent": "Ses fichiers ont disparu du disque de qBittorrent : ce parcours est clos.",
         "folder_gone": "Son dossier n'est plus dans la zone de tri : ce parcours est clos.",

@@ -373,6 +373,8 @@ class FollowView:
         subtitles_accepted: A person asked, for this acquisition alone, that a release in the original version
             subtitled in French be taken when no French one is offered.
         profile_override: What this acquisition changes in the quality profile for itself; empty when nothing.
+        kept_going_by: Who else follows it, may pause it and has not: while there is one, the reader's own pause
+            stops nothing.
         refused_by_profile: How many of its requests a change of the profile searches again, and downloads when a
             release then suits; 0 while the follow is paused.
         grab_failed: Why one of its rows still waits after a grab that took nothing, or after a download that
@@ -418,6 +420,7 @@ class FollowView:
     rule: RuleAsk | None = None
     profile_override: ProfileOverride = field(default_factory=ProfileOverride)
     refused_by_profile: int = 0
+    kept_going_by: tuple[AccountRef, ...] = ()
 
 
 def _film_want(row: FollowedSeries, films: list[WantedItem]) -> WantedItem:
@@ -2170,6 +2173,13 @@ class FollowService:
             if self._takes_work(store, row)
             else 0,
             grab_failed=self._grab_failed(store, row),
+            kept_going_by=tuple(
+                self._ref(one.account_id)
+                for one in requesters
+                if one.account_id != actor.account_id
+                and not one.paused
+                and holds(one.account_id, Right.ACQUISITION_PAUSE_OWN)
+            ),
         )
 
     def _filed_since_asked(self, store: AcquireStore, row: FollowedSeries) -> bool:
