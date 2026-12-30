@@ -1927,6 +1927,7 @@
         "library_folder_taken": "Un autre dossier de la médiathèque s'appelle déjà « {{folder}} » : les deux ne sont jamais fusionnés, aucun fichier n'a bougé. Choisissez une autre identité, ou réglez d'abord ce dossier.",
         "question_unwritten": "Identification à trancher, mais la question n'a pas pu être enregistrée : la base ne répondait pas. Relancez l'étape, elle sera posée à nouveau.",
         "folder_lost": "« {{folder}} » n'est plus dans la zone de tri sous ce nom depuis qu'une étape a été coupée. Le dossier a pu être renommé ou retiré, rien ne le prouve : cherchez-le dans la zone de tri, puis redonnez-lui ce nom et relancez, ou abandonnez ce parcours.",
+        "not_a_medium": "« {{name}} » est resté tel quel dans « {{directory}} » : rien ne dit que c'est un film ou une série, aucun fichier n'a été touché. Si c'en est un, placez-le, dans son propre dossier, sous « {{movies}} » (film) ou « {{shows}} » (série) : il sera repris tout seul. Dans tous les cas, abandonnez ce parcours.",
         "provider_key_refused": "Identification impossible : {{provider}} refuse la clé qui lui est donnée. Remplacez-la, puis relancez.",
         "enforce_failed": "Mise aux normes échouée.",
         "verify_blocked": "Vérification bloquée. Points non remplis : {{checks}}.",
@@ -4894,7 +4895,7 @@
         "refused": "L'abandon a été refusé : la carte reste dans « À traiter ».",
         "held": "Hors connexion : l'abandon de « {{title}} » partira au retour du réseau, sa carte reste dans « À traiter ».",
         "failed": "Le réseau n'a pas répondu : « {{title}} » n'a pas été abandonné.",
-        "gone": "Le dossier de « {{title}} » n'est plus cherché : rien n'a été abandonné."
+        "gone": "Le parcours de « {{title}} » a changé entre-temps : rien n'a été abandonné."
       },
       "plexAbandon": {
         "bodyAfter": " reste rangé : rien n'est déplacé ni supprimé. Son parcours est clos et sa carte quitte « À traiter ».",
@@ -6223,6 +6224,7 @@
       "stopped": "Arrêté volontairement. Rien n'a échoué : une relance le reprend où il en était.",
       "stoppedBy": "Arrêté volontairement par {{by}}. Rien n'a échoué : une relance le reprend où il en était.",
       "folder_lost": "« {{name}} » n'est plus dans la zone de tri sous ce nom depuis qu'une étape a été coupée. Le dossier a pu être renommé ou retiré, rien ne le prouve : cherchez-le dans la zone de tri, puis redonnez-lui ce nom et relancez, ou abandonnez ce parcours.",
+      "not_a_medium": "« {{name}} » est resté tel quel dans « {{directory}} » : rien ne dit que c'est un film ou une série, aucun fichier n'a été touché. Si c'en est un, placez-le, dans son propre dossier, sous « {{movies}} » (film) ou « {{shows}} » (série) : il sera repris tout seul. Dans tous les cas, abandonnez ce parcours.",
       "skipped": "Étape sautée : rien à traiter",
       "ingest": {
         "copied": "{{name}} : copié",
@@ -6433,6 +6435,9 @@
       "step": {
         "folder_lost": {
           "unknown": "dossier introuvable depuis une étape coupée"
+        },
+        "not_a_medium": {
+          "unknown": "ni film ni série reconnu, laissé tel quel"
         },
         "scrape": {
           "identity_mismatch": {

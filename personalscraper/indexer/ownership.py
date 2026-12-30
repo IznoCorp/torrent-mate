@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -356,19 +357,45 @@ def _is_owned_episode(
     return False
 
 
-#: Every title of the library with a live video, and the ids it is known by.
-_LIVE_TITLES_SQL = (
-    "SELECT mi.kind,"
+#: The columns of the ids a title is known by.
+_IDS_SQL = (
     " json_extract(mi.external_ids_json, '$.tvdb.series_id'),"
     " json_extract(mi.external_ids_json, '$.tmdb.series_id'),"
     " json_extract(mi.external_ids_json, '$.imdb.series_id')"
-    " FROM media_item mi WHERE mi.external_ids_json IS NOT NULL AND ("
-    "(mi.kind = 'movie' AND EXISTS (SELECT 1 FROM media_release mr JOIN media_file mf ON mf.release_id = mr.id"
+)
+
+#: What makes a title of the library held: a live video, under a film or under one of a show's episodes.
+_HELD_TITLE_SQL = (
+    "((mi.kind = 'movie' AND EXISTS (SELECT 1 FROM media_release mr JOIN media_file mf ON mf.release_id = mr.id"
     " WHERE mr.item_id = mi.id AND mf.deleted_at IS NULL AND " + _HELD_VIDEO_SQL + "))"
     " OR (mi.kind = 'show' AND EXISTS (SELECT 1 FROM season s JOIN episode e ON e.season_id = s.id"
     " JOIN media_release mr ON mr.episode_id = e.id JOIN media_file mf ON mf.release_id = mr.id"
     " WHERE s.item_id = mi.id AND mf.deleted_at IS NULL AND " + _HELD_VIDEO_SQL + ")))"
 )
+
+#: Every title of the library with a live video, and the ids it is known by.
+_LIVE_TITLES_SQL = (
+    f"SELECT mi.kind,{_IDS_SQL} FROM media_item mi WHERE mi.external_ids_json IS NOT NULL AND {_HELD_TITLE_SQL}"
+)
+
+#: The shows of one year with a live video, by their names, for a show no id of the library tells.
+_SHOWS_OF_YEAR_SQL = (
+    f"SELECT mi.title, mi.original_title,{_IDS_SQL} FROM media_item mi"
+    f" WHERE mi.kind = 'show' AND mi.year = ? AND {_HELD_TITLE_SQL}"
+)
+
+
+@dataclass(frozen=True)
+class HeldShow:
+    """A show of the library with a live video, as it is named there.
+
+    Attributes:
+        names: Its title and its original title, those it has.
+        providers: The providers an id of which it is known by.
+    """
+
+    names: tuple[str, ...]
+    providers: frozenset[str]
 
 
 # ---------------------------------------------------------------------------
@@ -653,6 +680,31 @@ class IndexerOwnershipChecker:
             return LiveTitles(frozenset(ids), unknown="unreadable")
         return LiveTitles(frozenset(ids))
 
+    def shows_of(self, year: int) -> list[HeldShow]:
+        """Read the shows held that began in one year — fail-soft.
+
+        For a show its provider id does not tell: more than half are known by their TVDB id alone, and one that
+        TMDB alone answered was said not owned.
+
+        Args:
+            year: The first-air year.
+
+        Returns:
+            The shows; empty on any error (logged), nothing being then certain.
+        """
+        try:
+            rows = self._ensure_open().execute(_SHOWS_OF_YEAR_SQL, (year,)).fetchall()
+        except Exception as exc:  # noqa: BLE001 — fail-soft: never raise into the caller
+            log.warning("indexer.ownership.shows_of_failed", db_path=str(self._db_path), error=str(exc))
+            return []
+        return [
+            HeldShow(
+                names=tuple(name for name in (title, original) if name),
+                providers=frozenset(name for name, one in zip(("tvdb", "tmdb", "imdb"), ids, strict=True) if one),
+            )
+            for title, original, *ids in rows
+        ]
+
     def close(self) -> None:
         """Close the connection if one was opened (fail-soft, idempotent).
 
@@ -673,4 +725,4 @@ class IndexerOwnershipChecker:
         log.info("indexer.ownership.closed", db_path=str(self._db_path))
 
 
-__all__ = ["VIDEO_WITH_CONTENT_SQL", "IndexerOwnershipChecker", "is_owned", "owned_episode_pairs"]
+__all__ = ["VIDEO_WITH_CONTENT_SQL", "HeldShow", "IndexerOwnershipChecker", "is_owned", "owned_episode_pairs"]

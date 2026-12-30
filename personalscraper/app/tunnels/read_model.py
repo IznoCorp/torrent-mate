@@ -411,7 +411,7 @@ class DownloadFacts(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class StagedFolder:
-    """A medium's folder in the staging, as the staging holds it.
+    """A folder of the staging, as the staging holds it.
 
     Attributes:
         path: The folder, absolute under the staging root.
@@ -426,6 +426,11 @@ class StagedFolder:
     wanted_id: int | None = None
     kind: TunnelKind | None = None
     series: bool = False
+
+    @property
+    def is_medium(self) -> bool:
+        """Whether its directory holds films or shows: any other folder is taken by nothing unasked."""
+        return self.kind is not None or self.series
 
 
 @dataclass(frozen=True, slots=True)
@@ -450,10 +455,10 @@ class StagedFolderFacts(Protocol):
     """Where the card reads the staging's folders (built over the staging dirs by the route phase)."""
 
     def staged_folders(self) -> Sequence[StagedFolder]:
-        """Read every medium's folder in the staging.
+        """Read the staging's folders.
 
         Returns:
-            Them, whatever reader they are for.
+            Them, whatever reader they are for: :attr:`StagedFolder.is_medium` says which are media.
         """
         ...
 
@@ -1966,9 +1971,9 @@ class CardReads:
             a folder a ``superseded`` tunnel holds (stopped before its filing, its torrent left
             seeding), its closure named, with no card once the actor saw that closure, and one a person
             left as it is, set aside on the rung it stands on; ``moving`` the
-            rest and every folder no tunnel carries or holds yet (it waits at « arrivé » for the sweep that opens its
-            tunnel, O-7 A), one listed at a name a reclassification moved a medium out of among them
-            (the held folder is elsewhere), save one a medium was reclassified into, which has no
+            rest and every film's or show's folder no tunnel carries or holds yet (it waits at « arrivé » for the
+            sweep that opens its tunnel, O-7 A), one listed at a name a reclassification moved a medium out of
+            among them (the held folder is elsewhere), save one a medium was reclassified into, which has no
             card; each card keyed by its ``mediaId``.
         """
         stuck: list[Card] = []
@@ -2000,7 +2005,8 @@ class CardReads:
         reclassified = reclassified_places(self._tunnels.reclassifications(), self._staging_root)
         for folder in staged:
             media_id = staging_media_id(folder.path, self._staging_root)
-            if media_id in carried or media_id in reclassified:
+            # No tunnel ever opens on what is no medium: a card would say it is on its way.
+            if media_id in carried or media_id in reclassified or not (folder.is_medium or media_id in held):
                 continue
             closed = held.get(media_id)
             # A held folder taken away is not at its name: one listed there is another.

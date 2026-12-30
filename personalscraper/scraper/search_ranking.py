@@ -27,6 +27,8 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -44,16 +46,54 @@ log = get_logger("search_ranking")
 # ── Scoring weights ───────────────────────────────────────────────────────────
 # Calibrated against the golden set in tests/scraper/test_search_ranking.py — every
 # change here must keep that set green. They sum to 1.0 so a score stays in [0, 1].
-WEIGHT_TITLE = 0.55
-WEIGHT_POPULARITY = 0.30
-WEIGHT_RECENCY = 0.10
+WEIGHT_TITLE = 0.50
+WEIGHT_POPULARITY = 0.40
+WEIGHT_RECENCY = 0.05
 WEIGHT_EXACT = 0.05
 
-# Positive signals replacing the scrape guards. A query that prefixes the candidate,
-# or whose tokens are all present in it, is what a keyword search LOOKS like — the
-# scrape path reads the same shape as evidence of a wrong match.
-BONUS_PREFIX = 0.15
-BONUS_TOKEN_SUBSET = 0.12
+# HOW CLOSE A TITLE IS TO WHAT WAS TYPED. A keyword search names a title by its words: what counts is whether they are
+# all there, WHOLE. « flow » is no word of « The Nokdu Flower », and that show passed before the film of that name.
+CLOSE_EXACT = 1.0
+#: The words typed are the whole of one part of the title: « Flow, le chat qui… », « Astérix : Le Domaine des dieux ».
+CLOSE_PART = 0.97
+CLOSE_START = 0.95
+CLOSE_INSIDE = 0.90
+CLOSE_SCATTERED = 0.87
+#: The last word typed begins the title's word: a title half typed, or a plural forgotten (« stranger thing »).
+CLOSE_BEGUN = 0.85
+#: The shortest text that begins a word: one or two letters begin a word of every title.
+BEGUN_FROM = 3
+#: Not all the words are there: the letters alone are compared, for a title typed with a mistake.
+LETTERS_ONLY = 0.8
+#: A name only an alias carries, which the screen does not show.
+ALIAS_ONLY = 0.98
+#: TMDB answers a film or a show under a title its answer does not carry (« spirited away » for « Le Voyage de
+#: Chihiro », « shrek 3 » for « Shrek le troisième »): the row itself says that the words typed name it. Read so only
+#: while no known medium is called what was typed: « toc toc » is answered, and « House of the Dragon » is noise.
+CLOSE_UNSEEN = 0.75
+#: The title carries another number than the one typed: « Shrek 2 » is not what « shrek 3 » asks.
+OTHER_NUMBER = 0.7
+
+# HOW KNOWN A MEDIUM IS: the week's popularity, and the votes, which stay. The popularity alone put « Le Tombeau
+# des lucioles » (1988, 7,000 votes) after two namesakes of 124 and 18 votes. Each has a fixed scale: measured against
+# the lot's own highest, the best of an obscure lot passed for famous.
+POPULARITY_TOP = 2_000.0
+VOTES_TOP = 20_000
+#: The part of the week in the fame, the votes having the rest: a film out this week passes a classic of its saga.
+WEEK_SHARE = 0.55
+#: Below this closeness by the letters, what a shortened text found is another title than the one typed.
+NEAR_LETTERS = 0.8
+#: The votes under which an entry without text is a double of the show of its name and year.
+DOUBLE_VOTES = 10
+#: The shortest text searched in place of another: below, everything answers it.
+SHORTEST_TEXT = 3
+#: How far down a show only TMDB knows is asked of TVDB again: what the person sees first.
+NAMED_AGAIN_WITHIN = 3
+#: The votes under which a title called by the ONE word typed says nothing: the word may be misspelt (« Interstelar »,
+#: that nobody voted for) or two typed together (« starwars », amateur films).
+ANSWERED_ALONE = 30
+#: TVDB publishes neither: a show TMDB does not hold is little known, but not less than one nobody voted for.
+FAME_UNMEASURED = 0.12
 
 # AN EXACT TITLE COMES FIRST. « La Jetée » listed the Spanish show « El embarcadero », an alias of which is the title
 # asked, before the film of that name; « dune » listed the third part before the film called « Dune ». The top quarter
@@ -65,8 +105,17 @@ EXACT_LEAD = 0.25
 #: captured namesakes hold 88 votes at most, the media meant above a thousand.
 EXACT_KNOWN_SHARE = 0.3
 EXACT_KNOWN_VOTES = 300
+#: What an exact title loses when it is so only once its article (« The Batman ») or what tells namesakes apart
+#: (« Camera Café (IT) ») is set aside, in fame.
+EXACT_BUT_FOR = 0.10
 #: What a provider adds after a title to tell namesakes apart: « The Office (US) », « Shogun (2024) ».
-_DISAMBIGUATOR = re.compile(r"\s*\([^()]*\)\s*$")
+_DISAMBIGUATOR = re.compile(r"\s*\((?:\d{4}|[A-Z]{2,3})\)\s*$")
+#: An article a title opens with, which is often left out when it is typed.
+_ARTICLE = re.compile(r"^(?:the|le|la|les|l|un|une)\s+(?=\S)")  # french-ok: the articles of the titles typed
+#: The roman numbers of sequels, « 3 » being typed for « III ». Those of one letter are letters too often.
+_ROMAN = {"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9"}
+#: Where a title is cut into parts.
+_PARTS = re.compile(r"\s*[:,–—]\s*|\s+-\s+")
 
 #: Age past which the recency component contributes nothing. Wide on purpose: a
 #: 40-year-old classic should still be findable, just not boosted.
@@ -86,28 +135,91 @@ class RankedResult:
     score: float
 
 
-def _candidate_titles(result: SearchResult) -> list[str]:
-    """Collect every title a query could legitimately match against.
-
-    The localised title is not always the one the operator typed: a Hangul query
-    matches '기생충' through ``original_title`` while the display title reads
-    'Parasite'.
+def _own_titles(result: SearchResult) -> list[str]:
+    """The names a candidate goes by on the screen or in its own language.
 
     Args:
         result: The provider search result.
 
     Returns:
-        Non-empty titles: display, original, then aliases, de-duplicated.
+        Its title, original title and displayed title, each once and none empty.
     """
-    titles = [result.title]
-    if result.original_title and result.original_title not in titles:
-        titles.append(result.original_title)
-    titles.extend(alias for alias in result.aliases if alias and alias not in titles)
-    return [t for t in titles if t]
+    return list(dict.fromkeys(title for title in (result.title, result.original_title, result.display_title) if title))
 
 
-def _title_similarity(query: str, result: SearchResult) -> float:
-    """Best title similarity across the candidate's titles, with prefix bonuses.
+def _words(title: str) -> list[str]:
+    """The words of a title as they are compared: no accent nor punctuation, « & » read « et », « III » read « 3 ».
+
+    Args:
+        title: The title.
+
+    Returns:
+        Its words, in order.
+    """
+    words = media_processor(title.replace("&", " et ").replace("œ", "oe").replace("Œ", "oe")).split()
+    return [_ROMAN.get(word, word) if place else word for place, word in enumerate(words)]
+
+
+def _closeness(asked: list[str], title: str) -> float:
+    """How close one title is to the words typed.
+
+    Args:
+        asked: The words typed, as :func:`_words` gives them.
+        title: The title.
+
+    Returns:
+        A closeness in [0.0, 1.0], on the ladder of the ``CLOSE_*`` constants.
+    """
+    words = _words(title)
+    if not words:
+        return 0.0
+    typed, whole = "".join(asked), "".join(words)
+    if typed == whole:
+        return CLOSE_EXACT
+    if any("".join(_words(part)) == typed for part in _PARTS.split(_DISAMBIGUATOR.sub("", title))):
+        return CLOSE_PART
+    # « spiderman » is « spider man »: the words are compared joined, from the start of one to the end of another.
+    starts, place = [], 0
+    for word in words:
+        starts.append(place)
+        place += len(word)
+    ends = {*starts[1:], place}
+    at = [start for start in starts if whole.startswith(typed, start)]
+    full = [start for start in at if start + len(typed) in ends]
+    if full:
+        return CLOSE_START if full[0] == 0 else CLOSE_INSIDE
+    if set(asked) <= set(words):
+        return CLOSE_SCATTERED
+    if at and len(typed) >= BEGUN_FROM:
+        return CLOSE_BEGUN
+    likeness = LETTERS_ONLY * _letters(asked, words)
+    numbers, others = ({word for word in side if word.isdigit()} for side in (asked, words))
+    return likeness * OTHER_NUMBER if numbers and others and not numbers & others else likeness
+
+
+def _letters(asked: list[str], words: list[str]) -> float:
+    """How alike the letters of two titles are, a title being read whole, by its first words and by its last ones.
+
+    As many words as were typed: « interstelar » is one letter from « Interstellar », and « le seigneur des aneaux »
+    from the start of « Le Seigneur des anneaux : Le Retour du roi ».
+
+    Args:
+        asked: The words typed.
+        words: The words of the title.
+
+    Returns:
+        A likeness in [0.0, 1.0].
+    """
+    # Imported here rather than at module scope so this module stays independent of
+    # rapidfuzz's import cost for callers that only need the dataclass.
+    from rapidfuzz import fuzz
+
+    typed, many = " ".join(asked), len(asked)
+    return max(fuzz.ratio(typed, " ".join(one)) for one in (words, words[:many], words[-many:])) / 100.0
+
+
+def _title_similarity(query: str, result: SearchResult, *, unseen: bool = True) -> float:
+    """Best closeness across the candidate's titles.
 
     Deliberately has NO length-ratio guard and NO superstring penalty: both are
     correct for scrape identity and wrong for keyword retrieval (see module
@@ -116,59 +228,69 @@ def _title_similarity(query: str, result: SearchResult) -> float:
     Args:
         query: The raw operator query.
         result: The candidate.
+        unseen: Whether a row TMDB answers under a title it does not carry is read as named by what was typed.
 
     Returns:
         Similarity in [0.0, 1.0].
     """
-    # Imported here rather than at module scope so this module stays independent of
-    # rapidfuzz's import cost for callers that only need the dataclass.
-    from rapidfuzz import fuzz
-
-    normalised_query = media_processor(query)
-    if not normalised_query:
+    asked = _words(query)
+    if not asked:
         return 0.0
-    query_tokens = set(normalised_query.split())
-    query_squashed = normalised_query.replace(" ", "")
-
-    best = 0.0
-    for title in _candidate_titles(result):
-        normalised_title = media_processor(title)
-        if not normalised_title:
-            continue
-        score = fuzz.WRatio(normalised_query, normalised_title) / 100.0
-
-        bonus = 0.0
-        if normalised_title.startswith(normalised_query):
-            bonus = BONUS_PREFIX
-        elif normalised_title.replace(" ", "").startswith(query_squashed):
-            # 'spiderman' vs 'spider man': the same words, typed without the space.
-            bonus = BONUS_PREFIX
-        elif query_tokens and query_tokens <= set(normalised_title.split()):
-            bonus = BONUS_TOKEN_SUBSET
-
-        best = max(best, min(1.0, score + bonus))
+    own = _own_titles(result)
+    best = max((_closeness(asked, title) for title in own), default=0.0)
+    aliased = max((_closeness(asked, alias) for alias in result.aliases if alias), default=0.0)
+    best = max(best, ALIAS_ONLY * aliased)
+    if unseen and result.provider == "tmdb" and best < CLOSE_UNSEEN and not _names_another(asked, own):
+        return CLOSE_UNSEEN
     return best
 
 
-def _popularity_component(result: SearchResult, log_max: float) -> float:
-    """Normalise a provider popularity onto [0.0, 1.0].
+def _names_another(asked: list[str], titles: list[str]) -> bool:
+    """Whether a number was typed and the candidate's titles carry another one.
 
-    Logarithmic on purpose: TMDB popularities span three orders of magnitude
-    (1990.6 for a current blockbuster against 0.31 for an obscure entry in the same
-    result set), so a linear normalisation would flatten every non-blockbuster to
-    approximately zero and hand the ranking entirely to one candidate.
+    Args:
+        asked: The words typed.
+        titles: The candidate's own titles.
+
+    Returns:
+        ``True`` when « Shrek 2 » is compared with « shrek 3 ».
+    """
+    numbers = {word for word in asked if word.isdigit()}
+    carried = {word for title in titles for word in _words(title) if word.isdigit()}
+    return bool(numbers and carried and not numbers & carried)
+
+
+def _measured(result: SearchResult) -> bool:
+    """Whether a provider says how known a candidate is.
 
     Args:
         result: The candidate.
-        log_max: ``log1p`` of the highest popularity in the lot, or 0.0 when the
-            whole lot lacks the signal (TVDB search carries none).
 
     Returns:
-        Normalised popularity, or a neutral 0.0 when unknown.
+        ``False`` for a show TVDB alone holds.
     """
-    if log_max <= 0.0 or result.popularity is None or result.popularity <= 0.0:
-        return 0.0
-    return min(1.0, math.log1p(result.popularity) / log_max)
+    return result.popularity is not None or result.vote_count is not None
+
+
+def _fame(result: SearchResult) -> float:
+    """How known a candidate is, on [0.0, 1.0]: the week's popularity and the votes.
+
+    Logarithmic on purpose: TMDB popularities and votes span several orders of magnitude, so a linear scale would
+    flatten everything but the blockbuster to approximately zero.
+
+    Args:
+        result: The candidate.
+
+    Returns:
+        Its fame; :data:`FAME_UNMEASURED` when no provider measures it (TVDB search carries neither).
+    """
+    if not _measured(result):
+        return FAME_UNMEASURED
+    week = min(1.0, math.log1p(max(result.popularity or 0.0, 0.0)) / math.log1p(POPULARITY_TOP))
+    if result.vote_count is None:
+        return week
+    votes = min(1.0, math.log1p(max(result.vote_count, 0)) / math.log1p(VOTES_TOP))
+    return WEEK_SHARE * week + (1.0 - WEEK_SHARE) * votes
 
 
 def _recency_component(result: SearchResult, now_year: int) -> float:
@@ -191,22 +313,6 @@ def _recency_component(result: SearchResult, now_year: int) -> float:
     return max(0.0, 1.0 - age / RECENCY_HORIZON_YEARS)
 
 
-def _exact_title_component(query: str, result: SearchResult) -> float:
-    """1.0 when the query IS one of the candidate's titles, else 0.0.
-
-    Args:
-        query: The raw operator query.
-        result: The candidate.
-
-    Returns:
-        1.0 on an exact normalised title match, otherwise 0.0.
-    """
-    normalised_query = media_processor(query)
-    if not normalised_query:
-        return 0.0
-    return 1.0 if any(media_processor(t) == normalised_query for t in _candidate_titles(result)) else 0.0
-
-
 def _bare(title: str) -> str:
     """A title without accents, punctuation, spaces nor case: « Mission: Impossible » is « mission impossible ».
 
@@ -218,28 +324,49 @@ def _bare(title: str) -> str:
     Returns:
         Its letters and digits.
     """
-    return "".join(media_processor(title).split())
+    return "".join(_words(title))
 
 
-def _leads(query: str, result: SearchResult, popularity_max: float) -> bool:
-    """Tell whether a candidate is called exactly what was typed, and is known enough to be the one meant.
+def _named_exactly(query: str, result: SearchResult) -> float | None:
+    """Tell whether a candidate is called exactly what was typed.
 
     Its own titles only: an alias is how it is called elsewhere, and the screen does not show it.
 
     Args:
         query: The raw operator query.
         result: The candidate.
+
+    Returns:
+        What it loses for being so only without its article or its disambiguator, 0.0 when it is as typed; ``None``
+        when it is called something else.
+    """
+    asked = _bare(query)
+    if not asked:
+        return None
+    titles = _own_titles(result)
+    if any(_bare(title) == asked for title in titles):
+        return 0.0
+    plain = [" ".join(_words(_DISAMBIGUATOR.sub("", title))) for title in titles]
+    typed = " ".join(_words(query))
+    # The article of ONE side: « là-haut » and « le haut » are not one title.
+    names = {name.replace(" ", "") for title in plain for name in (title, _ARTICLE.sub("", title))}
+    if asked in names or _ARTICLE.sub("", typed).replace(" ", "") in {title.replace(" ", "") for title in plain}:
+        return EXACT_BUT_FOR
+    return None
+
+
+def _known(result: SearchResult, popularity_max: float) -> bool:
+    """Tell whether a candidate is known enough to be the one meant by a title it shares.
+
+    Args:
+        result: The candidate.
         popularity_max: The highest popularity in the lot, 0.0 when the lot lacks the signal.
 
     Returns:
-        ``True`` when it goes before every candidate that is not.
+        ``True`` when its popularity or its votes say so.
     """
-    asked = _bare(query)
     popular = popularity_max > 0.0 and (result.popularity or 0.0) >= EXACT_KNOWN_SHARE * popularity_max
-    if not asked or not (popular or (result.vote_count or 0) >= EXACT_KNOWN_VOTES):
-        return False
-    named = [title for title in (result.title, result.original_title) if title]
-    return any(asked in (_bare(title), _bare(_DISAMBIGUATOR.sub("", title))) for title in named)
+    return popular or (result.vote_count or 0) >= EXACT_KNOWN_VOTES
 
 
 def _clamp(value: float) -> float:
@@ -291,6 +418,7 @@ def rank_search_results(
     kind: str,
     now_year: int,
     query_year: int | None = None,
+    mistyped: bool = False,
 ) -> list[RankedResult]:
     """Rank provider search results by relevance to an operator query.
 
@@ -307,6 +435,8 @@ def rank_search_results(
         query_year: Year the caller is looking for, when known (the resolution deck
             reads one off the release folder). Agreement boosts, disagreement
             demotes — it never rejects.
+        mistyped: Whether a shorter text brought candidates (:func:`shorter_texts`): TMDB did not answer them to
+            the words typed, and none is read as named by them.
 
     Returns:
         Every input result, wrapped with its score, best first. Ties keep provider
@@ -316,65 +446,247 @@ def rank_search_results(
     if not results:
         return []
 
-    popularities = [r.popularity for r in results if r.popularity is not None and r.popularity > 0.0]
-    popularity_max = max(popularities, default=0.0)
-    log_max = math.log1p(popularity_max)
-
+    popularity_max = max((r.popularity or 0.0 for r in results), default=0.0)
+    named = [_named_exactly(query, result) for result in results]
+    leading = [lost is not None and _known(result, popularity_max) for result, lost in zip(results, named, strict=True)]
+    unseen = not mistyped and not any(leading)
+    if any(leading):
+        # The words typed ARE a title: a show no provider measures and that is called so comes after its known
+        # namesakes, before what only holds the words (« Tom et Jerry », 1940, which TMDB does not hold).
+        leading = [
+            leads or (lost == 0.0 and not _measured(result))
+            for result, lost, leads in zip(results, named, leading, strict=True)
+        ]
     scored = [
         RankedResult(
             result=result,
             score=_clamp(
-                WEIGHT_TITLE * _title_similarity(query, result)
-                + WEIGHT_POPULARITY * _popularity_component(result, log_max)
+                WEIGHT_TITLE * _title_similarity(query, result, unseen=unseen)
+                + WEIGHT_POPULARITY * _fame(result)
                 + WEIGHT_RECENCY * _recency_component(result, now_year)
-                + WEIGHT_EXACT * _exact_title_component(query, result)
+                + (WEIGHT_EXACT if lost is not None else 0.0)
                 + _year_agreement(result, query_year)
             ),
         )
-        for result in results
+        for result, lost in zip(results, named, strict=True)
     ]
     # A year asked already tells the namesakes apart, and its caller shows the plain score.
-    leading = [query_year is None and _leads(query, item.result, popularity_max) for item in scored]
+    if query_year is not None:
+        leading = [False] * len(results)
     if any(leading):
         scored = [
             replace(
                 item,
-                score=1.0 - EXACT_LEAD * (1.0 - _popularity_component(item.result, log_max))
+                score=1.0
+                - EXACT_LEAD * (1.0 - max(0.0, _fame(item.result) - (lost or 0.0) if _measured(item.result) else 0.0))
                 if leads
                 else (1.0 - EXACT_LEAD) * item.score,
             )
-            for item, leads in zip(scored, leading, strict=True)
+            for item, leads, lost in zip(scored, leading, named, strict=True)
         ]
     order = sorted(zip(scored, leading, strict=True), key=lambda one: (one[0].score, one[1]), reverse=True)
     return [item for item, _leads_it in order]
 
 
-def _correlation_keys(result: SearchResult) -> list[str]:
-    """Build the keys under which a TV result can be recognised across providers.
+def is_answered(query: str, results: list[SearchResult]) -> bool:
+    """Tell whether a lot holds what was typed, or whether a mistake in it may have hidden the answer.
 
-    Two keys, in decreasing order of trust:
+    Args:
+        query: The raw operator query.
+        results: The candidates.
 
-    - the TMDB id the row names via ``external_ids`` (TVDB search publishes it
-      inline, so correlating costs no extra API call);
-    - normalised title + year, the fallback for the ~20% of live TVDB rows that
-      carry no ``remote_ids``.
+    Returns:
+        ``True`` when a known medium was answered (TMDB answers none that the words typed do not name), or one
+        whose title holds every word typed, and that is voted for when there is but one.
+    """
+    several = " " in query.strip()
+    return any(
+        (one.vote_count or 0) >= EXACT_KNOWN_VOTES
+        or (
+            (several or one.vote_count is None or one.vote_count >= ANSWERED_ALONE)
+            and _title_similarity(query, one) >= ALIAS_ONLY * CLOSE_BEGUN
+        )
+        for one in results
+    )
+
+
+def shorter_texts(query: str) -> list[str]:
+    """What to search instead of a title typed with a mistake: a provider wants every word right, half of them may be.
+
+    « un petit truc en plus » finds nothing, « truc en plus » finds « Un p'tit truc en plus ». The end first: a
+    title's start is what is most often misremembered (« le fabuleux voyage de Chihiro »).
+
+    Args:
+        query: The raw operator query.
+
+    Returns:
+        Two texts at most: its last words then its first ones, or the start of its only word.
+    """
+    words = query.split()
+    if len(words) == 1:
+        cuts = [words[0][: len(words[0]) * 2 // 3], words[0][: len(words[0]) * 3 // 5]]
+    elif len(words) == 2:
+        cuts = sorted(words, key=len, reverse=True)
+    else:
+        half = (len(words) + 1) // 2
+        cuts = [" ".join(words[-half:]), " ".join(words[:half])]
+    return [cut for cut in dict.fromkeys(cuts) if len(cut) >= SHORTEST_TEXT and cut != query]
+
+
+def is_near(query: str, result: SearchResult) -> bool:
+    """Tell whether a candidate is called almost what was typed.
+
+    Args:
+        query: The raw operator query.
+        result: The candidate, found by another text.
+
+    Returns:
+        ``True`` when a few letters separate the two, or only the spaces (« starwars »).
+    """
+    asked = _words(query)
+    return any(
+        _letters(asked, _words(title)) >= NEAR_LETTERS or _closeness(asked, title) >= CLOSE_SCATTERED
+        for title in _own_titles(result)
+    )
+
+
+def show_to_name_again(query: str, ranked: list[RankedResult]) -> SearchResult | None:
+    """Find the show TVDB should be asked again, by the title TMDB gives it.
+
+    TVDB tells « à » from « a »: « demain a la une » finds nothing there, and the show TMDB knows was offered under
+    its TMDB id, as a show nobody follows nor owns.
+
+    Args:
+        query: The text TVDB was asked.
+        ranked: The candidates, best first.
+
+    Returns:
+        The first show only TMDB answered, among the first results, called what was typed and written otherwise;
+        ``None`` when there is none.
+    """
+    asked = _spelled(query)
+    for one in ranked[:NAMED_AGAIN_WITHIN]:
+        row = one.result
+        # Every word as it was typed: TVDB was asked them, and does not know the show.
+        if row.provider != "tmdb" or str(row.media_type) != "tv" or asked <= _spelled(row.title):
+            continue
+        if _title_similarity(query, row) >= CLOSE_BEGUN or is_near(query, row):
+            return row
+    return None
+
+
+def _spelled(title: str) -> set[str]:
+    """The words of a title as they are written, their accents kept.
+
+    Args:
+        title: The title.
+
+    Returns:
+        Its words, in lower case.
+    """
+    return set(re.findall(r"\w+", unicodedata.normalize("NFC", title).casefold()))
+
+
+def identify_shows(candidates: list[SearchResult], tvdb_rows: list[SearchResult]) -> list[SearchResult]:
+    """Give the shows only TMDB answered the TVDB row they are, once another question brought one of the two.
+
+    Args:
+        candidates: The candidates of the search, whatever text found each.
+        tvdb_rows: What TVDB answered to the title TMDB gives; empty to join the candidates among themselves.
+
+    Returns:
+        The candidates, each show the two providers know once, under its TVDB id. A row of ``tvdb_rows`` that is
+        none of them is left out.
+    """
+    alone = [one for one in candidates if one.provider == "tmdb" and str(one.media_type) == "tv"]
+    # A TVDB row that has its popularity has its TMDB row already.
+    unjoined = [one for one in candidates if one.provider == "tvdb" and one.popularity is None]
+    known = {one.provider_id for one in candidates if one.provider == "tvdb"}
+    asked = [*unjoined, *(row for row in tvdb_rows if row.provider_id not in known)]
+    found = _correlated(asked, alone)
+    joined = merge_tv_results([row for row in asked if row.provider_id in found], list(found.values()))
+    left = {(one.provider, one.provider_id) for one in joined} | {("tmdb", one.provider_id) for one in found.values()}
+    return [
+        *joined,
+        *(one for one in candidates if str(one.media_type) != "tv" or (one.provider, one.provider_id) not in left),
+    ]
+
+
+def _correlation_keys(result: SearchResult) -> set[tuple[str, int]]:
+    """Every name and year a show can be recognised under across providers, when no id tells.
+
+    The ~20% of live TVDB rows that carry no ``remote_ids`` are recognised so. TVDB titles a row in English
+    (« DuckTales (2017) ») where TMDB answers in the client's language (« La Bande à Picsou »): the title alone
+    never matched them, and the show was listed twice. So every name counts, the translations included, without what
+    tells namesakes apart, the year telling it.
 
     Args:
         result: The candidate.
 
     Returns:
-        Correlation keys, most trustworthy first.
+        The keys; none for a row without a year.
     """
-    keys: list[str] = []
-    tmdb_id = result.external_ids.get("tmdb") if result.external_ids else None
-    if result.provider == "tmdb":
-        tmdb_id = result.provider_id
-    if tmdb_id:
-        keys.append(f"tmdb:{tmdb_id}")
-    title = media_processor(result.title)
-    if title and result.year is not None:
-        keys.append(f"title:{title}:{result.year}")
-    return keys
+    if result.year is None:
+        return set()
+    return {(name, result.year) for name in plain_names((*_own_titles(result), *result.aliases))}
+
+
+def plain_names(titles: Iterable[str]) -> set[str]:
+    """The names of a medium as two sources are compared: bare, without what tells namesakes apart.
+
+    Args:
+        titles: Its titles.
+
+    Returns:
+        The names, none empty.
+    """
+    return {_bare(_DISAMBIGUATOR.sub("", title)) for title in titles} - {""}
+
+
+def shows_by_name(lot: list[SearchResult]) -> dict[tuple[str, int], list[SearchResult]]:
+    """Sort the shows of a lot under every name and year they are known by.
+
+    Args:
+        lot: The candidates of a search.
+
+    Returns:
+        ``{(bare name, year): the shows called so}``.
+    """
+    named: dict[tuple[str, int], list[SearchResult]] = {}
+    for one in lot:
+        if str(one.media_type) == "tv":
+            for key in _correlation_keys(one):
+                named.setdefault(key, []).append(one)
+    return named
+
+
+def _correlated(tvdb_results: list[SearchResult], tmdb_results: list[SearchResult]) -> dict[str, SearchResult]:
+    """Find the TMDB row of each TVDB row: by the id TVDB names, then by a name and a year only the two share.
+
+    Args:
+        tvdb_results: The TVDB rows.
+        tmdb_results: The TMDB rows.
+
+    Returns:
+        ``{TVDB id: its TMDB row}``, a TMDB row at most once.
+    """
+    by_id = {row.provider_id: row for row in tmdb_results}
+    found: dict[str, SearchResult] = {}
+    for row in tvdb_results:
+        match = by_id.pop((row.external_ids or {}).get("tmdb", ""), None)
+        if match is not None:
+            found[row.provider_id] = match
+    # A name two rows of one side share says nothing: both are left as they are, and shown apart.
+    sides = ([row for row in tvdb_results if row.provider_id not in found], list(by_id.values()))
+    of_tvdb, of_tmdb = (shows_by_name(rows) for rows in sides)
+    taken: set[str] = set()
+    for key, (tvdb_row, *others) in of_tvdb.items():
+        match, *more = of_tmdb.get(key, [None])
+        if match is None or others or more or tvdb_row.provider_id in found or match.provider_id in taken:
+            continue
+        found[tvdb_row.provider_id] = match
+        taken.add(match.provider_id)
+    return found
 
 
 def merge_tv_results(
@@ -405,27 +717,15 @@ def merge_tv_results(
         Merged candidates: correlated pairs collapsed onto the TVDB row enriched
         with TMDB's popularity, then the TMDB rows TVDB did not know.
     """
+    found = _correlated(tvdb_results, tmdb_results)
     merged: list[SearchResult] = []
-    tmdb_by_key: dict[str, SearchResult] = {}
-    for candidate in tmdb_results:
-        for key in _correlation_keys(candidate):
-            tmdb_by_key.setdefault(key, candidate)
-
-    consumed: set[str] = set()
     for tvdb_row in tvdb_results:
-        match: SearchResult | None = None
-        for key in _correlation_keys(tvdb_row):
-            found = tmdb_by_key.get(key)
-            if found is not None:
-                match = found
-                break
-        if match is None:
-            merged.append(tvdb_row)
-            continue
-        consumed.add(match.provider_id)
+        match = found.get(tvdb_row.provider_id)
         # Graft ONLY the signals TVDB lacks. Identity, title and artwork stay TVDB's.
         merged.append(
-            replace(
+            tvdb_row
+            if match is None
+            else replace(
                 tvdb_row,
                 popularity=match.popularity,
                 vote_count=match.vote_count,
@@ -433,9 +733,25 @@ def merge_tv_results(
                 external_ids={**match.external_ids, **tvdb_row.external_ids, "tmdb": match.provider_id},
             )
         )
-
-    merged.extend(row for row in tmdb_results if row.provider_id not in consumed)
+    consumed = {match.provider_id for match in found.values()}
+    joined = {key for row in tvdb_results if row.provider_id in found for key in _correlation_keys(row)}
+    merged.extend(row for row in tmdb_results if row.provider_id not in consumed and not _is_empty_double(row, joined))
     return merged
+
+
+def _is_empty_double(row: SearchResult, joined: set[tuple[str, int]]) -> bool:
+    """Whether a TMDB row is a second, empty entry of a show the two providers already share.
+
+    « La casa de papel » (2017) is twice at TMDB: the show, and an entry with no text that two people voted for.
+
+    Args:
+        row: The TMDB row, which no TVDB row was joined to.
+        joined: The names and years of the shows the two providers share.
+
+    Returns:
+        ``True`` when it has one of these names that year, no text and hardly a vote.
+    """
+    return not row.overview and (row.vote_count or 0) < DOUBLE_VOTES and not joined.isdisjoint(_correlation_keys(row))
 
 
 #: The television providers :func:`gather_tv_candidates` asks.

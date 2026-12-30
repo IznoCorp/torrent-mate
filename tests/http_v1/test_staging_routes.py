@@ -391,19 +391,17 @@ class TestReadStaging:
 
         assert [card["mediaId"] for card in stuck] == [None if gone else media_id]
 
-    def test_a_folder_whose_kind_nothing_says_has_no_kind(
+    def test_a_folder_nothing_says_is_a_medium_has_no_card(
         self, v1_client: Callable[..., TestClient], test_config: Config
     ) -> None:
-        """A folder of the ingest's or of the « other » directory, no acquisition behind it: ``kind`` ``null``."""
+        """A folder of the ingest's or of the « other » directory, no acquisition behind it, is nobody's medium."""
         _folder(test_config, _dir(test_config, None, role="ingest"), "Release.2021")
         _folder(test_config, _dir(test_config, "other"), "Something")
+        _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
 
         moving = v1_client(rights=_READER).get("/staging/media").json()["moving"]
 
-        assert sorted((card["title"], card["kind"]) for card in moving) == [
-            ("Release.2021", None),
-            ("Something", None),
-        ]
+        assert [card["title"] for card in moving] == ["Dune (2021)"]
 
     def test_without_an_acquisition_right_it_is_forbidden(self, v1_client: Callable[..., TestClient]) -> None:
         """A role holding neither ``acquisition.request`` nor ``acquisition.see.others``: 403 ``right.missing``."""

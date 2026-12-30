@@ -45,7 +45,7 @@ from contextlib import suppress
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
@@ -62,7 +62,7 @@ from personalscraper.app.supervisor.model import (
     TunnelJob,
 )
 from personalscraper.app.supervisor.service import ANSWERS, RequesterLookup, RunAsked
-from personalscraper.app.tunnels.blocks import is_folder_lost
+from personalscraper.app.tunnels.blocks import is_folder_lost, is_no_medium
 from personalscraper.app.tunnels.closures import held_folder
 from personalscraper.app.tunnels.events import (
     TunnelBlocked,
@@ -326,6 +326,22 @@ class PlexCorrectionRefused(AppConflict):
         self.reason = reason
 
 
+class ReleasesAgain(Protocol):
+    """The requests a release given up leaves waiting; :class:`~personalscraper.app.tunnels.facts.AcquireRequests`."""
+
+    def seek_another(self, wanted_id: int, info_hash: str) -> bool:
+        """Put a request back to the search, the release it holds excluded.
+
+        Args:
+            wanted_id: The request.
+            info_hash: The release given up.
+
+        Returns:
+            Whether it is searched again.
+        """
+        ...
+
+
 class TunnelService:
     """Moves tunnels and asks their runs of the supervisor."""
 
@@ -337,6 +353,7 @@ class TunnelService:
         clock: Callable[[], float] = time.time,
         requesters: RequesterLookup | None = None,
         plex: PlexClient | None = None,
+        requests: ReleasesAgain | None = None,
     ) -> None:
         """Build the service; nothing is opened until the first call.
 
@@ -348,7 +365,9 @@ class TunnelService:
                 knows nobody, so only ``acquisition.pilot.any`` relaunches a tunnel by hand.
             plex: The Plex server a correction is sent to; ``None`` without a ``PLEX_TOKEN``, where
                 every correction is refused.
+            requests: Puts back to the search the request of a release given up; ``None`` puts none back.
         """
+        self._requests = requests
         self._store = store
         self._bus = event_bus
         self._clock = clock
@@ -756,10 +775,11 @@ class TunnelService:
 
     @requires("abandonJourney")
     def abandon_filed(self, actor: Actor, tunnel_id: TunnelId) -> Tunnel:
-        """End a tunnel whose medium is filed, or whose folder is not found: nothing on disk moves (DOIT-7).
+        """End a tunnel whose medium is filed, not found, or no medium: nothing on disk moves (DOIT-7).
 
-        The journey verb of a card Plex shows no item for, and of one whose folder nothing proves since a step was
-        cut short: it has no folder to set aside. Its card leaves « À traiter ». A medium still in the staging is
+        The journey verb of a card Plex shows no item for, of one whose folder nothing proves since a step was cut
+        short (it has no folder to set aside), and of one that carries neither a film nor a show, which stays where
+        it is. Its card leaves « À traiter ». A medium still in the staging is
         refused: it is abandoned by its folder (:meth:`abandon`, through ``discardStagedMedia``), which quarantines
         it. The other journeys that lost the same folder end with it: one card said them all.
 
@@ -774,7 +794,7 @@ class TunnelService:
             TunnelNotFound: No such tunnel.
             JourneyEnded: The tunnel has ended.
             JourneyRunning: Its worker is on it, or its request is admitted.
-            JourneyNotFiled: Its medium is not filed, and its folder is not lost.
+            JourneyNotFiled: Its medium is not filed, its folder is not lost, and it is a medium.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
         seen = self._store.tunnels.get(tunnel_id)
@@ -793,6 +813,9 @@ class TunnelService:
     def _end(self, actor: Actor, tunnel_id: TunnelId, *, filed_only: bool) -> Tunnel:
         """End a tunnel that does not run, its open requests given up, and announce it done.
 
+        THE ACQUISITION IT ANSWERED GOES ON, the release given up excluded: its medium will not be filed, and nothing
+        else would search it for as long as the torrent stays in the client.
+
         Args:
             actor: Who asks.
             tunnel_id: The tunnel.
@@ -805,7 +828,7 @@ class TunnelService:
             TunnelNotFound: No such tunnel.
             JourneyEnded: ``filed_only``, and the tunnel has ended.
             JourneyRunning: Its worker is on it, or its request is admitted.
-            JourneyNotFiled: ``filed_only``, and its medium is neither filed nor lost.
+            JourneyNotFiled: ``filed_only``, and its medium is neither filed nor lost, and is one.
             IllegalMove: The tunnel has ended.
         """
         now = self._clock()
@@ -817,16 +840,36 @@ class TunnelService:
             # A request admitted is a worker on its way to the tunnel, even before its first rung moves it.
             if runs(tunnel, requests):
                 raise JourneyRunning(f"abandon of tunnel {tunnel_id} refused: it is running")
-            if filed_only and not tunnel.filed and not is_folder_lost(tunnel):
+            if filed_only and not (tunnel.filed or is_folder_lost(tunnel) or is_no_medium(tunnel)):
                 raise JourneyNotFiled(f"abandon of tunnel {tunnel_id} refused: its medium is not filed")
             for request in requests:
                 request.abandon(now)
                 self._store.runs.save(request)
+            self._seek_another(tunnel, or_refuse=filed_only)
             tunnel.done(int(now))
             self._store.tunnels.save(tunnel)
         log.info("app.tunnels.abandoned", tunnel_id=tunnel_id, account_id=actor.account_id)
         self._bus.emit(TunnelDone(**identity_of(tunnel)))
         return tunnel
+
+    def _seek_another(self, tunnel: Tunnel, *, or_refuse: bool) -> None:
+        """Put the acquisition of a release about to be given up back to the search.
+
+        Args:
+            tunnel: The tunnel; one that filed its medium owes nothing.
+            or_refuse: Let a store that cannot be written stop the abandon; ``False`` once the folder is moved
+                already, where the failure is logged and the tunnel ends.
+        """
+        if self._requests is None or tunnel.filed or tunnel.wanted_id is None or tunnel.info_hash is None:
+            return
+        try:
+            again = self._requests.seek_another(tunnel.wanted_id, tunnel.info_hash)
+        except Exception:
+            if or_refuse:
+                raise
+            log.error("app.tunnels.request_not_searched_again", tunnel_id=tunnel.id, exc_info=True)
+            return
+        log.info("app.tunnels.request_after_abandon", tunnel_id=tunnel.id, wanted_id=tunnel.wanted_id, again=again)
 
     @requires("dismissClosure")
     def dismiss_closure(self, actor: Actor, tunnel_id: TunnelId) -> None:

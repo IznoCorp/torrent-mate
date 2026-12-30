@@ -13,8 +13,11 @@ A release back later opens a new tunnel (DESIGN § 2.6): a torrent whose tunnel 
 content path exists again. The closed tunnel stays as it is; the new one then holds the hash, so a
 release still gone is never asked tick after tick.
 
-A folder in the staging that no tunnel carries (dropped there by hand, or left by the batch) is a
-release of its own: one tunnel too, with no torrent (``droppedByHand``). A tunnel carries its folder
+A folder of the staging's film and show directories that no tunnel carries (dropped there by hand, or
+left by the batch) is a release of its own: one tunnel too, with no torrent (``droppedByHand``). A folder of
+any other directory is not: nobody asked for it, and nothing says it is a film or a show, even a video in it
+(a game holds clips). The list is of what is taken, never of what is not: a directory of a kind added later, or
+of none, is left alone. A tunnel carries its folder
 while open, and the latest tunnel of a folder still carries it once closed ``superseded``: a later
 choice holds the place and nothing was moved (DESIGN § 2.8), so a new tunnel, with no medium key nor
 choice date, would file the older release over the newer one. That hold ends with the folder: once
@@ -618,7 +621,7 @@ class ArrivalWatch:
             log.info("tunnel.folder_left", tunnel_id=current.id, staging_path=current.staging_path)
 
     def _dropped(self, now: float) -> list[StagedFolder]:
-        """The staged folders no tunnel carries and that are still, while nothing may be moving one.
+        """The staged films and shows no tunnel carries and that are still, while nothing may be moving one.
 
         A folder a medium was reclassified into is never one of them.
 
@@ -651,7 +654,7 @@ class ArrivalWatch:
         seen: dict[str, tuple[Footprint, float]] = {}
         still: list[StagedFolder] = []
         for folder, media_id in zip(folders, media_ids, strict=True):
-            if media_id in skipped:
+            if media_id in skipped or not folder.is_medium:
                 continue
             if any(bears(Path(self._staging_root) / folder.path, mark) for mark in marks):
                 continue  # the medium of a journey cut short, under the name its step gave it: not a new one
@@ -743,11 +746,12 @@ class ArrivalWatch:
 
 
 class StagingTree:
-    """The staging's media folders, read from the configured staging directories (a ``StagedFolderFacts``).
+    """The staging's folders, read from the configured staging directories (a ``StagedFolderFacts``).
 
-    Each first-level folder of a media category and of the ingest directory is a medium: loose
-    files, hidden folders, folders holding nothing but junk and the parked categories' folders
-    (e-books, audio, apps) are not.
+    Each first-level folder of the film and show directories is a medium. Those of the ingest directory and of the
+    « other » one are listed too, for the tunnels that already stand on them, and are no medium
+    (:attr:`~personalscraper.app.tunnels.read_model.StagedFolder.is_medium`). Loose files, hidden folders, folders
+    holding nothing but junk and the parked categories' folders (e-books, audio, apps) are not listed.
     """
 
     def __init__(self, config: Config) -> None:
@@ -759,11 +763,11 @@ class StagingTree:
         self._config = config
 
     def staged_folders(self) -> Sequence[StagedFolder]:
-        """Read every medium's folder in the staging.
+        """Read the staging's folders.
 
         Returns:
             Them, category by category, by name, a film's kind and a show's « series » said by its
-            directory; none when the staging is unreadable.
+            directory, and by no other; none when the staging is unreadable.
         """
         from personalscraper.conf.staging import staging_path  # noqa: PLC0415
         from personalscraper.text_utils import JUNK_FILE_NAMES  # noqa: PLC0415

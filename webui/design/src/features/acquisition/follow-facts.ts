@@ -35,7 +35,7 @@ import type { Follow, FollowSubject } from "./types";
 import { awaitedReleaseLabel, followFraction, UNKNOWN_FRACTION } from "./follow-vocabulary";
 import { followKeyOf, isOfMedium } from "../../lib/follow-key";
 import { costDoor, costDoorBesideProfile, filteredWord, waitsForAPick } from "../../lib/follow-outcome";
-import { failureInWords, asksAudio, asksYear, folderLost } from "../../lib/reasons";
+import { failureInWords, asksAudio, asksYear, abandonedInPlace } from "../../lib/reasons";
 import {
   heldUp, inFlightCards, ladderIdOf, leftByTheTriage, liveCards, setAsideCards, answeringStops, triageWait,
 } from "../../lib/arrival-slots";
@@ -129,8 +129,8 @@ export type FollowFacts = {
   asksYear: boolean;
   /** One of them waits on a choice about its audio: the act opens the journey it is made in. */
   asksAudio: boolean;
-  /** One of them lost its folder since a step was cut short: its journey is given up, there is none to set aside. */
-  folderLost: boolean;
+  /** One of them lost its folder, or carries no medium: its journey is given up, nothing is set aside. */
+  abandonedInPlace: boolean;
   /** One of them carries a year typed for its film, which can still be corrected in its journey. */
   typedYear: boolean;
   /**
@@ -618,7 +618,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
       : false,
     asksAudio: answer ? answeringStops(answer, subject.own).some((one) => asksAudio(one.failedReason)) : false,
     asksYear: answer ? answeringStops(answer, subject.own).some((one) => asksYear(one.failedReason)) : false,
-    folderLost: answer ? answeringStops(answer, subject.own).some((one) => folderLost(one.failedReason)) : false,
+    abandonedInPlace: answer ? answeringStops(answer, subject.own).some(abandonedInPlace) : false,
     typedYear: answer ? answeringStops(answer, subject.own).some((one) => one.typedYear !== undefined) : false,
     failures: failuresOf(answer, subject),
     // OVER EVERY ANSWERING CARD, in error or not: beside a card of another folder, the panel names

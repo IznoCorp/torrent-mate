@@ -4,6 +4,7 @@
     "more_other": "et {{count}} autres raisons",
     "crashed": "L'étape a planté ({{errorClass}})",
     "folder_lost": "« {{name}} » n'est plus dans la zone de tri sous ce nom depuis qu'une étape a été coupée. Le dossier a pu être renommé ou retiré, rien ne le prouve : cherchez-le dans la zone de tri, puis redonnez-lui ce nom et relancez, ou abandonnez ce parcours.",
+    "not_a_medium": "« {{name}} » est resté tel quel dans « {{directory}} » : rien ne dit que c'est un film ou une série, aucun fichier n'a été touché. Si c'en est un, placez-le, dans son propre dossier, sous « {{movies}} » (film) ou « {{shows}} » (série) : il sera repris tout seul. Dans tous les cas, abandonnez ce parcours.",
     "skipped": "Étape sautée : rien à traiter",
     "ingest": {
       "copied": "{{name}} : copié",
@@ -228,6 +229,9 @@
     "step": {
       "folder_lost": {
         "unknown": "dossier introuvable depuis une étape coupée"
+      },
+      "not_a_medium": {
+        "unknown": "ni film ni série reconnu, laissé tel quel"
       },
       "verify": {
         "blocked": {

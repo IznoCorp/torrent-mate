@@ -228,6 +228,29 @@ export function folderLost(reason: StepReason | null | undefined): boolean {
   return reason?.code === FOLDER_LOST;
 }
 
+/** What a journey says when what it carries is neither a film nor a show: a game, a disc image. */
+const NOT_A_MEDIUM = "step.not_a_medium";
+
+/** What a card says of its journey, for {@link abandonedInPlace}. */
+interface Stopped {
+  failedReason?: StepReason | null;
+  mediaId?: string | null;
+  acquisitionId?: string | null;
+}
+
+/**
+ * Whether « Abandonner » ends the card's journey and moves nothing on the disk: its folder is not found, or what it
+ * carries is no medium, which stays where it is. A release a request brought in a folder is set aside with it. Either
+ * way the request goes on: the server searches another release.
+ *
+ * @param card The card.
+ * @returns True when nothing is to be moved.
+ */
+export function abandonedInPlace(card: Stopped): boolean {
+  if (folderLost(card.failedReason)) return true;
+  return card.failedReason?.code === NOT_A_MEDIUM && (card.mediaId == null || card.acquisitionId == null);
+}
+
 /** What a correction says when another library folder bears the name it gives: that folder, in its `folder`. */
 const FOLDER_TAKEN = "step.scrape.library_folder_taken";
 

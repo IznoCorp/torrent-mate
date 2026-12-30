@@ -12,7 +12,7 @@
 // hand but his, when he chooses; so it closes the tab, shut, and counts neither
 // in the tab's number nor in the bar's badge.
 import type { MediumCardFoot } from "./card-markup";
-import { asksAudio, asksYear, folderLost } from "../../lib/reasons";
+import { asksAudio, asksYear, abandonedInPlace } from "../../lib/reasons";
 import { costDoor, waitsForAPick } from "../../lib/follow-outcome";
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
@@ -126,9 +126,9 @@ export function TodoTab(): ReactElement {
         // readable id taller than R47 allows its poster, and at 390 px beside the two others it wrapped. The journey's
         // own rescrape stands in its panel, under the whole sentence that names it.
         // NO FOLDER, NOTHING TO SET ASIDE: the act is not offered where it could only refuse. A FOLDER NOT FOUND since a
-        // step was cut short leaves the journey itself to give up.
-        ...(folderLost(card.failedReason) ? ofJourney(card, { label: t("screens.acquisition.abandonFoot"), attributes: { "data-lost-abandon": card.title, ...onJourney(card) } }) : []),
-        ...(card.mediaId == null ? [] : [{ label: t("screens.acquisition.abandonFoot"), attributes: { "data-journey-abandon": card.title, ...onFolder(card) } }]),
+        // step was cut short, or what is no medium and stays where it is, leaves the journey itself to give up.
+        ...(abandonedInPlace(card) ? ofJourney(card, { label: t("screens.acquisition.abandonFoot"), attributes: { "data-lost-abandon": card.title, ...onJourney(card) } }) : []),
+        ...(card.mediaId == null || abandonedInPlace(card) ? [] : [{ label: t("screens.acquisition.abandonFoot"), attributes: { "data-journey-abandon": card.title, ...onFolder(card) } }]),
       ], card, rights);
     // NOTHING FOUND, NOTHING TO CONFIRM: « Corriger » looks the item up again, « Revérifier »
     // runs the Plex check again, and « Abandonner » is the way out when Plex never shows it.

@@ -36,6 +36,7 @@ __all__ = [
     "DETAIL_STEP_REASON",
     "PARAM_STEP_REASON",
     "is_folder_lost",
+    "is_no_medium",
     "RungBlocked",
     "RungFolderLost",
     "RungOwned",
@@ -119,6 +120,54 @@ class RungFolderLost(RungRefused):
         )
 
 
+class RungNoMedium(RungRefused):
+    """A rung's folder is in no film nor show directory: nothing says it is a medium, and nothing touches it."""
+
+    def __init__(self, path: Path, *, movies: str, shows: str) -> None:
+        """Hold what was refused and where a film or a show goes.
+
+        Args:
+            path: The folder, or the loose file.
+            movies: The staging directory of the films.
+            shows: The staging directory of the shows.
+        """
+        where = {"name": path.name, "directory": path.parent.name, "movies": movies, "shows": shows}
+        super().__init__(
+            f"neither a film nor a show, left where it is: {path}",
+            code=RunErrorCode.NOT_A_MEDIUM,
+            params=dict(where),
+            step_reason=StepReason(StepReasonCode.NOT_A_MEDIUM, dict(where)),
+        )
+
+
+def _stopped_on(tunnel: Tunnel, code: StepReasonCode) -> bool:
+    """Whether a tunnel stands blocked on a step error of one reason.
+
+    Args:
+        tunnel: The tunnel.
+        code: The reason.
+
+    Returns:
+        Whether it does.
+    """
+    if tunnel.state is not TunnelState.BLOCKED or tunnel.block_reason is not BlockReason.STEP_ERROR:
+        return False
+    reason = step_reason_kept(tunnel.block_details)
+    return reason is not None and reason.code is code
+
+
+def is_no_medium(tunnel: Tunnel) -> bool:
+    """Whether a tunnel stands blocked because what it carries is neither a film nor a show (:class:`RungNoMedium`).
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        Whether it does.
+    """
+    return _stopped_on(tunnel, StepReasonCode.NOT_A_MEDIUM)
+
+
 def is_folder_lost(tunnel: Tunnel) -> bool:
     """Whether a tunnel stands blocked because nothing proves where its folder is (:class:`RungFolderLost`).
 
@@ -128,10 +177,7 @@ def is_folder_lost(tunnel: Tunnel) -> bool:
     Returns:
         Whether it does.
     """
-    if tunnel.state is not TunnelState.BLOCKED or tunnel.block_reason is not BlockReason.STEP_ERROR:
-        return False
-    reason = step_reason_kept(tunnel.block_details)
-    return reason is not None and reason.code is StepReasonCode.FOLDER_LOST
+    return _stopped_on(tunnel, StepReasonCode.FOLDER_LOST)
 
 
 class RungBlocked(RungRefused):
@@ -187,10 +233,11 @@ class RungVanished(RungRefused):
 
 
 class RungOwned(RungRefused):
-    """A rung found its release gone and its medium owned by the library: the tunnel ends ``done``.
+    """A rung found nothing left to do for its release: the tunnel ends ``done``.
 
-    The medium was filed by hand elsewhere (the library owns it by its provider ids): no closure, no
-    card (DESIGN § 2.6). Being a refusal still, it reads as one wherever a refusal is expected.
+    Its release is gone and its medium was filed by hand elsewhere (the library owns it by its provider ids), or it is
+    a book, an album or an application, which the sort has put in its own directory: no closure, no card (DESIGN
+    § 2.6). Being a refusal still, it reads as one wherever a refusal is expected.
     """
 
 
