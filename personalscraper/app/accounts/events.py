@@ -1,6 +1,4 @@
-"""The accounts' domain events: E8, an account's rights moved; a session a Plex sign-in opened;
-what an account reads of itself moved; the roster moved.
-"""
+"""The accounts' domain events: rights (E8), a Plex sign-in, what an account reads of itself, the roster."""
 
 from __future__ import annotations
 

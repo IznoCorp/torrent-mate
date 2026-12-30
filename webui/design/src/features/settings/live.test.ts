@@ -14,10 +14,10 @@ installLiveUpdates({
 } as unknown as QueryClient);
 
 describe("ConfigurationChanged", () => {
-  it("reads the settings, the ranking file and the status again", () => {
+  it("reads the settings, the ranking file and the status again, and the hours that follow them", () => {
     announce({ id: "1-1", type: "ConfigurationChanged", data: {} });
 
     expect([...asked].sort()).toEqual(
-      ["/api/v1/config/files/ranking.json5", "/api/v1/config/schema", "/api/v1/config/status", "/api/v1/maintenance/schedulers"]);
+      ["/api/v1/acquisition/status", "/api/v1/config/files/ranking.json5", "/api/v1/config/schema", "/api/v1/config/status", "/api/v1/maintenance/schedulers"]);
   });
 });

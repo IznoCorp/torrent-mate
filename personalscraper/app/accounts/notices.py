@@ -44,9 +44,7 @@ class NoticeView:
 class NoticeService:
     """Reads the signed-in account's notices and marks them read."""
 
-    def __init__(
-        self, store: AppStore, *, clock: Callable[[], float] = time.time, bus: EventBus | None = None
-    ) -> None:
+    def __init__(self, store: AppStore, *, clock: Callable[[], float] = time.time, bus: EventBus | None = None) -> None:
         """Build the service; nothing is opened until the first call.
 
         Args:

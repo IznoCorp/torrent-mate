@@ -55,13 +55,25 @@ export function followStaleReads(queryClient: QueryClient, host: OpenPanel): (ki
     });
   }
 
+  // ONCE THE EVENT HAS MARKED EVERY READ IT MOVES, never at the first: a journey is read off its card, and asked before
+  // the queue was marked it answered the step before.
+  let waiting = false;
+  const readOnceMarked = () => {
+    if (waiting) return;
+    waiting = true;
+    queueMicrotask(() => {
+      waiting = false;
+      const open = host.open();
+      if (open !== null && followsEvents(open.kind)) readStaleNeeds(open.kind, open.subject);
+    });
+  };
+
   queryClient.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" || event.action.type !== "invalidate") return;
     const open = host.open();
     if (open === null || !followsEvents(open.kind)) return;
     const moved = event.query.queryHash;
-    if (needsFor(open.kind, open.subject).some((required) => hashKey(required.queryKey) === moved))
-      readStaleNeeds(open.kind, open.subject);
+    if (needsFor(open.kind, open.subject).some((required) => hashKey(required.queryKey) === moved)) readOnceMarked();
   });
   return readStaleNeeds;
 }

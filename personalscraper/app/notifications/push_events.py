@@ -289,9 +289,7 @@ class PushNotices(Protocol):
 class AppStoreNotices:
     """:class:`PushNotices` over the environment's ``app.db``, opened at the first write."""
 
-    def __init__(
-        self, store: AppStore, *, clock: Callable[[], float] = time.time, bus: EventBus | None = None
-    ) -> None:
+    def __init__(self, store: AppStore, *, clock: Callable[[], float] = time.time, bus: EventBus | None = None) -> None:
         """Hold the store without opening it.
 
         Args:
