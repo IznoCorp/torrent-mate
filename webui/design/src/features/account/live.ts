@@ -11,6 +11,12 @@ const ACCOUNT_KEY = ["/api/v1/auth/me"];
 /** The accounts and their roles, « Comptes » and its panels. */
 const ROSTER_KEY = ["/api/v1/accounts"];
 
+/** Where the account is signed in, « Appareils connectés ». */
+const SESSIONS_KEY = ["/api/v1/auth/sessions"];
+
+/** What the account was told, « Avis ». */
+const NOTICES_KEY = ["/api/v1/notices"];
+
 /** What a server event refreshes on the account. */
 export const accountLiveRules: readonly LiveRule[] = [
   {
@@ -20,6 +26,13 @@ export const accountLiveRules: readonly LiveRule[] = [
       "the account's role or its rights moved (E8), and every surface that draws "
       + "by rights reads them off this answer. The server sends the event to the "
       + "accounts it concerns and to no other",
+  },
+  {
+    types: ["OwnAccountMoved"],
+    keys: [SESSIONS_KEY, NOTICES_KEY],
+    because:
+      "a device signed in or was signed out, or something was told: an open Profil said neither, a sign-in the person "
+      + "does not recognise first of all. The server sends the event to that account alone",
   },
   {
     types: ["RosterChanged"],

@@ -20,11 +20,33 @@ const JOURNEY_KEY = ["/api/v1/acquisition/journeys"];
     changes the staging of whichever dataset is being read, and a key naming one
     scenario would leave the other stale until the process ended. */
 const STAGING_KEY = ["/api/v1/staging/media"];
+/** The search's cadence and its next pass. */
+const STATUS_KEY = ["/api/v1/acquisition/status"];
 /** The address of the decisions the scrape could not make alone. */
 const DECISIONS_KEY = ["/api/v1/decisions/"];
 
 /** What a server event refreshes on acquisition. */
 export const acquisitionLiveRules: readonly LiveRule[] = [
+  {
+    types: ["AccountRightsChanged"],
+    keys: [QUEUE_KEY, STAGING_KEY, DECISIONS_KEY, JOURNEY_KEY, FOLLOWED_KEY, SUGGESTIONS_KEY, RULES_KEY],
+    forgets: true,
+    because:
+      "each of these answers what the reader's rights let it see: given « see everyone's », the others' cards were "
+      + "missing until the page was loaded again, and withdrawn, they stayed on screen with their askers' names",
+  },
+  {
+    types: ["ConfigurationChanged"],
+    keys: [STATUS_KEY],
+    because: "the search's hours are a setting: « Suivis » says the next one, and kept the former hour after a save",
+  },
+  {
+    types: ["RunSettled"],
+    keys: [STATUS_KEY],
+    when: (data) => data.kind === "acquisition",
+    sample: { kind: "acquisition" },
+    because: "the pass that ended was the next one: the hour said is the one after it",
+  },
   {
     // THE JOURNEY IS THE TUNNEL (§20), and a tunnel that stops moving while the
     // pipeline moves is the thing the sheet exists to disprove. The engine's
@@ -293,13 +315,11 @@ export const acquisitionLiveExemptions: LiveExemptions = {
   types: [
     "TrackerAuthFailed",
   ],
-  keys: ["/api/v1/acquisition/search", "/api/v1/acquisition/status"],
+  keys: ["/api/v1/acquisition/search"],
   /* a search is a QUESTION the reader just asked, not a resource that ages: refreshing it behind them would replace the results they are reading with different ones, which is the one thing a search must not do */
-  /* the status carries the grab SCHEDULE, which is configuration: it changes when the operator edits it, and no backend event announces a schedule change */
   because:
     "`TrackerAuthFailed` is a FAILURE, claimed by the system feature's errors "
     + "read, and the refused identifier it causes reaches the Trackers page on "
     + "the tracker's own summary — named here so that « acquisition does not "
-    + "refresh on it » is a decision rather than an omission. The acquisition "
-    + "status carries the grab schedule, which is configuration no event announces",
+    + "refresh on it » is a decision rather than an omission",
 };

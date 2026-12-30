@@ -44,7 +44,7 @@ vi.mock("../../lib/queue", () => ({
   queueKey: () => [],
   journeyAddress: (journeyId: string, verb: string) => `/api/v1/acquisition/journeys/${journeyId}/${verb}`,
 }));
-vi.mock("../../ui/panel/contract", () => ({ registerProducer: () => undefined }));
+vi.mock("../../ui/panel/contract", () => ({ CHOICES_STAND: "", registerProducer: () => undefined }));
 
 const client = {
   getQueryData: () => undefined,

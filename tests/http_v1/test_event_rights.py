@@ -78,6 +78,9 @@ _KEY_OPERATIONS: Final[dict[str, tuple[str, ...]]] = {
     "/api/v1/trackers/ledger": ("readTrackerLedger",),
     "/api/v1/trackers/ratio-costs": ("readRatioCosts",),
     "/api/v1/auth/me": ("readAccount",),
+    "/api/v1/auth/sessions": ("readOwnSessions",),
+    "/api/v1/notices": ("readNotices",),
+    "/api/v1/acquisition/status": ("readAcquisitionStatus",),
     "/api/v1/accounts": ("readAccounts",),
     "/api/v1/acts": ("readQueuedActs",),
 }
@@ -85,7 +88,19 @@ _KEY_OPERATIONS: Final[dict[str, tuple[str, ...]]] = {
 #: The reads the interface refreshes on a type delivered to the accounts it lists. No right is
 #: derived from them, so they stand apart from the table of rights.
 _ADDRESSED_OPERATIONS: Final[dict[str, set[str]]] = {
-    "AccountRightsChanged": {"readAccount"},
+    # A right moved: who is signed in, and every read the server cuts by right.
+    "AccountRightsChanged": {
+        "readAccount",
+        "readAcquisitionQueue",
+        "readStaging",
+        "readDecisions",
+        "readJourney",
+        "readFollows",
+        "readSuggestions",
+        "readFollowRules",
+        "readQueuedActs",
+    },
+    "OwnAccountMoved": {"readOwnSessions", "readNotices"},
     "SuggestionsChanged": {"readSuggestions", "readFollowRules"},
 }
 
@@ -244,9 +259,10 @@ def test_the_rights_a_few_events_ask() -> None:
     # The scan that follows a filing is when a follow's count moves, a read any signed-in account holds.
     assert EVENT_RIGHTS["LibraryScanCompleted"] == SignedIn()
     assert "LibraryScanCompleted" not in EVENT_FIELDS
-    assert EVENT_RIGHTS["ConfigurationChanged"] == AnyOf(
-        frozenset({Right.CONFIGURATION_VIEW, Right.TRACKERS_VIEW, Right.SYSTEM_VIEW})
-    )
+    # « Suivis » says to every account when the next search runs, a setting: each hears that one was saved, and
+    # nothing of which.
+    assert EVENT_RIGHTS["ConfigurationChanged"] == SignedIn()
+    assert "ConfigurationChanged" not in EVENT_FIELDS
     assert EVENT_RIGHTS["ItemDispatched"] == SignedIn()
     assert EVENT_RIGHTS["AccountRightsChanged"] == Addressed("account_ids")
 

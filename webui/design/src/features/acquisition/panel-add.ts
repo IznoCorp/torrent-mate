@@ -129,4 +129,4 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
 // that draws the results is mounted whenever this panel can be raised, and
 // `window.__searchResults()` is the one derivation of « which search is
 // current » — `installSearchLookup`'s own reason, applied to its second reader.
-registerProducer("add", { produce: addPanel });
+registerProducer("add", { produce: addPanel, followsEvents: false, because: "it draws the results of a search just asked" });

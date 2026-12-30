@@ -20,7 +20,7 @@ import { sendVerb } from "./verb-outcome";
 import { closePanelOf, currentPanel } from "../../lib/panel-opening";
 import { icons, toast } from "../../lib/shell-doors";
 import { registerVerb } from "../../lib/verbs";
-import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
+import { CHOICES_STAND, registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import type { Schemas } from "../../lib/contract-schemas";
 import { rightsOf } from "../../lib/rights";
 import { accountQuery, accountsQuery, heldRights, roleLabel } from "../../lib/account";
@@ -166,6 +166,7 @@ function reassignPanel(subject: string, cache: PanelCache): PanelDescriptor | nu
 const chooserNeeds = () => [accountsQuery, accountQuery, followsQuery(), currentQueueQuery(), currentStagingQuery()];
 
 registerProducer("reassign", {
+  followsEvents: false, because: CHOICES_STAND,
   produce: reassignPanel,
   needs: chooserNeeds,
   // HELD WHEN A SERVED FOLLOW OR CARD CARRIES THE KEY; reads still out are waited for by the host.

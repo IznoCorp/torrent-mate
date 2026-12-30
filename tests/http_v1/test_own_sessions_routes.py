@@ -14,6 +14,7 @@ from collections.abc import Callable
 import pytest
 from fastapi.testclient import TestClient
 
+from personalscraper.app.accounts.events import OwnAccountMoved
 from personalscraper.app.accounts.model import Account
 from personalscraper.app.services import AppServices
 from personalscraper.http_v1.session_cookie import SESSION_COOKIE
@@ -203,6 +204,19 @@ class TestRevokeOwnSession:
         assert refused.json()["code"] == "auth.required"
         client.cookies.set(SESSION_COOKIE, mine)
         assert client.get("/auth/me").status_code == 200
+
+    def test_a_session_opened_or_ended_is_told_to_its_account_alone(self, v1_client: Callable[..., TestClient]) -> None:
+        """An open Profil hears of each: it kept a device ended elsewhere, and missed one signed in meanwhile."""
+        client = v1_client(role="household")
+        told: list[OwnAccountMoved] = []
+        _services(client).event_bus.subscribe(OwnAccountMoved, told.append)
+
+        elsewhere = _services(client).sessions.open(_caller_id(client), user_agent=_FIREFOX_MAC)
+        opened = [event.account_ids for event in told]
+        assert client.delete(f"/auth/sessions/{_session_id(client, elsewhere)}").status_code == 200
+
+        assert opened == [(_caller_id(client),)]
+        assert [event.account_ids for event in told[1:]] == [(_caller_id(client),)]
 
     def test_the_current_session_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
         """409 ``session.current``: signing out is ``signOut``'s; the session stays live."""
