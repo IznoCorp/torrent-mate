@@ -32,6 +32,7 @@ import {
   followYear,
   followStatusLabel,
   gridBadge,
+  shownStatus,
   nextSearchSentence,
   askSentence,
 } from "./follow-vocabulary";
@@ -140,7 +141,7 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
     // which follow was new but the order.
     fresh: follow.fresh,
     chip: showStatus
-      ? { tone: STATUS_TONE[follow.status], text: followStatusLabel(follow) }
+      ? { tone: STATUS_TONE[shownStatus(follow)], text: followStatusLabel(follow) }
       : undefined,
     caption:
       [

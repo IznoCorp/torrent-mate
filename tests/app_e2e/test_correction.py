@@ -11,6 +11,7 @@ the files are read first, so its folder is on a disk that is there, and the choi
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 import time
@@ -22,8 +23,16 @@ from urllib.parse import unquote
 
 import pytest
 
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.store.store import AppStore
-from personalscraper.app.supervisor.model import TunnelAction, TunnelJob
+from personalscraper.app.supervisor.model import (
+    RunKind,
+    RunOptions,
+    RunRequest,
+    RunTrigger,
+    TunnelAction,
+    TunnelJob,
+)
 from personalscraper.app.supervisor.worker import request_run_row
 from personalscraper.app.tunnels.blocks import RungRefused
 from personalscraper.app.tunnels.kernels import _media_key
@@ -31,6 +40,7 @@ from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelI
 from personalscraper.app.tunnels.steps import _step_error_details
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import _fs_probe
+from personalscraper.indexer.scanner._modes._item_stage import note_unidentified
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper.decision_writer import DecisionWriter
 from tests.app_e2e.conftest import AppServer
@@ -147,6 +157,7 @@ def filed(app_server: AppServer, test_config: Config, monkeypatch: pytest.Monkey
     Returns:
         The film.
     """
+    test_config.pipeline.tunnels.enabled = True
     staged = test_config.paths.staging_dir / "001-MOVIES" / "Heat (1995)"
     disk = test_config.disks[0].path
     library = disk / test_config.category("movies").folder_name / "Heat (1995)"
@@ -183,6 +194,8 @@ def filed(app_server: AppServer, test_config: Config, monkeypatch: pytest.Monkey
     store = AppStore(test_config.app_db_path)
     try:
         store.tunnels.save(tunnel)
+        # THE SUPERVISOR IS THERE, and nothing works: a choice's scrape starts at once.
+        assert store.lease.claim(os.getpid(), "lane", time.time(), 600.0, lambda _pid: True) is not None
     finally:
         store.close()
     return _Filed(test_config, staged, library, decision_id)
@@ -860,3 +873,90 @@ def test_what_a_rescrape_came_to_is_said_after_the_page_is_loaded_again(
     page.get_by_text("The rescrape of “Heat” failed: ").first.wait_for()
     [kept] = json.loads(page.evaluate("() => localStorage.getItem('tm-asked-plex-checks')")).values()
     assert kept["told"], "it is owed no more"
+
+
+def _a_run_writes(filed: _Filed) -> None:
+    """Have a pipeline run at work, as one that writes the library.
+
+    Args:
+        filed: The film, for its server's configuration.
+    """
+    store = AppStore(filed.config.app_db_path)
+    try:
+        run = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("another"), time.time())
+        run.admit(os.getpid(), time.time())
+        store.runs.insert(run)
+    finally:
+        store.close()
+
+
+def test_a_correction_asked_behind_a_run_is_said_waiting_and_shown_on_the_film_s_page(
+    app_server: AppServer, signed_in_page: Page, filed: _Filed
+) -> None:
+    """« Le scrape reprend » was said of a choice a run held back, and no page showed it waiting."""
+    page = signed_in_page
+    _a_run_writes(filed)
+    _correct_from_the_sheet(app_server, page, filed)
+
+    with page.expect_response(_choice_answered) as resolved:
+        page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]').click()
+
+    assert resolved.value.json()["queued"] is True
+    page.locator("#toastmsg", has_text="Queued: identification of “Heat").wait_for()
+    page.goto(app_server.origin + "/media/tmdb/949?kind=movie")
+    page.locator('#view [data-part="queued-acts"]', has_text="Identification").wait_for()
+    _magnolia_is_asked(filed, "pick")
+
+
+def test_a_correction_screen_loaded_again_stays_on_a_film_no_decision_names(
+    app_server: AppServer, signed_in_page: Page, filed: _Filed
+) -> None:
+    """Reloaded, it said « Aucun média identifié » and offered « Ce n'est pas un média » over a film of the library."""
+    page = signed_in_page
+    with closing(sqlite3.connect(filed.config.app_db_path)) as conn, conn:
+        conn.execute("DELETE FROM scrape_decision")
+    _correct_from_the_sheet(app_server, page, filed)
+
+    page.reload()
+
+    candidate = page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]')
+    candidate.wait_for()
+    page.get_by_text("Heat.nfo").first.wait_for()
+    assert page.locator("[data-not-media], [data-leave]").count() == 0
+    with page.expect_response(_choice_answered) as resolved:
+        candidate.click()
+    assert resolved.value.status == 200
+    page.get_by_text("identified").first.wait_for()
+    tunnel, asked = filed.correction()
+    assert (tunnel.rung, asked) == (Rung.SCRAPE, [TunnelJob(TunnelAction.RESUME, tunnel.id)])
+
+
+def test_a_folder_the_scan_could_not_index_is_identified_from_the_library(
+    app_server: AppServer, signed_in_page: Page, filed: _Filed
+) -> None:
+    """« Sans identité » lists what the scan saw and could not index; « Identifier » goes to its scrape."""
+    page = signed_in_page
+    nameless = filed.library.with_name("Home Video (2018)")
+    nameless.mkdir()
+    (nameless / "Home Video (2018).mkv").write_bytes(b"x")
+    assert filed.config.indexer.db_path is not None
+    with closing(sqlite3.connect(filed.config.indexer.db_path)) as index, index:
+        note_unidentified(index, nameless, filed.config.disks[0].id, "movie", "no_id", 1000)
+    page.goto(app_server.origin + "/media")
+
+    page.locator('[data-part="library/unidentified"]').get_by_text("Home Video").first.wait_for(state="attached")
+    page.locator('[data-part="library/unidentified"] summary').click()
+    page.locator(f'[data-library-identify="{nameless}"]').click()
+    candidate = page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]')
+    candidate.wait_for()
+    with page.expect_response(_choice_answered) as resolved:
+        candidate.click()
+
+    assert (resolved.value.status, resolved.value.json()["queued"]) == (200, False)
+    store = AppStore(filed.config.app_db_path)
+    try:
+        [journey] = store.tunnels.filed_into(str(nameless))
+        asked = [request.tunnel_job for request in store.runs.open_for_tunnel(journey.id)]
+    finally:
+        store.close()
+    assert (journey.rung, asked) == (Rung.SCRAPE, [TunnelJob(TunnelAction.RESUME, journey.id)])

@@ -60,7 +60,7 @@ from personalscraper.app._runner_engine import OUTCOME_INCOMPLETE
 from personalscraper.app.acquisition.runner import grab_options_json, own_check_options_json, prime_options_json
 from personalscraper.app.history.passages import mark_passage_start
 from personalscraper.app.maintenance.execution import ActionKilled, run_action
-from personalscraper.app.notifications.wiring import attach_push_relay
+from personalscraper.app.notifications.wiring import attach_push_relay, push_follows_ended
 from personalscraper.app.store.store import AppStore, build_app_store
 from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.acquisition_execution import (
@@ -575,6 +575,7 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
                 follows_of=partial(_follows_of, acquire.store),
                 progressed=partial(_announce_progress, context.event_bus),
                 follow_left=partial(_follow_left, acquire.store),
+                follows_ended=partial(push_follows_ended, config, settings),
             )
 
 

@@ -56,7 +56,15 @@ from personalscraper.core.media_types import (
     is_trailer_filename,
 )
 from personalscraper.core.path_forms import fold_text
-from personalscraper.indexer.destructive_journal import OP_DELETE, OP_MOVE
+from personalscraper.indexer.destructive_journal import (
+    EXCHANGED_DELETED_DETAIL,
+    EXCHANGED_DETAIL,
+    GIVEN_BACK_DETAIL,
+    KEPT_DETAIL,
+    OP_DELETE,
+    OP_MOVE,
+    PUT_BACK_DETAIL,
+)
 from personalscraper.io_utils import atomic_write_text
 from personalscraper.lock import library_folder_lock
 from personalscraper.logger import get_logger
@@ -100,10 +108,6 @@ _EPISODE: Final = re.compile(r"^(S\d{2,}E\d{2,}(?:-?E\d{2,})*)(?!\d)", re.IGNORE
 _PLEX_HINT: Final = ".plexmatch"
 #: What a kept place's name begins with: its order's key.
 _KEPT_NAME: Final = re.compile(r"^[0-9a-f]{12}-")
-#: What the destructive journal says of each move, before where the file went.
-_KEPT_DETAIL: Final = "kept apart, the folder being corrected into another medium -> "
-_PUT_BACK_DETAIL: Final = "put back -> "
-_GIVEN_BACK_DETAIL: Final = "given back to its folder -> "
 #: What the record of a place says once every file is in it: the next pass moves no more of what was confirmed.
 _DONE: Final = "done"
 #: The longest name a kept place takes of its folder: a disk refuses a name of more than 255 bytes.
@@ -668,7 +672,7 @@ class FormerAside:
             op=OP_MOVE,
             path=source,
             actor="scrape",
-            detail=f"{_KEPT_DETAIL}{target}",
+            detail=f"{KEPT_DETAIL}{target}",
             act=partial(_move, source, target),
         )
         self._moved.append((source, target))
@@ -696,7 +700,7 @@ class FormerAside:
             except OSError as exc:
                 log.error("former_files.not_put_back", path=str(target), error=str(exc))
                 continue
-            self._journal.record(op=OP_MOVE, path=target, actor="scrape", detail=f"{_PUT_BACK_DETAIL}{source}")
+            self._journal.record(op=OP_MOVE, path=target, actor="scrape", detail=f"{PUT_BACK_DETAIL}{source}")
         self._moved.clear()
         if self._place is not None:
             clear_place(self._place)
@@ -925,7 +929,7 @@ class KeptAside:
                         op=OP_MOVE,
                         path=self.place / name,
                         actor="web",
-                        detail=f"{_GIVEN_BACK_DETAIL}{folder / today}",
+                        detail=f"{GIVEN_BACK_DETAIL}{folder / today}",
                         act=partial(self._exchange, name, folder / today, today),
                     )
                 except OSError as exc:
@@ -1008,11 +1012,11 @@ class KeptAside:
                 if not os.path.lexists(folder / name):
                     _move(one, folder / name)
                 elif written.wrote(one):
-                    detail = f"written for the folder's medium, a file given back took its place in {folder.name}"
+                    detail = f"{EXCHANGED_DELETED_DETAIL}{folder.name}"
                     journaled(journal, op=OP_DELETE, path=one, actor="web", detail=detail, act=one.unlink)
                 else:
                     here = _free(self.place / name)
-                    detail = f"kept apart, a file given back took its place -> {here}"
+                    detail = f"{EXCHANGED_DETAIL}{here}"
                     journaled(
                         journal,
                         op=OP_MOVE,

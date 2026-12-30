@@ -150,6 +150,21 @@ def requester(row: Row, ref: MediaRef | None, owner: AccountId) -> Write:
     return write
 
 
+def carried_search_date(row: Row) -> int | None:
+    """When v1 holds that a v0 request was last searched.
+
+    A WAITING ONE IS DUE AT ONCE: v0 asked fewer trackers, and its date would hold the first search of the others
+    back by up to a week. Its attempts and what its last search found are kept, so its own pace goes on after it.
+
+    Args:
+        row: v0's request.
+
+    Returns:
+        ``None`` for a waiting one; v0's own date for every other.
+    """
+    return None if row["status"] == "pending" else row["last_search_at"]
+
+
 def wanted(row: Row, follow_ref: MediaRef | None, follow_kind: str) -> Write:
     """The write of a wanted row; a season row tells its episodes where it stands.
 
@@ -176,7 +191,7 @@ def wanted(row: Row, follow_ref: MediaRef | None, follow_kind: str) -> Write:
             season=row["season"],
             episode=row["episode"],
             criteria_json=row["criteria_json"],
-            last_search_at=row["last_search_at"],
+            last_search_at=carried_search_date(row),
             attempts=row["attempts"],
             grabbed_hash=row["grabbed_hash"],
             last_search_outcome=row["last_search_outcome"],

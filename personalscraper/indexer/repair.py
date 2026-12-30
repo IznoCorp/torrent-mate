@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from personalscraper.core.listed_absent import listed_absent
-from personalscraper.indexer.repos import log_repo
+from personalscraper.indexer.repos import log_repo, unidentified_repo
 from personalscraper.indexer.schema import DeletedItemRow, DiskRow, RepairQueueRow, RepairScope
 from personalscraper.logger import get_logger
 
@@ -683,15 +683,20 @@ def settle_gone_folders(conn: sqlite3.Connection, disk: DiskRow, *, dry_run: boo
         (disk.id,),
     ).fetchall()
     gone = [int(path_id) for path_id, rel_path in rows if listed_absent(mount / str(rel_path), mount)]
-    if dry_run or not gone:
-        return len(gone)
+    # Those no provider id names have no row of their own, only the list a person identifies them from.
+    unlisted = unidentified_repo.gone_from(conn, mount)
+    found = len(gone) + len(unlisted)
+    if dry_run or not found:
+        return found
     if verify_disk_mounted(disk) is not DiskMountStatus.MOUNTED_AND_VERIFIED:
-        log.warning("indexer.repair.gone_folders_kept_unmounted", disk_id=disk.id, folders=len(gone))
+        log.warning("indexer.repair.gone_folders_kept_unmounted", disk_id=disk.id, folders=found)
         return 0
+    for one in unlisted:
+        unidentified_repo.forget(conn, one)
     for path_id in gone:
         soft_delete_subtree(conn, path_id, refresh_merkle=False)
-    log.info("indexer.repair.gone_folders_settled", disk_id=disk.id, folders=len(gone))
-    return len(gone)
+    log.info("indexer.repair.gone_folders_settled", disk_id=disk.id, folders=found)
+    return found
 
 
 # ---------------------------------------------------------------------------

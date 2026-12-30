@@ -16,6 +16,9 @@ const PAGE = {
   unidentified: [{ title: "Home.Video.2020.1080p", kind: "movie", path: "/disk1/films/Home.Video.2020.1080p" }],
 };
 
+vi.mock("../../lib/queued-acts", async (original) => ({
+  ...(await original<object>()), useQueuedActs: () => ({ data: undefined }),
+}));
 vi.mock("../../lib/store-access", () => ({ useUiState: () => ui, useStoreContent: () => 0 }));
 vi.mock("../../lib/account", () => ({ useRights: () => ({ holds: () => true }) }));
 vi.mock("../../lib/engine-drawing", () => ({ useEngineDrawing: () => ({}) }));
