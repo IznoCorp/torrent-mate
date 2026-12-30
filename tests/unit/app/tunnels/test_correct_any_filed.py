@@ -392,6 +392,9 @@ def test_every_trailer_of_the_former_medium_goes(filed: Callable[[str], _Unrecor
 
     They come back when asked, each under a name of its own.
 
+    Design: docs/reference/trailers.md#which-trailers-a-medium-already-holds
+    Contract: a folder corrected into another medium keeps none, and has them back when asked.
+
     Args:
         filed: What files a medium.
         kind: ``movie`` or ``tvshow``.

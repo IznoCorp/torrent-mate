@@ -152,7 +152,11 @@ class TestFilmTrailers:
 
     @pytest.mark.parametrize("name", _V0_NAMES)
     def test_every_name_production_holds_is_seen(self, tmp_path: Path, name: str) -> None:
-        """Read as absent, each would have a second trailer downloaded beside it."""
+        """Read as absent, each would have a second trailer downloaded beside it.
+
+        Design: docs/reference/trailers.md#which-trailers-a-medium-already-holds
+        Contract: a video at a film's root whose name ends with -trailer is its trailer.
+        """
         film = self._film(tmp_path, "Dune Part One.mkv", name)
         assert film_trailers(film) == [film / name]
         assert trailer_present(film, "movie")
