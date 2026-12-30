@@ -324,6 +324,19 @@ function refreshedAt(titles: string[]): string | null {
 }
 
 /**
+ * Whether a show has ended and dates no episode ahead: its undated ones have then aired, as the server counts them
+ * (`undated_aired_by`).
+ *
+ * @param sheet Its sheet, if any.
+ * @returns Whether it is over.
+ */
+function showIsOver(sheet: Record<string, unknown> | undefined): boolean {
+  if (sheet?.status !== "ended" && sheet?.status !== "canceled") return false;
+  const listed = Object.entries((sheet.episodes ?? {}) as Record<string, { airDate?: string | null }[]>);
+  return !listed.some(([season, episodes]) => season !== "0" && episodes.some(({ airDate }) => airDate && airDate > scenario().now));
+}
+
+/**
  * How many episodes of each season have AIRED at the layer's frozen clock.
  *
  * DERIVED FROM THE CATALOGUE'S OWN EPISODE DATES, never typed a second time. A
@@ -353,11 +366,12 @@ function airedBySeason(
     | undefined;
   if (catalogue !== undefined) {
     const episodes = (sheet?.episodes ?? {}) as Record<string, { airDate?: string }[]>;
+    const over = showIsOver(sheet);
     for (const season of catalogue) {
       const seasonEpisodes = episodes[String(season.number)];
       if (seasonEpisodes !== undefined) {
         aired[String(season.number)] = seasonEpisodes.filter(
-          (episode) => Boolean(episode.airDate) && String(episode.airDate) <= today,
+          (episode) => (episode.airDate ? String(episode.airDate) <= today : over),
         ).length;
       } else {
         aired[String(season.number)] = season.episodes === 0 ? 0 : null;
@@ -394,7 +408,7 @@ export function seasonsAnswer(titles: string[]) {
   if (uncatalogued(titles)) return untallied(heldSeasonsOnly(owned));
   const answer = {
     // Each season says the held numbers its catalogue does not list (BK7).
-    seasons: catalogue.map((season) => ({ ...season, offCatalogue: offCatalogue(season, owned) })),
+    seasons: catalogue.map((season) => ({ ...season, offCatalogue: offCatalogue(season, owned, found?.episodes) })),
     owned,
     aired: airedBySeason(found, counted),
   };
@@ -432,7 +446,10 @@ function airedNumbers(season: number, aired: number | null, episodes: unknown): 
   if (aired === null || season === 0) return [];
   const today = scenario().now;
   const list = ((episodes ?? {}) as Record<string, { number: number; airDate?: string | null }[]>)[String(season)] ?? [];
+  const all = list.map((one) => one.number);
   const dated = list.filter((episode) => Boolean(episode.airDate) && String(episode.airDate) <= today).map((one) => one.number);
+  // EVERY EPISODE LISTED, undated ones among them, of a show that is over.
+  if (all.length === aired) return [...new Set(all)].sort((left, right) => left - right);
   return dated.length === aired ? [...new Set(dated)].sort((left, right) => left - right)
     : Array.from({ length: aired }, (ignored, index) => index + 1);
 }
@@ -486,21 +503,23 @@ function heldSeasonsOnly(owned: Record<string, number[]>) {
 }
 
 /**
- * The held numbers of one season above what its catalogue lists (BK7).
+ * The held numbers of one season its catalogue does not list, wherever they fall (BK7).
  *
- * ABOVE THE CATALOGUE'S OWN COUNT, never above what aired: a held episode the
- * catalogue announces and has not aired is listed, so it is not off the
- * catalogue. A season whose catalogue gives no count lists nothing to be above.
+ * WHAT THE CATALOGUE LISTS, never what aired: a held episode it announces is
+ * listed. A season whose episodes the layer does not hold is listed 1 to its
+ * count, and one with no count says nothing.
  *
  * @param season The catalogue's season: its number and how many episodes it lists.
  * @param owned The held numbers, by season.
- * @returns The held numbers above the catalogue, ascending, each once.
+ * @param episodes The episodes the layer holds, by season.
+ * @returns The held numbers it does not list, ascending, each once.
  */
-function offCatalogue(season: { number: number; episodes: number | null }, owned: Record<string, number[]>): number[] {
+function offCatalogue(season: { number: number; episodes: number | null }, owned: Record<string, number[]>, episodes: unknown): number[] {
   const total = season.episodes;
+  const listed = ((episodes ?? {}) as Record<string, { number: number }[]>)[String(season.number)]?.map((one) => one.number);
   if (total == null) return [];
   return [...new Set(owned[String(season.number)] ?? [])]
-    .filter((number) => number > total)
+    .filter((number) => (listed ? !listed.includes(number) : number > total))
     .sort((left, right) => left - right);
 }
 

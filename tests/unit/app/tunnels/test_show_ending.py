@@ -86,7 +86,9 @@ class _World:
             {f"/d1/{_FOLDER}/Saison 0{season}/s{season}e{one}.mkv" for season in (1, 2) for one in (1, 2)}
         )
         self.status: str | None = "Ended"
-        self.episodes = [(season, one, _LONG_AGO) for season in (1, 2) for one in (1, 2)]
+        self.episodes: list[tuple[int, int, date | None]] = [
+            (season, one, _LONG_AGO) for season in (1, 2) for one in (1, 2)
+        ]
         self.undated: tuple[int, ...] = ()
         self.unread: tuple[int, ...] = ()
         self.answers = True
@@ -198,7 +200,7 @@ class _World:
         """
         self.acquire.aired.replace_for_followed(
             self.follow,
-            [(season, one, None, aired.isoformat()) for season, one, aired in self.episodes],
+            [(season, one, None, aired.isoformat() if aired else "") for season, one, aired in self.episodes],
             now=int(time.time()) - age_s,
             undated_seasons=self.undated,
         )
@@ -345,6 +347,12 @@ def _missing_episode(world: _World) -> None:
     world.episodes.append((2, 3, _LONG_AGO))
 
 
+def _missing_undated_episode(world: _World) -> None:
+    """The library lacks an episode the provider forgot to date."""
+    world.episodes.append((2, 3, None))
+    world.undated = (2,)
+
+
 def _missing_episode_set_aside(world: _World) -> None:
     """The library lacks an aired episode a person stopped waiting for."""
     _missing_episode(world)
@@ -432,6 +440,7 @@ def _paused(world: _World) -> None:
         _unread_season,
         _silent_provider,
         _missing_episode,
+        _missing_undated_episode,
         _missing_episode_set_aside,
         _deleted_file,
         _open_ask,
@@ -475,6 +484,16 @@ def test_the_last_episode_s_passed_plex_check_ends_the_follow(world: _World, car
     assert not world.followed
     assert len(world.said) == 1
     assert world.plex is not None and world.plex.asked == []
+
+
+def test_a_show_whose_forgotten_episode_is_held_leaves_at_the_end_of_its_journey(world: _World) -> None:
+    """Its catalogue dates neither episode of its last season: both have aired, both are held."""
+    world.episodes[2:] = [(2, 1, None), (2, 2, None)]
+    world.known()
+
+    world.end(world.journey())
+
+    assert not world.followed
 
 
 def test_a_paused_show_leaves_at_the_end_of_its_own_journey(world: _World) -> None:

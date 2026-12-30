@@ -32,6 +32,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
@@ -1546,7 +1547,7 @@ class AiredSubStore(Protocol):
         """Return the cached aired catalog of one followed series (may be empty)."""
         ...
 
-    def list_from_catalogue(self, followed_id: int, media_ref: MediaRef) -> list[AiredEpisodeRow]:
+    def list_from_catalogue(self, followed_id: int, media_ref: MediaRef, today: date) -> list[AiredEpisodeRow]:
         """Return a followed show's aired catalog read from ``catalogue_episode`` (the empty cache's fallback)."""
         ...
 

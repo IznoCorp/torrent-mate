@@ -444,8 +444,9 @@ the same way, unless one of its episodes is under way, a person's own pick for i
 is one it already took (by its hash, or by its release name where the tracker publishes none).
 
 An episode the provider lists with no date holds its season unfinished while the show runs. Once the provider says the
-show ended it is a hole in the catalogue (`domain.seasons_on_a_break`): the season is asked whole on its dated episodes,
-and the undated one is never asked. A season with no dated episode at all is not asked by the detection.
+show ended, with none dated ahead, it is a hole in the catalogue and has aired (`domain.undated_aired_by`, the one rule):
+it is counted by the sheet, the lists and the follow alike, asked with its season or alone, and a season with no date at
+all is asked whole. The show leaves the follows once the library holds it too.
 
 **Grab pass** (`AcquisitionService.run`): read the `available` rows → cutoff gate only (no cadence, no attempts cap)
 → claim → search again → resolve the best candidate's source (fetch the `.torrent`) → write the intent and the seeding

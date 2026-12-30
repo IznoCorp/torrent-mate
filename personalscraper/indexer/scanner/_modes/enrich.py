@@ -34,58 +34,17 @@ __all__ = [
     "_inventory_artwork",
     "_purge_non_video_stream_rows",
     "_refresh_trailer_found",
-    "_resolve_item_root_dir",
     "_scan_disk_enrich",
 ]
 
 # ---------------------------------------------------------------------------
-# Item-root resolution + NFO/NA constants
+# NFO/NA constants
 # ---------------------------------------------------------------------------
 
 # Artwork filename detection is owned by ``core.artwork_naming`` (the ONE union
 # of bare/Kodi/scraper/MediaElch spellings). Both scan modes classify through it
 # so ``artwork_json`` is written identically regardless of scan path (INDEXER-03).
 
-
-# Subfolders whose contents must NEVER drive the parent item's NFO/artwork
-# state. ``.actors`` (Kodi actor thumbnails) and Plex extras folders contain
-# only sidecars; scanning them returns "missing" / empty-inventory and would
-# silently overwrite the correct values written by the actual release dir.
-_ITEM_ROOT_SKIP_DIRS: frozenset[str] = frozenset(
-    {
-        # Kodi / Plex sentinel sub-folders (English convention).
-        ".actors",
-        "extras",
-        "behind the scenes",
-        "deleted scenes",
-        "featurettes",
-        "interviews",
-        "scenes",
-        "shorts",
-        "trailers",
-        "other",
-        # Kodi's extra-artwork folders: a show's own folder holds them, and their
-        # files are linked to its release like any sidecar (dev audit D2: a show was
-        # indexed ``missing`` with no artwork because its ``extrafanart/`` was read last).
-        "extrafanart",
-        "extrathumbs",
-        # French equivalents commonly used in this project's library.
-        # ``Bonus`` / ``Boni`` / ``Inédits`` hold show extras and must
-        # not drive the item's NFO/artwork state — the show-level NFO
-        # lives at the show root, not inside the bonus folder.
-        # ``Films`` is used to nest a movie sub-collection under a
-        # show root (e.g. Lucky Luke spin-off films inside the series
-        # directory) — same skip rationale.
-        "bonus",
-        "boni",
-        "inédits",  # french-ok: matches French release titles
-        "inedits",
-        "films",
-    }
-)
-
-# TV-show season folder names — canonical SSOT from naming_patterns.
-from personalscraper.naming_patterns import SEASON_DIR_RE as _TV_SEASON_DIR_RE  # noqa: E402
 
 # Categories that do not follow the Kodi NFO convention. For these,
 # ``nfo_status='missing'`` is a structural false-positive — there is no
@@ -98,35 +57,6 @@ _NFO_NA_CATEGORIES: frozenset[str] = frozenset({"audiobooks"})
 # trailer-presence refresh applies the right Plex placement rule. Only movies and
 # TV shows have a trailer slot; every other kind is skipped.
 _TRAILER_MEDIA_TYPES: dict[str, Literal["movie", "tvshow"]] = {"movie": "movie", "show": "tvshow"}
-
-
-def _resolve_item_root_dir(file_path: Path, media_dir: Path | None = None) -> Path | None:
-    """Return the directory whose NFO + artwork describe ``file_path``'s item.
-
-    Movies hold their NFO and artwork next to the video file (release dir).
-    TV shows hold the show-level NFO and artwork at the show root, NOT inside
-    each ``Saison NN/`` season folder. ``.actors/`` (Kodi) and Plex extras
-    sub-folders are sidecar-only and must never drive the item's status.
-
-    Args:
-        file_path: Absolute path of the media file being enriched.
-        media_dir: The folder of its medium, when known: it holds the item's sheet and images whatever its
-            title (« Extras », « Films »).
-
-    Returns:
-        The directory to scan for NFO + artwork, or ``None`` to indicate the
-        caller must SKIP the NFO/artwork DB update entirely (sidecar folder
-        whose absence of NFO/artwork must not overwrite the correct values
-        written by other files of the same item).
-    """
-    parent = file_path.parent
-    if parent == media_dir:
-        return parent
-    if parent.name.lower() in _ITEM_ROOT_SKIP_DIRS:
-        return None
-    if _TV_SEASON_DIR_RE.match(parent.name):
-        return parent.parent
-    return parent
 
 
 def _inventory_artwork(parent_dir: str) -> ArtworkInventory | None:
@@ -297,14 +227,138 @@ def _refresh_trailer_found(
         )
 
 
+def _describe_medium(
+    conn: sqlite3.Connection,
+    item_id: int,
+    media_dir: Path,
+    nfo_artwork_cache: dict[str, tuple[str | None, ArtworkInventory | None]] | None = None,
+) -> None:
+    """Write on an item what its medium's folder says: its NFO status, its artwork and its trailer.
+
+    ALWAYS THE MEDIUM'S OWN FOLDER, whichever of its files is read: a show and a film hold their NFO and their images
+    there, never in what lies below (a season, a release folder left inside, ``CD1``, ``BDMV/STREAM``, ``Extras``).
+    Judged on the folder of the file, a show read ``missing`` and lost its poster after its one episode kept in a
+    release folder, whenever that file was read last (« Victorious », 2026-12-30).
+
+    Args:
+        conn: Open SQLite connection (caller is responsible for committing).
+        item_id: PK of the ``media_item``.
+        media_dir: The medium's folder.
+        nfo_artwork_cache: What the pass already read, by folder; ``None`` reads it each time.
+    """
+    # A second folder never describes the medium: its own folder does.
+    if find_id_by_second_folder(conn, str(media_dir)) is not None:
+        return
+    parent_dir = str(media_dir)
+    # ``cache_miss`` is True whenever the NFO/artwork scan ran fresh for this
+    # directory — i.e. once per item directory per pass (or every call when no
+    # cache is supplied). The trailer-presence refresh piggybacks it so a
+    # folder with one video and ten sidecars pays the completeness probe once.
+    if nfo_artwork_cache is not None and parent_dir in nfo_artwork_cache:
+        nfo_status, artwork = nfo_artwork_cache[parent_dir]
+        cache_miss = False
+    else:
+        from personalscraper.indexer.scanner import _modes as modes_api  # noqa: PLC0415
+
+        nfo_status = modes_api._check_nfo_status(parent_dir)
+        artwork = modes_api._inventory_artwork(parent_dir)
+        if nfo_artwork_cache is not None:
+            nfo_artwork_cache[parent_dir] = (nfo_status, artwork)
+        cache_miss = True
+
+    # Categories that do not use the Kodi NFO convention (audiobooks
+    # have no ``movie.nfo`` / ``tvshow.nfo`` equivalent) must not be
+    # flagged as ``missing`` just because no .nfo file is present.
+    # Suppress the NFO update in that case so ``nfo_status`` stays
+    # NULL — interpreted as "not applicable" by readers.
+    meta_row = conn.execute(
+        "SELECT category_id, kind FROM media_item WHERE id = ?",
+        (item_id,),
+    ).fetchone()
+    category_id = meta_row[0] if meta_row is not None else None
+    kind = meta_row[1] if meta_row is not None else None
+    if category_id in _NFO_NA_CATEGORIES:
+        nfo_status = None
+
+    # Skip column updates when either scan returned None — a transient OS error
+    # occurred and the existing DB values must be preserved rather than overwritten
+    # with a spurious 'missing' / empty-inventory result.
+    if nfo_status is not None and artwork is not None:
+        conn.execute(
+            "UPDATE media_item SET nfo_status = ?, artwork_json = ? WHERE id = ?",
+            (nfo_status, artwork.model_dump_json(), item_id),
+        )
+    elif nfo_status is not None:
+        conn.execute(
+            "UPDATE media_item SET nfo_status = ? WHERE id = ?",
+            (nfo_status, item_id),
+        )
+    elif artwork is not None:
+        conn.execute(
+            "UPDATE media_item SET artwork_json = ? WHERE id = ?",
+            (artwork.model_dump_json(), item_id),
+        )
+
+    # --- Trailer presence refresh (P6.4 single-truth / T4) ---
+    # Reconcile the derived ``trailer_found`` index from the on-disk trailer,
+    # once per item directory per pass. A trailer deleted on disk flips the
+    # index on the next enrich; a trailer that appeared gets it back.
+    if cache_miss:
+        media_type = _TRAILER_MEDIA_TYPES.get(kind) if kind is not None else None
+        if media_type is not None:
+            from personalscraper.indexer.scanner import _modes as modes_api  # noqa: PLC0415
+
+            modes_api._refresh_trailer_found(conn, item_id, media_dir, media_type)
+
+
+def _describe_the_doubtful(
+    conn: sqlite3.Connection,
+    disk: DiskRow,
+    nfo_artwork_cache: dict[str, tuple[str | None, ArtworkInventory | None]],
+) -> None:
+    """Read again the folder of the films and shows of a disk recorded without a valid NFO or without a poster.
+
+    Their files are already stamped, so no pass came back to them: one that was described from a folder below its own
+    kept it. They are few, and only their folder is listed.
+
+    Args:
+        conn: Open SQLite connection.
+        disk: The disk.
+        nfo_artwork_cache: What the pass already read, by folder.
+    """
+    rows = conn.execute(
+        """
+        SELECT i.id, a.value
+          FROM media_item i
+          JOIN item_attribute a ON a.item_id = i.id AND a.key = 'dispatch_path'
+         WHERE i.kind IN ('movie', 'show')
+           AND (i.nfo_status IS NOT 'valid' OR COALESCE(json_extract(i.artwork_json, '$.poster'), 0) = 0)
+        """
+    ).fetchall()
+    for item_id, recorded in rows:
+        folder = Path(recorded or "")
+        try:
+            if folder.is_relative_to(disk.mount_path or "") and folder.is_dir():
+                _describe_medium(conn, item_id, folder, nfo_artwork_cache)
+        except Exception as exc:  # noqa: BLE001 — one medium never stops the pass
+            log.warning(
+                "indexer.enrich.folder_error",
+                item_id=item_id,
+                path=str(folder),
+                error=str(exc),
+                error_type=type(exc).__name__,
+            )
+    conn.commit()
+
+
 def _enrich_one_file(
     conn: sqlite3.Connection,
     file_id: int,
     file_path: Path,
     item_id: int | None,
     wrapper: MediaInfoWrapper | None,
+    media_dir: Path,
     nfo_artwork_cache: dict[str, tuple[str | None, ArtworkInventory | None]] | None = None,
-    media_dir: Path | None = None,
 ) -> None:
     """Enrich a single ``media_file`` row with streams, NFO status, artwork, and oshash.
 
@@ -317,10 +371,11 @@ def _enrich_one_file(
        nothing can be extracted from keeps no row, is recorded with its cause
        (:mod:`~personalscraper.indexer.unread_videos`) and is not stamped: the next pass
        tries it again, up to a bound.
-    2. **NFO presence check** — inspect the parent directory for ``.nfo`` files and
+    2. **NFO presence check** — inspect the medium's folder for ``.nfo`` files and
        update ``media_item.nfo_status`` when *item_id* is not ``None``.
-    3. **Artwork inventory** — scan the parent directory for known artwork filenames
-       and update ``media_item.artwork_json`` when *item_id* is not ``None``.
+    3. **Artwork inventory** — scan the medium's folder for known artwork filenames
+       and update ``media_item.artwork_json`` when *item_id* is not ``None``
+       (:func:`_describe_medium`).
     4. **OSHash retry** — if the current ``media_file.oshash`` is ``NULL`` and the
        file extension is eligible (see
        :data:`~personalscraper.indexer.fingerprint.OSHASH_EXTENSIONS`), attempt to
@@ -338,24 +393,18 @@ def _enrich_one_file(
             has not been performed yet.
         wrapper: Configured :class:`~personalscraper.indexer.mediainfo.MediaInfoWrapper`
             instance, or ``None`` when pymediainfo is unavailable.
-        nfo_artwork_cache: Optional dict keyed by parent directory, with values
+        media_dir: The folder of the file's medium, which holds its NFO and its images.
+        nfo_artwork_cache: Optional dict keyed by medium's folder, with values
             ``(nfo_status, artwork)``. Lets the caller share NFO + artwork
-            results across all files in the same directory — a typical media
+            results across all files of the same medium — a typical media
             folder holds 1 video + 3-10 sidecars and the FS scans for those
             checks are identical for every file. ``None`` disables caching
             (legacy behaviour, used by callers that do not see batches).
-        media_dir: The folder of the file's medium, when known.
 
     Raises:
         OSError: The file could not be read; ``enriched_at`` is left as it was.
     """
     now_s = int(time.time())
-    # Resolve the directory whose NFO + artwork describe the owning item.
-    # This may differ from ``file_path.parent`` for TV episodes (whose
-    # show-level metadata lives one level up) and is ``None`` for sidecar
-    # folders (.actors/, Plex extras) — those must NOT update item state.
-    item_root = _resolve_item_root_dir(file_path, media_dir)
-    parent_dir = str(item_root) if item_root is not None else None
 
     # --- Step 1: stream extraction ---
     unread: str | None = None  # why the video gave no track
@@ -431,71 +480,9 @@ def _enrich_one_file(
                 ],
             )
 
-    # --- Steps 2 + 3: NFO status and artwork (only when release linkage exists
-    # AND the file lives in a directory that legitimately describes the item).
-    # Sidecar folders (.actors/, Extras/, etc.) are skipped: their absence of
-    # NFO/artwork must not overwrite the correct state set by sibling files. ---
-    # A second folder never describes the medium: its own folder does.
-    if item_id is not None and parent_dir is not None and find_id_by_second_folder(conn, str(parent_dir)) is None:
-        # ``cache_miss`` is True whenever the NFO/artwork scan ran fresh for this
-        # directory — i.e. once per item directory per pass (or every call when no
-        # cache is supplied). The trailer-presence refresh piggybacks it so a
-        # folder with one video and ten sidecars pays the completeness probe once.
-        if nfo_artwork_cache is not None and parent_dir in nfo_artwork_cache:
-            nfo_status, artwork = nfo_artwork_cache[parent_dir]
-            cache_miss = False
-        else:
-            from personalscraper.indexer.scanner import _modes as modes_api  # noqa: PLC0415
-
-            nfo_status = modes_api._check_nfo_status(parent_dir)
-            artwork = modes_api._inventory_artwork(parent_dir)
-            if nfo_artwork_cache is not None:
-                nfo_artwork_cache[parent_dir] = (nfo_status, artwork)
-            cache_miss = True
-
-        # Categories that do not use the Kodi NFO convention (audiobooks
-        # have no ``movie.nfo`` / ``tvshow.nfo`` equivalent) must not be
-        # flagged as ``missing`` just because no .nfo file is present.
-        # Suppress the NFO update in that case so ``nfo_status`` stays
-        # NULL — interpreted as "not applicable" by readers.
-        meta_row = conn.execute(
-            "SELECT category_id, kind FROM media_item WHERE id = ?",
-            (item_id,),
-        ).fetchone()
-        category_id = meta_row[0] if meta_row is not None else None
-        kind = meta_row[1] if meta_row is not None else None
-        if category_id in _NFO_NA_CATEGORIES:
-            nfo_status = None
-
-        # Skip column updates when either scan returned None — a transient OS error
-        # occurred and the existing DB values must be preserved rather than overwritten
-        # with a spurious 'missing' / empty-inventory result.
-        if nfo_status is not None and artwork is not None:
-            conn.execute(
-                "UPDATE media_item SET nfo_status = ?, artwork_json = ? WHERE id = ?",
-                (nfo_status, artwork.model_dump_json(), item_id),
-            )
-        elif nfo_status is not None:
-            conn.execute(
-                "UPDATE media_item SET nfo_status = ? WHERE id = ?",
-                (nfo_status, item_id),
-            )
-        elif artwork is not None:
-            conn.execute(
-                "UPDATE media_item SET artwork_json = ? WHERE id = ?",
-                (artwork.model_dump_json(), item_id),
-            )
-
-        # --- Trailer presence refresh (P6.4 single-truth / T4) ---
-        # Reconcile the derived ``trailer_found`` index from the on-disk trailer,
-        # once per item directory per pass. A trailer deleted on disk flips the
-        # index on the next enrich; a trailer that appeared gets it back.
-        if cache_miss and parent_dir is not None:
-            media_type = _TRAILER_MEDIA_TYPES.get(kind) if kind is not None else None
-            if media_type is not None:
-                from personalscraper.indexer.scanner import _modes as modes_api  # noqa: PLC0415
-
-                modes_api._refresh_trailer_found(conn, item_id, Path(parent_dir), media_type)
+    # --- Steps 2 + 3: NFO status and artwork (only when release linkage exists) ---
+    if item_id is not None:
+        _describe_medium(conn, item_id, media_dir, nfo_artwork_cache)
 
     # --- Step 4: OSHash retry (DEV #51) ---
     # Stage-A rows and rows where a previous hash attempt failed carry
@@ -563,10 +550,13 @@ def _scan_disk_enrich(
     1. Recompute file path from ``path.rel_path`` and ``media_file.filename``.
     2. Extract media streams via :class:`~personalscraper.indexer.mediainfo.MediaInfoWrapper`
        (skipped silently if ``libmediainfo`` is not installed).
-    3. Check NFO presence in the file's parent directory.
-    4. Inventory artwork in the file's parent directory.
+    3. Check NFO presence in the medium's folder.
+    4. Inventory artwork in the medium's folder.
     5. Update ``media_file.enriched_at`` to the current epoch seconds.
     6. **Commit after each file** so partial progress survives interruption.
+
+    A pass over the whole disk first reads again the folder of the media recorded without a valid NFO
+    or a poster (:func:`_describe_the_doubtful`).
 
     If the *budget_seconds* wall-clock limit is reached between files, the loop
     exits early and ``budget_exhausted[0]`` is set to ``True``.  Any files not
@@ -637,10 +627,11 @@ def _scan_disk_enrich(
 
     files_enriched = 0
     files_since_commit = 0
-    # NFO + artwork results are identical for every file in the same parent
-    # directory — cache them per pass so a folder with one video and ten
-    # sidecars pays the FS scan cost once instead of eleven times.
+    # NFO + artwork results are identical for every file of the same medium — cache them per
+    # pass so a folder with one video and ten sidecars pays the FS scan cost once instead of eleven times.
     nfo_artwork_cache: dict[str, tuple[str | None, ArtworkInventory | None]] = {}
+    if within is None:
+        _describe_the_doubtful(conn, disk, nfo_artwork_cache)
     # Batch ``conn.commit()`` every N files: each commit triggers a fsync(),
     # which is the dominant cost on the sidecar fast path now that
     # pymediainfo and ``release_linker`` are off the per-file critical path.

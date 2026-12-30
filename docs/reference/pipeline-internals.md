@@ -162,7 +162,9 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   65 minutes, then the filing fails with nothing touched. The record also gives the size, the modification time and the
   inode of each source file: a file of a leftover stage is kept only when it was written from the very file the source
   holds now; the rest is removed, and a stage without a record starts again. That costs one `lstat` per file, never a
-  read. The sweep leaves a stage that a living rsync writes.
+  read. The sweep leaves a stage that a living rsync writes. The record goes with its copy; one left behind (an
+  rsync still alive when its copy was brought to its end, a medium never filed again) goes at the end of the next filing
+  (`drop_ended_records`), or at the batch's sweep.
 - **A new medium's copy goes on where it was begun (`begun_copies.py`).** Before the disk with the most room is picked, a
   disk that holds a stage whose record names this very medium's videos is taken, when what is copied there and what is
   free make the room needed. Otherwise the medium is copied whole to the disk picked, and once a tunnel has filed it the

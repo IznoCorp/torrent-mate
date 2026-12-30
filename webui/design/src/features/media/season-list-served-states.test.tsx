@@ -79,6 +79,33 @@ async function drawnStates(served: boolean, pending = false, medium: { owns: boo
   return [...html.matchAll(/data-part="episode\/row" data-state="([^"]*)"/g)].map((match) => match[1]);
 }
 
+/**
+ * The states drawn of a season held up to its first episode, the third one listed with no date.
+ *
+ * @param status Where the show stands at its provider.
+ * @param missing The aired numbers the library lacks, as served.
+ * @returns The rows' states.
+ */
+async function undatedStates(status: "continuing" | "ended" | null, missing: number[]): Promise<string[]> {
+  const { SeasonList } = await import("./season-list");
+  const episodes = [1, 2, 3].map((number) => ({ number, title: null, airDate: number === 3 ? null : "2020-01-01" }));
+  const catalog = [{ number: 1, episodes: 3, airDate: "2020-01-01" }];
+  const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(SeasonList, {
+    followed: false, followTitle: TITLE, title: TITLE, sheet: { status, seasons: catalog, episodes: { "1": episodes } },
+    sheetInFlight: false, failed: false, ownershipKnown: true, seasons: [[1, missing.length + 1, 1]], owned: { "1": [1] },
+    missing: { "1": missing }, offCatalogue: {}, owns: true, catalog,
+  })));
+  return [...html.matchAll(/data-part="episode\/row" data-state="([^"]*)"/g)].map((match) => match[1]);
+}
+
+describe("an episode the catalogue gives no date", () => {
+  it("is announced in a show that runs, missing in one that is over, and claimed neither where nobody knows", async () => {
+    expect(await undatedStates("continuing", [2])).toEqual(["in_library", "to_grab", "announced"]);
+    expect(await undatedStates("ended", [2, 3])).toEqual(["in_library", "to_grab", "to_grab"]);
+    expect(await undatedStates(null, [2])).toEqual(["in_library", "to_grab", "unverified"]);
+  });
+});
+
 describe("SeasonList's episode states on a followed show", () => {
   it("draws the states the completeness read derived, not the ownership crossing", async () => {
     // Season 2 first (newest first), then season 1; `absorbed` is carried, so « en cours ».

@@ -31,13 +31,6 @@ Nothing known.
 
 Nothing is lost by it: it comes late, or shows nowhere.
 
-- A season whose every episode is undated at TVDB is never asked, though its show ended: the catalogue keeps no number
-  for an undated episode, so nothing could say what is held nor when the request is met. 21 seasons in 6 of 421 shows:
-  Père Castor S2 to S9, « SAV des émissions » (6, no date in the whole show), T'choupi et Doudou S2 to S4, T'Choupi et
-  ses amis (2, no date in the whole show), Didou S2, Mini-Loup S2. Replay, 2026-12-30.
-- A season with few dated episodes of an ended show is judged on those alone: Père Castor S1 has 1 dated of 15,
-  T'choupi et Doudou S1 1 of 66, Mini-Loup S1 1 of 78, Père Castor S10 1 of 17. A lone S01E01 can pass for the whole
-  season, and close its request. Replay, 2026-12-30.
 - A film a provider lists twice with another first day and another text is shown twice in the title search (« Les
   Misérables », 1992): nothing says for sure that the two are one (2026-12-30).
 

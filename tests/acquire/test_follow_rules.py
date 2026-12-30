@@ -5,12 +5,12 @@ from __future__ import annotations
 import shutil
 import sqlite3
 from collections.abc import Iterator
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
 
-from personalscraper.acquire.domain import FollowedSeries
+from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.acquire.follow_rules import FollowRule, RuleMatch, RuleRequest, find_matches
 from personalscraper.acquire.store import _MIGRATIONS_DIR, ConcreteAcquireStore, build_acquire_store
 from personalscraper.api._contracts import ApiError, MediaType
@@ -338,6 +338,18 @@ class TestStore:
         assert store.rules.used_since("alice", 50, now=200) == 1
         assert store.rules.used_since("alice", 30, now=200) == 2
         assert store.rules.used_since("alice", 100, now=200) == 0
+
+    def test_an_undated_episode_hides_no_season_started(self, store: ConcreteAcquireStore) -> None:
+        """A season starts the day of its first DATED episode, whatever its provider forgot to date."""
+        ref = MediaRef(tvdb_id=9)
+        followed = store.follow.add(FollowedSeries(media_ref=ref, title="S", added_at=1, kind="show"))
+        store.rules.record_request(RuleRequest(store.rules.add(rule()), "show", 9, True, 40), followed)
+        store.aired.replace_for_followed(followed, [(1, 1, None, "2026-06-01"), (1, 2, None, "")], now=1)
+        store.wanted.add(
+            WantedItem(media_ref=ref, kind="season", status="pending", enqueued_at=1, followed_id=followed, season=1)
+        )
+        june = int(datetime(2026, 6, 1, tzinfo=UTC).timestamp())
+        assert store.rules.used_since("alice", june - 7 * 86_400, now=june + 2 * 86_400) == 1
 
     def test_a_deleted_rule_still_names_what_it_asked_for(self, store: ConcreteAcquireStore) -> None:
         """The follow says which rule asked, after the rule is gone."""

@@ -104,7 +104,7 @@ def season_ahead(undated_seasons: Iterable[int], aired_seasons: Iterable[int]) -
 
 def aired_when_over(
     series_status: str | None,
-    dated: Iterable[tuple[int, int, date]],
+    listed: Iterable[tuple[int, int, date | None]],
     undated_seasons: Iterable[int],
     today: date,
 ) -> frozenset[tuple[int, int]] | None:
@@ -114,15 +114,17 @@ def aired_when_over(
 
     Args:
         series_status: The provider's raw production status, or ``None``.
-        dated: Every dated episode it lists, ``(season, episode, air date)``.
+        listed: Every episode of its aired catalogue, ``(season, episode, air date)``: no date where the show
+            is over and its provider gives none.
         undated_seasons: The seasons it lists with an episode of no date, or with none.
         today: The reference date.
 
     Returns:
         Its aired episodes; ``None`` for a show that is not over, or of which no episode is known.
     """
-    episodes = list(dated)
-    if not episodes or not series_has_ended(series_status) or any(aired > today for _, _, aired in episodes):
+    episodes = list(listed)
+    ahead = any(aired is not None and aired > today for _, _, aired in episodes)
+    if not episodes or not series_has_ended(series_status) or ahead:
         return None
     if season_ahead(undated_seasons, (season for season, _, _ in episodes)):
         return None

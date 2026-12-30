@@ -202,15 +202,20 @@ def test_season_fell_back_to_episodes_event() -> None:
 
 
 @pytest.mark.parametrize(
-    ("season", "air_date", "admitted"),
+    ("season", "air_date", "aired_by", "admitted"),
     [
-        (0, date(2026, 1, 1), False),
-        (1, None, False),
-        (1, date(2026, 1, 1), True),
-        (2, date(2099, 1, 1), True),
+        (0, date(2026, 1, 1), None, False),
+        (0, None, date(2020, 1, 1), False),
+        (1, None, None, False),
+        (1, None, date(2020, 1, 1), True),
+        (1, None, date(2099, 1, 1), False),
+        (1, date(2026, 1, 1), None, True),
+        (2, date(2099, 1, 1), None, True),
     ],
-    ids=["special", "undated", "aired", "announced"],
+    ids=["special", "undated special", "undated", "undated of a show over", "dated ahead", "aired", "announced"],
 )
-def test_aired_cache_admits_dated_episodes_of_real_seasons(season: int, air_date: date | None, admitted: bool) -> None:
-    """The aired catalogue holds dated episodes of season 1 on, a future one included (it reads announced)."""
-    assert aired_cache_admits(season, air_date) is admitted
+def test_aired_cache_admits_the_episodes_of_real_seasons(
+    season: int, air_date: date | None, aired_by: date | None, admitted: bool
+) -> None:
+    """Season 1 on: a dated episode, a future one included (it reads announced), and an undated one that has aired."""
+    assert aired_cache_admits(season, air_date, aired_by, date(2026, 6, 1)) is admitted

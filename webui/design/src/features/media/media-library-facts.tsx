@@ -384,6 +384,12 @@ export function MediaLibraryFacts({
             <span>{said}</span>
           </div>
         )) : null}
+      {owns && sheet?.folderBeingRead === true ? (
+        <div className={keyValueRow()} data-part="key-value" data-line="being-read">
+          <span>{t("screens.media.folder")}</span>
+          <span>{t("screens.media.folderBeingRead")}</span>
+        </div>
+      ) : null}
       {/* AND WHEN IT IS ASKED FOR AGAIN: the hero says it of the trailer and the titles alone. */}
       {owns ? (sheet?.owed ?? []).filter(({ kind }) => kind !== "trailer" && kind !== "episode_titles").map((thing) => (
         <div key={thing.kind} className={keyValueRow()} data-part="key-value" data-line="owed">

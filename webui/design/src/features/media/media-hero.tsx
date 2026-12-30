@@ -237,7 +237,9 @@ export function MediaHero({
         // AND THE TRAILER THE ENGINE FILED IS NOT « NONE » (row 409, D17): it searches in
         // languages the sheet's provider read does not ask, and files what it finds.
         // SAID EVEN WHEN THE PROVIDER IS SILENT: the folder holds it.
+        // AND ITS FOLDER STILL BEING READ may hold one: nobody knows yet.
         <NoInfo>{t(sheet?.trailerFiled === true ? "screens.media.trailerFiled"
+          : sheet?.folderBeingRead === true ? "screens.media.trailerBeingRead"
           : failed ? "screens.media.trailerUnread" : "screens.media.noTrailer")}</NoInfo>
       )}
       {/* WHAT THE FILED MEDIUM STILL MISSES, said even over a trailer to play: that one is the provider's page, not
