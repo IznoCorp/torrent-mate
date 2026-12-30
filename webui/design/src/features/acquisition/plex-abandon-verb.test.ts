@@ -59,8 +59,8 @@ vi.mock("../../lib/queue", async (importOriginal) => {
     REPLAY_REFRESHES: real.REPLAY_REFRESHES,
     queueNow: () => ({ settled: [] }),
     journeyAddress: real.journeyAddress,
-    // THE REAL CHOICE AMONG THE CARDS SERVED: only the reading of the answer is replaced.
-    servedCardOfJourney: async (journeyId: string) => real.cardOfJourney(served, journeyId),
+    // Among the cards served, the one of that key: only the reading of the answer is replaced.
+    servedCardOfJourney: async (journeyId: string) => served.find((card) => card.journeyId === journeyId),
   };
 });
 

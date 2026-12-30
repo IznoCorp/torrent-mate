@@ -6,7 +6,7 @@ scraper/scraper.py to enable cross-module access.
 
 Also hosts the three NFO helper functions extracted from
 ``library/scanner.py`` (Phase 1 of the lib-fold refactor):
-``parse_title_year``, ``extract_nfo_ids``, and ``extract_nfo_metadata``.
+``parse_title_year`` and ``extract_nfo_metadata``.
 """
 
 import codecs
@@ -438,30 +438,12 @@ def parse_title_year(dirname: str) -> tuple[str, int | None]:
     return dirname, None
 
 
-def extract_nfo_ids(nfo_path: Path) -> tuple[str | None, str | None]:
-    """Extract TMDB and IMDB IDs from a valid NFO file.
-
-    Thin compatibility wrapper around :func:`extract_nfo_metadata`. Kept
-    for callers (``trailers/scanner.py``, ``library/rescraper.py``,
-    test fixtures) that only need the legacy two-tuple.
-
-    Args:
-        nfo_path: Path to .nfo file (must exist and be valid XML).
-
-    Returns:
-        Tuple of (tmdb_id, imdb_id). Either can be None.
-    """
-    meta = extract_nfo_metadata(nfo_path)
-    return meta["tmdb_id"], meta["imdb_id"]
-
-
 def extract_nfo_metadata(nfo_path: Path) -> dict[str, Any]:
     """Extract provider IDs + canonical default + ratings from an NFO.
 
     Implements the indexer side of the provider-ids contract (DESIGN
-    §3 + ACCEPTANCE #4). The legacy ``extract_nfo_ids`` only read
-    ``tmdb`` / ``imdb`` uniqueids ; this richer extractor also reads
-    ``tvdb``, the ``<uniqueid default="true">`` flag, and the entire
+    §3 + ACCEPTANCE #4). It reads the ``tmdb``, ``imdb``
+    and ``tvdb`` uniqueids, the ``<uniqueid default="true">`` flag, and the entire
     ``<ratings>`` block so the indexer can populate
     ``media_item.external_ids_json``, ``canonical_provider``, and
     ``ratings_json`` from a single NFO parse.

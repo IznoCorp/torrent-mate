@@ -660,7 +660,7 @@ class TestResolveIdAdditional:
 
         movie = tmp_path / "Movie (2024)"
         movie.mkdir()
-        # NFO present but no uniqueid → extract_nfo_ids returns (None, None)
+        # NFO present but no uniqueid → extract_nfo_metadata gives no id
         (movie / "Movie.nfo").write_text("<movie><title>Movie</title></movie>")
 
         mock_match = MatchResult(api_id=33, api_title="Movie", api_year=2024, confidence=0.95, source="tmdb")
