@@ -81,13 +81,17 @@ def give_found_poster(
 
 
 def give_found_season_posters(
-    show: Path, *, holding: Callable[[], AbstractContextManager[None]] = nullcontext
+    show: Path,
+    *,
+    holding: Callable[[], AbstractContextManager[None]] = nullcontext,
+    refused: dict[int, OSError | PlaceKept] | None = None,
 ) -> list[Path]:
     """Write a show's season posters again under the names Plex reads, those of the seasons that hold none it reads.
 
     Args:
         show: The show's folder.
         holding: Takes the folder for the writes.
+        refused: Receives what kept each season's from being written, whether others were or not.
 
     Returns:
         The posters written; empty when Plex reads one for every season that has any.
@@ -100,21 +104,21 @@ def give_found_season_posters(
     if not _missed_seasons(show):
         return []
     again: list[Path] = []
-    refused: OSError | PlaceKept | None = None
+    refused = {} if refused is None else refused
     with holding():
         # Read again: another work may have had the folder until now.
         for season, posters in _missed_seasons(show).items():
             try:
                 found = _written_again(posters, show / PATTERNS.format("season_poster", Season=season))
             except (OSError, PlaceKept) as exc:
-                # The matter of one season: the others are written, and it is tried again at the next look, whose
-                # caller says it once nothing else is left to write.
+                # The matter of one season: the others are written. It is tried again at the next look, which raises it
+                # once nothing else is left to write; a caller that says each reads *refused*.
                 log.info("season_poster_not_named", folder=show.name, season=season, error=str(exc))
-                refused = exc
+                refused[season] = exc
                 continue
             again += [found] if found is not None else []
-        if refused is not None and not again:
-            raise refused
+        if refused and not again:
+            raise next(reversed(refused.values()))
     return again
 
 

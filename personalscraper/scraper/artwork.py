@@ -35,6 +35,7 @@ from tenacity import (
 )
 
 from personalscraper.api._contracts import MediaType
+from personalscraper.core.artwork_naming import background_plex_reads
 from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.http_helpers import build_retry_logger, make_retryable_predicate
 from personalscraper.core.image_file import (
@@ -49,11 +50,12 @@ from personalscraper.core.image_file import (
     place_image,
     whole_image,
 )
+from personalscraper.core.path_forms import one_spelling
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.indexer.outbox._disk import disk_id_for_path
 from personalscraper.indexer.outbox._publish import publish_event
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, season_number_from_dir
+from personalscraper.naming_patterns import PATTERNS, SEASON_DIR_RE, NamingPatterns, season_number_from_dir
 from personalscraper.owed import POSTER_UNTOLD, note_owed
 from personalscraper.process._journal import JournalUnreachable, journaled
 from personalscraper.reports.reasons import MissingPart, ReasonParam, StepReason, StepReasonCode
@@ -559,10 +561,11 @@ class ArtworkDownloader:
             answered: Whether a provider said what images it has.
 
         Returns:
-            The reason; none when the folder holds a real image under another spelling.
+            The reason; none when the folder holds a real image under another spelling, unless Plex reads none but the
+            one that is not real in this place.
         """
         held = self._held_otherwise(place)
-        if held is ImageState.REAL:
+        if held is ImageState.REAL and (before is ImageState.ABSENT or self._read_by_plex(place)):
             return []
         if held is ImageState.UNREAD:
             return [place.reason(StepReasonCode.SCRAPE_IMAGE_UNREAD, None)]
@@ -570,6 +573,9 @@ class ArtworkDownloader:
         if failed:
             cause, error_class = ("unjudged" if failed[0] == UnjudgedImage.__name__ else "failed"), failed[0]
         missing = place.reason(StepReasonCode.SCRAPE_IMAGE_MISSING, cause, error_class)
+        if held is ImageState.REAL:
+            # Plex reads the broken one, or the frame: no other frame would better it.
+            return [place.reason(_STANDS_IN, cause, error_class) if before is ImageState.STAND_IN else missing]
         # A background's frame goes under a name Plex does not read: it would hide one Plex has of its own.
         framed = place.frame is not None and held is ImageState.STAND_IN
         dest = place.frame or place.dest
@@ -596,6 +602,28 @@ class ArtworkDownloader:
                 return [place.reason(StepReasonCode.SCRAPE_IMAGE_MISSING, _refused_by(exc), type(exc).__name__)]
             log.info("artwork_taken_from_video", filename=dest.name)
         return [place.reason(_STANDS_IN, cause, error_class)]
+
+    @staticmethod
+    def _read_by_plex(place: _Place) -> bool:
+        """Whether the folder holds a real image under another name than the application's, which Plex reads.
+
+        Args:
+            place: What, and where.
+
+        Returns:
+            It; ``True`` for a season's or an episode's, whose other names are not told apart here, and for a folder
+            that cannot be read any more.
+        """
+        reads = {MissingPart.POSTER: one_spelling, MissingPart.LANDSCAPE: background_plex_reads}.get(place.part)
+        if reads is None:
+            return True
+        try:
+            shown = images_showing(place.dest.parent, place.part) or []
+        except OSError:
+            return True
+        return best_of([one for one in shown if one != place.dest and reads(one.name)], decode=True)[1] is (
+            ImageState.REAL
+        )
 
     @staticmethod
     def _held_otherwise(place: _Place) -> ImageState:
@@ -642,6 +670,7 @@ class ArtworkDownloader:
         places: Iterable[tuple[_Place, Iterable[str]]],
         images: MediumImages,
         reasons: list[StepReason] | None,
+        refused: Iterable[tuple[_Place, OSError | PlaceKept]] = (),
     ) -> list[Path]:
         """Put several images of a medium in place, one that fails costing none of the others.
 
@@ -649,17 +678,29 @@ class ArtworkDownloader:
             places: Each, with where it can be downloaded.
             images: What the addresses come from.
             reasons: Receives why an image is not there.
+            refused: The images held that could not be written again under the name Plex reads, and what kept each:
+                said too, unless another came in its stead or its absence is said already.
 
         Returns:
             The images downloaded.
         """
         downloaded: list[Path] = []
+        told: list[StepReason] = []
         for place, addresses in places:
             done, said = self._obtain(place, addresses, images)
             if done:
                 downloaded.append(place.dest)
-            if reasons is not None:
-                reasons.extend(said)
+            told += said
+        for place, exc in refused:
+            here = (place.part.value, place.season)
+            if place.dest in downloaded or here in {(one.params["part"], one.params.get("season")) for one in told}:
+                continue
+            if isinstance(exc, PlaceKept):
+                told += self._left(place, exc.state)
+            else:
+                told.append(place.reason(StepReasonCode.SCRAPE_IMAGE_MISSING, _refused_by(exc), type(exc).__name__))
+        if reasons is not None:
+            reasons.extend(told)
         return downloaded
 
     def download_movie_artwork(
@@ -687,12 +728,14 @@ class ArtworkDownloader:
         images = self._images_of(movie_data, MediaType.MOVIE)
         poster = movie_dir / patterns.format("movie_poster", Title=title)
         found: Path | None = None
+        refused: list[tuple[_Place, OSError | PlaceKept]] = []
         if not self.dry_run and only in (None, MissingPart.POSTER) and poster.name == patterns.accented_movie_poster:
             # One a person or an earlier version named by the title is kept, not asked for anew.
             try:
                 found = give_found_poster(movie_dir, holding=partial(self._owing_plex_the_word, movie_dir))
             except (OSError, PlaceKept) as exc:
                 log.warning("poster_not_named_for_plex", folder=movie_dir.name, error=str(exc))
+                refused.append((_Place(MissingPart.POSTER, poster, movie_dir), exc))
         frame = movie_dir / patterns.format("movie_landscape", Title=title)
         places: list[tuple[_Place, Iterable[str]]] = [
             (_Place(MissingPart.POSTER, poster, movie_dir), images.addresses("poster")),
@@ -701,16 +744,19 @@ class ArtworkDownloader:
                 images.addresses("backdrop"),
             ),
         ]
-        again = [one for one in (found, self._background_again(movie_dir, only)) if one is not None]
-        came = self._obtain_each(self._to_fill(places, only), images, reasons)
+        again = [one for one in (found, self._background_again(movie_dir, only, refused)) if one is not None]
+        came = self._obtain_each(self._to_fill(places, only), images, reasons, refused)
         return [*(one for one in again if one not in came), *came]
 
-    def _background_again(self, folder: Path, only: MissingPart | None) -> Path | None:
+    def _background_again(
+        self, folder: Path, only: MissingPart | None, refused: list[tuple[_Place, OSError | PlaceKept]]
+    ) -> Path | None:
         """Write a background held as a ``landscape`` again under the name Plex reads, instead of asking for one.
 
         Args:
             folder: The medium's.
             only: The one part asked; ``None`` for all of them.
+            refused: Receives what kept it from being written.
 
         Returns:
             It; ``None`` when nothing was to be written, or could be: what was held stays.
@@ -721,6 +767,7 @@ class ArtworkDownloader:
             return give_found_background(folder, holding=self._holding)
         except (OSError, PlaceKept) as exc:
             log.warning("background_not_named_for_plex", folder=folder.name, error=str(exc))
+            refused.append((_Place(MissingPart.LANDSCAPE, folder / PATTERNS.background, folder), exc))
             return None
 
     @contextmanager
@@ -813,13 +860,21 @@ class ArtworkDownloader:
             The images put in place: those downloaded, and those written again under the names Plex reads.
         """
         found: list[Path] = []
+        refused: list[tuple[_Place, OSError | PlaceKept]] = []
         if not self.dry_run and only in (None, MissingPart.SEASON_POSTER):
             # Those an earlier version named in French are kept, not asked for anew.
+            kept: dict[int, OSError | PlaceKept] = {}
             try:
-                found = give_found_season_posters(show_dir, holding=partial(self._owing_plex_the_word, show_dir))
+                found = give_found_season_posters(
+                    show_dir, holding=partial(self._owing_plex_the_word, show_dir), refused=kept
+                )
             except (OSError, PlaceKept) as exc:
                 log.warning("poster_not_named_for_plex", folder=show_dir.name, error=str(exc))
-        if (background := self._background_again(show_dir, only)) is not None:
+            for one, why in kept.items():
+                if season in (None, one):
+                    named = show_dir / patterns.format("season_poster", Season=one)
+                    refused.append((_Place(MissingPart.SEASON_POSTER, named, show_dir, one), why))
+        if (background := self._background_again(show_dir, only, refused)) is not None:
             found = [*found, background]
         images = self._images_of(show_data, MediaType.TV)
         places: list[tuple[_Place, Iterable[str]]] = [
@@ -849,7 +904,7 @@ class ArtworkDownloader:
             # One another tool wrote (``season-specials-poster.jpg``) is the season's own: no second one is fetched.
             if self._held_otherwise(place) is not ImageState.REAL:
                 places.append((place, addresses))
-        came = self._obtain_each(self._to_fill(places, only), images, reasons)
+        came = self._obtain_each(self._to_fill(places, only), images, reasons, refused)
         return [*(one for one in found if one not in came), *came]
 
     def download_episode_image(
