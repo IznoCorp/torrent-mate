@@ -20,7 +20,7 @@ const removedRefs: string[][] = [];
 const ROWS: Record<string, number> = { "tvdb:78804": 2, "tvdb:gone": 0 };
 const stopped: string[] = [];
 let followed: string[] = [];
-let others: string | null = null;
+let sharing: Record<string, { others: string; mine: boolean }> = {};
 /** Whether they were read, and how many times the dialog had them read. */
 let followsRead = true;
 let asked = 0;
@@ -78,7 +78,7 @@ vi.mock("../../lib/shell-doors", () => ({
   readFollowedTitles: async () => { asked += 1; },
   broughtTitles: () => brought,
   stopFollow: (title: string) => stopped.push(title),
-  othersFollowing: () => others,
+  othersFollowing: (title: string) => sharing[title] ?? null,
   get searchScheduled() {
     return () => scheduled;
   },
@@ -141,7 +141,7 @@ describe("the library's delete flow", () => {
     removedRefs.length = 0;
     stopped.length = 0;
     followed = [];
-    others = null;
+    sharing = {};
     brought = [];
     scheduled = undefined;
     kept = {};
@@ -187,15 +187,49 @@ describe("the library's delete flow", () => {
     expect(stopped).toEqual([]);
   });
 
-  // ONE FOLLOW, SEVERAL FOLLOWERS (operator, 2026-12-30): the deletion stops nobody else's.
-  it("offers to stop no follow others hold too, and names them", async () => {
-    followed = ["Silo"];
-    others = "Laura";
-    await openDeleteDialog(rows("Silo"));
-    expect(opened[0].actions.filter((action) => action.run).map((action) => action.text))
-      .toEqual([i18next.t("verbs.library.delete.deleteAndKeep")]);
-    expect(JSON.stringify(opened[0].body)).toContain(
-      JSON.stringify(i18next.t("verbs.library.delete.followedByOthers", { title: "Silo", names: "Laura" })).slice(1, -1));
+  // ONE FOLLOW, SEVERAL FOLLOWERS (operator, 2026-12-30): the deletion takes the account alone off what others hold too.
+  describe("a follow others hold", () => {
+    const say = (key: string, values?: Record<string, unknown>) => i18next.t(`verbs.library.delete.${key}`, values ?? {});
+    const acts = () => opened[0].actions.filter((action) => action.run);
+
+    it("is left by the account alone, and says who stays", async () => {
+      followed = ["Silo"];
+      sharing = { Silo: { others: "Laura", mine: true } };
+      await openDeleteDialog(rows("Silo"));
+      expect(acts().map((action) => action.text)).toEqual([say("deleteAndLeave"), say("deleteAndKeep")]);
+      expect(wordsOf(opened[0]).join(" ")).toContain(say("followedByOthers", { title: "Silo", names: "Laura" }));
+      await acts()[0].run?.();
+      expect(stopped).toEqual(["Silo"]);
+      expect(said.at(-1)).toContain(say("followLeft"));
+    });
+
+    it("is not the account's to stop where it does not follow it", async () => {
+      followed = ["Silo"];
+      sharing = { Silo: { others: "Laura", mine: false } };
+      await openDeleteDialog(rows("Silo"));
+      expect(acts().map((action) => action.text)).toEqual([say("deleteAndKeep")]);
+    });
+
+    it("does not take the act away from what the account follows alone", async () => {
+      followed = ["Silo", "Furious", "Lucky"];
+      sharing = { Silo: { others: "Laura", mine: true }, Lucky: { others: "Laura", mine: false } };
+      await openDeleteDialog(rows("Silo", "Furious", "Lucky"));
+      expect(acts()[0].text).toBe(say("deleteAndLeave"));
+      await acts()[0].run?.();
+      expect(stopped).toEqual(["Silo", "Furious"]);
+      expect(said.at(-1)).toContain(say("followLeftSome"));
+    });
+
+    it("is said kept by nothing where it ends for everybody with its film", async () => {
+      followed = ["Heat"];
+      brought = ["Heat"];
+      sharing = { Heat: { others: "Laura", mine: true } };
+      await openDeleteDialog(rows("Heat (1995)"));
+      expect(acts().map((action) => action.text)).toEqual([say("deleteAndStop")]);
+      await acts()[0].run?.();
+      expect(stopped).toEqual([]);
+      expect(said.at(-1)).toContain(say("followStopped"));
+    });
   });
 
   // The rehearsal's screen reading (finding 4): « re-téléchargés à la prochaine recherche » beside

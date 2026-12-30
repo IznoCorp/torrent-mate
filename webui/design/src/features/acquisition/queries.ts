@@ -423,7 +423,10 @@ export function installFollowActions(queryClient: QueryClient): void {
   // WHO ELSE FOLLOWS IT, for the same reader: a deletion stops no follow of theirs.
   fillOthersFollowingDoor((title) => {
     const found = held().find((follow) => follow.title === title);
-    return found === undefined ? null : followedByOthers(found, heldRights()) ?? followedWith(found, heldRights());
+    if (found === undefined) return null;
+    const theirs = followedByOthers(found, heldRights());
+    const others = theirs ?? followedWith(found, heldRights());
+    return others === null ? null : { others, mine: theirs === null };
   });
   // WHETHER A SEARCH IS SCHEDULED, for the same reader: its warning promises no « prochaine recherche »
   // where the scheduler names none. Undefined while unread — nothing is asserted of an answer not held.

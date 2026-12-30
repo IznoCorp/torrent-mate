@@ -20,9 +20,10 @@ import { escapeHtml, svgIcon } from "../../lib/markup-text";
 import { dayOf } from "../../lib/clock";
 import { useRights } from "../../lib/account";
 import { actOffered, offeredFeet } from "./act-rights";
-import { followedByOthers, followedWith } from "../../lib/co-followers";
+import { followedByOthers, followedWith, ownPauseWords } from "../../lib/co-followers";
 import { ownPauses } from "./follow-pause";
 import { joinAct } from "./join-follow";
+import type { Action } from "../../ui/panel/contract";
 import { FOLLOW_KEY, carriedId, idOffered } from "../../lib/act-ids";
 import { followKeyOf } from "../../lib/follow-key";
 import { identityAttributes, providerAddress } from "../../lib/held-identity";
@@ -42,6 +43,10 @@ import {
 } from "./follow-vocabulary";
 import { searchAgainFoot } from "./search-again-foot";
 import { costDoor, grabFailedSentence, heldPickSentence, outcomeSentence, refusedByProfile, waitsForAPick } from "../../lib/follow-outcome";
+
+/** An act's target, as the attributes its button carries. */
+const attributesOf = (act: Action): Record<string, string> =>
+  Object.fromEntries(Object.entries(act.target ?? {}).map(([key, value]) => [`data-${key}`, String(value)]));
 
 // The swipe action a follow that can be searched again reveals. It is a
 // data-ATTRIBUTE VALUE the document-level delegation dispatches on — a contract
@@ -160,6 +165,8 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
       : undefined,
     caption:
       [
+        // ITS OWN PAUSE FIRST, the follow going on for the others: its line read like theirs.
+        ownPauseWords(follow, rights) === null ? null : t("surfaces.card.pausedOwn"),
         // THE DATE IS READ OFF `addedAt`, an epoch the server serves, through the
         // frame's own day formatting — never a string it pre-formatted (K3-G10).
         follow.addedAt
@@ -208,9 +215,11 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
   const feetOf = (follow: Follow): MediumCardFoot[] => {
     const act = followedByOthers(follow, rights) === null || !idOffered(followKeyOf(follow)) ? null : joinAct(follow);
     const wayOut = wayOutOf(follow);
+    // PAUSED FOR ONESELF ALONE: resumed from the row, as it is said there.
+    const resume = ownPauseWords(follow, rights) === null || !idOffered(followKeyOf(follow)) ? [] : ownPauses(follow, rights);
     return [
-      ...(act === null ? [] : [{ label: act.text, solid: true, attributes: Object.fromEntries(
-        Object.entries(act.target ?? {}).map(([key, value]) => [`data-${key}`, String(value)])) }]),
+      ...resume.map((one) => ({ label: one.text, attributes: attributesOf(one) })),
+      ...(act === null ? [] : [{ label: act.text, solid: true, attributes: attributesOf(act) }]),
       ...(wayOut === undefined ? [] : [wayOut]),
     ];
   };
@@ -257,7 +266,7 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
     const paused = follow.status === "disabled";
     const said = [
       followFraction(follow),
-      paused ? t("screens.acquisition.paused") : null,
+      paused ? t("screens.acquisition.paused") : ownPauseWords(follow, rights) === null ? null : t("surfaces.card.pausedOwn"),
     ].filter(Boolean);
     return tileMarkup({
       title: follow.title,

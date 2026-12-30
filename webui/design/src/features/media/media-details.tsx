@@ -8,7 +8,7 @@ import { NoInfo } from "./no-info";
 import { Icon } from "../../ui/icon";
 import { SkeletonLine } from "../../ui/state-surfaces";
 import { actionButton, actionDetail, factKey, factsPanel, keyValueRow, mentionedAction, sectionHeading, sheetActions } from "../../ui/variants";
-import { followedByOthers, followedWith, type Shared } from "../../lib/co-followers";
+import { followedByOthers, followedWith, ownPauseWords, type Shared } from "../../lib/co-followers";
 import { dateLabel } from "./format";
 import { readsTheMocksSample } from "../../lib/mock-sample";
 import { useRights } from "../../lib/account";
@@ -57,7 +57,7 @@ export function MediaDetails({
   /** Where the follow stands — a paused follow reads « en pause », as in Suivis. */
   standing: FollowStanding;
   /** The medium's follow, whoever holds it. */
-  follow?: Shared & { title?: string };
+  follow?: Shared & { title?: string; ownPaused?: boolean; paused?: boolean };
   /** The pauses the account is offered on the show's follow. */
   pauses?: Action[];
   prov: Record<string, string | number>;
@@ -98,6 +98,7 @@ export function MediaDetails({
   const rights = useRights();
   const theirs = followedByOthers(follow, rights);
   const together = followedWith(follow, rights);
+  const paused = follow === undefined ? null : ownPauseWords(follow, rights);
   const rescrape = rights.holds("library.rescrape");
   const remove = rights.holds("library.delete");
   // THE REMOVAL IS HANDED THE SHEET'S OWN IDENTITY — the one its address names,
@@ -220,7 +221,7 @@ export function MediaDetails({
           </button>
         )}
         {join}
-        {together === null ? null : <NoInfo>{t("panels.follow.followedWith", { names: together })}</NoInfo>}
+        {together === null ? null : <NoInfo>{paused ?? t("panels.follow.followedWith", { names: together })}</NoInfo>}
         {settling ? <SkeletonLine width="half" /> : !identified ? (
           // NOTHING IS OFFERED FOR A MEDIUM NOBODY HAS IDENTIFIED. Not the
           // destructive pair, which would act on an ownership nobody knows, and

@@ -82,3 +82,30 @@ describe("the pause action of a follow's row", () => {
     expect((await pauseAction({ ...show, status: "disabled" })).verb).toBe((await pauseAction(show)).verb);
   });
 });
+
+// ONE PERSON'S PAUSE WAS SAID BY NOTHING where the follow goes on for others: her line read like theirs (2026-12-30).
+describe("the row of a follow the account paused for itself", () => {
+  const LAURA = { id: "b", name: "Laura" };
+  const shared: Follow = { ...show, requesters: [{ id: "a", name: "Camille" }, LAURA], keptGoingBy: [LAURA], paused: false };
+
+  /** The row's markup, for this follow alone. */
+  async function rowOf(follow: Follow): Promise<string> {
+    const { FollowsTab } = await import("./follows-tab");
+    held.follows = [follow];
+    await i18next.changeLanguage("fr");
+    return renderToStaticMarkup(createElement(FollowsTab));
+  }
+
+  it("says so, and offers to resume it", async () => {
+    const markup = await rowOf({ ...shared, ownPaused: true });
+    expect(markup).toContain(FR.surfaces.card.pausedOwn);
+    expect(markup.match(new RegExp(FR.panels.follow.resumeOwn, "g"))).toHaveLength(2);
+    expect(markup.match(/data-pause-own="The Quiet Tin Orchard\|false"/g)).toHaveLength(2);
+  });
+
+  it("says nothing of it on another's line", async () => {
+    const markup = await rowOf({ ...shared, ownPaused: false });
+    expect(markup).not.toContain(FR.surfaces.card.pausedOwn);
+    expect(markup).not.toContain(FR.panels.follow.resumeOwn);
+  });
+});

@@ -104,3 +104,20 @@ export function stillFollowed(people: readonly Named[], kind?: string | null): s
 export function goesOnWords(people: readonly Named[], kind?: string | null): string {
   return i18next.t(`panels.follow.goesOn${kind === "movie" ? "Film" : "Show"}`, { count: people.length, names: namesOf(people) });
 }
+
+/**
+ * That the account paused a follow for itself alone, and who it goes on for.
+ *
+ * NOT ONCE EVERYBODY PAUSED IT, which the follow's own status says; NOR FOR AN ACCOUNT WITHOUT THE RIGHT, whose setting
+ * left from a former role counts for nothing.
+ *
+ * @param follow The follow, with its settings.
+ * @param rights What the account may do.
+ * @returns The sentence, naming the others where the server serves them; null where the account paused nothing.
+ */
+export function ownPauseWords(follow: Shared & { ownPaused?: boolean; paused?: boolean }, rights: Rights): string | null {
+  if (follow.ownPaused !== true || follow.paused === true || !rights.holds("acquisition.pause.own")) return null;
+  const going = follow.keptGoingBy ?? [];
+  const said = i18next.t("panels.follow.pausedOwn");
+  return going.length === 0 ? said : `${said} ${goesOnWords(going, follow.kind)}`;
+}

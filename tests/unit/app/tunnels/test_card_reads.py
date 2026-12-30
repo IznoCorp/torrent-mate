@@ -4380,3 +4380,46 @@ def test_two_providers_are_compared_by_every_id_the_folder_and_the_request_hold(
 
     assert _only(reads.queue(_actor(ALICE)).arrivals).title == title
     assert set(read) <= {Path("/staging/001-MOVIES/Harbour Lights (2020)")}
+
+
+def test_a_settled_closure_reads_no_library_disk(repository: TunnelRepository, acquisitions: FakeAcquisitions) -> None:
+    """Built again at every reading of the queue: neither an unfinished correction nor a filed film opens its folder."""
+    read: list[Path] = []
+
+    def _on_the_disk(folder: Path, *_key: object) -> None:
+        """Hold what was read in the library, and refuse it.
+
+        Args:
+            folder: The folder read.
+            *_key: The medium asked of it.
+
+        Raises:
+            OSError: Always.
+        """
+        read.append(folder)
+        raise OSError("a library disk was read")
+
+    correction = "/disk/séries/Maid (2021)"
+    _gone_arrival(repository, "t-correction", correction, filed_path=correction, media_key="tvdb:357616")
+    filed = _identified(repository, acquisitions)
+    filed.filed_path = "/disk/films/Harbour Lights (2020)"
+    repository.save(filed)
+    for tunnel in repository.listed():
+        tunnel.close(ClosureReason.FILES_ABSENT, None, 300)
+        repository.save(tunnel)
+        assert repository.mark_seen(tunnel.id, OWNER, now=400)
+
+    queue = CardReads(
+        repository,
+        acquisitions,
+        FakeDownloads(),
+        FakeFolders(),
+        owner=CardRequester(OWNER, "Owner", RequesterVia.QBITTORRENT),
+        staging_root=STAGING_ROOT,
+        sheet_medium=_on_the_disk,  # type: ignore[arg-type] # it never answers
+        held_key=_on_the_disk,
+        held_title=_on_the_disk,
+    ).queue(_actor(OWNER, Right.ACQUISITION_SEE_OTHERS))
+
+    assert read == []
+    assert {card.title for card in queue.closed} == {"Maid", "Harbour Lights"}

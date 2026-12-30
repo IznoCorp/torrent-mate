@@ -568,12 +568,16 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
   const broughtNow = broughtTitles?.() ?? [];
   const brought = followed.filter((title) => followedAs(broughtNow, title) !== undefined);
   const comesBack = brought.length < followed.length;
-  // A FOLLOW OTHERS HOLD TOO IS NOT STOPPED BY A DELETION (operator, 2026-12-30): each leaves it alone, and what is
-  // deleted is searched again for them. Said by its name, and « et arrêter le suivi » is not offered. // french-ok: the button's words
+  // A FOLLOW OTHERS HOLD TOO IS NOT STOPPED BY A DELETION (operator, 2026-12-30): the account takes itself off, and what
+  // is deleted is searched again for them. UNLESS THE FOLLOW ENDS BY ITSELF, for everybody, with its film.
+  const sharing = (title: string) => othersFollowing?.(followedAs(followingNow, title) ?? title) ?? null;
   const shared = followed.flatMap((title) => {
-    const names = othersFollowing?.(followedAs(followingNow, title) ?? title) ?? null;
-    return names === null ? [] : [say("followedByOthers", { title, names })];
+    const held = sharing(title);
+    return held === null ? [] : [say("followedByOthers", { title, names: held.others })];
   });
+  const staying = followed.filter((title) => !brought.includes(title));
+  const leaves = staying.filter((title) => sharing(title) !== null);
+  const ownAct = staying.some((title) => sharing(title)?.mine !== false);
   // A MEDIUM ONE OF WHOSE FOLDERS STAYS WAS MEASURED WITH IT: its figures are not what goes, and none is stated.
   const counts = going.map((one) => ((verdictOf(one)?.foldersOfAnotherMedium.length ?? 0) > 0 ? null : filesOf(one, measured)));
   const files = counts.reduce<number>((total, count) => total + (count ?? 0), 0);
@@ -678,7 +682,10 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
       // medium that WENT: a kept one is still there to follow.
       if (stop) for (const one of gone) {
         const followTitle = followedAs(followingNow, one.title);
-        if (followTitle !== undefined) stopFollow?.(followTitle);
+        // NOT ONE THE ACCOUNT DOES NOT FOLLOW, which is not its to stop; nor one that ends for everybody with its film.
+        const held = sharing(one.title);
+        if (followTitle === undefined || (held !== null && (!held.mine || brought.includes(one.title)))) continue;
+        stopFollow?.(followTitle);
       }
       if (gone.length < going.length) return;
       // NO FILE WENT WHERE NO FOLDER WAS LEFT: the sentence says the row left the library, never « deleted ».
@@ -691,13 +698,14 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
     }, control, asideToo && coming !== null ? settable(coming) : []);
   const actions: DialogDescriptor["actions"] = [];
   if (followed.length > 0) {
-    if (shared.length === 0) actions.push({
-      text: say("deleteAndStop"),
+    // WHERE EVERY FOLLOW ENDS WITH ITS FILM, the act says so too; NONE where the account follows nothing that stays.
+    if (ownAct || !comesBack) actions.push({
+      text: say(leaves.length > 0 ? "deleteAndLeave" : "deleteAndStop"),
       tone: "danger",
-      run: removeSaying(say("followStopped"), true),
+      run: removeSaying(say(leaves.length === 0 ? "followStopped" : followed.length === 1 ? "followLeft" : "followLeftSome"), true),
     });
     // NO FOLLOW IS KEPT THAT ENDS WITH ITS FILM: the choice is offered only where one stays.
-    if (comesBack || shared.length > 0) actions.push({ text: say("deleteAndKeep"), run: removeSaying(say("followKept")) });
+    if (comesBack) actions.push({ text: say("deleteAndKeep"), run: removeSaying(say("followKept")) });
   } else {
     actions.push({ text: say("delete"), tone: "danger", run: removeSaying() });
   }

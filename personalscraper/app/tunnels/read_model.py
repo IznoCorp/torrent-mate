@@ -1899,7 +1899,7 @@ class CardReads:
             Those the reader may see, at most :data:`_MOST_CLOSED`.
         """
         latest = sorted(past, key=lambda one: one.closed_at or 0, reverse=True)
-        cards = (self._tunnel_card(one, owners=owners, reader=actor) for one in latest)
+        cards = (self._tunnel_card(one, owners=owners, reader=actor, settled=True) for one in latest)
         return tuple(islice((card for card in cards if self._readable(actor, card)), _MOST_CLOSED))
 
     def _sight_of(self, tunnel: Tunnel) -> ClosureSeen | None:
@@ -2226,6 +2226,7 @@ class CardReads:
         *,
         owners: Mapping[str, str] | None = None,
         reader: Actor | None = None,
+        settled: bool = False,
     ) -> Card:
         """Build one tunnel's card.
 
@@ -2242,6 +2243,8 @@ class CardReads:
 
             reader: Who reads: what another requester's journey put in a shared folder is not named to one who does
                 not see that journey; ``None`` names everything.
+            settled: Its closure is marked seen, which every reading of the queue builds again: no library disk is
+                read for it, and it says what its journey and its folder's name do.
 
         Returns:
             Its card.
@@ -2288,14 +2291,14 @@ class CardReads:
         else:
             requesters = ()
         # IDENTIFIED OTHERWISE THAN ASKED: the card leads to the medium identified, so it names and draws that one.
-        other = self._identified_otherwise(tunnel, acquisition)
+        other = self._identified_otherwise(tunnel, acquisition, settled=settled)
         title = (
             other.title
             if other is not None and other.title is not None
             else named.title
             if named is not None and other is None
             # A journey no acquisition names: its medium's own title once filed, the release's only before.
-            else self._kept_title(tunnel)
+            else (None if settled else self._kept_title(tunnel))
             or _filed_title(tunnel.filed_path)
             or tunnel.release_name
             or (PurePosixPath(tunnel.staging_path).name if tunnel.staging_path else None)
@@ -2331,7 +2334,11 @@ class CardReads:
             or (folder.kind if folder is not None else None)
             or (grabbed.kind if grabbed is not None else None)
             or self._kind_left(tunnel),
-            media_key=grabbed.media_key if grabbed is not None else self._key_held(tunnel),
+            media_key=grabbed.media_key
+            if grabbed is not None
+            else tunnel.media_key
+            if settled
+            else self._key_held(tunnel),
             info_hash=tunnel.info_hash,
             ladder=self._tunnel_ladder(tunnel, acquisition, carried),
             requesters=requesters,
@@ -2464,12 +2471,15 @@ class CardReads:
         name = tunnel.release_name or (PurePosixPath(tunnel.staging_path).name if tunnel.staging_path else "")
         return kind_named_by(name)
 
-    def _identified_otherwise(self, tunnel: Tunnel, acquisition: Acquisition | None) -> SheetMedium | None:
+    def _identified_otherwise(
+        self, tunnel: Tunnel, acquisition: Acquisition | None, *, settled: bool = False
+    ) -> SheetMedium | None:
         """The medium a tunnel's folder was identified as, when it is another than the one its request asked for.
 
         Args:
             tunnel: The tunnel.
             acquisition: What was asked for; ``None`` when the tunnel is no request's.
+            settled: Its closure is marked seen: nothing is read of a folder filed in the library.
 
         Returns:
             It (:func:`identified_otherwise`).
@@ -2478,7 +2488,11 @@ class CardReads:
             return None
         asked = acquisition.asked_keys or frozenset(filter(None, [acquisition.media_key]))
         return identified_otherwise(
-            tunnel, asked, staging_root=self._staging_root, sheet_medium=self._sheet_medium, held_key=self._held_key
+            tunnel,
+            asked,
+            staging_root=self._staging_root,
+            sheet_medium=None if settled and tunnel.filed_path is not None else self._sheet_medium,
+            held_key=None if settled else self._held_key,
         )
 
     def _kept_title(self, tunnel: Tunnel) -> str | None:

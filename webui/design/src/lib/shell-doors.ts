@@ -57,8 +57,10 @@ export let broughtTitles: (() => string[]) | undefined;
  * False once the scheduler has answered that none is; undefined while its answer is unread.
  */
 export let searchScheduled: (() => boolean | undefined) | undefined;
-/** Who else follows a title, in one phrase, null where nobody does — asked by a feature that may not import acquisition. */
-export let othersFollowing: ((title: string) => string | null) | undefined;
+/** A follow several people may hold: who else holds it, in one phrase, and whether the account does. */
+export type SharedFollow = { others: string; mine: boolean };
+/** Who else follows a title, null where nobody does — asked by a feature that may not import acquisition. */
+export let othersFollowing: ((title: string) => SharedFollow | null) | undefined;
 /** Stops one follow, by the follow's own title — asked by a feature that may not import acquisition. */
 export let stopFollow: ((title: string) => void) | undefined;
 /** Rewrites the current history entry's address for a page setting — a tab, a lens. */
@@ -154,9 +156,9 @@ export function fillSearchScheduledDoor(read: () => boolean | undefined): void {
 /**
  * Fills the door that says who else follows a title, from the follows' install.
  *
- * @param read What answers their names, null where nobody else follows it.
+ * @param read What answers them, null where nobody else follows it.
  */
-export function fillOthersFollowingDoor(read: (title: string) => string | null): void {
+export function fillOthersFollowingDoor(read: (title: string) => SharedFollow | null): void {
   othersFollowing = read;
 }
 

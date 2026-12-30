@@ -22,7 +22,8 @@ const { actOffered } = await import("./act-rights");
 const { isFollowed, othersFollow, resultCard } = await import("./result-card");
 const { followedByOthersOnly } = await import("./followed-already");
 const { joinAct, joinNote } = await import("./join-follow");
-const { pauseComesTo } = await import("./acquisition-settings");
+const { pauseComesTo, pauseOffer } = await import("./acquisition-settings");
+const { ownPauseWords } = await import("../../lib/co-followers");
 
 const IZNO = { id: "account-admin", name: "Camille" };
 const LAURA = { id: "account-member", name: "Laura" };
@@ -47,7 +48,9 @@ const say = (key: string, values?: Record<string, unknown>) => i18next.t(key, va
 describe("a title others follow and the account does not", () => {
   beforeEach(() => { state.rights = as(IZNO, null); });
 
-  it("is said followed by them, and followed too from the search's answer", () => {
+  it.each([["the Admin", IZNO, null], ["a member who sees the others'", { id: "account-tom", name: "Tom" }, [...MEMBER, "acquisition.see.others"]]] as const)(
+    "is said followed by them, and followed too from the search's answer, to %s", (_who, me, rights) => {
+    state.rights = as(me, rights as Right[] | null);
     const follows = [heldBy([LAURA], [LAURA])];
     expect(isFollowed(RESULT, follows)).toBe(false);
     expect(othersFollow(RESULT, follows)).toBe("Laura");
@@ -106,6 +109,21 @@ describe("a follow the account shares", () => {
   it("is left by whoever follows it", () => {
     expect(actOffered("remove", heldBy([LAURA, IZNO]), as(LAURA, MEMBER))).toBe(true);
     expect(actOffered("remove", heldBy([LAURA, IZNO]), as(IZNO, null))).toBe(true);
+  });
+});
+
+describe("a follow the account paused for itself", () => {
+  const TOM = { id: "account-tom", name: "Tom" };
+
+  it("says so and who it goes on for, and resumes", () => {
+    const { act, note } = pauseOffer(heldBy([LAURA, IZNO, TOM], [IZNO, TOM], { ownPaused: true }), as(LAURA, MEMBER));
+    expect(note).toBe(`${say("panels.follow.pausedOwn")} ${say("panels.follow.goesOnShow", { count: 2, names: "Camille et Tom" })}`);
+    expect(act.text).toBe(say("panels.follow.resumeOwn"));
+  });
+
+  it("says nothing of it to the others, nor once everybody paused it", () => {
+    expect(ownPauseWords(heldBy([LAURA, IZNO], [IZNO]), as(IZNO, null))).toBeNull();
+    expect(ownPauseWords(heldBy([LAURA, IZNO], [], { ownPaused: true, paused: true, status: "disabled" }), as(LAURA, MEMBER))).toBeNull();
   });
 });
 

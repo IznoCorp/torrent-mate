@@ -16,7 +16,7 @@ import { registerVerb } from "../../lib/verbs";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { Rights } from "../../lib/rights";
 import { followTurned } from "./follow-pause";
-import { goesOnWords, othersOf, type Named, type Shared } from "../../lib/co-followers";
+import { goesOnWords, ownPauseWords, othersOf, type Named, type Shared } from "../../lib/co-followers";
 import { settleSwipeRow } from "./settle-swipe-row";
 import { followsQuery, NOT_FOUND } from "./queries";
 
@@ -62,9 +62,7 @@ export function pauseOffer(
     },
     note: follow.paused
       ? i18next.t("panels.follow.pausedForAll")
-      : own
-        ? i18next.t("panels.follow.pauseWaitsForOthers")
-        : null,
+      : ownPauseWords(follow, rights),
   };
 }
 

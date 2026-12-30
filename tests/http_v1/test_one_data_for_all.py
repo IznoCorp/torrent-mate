@@ -358,6 +358,22 @@ def test_a_closure_is_not_settled_by_who_only_reads_it(house: dict[str, TestClie
     assert f"closed-{asked}" in _to_handle(house[ADMIN])
 
 
+def test_what_the_admin_settled_before_comes_back_to_nobody(test_config: Config, house: dict[str, TestClient]) -> None:
+    """A store of the version before, whose Admin alone had marked: updated, no account has the card to handle again."""
+    with closing(sqlite3.connect(test_config.app_db_path)) as conn:
+        for column in ("closure_seen_at", "closure_seen_by"):
+            conn.execute(f"ALTER TABLE tunnel DROP COLUMN {column}")
+        conn.executemany(
+            "INSERT INTO closure_seen (tunnel_id, account_id, seen_at) VALUES (?, ?, 1400)",
+            [(f"closed-{name}", ADMIN) for name in ("hers", "his", "direct")],
+        )
+        conn.commit()
+        conn.executescript(next(_MIGRATIONS_DIR.glob("052_*.sql")).read_text())
+
+    # THE SEER is the member just given « see others »: what the Admin had settled came back whole to it.
+    assert [_to_handle(house[one]) for one in (ADMIN, SEER, MEMBER)] == [{"closed-shared"}] * 3
+
+
 def test_the_marks_of_before_settle_for_everybody(tmp_path: Path) -> None:
     """The migration: a closure any account had marked is settled, by the first who did; another stays to read."""
     last = next(_MIGRATIONS_DIR.glob("052_*.sql"))
