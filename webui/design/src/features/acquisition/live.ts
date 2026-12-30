@@ -203,6 +203,13 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
       + "account marked seen leaves everybody's list",
   },
   {
+    types: ["DownloadsMoved"],
+    keys: [QUEUE_KEY, JOURNEY_KEY],
+    because:
+      "a download gained a percent, was paused, stands still or was removed from the torrent client: the card and "
+      + "the journey say it on « téléchargement ». The supervisor sends it at most every ten seconds",
+  },
+  {
     types: ["FilingProgressed"],
     keys: [QUEUE_KEY, STAGING_KEY, JOURNEY_KEY],
     because:
