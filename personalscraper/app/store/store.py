@@ -477,7 +477,11 @@ class AppStore:
         return self._plex_gone
 
     def close(self) -> None:
-        """Close the connection if it was opened; idempotent and fail-soft."""
+        """Close the connection if it was opened, once no thread uses it any more; idempotent and fail-soft.
+
+        A connection closed under another thread's statement crashes the interpreter: at a server's stop, a session
+        may still be read for an event being sent.
+        """
         # Under the open lock: a first access still opening finishes first, and its
         # connection is the one closed here, never one left behind.
         with self._open_lock:
@@ -503,14 +507,17 @@ class AppStore:
             self._corrections = None
             self._owed = None
             self._plex_gone = None
-            if self._conn is None:
-                return
+            conn, self._conn = self._conn, None
+        if conn is None:
+            return
+        # The open lock is given back first: a thread holding this one may be asking for it, to be told the store is
+        # closed.
+        with self._conn_lock:
             try:
-                self._conn.close()
+                conn.close()
             except Exception as exc:  # noqa: BLE001 — fail-soft close contract
                 log.warning("app.store.close_conn_failed", error=str(exc))
-            self._conn = None
-            log.debug("app.store.closed", db_path=str(self._db_path))
+        log.debug("app.store.closed", db_path=str(self._db_path))
 
 
 def build_app_store(config: Config) -> AppStore:
