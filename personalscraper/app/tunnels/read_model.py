@@ -2892,7 +2892,7 @@ def _numbered(card: Card) -> str:
     return f"{card.title}{numbers}"
 
 
-def _refused_item(card: Card, owner: str) -> WaitingItem | None:
+def _refused_item(card: Card, owner: AccountId) -> WaitingItem | None:
     """What a request whose last search refused every release announces.
 
     Asked by hand, it is told at once. Asked by a follow, only once it waited :data:`_REFUSED_AFTER_S`: on the day an
@@ -2916,6 +2916,6 @@ def _refused_item(card: Card, owner: str) -> WaitingItem | None:
         title=_numbered(card),
         journey_id=None,
         since=card.searched_at,
-        askers=frozenset(one.account_id for one in card.requesters or (owner,)),
+        askers=frozenset(one.account_id for one in card.requesters) or frozenset({owner}),
         refused=demand,
     )

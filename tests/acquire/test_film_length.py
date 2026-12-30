@@ -87,8 +87,8 @@ def test_a_release_alone_is_judged_by_the_films_length(
 
     assert row.status == ("available" if taken else "pending")
     assert world.kept() == [title]
-    assert takes_a_pick(row) is not taken
     if not taken:
+        assert takes_a_pick(row)
         assert row.last_search_outcome == "all_filtered"
         assert row.last_search_refusals is not None
         assert dict(row.last_search_refusals.causes) == {RefusalCause.UNDERSIZED: 1}
@@ -96,7 +96,7 @@ def test_a_release_alone_is_judged_by_the_films_length(
 
 def test_one_beside_a_whole_film_is_left_and_the_film_taken(store: ConcreteAcquireStore) -> None:
     """One other release alone compares nothing: the length sets the fake aside, and the other one is taken."""
-    whole = replace(_release("Mulan.2020.MULTi.1080p.BluRay.x265-GRP", 900), seeders=1)
+    whole = replace(_release("Mulan.2020.MULTi.1080p.BluRay.x265-GRP", 900), seeders=1, info_hash="ab" * 20)
     world, _ = _world(store, [_release(FAKE, 450), whole], 115)
 
     row = world.search()

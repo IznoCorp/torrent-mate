@@ -873,7 +873,7 @@ def _refused(trigger: str, waited_days: float, *causes: RefusalCause, outcome: s
     return _acquisition(
         1, ALICE, status="pending", grabbed_hash=None, grabbed_at=None, trigger=trigger, last_search_outcome=outcome,
         last_search_at=10 + int(waited_days * 86_400),
-        search_refusals=SearchRefusals(raw=len(causes), causes=dict.fromkeys(causes, 1), accepted_audio=("VF",)),
+        last_search_refusals=SearchRefusals(raw=len(causes), causes=dict.fromkeys(causes, 1), accepted_audio=("VF",)),
     )  # fmt: skip
 
 

@@ -507,7 +507,8 @@ def _run_dry(
         if item.kind == "movie" and row is not None and length_of is not None:
             light = light_ones(ranked, partial(length_of, row.media_ref))
             if light is None or len(light) == len(ranked):
-                said = t("cli_acquisition.grab.length_unread" if light is None else "cli_acquisition.grab.undersized")
+                unknown = light is None
+                said = t("cli_acquisition.grab.length_unread") if unknown else t("cli_acquisition.grab.undersized")
                 console.print("  [yellow]" + said + "[/yellow]")
                 continue
             ranked = [pair for pair in ranked if pair not in light]
