@@ -36,6 +36,7 @@ from personalscraper.maintenance.plex_guard import (
     STATE_ALIGNED,
     STATE_AMBIGUOUS,
     STATE_MISALIGNED,
+    STATE_NOT_FOUND,
     STATE_OUTSIDE_SANDBOX,
     STATE_PLEX_ERROR,
     STATE_REPAIR_FAILED,
@@ -744,6 +745,47 @@ class TestShowFamily:
         assert finding.state == STATE_REPAIRED
         match_call = next(c for c in session.calls if "matches" in c["url"])
         assert match_call["params"] == {"manual": "1", "title": "tvdb-360893"}
+
+
+class TestAnEmptySection:
+    """A section that holds nothing yet answered: only one that cannot be listed is a Plex that does not answer."""
+
+    def test_the_first_show_of_a_section_is_not_found_not_a_plex_error(self, show_db_conn: sqlite3.Connection) -> None:
+        """The listing Plex answers before it has read the first folder: no entry at all."""
+        routes = _show_routes()
+        routes[("GET", "http://localhost:32400/library/sections/5/all")] = _FakeResponse(
+            200, {"MediaContainer": {"size": 0}}
+        )
+        result = run_plex_guard(client=_client(_FakeSession(routes)), connection=show_db_conn, repair=False)
+
+        assert [finding.state for finding in result.findings] == [STATE_NOT_FOUND]
+
+    def test_the_first_film_of_a_section_is_not_found_not_a_plex_error(self, db_conn: sqlite3.Connection) -> None:
+        """The same of films, whose section is listed once for the whole sweep."""
+        session = _FakeSession(_routes(section_all={"MediaContainer": {"size": 0}}))
+        result = run_plex_guard(client=_client(session), connection=db_conn, repair=False)
+
+        assert {finding.state for finding in result.findings} == {STATE_NOT_FOUND}
+        assert len([call for call in session.calls if call["url"].endswith("/all")]) == 1
+
+    @pytest.mark.parametrize("answer", [_FakeResponse(503, {}), _FakeResponse(200, "<html>")], ids=["503", "page"])
+    def test_a_section_that_cannot_be_listed_is_a_plex_error(
+        self, show_db_conn: sqlite3.Connection, answer: _FakeResponse
+    ) -> None:
+        """A refusal, or a page that is no listing: nothing was read."""
+        routes = _show_routes()
+        routes[("GET", "http://localhost:32400/library/sections/5/all")] = answer
+        result = run_plex_guard(client=_client(_FakeSession(routes)), connection=show_db_conn, repair=False)
+
+        assert [finding.state for finding in result.findings] == [STATE_PLEX_ERROR]
+
+    def test_a_section_whose_only_show_cannot_be_read_is_a_plex_error(self, show_db_conn: sqlite3.Connection) -> None:
+        """Its episodes are listed and the show that names them is not readable: nothing to compare was read."""
+        routes = _show_routes()
+        routes[("GET", "http://localhost:32400/library/metadata/21654")] = _FakeResponse(503, {})
+        result = run_plex_guard(client=_client(_FakeSession(routes)), connection=show_db_conn, repair=False)
+
+        assert [finding.state for finding in result.findings] == [STATE_PLEX_ERROR]
 
 
 class TestPathRobustness:
