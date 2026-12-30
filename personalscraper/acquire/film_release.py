@@ -22,6 +22,7 @@ __all__ = [
     "Awaited",
     "FilmRelease",
     "awaited_of",
+    "followed_film_awaited",
     "film_release_of",
     "followed_film_can_exist",
     "followed_film_released_at",
@@ -93,25 +94,27 @@ class Awaited:
     release_date: str | None
 
 
-def awaited_of(release_date: str | None, unreleased: bool, today: date) -> Awaited | None:
+def awaited_of(release_date: str | None, unreleased: bool, today: date, year: int | None = None) -> Awaited | None:
     """Tell whether a film is still awaited, from what was kept of the provider's answer.
 
     A FILM THE PROVIDER SAYS RELEASED IS OUT, whatever its date: TMDB's is the primary one, which can be a
     cinema's still ahead of a film already on sale or broadcast in another country. Of a film not said released, a
     date ahead is awaited until its day, and one with no date is awaited too; an old film whose date the
     provider never had is not « announced ». A date that is today or past is a film that is out, whatever
-    status the provider still names.
+    status the provider still names. A film whose release was never read is judged by its year, as the search
+    pass judges it (:func:`release_can_exist`): a year ahead is awaited, its date not known.
 
     Args:
         release_date: The release date kept, ISO-8601, or ``None``.
         unreleased: Whether the provider says the film is not released yet.
         today: The reference day.
+        year: The film's year, or ``None``.
 
     Returns:
         What to say of the wait, or ``None`` when the film is not awaited (or nothing is known).
     """
     if not unreleased:
-        return None
+        return Awaited(None) if release_date is None and year is not None and year > today.year else None
     if release_date is None:
         return Awaited(None)
     try:
@@ -119,6 +122,25 @@ def awaited_of(release_date: str | None, unreleased: bool, today: date) -> Await
     except ValueError:
         return None
     return Awaited(release_date) if ahead else None
+
+
+def followed_film_awaited(follow: FollowedSeries | None, card: FollowCard | None, today: date) -> Awaited | None:
+    """Tell whether a follow's film is still awaited, from what its row keeps (:func:`awaited_of`).
+
+    Args:
+        follow: The follow.
+        card: Its card, which keeps the release read.
+        today: The reference day.
+
+    Returns:
+        What to say of the wait; ``None`` for a show, for a film that is out or of which nothing is known, and for one
+        the library holds and is asked to replace.
+    """
+    if follow is None or follow.kind != "movie" or follow.replace_owned:
+        return None
+    if card is None:
+        return awaited_of(None, False, today, follow.year)
+    return awaited_of(card.release_date, card.unreleased, today, follow.year)
 
 
 def other_film_taken(release_name: str | None, follow: FollowedSeries | None, card: FollowCard | None) -> str | None:

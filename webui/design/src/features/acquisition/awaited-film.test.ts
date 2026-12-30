@@ -48,3 +48,10 @@ describe("a paused follow's next search", () => {
     expect(nextSearchSentence({ status: "disabled" }, FIRE)).toBe("Aucune recherche pendant la pause."); // french-ok: the rendered sentence, asserted
   });
 });
+
+describe("a film announced with no date", () => {
+  it("is promised no search, as one whose date is known", () => {
+    expect(nextSearchSentence({ status: "announced", releaseUndated: true }, FIRE))
+      .toBe(i18next.t("screens.acquisition.noSearchBeforeRelease"));
+  });
+});

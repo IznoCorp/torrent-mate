@@ -1112,7 +1112,7 @@ class _FollowSubStore:
             if row["last_grab_reason"] == CHOSEN_RELEASE_OFF_PROFILE and int(row["id"]) in picks:
                 refused.append(int(row["id"]))
                 continue
-            if row["status"] != "pending" or row["last_search_at"] is None or row["last_grab_reason"] in HOLD_REASONS:
+            if row["status"] != "pending" or row["last_grab_reason"] in HOLD_REASONS:
                 continue
             stored = SearchRefusals.from_json(row["last_search_refusals_json"])
             # A verdict written before the refusals were stored names no cause: « all_filtered » is the profile's.

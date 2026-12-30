@@ -473,6 +473,22 @@ class SeriesCatalog:
         return not self.unread_seasons
 
 
+def was_searched(last_search_at: int | None, last_search_outcome: str | None) -> bool:
+    """Tell whether a search ever reached a request, from what its row keeps.
+
+    A VERDICT IS A SEARCH MADE, dated or not: the reprise empties the date of a waiting request, so the next pass
+    takes it at once, and keeps what v0's last search concluded. An empty date alone says « due now ».
+
+    Args:
+        last_search_at: When it was last searched, as its row keeps it.
+        last_search_outcome: What that search concluded, as its row keeps it.
+
+    Returns:
+        ``True`` when either is kept.
+    """
+    return last_search_at is not None or last_search_outcome is not None
+
+
 @dataclass(frozen=True)
 class WantedItem:
     """A specific episode or movie the acquisition engine wants to grab.
@@ -607,6 +623,11 @@ class WantedItem:
             raise ValueError(f"Invalid WantedItem.status={self.status!r}; must be one of {valid_statuses}")
         if self.trigger not in (None, "manual", "automatic"):
             raise ValueError(f'Invalid WantedItem.trigger={self.trigger!r}; must be "manual", "automatic" or None')
+
+    @property
+    def searched(self) -> bool:
+        """Whether a search ever reached the row (:func:`was_searched`)."""
+        return was_searched(self.last_search_at, self.last_search_outcome)
 
 
 #: The rule that meets a seed obligation (migration 041): seed time or ratio, seed time alone, or not known —
@@ -1249,6 +1270,7 @@ __all__ = [
     "TrackerObservation",
     "WantedCandidate",
     "WantedItem",
+    "was_searched",
     "WantedKind",
     "WantedStatus",
     "WantedTrigger",

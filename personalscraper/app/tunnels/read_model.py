@@ -45,7 +45,7 @@ from os import PathLike
 from pathlib import Path, PurePath, PurePosixPath
 from typing import TYPE_CHECKING, Final, Protocol
 
-from personalscraper.acquire.domain import held_pick_of
+from personalscraper.acquire.domain import held_pick_of, was_searched
 from personalscraper.acquire.refusals import SearchRefusals
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
@@ -247,7 +247,8 @@ class Acquisition:
             empty when only that one is known.
         season: Its season, if any.
         episode: Its episode, if any.
-        last_search_at: When it was last searched; ``None`` when never.
+        last_search_at: When it was last searched; ``None`` when never, or for a request the reprise carried and no
+            pass took yet, whose outcome is kept.
         last_search_outcome: The last search's named outcome; ``None`` when never searched.
         last_search_found: The takeable candidates it counted; ``None`` when it did not conclude.
         next_search_at: The first search pass at or after the date the row's own cadence tier makes it due
@@ -2819,7 +2820,7 @@ class CardReads:
                 resumes=BlockReason.TRACKER_UNREACHABLE.resumes,
                 details={_TRACKER: _TRACKERS_JOINED.join(one.tracker for one in holding)},
             )
-        elif acquisition.last_search_at is not None or grabbed:
+        elif grabbed or was_searched(acquisition.last_search_at, acquisition.last_search_outcome):
             searched = Stage(LadderRung.SEARCHED, StageState.DONE, at=acquisition.last_search_at)
         else:
             searched = Stage(LadderRung.SEARCHED, StageState.PENDING)

@@ -127,6 +127,17 @@ def test_the_figures_follow_the_search_and_the_grab(acquire: ConcreteAcquireStor
     assert (after["enqueued"], after["available"], after["grabbed"], after["unsearched"]) == (4, 2, 1, 1)
 
 
+def test_a_verdict_kept_with_no_date_is_a_search_made(acquire: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """A request made due again keeps what its last search concluded: it is not one no search reached."""
+    _, (carried, untouched) = _episodes(acquire, 2)
+    _left(tmp_path, carried, last_search_at=None, last_search_outcome="no_candidates")
+
+    counts = with_what_became(tmp_path / "acquire.db", _detection([carried, untouched])).steps[0].counts
+
+    assert counts is not None
+    assert counts["unsearched"] == 1
+
+
 def test_a_search_that_concluded_nothing_says_so_whatever_an_earlier_one_kept(
     acquire: ConcreteAcquireStore, tmp_path: Path
 ) -> None:

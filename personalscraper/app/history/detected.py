@@ -25,7 +25,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Final
 
-from personalscraper.acquire.domain import grab_failure_of
+from personalscraper.acquire.domain import grab_failure_of, was_searched
 from personalscraper.acquire.refusals import SearchRefusals
 from personalscraper.app.history.run_reader import NotTaken, PipelineStepRecord, RunRow
 from personalscraper.core.sqlite import connect_read_only
@@ -238,7 +238,10 @@ def _rows_of(conn: sqlite3.Connection, wanted_ids: Sequence[int]) -> dict[int, _
                 f" FROM wanted WHERE id IN ({marks})",
                 chunk,
             )
-            for wanted_id, status, grabbed_hash, searched_at, *rest in found:
-                rows[int(wanted_id)] = _Row(str(status), grabbed_hash is not None, searched_at is not None, *rest)
+            for wanted_id, status, grabbed_hash, searched_at, absorbed_by, outcome, *rest in found:
+                searched = was_searched(searched_at, outcome)
+                rows[int(wanted_id)] = _Row(
+                    str(status), grabbed_hash is not None, searched, absorbed_by, outcome, *rest
+                )
         asked = {one.absorbed_by for one in rows.values() if one.absorbed_by is not None}
     return rows
