@@ -995,7 +995,7 @@
       },
       "CopiesModel": {
         "additionalProperties": false,
-        "description": "``readStagedMediaCopies``'s answer: what the folder holds, and whether the staging holds the only copy.\n\nAttributes:\n    case: ``keeps_files``, ``only_copy`` or ``unknown``.\n    label: Its show or film, and every episode or video it holds.\n    videos: Every video of it; null when it cannot be read whole.\n    holds_others: The folder also holds files other accounts asked for, which the reader does not see: nothing\n        of it is named, and it is not theirs to remove.\n    staying: While other journeys use the folder, the videos an act leaves there because nobody can say whose they\n        are, by path below it; null when the whole folder goes.",
+        "description": "``readStagedMediaCopies``'s answer: what the folder holds, and whether the staging holds the only copy.\n\nAttributes:\n    case: ``keeps_files``, ``only_copy`` or ``unknown``.\n    label: Its show or film, and every episode or video it holds.\n    videos: Every video of it; null when it cannot be read whole.\n    holds_others: The folder also holds files other accounts asked for, which the reader does not see: nothing\n        of it is named, and it is not theirs to remove.\n    staying: While other journeys use the folder, the files an act leaves there because nobody can say whose they\n        are, by path below it; null when the whole folder goes.\n    journeys: The journeys that end with it: every one of the folder's, or the one asked for whose files go alone;\n        null when nothing is named.",
         "properties": {
           "case": {
             "enum": [
@@ -1009,6 +1009,20 @@
           "holdsOthers": {
             "title": "Holdsothers",
             "type": "boolean"
+          },
+          "journeys": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journeys"
           },
           "label": {
             "title": "Label",
@@ -1048,7 +1062,8 @@
           "label",
           "videos",
           "holdsOthers",
-          "staying"
+          "staying",
+          "journeys"
         ],
         "title": "CopiesModel",
         "type": "object"
@@ -11111,7 +11126,7 @@
       },
       "RemovalAsk": {
         "additionalProperties": false,
-        "description": "``discardStagedMedia``'s and ``deleteStagedMedia``'s ask: what was shown as going.\n\nAttributes:\n    videos: Every video the confirmation listed; null for a folder shown as one that cannot be read.\n    journey_id: The journey whose card asked it: while others use the folder, its own files go alone. Left out, the\n        folder goes whole, and is refused while several journeys use it.",
+        "description": "``discardStagedMedia``'s and ``deleteStagedMedia``'s ask: what was shown as going.\n\nAttributes:\n    videos: Every video the confirmation listed; null for a folder shown as one that cannot be read.\n    journey_id: The journey whose card asked it: while others use the folder, its own files go alone. Left out, the\n        folder goes whole, and is refused while several journeys use it.\n    journeys: Every journey of the folder, as ``readStagedMediaCopies`` named them, when the confirmation showed\n        the whole folder: it goes whole and all of them end; refused when they are not exactly those that use it.",
         "properties": {
           "journeyId": {
             "anyOf": [
@@ -11123,6 +11138,20 @@
               }
             ],
             "title": "Journeyid"
+          },
+          "journeys": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journeys"
           },
           "videos": {
             "anyOf": [

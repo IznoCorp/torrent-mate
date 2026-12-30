@@ -18,20 +18,27 @@ from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.services import AppServices
-from personalscraper.app.supervisor.model import Settlement
+from personalscraper.app.supervisor.model import RunRequest, Settlement
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia, media_id_for
+from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.app.tunnels.staged_contents import Confirmed, StagedVideo
 from personalscraper.app.tunnels.video_owners import videos_brought
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import folder_name
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.identity import MediaRef
+from personalscraper.dispatch._item import merge_transfer
+from personalscraper.indexer._fs_capability import resolve_capability
+from personalscraper.verify.unplaced import unplaced_entries
 from tests.http_v1.conftest import LISTED_ROLE_ID
+from tests.http_v1.test_acts_routes import _LeftFolder
+from tests.http_v1.test_acts_routes import staging as _staging
 
 _CONTROL = frozenset(
     {Right.PIPELINE_CONTROL, Right.ACQUISITION_PILOT_ANY, Right.ACQUISITION_SEE_OTHERS, Right.SYSTEM_VIEW}
 )
+staging = _staging
 _ACTS = pytest.mark.parametrize(("method", "suffix"), [("POST", "/discard"), ("DELETE", "")], ids=["abandon", "delete"])
 
 
@@ -452,3 +459,264 @@ def test_the_neighbour_s_request_keeps_its_release(show: _Show, method: str, suf
         other: ("grabbed", str(other) * 40),
     }
     assert show.journey(other) == before
+
+
+def _filed_by_the_neighbour(show: _Show, dest: Path) -> set[str]:
+    """What the dispatch's own copy puts in the library of the show, as its filing reads it.
+
+    Args:
+        show: The show.
+        dest: The library's folder of it; made here.
+
+    Returns:
+        The files there, by path below it.
+    """
+    dest.mkdir(parents=True)
+    capability = resolve_capability(str(dest), "apfs")
+    assert merge_transfer(show.folder, dest, capability, leave=unplaced_entries(show.folder)).success
+    return show.files(dest)
+
+
+@_ACTS
+def test_a_subtitle_two_videos_of_one_name_share_stays_and_is_named(show: _Show, method: str, suffix: str) -> None:
+    """« S04E01 - Name.mkv » and « S04E01 - Name.mp4 »: nothing says whose the subtitle is, so neither act takes it."""
+    twin = show.folder / "Saison 04" / "S04E01 - Name.mp4"
+    twin.write_bytes(b"another release")
+    neighbour = show.journey(5)
+    neighbour.brought_files = videos_brought(twin)
+    show.services.app_store.tunnels.save(neighbour)
+    shared = {f"Saison 04/S04E01 - Name{end}" for end in (".fr.srt", ".nfo", "-thumb.jpg")}
+    shown = show.shown(4)
+    assert "Saison 04/S04E01 - Name.mp4" not in {one["name"] for one in shown["videos"]}
+    assert shared <= set(shown["staying"])
+
+    assert _ask(show, method, suffix, 4, shown).status_code == 200
+
+    assert shared | {"Saison 04/S04E01 - Name.mp4"} <= show.files()
+    assert "Saison 04/S04E01 - Name.mkv" not in show.files()
+    assert not any("S04E02" in one for one in show.files())
+
+
+@_ACTS
+def test_both_videos_of_one_name_go_with_their_subtitle(show: _Show, method: str, suffix: str) -> None:
+    """The two are the journey's: there is no doubt left, and the subtitle is taken once."""
+    home = show.folder / "Saison 04"
+    (home / "S04E01 - Name.mp4").write_bytes(b"its second")
+    mine = show.journey(4)
+    mine.brought_files = videos_brought(home)
+    show.services.app_store.tunnels.save(mine)
+
+    assert _ask(show, method, suffix, 4).status_code == 200
+
+    assert not home.exists()
+
+
+def _raw_release(show: _Show, home: str = "") -> Path:
+    """Lay season 4's release folder: a video its scrape left, a sample, and subtitles that do not bear its name.
+
+    Args:
+        show: The show.
+        home: The folder it lies in, below the show's; the show's own by default.
+
+    Returns:
+        The release's folder, by path below the show's.
+    """
+    below = Path(home) / "Owl.S04.1080p.WEB-GRP"
+    release = show.folder / below
+    for name in ("owl.s04e03.mkv", "Subs/2_French.srt", "Sample/owl.s04e03.sample.mkv", "release.txt"):
+        (release / name).parent.mkdir(parents=True, exist_ok=True)
+        (release / name).write_bytes(name.encode())
+    mine = show.journey(4)
+    mine.brought_files = tuple(sorted({*mine.brought_files, *videos_brought(release)}))
+    show.services.app_store.tunnels.save(mine)
+    return below
+
+
+@_ACTS
+@pytest.mark.parametrize("home", ["", "Saison 05"], ids=["at the root", "in a season"])
+def test_what_its_release_folder_holds_goes_with_it(
+    show: _Show, tmp_path: Path, method: str, suffix: str, home: str
+) -> None:
+    """Left there, its subtitles were held back by nothing any more, and the neighbour filed them in the library."""
+    below = _raw_release(show, home)
+    shown = show.shown(4)
+    assert {below.joinpath(one).as_posix() for one in ("owl.s04e03.mkv", "Sample/owl.s04e03.sample.mkv")} <= {
+        one["name"] for one in shown["videos"]
+    }
+    assert shown["staying"] == []
+
+    assert _ask(show, method, suffix, 4, shown).status_code == 200
+
+    assert not (show.folder / below).exists()
+    assert unplaced_entries(show.folder) == frozenset()
+    neighbour = {one.replace("4/S04", "5/S05") for one in _OWN} | {"tvshow.nfo", "poster.jpg"}
+    assert _filed_by_the_neighbour(show, tmp_path / "library" / "Owl (2020)") == neighbour
+
+
+@_ACTS
+def test_a_release_folder_holding_a_video_of_another_is_not_taken_whole(show: _Show, method: str, suffix: str) -> None:
+    """Its own video goes with what bears its name; the rest stays, held back with the other's."""
+    below = _raw_release(show)
+    other = show.folder / below / "owl.s05e09.mkv"
+    other.write_bytes(b"the neighbour's")
+    neighbour = show.journey(5)
+    neighbour.brought_files = (*neighbour.brought_files, *videos_brought(other))
+    show.services.app_store.tunnels.save(neighbour)
+
+    assert _ask(show, method, suffix, 4).status_code == 200
+
+    left = {one for one in show.files() if one.startswith(below.as_posix())}
+    kept = ("owl.s05e09.mkv", "Subs/2_French.srt", "Sample/owl.s04e03.sample.mkv", "release.txt")
+    assert left == {(below / one).as_posix() for one in kept}
+    assert below in unplaced_entries(show.folder)
+
+
+@_ACTS
+def test_what_nothing_holds_back_any_more_is_named_when_nobody_can_say_whose_it_is(
+    show: _Show, method: str, suffix: str
+) -> None:
+    """The folder bears no release's name: the video goes, what lay beside it stays and is said."""
+    below = _raw_release(show)
+    (show.folder / below).rename(show.folder / "Owl")
+    shown = show.shown(4)
+
+    assert "Owl/owl.s04e03.mkv" in {one["name"] for one in shown["videos"]}
+    beside = {"Owl/Subs/2_French.srt", "Owl/Sample/owl.s04e03.sample.mkv", "Owl/release.txt"}
+    assert set(shown["staying"]) == beside
+    assert _ask(show, method, suffix, 4, shown).status_code == 200
+    assert beside <= show.files()
+
+
+@_ACTS
+def test_a_subtitle_at_the_root_goes_with_the_raw_video_it_is_named_after(
+    show: _Show, tmp_path: Path, method: str, suffix: str
+) -> None:
+    """An earlier pass moved the video alone in its season: its subtitle, at the show's root, is held back with it."""
+    raw = show.folder / "Saison 04" / "owl.s04e03.mkv"
+    raw.write_bytes(b"raw")
+    (show.folder / "owl.s04e03.fr.srt").write_bytes(b"x")
+    mine = show.journey(4)
+    mine.brought_files = videos_brought(show.folder / "Saison 04")
+    show.services.app_store.tunnels.save(mine)
+
+    assert _ask(show, method, suffix, 4).status_code == 200
+
+    assert not any("s04e03" in one for one in _filed_by_the_neighbour(show, tmp_path / "library" / "Owl (2020)"))
+
+
+@_ACTS
+def test_every_journey_of_the_folder_named_takes_it_whole(show: _Show, method: str, suffix: str) -> None:
+    """The deletion of the show sets its new copies aside in one act, on the list of all of them."""
+    shown = show.shown()
+    assert sorted(shown["journeys"]) == ["season-4", "season-5"]
+    ask = {"videos": shown["videos"], "journeys": shown["journeys"]}
+
+    answer = show.client.request(method, f"/staging/media/{show.media_id}{suffix}", json=ask)
+
+    assert answer.status_code == 200, answer.text
+    assert not show.folder.exists()
+    assert [show.journey(one).state for one in (4, 5)] == [TunnelState.DONE] * 2
+
+
+@_ACTS
+@pytest.mark.parametrize("named", [["season-4"], ["season-4", "season-5", "season-6"]], ids=["one less", "one more"])
+def test_a_list_that_is_not_every_journey_is_refused(show: _Show, method: str, suffix: str, named: list[str]) -> None:
+    """One came, or left, since the confirmation: nothing goes."""
+    held = show.files()
+
+    ask = {"videos": show.shown()["videos"], "journeys": named}
+    answer = show.client.request(method, f"/staging/media/{show.media_id}{suffix}", json=ask)
+
+    assert (answer.status_code, answer.json()["code"]) == (409, "library.folders_changed")
+    assert show.files() == held
+
+
+def _while_the_neighbour_runs(show: _Show, method: str, suffix: str, ask: dict[str, Any]) -> RunRequest:
+    """Ask an act while season 5 runs, then let that journey stop: its turn has come.
+
+    Args:
+        show: The show.
+        method: The act's method.
+        suffix: The act's address, after the medium's.
+        ask: Its body.
+
+    Returns:
+        The act's request, running.
+    """
+    store = show.services.app_store
+    assert show.client.post("/acquisition/journeys/season-5/requeue").status_code == 202
+    [request] = store.runs.open_for_tunnel("season-5")
+    request.admit(os.getpid(), time.time())
+    store.runs.save(request)
+    running = show.journey(5)
+    running.advance(Rung.VERIFY, 1300)
+    store.tunnels.save(running)
+    answer = show.client.request(method, f"/staging/media/{show.media_id}{suffix}", json=ask)
+    assert answer.status_code == 202, answer.text
+    running.block(BlockReason.STEP_ERROR, {"error": "killed"}, 1400)
+    store.tunnels.save(running)
+    request.settle(Settlement.KILLED, time.time())
+    store.runs.save(request)
+    act = store.runs.get(answer.json()["act"])
+    assert act is not None
+    act.admit(os.getpid(), time.time())
+    store.runs.save(act)
+    return act
+
+
+@_ACTS
+def test_every_journey_named_waits_for_the_one_that_runs(show: _Show, method: str, suffix: str) -> None:
+    """The list goes with the act: at its turn, the folder goes whole."""
+    shown = show.shown()
+    act = _while_the_neighbour_runs(show, method, suffix, {"videos": shown["videos"], "journeys": shown["journeys"]})
+
+    show.services.acts.perform(act, lambda: None)
+
+    assert not show.folder.exists()
+    assert [show.journey(one).state for one in (4, 5)] == [TunnelState.DONE] * 2
+
+
+@_ACTS
+def test_the_end_of_an_act_and_the_neighbour_set_going_are_one_write(
+    show: _Show, monkeypatch: pytest.MonkeyPatch, method: str, suffix: str
+) -> None:
+    """Killed between the two, neither is written: never an act said done whose neighbour stays stopped unsaid."""
+    ask = {"videos": show.shown(4)["videos"], "journeyId": "season-4"}
+    act = _while_the_neighbour_runs(show, method, suffix, ask)
+    store = show.services.app_store
+    ends: list[str | None] = []
+
+    def die(self: TunnelService, *_args: Any, **_kwargs: Any) -> None:
+        """Read what is recorded of the act at the moment its neighbour goes on, then end the process."""
+        found = store.runs.get(act.uid)
+        ends.append(found.outcome_json if found is not None else None)
+        raise _Killed
+
+    with monkeypatch.context() as patch:
+        patch.setattr(TunnelService, "resume", die)
+        with pytest.raises(_Killed):
+            show.services.acts.perform(act, lambda: None)
+
+    [recorded] = ends
+    assert recorded is not None and "done" in recorded
+    cut = store.runs.get(act.uid)
+    assert cut is not None and cut.outcome_json is None
+    assert show.journey(5).state is TunnelState.BLOCKED
+
+
+@_ACTS
+def test_the_other_card_of_a_folder_left_as_it_is_comes_once_the_latest_went(
+    v1_client: Callable[..., TestClient], staging: Config, method: str, suffix: str
+) -> None:
+    """Two journeys set aside on one folder are one card, the latest's: it takes its own, then the earlier's shows."""
+    client = v1_client(rights=_CONTROL)
+    left = _LeftFolder(client, staging)
+    [card] = client.get("/staging/media").json()["stuck"]
+    assert card["journeyId"] == "episode-2"
+
+    assert client.request(method, f"/staging/media/{left.media_id}{suffix}", json=left.own(2)).status_code == 200
+
+    [card] = client.get("/staging/media").json()["stuck"]
+    assert (card["journeyId"], card["mediaId"], card.get("folderHolds")) == ("episode-1", left.media_id, None)
+    shown = client.get(f"/staging/media/{left.media_id}/copies", params={"journeyId": "episode-1"}).json()
+    assert [one["name"] for one in shown["videos"]] == ["Silo.S01E01.mkv"]

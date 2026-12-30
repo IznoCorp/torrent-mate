@@ -5190,7 +5190,7 @@
         "failed": "Le réseau n'a pas répondu : l'abandon de la demande de « {{title}} » n'est pas confirmé."
       },
       "stagedRemoval": {
-        "staying": "Ces vidéos restent dans le dossier : on ne sait pas quel parcours les a amenées.",
+        "staying": "Ces fichiers restent dans le dossier : on ne sait pas quel parcours les a amenés.",
         "partUnread": "D'autres parcours utilisent aussi ce dossier et son contenu n'a pas pu être lu : rien ne peut en être retiré pour l'instant. Réessayez dans un instant.",
         "gone": "Le dossier de « {{title}} » n'est plus dans la zone de tri : il n'y a plus rien à en retirer.",
         "notThere": "Le dossier de « {{title}} » n'est plus à la place indiquée : il a pu être renommé ou rangé entre-temps. Rien n'a été retiré.",

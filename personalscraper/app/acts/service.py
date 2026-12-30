@@ -464,7 +464,7 @@ class HandActs:
             actor,
             ActVerb.DISCARD_STAGED,
             media_id,
-            {"journey_id": journey_id},
+            {"journey_id": journey_id, "journeys": None if confirmed.journeys is None else list(confirmed.journeys)},
             lambda: self._staged.discard(actor, media_id, confirmed, journey_id),
             confirmed,
         )
@@ -491,7 +491,7 @@ class HandActs:
             actor,
             ActVerb.DELETE_STAGED,
             media_id,
-            {"journey_id": journey_id},
+            {"journey_id": journey_id, "journeys": None if confirmed.journeys is None else list(confirmed.journeys)},
             lambda: self._staged.delete(actor, media_id, confirmed, journey_id),
             confirmed,
         )
@@ -944,7 +944,10 @@ class HandActs:
         """
         end = self._perform(actor, request.hand_act, begin)
         if request.hand_act.verb in (ActVerb.DISCARD_STAGED, ActVerb.DELETE_STAGED):
-            self._let_go(actor, request)
+            with self._store.immediate():
+                # Its end with the letting go: never an act said done whose neighbour stays stopped with nothing said.
+                self._store.runs.record_outcome(request.uid, end.to_json())
+                self._let_go(actor, request)
         return end
 
     def _perform(self, actor: Actor, act: HandAct, begin: Callable[[], None]) -> ActEnd:
@@ -1049,6 +1052,7 @@ class HandActs:
         confirmed = Confirmed(
             videos=None if said["videos"] is None else tuple(StagedVideo("", size) for size in said["videos"]),
             renamed=True,
+            journeys=None if said.get("journeys") is None else tuple(said["journeys"]),
         )
         with staged_answers():
             media_id = self._staged.as_shown(said["media_id"], tunnel_id)

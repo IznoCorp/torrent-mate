@@ -11,7 +11,7 @@ import { HELD, send, sharedQueryClient } from "../../lib/query-client";
 import { sayQueued } from "../../lib/queued-acts";
 import { currentQueueQuery, stagedMediaAddress, type AcquisitionQueue } from "../../lib/queue";
 import { dialog, toast } from "../../lib/shell-doors";
-import { listed, readStagedFolder, type StagedFolder } from "../../lib/staged-removal";
+import { listed, readStagedFolder, removalMedium, type StagedFolder } from "../../lib/staged-removal";
 import { isDeletionRefused, neverHeldWords } from "../../lib/unsent-words";
 import type { DialogBlock } from "../../ui/dialog/contract";
 
@@ -25,6 +25,8 @@ export type OnItsWay = {
   copying: boolean;
   /** The videos its folder holds, read for a copy that could be set aside; null where they cannot be shown whole. */
   videos: StagedFolder["videos"];
+  /** Every journey that uses that folder: the seasons of a show share one, and the act ends them all. */
+  journeys: string[] | null;
 };
 
 /** What a deletion names of a medium. */
@@ -49,7 +51,7 @@ function brings(card: QueueCard, { ref, kind }: Doomed): boolean {
   if (card.closure != null || String(card.ids?.[ref.provider] ?? "") !== ref.providerId) return false;
   // A FILM AND A SHOW CAN SHARE A NUMBER: a side that does not know its kind matches either.
   if (kind !== undefined && card.kind !== null && card.kind !== kind) return false;
-  return card.mediaId !== null
+  return removalMedium(card) !== null
     || (card.ladder ?? []).some((rung) => TAKEN.includes(rung.rung) && (rung.state === "now" || rung.state === "done"));
 }
 
@@ -72,11 +74,17 @@ export async function readOnTheirWay(doomed: readonly Doomed[]): Promise<OnItsWa
   const cards = [...(queue.arrivals ?? []), ...(queue.inFlight ?? []), ...(queue.blocked ?? [])];
   const found = doomed.flatMap((one) => cards.filter((card) => brings(card, one)).map((card): OnItsWay => {
     const filing = (card.ladder ?? []).find((rung) => rung.filing != null)?.filing;
-    return { title: one.title, mediaId: card.mediaId, copying: filing != null && filing.state !== "waiting", videos: null };
+    return {
+      title: one.title, mediaId: removalMedium(card), copying: filing != null && filing.state !== "waiting",
+      videos: null, journeys: null,
+    };
   }));
-  // ONE FOLDER IS SAID ONCE, whichever lists carry its card.
-  const ways = found.filter((one, at) => one.mediaId === null || found.findIndex((other) => other.mediaId === one.mediaId) === at);
-  return Promise.all(ways.map(async (one) => (movable(one) ? { ...one, videos: await videosOf(one.mediaId) } : one)));
+  // ONE FOLDER IS SAID ONCE, whichever lists carry its cards, and is being copied when any of its journeys is.
+  const ways = found.flatMap((one) => {
+    const together = one.mediaId === null ? [one] : found.filter((other) => other.mediaId === one.mediaId);
+    return together[0] === one ? [{ ...one, copying: together.some((other) => other.copying) }] : [];
+  });
+  return Promise.all(ways.map(async (one) => (movable(one) ? { ...one, ...await heldBy(one.mediaId) } : one)));
 }
 
 /**
@@ -90,16 +98,17 @@ function movable(one: OnItsWay): one is OnItsWay & { mediaId: string } {
 }
 
 /**
- * The videos a staged folder holds, all of them.
+ * The videos a staged folder holds, all of them, and the journeys that use it.
  *
  * WHAT CANNOT BE LISTED CANNOT BE CONFIRMED: the server moves the folder only on the list of what it holds.
  *
  * @param mediaId The staged medium.
- * @returns Them; null when they cannot be read, or belong to an account the reader does not see.
+ * @returns Them; no videos when they cannot be read, or belong to an account the reader does not see.
  */
-async function videosOf(mediaId: string): Promise<StagedFolder["videos"]> {
+async function heldBy(mediaId: string): Promise<Pick<OnItsWay, "videos" | "journeys">> {
   const answer = await readStagedFolder(mediaId);
-  return "folder" in answer && !answer.folder.holdsOthers ? answer.folder.videos : null;
+  if (!("folder" in answer) || answer.folder.holdsOthers) return { videos: null, journeys: null };
+  return { videos: answer.folder.videos, journeys: answer.folder.journeys ?? null };
 }
 
 /** Those the reader may set aside: the ones that could be, every video they hold being shown. */
@@ -162,7 +171,9 @@ export async function setAsideFirst(ways: readonly OnItsWay[]): Promise<SetAside
   for (const one of ways) {
     if (one.mediaId === null) continue;
     try {
-      const answer = await send<{ act?: unknown }>("POST", stagedMediaAddress(one.mediaId, "discard"), { videos: one.videos });
+      const answer = await send<{ act?: unknown }>("POST", stagedMediaAddress(one.mediaId, "discard"),
+        // THE WHOLE FOLDER WAS SHOWN: every journey that uses it is named, or the server refuses it.
+        { videos: one.videos, ...(one.journeys === null ? {} : { journeys: one.journeys }) });
       const act = answer !== HELD && typeof answer?.act === "string" ? answer.act : null;
       if (act !== null) {
         waits = true;

@@ -16,8 +16,10 @@ import type { DialogBlock, DialogEntry } from "../ui/dialog/contract";
 /** What a staged folder holds, as the server reads it. */
 export type StagedFolder = {
   label: string; case: string; videos: Schemas["StagedVideo"][] | null; holdsOthers: boolean;
-  /** Where one journey's own files go alone, the videos left because nobody can say whose they are; else null. */
+  /** Where one journey's own files go alone, the files left because nobody can say whose they are; else null. */
   staying?: string[] | null;
+  /** The journeys that end with it: sent back when the whole folder is confirmed while several use it. */
+  journeys?: string[] | null;
 };
 
 /**
@@ -129,7 +131,7 @@ export function listed(videos: Schemas["StagedVideo"][]): DialogBlock[] {
 }
 
 /**
- * What a confirmation says of the videos a removal leaves because nobody can say whose they are.
+ * What a confirmation says of the files a removal leaves because nobody can say whose they are.
  *
  * @param staying Their paths below the folder.
  * @returns The list; nothing where none is in doubt.

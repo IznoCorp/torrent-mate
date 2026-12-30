@@ -5688,6 +5688,8 @@ export interface components {
             videos: components["schemas"]["StagedVideo"][] | null;
             /** @description the journey whose card asked: while other journeys use the folder, its own files go alone, and it ends alone. Left out or null, the whole folder goes; refused `library.folders_changed` while several journeys use the folder, or when the one named uses it no more */
             journeyId?: string | null;
+            /** @description every journey of the folder, as `readStagedMediaCopies` named them, for a confirmation that showed the whole folder: it goes whole and all of them end; refused `library.folders_changed` when they are not exactly those that use it */
+            journeys?: string[] | null;
         };
         /** @description a torrent the download client still holds whose files left the disk while its seeding was owed: its tracker counts the obligation broken. ONE card in « À traiter », until the client seeds the files again or the torrent leaves it; the application removes nothing on its own */
         LostSeed: {
@@ -8220,8 +8222,10 @@ export interface operations {
                         videos: components["schemas"]["StagedVideo"][] | null;
                         /** @description the folder also holds files other accounts asked for, which the reader does not see (`acquisition.see.others`): nothing of it is named (`videos` is null, `case` is `unknown`), and removing it is refused `right.missing` */
                         holdsOthers: boolean;
-                        /** @description where the removal takes one journey's own files alone: the videos it leaves because nobody can say whose they are, by path below the folder, named only to who sees every account's; null when the whole folder goes */
+                        /** @description where the removal takes one journey's own files alone: the files it leaves because nobody can say whose they are, by path below the folder, named only to who sees every account's; null when the whole folder goes */
                         staying: string[] | null;
+                        /** @description the journeys that end with the removal: every one that uses the folder, or the one asked for where its own files go alone; null when nothing of the folder is named */
+                        journeys: string[] | null;
                     };
                 };
             };

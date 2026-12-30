@@ -109,10 +109,13 @@ class RemovalAsk(ContractModel):
         videos: Every video the confirmation listed; null for a folder shown as one that cannot be read.
         journey_id: The journey whose card asked it: while others use the folder, its own files go alone. Left out, the
             folder goes whole, and is refused while several journeys use it.
+        journeys: Every journey of the folder, as ``readStagedMediaCopies`` named them, when the confirmation showed
+            the whole folder: it goes whole and all of them end; refused when they are not exactly those that use it.
     """
 
     videos: list[StagedVideoModel] | None
     journey_id: str | None = None
+    journeys: list[str] | None = None
 
     def confirmed(self) -> Confirmed:
         """Map the ask.
@@ -124,6 +127,7 @@ class RemovalAsk(ContractModel):
             videos=None
             if self.videos is None
             else tuple(StagedVideo(unicodedata.normalize("NFC", one.name), one.size_bytes) for one in self.videos),
+            journeys=None if self.journeys is None else tuple(self.journeys),
         )
 
 
@@ -462,8 +466,10 @@ class CopiesModel(ContractModel):
         videos: Every video of it; null when it cannot be read whole.
         holds_others: The folder also holds files other accounts asked for, which the reader does not see: nothing
             of it is named, and it is not theirs to remove.
-        staying: While other journeys use the folder, the videos an act leaves there because nobody can say whose they
+        staying: While other journeys use the folder, the files an act leaves there because nobody can say whose they
             are, by path below it; null when the whole folder goes.
+        journeys: The journeys that end with it: every one of the folder's, or the one asked for whose files go alone;
+            null when nothing is named.
     """
 
     case: Literal["keeps_files", "only_copy", "unknown"]
@@ -471,6 +477,7 @@ class CopiesModel(ContractModel):
     videos: list[StagedVideoModel] | None
     holds_others: bool
     staying: list[str] | None
+    journeys: list[str] | None
 
     @classmethod
     def from_contents(cls, contents: Contents) -> CopiesModel:
@@ -488,4 +495,5 @@ class CopiesModel(ContractModel):
             videos=None if contents.videos is None else [StagedVideoModel.from_video(one) for one in contents.videos],
             holds_others=contents.holds_others,
             staying=None if contents.staying is None else list(contents.staying),
+            journeys=None if contents.journeys is None else list(contents.journeys),
         )

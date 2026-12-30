@@ -5190,7 +5190,7 @@
         "failed": "The network did not answer: dropping the request for “{{title}}” is not confirmed."
       },
       "stagedRemoval": {
-        "staying": "These videos stay in the folder: nobody can say which journey brought them.",
+        "staying": "These files stay in the folder: nobody can say which journey brought them.",
         "partUnread": "Other journeys use this folder too and its content could not be read: nothing can be taken out of it for now. Try again in a moment.",
         "gone": "The folder of “{{title}}” is no longer in the sorting area: there is nothing left to remove from it.",
         "notThere": "The folder of “{{title}}” is no longer where its card says: it may have been renamed or filed since. Nothing was removed.",

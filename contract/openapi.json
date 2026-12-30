@@ -4646,7 +4646,17 @@
                       "items": {
                         "type": "string"
                       },
-                      "description": "where the removal takes one journey's own files alone: the videos it leaves because nobody can say whose they are, by path below the folder, named only to who sees every account's; null when the whole folder goes"
+                      "description": "where the removal takes one journey's own files alone: the files it leaves because nobody can say whose they are, by path below the folder, named only to who sees every account's; null when the whole folder goes"
+                    },
+                    "journeys": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "the journeys that end with the removal: every one that uses the folder, or the one asked for where its own files go alone; null when nothing of the folder is named"
                     }
                   },
                   "required": [
@@ -4654,7 +4664,8 @@
                     "label",
                     "videos",
                     "holdsOthers",
-                    "staying"
+                    "staying",
+                    "journeys"
                   ]
                 }
               }
@@ -21817,6 +21828,16 @@
               "null"
             ],
             "description": "the journey whose card asked: while other journeys use the folder, its own files go alone, and it ends alone. Left out or null, the whole folder goes; refused `library.folders_changed` while several journeys use the folder, or when the one named uses it no more"
+          },
+          "journeys": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "every journey of the folder, as `readStagedMediaCopies` named them, for a confirmation that showed the whole folder: it goes whole and all of them end; refused `library.folders_changed` when they are not exactly those that use it"
           }
         },
         "required": [
