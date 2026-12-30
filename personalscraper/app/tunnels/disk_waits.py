@@ -199,13 +199,13 @@ def _lack_of_room(config: Config, root: Path, staged: Path) -> BlockDetails | No
     Returns:
         The sizes a ``library_full`` block names; ``None`` when the disk has the room, or cannot be read.
     """
-    from personalscraper.dispatch._transfer import dir_size_gb  # noqa: PLC0415 — the engine is reached lazily
+    from personalscraper.dispatch import folder_size_gb  # noqa: PLC0415 — the engine is reached lazily
 
     try:
         free_gb = shutil.disk_usage(root).free / _GIB
     except OSError:
         return None
-    size_gb = dir_size_gb(staged)
+    size_gb = folder_size_gb(staged)
     needed_gb = max(float(config.thresholds.min_free_space_disk_gb), size_gb * 1.5)
     if free_gb >= needed_gb:
         return None
