@@ -26,6 +26,7 @@ from typing import Any
 from rapidfuzz import utils
 
 from personalscraper.conf.models.fuzzy import FuzzyMatchConfig
+from personalscraper.core.letters import SPELT
 
 # Year suffix pattern for length ratio normalization
 _YEAR_SUFFIX = re.compile(r"\s*\(\d{4}\)\s*$")
@@ -95,8 +96,9 @@ def canonical_name(name: str) -> str:
 def media_processor(s: str) -> str:  # french-ok: the docstring quotes a French title as its example
     """Normalize a media title for fuzzy matching.
 
-    Pipeline: rapidfuzz default_process (lowercase + strip non-alphanum)
-    then NFD decomposition to strip accents/diacritical marks.
+    Pipeline: the letters no decomposition splits spelled out (« œ » is « oe »),
+    rapidfuzz default_process (lowercase + strip non-alphanum), then NFD
+    decomposition to strip accents/diacritical marks.
 
     This is needed because rapidfuzz's default_process does NOT strip
     accents — "Amélie" vs "Amelie" would score poorly without this.
@@ -107,7 +109,7 @@ def media_processor(s: str) -> str:  # french-ok: the docstring quotes a French 
     Returns:
         Normalized string (lowercase, no punctuation, no accents).
     """
-    s = utils.default_process(s)
+    s = utils.default_process(s.translate(SPELT))
     # NFD decomposition splits accented chars (é → e + combining accent)
     # then we strip the combining marks (category 'Mn')
     return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")

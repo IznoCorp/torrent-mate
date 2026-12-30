@@ -45,7 +45,6 @@ Never imports sorter, cleaner, or indexer.
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
@@ -68,6 +67,7 @@ from personalscraper.api.tracker._language import (
     tier_of,
 )
 from personalscraper.api.tracker._quality import after_title, parse_title_quality
+from personalscraper.core.letters import SPELT, without_accents
 from personalscraper.core.whole_work import EXTRAS_WORDS, MAKING_OF_WORDS, WITH_EXTRAS_RE
 from personalscraper.logger import get_logger
 
@@ -1386,10 +1386,6 @@ def _is_the_film(
     return year is None or parsed_year is None or abs(parsed_year - year) <= 1
 
 
-#: Letters NFKD does not decompose, spelled out as release names write them
-#: (« Le Cœur des hommes » is released as ``Le.Coeur.Des.Hommes``).
-_LIGATURES = str.maketrans({"\u0153": "oe", "\u0152": "OE", "\u00e6": "ae", "\u00c6": "AE", "\u00df": "ss"})
-
 _ROMAN_NUMERALS = "i ii iii iv v vi vii viii ix x xi xii xiii xiv xv xvi xvii xviii xix xx".split()
 # The number words cover the same range as the Roman numerals, one to twenty
 # (« Ocean's Eleven » is released as ``Oceans.11``).
@@ -1550,7 +1546,7 @@ def _title_words(title: str) -> list[str]:
     ``$`` inside a word reads as ``s`` (« L'amour n'a pa$ de prix » is released as
     ``L.Amour.N.A.Pas.De.Prix``), and beside an amount is a sign like any other
     (« $5 a Day » is released as ``5.A.Day``); ligatures are spelled out
-    (:data:`_LIGATURES`) and accents folded (« Tombé du ciel » is released as
+    (:data:`~personalscraper.core.letters.SPELT`) and accents folded (« Tombé du ciel » is released as
     ``Tombe.Du.Ciel``); every other non-alphanumeric character separates
     words, as rapidfuzz's ``default_process`` does. A number written as a word,
     a Roman numeral or a digit ordinal becomes its digits
@@ -1567,8 +1563,7 @@ def _title_words(title: str) -> list[str]:
     # A title of signs alone keeps its « $ » as a word: with no word left it would match every release.
     has_words = any(letter.isalnum() for letter in title)
     spelled = DOLLAR_AS_S.sub("s", title) if has_words else title.replace("$", "s")
-    folded = unicodedata.normalize("NFKD", spelled.translate(_LIGATURES))
-    folded = "".join(c for c in folded if not unicodedata.combining(c))
+    folded = without_accents(spelled.translate(SPELT))
     words = _FRENCH_TEENS.sub(r"dix\1", str(utils.default_process(folded))).split()
     return [_NUMBER_WORDS.get(word) or _DIGIT_ORDINAL.sub(r"\1", word) for word in words]
 

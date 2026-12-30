@@ -18,7 +18,6 @@ refused key, a rate limit or an open circuit ends the read: every other record w
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections.abc import Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -37,6 +36,7 @@ from personalscraper.api.metadata._tmdb_catalogue import (
     ShowFacts,
 )
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.letters import without_accents
 from personalscraper.logger import get_logger
 
 log = get_logger("acquire.follow_rules")
@@ -354,8 +354,7 @@ def title_words(text: str) -> tuple[str, ...]:
     Returns:
         Its words.
     """
-    plain = "".join(one for one in unicodedata.normalize("NFKD", text) if not unicodedata.combining(one))
-    return tuple(_WORD.findall(plain.casefold()))
+    return tuple(_WORD.findall(without_accents(text).casefold()))
 
 
 def _holds_words(title: str, words: Collection[str]) -> bool:

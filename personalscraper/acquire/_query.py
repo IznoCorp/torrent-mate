@@ -33,6 +33,8 @@ import re
 import unicodedata
 from typing import TYPE_CHECKING
 
+from personalscraper.core.letters import SPELT
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
@@ -49,11 +51,6 @@ _PUNCTUATION = re.compile(r"[^\w\s]|_")
 
 #: The same, a hyphen between two words kept: the second spelling writes it as the title does.
 _PUNCTUATION_BUT_HYPHENS = re.compile(r"(?!(?<=\w)-(?=\w))(?:[^\w\s]|_)")
-
-#: The letters no decomposition opens, as a release name writes them.
-_LIGATURES = str.maketrans(
-    {"œ": "oe", "Œ": "OE", "æ": "ae", "Æ": "AE", "ß": "ss", "ø": "o", "Ø": "O"}
-)  # french-ok: the characters folded, no text
 
 #: A letter of the Latin script, accented or not: a release name is written in it.
 _LATIN = re.compile(r"[A-Za-z\u00c0-\u024f]")
@@ -103,7 +100,7 @@ def _plain_letters(title: str) -> str:
         « Le Cœur a ses raisons d'été » → ``Le Coeur a ses raisons d'ete``.
     """
     letters: list[str] = []
-    for letter in unicodedata.normalize("NFC", DOLLAR_AS_S.sub("s", title).translate(_LIGATURES)):
+    for letter in unicodedata.normalize("NFC", DOLLAR_AS_S.sub("s", title).translate(SPELT)):
         base = unicodedata.normalize("NFD", letter)[0]
         letters.append(base if base.isascii() and base.isalpha() else letter)
     return "".join(letters)

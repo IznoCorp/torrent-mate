@@ -12,6 +12,8 @@ import unicodedata
 from collections.abc import Mapping
 from typing import Final
 
+from personalscraper.core.letters import without_accents
+
 __all__ = ["LANGUAGE_ALIASES", "LANGUAGE_NAMES", "language_code"]
 
 #: Two and three letter codes of a language, folded onto its two letter one.
@@ -61,18 +63,6 @@ _PRIVATE_USE: Final[re.Pattern[str]] = re.compile(r"q[a-t][a-z]")
 _REGION: Final[re.Pattern[str]] = re.compile(r"[-_]")
 
 
-def _without_accents(text: str) -> str:
-    """Write a text without its accents, its other letters kept as they are.
-
-    Args:
-        text: The text, in either Unicode form.
-
-    Returns:
-        The text.
-    """
-    return "".join(one for one in unicodedata.normalize("NFKD", text) if not unicodedata.combining(one))
-
-
 def language_code(raw: str | None) -> str | None:
     """Read a container's language tag.
 
@@ -88,7 +78,7 @@ def language_code(raw: str | None) -> str | None:
         return None
     tag = unicodedata.normalize("NFC", raw).strip().casefold()
     # THE WHOLE TAG, never a word of it: « French-English » or « not French » is no French track.
-    said = " ".join(_without_accents(tag).replace("-", " ").replace("_", " ").split())
+    said = " ".join(without_accents(tag).replace("-", " ").replace("_", " ").split())
     if said in _NO_LANGUAGE:
         return None
     if said in LANGUAGE_NAMES:

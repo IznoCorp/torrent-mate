@@ -50,6 +50,7 @@ from typing import Final
 
 from personalscraper.api.plex import PlexClient, PlexItem
 from personalscraper.conf.sandbox_guard import under_own_root
+from personalscraper.core.letters import title_letters
 from personalscraper.indexer.external_ids import ExternalIds, ProviderIds
 from personalscraper.logger import get_logger
 
@@ -136,24 +137,6 @@ def norm_path(path: str) -> str:
 
 #: The year Plex appends to a title it displays: « Vina (2025) ».
 _TITLE_YEAR: Final = re.compile(r"\s*\((?:18|19|20)\d{2}\)\s*$")
-
-
-def _norm_title(title: str) -> str:
-    """Fold a title for comparison: NFC + casefold + punctuation stripped.
-
-    Titles on Plex and in the indexer can differ cosmetically (accents,
-    case, apostrophes, punctuation). The guard never matches ON the title —
-    the id is the identity — but it compares titles to SURFACE a suspicious
-    pair, and that comparison must not cry wolf over cosmetics.
-
-    Args:
-        title: A stored or displayed title.
-
-    Returns:
-        The folded form.
-    """
-    folded = unicodedata.normalize("NFC", title).casefold()
-    return "".join(ch for ch in folded if ch.isalnum())
 
 
 @dataclass
@@ -688,12 +671,13 @@ def _check_target(
     # for Band of Brothers) do not read as suspicious.
     if guid_aligned:
         base.state = STATE_ALIGNED
-        if full_item.title and _norm_title(full_item.title):
-            stored = {_norm_title(target.title)}
+        if full_item.title and title_letters(full_item.title):
+            # A suspicious pair is surfaced, and what differs by its accents or its punctuation alone is none.
+            stored = {title_letters(target.title)}
             if target.original_title:
-                stored.add(_norm_title(target.original_title))
+                stored.add(title_letters(target.original_title))
             # OUR TITLE AND A YEAR IS OUR TITLE: Plex adds the year where several media bear one name.
-            shown = {_norm_title(full_item.title), _norm_title(_TITLE_YEAR.sub("", full_item.title))}
+            shown = {title_letters(full_item.title), title_letters(_TITLE_YEAR.sub("", full_item.title))}
             if stored.isdisjoint(shown):
                 base.title_suspect = True
         return base

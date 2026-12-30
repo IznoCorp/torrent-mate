@@ -24,6 +24,7 @@ from rapidfuzz import fuzz
 
 from personalscraper.api._contracts import MediaType
 from personalscraper.api.metadata._base import SearchResult
+from personalscraper.core.letters import ROMAN_SEQUELS
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.text_utils import media_processor
 
@@ -253,10 +254,6 @@ _QUALIFIER = re.compile(r"\s*\((?P<said>\d{4}|[A-Z]{2})\)\s*$")
 _LINK_TOKENS = frozenset({"and", "et"})
 
 
-#: The Roman numerals no word is spelt as (« Men in Black II » is « Men in Black 2 »).
-_ROMAN = {"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9"}
-
-
 def _title_key(title: str) -> str:
     """Reduce a title to what every spelling of it shares.
 
@@ -267,12 +264,12 @@ def _title_key(title: str) -> str:
         Its letters and digits: no accent, case, punctuation, space nor « and »; « Alien³ » is « Alien 3 », and
         « cœur » is « coeur ».
     """
-    spelled = title.replace("$", "s").replace("œ", "oe").replace("Œ", "OE").replace("æ", "ae").replace("Æ", "AE")
+    spelled = title.replace("$", "s")
     plain = "".join(
         f" {unicodedata.digit(c)}" if unicodedata.category(c) == "No" and c.isdigit() else c for c in spelled
     )
     words = (token for token in media_processor(plain).split() if token not in _LINK_TOKENS)
-    return "".join(_ROMAN.get(word, word) for word in words)
+    return "".join(ROMAN_SEQUELS.get(word, word) for word in words)
 
 
 def without_qualifier(title: str) -> str:
