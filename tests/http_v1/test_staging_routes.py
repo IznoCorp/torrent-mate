@@ -1399,10 +1399,15 @@ class TestTheAnswerAJourneyWaitsFor:
     ) -> None:
         """Its former request closed for a new one, which goes on: both open, the film would be taken twice."""
         _, media_id = self._waiting(client, test_config, wanted)
+        with closing(build_acquire_store(test_config.acquire)) as store:
+            [follow] = store.follow.list_all()
+            assert follow.id is not None
+            store.follow.set_replace_owned(follow.id)
         filed = self._say(client, test_config, media_id)
         with closing(build_acquire_store(test_config.acquire)) as store:
             row = store.wanted.get(wanted)
             assert row is not None
+            store.wanted.set_status(wanted, "abandoned")
             anew = store.wanted.add(
                 WantedItem(
                     media_ref=row.media_ref, kind="movie", status="pending", enqueued_at=2, followed_id=row.followed_id
@@ -1411,7 +1416,7 @@ class TestTheAnswerAJourneyWaitsFor:
 
         assert client.delete(f"/staging/media/{filed.json()['mediaId']}/reclassify").status_code == 200
 
-        assert self._request(test_config, wanted)[:2] == ("pending", None)
+        assert self._request(test_config, wanted)[0] == "abandoned"
         assert self._request(test_config, anew)[:2] == ("pending", None)
 
     def test_undone_while_it_is_searched_the_search_takes_nothing(
