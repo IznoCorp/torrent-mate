@@ -118,6 +118,33 @@ describe("the panel of a show neither held nor followed", () => {
   });
 });
 
+// ITS CATALOGUE GIVES E03 NO DATE: to come while the show runs, aired once the server counts it missing.
+describe("the follow panel's cell of an episode with no date", () => {
+  it.each([
+    ["continuing", [], ["in_library", "unverified", "announced"]],
+    [null, [], ["in_library", "unverified", "unverified"]],
+    ["ended", [2, 3], ["in_library", "unverified", "to_grab"]],
+  ])("reads what is known of a show %s", async (status, missing, expected) => {
+    await import("./panel-seasons");
+    const client = new QueryClient();
+    const episodes = [1, 2, 3].map((number) => ({ number, title: null, airDate: number === 3 ? null : "2002-01-01" }));
+    client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] });
+    client.setQueryData(mediaSheetQuery("tvdb", "77041", "show").queryKey, { owned: true, status, episodes: { "1": episodes } } as never);
+    client.setQueryData(seasonsQuery("tvdb", "77041", "show").queryKey, {
+      seasons: [], owned: { "1": [1] }, aired: { "1": 1 + missing.length }, tally: null, heldAired: { "1": 1 }, missing: { "1": missing },
+    } as never);
+    client.setQueryData(completenessQuery(TITLE, "tvdb:77041").queryKey, { ...COMPLETENESS, seasons: [
+      { ...COMPLETENESS.seasons[0], episodes: [{ episode: 1, state: "in_library" }, { episode: 2, state: "unverified" }] },
+    ] });
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, rendererFor("saisons")!({
+      type: "saisons", follow: { title: TITLE, kind: "show", status: "up_to_date", ids: { tvdb: 77041 } }, seasons: [[1, 3, 1]],
+    })));
+    const cells = [...html.matchAll(/data-part="episode"[^>]*data-state="([^"]*)"/g)].map((match) => match[1]);
+    expect(cells).toEqual(expected);
+    expect(html.includes(i18next.t("screens.media.episodeState.announced"))).toBe(status === "continuing");
+  });
+});
+
 // THE QUEUE UNREAD, no season is told under way: « Récupérer la saison N » asked again for one that is.
 describe("The follow panel's seasons while the queue could not be read", () => {
   const drawn = async (state: object | null) => {

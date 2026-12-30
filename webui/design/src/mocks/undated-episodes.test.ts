@@ -35,4 +35,10 @@ describe("a show whose catalogue dates one episode of eight", () => {
     SHOW.episodes["2"][1].airDate = "2099-01-01";
     expect(seasons().aired).toEqual({ "1": 1, "2": 0 });
   });
+
+  it("says every held number its catalogue skips, below its last too", () => {
+    SHOW.episodes["1"].splice(1, 1);
+    const [first] = (seasons() as unknown as { seasons: { offCatalogue: number[] }[] }).seasons;
+    expect(first.offCatalogue).toEqual([2]);
+  });
 });

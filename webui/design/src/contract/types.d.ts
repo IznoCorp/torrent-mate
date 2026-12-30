@@ -3618,7 +3618,7 @@ export interface components {
             episodes: number | null;
             /** @description the season's first air date, when the catalogue gives one */
             airDate?: string | null;
-            /** @description the held episode numbers of this season ABOVE what the catalogue lists (`episodes`), ascending; empty when the library holds nothing beyond it — what the row's line « hors catalogue (n) » counts, without judgement, the fraction staying on what aired (maquette-blocked § 1.10, B-475 = B). A DEMAND (BK7): the backend reads the held numbers and does not serve those off the catalogue */
+            /** @description the held episode numbers of this season THE CATALOGUE DOES NOT LIST, below its last number or beyond it, ascending; empty when it lists every one held — what the row's line « hors catalogue (n) » counts, without judgement, the fraction staying on what aired (maquette-blocked § 1.10, B-475 = B). */
             offCatalogue: number[];
         };
         /** @description a show's aired episodes (specials excluded) and, of those, the held ones, as the server counts them once for the « Incomplets » row and the seasons read alike */

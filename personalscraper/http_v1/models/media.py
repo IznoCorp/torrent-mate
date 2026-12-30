@@ -320,7 +320,7 @@ class SeasonModel(ContractModel):
         number: The season number.
         episodes: How many episodes the catalogue lists, or ``None``.
         air_date: The season's first air date, or ``None``.
-        off_catalogue: The held episode numbers above the catalogue's last, ascending.
+        off_catalogue: The held episode numbers the catalogue does not list, ascending.
     """
 
     number: int

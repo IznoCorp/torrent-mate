@@ -95,6 +95,24 @@ def test_a_provider_that_does_not_answer_leaves_the_dates_unknown_and_the_sheet_
     assert world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=393159), "show").episodes is not None
 
 
+@pytest.mark.parametrize(
+    ("status", "aired", "missing"), [("Ended", {1: 3, 2: 1}, (1, 2, 3)), ("Continuing", {1: 2, 2: 1}, (1, 2))]
+)
+def test_an_undated_episode_of_a_show_not_held_is_counted_once_it_is_over(
+    world: World, monkeypatch: pytest.MonkeyPatch, status: str, aired: dict[int, int], missing: tuple[int, ...]
+) -> None:
+    """No catalogue is kept of it: what its provider answers is counted by the same rule."""
+    _serving(world)
+    world.tvdb.shows["393159"] = replace(_ENDED, series_status=status)
+    forgotten = replace(_EPISODES[0], episode_number=3, season_number=1, air_date="")
+    monkeypatch.setitem(globals(), "_EPISODES", [*_EPISODES, forgotten])
+
+    facts = world.library.read_seasons(world.actor, MediaRef(tvdb_id=393159), "show")
+
+    assert dict(facts.aired) == aired
+    assert dict(facts.missing)[1] == missing
+
+
 def test_a_slow_provider_does_not_hold_the_sheet(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     """The sheet opens without the episodes; its seasons' read waits for them, and the next sheet has them."""
     monkeypatch.setattr("personalscraper.app.library.sheets.SHEET_WAIT_S", 0.01)

@@ -265,6 +265,19 @@ class TestReadMediaSheet:
 
         assert body["owed"] == [{"kind": "trailer", "cause": "failed", "nextTryAt": 1_798_974_000.0}]
 
+    def test_a_sheet_says_its_folder_is_still_being_read(
+        self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Said while it is, by the name the page asks again on; once read, the sheet carries no such property."""
+        sheets = iter(dataclasses.replace(_FILM, folder_being_read=one) for one in (True, False))
+        monkeypatch.setattr(MediaSheets, "read_sheet", lambda *_args, **_kwargs: next(sheets))
+        client = v1_client(rights=_READ)
+
+        first, then = (client.get("/media/tmdb/949").json() for _ in range(2))
+
+        assert first["folderBeingRead"] is True
+        assert "folderBeingRead" not in then
+
     def test_a_show_sheet_carries_its_episodes_and_seasons(
         self, v1_client: Callable[..., TestClient], asked: list[tuple[str, MediaRef]]
     ) -> None:
