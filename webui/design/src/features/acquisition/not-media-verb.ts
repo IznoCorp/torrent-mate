@@ -172,7 +172,7 @@ registerProducer("not-media", { produce: choicePanel, followsEvents: false, beca
 function openNotMediaChoice(folder: string, mediaId: string | null): void {
   if (mediaId === null) return refuseUnnamed();
   void sharedQueryClient
-    ?.fetchQuery({ queryKey: DESTINATION_READ, queryFn: () => read<Destination[]>(DESTINATION_READ[0]) })
+    ?.fetchQuery({ queryKey: DESTINATION_READ, queryFn: () => read<Destination[]>(DESTINATION_READ[0]), staleTime: 0 })
     .then(() => panel.produce("not-media", `${mediaId}${SEPARATOR}${folder}`), (failure: unknown) => {
       if (!(failure instanceof CancelledError)) throw failure;
     });

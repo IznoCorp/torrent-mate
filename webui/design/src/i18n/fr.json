@@ -2541,6 +2541,7 @@
       "headerUnavailable": "Suggestions indisponibles pour le moment.",
       "headerTitle": "À découvrir",
       "todoFilter": {
+        "yours": "Pour vous",
         "all": "Tout",
         "resolve": "À résoudre",
         "plex": "Match Plex à confirmer",
@@ -2550,6 +2551,11 @@
         "unreachable": "Service injoignable",
         "closed": "Clos — à lire"
       },
+      "todoFilterAllOf_one": "Tout, dont {{count}} pour vous",
+      "todoFilterAllOf_other": "Tout, dont {{count}} pour vous",
+      "todoYoursEmptyTitle": "Rien à traiter pour vous.",
+      "todoYoursEmptyBody_one": "« Tout » montre {{count}} carte que vous pouvez seulement lire.",
+      "todoYoursEmptyBody_other": "« Tout » montre {{count}} cartes que vous pouvez seulement lire.",
       "todoFilterTitle": "Afficher dans « À traiter »",
       "todoFilterMeta": "Chaque cause avec le nombre de ses cartes.",
       "todoFilterEmpty": "Aucune carte pour ce filtre.",

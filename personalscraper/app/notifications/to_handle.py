@@ -17,8 +17,12 @@ ONCE for an item and an account, for good: the environment's :class:`~.push_memo
 device took is asked again every :data:`RETRY_S` until the item is :data:`STALE_S` old; past that, the list alone
 says it. The first reading of an environment says nothing of what waited already.
 
-TO WHOM: an account that holds ``acquisition.todo.view``, for the cards the list shows it: its own, or every one with
-``acquisition.see.others``. An account whose switch is off is told nothing, then or later, of what entered meanwhile.
+TO WHOM: an account that holds ``acquisition.todo.view``, for the cards the list shows it (its own, or every one with
+``acquisition.see.others``) that it has the right to settle: the count a push says is the badge's (the operator,
+2026-12-31), and a card an account may only read is no call to it. The rights are those the settling operations ask
+(``OPERATION_RIGHTS``).
+
+An account whose switch is off is told nothing, then or later, of what entered meanwhile.
 """
 
 from __future__ import annotations
@@ -27,7 +31,8 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Protocol
 
-from personalscraper.app.accounts.rights import Right
+from personalscraper.app.accounts.requirements import OPERATION_RIGHTS, OWN_SCOPED
+from personalscraper.app.accounts.rights import AnyOf, Right
 from personalscraper.app.notifications.types import NotificationType
 from personalscraper.logger import get_logger
 
@@ -54,6 +59,9 @@ STALE_S: Final = 24 * 3600
 #: How long an item stays remembered: far past :data:`STALE_S`, so a file of entries can still forget.
 _KEPT_S: Final = 400 * 24 * 3600
 
+#: The settling operations open on one's own acquisition alone, unless one pilots any.
+_ON_ONES_OWN: Final = OWN_SCOPED | {"setAcquisitionProfile"}
+
 #: The entry saying the environment was read once.
 _FIRST_READ: Final = "to_handle:first_read"
 
@@ -68,6 +76,7 @@ class WaitingItem:
         journey_id: Its journey, which a tap opens; ``None`` for a folder no journey carries.
         since: When it stopped, epoch seconds; ``None`` when nothing says it.
         askers: The accounts it belongs to.
+        settled_by: The contract's operations that answer it, any one of them.
         refused: For a request whose every release was refused, the demand that refused them
             (:attr:`~personalscraper.acquire.refusals.SearchRefusals.demand`); ``None`` for any other card.
     """
@@ -77,6 +86,7 @@ class WaitingItem:
     journey_id: str | None
     since: int | None
     askers: frozenset[str]
+    settled_by: frozenset[str]
     refused: str | None = None
 
 
@@ -151,12 +161,16 @@ class ToHandleWatch:
                 self._remember(account_id, held)
             self._said.add(_FIRST_READ)
             self._memory.remember(_FIRST_READ, True, _KEPT_S * 100)
+        holding = {
+            right: {account.id for account in self._accounts.holding(right)} for right in _rights_settling(items)
+        }
         see_all = {account.id for account in self._accounts.holding(Right.ACQUISITION_SEE_OTHERS)}
         for account_id in readers:
             mine = [
                 item
                 for item in items
                 if (account_id in see_all or account_id in item.askers)
+                and _settles(account_id, item, holding)
                 and ages[item.key] < STALE_S
                 and not self._was_said(account_id, item)
             ]
@@ -218,6 +232,41 @@ class ToHandleWatch:
             self._said.add(key)
             self._memory.remember(key, True, _KEPT_S)
         self._retry_at.pop(account_id, None)
+
+
+def _rights_settling(items: Collection[WaitingItem]) -> set[Right]:
+    """The rights that settle at least one of the items, and the one that lifts « one's own ».
+
+    Args:
+        items: The items.
+
+    Returns:
+        The rights.
+    """
+    asked = (OPERATION_RIGHTS[operation] for item in items for operation in item.settled_by)
+    found = {right for one in asked if isinstance(one, AnyOf) for right in one.rights}
+    return found | {Right.ACQUISITION_PILOT_ANY}
+
+
+def _settles(account_id: str, item: WaitingItem, holding: Mapping[Right, Collection[str]]) -> bool:
+    """Whether an account may answer an item, by one of the operations that do.
+
+    Args:
+        account_id: The account.
+        item: The item.
+        holding: The accounts holding each right that settles something.
+
+    Returns:
+        Whether one operation is open to it, on another's acquisition as on its own.
+    """
+    any_acquisition = account_id in item.askers or account_id in holding[Right.ACQUISITION_PILOT_ANY]
+    for operation in item.settled_by:
+        asked = OPERATION_RIGHTS[operation]
+        if operation in _ON_ONES_OWN and not any_acquisition:
+            continue
+        if isinstance(asked, AnyOf) and any(account_id in holding[right] for right in asked.rights):
+            return True
+    return False
 
 
 def _entry(account_id: str, item: WaitingItem) -> str:

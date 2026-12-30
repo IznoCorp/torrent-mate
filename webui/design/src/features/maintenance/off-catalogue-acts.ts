@@ -126,7 +126,7 @@ function sayFailed(failure: unknown): void {
 /** Reads again what an answer moves. */
 async function readAgain(client: QueryClient): Promise<void> {
   const moved = [
-    ADDRESS, "/api/v1/library/incomplete", "/api/v1/acquisition/followed", "/api/v1/media", "/api/v1/maintenance/destructive-log",
+    ADDRESS, "/api/v1/library/incomplete", "/api/v1/acquisition/followed", "/api/v1/media", "/api/v1/media/seasons", "/api/v1/maintenance/destructive-log",
   ];
   await client.invalidateQueries({ predicate: ({ queryKey }) => moved.includes(String(queryKey[0])) });
 }

@@ -3,12 +3,13 @@
 // NO ADDRESS: a filter and a sort are choices among the page's dials, as the
 // tracker selector's and the library's sort are — the device remembers them.
 import i18next from "i18next";
-import { lostSeedCards, outageCards, todoCards } from "../../lib/arrival-slots";
+import { heldRights } from "../../lib/account";
 import { queueKey, type AcquisitionQueue } from "../../lib/queue";
 import { panel, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { TODO_FILTERS, TODO_SORTS, todoCounts, type TodoFilter, type TodoSort } from "./todo-order";
-import { PIPELINE_STATUS_KEY, triggerHolds, triggerOff, type PipelineStatus } from "./trigger-wait";
+import { asksOf, todoList } from "./todo-list";
+import { PIPELINE_STATUS_KEY, triggerOff, type PipelineStatus } from "./trigger-wait";
 import { registerVerb } from "../../lib/verbs";
 import { CHOICES_STAND, registerProducer, type PanelCache } from "../../ui/panel/contract";
 import { choicesDescriptor, closeThenApply } from "../../ui/pill-select";
@@ -34,9 +35,11 @@ registerProducer("todo-filter", {
     // the panel says what exists. « Mis de côté » is outside the list (ruling 16).
     // THE SEARCH TYPED IS APPLIED, so a cause counts what the list would show once chosen.
     const state = store.read().state;
-    const holds = triggerHolds(queue, triggerOff(cache.held<PipelineStatus>(PIPELINE_STATUS_KEY)));
-    const counts = todoCounts(todoCards(queue), String(state[TODO_SEARCH_KEY] ?? ""), outageCards(queue), holds,
-      lostSeedCards(queue));
+    const rights = heldRights();
+    const { cards, outages, holds, lost } = todoList(queue, rights,
+      triggerOff(cache.held<PipelineStatus>(PIPELINE_STATUS_KEY)));
+    const counts = todoCounts(cards, String(state[TODO_SEARCH_KEY] ?? ""), outages, holds, lost,
+      (item) => asksOf(item, rights));
     const current = todoFilterInForce(state);
     return choicesDescriptor(
       i18next.t("screens.acquisition.todoFilterTitle"),

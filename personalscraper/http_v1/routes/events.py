@@ -5,7 +5,8 @@ authorises requests: a socket is refused by a close code, and authorised again a
 delivery (:mod:`personalscraper.http_v1.relay_registry`, ``EVENT_RIGHTS``). The protocol is
 v0's: accept, then read the cookie, ``ws.hello``, the replay after ``?last_id=``, then live,
 ``ws.ping`` and 4401. One addition: the hello names the stream's newest entry (``last_id``), which
-a client holding no cursor adopts, so that a reconnection before any event still reads the gap.
+a client holding no cursor adopts, so that a reconnection before any event still reads the gap;
+and says ``gap`` when the client's cursor is older than what the stream keeps.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from contextlib import contextmanager
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
 from personalscraper.app.build_info import BUILD_INFO
-from personalscraper.app.relay import _ReplayGuard, last_entry_id, replay_events
+from personalscraper.app.relay import _ReplayGuard, cursor_is_lost, last_entry_id, replay_events
 from personalscraper.app.services import AppServices
 from personalscraper.http_v1.event_rights import admit
 from personalscraper.http_v1.perimeter import is_cross_origin
@@ -100,7 +101,9 @@ async def _serve(websocket: WebSocket, last_id: str | None) -> None:
     stream_key = websocket.app.state.config.web.stream_key
     # Read before the socket is registered: nothing this socket is sent comes before it.
     head = await last_entry_id(pool, stream_key) if pool is not None else None
-    hello = {"build_commit": BUILD_INFO.commit} | ({"last_id": head} if head else {})
+    hello: dict[str, str | bool] = {"build_commit": BUILD_INFO.commit}
+    if head:
+        hello["last_id"] = head
 
     # Registered before the replay: what arrives meanwhile is buffered, then flushed once.
     guard = _ReplayGuard(websocket)
@@ -111,6 +114,10 @@ async def _serve(websocket: WebSocket, last_id: str | None) -> None:
         # once the client has it is delivered live, once.
         after = last_id or head
         replayed = await replay_events(pool, stream_key, after) if after and pool is not None else []
+        # What the replay cannot give back is said, so the client reads everything again instead of
+        # keeping screens no event will ever refresh.
+        if last_id and pool is not None and await cursor_is_lost(pool, stream_key, last_id):
+            hello["gap"] = True
         await websocket.send_json({"type": "ws.hello", "data": hello})
         floor: str | None = None
         for message in replayed:

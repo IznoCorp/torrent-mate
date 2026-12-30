@@ -12,7 +12,7 @@ from dataclasses import replace
 
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.authorise import requires
-from personalscraper.app.accounts.events import AccountRightsChanged, RightsChangeCause, RosterChanged
+from personalscraper.app.accounts.events import AccountRightsChanged, OwnAccountMoved, RightsChangeCause, RosterChanged
 from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.model import Account, Grantor, RemovedAccount, Role, is_email
 from personalscraper.app.accounts.passwords import hash_password, policy_refusal
@@ -135,6 +135,7 @@ class RosterService:
             store.accounts.set_language(account.id, language, now=self._clock())
             view = account_view(store, replace(account, language=language), actor)
         log.info("account_language_set", account_id=account.id, language=language.value)
+        self._bus.emit(OwnAccountMoved(account_ids=(account.id,)))
         return view
 
     @requires("resetAccountPassword")

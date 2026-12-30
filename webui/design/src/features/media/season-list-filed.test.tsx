@@ -106,7 +106,7 @@ describe("holdFiledSeason", () => {
     const settled = holdFiledSeason(client, TITLE, done({ season: 2, episode: null }));
     expect([...settlingSeasons(TITLE)]).toEqual([2]);
     expect(asked.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([
-      ["/api/v1/media"],
+      ["/api/v1/media/seasons"],
       completenessQuery(TITLE).queryKey,
     ]);
     // ONE READ ANSWERED IS NOT BOTH: the hold waits for the pair.

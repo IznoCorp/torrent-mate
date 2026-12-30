@@ -50,7 +50,7 @@ describe("a card that waits on trackers", () => {
   });
 
   it("leads to the one tracker, and to the tab that lists them when there are several", () => {
-    const rights = { holds: () => true } as unknown as Rights;
+    const rights = { holds: () => true, holdsAny: () => true } as unknown as Rights;
     const dial = (tracker: string) => blockDoor({ ladder: ladderOf(tracker) }, rights)?.attributes?.["data-dial"];
     expect(dial("alpha")).toBe("trackers:alpha");
     expect(dial("alpha, beta")).toBe("trackers");

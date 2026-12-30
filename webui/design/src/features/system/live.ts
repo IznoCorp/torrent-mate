@@ -4,7 +4,7 @@
 // page keeps them apart: one « everything about the system » invalidation would
 // make every event refetch seven resources, which is a reload under another
 // name.
-import type { LiveRule } from "../../lib/live-rule";
+import { LIBRARY_EVERY_MS, type LiveRule } from "../../lib/live-rule";
 
 /** The schedulers, and when each next runs. */
 const SCHEDULERS_KEY = ["/api/v1/maintenance/schedulers"];
@@ -97,6 +97,7 @@ export const systemLiveRules: readonly LiveRule[] = [
       "PipelinePaused",
       "PipelineResumed",
       "PipelineStateChanged",
+      "RunQueued",
       "RunAdmitted",
       "RunSettled",
       "StepStarted",
@@ -152,6 +153,28 @@ export const systemLiveRules: readonly LiveRule[] = [
       "a warning is the disks read arriving as news, a dispatched item is the "
       + "one routine act that consumes the space it reports, and a library "
       + "deletion gives space back",
+  },
+  {
+    types: ["DownloadStarted", "DownloadProgressed", "DownloadCompleted", "TorrentRemoved", "StagingChanged"],
+    keys: [DISKS_KEY],
+    everyMs: LIBRARY_EVERY_MS,
+    because: "a download takes its room as it comes, and a torrent, a staged folder or a quarantined one removed gives it back",
+  },
+  {
+    types: ["LibraryEpisodesCorrected", "LibraryItemsDeleted"],
+    keys: [INDEX_HEALTH_KEY],
+    everyMs: LIBRARY_EVERY_MS,
+    because:
+      "a medium filed, identified, given its sheet or deleted moves the index's counts with no scan to say so: the badge "
+      + "went on counting « Sans identité » a folder just identified",
+  },
+  {
+    types: ["RunSettled"],
+    keys: [INDEX_HEALTH_KEY, DISKS_KEY],
+    everyMs: LIBRARY_EVERY_MS,
+    when: (data) => data.kind === "rescrape" || data.kind === "maintenance",
+    sample: { kind: "maintenance" },
+    because: "a rescrape or a maintenance command writes the index, and may free room, and its end is all it says",
   },
   {
     types: ["WatcherRunTriggered", "PipelineStarted", "PipelineEnded",

@@ -17,8 +17,10 @@ from filelock import FileLock
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.configuration.events import ConfigurationChanged
 from personalscraper.app.errors import AppValidationError, RefusalCode
 from personalscraper.conf.envfile import FORBIDDEN_CONTROL_CHARS, read_env_catalog, write_env_keys
+from personalscraper.core.event_bus import EventBus
 from personalscraper.logger import get_logger
 
 logger = get_logger(__name__)
@@ -65,16 +67,25 @@ def _is_writable(value: str) -> bool:
 class ConfigurationSecrets:
     """The read and the write of the secrets."""
 
-    def __init__(self, *, example_path: Path, env_path: Path, restart_owed: Callable[[], bool] = lambda: True) -> None:
+    def __init__(
+        self,
+        *,
+        example_path: Path,
+        env_path: Path,
+        event_bus: EventBus,
+        restart_owed: Callable[[], bool] = lambda: True,
+    ) -> None:
         """Read and write one environment's secrets.
 
         Args:
             example_path: The ``.env.example`` that names the secrets.
             env_path: The environment's own env file (``config.env_file_path``).
+            event_bus: Where ``ConfigurationChanged`` is published, once a secret is written; it names none.
             restart_owed: Answers whether a running process holds something else than the disk.
         """
         self._example_path = example_path
         self._env_path = env_path
+        self._bus = event_bus
         self._restart_owed = restart_owed
 
     def _offered(self) -> list[str]:
@@ -118,6 +129,7 @@ class ConfigurationSecrets:
             with FileLock(self._env_path.with_name(f"{self._env_path.name}.lock")):
                 write_env_keys(dict(values), self._env_path)
             logger.info("configuration_secrets_written", keys=sorted(values), account=actor.account_id)
+            self._bus.emit(ConfigurationChanged())
         return self._restart_owed()
 
     @requires("readSecrets")

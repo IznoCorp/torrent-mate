@@ -16,7 +16,9 @@ import { AcquisitionZone } from "./acquisition-zone";
 export const TODO_SEARCH_KEY = "todoSearch";
 
 /** The device's memory of the filter and of the sort. */
-export const FILTER_MEMORY = tabMemory("todo-filter", "all", new Set(TODO_FILTERS));
+// A KEY OF ITS OWN since the list opens on what the account can do: « Tout » kept under the former one was the default.
+const FIRST_VIEW: TodoFilter = "yours";
+export const FILTER_MEMORY = tabMemory("todo-view", FIRST_VIEW, new Set(TODO_FILTERS));
 export const SORT_MEMORY = tabMemory("todo-sort", "urgency", new Set(TODO_SORTS));
 
 /**
@@ -48,22 +50,25 @@ export function todoSortInForce(state: Record<string, unknown>): TodoSort {
  * The zone, fed the cause in force and the sort in force.
  *
  * @param props.shown How many cards the filter keeps, or nothing while the list is not drawn.
+ * @param props.yours How many of them the account can do something of; « Tout » says it where it is not all.
  * @returns The zone.
  */
-export function TodoPills({ shown }: { shown?: number }): ReactElement {
+export function TodoPills({ shown, yours }: { shown?: number; yours?: number }): ReactElement {
   const { t } = useTranslation();
   const state = useUiState();
   const filter = todoFilterInForce(state);
   const sort = todoSortInForce(state);
+  // « TOUT » COUNTS MORE THAN THE BADGE where others' cards are read: its words give the badge's figure too.
+  const part = filter === "all" && yours !== undefined && yours !== shown;
   return (
     <AcquisitionZone
       searchKey={TODO_SEARCH_KEY}
       searchId="todoq"
       searchLabel={t("screens.acquisition.todoSearchLabel")}
       filter={{
-        label: t(`screens.acquisition.todoFilter.${filter}`),
+        label: part ? t("screens.acquisition.todoFilterAllOf", { count: yours }) : t(`screens.acquisition.todoFilter.${filter}`),
         count: shown,
-        pressed: filter !== "all",
+        pressed: filter !== FIRST_VIEW,
         attributes: { "data-todo-filter-pill": "" },
       }}
       sort={{

@@ -21,7 +21,7 @@ from personalscraper.app.accounts.account_repository import AccountRepository
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.credentials import CredentialService, OwnerAlreadySeeded, OwnerPlexIdentity
-from personalscraper.app.accounts.events import AccountRightsChanged, RightsChangeCause, RosterChanged
+from personalscraper.app.accounts.events import AccountRightsChanged, OwnAccountMoved, RightsChangeCause, RosterChanged
 from personalscraper.app.accounts.model import Account, PlexLink, Role, SignInKind
 from personalscraper.app.accounts.passwords import PASSWORD_MINIMUM, verify_password
 from personalscraper.app.accounts.rights import Right
@@ -1328,6 +1328,15 @@ class TestSetOwnLanguage:
         assert accounts.read_account(caller).language is Language.FR
         other = store.accounts.account("account-household")
         assert other is not None and other.language is Language.EN
+
+    def test_it_is_said_to_the_account_alone(self, store: AppStore, accounts: RosterService, bus: EventBus) -> None:
+        """Its other devices speak the language chosen without being loaded again."""
+        said: list[OwnAccountMoved] = []
+        bus.subscribe(OwnAccountMoved, said.append)
+
+        accounts.set_own_language(_actor_of(store, "account-guest"), Language.EN)
+
+        assert [event.account_ids for event in said] == [("account-guest",)]
 
     def test_an_account_gone_since_its_session_is_auth_required(self, store: AppStore, accounts: RosterService) -> None:
         """The session's account was deleted: ``auth.required``, nothing written."""
