@@ -7,6 +7,7 @@ that carries no URL and no secret.
 from __future__ import annotations
 
 import dataclasses
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -22,7 +23,11 @@ from personalscraper.api.tracker._publish import (
     clean_words,
 )
 from personalscraper.api.tracker.c411_publish import C411Publisher
+from personalscraper.api.tracker.digitalcore_publish import DigitalCorePublisher
+from personalscraper.api.tracker.draupnirr_publish import DraupnirrPublisher
+from personalscraper.api.tracker.v3x_publish import V3xPublisher
 from personalscraper.api.transport import _http
+from personalscraper.api.transport._http import FormAnswer
 from personalscraper.core.event_bus import EventBus
 
 KEY = "SENTINEL-upload-key-4f1c9a"
@@ -184,3 +189,56 @@ def test_c411_keeps_drafts() -> None:
 
     assert isinstance(publisher, TorrentPublisher)
     assert isinstance(publisher, DraftKeeper)
+
+
+@pytest.mark.parametrize(
+    ("body", "said"),
+    [
+        ('{"error": "the name is taken"}', "the name is taken"),
+        ('{"message": "the name is taken"}', "the name is taken"),
+        ('"the name is taken"', "the name is taken"),
+        ("<p>the name is taken</p>", "the name is taken"),
+        ('{"error": "key s3cret refused"}', "key refused"),
+    ],
+)
+def test_every_tracker_s_refusal_is_told_in_its_words(body: str, said: str) -> None:
+    """A 4xx says that nothing is online, in the site's own words and without a key; a 5xx proves nothing."""
+    publishers = (
+        C411Publisher(upload_key="s3cret", passkey="pass", event_bus=EventBus()),
+        DigitalCorePublisher(api_key="s3cret", passkey="pass", event_bus=EventBus()),
+        DraupnirrPublisher(api_key="s3cret", event_bus=EventBus()),
+        V3xPublisher(upload_key="s3cret", passkey="pass", event_bus=EventBus()),
+    )
+    for publisher in publishers:
+        for status, error in ((422, Refused), (503, Unanswered)):
+            site = MagicMock()
+            site.post_form_once.return_value = FormAnswer(status=status, body=body)
+            with (
+                patch.object(publisher, "_transport", site),
+                patch.object(publisher, "_issues", return_value=()),
+                patch.multiple(publisher, **{one: _anything for one in _PARTS if hasattr(publisher, one)}),
+                pytest.raises(error) as refused,
+            ):
+                publisher.send(_SENT)
+            if isinstance(refused.value, Refused):
+                assert refused.value.words == said
+
+
+#: What each publisher makes of the sheet before sending it: no part of what is tested here.
+_PARTS = ("_options", "_category_id", "_film_id", "_nfo", "_medium_link", "_fields", "_files")
+_SENT = Publication(
+    title="Quiet.Quay.2024.1080p-GRP",
+    category="movies",
+    language="VFF",
+    source="WEB-DL",
+    resolution="1080p",
+    nfo=b"",
+    description="",
+    files=(),
+    torrent=b"torrent",
+)
+
+
+def _anything(*_args: object, **_kwargs: object) -> dict[str, str]:
+    """Stand for a part of the sheet."""
+    return {}

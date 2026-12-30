@@ -40,7 +40,10 @@ from personalscraper.api.tracker._publish import (
     Refused,
     RulesUnread,
     Unanswered,
-    clean_words,
+    answered_json,
+    not_taken,
+    ready_to_send,
+    said_words,
 )
 from personalscraper.api.tracker._quality import after_title
 from personalscraper.api.tracker.c411 import C411_DESCRIPTOR
@@ -261,17 +264,9 @@ def _only(entries: list[Mapping[str, Any]], label: str, slug: str) -> Mapping[st
     return found[0]
 
 
-def _decoded(body: str) -> Any:
-    """Decode an answer's JSON, ``None`` when it is not JSON."""
-    try:
-        return json.loads(body)
-    except ValueError:
-        return None
-
-
 def _site_id(body: str) -> str | None:
     """Return ``data.id`` of a success, the shape TorrentMaker reads, else ``None``."""
-    answer = _decoded(body)
+    answer = answered_json(body)
     data = answer.get("data") if isinstance(answer, dict) else None
     identifier = data.get("id") if isinstance(data, dict) else None
     return str(identifier) if isinstance(identifier, (int, str)) and identifier != "" else None
@@ -279,7 +274,7 @@ def _site_id(body: str) -> str | None:
 
 def _draft_id(body: str) -> str | None:
     """Return the id a draft's creation answers: ``data.id``, else ``id``, else ``None``."""
-    answer = _decoded(body)
+    answer = answered_json(body)
     if not isinstance(answer, dict):
         return None
     data = answer.get("data")
@@ -303,7 +298,7 @@ def _listed(body: str) -> tuple[Draft, ...]:
         ValueError: The answer is not that: an unread list is never an empty one. The message holds
             nothing of the answer, which may carry a passkey.
     """
-    answer = _decoded(body)
+    answer = answered_json(body)
     data = answer.get("data") if isinstance(answer, dict) else None
     drafts: list[Draft] = []
     for entry in data if isinstance(data, list) else [None]:
@@ -319,16 +314,6 @@ def _listed(body: str) -> tuple[Draft, ...]:
             raise ValueError(f"{_PROVIDER}: the list of drafts is not understood")
         drafts.append(Draft(str(identifier), title))
     return tuple(drafts)
-
-
-def _words(body: str) -> str:
-    """Return what a refusal says: its message, else its whole body."""
-    answer = _decoded(body)
-    if isinstance(answer, dict):
-        for key in _WORD_KEYS:
-            if isinstance(answer.get(key), str) and answer[key]:
-                return str(answer[key])
-    return body
 
 
 def _checked_id(draft_id: str) -> str:
@@ -486,11 +471,9 @@ class C411Publisher:
             NotSent: Nothing left.
             Unanswered: No usable answer came back, a 3xx or a 5xx included.
         """
-        if publication.torrent is None:
-            raise ValueError("the torrent is not built")
-        issues = self._issues(publication)
-        if issues or self._transport is None:
-            raise NotSent(f"{_PROVIDER}: {', '.join(issues)}")
+        torrent = ready_to_send(_PROVIDER, publication, self._issues(publication))
+        if self._transport is None:
+            raise NotSent(f"{_PROVIDER}: upload_key_missing")
         fields = {
             "title": publication.title,
             "description": publication.description,
@@ -499,7 +482,7 @@ class C411Publisher:
             "options": json.dumps(self._options(publication)),
         }
         files = {
-            "torrent": (f"{publication.title}.torrent", publication.torrent, "application/x-bittorrent"),
+            "torrent": (f"{publication.title}.torrent", torrent, "application/x-bittorrent"),
             "nfo": (f"{publication.title}.nfo", publication.nfo, "text/plain"),
         }
         if publication.mediainfo:
@@ -511,10 +494,7 @@ class C411Publisher:
         answer = self._transport.post_form_once(_UPLOAD_PATH, fields, files, header="Authorization", prefix="Bearer ")
         if 200 <= answer.status < 300:
             return Published(site_id=_site_id(answer.body))
-        if 400 <= answer.status < 500:
-            secrets = (self._upload_key or "", self._passkey or "")
-            raise Refused(clean_words(_words(answer.body), secrets))
-        raise Unanswered(f"{_PROVIDER}: status {answer.status}")
+        raise self._failed(answer)
 
     @property
     def max_drafts(self) -> int:
@@ -704,10 +684,7 @@ class C411Publisher:
         Returns:
             The exception to raise.
         """
-        if 400 <= answer.status < 500:
-            secrets = (self._upload_key or "", self._passkey or "")
-            return Refused(clean_words(_words(answer.body), secrets))
-        return Unanswered(f"{_PROVIDER}: status {answer.status}")
+        return not_taken(_PROVIDER, answer, said_words(answer.body, _WORD_KEYS), (self._upload_key, self._passkey))
 
     def _call(self, method: str, path: str, body: Mapping[str, Any] | None = None) -> FormAnswer:
         """Make one call that is never repeated; a draft's answer may hold a passkey, so it is never logged.
