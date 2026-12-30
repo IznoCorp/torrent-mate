@@ -3916,9 +3916,15 @@
       "awaitedRelease": "Sortie prévue le {{date}} — pas de recherche automatique avant cette date.",
       "awaitedUnread": "Annoncé, date pas encore lue : elle le sera à la prochaine mise à jour des suivis.",
       "awaitedUndated": "Annoncé, date inconnue.",
-      "plexChecking": "Vérification Plex en cours.",
-      "plexCheckingUntil": "Vérification Plex depuis {{since}}, réponse au plus tard à {{until}}.",
-      "plexCheckingWaits": "Vérification Plex demandée à {{since}}, elle attend son tour.",
+      "plexChecking": "Rangé dans la médiathèque — vérification Plex en cours.",
+      "plexCheckingUntil": "Rangé dans la médiathèque — vérification Plex en cours depuis {{since}}. Réponse au plus tard à {{until}}.",
+      "plexCheckingWaits": "Rangé dans la médiathèque — vérification Plex demandée à {{since}}, elle attend son tour.",
+      "plexShort": "Vérification Plex en cours.",
+      "plexShortUntil": "Plex vérifie, réponse avant {{until}}",
+      "plexShortWaits": "Plex vérifiera à son tour, demandé à {{since}}",
+      "searchNext": "Prochaine recherche le {{day}}.",
+      "searchNextToday": "Prochaine recherche à {{time}}.",
+      "searchNextDue": "Recherché de nouveau à la prochaine passe.",
       "searchRefused": "Cherché : {{verdict}} — prochaine recherche le {{day}}.",
       "searchRefusedToday": "Cherché : {{verdict}} — prochaine recherche à {{time}}.",
       "searchRefusedDue": "Cherché : {{verdict}} — prochaine recherche à la prochaine passe.",
@@ -4103,6 +4109,13 @@
       "blockedLine": "bloqué — {{cause}}",
       "resumedLine": "repris",
       "stoppedLine": "arrêté volontairement",
+      "cardReasons": {
+        "queued": "En file : une maintenance se termine avant.",
+        "medium_held": "Attend un autre rangement du même média.",
+        "pipeline_paused": "En pause : le rangement est arrêté.",
+        "tracker_unreachable_one": "{{tracker}} ne répond pas : en attente.",
+        "tracker_unreachable_other": "{{count}} trackers ne répondent pas : en attente."
+      },
       "causeShort": {
         "ratio_below_threshold": "ratio trop bas",
         "insufficient_space": "disque de la zone de tri plein",
@@ -4129,6 +4142,18 @@
       "yearUnsaid": "année non dite",
       "undersized": "trop légère pour sa durée"
     },
+    "filingCard": {
+      "waiting": "Attend que son disque se libère",
+      "waitingAt": "Attend son disque, place {{position}} sur {{queue}}",
+      "resuming": "Reprise : ce qui est copié est vérifié",
+      "copying": "{{done}} sur {{total}} ({{share}}), {{left}}",
+      "copyingWide": "{{done}} sur {{total}}, {{left}}",
+      "copyingUnfounded": "{{done}} sur {{total}} ({{share}}), durée inconnue",
+      "leftUnderAMinute": "presque fini",
+      "stalled": "À l'arrêt depuis {{moment}}",
+      "finishing": "Copie finie, mise en place en cours",
+      "unread": "Copie en cours, avancement inconnu"
+    },
     "filing": {
       "share": "{{percent}} %",
       "leftAbout": "encore {{length}} environ",
@@ -4149,6 +4174,7 @@
     "withheld": {
       "chip": "Remplacement suspendu",
       "since": "Remplacement suspendu depuis le {{since}}",
+      "sinceCard": "Remplacement suspendu le {{since}}",
       "cause": "Cause constatée le {{readAt}} : {{cause}}",
       "causes": {
         "all_broken": "tous les téléchargements en cours sont en erreur : la cause est sans doute commune (disque, dossier)",

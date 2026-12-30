@@ -7,12 +7,15 @@ steps on demand. What is measured is the layout, in a real browser, at a phone's
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
 from typing import Any
 
 import pytest
 from playwright.sync_api import Browser, BrowserContext, Page, Route, expect
 
+from personalscraper.conf.models.config import Config
 from tests.app_e2e.conftest import PAGE_TIMEOUT_MS, AppServer
 
 pytestmark = pytest.mark.app_e2e
@@ -33,16 +36,32 @@ COPY = {
     "position": None,
     "queueLength": None,
 }
-#: Every step of a journey that « En cours » draws: its rung, how it stands there, and what it adds to the card.
+#: Every step of a journey that « En cours » draws: its rung, how it stands there, and what it adds to the card. The
+#: figures are the longest a card says.
 STEPS: dict[str, tuple[str, str, dict[str, Any]]] = {
     "asked": ("searched", "pending", {}),
+    "tracker silent": ("searched", "waiting", {"reason": "tracker_unreachable", "resumes": "auto", "tracker": "c411"}),
+    "trackers silent": ("grabbed", "waiting", {"reason": "tracker_unreachable", "resumes": "auto", "tracker": "a, b"}),
     "downloading": ("downloading", "now", {}),
-    "waiting": ("arrived", "waiting", {"reason": "pipeline_busy"}),
-    "disk wait": ("shelved", "waiting", {"filing": {**COPY, "state": "waiting", "position": 2, "queueLength": 3}}),
+    "queued": ("arrived", "waiting", {"reason": "queued"}),
+    "held": ("arrived", "waiting", {"reason": "medium_held"}),
+    "paused": ("arrived", "waiting", {"reason": "pipeline_paused"}),
+    "disk wait": ("shelved", "waiting", {"filing": {**COPY, "state": "waiting", "position": 12, "queueLength": 14}}),
+    "resuming": ("shelved", "now", {"filing": {**COPY, "state": "resuming"}}),
     "copying": ("shelved", "now", {"filing": {**COPY, "state": "copying"}}),
+    "barely begun": (
+        *("shelved", "now"),
+        {"filing": {**COPY, "state": "copying", "bytesDone": 1021 * GIB // 1024, "etaSeconds": 72 * 60}},
+    ),
+    "under a gibibyte": (
+        *("shelved", "now"),
+        {"filing": {**COPY, "state": "copying", "bytesDone": 888 * GIB // 1024, "bytesTotal": 999 * GIB // 1024}},
+    ),
+    "no estimate": ("shelved", "now", {"filing": {**COPY, "state": "copying", "etaSeconds": None}}),
     "stalled": ("shelved", "now", {"filing": {**COPY, "state": "stalled"}}),
     "finishing": ("shelved", "now", {"filing": {**COPY, "state": "finishing"}}),
     "plex": ("verified", "now", {}),
+    "plex wait": ("verified", "waiting", {}),
 }
 
 
@@ -59,6 +78,7 @@ def _card(season: int, rung: str, state: str, stage: dict[str, Any]) -> dict[str
         The card.
     """
     at = RUNGS.index(rung)
+    plex = {"since": SINCE, **({"until": SINCE + 1800} if state == "now" else {})}
     return {
         "title": "Kestrel",
         "kind": "show",
@@ -71,7 +91,7 @@ def _card(season: int, rung: str, state: str, stage: dict[str, Any]) -> dict[str
         "poster": None,
         "trigger": "manual",
         "requesters": [{"id": "a", "name": "Camille", "via": "follow"}],
-        "plexCheck": {"since": SINCE, "until": SINCE + 1800} if rung == "verified" else None,
+        **({"plexCheck": plex} if rung == "verified" else {}),
         "ladder": [
             {
                 "rung": name,
@@ -84,9 +104,9 @@ def _card(season: int, rung: str, state: str, stage: dict[str, Any]) -> dict[str
     }
 
 
-@pytest.fixture(params=[390, 1440])
+@pytest.fixture(params=[360, 390, 1440])
 def context(browser: Browser, request: pytest.FixtureRequest) -> Iterator[BrowserContext]:
-    """A French context at a phone's width, then at a desktop's.
+    """A French context at a small phone's width, a phone's, then a desktop's.
 
     Args:
         browser: The browser.
@@ -135,17 +155,25 @@ def _heights(page: Page) -> list[int]:
     return heights
 
 
-def test_a_card_keeps_its_height_at_every_step(app_server: AppServer, signed_in_page: Page) -> None:
-    """A sentence, a bar and an act come and go: the card under it stays where it was."""
+def test_a_card_keeps_its_height_at_every_step(
+    test_config: Config, app_server: AppServer, signed_in_page: Page
+) -> None:
+    """A sentence, a bar and an act come and go: the card under it stays where it was, in the longer language."""
+    with closing(sqlite3.connect(test_config.app_db_path)) as database, database:
+        database.execute("UPDATE account SET language = 'fr'")
     page, queue = signed_in_page, {"takeable": [], "arrivals": [], "blocked": [], "outages": [], "lostSeeds": []}
     _answer(page, {"/acquisition/to-handle": queue, "/acquisition/followed": []})
-    heights = {}
+    heights, lines = {}, {}
     for name, (rung, state, stage) in STEPS.items():
         queue["inFlight"] = [_card(4, rung, state, stage), _card(5, "searched", "pending", {})]
         page.goto(f"{app_server.origin}/acquisition")
         page.get_by_role("tab").nth(1).click()
         expect(page.locator("[data-part=card]")).to_have_count(2)
         heights[name] = _heights(page)
+        lines[name] = page.locator("[data-part='card/reason']").first.evaluate(
+            "(room) => Math.round(room.getBoundingClientRect().height / parseFloat(getComputedStyle(room).lineHeight))"
+        )
+    assert set(lines.values()) == {1}, lines
     assert len({tuple(both) for both in heights.values()}) == 1, heights
 
 

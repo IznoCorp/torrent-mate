@@ -76,11 +76,11 @@ export const cardReason = cva(
 );
 
 /**
- * The reason's room on a card whose journey moves while its list is read (`CardMarkupContent.steady`): two lines on a
- * phone, one where the card is wide, whether or not a sentence stands in it. A sentence that comes or goes then moves
+ * The reason's room on a card whose journey moves while its list is read (`CardMarkupContent.steady`): one line,
+ * whether or not a sentence stands in it: every sentence of a step that runs by itself is written to hold there. A sentence that comes or goes then moves
  * nothing under a finger. It is a floor, never a cut: a longer sentence is still said whole.
  */
-export const cardReasonRoom = cva("creason block mt-2 text-2 leading-[1.4] min-h-[2.8em] min-[640px]:min-h-[1.4em] text-muted-foreground");
+export const cardReasonRoom = cva("creason block mt-2 text-2 leading-[1.4] min-h-[1.4em] text-muted-foreground");
 
 /**
  * A synopsis. It is background, not a reason, so it clamps — which keeps a
