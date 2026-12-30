@@ -210,13 +210,15 @@ def test_a_film_held_by_a_tvdb_id_answers_on_every_item_route(v1_client: ClientF
 
 
 def test_following_a_followed_medium_joins_it_never_a_409(v1_client: ClientFactory) -> None:
-    """Another account asking for the same medium becomes a second requester of the one follow."""
-    first, second = v1_client(), v1_client(role="requester")
+    """Another account asking for the same medium becomes a second requester of the one follow, told of nobody else."""
+    first, second = v1_client(role="admin"), v1_client(role="requester")
 
     _follow(first)
     joined = _follow(second)
 
-    assert {one["id"] for one in joined["requesters"]} == {_account_id(first), _account_id(second)}
+    (seen,) = first.get("/acquisition/followed").json()
+    assert {one["id"] for one in seen["requesters"]} == {_account_id(first), _account_id(second)}
+    assert [one["id"] for one in joined["requesters"]] == [_account_id(second)]
     assert _titles(first) == ["Silo"]
 
 
@@ -886,14 +888,14 @@ def test_a_part_left_out_changes_nothing_and_one_emptied_does(v1_client: ClientF
 
 
 def test_an_account_that_joins_reads_the_profile_in_force_attributed_to_nobody(v1_client: ClientFactory) -> None:
-    """The first requester's override stands; the requesters are named, never with what each chose."""
+    """The first requester's override stands; it is named alone, and nobody with what each chose."""
     first, second = v1_client(role="admin"), v1_client(rights=MEMBER_WITH_QUALITY)
     _follow(first, {**SILO, "profile": {"override": {"codecs": ["x264"]}}})
 
     joined = _follow(second, {**SILO, "profile": {"override": {"codecs": ["x265"]}}})
 
     assert joined["profileOverride"] == {"codecs": ["x264"]}
-    assert [set(one) for one in joined["requesters"]] == [{"id", "name"}] * 2
+    assert [set(one) for one in joined["requesters"]] == [{"id", "name"}]
 
 
 def test_the_vostfr_exception_is_served_while_it_holds(v1_client: ClientFactory) -> None:
@@ -932,7 +934,7 @@ def test_the_pause_the_caller_sets_is_its_own_and_pauses_the_follow_when_alone(v
 
 def test_a_co_requesters_pause_leaves_the_follow_running(v1_client: ClientFactory) -> None:
     """Two ask, one pauses: its own ask is paused, the follow is not (round 10 Q6)."""
-    first, second = v1_client(), v1_client(role="requester")
+    first, second = v1_client(role="admin"), v1_client(role="requester")
     _follow(first)
     _follow(second)
 
