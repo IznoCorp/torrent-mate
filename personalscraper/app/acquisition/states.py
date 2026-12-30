@@ -36,7 +36,7 @@ from collections.abc import Iterable, Mapping
 from datetime import date
 from typing import Literal
 
-from personalscraper.acquire.domain import OPEN_WANTED_STATUSES
+from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, series_has_ended
 from personalscraper.acquire.orchestrator import INCONCLUSIVE_OUTCOMES
 
 #: The three ``wanted`` facts :func:`derive_episode_state` consumes:
@@ -84,37 +84,6 @@ FollowStatus = Literal[
     "up_to_date",
     "ended",
 ]
-
-#: Provider production-status values that mean « no further episode will come ».
-#: Compared case-folded, so TVDB's ``Ended`` and TMDB's ``Ended`` / ``Canceled``
-#: all land here. Any other value — and ``None`` — means the series is NOT known
-#: to be finished; see :func:`series_has_ended`.
-SERIES_ENDED_STATUSES = frozenset({"ended", "canceled", "cancelled"})
-
-
-def series_has_ended(series_status: str | None) -> bool:
-    """Whether the provider POSITIVELY states the series is finished.
-
-    The distinction « À jour » vs « Terminé » rests on this and nothing else,
-    because the obvious alternative does not hold: an absence of announced
-    episodes is not the end of a series. On 2026-08-09 « House of the Dragon »
-    had zero future episodes in the catalogue while airing that very day — a
-    rule reading « plus rien d'annoncé ⇒ terminé » would have declared a running
-    series finished, the same shape of untruth as the founding « À jour » on
-    zero knowledge.
-
-    So silence is never a verdict here: ``None`` (never polled, or a provider
-    that names no status) returns ``False``.
-
-    Args:
-        series_status: The provider's raw production-status string, or ``None``.
-
-    Returns:
-        ``True`` only when the provider names a terminal status.
-    """
-    if series_status is None:
-        return False
-    return series_status.strip().casefold() in SERIES_ENDED_STATUSES
 
 
 def season_ahead(undated_seasons: Iterable[int], aired_seasons: Iterable[int]) -> bool:
@@ -605,13 +574,11 @@ def derive_movie_status(
 
 __all__ = [
     "NO_WANTED_FACTS",
-    "SERIES_ENDED_STATUSES",
     "EpisodeState",
     "FollowStatus",
     "WantedFacts",
     "aired_when_over",
     "season_ahead",
-    "series_has_ended",
     "derive_episode_state",
     "facts_of_episode",
     "governing_facts_by_episode",

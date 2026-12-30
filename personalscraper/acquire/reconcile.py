@@ -169,7 +169,7 @@ def _end_finished_requests(store: AcquireStore, *, now: int) -> int:
 
 
 @dataclass(frozen=True)
-class _SeasonOwnership:
+class SeasonOwnership:
     """What the library can say about one season of one follow.
 
     Attributes:
@@ -184,12 +184,21 @@ class _SeasonOwnership:
     aired: int
     missing: tuple[int, ...] | None
 
+    @property
+    def mostly_held(self) -> bool | None:
+        """Whether the library has more than half of the season, past which its gaps are asked episode by episode.
+
+        Returns:
+            ``None`` when no answer could be derived.
+        """
+        return None if self.missing is None else self.aired - len(self.missing) > self.aired / 2
+
 
 def season_ownership(
     store: AcquireStore,
     ownership: OwnershipChecker,
     row: WantedItem,
-) -> _SeasonOwnership:
+) -> SeasonOwnership:
     """Answer ownership for a SEASON wanted row from the aired catalog.
 
     The per-file ownership port has no season-level answer, so a season's
@@ -228,23 +237,23 @@ def season_ownership(
         ``None`` on any blind spot, empty when the season is complete.
     """
     if row.season is None:
-        return _SeasonOwnership(aired=0, missing=None)
+        return SeasonOwnership(aired=0, missing=None)
     try:
         aired = store.aired.list_for_followed(row.followed_id)
     except Exception as exc:  # noqa: BLE001 — fail-soft: no catalog is no answer
         log.warning("acquire.reconcile.season_catalog_error", wanted_id=row.id, error=str(exc))
-        return _SeasonOwnership(aired=0, missing=None)
+        return SeasonOwnership(aired=0, missing=None)
     # The AIRED episodes (row 706): the cache holds the announced ones too, and an episode not yet aired is
     # no gap of a pack: read as missing, it sent a whole season back to episodes not searchable yet.
     episodes = sorted({int(r.episode) for r in aired_of_season(aired, row.season)})
     if not episodes:
-        return _SeasonOwnership(aired=0, missing=None)
+        return SeasonOwnership(aired=0, missing=None)
     missing: list[int] = []
     for episode in episodes:
         # A raise (``OwnershipUnknown``) is no answer at all: it leaves for the sweep, which skips the row.
         if not ownership.owns(row.media_ref, kind="episode", season=row.season, episode=episode):
             missing.append(episode)
-    return _SeasonOwnership(aired=len(episodes), missing=tuple(missing))
+    return SeasonOwnership(aired=len(episodes), missing=tuple(missing))
 
 
 def _journey_reached_the_library(store: AcquireStore, row_hash: str) -> bool:
@@ -455,7 +464,7 @@ def _emit_download_events(
             )
 
 
-def _ownership_of(store: AcquireStore, ownership: OwnershipChecker, row: WantedItem) -> tuple[bool, _SeasonOwnership]:
+def _ownership_of(store: AcquireStore, ownership: OwnershipChecker, row: WantedItem) -> tuple[bool, SeasonOwnership]:
     """Whether the library owns a wanted row's work, by its provider ids.
 
     Per-file ownership has no season-level answer, so a season row's ownership
@@ -487,7 +496,7 @@ def _ownership_of(store: AcquireStore, ownership: OwnershipChecker, row: WantedI
         # A replacement asked (row 1012): the copy held is the one to replace, so the film reads owned only once
         # THIS want's own release reached the library — never on the old copy, which would close the want at once.
         owned = _journey_reached_the_library(store, (row.grabbed_hash or "").lower())
-    return owned, _SeasonOwnership(aired=0, missing=None)
+    return owned, SeasonOwnership(aired=0, missing=None)
 
 
 def replacing(store: AcquireStore, followed_id: int) -> bool:

@@ -6,7 +6,7 @@ import logging
 import math
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,7 +17,14 @@ import pytest
 import personalscraper.app.tunnels.facts as facts_module
 from personalscraper.acquire.cadence import Cadence, CadenceTier
 from personalscraper.acquire.desired import cadence_from_config
-from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE, FollowedSeries, FollowRequester, WantedItem
+from personalscraper.acquire.domain import (
+    CHOSEN_RELEASE_GONE,
+    FollowedSeries,
+    FollowRequester,
+    SeasonReason,
+    WantedItem,
+)
+from personalscraper.acquire.ratio_cost import GrabCost, RatioCost
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.acquire.store import ConcreteAcquireStore, _FollowSubStore, build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
@@ -34,7 +41,14 @@ from personalscraper.app.tunnels.facts import (
     searches_under_way,
 )
 from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind, TunnelState
-from personalscraper.app.tunnels.read_model import CardRequester, Download, RequesterVia, StageWait, TrackerDown
+from personalscraper.app.tunnels.read_model import (
+    CardRequester,
+    Download,
+    RequesterVia,
+    StageWait,
+    TrackerDown,
+    WholeSeason,
+)
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.acquire import CadenceConfig
 from personalscraper.conf.models.api_config import TorrentScope
@@ -921,6 +935,35 @@ class TestAcquisition:
         listed = _facts(test_config, open_ownership=lambda: reader).open_acquisitions()
 
         assert [(one.wanted_id, one.owned, one.replacing) for one in listed] == [(wanted, False, True)]
+
+    def test_a_season_the_engine_asked_whole_says_why_and_its_size_until_it_is_filed(self, test_config: Config) -> None:
+        """The reason it recorded, the pack's size from the take, and nothing once the season is in the library."""
+        ref = MediaRef(tvdb_id=81189)
+        reason = SeasonReason((4,), 5, 3)
+        with _store(test_config) as store:
+            followed = _show(store)
+            row = WantedItem(
+                media_ref=ref, kind="season", status="pending", enqueued_at=20, followed_id=followed, season=1
+            )
+            season = store.wanted.add(replace(row, season_reason=reason))
+        facts = _facts(test_config)
+
+        def whole() -> WholeSeason | None:
+            """What the season's card is told, by its row and among the open ones alike."""
+            read = facts.acquisition(season)
+            [listed] = facts.open_acquisitions()
+            assert read is not None and read.whole_season == listed.whole_season
+            return read.whole_season
+
+        assert whole() == WholeSeason(reason)
+        with _store(test_config) as store:
+            store.wanted.mark_grabbed(season, "a" * 40)
+            store.provenance.upsert_grab("a" * 40, followed_id=followed, media_ref=ref, kind="season", grabbed_at=30)
+            store.grab_costs.record(GrabCost("a" * 40, 30, "c411", RatioCost(48_000_000_000, 1.0)))
+        assert whole() == WholeSeason(reason, 48_000_000_000)
+        with _store(test_config) as store:
+            file_journey(store, "a" * 40, dispatch_path="/library/Breaking Bad (2008)", dispatched_at=40)
+        assert whole() is None
 
     def test_an_unreadable_library_reads_nothing_owned_and_keeps_every_row(
         self, test_config: Config, caplog: pytest.LogCaptureFixture

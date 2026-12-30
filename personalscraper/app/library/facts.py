@@ -24,7 +24,7 @@ from personalscraper.api.metadata import MediaDetails
 from personalscraper.api.metadata.title_mode import TitleMode, title_mode
 from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode, provider_refusal
 from personalscraper.core import ApiError
-from personalscraper.indexer.library_view import fold
+from personalscraper.core.title_search import folded
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import StepReason
 
@@ -338,7 +338,7 @@ def genres_of(details: MediaDetails) -> tuple[GenreId, ...]:
     if details.provider == "tmdb":
         found = [_TMDB_GENRES.get(genre_id) for genre_id in details.genre_ids]
     else:
-        found = [_NAMED_GENRES.get(fold(name).strip()) for name in details.genres]
+        found = [_NAMED_GENRES.get(folded(name).strip()) for name in details.genres]
     return tuple(dict.fromkeys(genre for genre in found if genre is not None))
 
 

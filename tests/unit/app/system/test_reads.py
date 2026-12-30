@@ -262,7 +262,7 @@ def test_two_of_nine_runs_failed_over_seven_days(config: Config, store: AppStore
         kind="pipeline",
         steps=[{"name": "scrape", "status": "error"}],
     )
-    _run_row(config, "last-error", clock.now - day / 2, outcome="error", command="library-gc")
+    _run_row(config, "last-error", clock.now - day / 2, outcome="error", command="library-gc", dry_run=True)
     _run_row(config, "old-error", clock.now - 8 * day, outcome="error", command="grab")
 
     errors = _reads(config, store, clock).errors()
@@ -270,10 +270,11 @@ def test_two_of_nine_runs_failed_over_seven_days(config: Config, store: AppStore
     assert (errors.total, errors.out_of) == (2, 9)
     latest = errors.latest
     assert latest is not None
-    assert (latest.run_uid, latest.at, latest.command, latest.step, latest.code) == (
+    assert (latest.run_uid, latest.at, latest.command, latest.dry_run, latest.step, latest.code) == (
         "last-error",
         clock.now - day / 2,
         "library-gc",
+        True,
         None,
         None,
     )

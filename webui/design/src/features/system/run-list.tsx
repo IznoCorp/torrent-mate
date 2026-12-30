@@ -164,7 +164,7 @@ export function whatItDid(run: RunSummary,
       parts.push(detectionWords(steps[0]?.counts as DetectionCounts | undefined, say as never, {
         found: "screens.system.detectedCount", owned: "screens.system.runNothingOwned", nothing: "screens.system.runNothing",
       }));
-      const ended = endedWords(steps[0]?.counts as DetectionCounts | undefined, say as never);
+      const ended = endedWords(steps[0]?.counts as DetectionCounts | undefined, say as never, run.dryRun);
       if (ended !== null) parts.push(ended);
     }
     if (duration !== "") parts.push(duration);
@@ -190,14 +190,27 @@ export function whatItDid(run: RunSummary,
 }
 
 /**
- * What one passage was: a medium's title, a command, or what started it.
+ * What one passage was: a medium's title, a command, or what started it — and that it was dry, when it was.
+ *
+ * A DRY RUN SAYS SO WHEREVER A PASSAGE IS NAMED: its page alone did, and the history read as if it had acted.
  *
  * @param run The run.
  * @param say The translator.
  * @returns The phrase.
  */
-export function whatRan(run: Pick<RunSummary, "subject" | "kind" | "command" | "trigger"> & Partial<Pick<RunSummary, "season">>,
+export function whatRan(run: Pick<RunSummary, "subject" | "kind" | "command" | "trigger"> & Partial<Pick<RunSummary, "season" | "dryRun">>,
                         say: (key: string, options?: Record<string, string>) => string): string {
+  return [whoRan(run, say), run.dryRun ? say("screens.run.dryRun") : null].filter(Boolean).join(" · ");
+}
+
+/**
+ * A medium's title with its season, a command, or what started the passage.
+ *
+ * @param run The run.
+ * @param say The translator.
+ * @returns The phrase.
+ */
+function whoRan(run: Parameters<typeof whatRan>[0], say: Parameters<typeof whatRan>[1]): string {
   if (run.subject) {
     // THE SEASON BESIDE THE TITLE: each season of a show is its own tunnel, and its own line.
     const season = run.season === null || run.season === undefined
@@ -219,7 +232,7 @@ export function whatRan(run: Pick<RunSummary, "subject" | "kind" | "command" | "
  * @returns The name, its quotation marks bound to their words.
  */
 export function runLabel(run: Pick<RunSummary, "startedAt" | "subject" | "kind" | "command" | "trigger">
-                           & Partial<Pick<RunSummary, "endedAt" | "season">>,
+                           & Partial<Pick<RunSummary, "endedAt" | "season" | "dryRun">>,
                          say: (key: string, options?: Record<string, string>) => string): string {
   return unbroken(`${whenItRan(run)} · ${whatRan(run, say)}`);
 }

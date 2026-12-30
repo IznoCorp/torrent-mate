@@ -81,6 +81,7 @@ from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.acquire._stall_watch import ReplacementWithheld
+    from personalscraper.acquire.domain import SeasonReason
     from personalscraper.acquire.ratio_cost import RatioCost
     from personalscraper.dispatch.filing_progress import FilingProgress
 
@@ -103,6 +104,7 @@ __all__ = [
     "StagedFolder",
     "StagedFolderFacts",
     "StagingBuckets",
+    "WholeSeason",
     "identified_otherwise",
     "kind_named_by",
     "media_id_for",
@@ -233,6 +235,19 @@ class SheetMedium:
 
 
 @dataclass(frozen=True, slots=True)
+class WholeSeason:
+    """A season the engine asked whole because nothing gave some of its episodes alone.
+
+    Attributes:
+        reason: The episodes, and what the library held when it was asked.
+        size_bytes: The pack's size; ``None`` before one is found, or when its tracker stated none.
+    """
+
+    reason: SeasonReason
+    size_bytes: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Acquisition:
     """One wanted row as the card reads it, with K3's requesters (DESIGN § 2.2).
 
@@ -261,6 +276,7 @@ class Acquisition:
         release_name: That release's name, when known.
         taken_instead: What that release names when it is another film than the one asked for; ``None`` else.
         release_cost: What taking it added to the account's counted download; ``None`` when no grab recorded it.
+        whole_season: Why the engine asked its season whole; ``None`` else.
         trigger: ``manual``, ``automatic``, or ``None`` when unknown.
         absorbed_by: The wanted row of the season that carries it, if any.
         poster: Its follow's poster, ``None`` when none is known.
@@ -303,6 +319,7 @@ class Acquisition:
     release_name: str | None = None
     taken_instead: str | None = None
     release_cost: RatioCost | None = None
+    whole_season: WholeSeason | None = None
     trigger: str | None = None
     absorbed_by: int | None = None
     poster: str | None = None
@@ -654,6 +671,7 @@ class Card:
             was downloaded, never that it is the film. ``None`` else.
         release_cost: What taking that release added to the account's counted download; ``None`` when no grab
             recorded it.
+        whole_season: Why the engine asked its season whole; ``None`` else.
         plex_match: Plex's match, while it waits for the operator.
         failed_step: The step whose error stopped it.
         failed_reason: That step's own reason, where its refusal said one (row 949); ``None`` else.
@@ -710,6 +728,7 @@ class Card:
     asked_for_key: str | None = None
     taken_instead: str | None = None
     release_cost: RatioCost | None = None
+    whole_season: WholeSeason | None = None
     plex_match: PlexMatch | None = None
     #: The Plex check under way: since when, and until when at the latest.
     plex_check: PlexCheck | None = None
@@ -2280,6 +2299,7 @@ class CardReads:
                 ),
                 None,
             ),
+            whole_season=acquisition.whole_season if acquisition is not None else None,
             plex_match=self._plex_match(tunnel),
             plex_check=plex_check(tunnel),
             # A tunnel at its end keeps the block it ended under (``Tunnel.done``), but no step is failing now.
@@ -2544,6 +2564,7 @@ class CardReads:
             release=acquisition.release_name if acquisition is not None else None,
             taken_instead=acquisition.taken_instead if acquisition is not None else None,
             release_cost=acquisition.release_cost if acquisition is not None else None,
+            whole_season=acquisition.whole_season if acquisition is not None else None,
             dropped_by_hand=folder.info_hash is None and acquisition is None,
             media_id=self._media_id(folder.path),
             wanted_id=folder.wanted_id,
@@ -2790,6 +2811,7 @@ class CardReads:
             release=acquisition.release_name,
             taken_instead=acquisition.taken_instead,
             release_cost=acquisition.release_cost,
+            whole_season=acquisition.whole_season,
             wanted_id=acquisition.wanted_id,
             poster=acquisition.poster,
             found_nothing=concluded and acquisition.last_search_outcome in _NOT_FOUND_OUTCOMES | {_FILTERED_OUTCOME},

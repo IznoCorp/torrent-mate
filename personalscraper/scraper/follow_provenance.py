@@ -15,7 +15,13 @@ id is asserted ONLY when a single followed series:
 2. its **title matches** the folder (rapidfuzz token-set guard), and
 3. its **year agrees** with the folder's year when the folder carries one (so a
    different-year remake — ``Doctor Who (1963)`` vs a followed ``Doctor Who``
-   2005 — cannot force).
+   2005 — cannot force), and no release in it states a year before the show began
+   (``Doctor.Who.2005.S01E01`` vs a followed ``Doctor Who`` of 2023).
+
+A LATER year in a release is no contradiction here: it may be the season's, or the
+episode's (``Long.Show.2024.S01E110`` of a show of 1996). Nothing here dates an
+episode: the scrape, which reads the provider's dates, gives the id up when they
+deny it (``scrape_tvshow_forced``).
 
 Any ambiguity (two follows qualify), partial coverage, title/year mismatch, or
 error yields ``None`` — the caller then free-matches, never blocked. Pure (folder
@@ -29,7 +35,9 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.logger import get_logger
+from personalscraper.namesakes import of_another_show, stated_show_year
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -72,10 +80,42 @@ def _folder_episodes(show_dir: Path) -> set[tuple[int, int]]:
     return found
 
 
+def _videos(show_dir: Path) -> list[Path]:
+    """Return the video files of a folder, at any depth."""
+    return [one for one in show_dir.rglob("*") if one.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS]
+
+
+def _within(show_dir: Path) -> list[Path]:
+    """Return the entries of a folder and its videos, whose names a release gave."""
+    return [*show_dir.iterdir(), *_videos(show_dir)]
+
+
 def _folder_year(folder_name: str) -> int | None:
     """Return the year embedded in a folder name, or ``None``."""
     match = _YEAR_RE.search(folder_name)
     return int(match.group(0)) if match is not None else None
+
+
+def _years_agree(show_dir: Path, follow_year: int | None) -> bool:
+    """Tell whether the year a folder and its releases state leaves room for a followed show.
+
+    Args:
+        show_dir: The staging show directory.
+        follow_year: The followed show's year, ``None`` when it is not known.
+
+    Returns:
+        ``False`` for the folder of a different-year remake, and for one holding a release dated before the show. A
+        later year the sort took from a release in the folder is that release's, not the show's.
+    """
+    folder_year = _folder_year(show_dir.name)
+    if follow_year is None:
+        return True
+    videos = _videos(show_dir)
+    if any(of_another_show(show_dir, videos, follow_year, {}, doubts=False)):
+        return False
+    if folder_year is None or folder_year == follow_year:
+        return True
+    return folder_year > follow_year and any(stated_show_year(one.name) == folder_year for one in _within(show_dir))
 
 
 def _title_tokens(text: str) -> set[str]:
@@ -141,7 +181,6 @@ def resolve_followed_tvdb(
         episodes = _folder_episodes(show_dir)
         if not episodes:
             return None
-        folder_year = _folder_year(show_dir.name)
 
         # Group each followed series' grabbed (season, episode) set, keyed by its
         # tvdb id, keeping only follows whose title (and year, when present) match.
@@ -155,8 +194,7 @@ def resolve_followed_tvdb(
             title = follow_titles.get(item.followed_id)
             if not title or not _title_matches(show_dir.name, title):
                 continue
-            follow_year = years.get(item.followed_id)
-            if folder_year is not None and follow_year is not None and folder_year != follow_year:
+            if not _years_agree(show_dir, years.get(item.followed_id)):
                 continue  # different-year remake — not this show
             by_tvdb.setdefault(tvdb, set()).add((item.season, item.episode))
 

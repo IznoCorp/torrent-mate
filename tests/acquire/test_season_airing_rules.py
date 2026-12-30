@@ -129,6 +129,39 @@ def test_detect_mints_no_season_for_a_season_on_a_break(store: ConcreteAcquireSt
     assert store.aired.undated_seasons(fid) == frozenset({1})
 
 
+@pytest.mark.parametrize(
+    ("status", "asked"),
+    [("Ended", ["season"]), ("Canceled", ["season"]), ("Continuing", ["episode", "episode"]), (None, ["episode"] * 2)],
+)
+def test_an_undated_episode_of_an_ended_show_is_no_break(
+    store: ConcreteAcquireStore, status: str | None, asked: list[str]
+) -> None:
+    """« Caméra Café », over since 2004: its seasons are asked whole; a running show keeps its break."""
+    fid = store.follow.add(FollowedSeries(media_ref=_REF, title="Show", added_at=1))
+    provider = _Provider("tvdb", {1: [(1, "2002-01-01"), (2, "2002-01-08"), (3, "")]}, status=status)
+
+    _detect(store, _registry(provider))
+
+    rows = [row for kind in ("season", "episode") for row in store.wanted.list_for_followed(fid, kind=kind)]
+    assert [row.kind for row in rows if row.status == "pending"] == asked
+    assert store.aired.undated_seasons(fid) == frozenset({1}), "the catalogue keeps what the provider said"
+
+
+def test_the_undated_episode_of_an_ended_show_holds_nothing_open(store: ConcreteAcquireStore) -> None:
+    """Never aired, it is asked neither alone nor with its season once every dated episode is held."""
+    fid = store.follow.add(FollowedSeries(media_ref=_REF, title="Show", added_at=1))
+    registry = _registry(_Provider("tvdb", {1: [(1, "2002-01-01"), (2, "2002-01-08"), (3, "")]}, status="Ended"))
+    _detect(store, registry)
+    (season,) = store.wanted.list_for_followed(fid, kind="season")
+
+    holds_dated = SimpleNamespace(owns=lambda *_a, episode=None, **_k: episode in (1, 2))
+
+    assert season_ownership(store, holds_dated, season).missing == ()  # type: ignore[arg-type]
+    assert store.wanted.list_for_followed(fid, kind="episode") and all(
+        row.episode != 3 for row in store.wanted.list_for_followed(fid, kind="episode")
+    )
+
+
 def test_detect_still_mints_the_season_once_every_episode_is_dated(store: ConcreteAcquireStore) -> None:
     """The control: the same season with no undated episode is minted, and the store forgets the break."""
     fid = store.follow.add(FollowedSeries(media_ref=_REF, title="Show", added_at=1))
@@ -149,6 +182,9 @@ def test_the_search_pass_escalates_no_season_on_a_break(store: ConcreteAcquireSt
     fid = _follow(store, undated=(2,), announced=False)
 
     assert service._season_fully_aired(fid, 2, date(2023, 11, 14)) is False
+    store.follow.set_series_status(fid, "Ended")
+    assert service._season_fully_aired(fid, 2, date(2023, 11, 14)) is True, "over: nothing more of it airs"
+    store.follow.set_series_status(fid, "Continuing")
 
     store.aired.replace_for_followed(fid, [(2, 1, "One", _AIRED), (2, 2, "Two", _AIRED)], now=2)
     assert service._season_fully_aired(fid, 2, date(2023, 11, 14)) is True

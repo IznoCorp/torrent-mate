@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from personalscraper.core.event_bus import EventBus
     from personalscraper.core.filing_port import FiledRecords
     from personalscraper.core.provenance_port import StagingProvenanceWriter
+from personalscraper.lock import FolderBusy
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.scraper._shared import ScrapeResult
@@ -346,7 +347,10 @@ class Scraper(
             show_dir: The TV show folder.
 
         Returns:
-            The folder's scrape result (never raises).
+            The folder's scrape result.
+
+        Raises:
+            FolderBusy: Another journey works on the staged folder the show would join.
         """
         from personalscraper.api._contracts import CircuitOpenError  # noqa: PLC0415
         from personalscraper.api.metadata._contracts import TvDetailsProvider  # noqa: PLC0415
@@ -379,7 +383,7 @@ class Scraper(
                     log.warning("scrape_follow_resolver_failed", directory=show_dir.name, error=str(exc))
             if forced_tvdb is not None:
                 log.info("scrape_follow_forced_tvdb", directory=show_dir.name, tvdb_id=forced_tvdb)
-                result = self.scrape_tvshow_forced(show_dir, "tvdb", forced_tvdb)
+                result = self.scrape_tvshow_forced(show_dir, "tvdb", forced_tvdb, by_grab=True)
             else:
                 result = self.scrape_tvshow(show_dir)
             self._track_scrape_rename(show_dir, result)
@@ -394,6 +398,8 @@ class Scraper(
                 error=str(e),
                 code=StepReasonCode.SCRAPE_PROVIDERS_UNAVAILABLE,
             )
+        except FolderBusy:
+            raise  # another journey works on the folder this show joins: nothing moved, and its own journey waits
         except Exception as e:
             log.error("tvshows_unexpected_error", directory=show_dir.name, error=str(e), exc_info=True)
             return ScrapeResult(
@@ -472,6 +478,10 @@ class Scraper(
 
         for show_dir in subdirs:
             results.append(self.scrape_tvshow_folder(show_dir))
+        # A show's second folder met before the first had its sheet joins it now that it has one.
+        for index, show_dir in enumerate(subdirs):
+            if results[index].code is StepReasonCode.SCRAPE_MERGE_IDENTITY_UNVERIFIED and show_dir.is_dir():
+                results[index] = self.scrape_tvshow_folder(show_dir)
 
         scraped = sum(1 for r in results if r.action == "scraped")
         skipped = sum(1 for r in results if r.action.startswith("skipped"))

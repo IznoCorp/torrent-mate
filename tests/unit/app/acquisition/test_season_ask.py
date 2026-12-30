@@ -19,7 +19,7 @@ import pytest
 from personalscraper.acquire._wanted_store import _WantedSubStore
 from personalscraper.acquire.catalogue import CatalogueStore
 from personalscraper.acquire.desired import ProfileOverride, quality_profile_from_json
-from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE
+from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE, SeasonReason, WantedItem
 from personalscraper.acquire.events import AcquisitionChanged, SeasonAbsorbedEpisodes, WantedAbandoned, WantedEnqueued
 from personalscraper.app.acquisition.follows import ChosenProfile
 from personalscraper.app.acquisition.model import AcquisitionKey
@@ -142,6 +142,28 @@ def test_an_open_season_is_reused(world: FollowWorld) -> None:
     assert (again.reused, again.queued, again.run_uid) == (True, False, None)
     assert len(world.store.wanted.list_for_followed(row, kind="season")) == 1
     assert world.primes() == []
+
+
+def test_a_season_the_engine_asked_is_the_persons_once_they_ask_it(world: FollowWorld) -> None:
+    """The open row is reused, and no longer comes « for lack of another release »: they want it whole."""
+    row = _followed(world)
+    reason = SeasonReason((2,), 3, 2)
+    season = world.store.wanted.add(
+        WantedItem(
+            media_ref=SHOW.ref(),
+            kind="season",
+            status="pending",
+            enqueued_at=1,
+            followed_id=row,
+            season=1,
+            season_reason=reason,
+        )
+    )
+
+    assert world.seasons.ask(actor(ALICE), SHOW, 1).reused
+
+    kept = world.store.wanted.get(season)
+    assert kept is not None and kept.season_reason is None
 
 
 def test_absorbed_count_counts_aired_episodes_not_owned(world: FollowWorld) -> None:

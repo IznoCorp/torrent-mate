@@ -23,6 +23,7 @@ from personalscraper.scraper._film_subtitles import NamesGiven, name_film_subtit
 from personalscraper.scraper._loose_subtitles import attach_film_subtitles
 from personalscraper.scraper._match import run_chain
 from personalscraper.scraper._movie_convert import _coerce_to_movie_data
+from personalscraper.scraper._other_works import refuse_another_film
 from personalscraper.scraper._root_videos import rename_video, settle_root_videos
 from personalscraper.scraper._shared import ScrapeResult, _find_video_file, refuse_unwritten_sheet
 from personalscraper.scraper._writeback import (
@@ -488,6 +489,16 @@ class MovieServiceMixin:
             log.error("movie_details_no_provider", api_title=match.api_title, source=match.source)
             return result
 
+        # Nobody chose this film: a video that says another one is not renamed as it. A person's choice is theirs.
+        titles = (
+            match.api_title,
+            _original_title(movie_data),
+            self._resolve_title(match.api_title, movie_data, "movie"),
+        )
+        if self._is_staged(movie_dir) and refuse_another_film(
+            movie_dir, _find_video_file(movie_dir), titles, match.api_year or year, result
+        ):
+            return result
         return self._write_confirmed_movie(movie_dir, match, movie_data, title, year, result)
 
     def _write_confirmed_movie(

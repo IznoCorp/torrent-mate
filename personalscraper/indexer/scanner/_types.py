@@ -207,7 +207,6 @@ class ScanRequest:
         disk_breaker: Per-disk circuit breaker; ``None`` = module-level singleton.
         confirm_bulk_change: Bypass the quick-mode Merkle delta freeze guard.
         merkle_delta_freeze_threshold: Quick-mode freeze threshold (0.0–1.0).
-        quick_enrich: Faster/less-complete mediainfo parse in enrich mode.
         backfill_streams: Targeted stream-column backfill in enrich mode.
         max_workers: Max concurrent per-disk worker threads.
         read_rate_mb_per_sec: Shared read-rate ceiling in MB/s; ``None`` = no throttle.
@@ -231,7 +230,6 @@ class ScanRequest:
     disk_breaker: DiskCircuitBreaker | None = None
     confirm_bulk_change: bool = False
     merkle_delta_freeze_threshold: float = 0.50
-    quick_enrich: bool = False
     backfill_streams: bool = False
     max_workers: int = 4
     read_rate_mb_per_sec: float | None = None

@@ -53,7 +53,8 @@ shows, TMDB for movies, the same provider-family separation as scraping) against
 `external_ids_json`; (3) a fuzzy name. The id pass sits between exact and fuzzy so a title already on disk under another
 folder name (a localised title, a wrong year, such as `Rick et Morty (2006)` and `Rick and Morty (2013)`, both TVDB
 `275274`) is recognised as the same item and merged or replaced into its existing folder, not filed as a duplicate. The
-on-disk folder keeps its own name. An item whose `external_ids_json` is empty falls through to the fuzzy pass; the id pass
+on-disk folder keeps its own name. An item whose `external_ids_json` is empty falls through to the fuzzy pass, which
+never answers another part or another year (`namesakes.names_contradict`): the item is then filed as new. The id pass
 never overrides an exact-name hit and never crosses provider families.
 
 ## Disk Space Threshold

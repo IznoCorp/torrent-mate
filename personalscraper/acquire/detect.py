@@ -30,7 +30,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Protocol, cast
 
 from personalscraper.acquire.airing import REASON_SEASON_UNREAD, poll_catalog
-from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedItem, WantedKind
+from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedItem, WantedKind, seasons_on_a_break
 from personalscraper.acquire.events import FilmAcquired, SeasonAbsorbedEpisodes, WantedEnqueued
 from personalscraper.acquire.film_release import film_release_of
 from personalscraper.acquire.reconcile import owned_for, reconcile_wanted
@@ -462,8 +462,9 @@ class DetectService:
         # A show whose poll lost a season is read whole or not at all: it feeds neither the cache, nor
         # the enqueue, nor the season mint this pass, and is read again at the next.
         partial = {c.media_ref: c for c in catalogs if not c.complete}
-        # The seasons a provider lists an undated episode of: on a break or announced, not finished (row 706).
+        # The seasons a provider lists an undated episode of, and those it leaves unfinished (row 706).
         undated = {c.media_ref: c.undated_seasons for c in catalogs if c.undated_seasons}
+        on_a_break = {c.media_ref: seasons_on_a_break(c.undated_seasons, c.series_status) for c in catalogs}
         known = [
             ep
             for catalog in catalogs
@@ -544,7 +545,9 @@ class DetectService:
         for ep in known:
             by_show.setdefault(ep.media_ref, []).append(ep)
         for episodes in by_show.values():
-            self._detect_show(episodes, by_ref, actions, counts, dry_run=dry_run, now=now, today=today, undated=undated)
+            self._detect_show(
+                episodes, by_ref, actions, counts, dry_run=dry_run, now=now, today=today, on_a_break=on_a_break
+            )
         if self._ended_shows is not None:
             # AFTER THE SHOWS WERE DETECTED: an episode this pass has just asked for keeps its show.
             for catalog in catalogs:
@@ -585,7 +588,7 @@ class DetectService:
         dry_run: bool,
         now: int,
         today: date,
-        undated: Mapping[MediaRef, tuple[int, ...]],
+        on_a_break: Mapping[MediaRef, frozenset[int]],
     ) -> None:
         """Decide one show's episodes, then its seasons, and write both as ONE unit.
 
@@ -603,7 +606,7 @@ class DetectService:
             dry_run: When True, no writes or events happen.
             now: Unix epoch seconds.
             today: The reference date.
-            undated: The seasons of each show the provider lists an undated episode of.
+            on_a_break: The seasons of each show that still await an episode with no date.
         """
         # THE INVARIANT (episode-states D1): a future episode is cached but is NOT searchable on trackers, so it
         # never enters the enqueue pass: it can never become a ``wanted`` row. The <= today filter is applied
@@ -617,7 +620,7 @@ class DetectService:
             # The UNFILTERED list on purpose (review F2): the season gate needs to SEE announced future episodes
             # to refuse a mid-season mint.
             self._detect_seasons(
-                episodes, by_ref, actions, counts, dry_run=dry_run, now=now, today=today, undated=undated
+                episodes, by_ref, actions, counts, dry_run=dry_run, now=now, today=today, on_a_break=on_a_break
             )
         for event in counts.said:
             self._event_bus.emit(event)
@@ -1572,7 +1575,7 @@ class DetectService:
         dry_run: bool,
         now: int,
         today: date,
-        undated: Mapping[MediaRef, tuple[int, ...]] | None = None,
+        on_a_break: Mapping[MediaRef, frozenset[int]],
     ) -> None:
         """Post-pass: group KNOWN episodes by season and enqueue season wanteds (R1).
 
@@ -1593,7 +1596,7 @@ class DetectService:
             dry_run: When True, no writes or events happen.
             now: Unix epoch seconds (stamps enqueued_at).
             today: The reference date (for the all-aired + 7-day gates).
-            undated: The seasons of each show the provider lists an undated episode of: not
+            on_a_break: The seasons of each show that still await an episode with no date: not
                 finished, whatever the dated ones say (row 706).
         """
         from datetime import timedelta
@@ -1615,9 +1618,9 @@ class DetectService:
             # mint a season wanted, never absorb the live episode wanteds.
             if any(ep.air_date > today for ep in eps):
                 continue
-            # (a') An episode listed with no date is one too (row 706): the cache holds the dated
-            # episodes alone, and a season on a break read as a season whose every episode aired.
-            if undated and season_num in undated.get(eps[0].media_ref, ()):
+            # (a') An episode listed with no date is one too while the show runs (row 706): the cache holds
+            # the dated episodes alone, and a season on a break read as one whose every episode aired.
+            if season_num in on_a_break.get(eps[0].media_ref, ()):
                 continue
 
             # A season holding an episode a person stopped waiting for is never asked whole: its pack
