@@ -7,6 +7,7 @@ no trace there (a title filed in another language because the provider did not a
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 from collections.abc import Iterable, Mapping
@@ -45,12 +46,14 @@ class OwedKindId(StrEnum):
     """What a filed medium may miss, by the name the store and the contract give it.
 
     ``EPISODE_TITLES`` is a show whose episodes were filed under another language's titles because the list in the
-    client's language did not answer. The last two are images the folder holds and Plex does not show: the medium lacks
-    nothing, and a screen lists them only once Plex failed to take them.
+    client's language did not answer. ``POSTER_LANGUAGE`` is a medium filed with a poster in another language than its
+    own, what lists its own having failed then. The last two are images the folder holds and Plex does not show: the
+    medium lacks nothing, and a screen lists them only once Plex failed to take them.
     """
 
     TRAILER = "trailer"
     EPISODE_TITLES = "episode_titles"
+    POSTER_LANGUAGE = "poster_language"
     POSTER = "poster"
     LANDSCAPE = "landscape"
     SEASON_POSTER = "season_poster"
@@ -66,7 +69,9 @@ POSTER_UNTOLD: Final = OwedKindId.POSTER_UNTOLD
 EPISODE_IMAGES_UNTOLD: Final = OwedKindId.EPISODE_IMAGES_UNTOLD
 
 
-def note_owed(app_db: Path | None, medium: str, kind: str, detail: str) -> None:
+def note_owed(
+    app_db: Path | None, medium: str, kind: str, detail: str, *, told: Mapping[str, Any] | None = None
+) -> None:
     """Remember that a medium is owed something; a write that fails is logged and never fails the act it follows.
 
     A thing already owed is due at once again, and owed since now: what was tried before is of the former filing, whose
@@ -77,6 +82,7 @@ def note_owed(app_db: Path | None, medium: str, kind: str, detail: str) -> None:
         medium: The medium's key, ``"<movie|tvshow>:<provider>:<id>"``.
         kind: What it is owed, an :class:`OwedKindId`.
         detail: Why, technical.
+        told: What the retry needs to know of it, kept as its progress beside what was told before.
     """
     if app_db is None or not app_db.exists():
         return
@@ -84,12 +90,14 @@ def note_owed(app_db: Path | None, medium: str, kind: str, detail: str) -> None:
     try:
         with closing(connect_for_write(app_db)) as conn:
             conn.execute(
-                "INSERT INTO owed (medium, kind, since, cause, detail, next_try, failing_since)"
-                " VALUES (?, ?, ?, 'failed', ?, ?, ?)"
+                "INSERT INTO owed (medium, kind, since, cause, detail, next_try, failing_since, progress)"
+                " VALUES (?, ?, ?, 'failed', ?, ?, ?, ?)"
                 " ON CONFLICT (medium, kind) DO UPDATE SET since = excluded.since, cause = 'failed',"
                 " detail = excluded.detail, attempts = 0,"
-                " next_try = excluded.next_try, failing_since = COALESCE(failing_since, excluded.failing_since)",
-                (medium, str(kind), now, detail, now, now),
+                " next_try = excluded.next_try, failing_since = COALESCE(failing_since, excluded.failing_since),"
+                " progress = CASE WHEN excluded.progress IS NULL THEN progress"
+                " ELSE json_patch(COALESCE(progress, '{}'), excluded.progress) END",
+                (medium, str(kind), now, detail, now, now, None if told is None else json.dumps(told)),
             )
     except sqlite3.Error as exc:
         log.error("owed.not_noted", medium=medium, kind=kind, error=str(exc))

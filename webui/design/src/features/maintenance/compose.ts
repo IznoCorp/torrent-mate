@@ -117,6 +117,8 @@ function wholeWords(row: DeletionJournal["rows"][number]): string {
   if (row.op === "move" && row.renamedTo) {
     return i18next.t("screens.maintenance.renamed", { before: row.path.split("/").at(-1), after: row.renamedTo });
   }
+  // A SHOW'S FOLDER IS MERGED INTO, never replaced whole: the row stands for the episodes the new ones took the place of.
+  if (row.op === "overwrite" && row.kind !== "movie" && row.kind !== null) return i18next.t("screens.maintenance.op.overwrite-show");
   const said = i18next.t(`screens.maintenance.op.${row.op}`);
   if (row.op !== "metadata-refresh") return said;
   const what = (row.rewritten ?? []).map((kind) => i18next.t(`screens.maintenance.rewritten.kind.${kind}`));

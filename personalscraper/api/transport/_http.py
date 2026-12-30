@@ -25,6 +25,7 @@ from personalscraper.api.transport._policy import TransportPolicy
 from personalscraper.api.transport._rate import RateLimiter
 from personalscraper.core.circuit import CircuitBreaker
 from personalscraper.core.http_helpers import _parse_retry_after
+from personalscraper.core.visible_text import visible_json
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -852,7 +853,8 @@ class HttpTransport:
             Parsed body — ``dict`` for json/xml, ``str`` for text.
         """
         if self._policy.response_format == "json":
-            return cast("dict[str, Any]", resp.json())
+            answer = resp.json()
+            return cast("dict[str, Any]", visible_json(answer) if self._policy.visible_text else answer)
         if self._policy.response_format == "xml":
             import xmltodict  # type: ignore[import-untyped]
 

@@ -309,6 +309,8 @@ class Tunnel:
             (:mod:`~personalscraper.app.tunnels.video_owners`); empty for one sorted before that was kept.
         lacks: What its last scrape could not put in place (an image, an episode's sheet), or put for want of better:
             it is no failure, the medium is filed all the same.
+        plex_first_match: The match Plex itself gave its item, ``"<rating key> <guid>"``: another after it, that
+            nothing here sent, is a person's. ``None`` until Plex shows one.
         rungs: Every stay on a rung, oldest first.
         blocks: Every block it was resumed from, oldest first.
     """
@@ -344,6 +346,7 @@ class Tunnel:
     tracks_read: TracksRead | None = None
     brought_files: tuple[str, ...] = ()
     lacks: tuple[StepReason, ...] = ()
+    plex_first_match: str | None = None
     rungs: list[RungEntry] = field(default_factory=list)
     blocks: list[LiftedBlock] = field(default_factory=list)
 
