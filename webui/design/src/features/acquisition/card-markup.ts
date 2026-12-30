@@ -11,7 +11,7 @@
 // why every attribute below is one the delegation reads.
 import { mediumNamed, numberSaid, sameTitle } from "../../lib/medium-named";
 import { TRIAGE_WAITS, awaitsRelease, plexCheckOwed, seasonCode, type LostSeed, type TrackerOutage } from "../../lib/arrival-slots";
-import { filteredWord, grabFailedSentence, heldPickSentence, refusalVerdict } from "../../lib/follow-outcome";
+import { grabFailedSentence, heldPickSentence, nothingToTakeWord, refusalVerdict } from "../../lib/follow-outcome";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { identityAttributes, providerAddress } from "../../lib/held-identity";
@@ -455,12 +455,11 @@ function runningLine(rung: Rung): string | undefined {
  *
  * @param ladder The medium's rungs.
  * @param match The card's Plex match, if it carries one.
- * @param searchNothing Whether its last search concluded and nothing is being grabbed.
- * @param filtered The chip's word where the releases found were all refused, else null.
+ * @param searchNothing The chip's word where its last search concluded with nothing to take, else null.
  * @returns What the card draws of it.
  */
-function ladderMarkup(ladder: Rung[], match: MediumCard["plexMatch"], searchNothing: boolean, filtered: string | null) {
-  const current = currentRung(ladder, { foundNothing: searchNothing });
+function ladderMarkup(ladder: Rung[], match: MediumCard["plexMatch"], searchNothing: string | null) {
+  const current = currentRung(ladder, { foundNothing: searchNothing !== null });
   const strip: StripCell[] = ladder.map((rung) => ({ state: rung.state }));
   const reason = ladder[current].reason;
   const setAside = ladder[current].state === "aside";
@@ -483,11 +482,9 @@ function ladderMarkup(ladder: Rung[], match: MediumCard["plexMatch"], searchNoth
     progress: ladder[current].filing === undefined ? undefined : filingShare(ladder[current].filing),
     fraction: i18next.t("surfaces.ladder.figure", { position: current + 1, count: ladder.length }),
     chip: {
-      tone: reason === TO_CONFIRM ? AWAITING_ANSWER_TONE : searchNothing ? RUNG_TONE.pending : RUNG_TONE[ladder[current].state],
+      tone: reason === TO_CONFIRM ? AWAITING_ANSWER_TONE : searchNothing !== null ? RUNG_TONE.pending : RUNG_TONE[ladder[current].state],
       // A SEARCH THAT FOUND NOTHING says so, not the rung it has not reached (row 585, I-01).
-      label: searchNothing
-        ? filtered ?? i18next.t("surfaces.ladder.foundNothing")
-        : chipLabel(name, reason, match),
+      label: searchNothing ?? chipLabel(name, reason, match),
     },
   };
 }
@@ -736,8 +733,8 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
   const artworkMarkup = medium.withoutPoster
     ? `<span class="${posterFallback()}" data-part="card/poster-fallback"><b>${escapeMarkup(initials(title))}</b></span>`
     : posterArtworkMarkup(posterArtwork(icons, medium.poster, title, medium.k));
-  const onLadder = medium.ladder ? ladderMarkup(medium.ladder, medium.plexMatch, medium.foundNothing === true,
-    medium.allFiltered === true ? filteredWord(medium.searchRefusals, i18next.t) : null) : null;
+  const onLadder = medium.ladder ? ladderMarkup(medium.ladder, medium.plexMatch,
+    medium.foundNothing === true ? nothingToTakeWord(medium, i18next.t) : null) : null;
   // A FILM NOT RELEASED YET HAS NOT STARTED: « recherche sur les trackers · 2 sur 8 » said a search under way over a
   // film no tracker can hold. Its chip says it is not out, its sentence the date, and no ladder is drawn.
   const awaited = awaitsRelease(medium);

@@ -10,7 +10,7 @@ import i18next from "i18next";
 import { awaitsRelease, isBlock, leftByTheTriage, liveCards } from "./arrival-slots";
 import { dateLabel } from "./clock";
 import { currentRung } from "./current-rung";
-import { filteredWord } from "./follow-outcome";
+import { nothingToTakeWord } from "./follow-outcome";
 import type { ChipTone } from "../ui/variants";
 import type { QueueCard } from "./engine-queue";
 import type { AcquisitionQueue } from "./queue";
@@ -87,8 +87,7 @@ export function acquisitionStanding(
   }
   if (card === null) return null;
   if (card.foundNothing === true)
-    return still(card.allFiltered === true ? filteredWord(card.searchRefusals, i18next.t)
-      : i18next.t("surfaces.ladder.foundNothing"), "neutral");
+    return still(nothingToTakeWord(card, i18next.t), "neutral");
   if (isBlock(card)) return still(i18next.t("screens.media.acquisitionToHandle"), "warning");
   const ladder = card.ladder ?? [];
   const rung = ladder.length > 0 ? ladder[currentRung(ladder)] : undefined;

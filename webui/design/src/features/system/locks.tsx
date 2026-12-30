@@ -19,7 +19,7 @@ import { FactRows, type FactRow } from "../../ui/fact-rows";
 import { Reading } from "../../ui/state-surfaces";
 import { crossReference, crossReferenceLink, factList, section } from "../../ui/variants";
 import { useLocks } from "./locks-queries";
-import { ageInWords, diskName, leftoversRow, lockHolderLine, orphanKind, staleLockRow } from "./compose";
+import { ageInWords, diskName, leftoversRow, lockHolderLine, orphanKind, staleLockRow, unavailableRow } from "./compose";
 import type { ReactElement } from "react";
 
 /**
@@ -30,8 +30,15 @@ import type { ReactElement } from "react";
  */
 export function LocksBlock(): ReactElement {
   const { t } = useTranslation();
-  const { data: locks } = useLocks();
+  const { data: locks, isError } = useLocks();
 
+  if (locks === undefined && isError) {
+    return (
+      <div className={section()} data-part="locks">
+        <ol className={factList()} data-part="flux"><FactRows rows={[unavailableRow("locks")]} /></ol>
+      </div>
+    );
+  }
   // THE READ HAS NOT ANSWERED YET: the whole block is a skeleton, because none
   // of the four facts is known. That is the one case where a skeleton over the
   // block is right — §13's « what is unknown is not printed as an answer ».
@@ -78,29 +85,21 @@ export function LocksBlock(): ReactElement {
       </ol>
 
       <div data-part="locks/sweep">
-        {locks.sweep.status === "pending" ? (
-          // ONLY THIS BLOCK WAITS. Three facts have already answered above, and
-          // a skeleton over the section would hide them to say one thing is
-          // still being counted.
-          <Reading />
-        ) : (
-          <ol className={factList()} data-part="flux">
-            <FactRows
-              rows={[leftoversRow(locks.sweep)]}
-            />
-            {/* AN ENTRY IS NAMED BY ITS MEDIUM AND ITS DISK: the local path is the machine's, never drawn. */}
-            <FactRows
-              rows={locks.sweep.orphans.map((orphan) => ({
-                label: orphan.name,
-                value: ageInWords(orphan.ageS, t),
-                secondaryLine: t("screens.system.orphanLine", {
-                  kind: orphanKind(orphan.prefix), disk: diskName(orphan.disk),
-                }),
-                part: "locks/orphan",
-              }))}
-            />
-          </ol>
-        )}
+        <ol className={factList()} data-part="flux">
+          {/* A COUNT STILL RUNNING HAS ITS ROW, « comptage en cours »: the badge counts nothing of it, so it is said here. */}
+          <FactRows rows={[leftoversRow(locks.sweep)]} />
+          {/* AN ENTRY IS NAMED BY ITS MEDIUM AND ITS DISK: the local path is the machine's, never drawn. */}
+          <FactRows
+            rows={locks.sweep.orphans.map((orphan) => ({
+              label: orphan.name,
+              value: ageInWords(orphan.ageS, t),
+              secondaryLine: t("screens.system.orphanLine", {
+                kind: orphanKind(orphan.prefix), disk: diskName(orphan.disk),
+              }),
+              part: "locks/orphan",
+            }))}
+          />
+        </ol>
       </div>
 
       <button className={crossReference()} data-part="cross-reference" data-page="maint">

@@ -20,6 +20,8 @@
 // still LEAVING the top, which must leave from the box it was drawn in.
 
 let open = false;
+/** Whether the layer on top is a window: a sheet, a drawer or a confirmation, not a screen with its own address. */
+let windowOpen = false;
 let observer: ResizeObserver | null = null;
 /** Stops following the scrolls of the screen that was on top. */
 let stopFollowing: (() => void) | null = null;
@@ -97,6 +99,7 @@ function publishScreenBarBottom(layer: Element | null): void {
 export function setLayerOpen(layer: Element | null): void {
   publishScreenBarBottom(layer);
   const on = layer !== null;
+  windowOpen = layer !== null && !layer.matches('[data-part="screen"]');
   if (open === on) return;
   open = on;
   for (const listener of listeners) listener();
@@ -105,6 +108,11 @@ export function setLayerOpen(layer: Element | null): void {
 /** Whether a layer is open right now. */
 export function readLayerOpen(): boolean {
   return open;
+}
+
+/** Whether the layer open right now is a window, which a page loaded again would close. */
+export function readWindowOpen(): boolean {
+  return windowOpen;
 }
 
 /**

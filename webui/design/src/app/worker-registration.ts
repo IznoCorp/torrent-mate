@@ -30,6 +30,15 @@
 // build other than the running one — and Profil's « Mettre à jour » applies it: the waiting worker
 // is asked to take over and `controllerchange` reloads, or the page reloads into the newer build.
 //
+// A TAB WAITS FOR A CALM MOMENT (`app/calm-moment.ts`): the swap and the reload are done at once on a page nobody is
+// doing anything on, and wait while a person types, has a window open or an act out. « At once » used to take the text
+// being typed with it.
+//
+// THE LIVE STREAM SAYS WHEN THE SERVER CHANGED: its hello names the commit that answers. A page open through an update
+// reconnected to the new server and kept the old interface until its next check, up to fifteen minutes later. A hello
+// with another commit is one more occasion to check; the comparison stays the build's, so a server that changed under
+// the same interface reloads nothing.
+//
 // WHY THIS FILE EXISTS AT ALL, GIVEN `index.html` ALREADY REGISTERS. The
 // envelope's inline script registers the worker and does nothing else, and it
 // has to stay there: the sign-in gate borrows that whole block and is the only
@@ -44,6 +53,8 @@
 // the new build lands is not what any of it is about — MODEL Part 13 names this
 // the single most likely misplacement of the whole plan.
 import { askTheHost } from "../lib/platform-network";
+import { readCondition, subscribeToCondition } from "../lib/relay-condition";
+import { whenCalm } from "./calm-moment";
 import { alreadyInstalled, setUpdateWaiting } from "./install-state";
 
 /** What the running bundle was built from. The build injects it. */
@@ -294,7 +305,7 @@ async function checkForUpdate(
   // return at that same line, and the build comparison never runs again for
   // the page. That is the « never converges for the session » failure this
   // file was repaired for, relocated.
-  askTheWaitingWorkerToTakeOver(registration);
+  if (registration?.waiting) whenCalm("swap", () => void askTheWaitingWorkerToTakeOver(registration));
   const served = await servedBuild();
   // Unreachable, or serving what is already running: nothing to do. The first
   // is the ordinary offline case, and treating it as a change would reload the
@@ -305,7 +316,7 @@ async function checkForUpdate(
   // install is still running. Reloading is right in the first case and harmless
   // in the second: the reload fetches the new document from the network, and
   // the swap arrives on `controllerchange` when the install finishes.
-  reloadOnce(registration, served);
+  whenCalm("reload", () => reloadOnce(registration, served));
 }
 
 /**
@@ -338,6 +349,15 @@ export function installUpdateDiscipline(): void {
       if (globalThis.document.visibilityState === "visible") check();
     });
     globalThis.setInterval(check, EVERY);
+    // At each hello naming another server than the last one did, the first included: a page whose first check met a
+    // server being replaced learns here that it is back.
+    let answeredBy: string | null = readCondition().buildCommit;
+    subscribeToCondition(() => {
+      const { buildCommit } = readCondition();
+      if (buildCommit === answeredBy) return;
+      answeredBy = buildCommit;
+      check();
+    });
 
     // A WORKER THAT BECOMES WAITING WHILE THIS PAGE IS OPEN. This is the event
     // production drives the swap from, and the one the first version of this
@@ -351,7 +371,7 @@ export function installUpdateDiscipline(): void {
         // nothing to swap, and `clients.claim()` will take it from here.
         if (!globalThis.navigator.serviceWorker.controller) return;
         if (alreadyInstalled()) return reportWaitingUpdate(registration, null);
-        askTheWaitingWorkerToTakeOver(registration);
+        whenCalm("swap", () => void askTheWaitingWorkerToTakeOver(registration));
       });
     });
     // A worker that took over while the page was open — another client asked
@@ -380,7 +400,9 @@ export function installUpdateDiscipline(): void {
       if (alreadyInstalled() && !updateAsked) return check();
       // No served build to latch on: a swap under a live page is a one-off
       // event and not a state that could repeat on the next boot.
-      reloadOnce(registration, null);
+      // Asked by the person, the reload is awaited; otherwise it waits for a calm moment.
+      if (updateAsked) reloadOnce(registration, null);
+      else whenCalm("reload", () => reloadOnce(registration, null));
     });
   });
 }

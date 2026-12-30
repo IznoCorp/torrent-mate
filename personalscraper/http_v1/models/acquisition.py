@@ -308,12 +308,15 @@ class AskCountsModel(ContractModel):
         all_filtered: Rows whose last search found releases and the quality profile rejected every one.
         inconclusive: Rows searched whose last search concluded nothing (an outage, a broken key, an API error).
         not_searched: Rows the search pass never took.
+        found_others: How many of :attr:`found_nothing` met releases all the same, none of what they want; left
+            out when none did.
     """
 
     found_nothing: int
     all_filtered: int
     inconclusive: int
     not_searched: int
+    found_others: int | None = None
 
     @classmethod
     def from_counts(cls, counts: AskCounts) -> AskCountsModel:
@@ -325,11 +328,14 @@ class AskCountsModel(ContractModel):
         Returns:
             The body.
         """
+        # Left unset when none did: the answer leaves an unset field out.
+        others = {"found_others": counts.found_others} if counts.found_others else {}
         return cls(
             found_nothing=counts.found_nothing,
             all_filtered=counts.all_filtered,
             inconclusive=counts.inconclusive,
             not_searched=counts.not_searched,
+            **others,
         )
 
 

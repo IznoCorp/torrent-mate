@@ -18,6 +18,7 @@
 // snapshot a failed mutation departed from — across concurrent mutations on one
 // key — is the first kind. None of it is an arbitration this repository has
 // proved, and all of it is code somebody else has.
+import { duringWrite } from "./writes-under-way";
 import { CancelledError, QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
@@ -605,7 +606,7 @@ setDeparture(
     const { method, path, body, key } = envelope;
     let answer: unknown;
     try {
-      answer = await dispatch(method, path, body, key);
+      answer = await duringWrite(() => dispatch(method, path, body, key));
     } catch (failure) {
       if (isFinalAnswer(failure)) {
         for (const listener of replayHeard) await listener({ key, path, body, failure: failure as RequestFailure });
@@ -907,7 +908,7 @@ async function dispatchKept<Result>(
   const left = () => releaseKept(key);
   globalThis.addEventListener?.("pagehide", left);
   try {
-    const answer = await dispatch<Result>(method, path, body, key, leaving);
+    const answer = await duringWrite(() => dispatch<Result>(method, path, body, key, leaving));
     await kept;
     await endKept(key, "answered");
     return answer;

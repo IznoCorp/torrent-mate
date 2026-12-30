@@ -34,7 +34,7 @@ import { followsQuery, incompleteShowsQuery } from "./queries";
 import type { Follow, FollowSubject } from "./types";
 import { awaitedReleaseLabel, followFraction, UNKNOWN_FRACTION } from "./follow-vocabulary";
 import { followKeyOf, isOfMedium } from "../../lib/follow-key";
-import { costDoor, costDoorBesideProfile, filteredWord, waitsForAPick } from "../../lib/follow-outcome";
+import { costDoor, costDoorBesideProfile, nothingToTakeWord, waitsForAPick } from "../../lib/follow-outcome";
 import { failureInWords, asksAudio, asksYear, abandonedInPlace } from "../../lib/reasons";
 import {
   heldUp, inFlightCards, ladderIdOf, leftByTheTriage, liveCards, setAsideCards, answeringStops, triageWait,
@@ -482,7 +482,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     : ladder !== undefined && ladder.length > 0
     ? acquisition?.foundNothing
       // THE CARD'S OWN WORDS: releases that all failed the profile read « hors profil », not « rien trouvé ».
-      ? acquisition.allFiltered === true ? filteredWord(acquisition.searchRefusals, i18next.t) : i18next.t("surfaces.ladder.foundNothing")
+      ? nothingToTakeWord(acquisition, i18next.t)
       : rungName(ladder[currentRung(ladder)].rung, ladder[currentRung(ladder)].state)
     : null;
   const nothingFound = plexFoundNothing(todo?.plexMatch);

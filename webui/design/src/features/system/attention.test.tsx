@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
-import { installSharedQueryClient } from "../../lib/query-client";
+import { installSharedQueryClient, sharedQueryClient } from "../../lib/query-client";
 import { AttentionBlock } from "./attention";
 import { systemBadge } from "./badge";
 
@@ -57,11 +57,28 @@ describe("the first block of Système", () => {
     for (const section of ["services", "disks", "index", "dependencies"]) expect(html).toContain(`data-system-section="${section}"`);
   });
 
-  it("says a count still running as such, never « none »", () => {
-    const pending = { ...FINE, "/api/v1/maintenance/locks": { ...FINE["/api/v1/maintenance/locks"], sweep: { status: "pending", ageS: null, orphans: [] } } };
-    const html = drawn(pending);
+  it("counts what a crash left once it is counted, and nothing while the count runs", () => {
+    const locks = FINE["/api/v1/maintenance/locks"];
+    const swept = (sweep: object) => ({ ...FINE, "/api/v1/maintenance/locks": { ...locks, sweep } });
+    // JUST AFTER A RESTART nobody knows yet: a « 1 » led to a page with nothing to do.
+    expect(drawn(swept({ status: "pending", ageS: null, orphans: [] }))).toBe("");
+    expect(systemBadge()).toBe(0);
+    expect(drawn(swept({ status: "ready", ageS: 1, orphans: [{}] }))).toContain(i18next.t("screens.system.tmpOrphans"));
     expect(systemBadge()).toBe(1);
-    expect(html).toContain(i18next.t("screens.system.orphansCounting"));
-    expect(html).not.toContain(i18next.t("screens.system.orphansNone"));
+  });
+
+  it.each(Object.keys(FINE))("counts nothing for %s before it answers, and one once it cannot be read", async (address) => {
+    const others = Object.fromEntries(Object.entries(FINE).filter(([one]) => one !== address));
+    expect(drawn(others)).toBe("");
+    expect(systemBadge()).toBe(0);
+    await sharedQueryClient?.fetchQuery({
+      queryKey: [address], queryFn: () => Promise.reject(new Error("unread")), retry: false,
+    }).catch(() => undefined);
+    expect(systemBadge()).toBe(1);
+  });
+
+  it("counts nothing for a component whose state is not known yet", () => {
+    drawn({ ...FINE, "/api/v1/system/services": [{ id: "web", state: "unknown", since: null, checkedAt: null }] });
+    expect(systemBadge()).toBe(0);
   });
 });

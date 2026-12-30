@@ -1474,7 +1474,8 @@
         "index": "The health of the index could not be read.",
         "dependencies": "Redis and the providers could not be queried.",
         "errors": "The errors could not be read.",
-        "schedulers": "The schedulers could not be read."
+        "schedulers": "The schedulers could not be read.",
+        "locks": "The pipeline lock and the temporary entries could not be read."
       },
       "codeErrors": "Failed runs",
       "errorsRaised": "Runs have",
@@ -2242,6 +2243,16 @@
           "only_one": "{{count}} found, far too small for the quality it states",
           "only_other": "{{count}} found, all far too small for the quality they state"
         },
+        "not_the_season": {
+          "none_one": "{{count}} found, it is not the whole season asked for",
+          "none_other": "{{count}} found, none is the whole season asked for"
+        },
+        "not_the_episode": {
+          "none_one": "{{count}} found, it is not the episode asked for",
+          "none_other": "{{count}} found, none is the episode asked for"
+        },
+        "noneKept_one": "{{count}} found, not kept",
+        "noneKept_other": "{{count}} found, none kept",
         "noMedium": {
           "several": "{{total}} found: {{kinds}}",
           "disc_one": "{{count}} disc copy that Plex does not play",
@@ -3861,6 +3872,7 @@
         "verified": "verified in Plex"
       },
       "foundNothing": "nothing found",
+      "foundOthers": "nothing matching",
       "overSize": "above {{size}} GiB",
       "notFreeleech": "not freeleech",
       "notReleased": "not released yet",

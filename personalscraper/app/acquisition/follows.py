@@ -190,6 +190,9 @@ _KEY_REFUSED = "tracker_auth"
 #: card's own reading (``read_model._NOT_FOUND_OUTCOMES`` and ``_FILTERED_OUTCOME``), which a test pins.
 _CONCLUDED_OUTCOMES = frozenset({"no_candidates", "no_matching_episode", "no_matching_season", _ALL_FILTERED})
 
+#: Those said of releases that came back, none of the season or the episode asked.
+_MET_OTHERS = frozenset({"no_matching_episode", "no_matching_season"})
+
 #: The statuses of a row that holds a torrent the client may still have: grabbed, or a season fallen back on its pack.
 _HOLDS_A_TORRENT = frozenset({"grabbed", "fallback_episodes"})
 
@@ -280,7 +283,9 @@ class AskCounts:
     partition the waiting rows, so they sum to the number of asks still waiting on a search.
 
     Attributes:
-        found_nothing: Rows whose last search concluded that no release is there.
+        found_nothing: Rows whose last search concluded that no release of what they want is there.
+        found_others: How many of :attr:`found_nothing` met releases all the same, none of what they want: « nothing
+            found » is false of them.
         all_filtered: Rows whose last search found releases and the quality profile rejected every one.
         inconclusive: Rows searched whose last search concluded nothing (an outage, a broken key, an API error).
         not_searched: Rows the search pass never took.
@@ -290,6 +295,7 @@ class AskCounts:
     all_filtered: int
     inconclusive: int
     not_searched: int
+    found_others: int = 0
 
 
 class FollowGuard(Protocol):
@@ -2504,6 +2510,11 @@ class FollowService:
             all_filtered=len(filtered),
             inconclusive=len(searched) - len(nothing) - len(filtered),
             not_searched=len(never),
+            found_others=sum(
+                item.last_search_outcome in _MET_OTHERS
+                or (item.last_search_refusals is not None and item.last_search_refusals.raw > 0)
+                for item in nothing
+            ),
         )
 
     def _next_search_at(self, store: AcquireStore, row: FollowedSeries, card: FollowCard | None) -> int | None:

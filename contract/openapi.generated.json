@@ -403,7 +403,7 @@
       },
       "AskCountsModel": {
         "additionalProperties": false,
-        "description": "The contract's ``AskCounts``: a follow's waiting wanted rows counted per outcome of their last search.\n\nAttributes:\n    found_nothing: Rows whose last search concluded that no release is there.\n    all_filtered: Rows whose last search found releases and the quality profile rejected every one.\n    inconclusive: Rows searched whose last search concluded nothing (an outage, a broken key, an API error).\n    not_searched: Rows the search pass never took.",
+        "description": "The contract's ``AskCounts``: a follow's waiting wanted rows counted per outcome of their last search.\n\nAttributes:\n    found_nothing: Rows whose last search concluded that no release is there.\n    all_filtered: Rows whose last search found releases and the quality profile rejected every one.\n    inconclusive: Rows searched whose last search concluded nothing (an outage, a broken key, an API error).\n    not_searched: Rows the search pass never took.\n    found_others: How many of :attr:`found_nothing` met releases all the same, none of what they want; left\n        out when none did.",
         "properties": {
           "allFiltered": {
             "title": "Allfiltered",
@@ -412,6 +412,17 @@
           "foundNothing": {
             "title": "Foundnothing",
             "type": "integer"
+          },
+          "foundOthers": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Foundothers"
           },
           "inconclusive": {
             "title": "Inconclusive",
@@ -10468,6 +10479,8 @@
         "enum": [
           "language",
           "title",
+          "not_the_season",
+          "not_the_episode",
           "resolution",
           "source",
           "codec",
