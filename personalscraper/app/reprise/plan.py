@@ -185,7 +185,7 @@ class _Follow:
     Attributes:
         row: The v0 row.
         ref: Its ids, ``None`` when it holds none.
-        title: Its title, which labels its wanted rows.
+        title: Its name, which labels its wanted rows.
         kind: ``show`` or ``movie``.
         target: ``("v1", rowid)`` of the follow v1 holds, ``("v0", rowid)`` of the v0 line that
             creates it, or ``None`` when it cannot be carried.
@@ -252,9 +252,23 @@ def _follows(source: V0Data, target: V1Stores) -> tuple[list[Line], dict[int, _F
                 end, differs, found = End.ALREADY_THERE, True, None
             else:
                 taken.update(dict.fromkeys(keys, ("v0", int(row["id"]))))
-        lines.append(Line(Table.FOLLOWS, title, end, reason, differs, write=payloads.follow(row, ref)))
-        where[int(row["id"])] = _Follow(row, ref, title, str(kind), None if end is End.CANNOT else found)
+        named = _named(row, ref)
+        lines.append(Line(Table.FOLLOWS, named, end, reason, differs, write=payloads.follow(row, ref)))
+        where[int(row["id"])] = _Follow(row, ref, named, str(kind), None if end is End.CANNOT else found)
     return lines, where
+
+
+def _named(row: Row, ref: MediaRef | None) -> str:
+    """Name a v0 follow in the report, as every screen does: its title, else its id at its provider.
+
+    Args:
+        row: The follow's row.
+        ref: Its ids, if it holds any.
+
+    Returns:
+        The name, never blank.
+    """
+    return str(row["title"] or "").strip() or (ref.name if ref is not None else f"#{row['id']}")
 
 
 def _requesters(where: Mapping[int, _Follow], target: V1Stores, owner: AccountId) -> list[Line]:
@@ -483,7 +497,7 @@ def _torrent_names(source: V0Data) -> dict[str, str]:
     Returns:
         Hash in lower case to the name.
     """
-    titles = {row["id"]: str(row["title"]) for row in source.follows}
+    titles = {row["id"]: _named(row, read_ref(row["media_ref_json"])[0]) for row in source.follows}
     names = {
         str(row["grabbed_hash"]).lower(): titles[row["followed_id"]]
         for row in source.wanted

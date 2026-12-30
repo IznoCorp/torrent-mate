@@ -80,7 +80,7 @@ class _Follows:
 
     def get(self, followed_id: int) -> SimpleNamespace | None:
         """Return the follow, as the store reads it."""
-        return SimpleNamespace(title="Followed Show") if followed_id == 74 else None
+        return SimpleNamespace(title="Followed Show", shown_title="Followed Show") if followed_id == 74 else None
 
 
 class _Bus:

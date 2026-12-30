@@ -70,6 +70,18 @@ removed, whatever went wrong, stays and is said (`step.clean.leave_out_failed`):
 A source a move left behind counts as filed without the files left out, once each of its other files is found in the
 library (`ingest._uncovered_by`).
 
+### An archive named as a sample
+
+An archive named or placed as a sample is not extracted: it is the clip its name says. It is the release itself only when
+nothing else can be, and is then extracted as any other (`process/extract.py`, `_is_the_release`): outside a `Sample/` or
+`Proof/` folder, every other file of its medium is one of its volumes, or a small file of a kind known to be no film
+(texts, links, images, NFO, checksums, subtitles). Any other kind, an unknown one, a file of 32 MiB or more, or a linked
+folder keeps it packed: a disc image or a split film beside it is the release.
+
+A run cut short is taken up again. What it brought out counts as no other film once the archive's own list proves it: a file
+put down by its size and its CRC32 (byte for byte at the extraction, for a set that gives none), one in the set's hidden
+landing by its place and a size no greater. A video the list does not prove is somebody's: the archive stays packed.
+
 ### Clean fast-skip
 
 `process/run.py` calls `_has_polluted_folders()` on the movie and show category folders of the staging area

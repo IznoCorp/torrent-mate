@@ -3769,13 +3769,20 @@
       },
       "FolderIdentity": {
         "additionalProperties": false,
-        "description": "``readFolderIdentity``'s answer: what is shown before a choice.\n\nAttributes:\n    kind: ``movie`` or ``show``.\n    title: The title its folder's name gives.\n    year: Its year, or ``None``.\n    folders: The folders that hold it.\n    seen: Their state, given back by ``correctFolderIdentity``.\n    candidates: What the providers offer for that title.\n    providers_answered: Whether they answered: ``False`` when they were asked and could not be heard, which is not\n        that they have none.",
+        "description": "``readFolderIdentity``'s answer: what is shown before a choice.\n\nAttributes:\n    kind: ``movie`` or ``show``.\n    title: The title its folder's name gives.\n    year: Its year, or ``None``.\n    folders: The folders that hold it.\n    seen: Their state, given back by ``correctFolderIdentity``.\n    candidates: What the providers offer for that title.\n    current: The medium the folders are filed as, by its number at each provider, whoever chose it.\n    providers_answered: Whether they answered: ``False`` when they were asked and could not be heard, which is not\n        that they have none.",
         "properties": {
           "candidates": {
             "items": {
               "$ref": "#/components/schemas/DecisionCandidateModel"
             },
             "title": "Candidates",
+            "type": "array"
+          },
+          "current": {
+            "items": {
+              "$ref": "#/components/schemas/HeldIdentityModel"
+            },
+            "title": "Current",
             "type": "array"
           },
           "folders": {
@@ -3824,6 +3831,7 @@
           "folders",
           "seen",
           "candidates",
+          "current",
           "providersAnswered"
         ],
         "title": "FolderIdentity",
@@ -14160,6 +14168,7 @@
           "step.dispatch.moved",
           "step.dispatch.merged",
           "step.dispatch.special_kept",
+          "step.dispatch.special_not_renamed",
           "step.dispatch.replaced",
           "step.dispatch.no_category",
           "step.dispatch.illegal_names",

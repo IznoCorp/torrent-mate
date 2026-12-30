@@ -61,7 +61,7 @@ def resolve_series_title(
     """
     # Determine the id to pass to the provider and the placeholder to use on failure.
     provider_id: int | str | None = media_ref.tvdb_id
-    placeholder = _placeholder(media_ref)
+    placeholder = media_ref.name
 
     if provider_id is not None:
         providers = registry.chain(TvDetailsProvider)  # type: ignore[type-abstract]
@@ -96,22 +96,6 @@ def resolve_series_title(
     if fallback_title:
         return fallback_title
     return placeholder
-
-
-def _placeholder(media_ref: MediaRef) -> str:
-    """Build a ``"<provider>:<id>"`` placeholder for a :class:`MediaRef`.
-
-    Args:
-        media_ref: Provider-ID key.
-
-    Returns:
-        E.g. ``"tvdb:81189"``, ``"tmdb:1234"``, or ``"imdb:tt0903747"``.
-    """
-    if media_ref.tvdb_id is not None:
-        return f"tvdb:{media_ref.tvdb_id}"
-    if media_ref.tmdb_id is not None:
-        return f"tmdb:{media_ref.tmdb_id}"
-    return f"imdb:{media_ref.imdb_id}"
 
 
 __all__ = ["resolve_series_title"]

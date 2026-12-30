@@ -41,6 +41,7 @@ from personalscraper.scraper._match_score import (
     shown,
     without_qualifier,
 )
+from personalscraper.scraper._other_titles import by_each_title, with_every_title
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.text_utils import media_processor
 
@@ -278,6 +279,26 @@ def _told_apart_by_seasons(
 
 
 def match_tvshow_tvdb_detailed(
+    tvdb_client: TVDBClient,
+    title: str,
+    year: int | None,
+    local_seasons: set[int] | None = None,
+) -> tuple[MatchResult | None, list[DecisionCandidate]]:
+    """Match a show at TVDB by its title; by each side of « X AKA Y » when the whole is no show's title.
+
+    Args:
+        tvdb_client: TVDBClient instance.
+        title: Show title from the local folder.
+        year: First air date year (None if not detected).
+        local_seasons: Season numbers observed in the folder's video files.
+
+    Returns:
+        ``(best match, candidates)``, as :func:`_match_tvdb_title` gives them.
+    """
+    return by_each_title(title, lambda one: _match_tvdb_title(tvdb_client, one, year, local_seasons))
+
+
+def _match_tvdb_title(
     tvdb_client: TVDBClient,
     title: str,
     year: int | None,
@@ -530,8 +551,39 @@ def match_tvshow_through_tmdb(
     Returns:
         ``(best match, candidates)``, from TVDB when it holds the show TMDB is certain of, else TMDB's own.
     """
+    return by_each_title(
+        title, lambda one: _match_title_through_tmdb(tvdb_client, tmdb_client, one, year, on_tvdb_error)
+    )
+
+
+def _match_title_through_tmdb(
+    tvdb_client: TVDBClient | None,
+    tmdb_client: TMDBClient,
+    title: str,
+    year: int | None,
+    on_tvdb_error: Callable[[Exception], None] | None = None,
+) -> tuple[MatchResult | None, list[DecisionCandidate]]:
+    """Match one title as :func:`match_tvshow_through_tmdb` does.
+
+    Args:
+        tvdb_client: TVDBClient instance, ``None`` when TVDB cannot be asked.
+        tmdb_client: TMDBClient instance.
+        title: The title.
+        year: First air date year (None if not detected).
+        on_tvdb_error: Told the failure when TVDB does not answer.
+
+    Returns:
+        ``(best match, candidates)``.
+    """
     results = _tv_tmdb_candidates(tmdb_client.search_tv, title, year)
     match, candidates = _match_tvshow_tmdb_detailed(tmdb_client, title, year, results)
+    if match is not None and not is_certain(match):
+        # A search shows two titles of a show: the likeliest one is asked for the others, once.
+        results = [
+            (query, with_every_title(tmdb_client, "tv", r) if r.provider_id == str(match.api_id) else r)
+            for query, r in results
+        ]
+        match, candidates = _match_tvshow_tmdb_detailed(tmdb_client, title, year, results)
     alone = len([c for c in candidates if c.score >= HIGH_CONFIDENCE]) == 1
     if tvdb_client is None or match is None or not is_certain(match) or not alone:
         return match, candidates

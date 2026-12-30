@@ -185,7 +185,7 @@ The interface runs the maintenance commands as **actions**: the same commands as
 
 ### The catalogue
 
-`app/maintenance/actions.py` builds v1's catalogue (32 actions) from the shared registry (`app/maintenance/registry.py`,
+`app/maintenance/actions.py` builds v1's catalogue (33 actions) from the shared registry (`app/maintenance/registry.py`,
 one `MaintenanceAction` per `library-*` command) less the actions with a mandatory option, which no request carries, plus
 two acquisition commands (`acquisition-follow-duplicates`, `acquisition-follows-reproject`). An entry carries:
 
@@ -198,7 +198,8 @@ two acquisition commands (`acquisition-follow-duplicates`, `acquisition-follows-
 actions are `library-clean`, `library-validate`, `library-rescrape`, `library-fix-nfo`,
 `library-dedup-titles`, `library-keep-best-copy`, `library-remove-phantom-rows`, `library-merge-duplicate-items` and
 `library-retire-ghost-items`. `library-fix-orphan-files` is a write: its two purge flags are the command line's alone
-(no option is served), so the run the interface asks for re-links rows and deletes none. An entry carries no wording: the interface words the id.
+(no option is served), so the run the interface asks for re-links rows and deletes none. `library-name-subtitles` is a write too: it renames
+subtitles, and deletes none. An entry carries no wording: the interface words the id.
 
 ### Asking
 
@@ -358,8 +359,8 @@ asked; it renames the episodes of a show owed its titles, which no other rescrap
 by its size and date. One never seen is judged by its two ends (128 bytes) and read whole only when they do not settle it; one
 that changed is read whole.
 
-**An open sheet** is read again when a trailer comes (`TrailerDownloaded`, relayed without its fields). A try that gave nothing
-says nothing on the stream: the new date shows at the next read.
+**An open sheet** is read again when a trailer comes (`TrailerDownloaded`) and after each try, whatever it gave (`OwedTried`),
+both relayed without their fields: the image that came shows, or the date of the next try.
 
 The images (`images.py`): one kind a part (poster, landscape, seasons' posters, episodes' images), over the reading the
 sheet shows (`scraper/lacks.py`) and the scraper's own repair (`scraper/missing_images.py`). An image of the video that

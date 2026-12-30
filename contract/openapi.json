@@ -12600,6 +12600,13 @@
               "$ref": "#/components/schemas/DecisionCandidate"
             }
           },
+          "current": {
+            "type": "array",
+            "description": "the medium its folders are filed as, by its number at each provider, whoever chose it; empty when their sheets name none",
+            "items": {
+              "$ref": "#/components/schemas/HeldIdentity"
+            }
+          },
           "providersAnswered": {
             "type": "boolean",
             "description": "false when the providers were asked and could not be heard: that no candidate is offered then does not say that they have none"
@@ -12612,6 +12619,7 @@
           "folders",
           "seen",
           "candidates",
+          "current",
           "providersAnswered"
         ]
       },
@@ -20806,6 +20814,7 @@
           "step.dispatch.moved",
           "step.dispatch.merged",
           "step.dispatch.special_kept",
+          "step.dispatch.special_not_renamed",
           "step.dispatch.replaced",
           "step.dispatch.no_category",
           "step.dispatch.illegal_names",

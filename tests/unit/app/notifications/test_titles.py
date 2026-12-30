@@ -11,7 +11,9 @@ import pytest
 
 from personalscraper.acquire.domain import FollowedSeries, SeedObligation
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.app.composition import _follow_titles
 from personalscraper.app.notifications.titles import medium_title
+from personalscraper.commands.acquisition_queue import _matching
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 
@@ -101,6 +103,38 @@ def test_a_followed_grab_is_named_by_its_follow(
     )
 
     assert _title(config) == expected
+
+
+@pytest.mark.parametrize(
+    ("original", "expected"), [(None, "tvdb:81189 S01E02"), ("Harbour Lights", "Harbour Lights S01E02")]
+)
+def test_a_follow_with_no_title_is_never_an_episode_number_alone(
+    config: AcquireConfig, store: ConcreteAcquireStore, original: str | None, expected: str
+) -> None:
+    """The push said « S01E02 » and nothing of the show: an old follow holds no title."""
+    followed_id = store.follow.add(
+        FollowedSeries(media_ref=MediaRef(tvdb_id=81189), title="", original_title=original, added_at=1)
+    )
+    store.provenance.upsert_grab(
+        _HASH, followed_id=followed_id, media_ref=None, kind="episode", grabbed_at=1, season=1, episode=2
+    )
+
+    assert _title(config) == expected
+
+
+@pytest.mark.parametrize(("original", "expected"), [(None, "tvdb:81189"), ("Harbour Lights", "Harbour Lights")])
+def test_a_run_and_a_hand_command_name_a_follow_with_no_title(
+    config: AcquireConfig, store: ConcreteAcquireStore, original: str | None, expected: str
+) -> None:
+    """A run's « lancé pour » said nothing of it, and ``--series`` did not find it by the name shown."""
+    followed_id = store.follow.add(
+        FollowedSeries(media_ref=MediaRef(tvdb_id=81189), title="", original_title=original, added_at=1)
+    )
+    follow = store.follow.get(followed_id)
+    assert follow is not None
+
+    assert _follow_titles(SimpleNamespace(acquire=config), frozenset({followed_id})) == {followed_id: expected}  # type: ignore[arg-type]
+    assert _matching([follow], expected.lower()) == [follow]
 
 
 def test_a_grab_with_no_follow_is_named_by_its_release(config: AcquireConfig, store: ConcreteAcquireStore) -> None:

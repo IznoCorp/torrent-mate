@@ -420,6 +420,14 @@ class TestReads:
         assert view.requesters[0].name == "Owner"
         assert (view.own_quality, view.own_paused) == (None, False)
 
+    def test_a_follow_with_no_title_is_never_a_blank_card(self, world: FollowWorld) -> None:
+        """An old follow holds no title: its card names it by its id, never by nothing."""
+        world.legacy_follow(MediaRef(tvdb_id=2), title="")
+
+        (view,) = world.follows.read_follows(actor(DAVE))
+
+        assert view.title == "tvdb:2"
+
     def test_the_answer_carries_the_cards_facts(self, world: FollowWorld) -> None:
         """Counts, next air date, searches and the reader's own settings come from the stores."""
         row = _create(world, ALICE)

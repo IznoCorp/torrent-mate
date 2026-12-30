@@ -370,3 +370,99 @@ def test_a_file_that_did_not_reach_its_place_keeps_the_archive(tmp_path: Path, m
 
     assert _clean(tmp_path) == [StepReasonCode.CLEAN_EXTRACT_INCOMPLETE]
     assert _held(folder) == {"pack.rar": CRC32}
+
+
+#: What a run cut short may leave of a film packed in « sample.rar ».
+_CUT = {
+    "half-written": {".extracting-sample/Show.S01E02.mkv": E02[:100]},
+    "whole-in-its-landing": {".extracting-sample/Show.S01E02.mkv": E02},
+    "two-landings": {".extracting-sample/Show.S01E02.mkv": b"s", ".extracting-sample~2/Show.S01E03.mkv": E03},
+    "half-placed": {"Show.S01E02.mkv": E02, ".extracting-sample/Show.S01E03.mkv": E03[:1]},
+    "all-placed": {"Show.S01E02.mkv": E02, "Show.S01E03.mkv": E03},
+}
+
+
+@pytest.mark.parametrize("archive", [CRC32, BLAKE2], ids=["crc32", "blake2"])
+@pytest.mark.parametrize("left", _CUT.values(), ids=_CUT.keys())
+@pytest.mark.parametrize("name", ["sample.rar", "pack.rar"])
+def test_a_release_packed_as_a_sample_is_taken_again_as_any_other(
+    tmp_path: Path, archive: bytes, left: dict[str, bytes], name: str
+) -> None:
+    """What the run cut short had brought out counted as another film: the archive stayed packed for ever."""
+    named = {one.replace("extracting-sample", f"extracting-{name[:-4]}"): held for one, held in left.items()}
+    folder = _files(tmp_path / "Show (2020)", {name: archive, **named})
+
+    assert _clean(tmp_path) == [StepReasonCode.CLEAN_EXTRACTED]
+    assert _held(folder) == {"Show.S01E02.mkv": E02, "Show.S01E03.mkv": E03}
+
+
+@pytest.mark.parametrize("archive", [CRC32, BLAKE2], ids=["crc32", "blake2"])
+@pytest.mark.parametrize(
+    "own",
+    [
+        {"Film.mkv": b"a person's"},
+        {"Film.mkv": b"x" * len(E02)},
+        {"Show.S01E02.mkv": E02 + b"longer"},
+        {"Show.S01E02.mkv": E02[:100]},
+        {"Show.S01E02.mkv": E02, "Film.mkv": b"a person's"},
+        {".extracting-sample/Show.S01E02.mkv": E02, "Film.mkv": b"a person's"},
+        {".extracting-sample/Film.mkv": b"a person's"},
+        {".extracting-sample/Show.S01E02.mkv": E02 + b"longer"},
+        {".extracting-other/Show.S01E02.mkv": E02[:100]},
+    ],
+    ids=[
+        "another",
+        "another-of-its-size",
+        "its-name-longer",
+        "its-name-shorter",
+        "beside-the-product",
+        "beside-a-landing",
+        "unlisted-in-the-landing",
+        "too-long-in-the-landing",
+        "another-set-s-landing",
+    ],
+)
+def test_a_persons_video_is_never_taken_for_what_a_sample_archive_held(
+    tmp_path: Path, archive: bytes, own: dict[str, bytes]
+) -> None:
+    """What the archive's own list does not prove is another film: the sample stays packed, and nothing moves."""
+    before = {"sample.rar": archive, **own}
+    folder = _files(tmp_path / "Show (2020)", before)
+
+    assert _clean(tmp_path) == []
+    assert _held(folder) == before
+
+
+@pytest.mark.parametrize("archive", [CRC32, BLAKE2], ids=["crc32", "blake2"])
+def test_a_video_of_the_name_and_the_size_of_a_member_is_kept_with_the_sample(tmp_path: Path, archive: bytes) -> None:
+    """Same name, same size, another content: with no CRC32 the extraction itself compares them, and refuses."""
+    before = {"sample.rar": archive, "Show.S01E02.mkv": b"x" * len(E02)}
+    folder = _files(tmp_path / "Show (2020)", before)
+
+    assert _clean(tmp_path) == ([] if archive is CRC32 else [StepReasonCode.CLEAN_EXTRACT_FAILED])
+    assert _held(folder) == before
+
+
+def test_a_damaged_sample_archive_says_so_beside_its_landing_alone(tmp_path: Path) -> None:
+    """Damaged since, it accounts for no file put down; its own landing left, it is refused as any other, and said."""
+    damaged = damaged_at(CRC32, "Show.S01E03.mkv")
+    landed = {"sample.rar": damaged, ".extracting-sample/Show.S01E02.mkv": E02}
+    folder = _files(tmp_path / "Show (2020)", landed)
+    assert _clean(tmp_path) == [StepReasonCode.CLEAN_EXTRACT_FAILED]
+    assert _held(folder) == landed
+
+    _files(folder, {"Show.S01E02.mkv": E02})
+    assert _clean(tmp_path) == []
+
+
+def test_a_sample_that_came_out_of_an_archive_is_judged_in_its_whole_medium(tmp_path: Path) -> None:
+    """Alone in the folder it came out in, beside the film all the same: it stays packed."""
+    held = {
+        "extras.rar": {"clip-sample.rar": b"clip", "film.srt": b"subtitle"},
+        "clip-sample.rar": {"clip.mkv": b"clip"},
+    }
+    film = _files(tmp_path / "Film (2020)", {"film.mkv": b"film", "Extras/extras.rar": b"set"})
+
+    _extract(tmp_path, rar_reader(held))
+
+    assert _held(film) == {"film.mkv": b"film", "Extras/clip-sample.rar": b"clip", "Extras/film.srt": b"subtitle"}

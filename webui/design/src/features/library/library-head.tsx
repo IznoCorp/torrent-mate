@@ -87,6 +87,22 @@ function RecentFilterPill({ category }: { category: LibraryCategory | undefined 
   return <FilterPill category={category} count={category && rows && categoryCount(category, "rec", [], rows, String(state.q ?? ""))} />;
 }
 
+/**
+ * The filter pill on « Médias »: the category's own count, and under a search what the list shows of it.
+ *
+ * The search is the server's, so its figure is the listing's own answer (the same key, the same cached read).
+ *
+ * @param props.category The category in force.
+ * @returns The pill.
+ */
+function MediaFilterPill({ category }: { category: LibraryCategory | undefined }): ReactElement {
+  const state = useUiState();
+  const order = listingOrder(state);
+  const listing = useLibraryListing(String(state.q ?? ""), String(state.libCat ?? ""), order.sort, order.reversed);
+  const searched = String(state.q ?? "").trim() !== "";
+  return <FilterPill category={category} count={searched ? listing.data?.pages[0]?.total : category?.count} />;
+}
+
 export function LibraryHead(): ReactElement {
   const state = useUiState();
   const { t } = useTranslation();
@@ -102,8 +118,6 @@ export function LibraryHead(): ReactElement {
   ];
   const category = CATS.find((entry) => entry.id === state.libCat);
   const lens = String(state.libLens);
-  // THE SAME FOR « Incomplets »: its pill counts the lens' rows, so it waits for them.
-  const counted = lens !== "inc" || incomplete !== undefined;
   return (
     <>
       <Tabs tabs={lenses} selected={String(state.libLens)} attribute="data-lens" />
@@ -181,8 +195,11 @@ export function LibraryHead(): ReactElement {
           <div className={pillScroll()} data-part="pill/list">
             {state.libLens === "rec" ? (
               <RecentFilterPill category={category} />
+            ) : lens === "inc" ? (
+              // IT WAITS FOR THE LENS' ROWS, which it counts.
+              <FilterPill category={category} count={category && incomplete && categoryCount(category, lens, incomplete, [], String(state.q ?? ""))} />
             ) : (
-              <FilterPill category={category} count={category && counted ? categoryCount(category, lens, incomplete ?? [], [], String(state.q ?? "")) : undefined} />
+              <MediaFilterPill category={category} />
             )}
             {/* THE SORT WHERE IT SORTED: « Médias », as the count line's control
                 did — the six ways of `sorting.ts`, the one in force said. */}
