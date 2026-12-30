@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.core.destruction_port import DestructionPort
 
-__all__ = ["TITLE_UNREAD", "ProvidersAsked", "repair_missing_image", "repair_poster_language"]
+__all__ = ["TITLE_UNREAD", "NotFiledYet", "ProvidersAsked", "repair_missing_image", "repair_poster_language"]
 
 #: The class a reason bears when a special may be the one listed, but its title was not read in the reader's language.
 TITLE_UNREAD: Final = "TitleUnread"
@@ -75,6 +75,10 @@ class ProvidersAsked:
         return said
 
 
+class NotFiledYet(FolderBusy):
+    """What was noted of a medium is not in its folder yet: its filing is waited for."""
+
+
 def repair_poster_language(
     folder: Path,
     noted: Mapping[str, tuple[str, int | None]],
@@ -99,8 +103,8 @@ def repair_poster_language(
 
     Raises:
         SandboxGuardError: In a sandbox, the folder is outside its own places.
-        FolderBusy: ``holding`` could not take the folder, or none of the posters is filed yet: the scrape noted them
-            before.
+        FolderBusy: ``holding`` could not take the folder.
+        NotFiledYet: None of the posters is filed yet: the scrape noted them before.
         OSError: The disk or the journal refused: what was there stays.
         Exception: The medium's own provider did not answer; each client raises its own classes.
     """
@@ -121,7 +125,7 @@ def repair_poster_language(
     )
     there, waiting = artwork.noted_posters(folder, noted)
     if waiting and not there:
-        raise FolderBusy("the posters noted are not filed yet")
+        raise NotFiledYet("the posters noted are not filed yet")
     if not there:
         return [], {}
     return artwork.give_own_language(

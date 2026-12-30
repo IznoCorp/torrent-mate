@@ -64,7 +64,7 @@ log = get_logger("app.owed")
 
 #: How often the whole library is looked at; what was just filed is looked at by every pass.
 _LOOK_EVERY_S: Final = DAY_S
-#: How long what a filing noted waits for its medium to be in the library.
+#: How long what a filing noted waits for its medium, or for the episodes it noted, to be in the library.
 _FILED_WITHIN_S: Final = 7 * DAY_S
 #: How long a refused lane stays closed, by the refusals in a row.
 _LANE_WAITS_S: Final = (HOUR_S, 3 * HOUR_S, 6 * HOUR_S, 12 * HOUR_S, DAY_S)
@@ -458,7 +458,7 @@ class OwedWork:
                 self._sleep(kind.pause_s)
             attempt = self._try(kind, medium)
             log.info("owed.tried", medium=row.medium, kind=row.kind, outcome=attempt.outcome, detail=attempt.detail)
-            if attempt.outcome is Outcome.BUSY:
+            if self._given_up(row, attempt) or attempt.outcome is Outcome.BUSY:
                 continue
             tried += 1
             if attempt.outcome is not Outcome.BLOCKED:
@@ -472,6 +472,21 @@ class OwedWork:
             self._settle(kind, row, attempt)
             if attempt.outcome is Outcome.REFUSED:
                 return
+
+    def _given_up(self, row: OwedRow, attempt: Attempt) -> bool:
+        """Forget what is owed to files that were never filed.
+
+        Args:
+            row: What is owed.
+            attempt: What a try gave.
+
+        Returns:
+            Whether it was: a filing is waited for no longer than this.
+        """
+        if not attempt.unfiled or self._clock() - row.since <= _FILED_WITHIN_S:
+            return False
+        self._owed.forget(row.medium, row.kind)
+        return True
 
     def _due(
         self, kind: OwedKind, row: OwedRow, reader: LibraryReader, media: _Media, full: Collection[Path]
