@@ -184,7 +184,7 @@ class TestDeduceAudioProfile:
         ]
         assert deduce_audio_profile(tracks, []) == "multi"
 
-    @pytest.mark.parametrize("tag", ["fr", "fre", "fra", "fr-FR", "fr-CA"])
+    @pytest.mark.parametrize("tag", ["fr", "fre", "fra", "fr-FR", "fr-CA", "Français"])
     def test_every_spelling_of_french_is_french(self, tag: str) -> None:
         """French is read whichever way the file writes it, and two spellings are one language."""
         assert deduce_audio_profile([{"language": tag}], []) == "vf"
