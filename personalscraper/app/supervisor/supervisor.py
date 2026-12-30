@@ -94,6 +94,7 @@ from personalscraper.app.supervisor.launcher import (
     NOT_RUN_EXIT,
     PAUSED_EXIT,
     QUOTA_SPENT_EXIT,
+    SETTINGS_EXIT,
     WorkerLauncher,
 )
 from personalscraper.app.supervisor.model import (
@@ -121,6 +122,7 @@ from personalscraper.lock import (
 )
 from personalscraper.logger import get_logger
 from personalscraper.pipeline_history import PipelineRunWriter
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.api.torrent._contracts import TorrentLister
@@ -158,7 +160,9 @@ MAX_UNREADABLE_ROW_READS: Final = 30
 MAX_CONSECUTIVE_TICK_FAILURES: Final = 30
 
 #: Attempts to start a request's worker that fail for a transient cause before it is abandoned
-#: (about ten seconds of admission ticks: an fd or memory shortage that lasts longer is not brief).
+#: (about ten seconds of admission ticks: an fd or memory shortage that lasts longer is not brief). As many for a
+#: tunnel whose worker starts and ends before its work, before the tunnel is blocked by hand with its reason: a
+#: settings file read while it is written passes, a broken one does not.
 MAX_WORKER_START_ATTEMPTS: Final = 5
 
 #: How many requests of the jobs lane run at once: a long index never delays the hourly passes.
@@ -463,6 +467,7 @@ class Supervisor:
         self._held_logged = False
         self._seen: set[str] = set()
         self._start_failures: dict[str, int] = {}
+        self._failed_starts: dict[str, int] = {}
         self._unreadable_reads: dict[str, int] = {}
         self._child_outlives_logged: set[str] = set()
         self._next_orphan_sweep = 0.0
@@ -929,6 +934,7 @@ class Supervisor:
                 self._requeue_nothing_ran(request, code)
                 or self._judged_by_child(request, code, now)
                 or self._judged_act(request, code, now)
+                or self._judged_not_started(request, code, now)
             ):
                 continue
             if code == NOT_RUN_EXIT and request.kind is RunKind.TUNNEL:
@@ -1102,6 +1108,78 @@ class Supervisor:
         request.back_to_queue(WaitReason.BEHIND_RUN)
         if self._store.runs.save(request):
             log.info("supervisor.tunnel_interrupted_requeued", uid=request.uid, tunnel_id=request.tunnel_job.tunnel_id)
+
+    def _judged_not_started(self, request: RunRequest, code: int | None, now: float) -> bool:
+        """Judge a tunnel's worker that ended by itself and left the tunnel on its way: it never did its work.
+
+        A worker that climbed leaves its tunnel done, waiting, closed or blocked, and says a lock or a pause by an exit
+        code of its own. Put back in the queue :data:`MAX_WORKER_START_ATTEMPTS` times at most, counted by request; then
+        the tunnel is blocked by hand with its reason. Never settled over a tunnel on its way: nothing would start it.
+
+        Args:
+            request: The running request.
+            code: Its worker's exit code, if one was read.
+            now: The tick's epoch.
+
+        Returns:
+            Whether it was judged here; ``False`` for any other end of a worker.
+        """
+        if code is None or code <= 0 or code in (NOT_RUN_EXIT, PAUSED_EXIT, KILLED_EXIT):
+            return False
+        if not self._tunnel_left_on_its_way(request):
+            return False
+        attempt = self._failed_starts.get(request.uid, 0) + 1
+        log.error(
+            "supervisor.tunnel_worker_failed",
+            uid=request.uid,
+            tunnel_id=request.tunnel_job.tunnel_id,
+            exit_code=code,
+            attempt=attempt,
+        )
+        if attempt < MAX_WORKER_START_ATTEMPTS:
+            request.back_to_queue(WaitReason.WORKER_START_FAILED)
+            if self._store.runs.save(request):
+                self._failed_starts[request.uid] = attempt
+            return True
+        if self._block_not_started(request, attempt, unread=code == SETTINGS_EXIT):
+            self._failed_starts.pop(request.uid, None)
+            self._settle(request, _settlement_of(code), now, exit_code=code)
+        return True
+
+    def _block_not_started(self, request: RunRequest, attempts: int, *, unread: bool) -> bool:
+        """Block by hand the tunnel of a request whose worker never did its work.
+
+        Args:
+            request: The request.
+            attempts: How many times it was started.
+            unread: Whether its worker said that the settings could not be read.
+
+        Returns:
+            Whether the tunnel is on its way no more; ``False`` when its lock is held: the next tick tries again.
+        """
+        from personalscraper.app.supervisor import hold  # noqa: PLC0415 — idem :meth:`from_services`
+        from personalscraper.app.tunnels.filed_index import owe_again  # noqa: PLC0415 — idem
+        from personalscraper.app.tunnels.steps import TunnelRunContext, block_failed_execution  # noqa: PLC0415
+
+        read_writer = hold.reader(self._store)
+        context = TunnelRunContext(
+            tunnels=self._store.tunnels,
+            kernels={},
+            data_dir=self._config.paths.data_dir,
+            event_bus=self._bus,
+            clock=self._clock,
+            owe_filed=partial(owe_again, self._config),
+            writer_running=lambda: hold.excludes(read_writer()),
+        )
+        job = request.tunnel_job
+        block_failed_execution(
+            TunnelId(job.tunnel_id),
+            context,
+            action=job.action,
+            error=RuntimeError(f"the worker ended before its work, {attempts} times in a row"),
+            reason=StepReason(StepReasonCode.SETTINGS_UNREAD if unread else StepReasonCode.NOT_STARTED, {}),
+        )
+        return not self._tunnel_left_on_its_way(request)
 
     def _settle_gone_tunnel(self, request: RunRequest, now: float) -> None:
         """Settle a tunnel request whose worker is gone, from its tunnel's state (a tunnel writes no run row).
@@ -1294,6 +1372,7 @@ class Supervisor:
         live = {request.uid for request in queued} | {request.uid for request in self._store.runs.running()}
         self._seen &= live
         self._start_failures = {uid: count for uid, count in self._start_failures.items() if uid in live}
+        self._failed_starts = {uid: count for uid, count in self._failed_starts.items() if uid in live}
         self._unreadable_reads = {uid: count for uid, count in self._unreadable_reads.items() if uid in live}
         self._child_outlives_logged &= live
 
@@ -1534,6 +1613,8 @@ class Supervisor:
             self._store.runs.save(request)
             return
         self._start_failures.pop(request.uid, None)
+        if self._tunnel_left_on_its_way(request):
+            self._block_not_started(request, attempt, unread=False)
         request.abandon(now)
         self._save_settled(request, Settlement.ABANDONED, now, exit_code=None)
 
