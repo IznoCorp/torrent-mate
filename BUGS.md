@@ -61,6 +61,11 @@ Nothing is lost by it: it comes late, or shows nowhere.
   event sent by the retry after each try, with the medium's id and the kind, its line in `http_v1/event_rights.py` and one
   rule in `features/media/live.ts`.
 
+- The title search misses a film TMDB does not return under the words typed, when it returns a lesser one called so:
+  « les intouchables » gives a namesake and not « Intouchables », « le problème à trois corps » the Chinese show and not
+  « Le Problème à 3 corps ». A provider that lists one show twice, each entry with a text, shows it twice, which is
+  rare (2026-12-30).
+
 ## 6. Not defects: not built
 
 Listed in `IMPLEMENTATION.md` § 5, with what the operator asked and is still owed.

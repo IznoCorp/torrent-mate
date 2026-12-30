@@ -288,9 +288,10 @@ class TestSearch:
         service = _service(tmdb, _Tvdb())
 
         first = service.search(_ACTOR, "dune-cache", "movie", limit=20, offset=0)
+        asked = tmdb.movie_calls
         second = service.search(_ACTOR, "dune-cache", "movie", limit=20, offset=20)
 
-        assert tmdb.movie_calls == 1, "the second page called the provider again"
+        assert tmdb.movie_calls == asked, "the second page called the provider again"
         assert first.total == second.total == 40
         assert {r.provider_id for r in first.results} & {r.provider_id for r in second.results} == set()
 
@@ -550,6 +551,10 @@ class _Held:
     def owned_pairs(self, media_ref: MediaRef) -> set[tuple[int, int]]:
         held = media_ref.tmdb_id in self.shows or media_ref.tvdb_id in self.shows
         return {(1, 1)} if held else set()
+
+    def shows_of(self, year: int) -> list[object]:
+        """Every show is known by its ids here."""
+        return []
 
     def close(self) -> None:
         pass
