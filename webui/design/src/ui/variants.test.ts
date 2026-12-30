@@ -151,7 +151,9 @@ describe("the card strip counts its cells", () => {
   it("knows a waiting cell and an aside cell, each in a tone of the scale", () => {
     const waiting = stripDot({ state: "waiting" });
     const aside = stripDot({ state: "aside" });
-    expect(waiting).toContain("bg-waiting");
+    // THE RUNNING STEP'S COLOUR: pink is kept for a step that asks somebody something, and red for a block.
+    expect(waiting).toContain("bg-primary");
+    expect(stripDot({ state: "asks" })).toContain("bg-waiting");
     expect(aside).toContain("bg-neutral-signal");
     for (const drawn of [waiting, aside, stripStep({ state: "waiting" }), stripStep({ state: "aside" })]) {
       expect(drawn).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(|oklch\(/i);

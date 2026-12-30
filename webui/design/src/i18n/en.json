@@ -61,6 +61,7 @@
     "catalogueEpisodes_other": "{{count}} episodes",
     "heldEpisodes_one": "{{count}} episode in the library",
     "heldEpisodes_other": "{{count}} episodes in the library",
+    "onItsWay": "{{count}} on the way",
     "missing": "missing",
     "missingPlural": "missing",
     "film": "Movie",
@@ -1114,6 +1115,7 @@
       "seasons": "Seasons",
       "airedEpisodes": "Aired episodes",
       "ownedPlural": "Owned",
+      "onItsWay": "On the way",
       "apart": "Off-catalogue or undated",
       "uncountedVideos": {
         "label": "Videos not counted",
@@ -1157,6 +1159,7 @@
       "seasonWaitingOnPipeline": "Queued — pipeline running",
       "seasonRequested": "Requested",
       "seasonOnItsWay": "On its way",
+      "seasonStopped": "Stopped",
       "episodeState": {
         "in_library": "In the library",
         "to_grab": "To grab",
@@ -5758,7 +5761,6 @@
     "airedOn": "Aired on {{date}}"
   },
   "access": {
-    "reservedTag": "Reserved",
     "reservedTitle": "{{page}} — reserved.",
     "reservedBody": "This account is not allowed to {{right}}.",
     "rights": {

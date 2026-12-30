@@ -1727,8 +1727,8 @@ class StagedMedia:
             own = self._own(folder, mine)
             if own is None:
                 return Contents(title, Copies.UNKNOWN, None, staying=())
-            videos, unsure = own
-            going = self._sized(folder, videos)
+            sure, unsure = own
+            going = self._sized(folder, sure)
             # NAMED TO WHO SEES THEM ALL: one of them may be another account's.
             return Contents(
                 label_of(title, [one.name for one in going]),

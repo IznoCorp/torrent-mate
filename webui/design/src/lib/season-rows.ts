@@ -40,6 +40,8 @@ export type SeasonsAnswer = {
   heldAired: Record<string, number | null>;
   /** The numbers of each season's aired episodes the library does not hold, ascending, keyed by season number. */
   missing: Record<string, number[]>;
+  /** Of those, the numbers something brings, keyed by season number; a season with none is absent. */
+  onItsWay?: Record<string, number[]>;
 };
 
 /**
@@ -79,6 +81,7 @@ export function seasonsQuery(provider: string, identifier: string, kind?: MediaK
         tally: (answered.tally ?? null) as SeasonsAnswer["tally"],
         heldAired: (answered.heldAired ?? {}) as SeasonsAnswer["heldAired"],
         missing: (answered.missing ?? {}) as SeasonsAnswer["missing"],
+        onItsWay: (answered.onItsWay ?? {}) as SeasonsAnswer["onItsWay"],
       };
     },
   };
@@ -284,4 +287,33 @@ export function completenessHeld(answer: FollowCompleteness | undefined): [numbe
   return answer.seasons
     .filter((season) => season.season !== SPECIALS_SEASON)
     .map((season) => [season.season, season.total, Math.min(season.owned, season.total)]);
+}
+
+/**
+ * How many episodes of each season something brings, from the read its counts come from.
+ *
+ * THE COUNTS AND WHAT COMES ARE ONE ANSWER'S: a follow's completeness for a followed show, the seasons read for the
+ * rest. Crossed from two reads of two moments, an episode would be held and on its way, or neither.
+ *
+ * @param completeness What the follow's completeness answered; undefined for a show nobody follows.
+ * @param held What the seasons read answered.
+ * @returns The count, keyed by season number; a season with none is absent.
+ */
+export function comingBySeason(
+  completeness: FollowCompleteness | undefined, held: SeasonsAnswer | undefined,
+): Record<number, number> {
+  const counts = completeness !== undefined
+    ? completeness.seasons.map((one) => [one.season, one.onItsWay ?? 0] as const)
+    : Object.entries(held?.onItsWay ?? {}).map(([season, numbers]) => [Number(season), numbers.length] as const);
+  return Object.fromEntries(counts.filter(([season, count]) => season !== SPECIALS_SEASON && count > 0));
+}
+
+/**
+ * How many episodes of a show something brings.
+ *
+ * @param coming What `comingBySeason` answered.
+ * @returns The total.
+ */
+export function comingInAll(coming: Record<number, number>): number {
+  return Object.values(coming).reduce((sum, count) => sum + count, 0);
 }

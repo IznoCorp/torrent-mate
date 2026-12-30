@@ -2,7 +2,7 @@
 //
 // The map is domain knowledge and lives with the domain (invariant 10,
 // D-L10-1). `app/live-updates.ts` names this feature and nothing more.
-import { LIBRARY_EVERY_MS, type LiveRule } from "../../lib/live-rule";
+import { FIGURES_EVERY_MS, LIBRARY_EVERY_MS, type LiveRule } from "../../lib/live-rule";
 
 /** The listing. Its query, category, sort and reversal follow in the key. */
 const ITEMS_KEY = ["/api/v1/library/items"];
@@ -21,8 +21,17 @@ const SAME_ID_KEY = ["/api/v1/library/duplicates"];
 /** What a server event refreshes on the library. */
 export const libraryLiveRules: readonly LiveRule[] = [
   {
+    types: ["GrabSucceeded", "GrabFailed", "GrabReswitched", "TorrentRemoved", "TunnelQueued", "TunnelProgressed",
+            "TunnelClosed", "TunnelDone", "LibraryScanCompleted", "LibraryEpisodesCorrected", "BackfillCompleted"],
+    keys: [INCOMPLETE_KEY],
+    everyMs: FIGURES_EVERY_MS,
+    because:
+      "an incomplete show says what it holds, what is on its way and, by their absence, what it misses: the follows' "
+      + "own figures, read at the same events so the two lists never say two counts",
+  },
+  {
     types: ["LibraryScanCompleted", "LibraryEpisodesCorrected", "BackfillCompleted"],
-    keys: [ITEMS_KEY, INDEX_KEY, CATEGORIES_KEY, INCOMPLETE_KEY, MEMBERSHIP_KEY, SAME_ID_KEY],
+    keys: [ITEMS_KEY, INDEX_KEY, CATEGORIES_KEY, MEMBERSHIP_KEY, SAME_ID_KEY],
     everyMs: LIBRARY_EVERY_MS,
     because:
       "the index holds something new: a scan ended, a medium was filed, corrected into another, given its images, "

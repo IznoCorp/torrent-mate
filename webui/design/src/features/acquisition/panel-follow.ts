@@ -23,7 +23,8 @@ import { membershipByRefQuery, membershipQuery, refOfKey } from "../../lib/membe
 import { askFor, sharedQueryClient } from "../../lib/query-client";
 import { currentQueueQuery, currentStagingQuery, heldCardWhere, queueKey, servedCardWhere } from "../../lib/queue";
 import { panel } from "../../lib/shell-doors";
-import { completenessQuery, seasonsQuery } from "../../lib/season-rows";
+import { comingBySeason, comingInAll, completenessQuery, seasonsQuery, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
+import { onItsWaySaid } from "../../lib/season-standing";
 import { catalogueWords, mediaSheetQuery } from "../../lib/media-sheet";
 import { followKeyOf, isOfMedium } from "../../lib/follow-key";
 import type { QueueCard } from "../../lib/engine-queue";
@@ -200,6 +201,57 @@ function pendingSeasons(target: MediumTarget): { queryKey: readonly unknown[]; q
   return asked?.data === undefined && asked?.status !== "error" ? sheet : null;
 }
 
+/** What the reads of a follow are addressed by. */
+type Followed = { title: string; kind?: string; ids?: Record<string, string | number> | null };
+
+/**
+ * What a medium's panel draws beyond its declared needs, known once its follow or its card landed: its seasons, and a
+ * follow's completeness. The host reads each again once an event made it stale (`alsoReads`).
+ *
+ * @param target What the panel is about; null while nothing says it.
+ * @param cache What the query cache holds.
+ * @returns The reads; none of a film, of a medium with no identity, nor the completeness of a follow taken away.
+ */
+function seasonReads(target: MediumTarget | null, cache: PanelCache): PanelNeed[] {
+  if (target === null) return [];
+  const followed = cache.held<Follow[]>(followsQuery().queryKey) ?? [];
+  const follow = followOf(target, followed);
+  const key = follow === undefined ? null : followKeyOf(follow);
+  return readsOf(target, followed.some((one) => key !== null && followKeyOf(one) === key) ? follow : undefined);
+}
+
+/**
+ * The seasons read of a medium, then its completeness when it is followed.
+ *
+ * @param target What the panel is about.
+ * @param follow The follow that watches it, if one does.
+ * @returns The reads; none of a film, nor of a medium with no identity.
+ */
+function readsOf(target: MediumTarget, follow: Followed | undefined): PanelNeed[] {
+  const own = identityOf(target);
+  const address = providerAddress(follow?.ids ?? own?.ids, follow?.kind ?? own?.kind);
+  if (address === null || address.kind === "movie") return [];
+  return [
+    seasonsQuery(address.provider, address.id, address.kind),
+    ...(follow === undefined ? [] : [completenessQuery(follow.title, followKeyOf(follow))]),
+  ] as PanelNeed[];
+}
+
+/**
+ * How many episodes of a show are on their way, from the read its panel's seasons are drawn from.
+ *
+ * @param target What the panel is about.
+ * @param follow The follow that watches it, whose completeness counts it; else the seasons read does.
+ * @param cache What the query cache holds.
+ * @returns The count.
+ */
+function comingOf(target: MediumTarget, follow: Followed | undefined, cache: PanelCache): number {
+  const [seasons, completeness] = readsOf(target, follow);
+  return comingInAll(comingBySeason(
+    completeness !== undefined ? cache.held<FollowCompleteness>(completeness.queryKey) : undefined,
+    seasons === undefined ? undefined : cache.held<SeasonsAnswer>(seasons.queryKey)));
+}
+
 /**
  * Asks for a medium's seasons, and redraws the panel about it when they land.
  *
@@ -254,6 +306,8 @@ function followPanel(
   if (facts.closure === null) redrawOnClosure(address, target);
   const translate = i18next.t.bind(i18next);
   const { follow, isFilm, seasons, fraction } = facts;
+  // WHAT COMES, beside what is held: from the read the panel's seasons are drawn from, as the follow's card says it.
+  const coming = isFilm ? null : onItsWaySaid(comingOf(target, facts.isFollowed ? facts.follow : undefined, cache));
   // IDENTIFIED is the library's, a follow's or a sheet's identity (see the season note below).
   const identified = facts.hasSheet || facts.inLibrary || facts.isFollowed;
   // A RELEASE NOTHING TYPES says neither: « Film » for a season pack was a claim nothing made (row 529).
@@ -305,7 +359,8 @@ function followPanel(
     // in the place of a sentence. The card's fraction keeps its dash; this line says nothing.
     meta:
       [follow.year ? String(follow.year) : null, kind].filter((part) => part !== null).join(" · ") +
-      fractionMeta(fraction),
+      fractionMeta(fraction) +
+      (coming === null ? "" : " · " + coming),
     // A MEDIUM IN FLIGHT that nobody follows says the rung it stands on.
     // A CLOSED TUNNEL'S « CLOS » in the neutral tone its card's chip wears.
     // AND « INTROUVABLE » in the tone its card's chip wears: one chip, one variant.
@@ -556,6 +611,7 @@ registerProducer("follow", {
     const target = followTarget(key, cache);
     return target === null ? null : followPanel("follow:" + key, target, cache);
   },
+  alsoReads: (key, cache) => seasonReads(followTarget(key, cache), cache),
   // THE FOLLOWS, AND THE MEMBERSHIP OF THE MEDIUM THE KEY NAMES — exact, so the kind's needs are a
   // function of the subject, which takes the panel out of the boot's prefill by construction.
   // AND THE SCHEDULER'S NEXT SEARCH, which names the hour a found release is taken at anyway.
@@ -645,6 +701,7 @@ for (const [kind, which] of Object.entries(CARD_KINDS)) {
       if (folder === "ambiguous") return ambiguousFolderPanel(id);
       return folder === null ? null : followPanel(`${kind}:${id}`, folder, cache);
     },
+    alsoReads: (id, cache) => seasonReads(cardTarget(which(id), cache), cache),
     // THE QUEUE AND THE STAGING the card is served in, and the membership of the title it names.
     needs: (id) => [followsQuery(), currentQueueQuery(), currentStagingQuery(), ...sharedNeeds(),
       cardNeed([kind, id], which(id))],
@@ -678,6 +735,9 @@ function namedByTitle(title: string, cache: PanelCache): MediumTarget {
 
 registerProducer("media", {
   followsEvents: true,
+  alsoReads: (subject, cache) => seasonReads(mediumOfSubject(subject) === null
+    ? namedByTitle(subject, cache)
+    : targetOfSubject(subject, cache.held<Follow[]>(followsQuery().queryKey), cache), cache),
   // A MEDIUM NAMED BY ITS KIND AND PROVIDER ID (`lib/medium-address.ts`) — a library card, a follows tile — and,
   // where a card serves no id at all, by its title. ITS ADDRESS IS ITS FOLLOW'S where it shows a served follow,
   // else its medium's: a reload reopens exactly what was drawn.

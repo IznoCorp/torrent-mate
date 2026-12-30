@@ -30,7 +30,7 @@ import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { registerProducer, type Action, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
 import { askFor, read } from "../../lib/query-client";
-import { isBlock, ladderIdOf, heldUp, leftByTheTriage, plexCheckOwed, seasonCode, tabHolding, triageWait } from "../../lib/arrival-slots";
+import { asksSomebody, isBlock, ladderIdOf, heldUp, leftByTheTriage, plexCheckOwed, seasonCode, tabHolding, triageWait } from "../../lib/arrival-slots";
 import { removalMedium, removalTarget } from "../../lib/staged-removal";
 import { currentQueueQuery, currentStagingQuery, everyCard, heldCardWhere, heldRead, journeyAddress, liveFirst, servedCardWhere, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -59,12 +59,16 @@ type Stage = Schemas["JourneyStage"];
 const STAGE_PIP: Record<Stage["state"], string> = {
   done: "success",
   now: "info",
-  waiting: "waiting",
+  // THE RUNNING STEP'S COLOUR: only a block is said in red, and pink read as one.
+  waiting: "info",
   blocked: "danger",
   aside: "neutral",
   skipped: "neutral",
   pending: "neutral",
 };
+
+/** What a line of trace wears, under its rung: a block since lifted, a tracker that did not answer. */
+const TRACE_PIP = "waiting";
 
 // Between the tab and the acquisition a landing names, in a dial.
 const DIAL_SEPARATOR = ":";
@@ -130,7 +134,7 @@ function stageLine(stage: Stage, name: string, lived = true, closed = false) {
   return {
     c: name,
     v: timeWords(stage, lived, closed),
-    pip: STAGE_PIP[stage.state] ?? "neutral",
+    pip: asksSomebody(stage) ? TRACE_PIP : STAGE_PIP[stage.state] ?? "neutral",
     terne: stage.state === "pending" || stage.state === "skipped",
   };
 }
@@ -544,19 +548,19 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           stageLine(stage, stageName(stage.rung, own), index >= standing, closed),
           // A DEAD DOWNLOAD WHOSE REPLACEMENT IS HELD BACK says since when and why — two lines under its rung (row 954).
           ...(stage.replacementWithheld ? withheldSentences(stage.replacementWithheld, stampOf).map((sentence) => ({
-            c: sentence, v: "", pip: STAGE_PIP.waiting, terne: false,
+            c: sentence, v: "", pip: TRACE_PIP, terne: false,
           })) : []),
           // EACH BLOCK THE ENGINE LIFTED ON THIS RUNG, its trace (Q7,
           // maquette-blocked § 1.4): « bloqué — <cause> » and « repris », timed.
           ...(stage.blocks ?? []).flatMap((block) => [
             { c: block.stopped === true ? translate("surfaces.ladder.stoppedLine")
                 : translate("surfaces.ladder.blockedLine", { cause: translate(shortCauseKey(block.reason, block.diskState)) }),
-              v: momentOf(block.since), pip: STAGE_PIP.waiting, terne: false },
+              v: momentOf(block.since), pip: TRACE_PIP, terne: false },
             { c: translate("surfaces.ladder.resumedLine"), v: momentOf(block.resumedAt), pip: STAGE_PIP.now, terne: false },
           ]),
           // A TRACKER THAT DID NOT ANSWER THE SEARCH THAT CHOSE, under the rung of the choice.
           ...[unansweredSentence(stage.unansweredTrackers, translate)].filter((sentence) => sentence !== null).map((sentence) => ({
-            c: sentence, v: "", pip: STAGE_PIP.waiting, terne: false,
+            c: sentence, v: "", pip: TRACE_PIP, terne: false,
           })),
           // EACH EPISODE A PACK'S FILING LEFT IN PLACE, a later choice holding
           // its file (Q9, maquette-blocked § 1.6): named here, no card drawn.

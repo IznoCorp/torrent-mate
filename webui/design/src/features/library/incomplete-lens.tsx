@@ -15,7 +15,7 @@ import { Markup } from "../../ui/markup";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { identityAttributes } from "../../lib/held-identity";
 import { mediumAddress } from "../../lib/medium-address";
-import { heldOverTotal } from "../../lib/season-rows";
+import { heldAndComing, onItsWaySaid, seasonStanding } from "../../lib/season-standing";
 
 /**
  * The line under an incomplete show's title: its year, then what it is missing.
@@ -27,7 +27,9 @@ import { heldOverTotal } from "../../lib/season-rows";
  * @returns The line, in the interface's words.
  */
 export function incompleteLine(show: IncompleteShow): string {
-  const count = show.aired - show.owned;
+  // WHAT COMES IS NOT MISSING: the fraction says it, and with nothing else lacking the line is the year alone.
+  const count = seasonStanding({ aired: show.aired, held: show.owned, onItsWay: show.onItsWay }).missing;
+  if (count === 0) return show.year === null ? "" : String(show.year);
   const many = count > 1 ? "Many" : "One";
   return show.year === null
     ? i18next.t(`screens.library.incompleteSubNoYear${many}`, { count })
@@ -63,7 +65,7 @@ export function emptyIncompleteLead(category: { id: string; label: string } | un
  * @returns The fraction, or the held count in words.
  */
 export function incompleteFraction(show: IncompleteShow): string {
-  return heldOverTotal(show.owned, show.aired);
+  return heldAndComing(show.owned, show.aired, show.onItsWay);
 }
 
 export function IncompleteLens({ rows, failed = false, failure, onRetry }: {
@@ -112,7 +114,8 @@ export function IncompleteLens({ rows, failed = false, failure, onRetry }: {
               tileMarkup({
                 title: show.title,
                 subtitle: show.aired > 0
-                  ? t("screens.library.incompleteEpisodes", { owned: show.owned, all: show.aired })
+                  ? [t("screens.library.incompleteEpisodes", { owned: show.owned, all: show.aired }), onItsWaySaid(show.onItsWay)]
+                    .filter((part) => part !== null).join(" · ")
                   : incompleteFraction(show),
                 artwork: posterArtwork(reference.icons, show.poster, show.title),
                 // The sheet first: the registry answers the first registered

@@ -25,12 +25,19 @@ const { IncompleteLens, emptyIncompleteLead, incompleteFraction, incompleteLine 
 
 /** An incomplete show, owning one of four aired episodes, in a given year. */
 function show(year: number | null): IncompleteShow {
-  return { title: "Silo", owned: 1, aired: 4, year, ids: { tvdb: 1 }, poster: null, category: "tv_shows", kind: "show" };
+  return { title: "Silo", owned: 1, aired: 4, year, ids: { tvdb: 1 }, poster: null, category: "tv_shows", kind: "show", onItsWay: 0 };
 }
 
 describe("an incomplete show's line", () => {
   it("names its year, then what it is missing", () => {
     expect(incompleteLine(show(2023))).toBe(i18next.t("screens.library.incompleteSubMany", { year: 2023, count: 3 }));
+  });
+
+  it("counts what is on its way apart, and says nothing missing once all of it comes", () => {
+    const line = incompleteLine({ ...show(2023), onItsWay: 2 });
+    expect(line).toBe(i18next.t("screens.library.incompleteSubOne", { year: 2023, count: 1 }));
+    expect(incompleteLine({ ...show(2023), onItsWay: 3 })).toBe("2023");
+    expect(incompleteFraction({ ...show(2023), onItsWay: 3 })).toBe(`1/4 · ${i18next.t("common.onItsWay", { count: 3 })}`);
   });
 
   it("says only what is missing when nothing states its year", () => {

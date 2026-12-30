@@ -241,9 +241,9 @@ def test_the_rights_a_few_events_ask() -> None:
     # holds: every account receives it, and only its ``kind`` leaves the server (``EVENT_FIELDS``).
     assert EVENT_RIGHTS["RunSettled"] == SignedIn()
     assert EVENT_FIELDS["RunSettled"] == ("kind",)
-    assert EVENT_RIGHTS["LibraryScanCompleted"] == AnyOf(
-        frozenset({Right.LIBRARY_READ, Right.LIBRARY_DELETE, Right.LIBRARY_RESCRAPE, Right.SYSTEM_VIEW})
-    )
+    # The scan that follows a filing is when a follow's count moves, a read any signed-in account holds.
+    assert EVENT_RIGHTS["LibraryScanCompleted"] == SignedIn()
+    assert "LibraryScanCompleted" not in EVENT_FIELDS
     assert EVENT_RIGHTS["ConfigurationChanged"] == AnyOf(
         frozenset({Right.CONFIGURATION_VIEW, Right.TRACKERS_VIEW, Right.SYSTEM_VIEW})
     )
