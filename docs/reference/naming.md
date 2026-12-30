@@ -76,8 +76,9 @@ Show Name (Year)/
 - **Two specials of one number are copies only when their names say the same words** (`may_be_another_special`,
   `scraper/episode_manager.py`): everything that replaces a video or removes one as a copy asks it (the repair of the
   staging, the merge and the precedence at the filing, `library-keep-best-copy`). Otherwise both stay, each under its
-  own name, and the step says so (`special_kept`). A name with no words is a doubt, and a doubt deletes nothing. An
-  ordinary episode is its number: the last arrival replaces the one filed.
+  own name, and the step says so (`special_kept`). A name with no words is a doubt, and a doubt deletes nothing; only
+  the very same file name is one file at the filing, whatever it says. An ordinary episode is its number: the last
+  arrival replaces the one filed.
 - After a correction, a special takes the right show's title only when the sheet beside it proves that the application
   had given it the wrong show's (an id and that very title); otherwise it keeps its words.
 - Episode files follow the pattern: `S{nn}E{nn} - {Episode Title}.{ext}`.
