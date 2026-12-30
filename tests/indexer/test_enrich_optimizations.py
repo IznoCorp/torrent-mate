@@ -364,6 +364,50 @@ def test_a_video_whose_codec_is_the_name_of_its_wrapper_is_read_again(
     assert conn.execute("SELECT codec FROM media_stream").fetchall() == [("V_MS/VFW/FOURCC / XVID",)]
 
 
+def test_an_unnamed_track_s_title_is_looked_for_once_and_in_those_files_alone(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """Files read before titles were kept take one more read; a disk that is not there leaves its own to be read."""
+    mount = tmp_path / "TestDisk"
+    mount.mkdir()
+    disk = _seed_disk(conn, str(mount))
+    for name, kind, lang in (
+        ("unnamed.mkv", "audio", None),
+        ("made-up.mkv", "subtitle", "en"),
+        ("named.mkv", "audio", "fre"),
+        ("other.avi", "audio", None),
+        ("gone.mkv", "audio", "und"),
+    ):
+        if name != "gone.mkv":
+            (mount / name).write_bytes(b"X" * 200)
+        file_id = _seed_file(conn, disk_id=disk.id, rel_path=".", filename=name, size=200)
+        conn.execute("UPDATE media_file SET enriched_at = ? WHERE id = ?", (int(time.time()) + 60, file_id))
+        conn.execute("INSERT INTO media_stream (file_id, idx, kind, lang) VALUES (?, 0, ?, ?)", (file_id, kind, lang))
+    read: list[str] = []
+
+    class _Reader:
+        def extract_streams(self, path: Path) -> list[MediaStreamRow]:
+            read.append(path.name)
+            titled = replace(_stream("audio"), title="Anglais VO", lang_ietf="en")
+            return [titled if path.name == "unnamed.mkv" else _stream("subtitle")]
+
+    _pass(conn, disk, _Reader())
+    _pass(conn, disk, _Reader())
+
+    assert sorted(read) == ["made-up.mkv", "unnamed.mkv"], "each once, a track with no title included"
+    kept = dict(
+        (name, (title, ietf))
+        for name, title, ietf in conn.execute(
+            "SELECT f.filename, s.title, s.lang_ietf FROM media_stream s JOIN media_file f ON f.id = s.file_id"
+        )
+    )
+    assert kept["unnamed.mkv"] == ("Anglais VO", "en")
+    assert kept["made-up.mkv"] == ("", None)
+    (mount / "gone.mkv").write_bytes(b"X" * 200)
+    _pass(conn, disk, _Reader())
+    assert read[-1] == "gone.mkv", "its disk is back"
+
+
 def test_a_video_no_reader_opens_is_said_and_tried_again_up_to_a_bound(
     conn: sqlite3.Connection, stamped_unread: tuple[DiskRow, int], monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -14930,7 +14930,7 @@
               "string",
               "null"
             ],
-            "description": "its language's ISO 639 code; null when the file names none"
+            "description": "its language's ISO 639 code, read from its title when its file leaves the language field out; null when neither names one"
           },
           "codec": {
             "type": [
@@ -14949,13 +14949,18 @@
           "atmos": {
             "type": "boolean",
             "description": "whether it carries Dolby Atmos"
+          },
+          "original": {
+            "type": "boolean",
+            "description": "its file says it is the original version, and nothing says in which language: `language` is then null"
           }
         },
         "required": [
           "atmos",
           "channels",
           "codec",
-          "language"
+          "language",
+          "original"
         ]
       },
       "SubtitleTrack": {
@@ -14967,7 +14972,7 @@
               "string",
               "null"
             ],
-            "description": "its language's ISO 639 code; null when nothing names it"
+            "description": "its language's ISO 639 code, read from its title when its file leaves the language field out; null when nothing names it"
           },
           "forced": {
             "type": "boolean",
@@ -14976,12 +14981,17 @@
           "external": {
             "type": "boolean",
             "description": "whether it is a file beside the video"
+          },
+          "original": {
+            "type": "boolean",
+            "description": "its file says it is in the original language, and nothing says which: `language` is then null"
           }
         },
         "required": [
           "external",
           "forced",
-          "language"
+          "language",
+          "original"
         ]
       },
       "MediaFiles": {

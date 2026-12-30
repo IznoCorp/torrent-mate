@@ -822,3 +822,20 @@ def test_a_track_that_names_no_language_is_said_so_and_never_without_french(shel
     assert (named["language"], named["audio_languages"], named["audio_unnamed"]) == ("VO", ["en"], False)
     assert (unnamed["language"], unnamed["audio_languages"], unnamed["audio_unnamed"]) == (None, [], True)
     assert group["detail"].endswith("audio language not named")
+
+
+@pytest.mark.parametrize(("title", "ietf"), [("Anglais VO", None), ("", "en"), ("Français", None)])
+def test_what_a_title_says_of_a_track_deletes_no_copy(shelf: Shelf, title: str, ietf: str | None) -> None:
+    """The sheet names the track by its title; the choice between two copies still takes it for unnamed.
+
+    Killed by: reading ``shown_language`` where a copy is chosen, which would let the lesser one go.
+    """
+    _, lesser = _two_copies_to_settle(shelf)
+    shelf.conn.execute(
+        "UPDATE media_stream SET lang = NULL, title = ?, lang_ietf = ? WHERE kind = 'audio'", (title, ietf)
+    )
+
+    done = shelf.payload("--apply")
+
+    assert (done["deleted"], lesser.is_file()) == (0, True)
+    assert done["groups"][0]["detail"].endswith("audio language not named")
