@@ -79,7 +79,7 @@ from personalscraper.indexer.destructive_journal import (
 )
 from personalscraper.lock import dispatch_disk_lock, library_folder_lock
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import is_frame_size
+from personalscraper.naming_patterns import PATTERNS, is_frame_size
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 from personalscraper.verify.unplaced import is_unplaced, releases_left, unplaced_entries
 
@@ -1237,6 +1237,47 @@ def _category_held(dispatcher: Dispatcher, dest: Path, category_id: str) -> str:
     return category_id
 
 
+def _specials_unparted(
+    dispatcher: Dispatcher, result: DispatchResult, src: Path, dest: Path, spec: DispatchSpec, leave: frozenset[Path]
+) -> bool:
+    """Part the staged specials from those in place they are not known to be; a failure holds the show, said.
+
+    Args:
+        dispatcher: The dispatcher; a dry run renames nothing.
+        result: Given why the show is not filed.
+        src: The staged show.
+        dest: Its library folder.
+        spec: The family being dispatched; a film has no special.
+        leave: What stays in the staging, by path below *src*.
+
+    Returns:
+        Whether it could not be done: filing the show might replace another special.
+    """
+    if spec.media_type == "movie" or dispatcher.dry_run:
+        return False
+    from personalscraper.dispatch.specials import SpecialNotRenamed, part_doubtful_specials  # noqa: PLC0415 — it imports this module
+
+    try:
+        part_doubtful_specials(src, dest, leave, PATTERNS)
+    except SpecialNotRenamed as exc:
+        log.warning("dispatch.special_not_renamed", item=src.name, error=str(exc))
+        result.action = "skipped"
+        result.reason = f"Not filed: {exc.file} could not take a name of its own ({exc.cause})"
+        result.step_reason = StepReason(
+            StepReasonCode.DISPATCH_SPECIAL_NOT_RENAMED, {"name": src.name, "file": exc.file}
+        )
+        return True
+    except OSError as exc:
+        log.warning("dispatch.specials_not_parted", item=src.name, error=str(exc))
+        result.action = "skipped"
+        result.reason = f"Not filed: the specials of {src.name} could not be told from those in place ({exc})"
+        result.step_reason = StepReason(
+            StepReasonCode.DISPATCH_FOLDER_UNLISTED, {"name": src.name, "path": str(exc.filename or src)}
+        )
+        return True
+    return False
+
+
 def _dispatch_item_holding(
     dispatcher: Dispatcher,
     src: Path,
@@ -1351,6 +1392,8 @@ def _dispatch_item_holding(
         disk_free = free_space_by_id.get(existing.disk, 0.0)
         if disk_free < threshold:
             # A medium a later choice wholly supersedes files nothing, so it needs no room.
+            if _specials_unparted(dispatcher, result, src, dest, spec, leave):
+                return result
             if _superseded_without_room(result, src, dest, spec, precedence, leave):
                 log.info("dispatch.superseded", item=src.name, winner=result.winner, destination=str(dest))
                 return result
@@ -1373,6 +1416,10 @@ def _dispatch_item_holding(
         # the check. Checked before the dry-run branch so the preview reports
         # the block too.
         if _is_another_medium(result, src, dest, spec):
+            return result
+
+        # Before anything asks which special is a copy: the precedence, what is destroyed, the merge.
+        if _specials_unparted(dispatcher, result, src, dest, spec, leave):
             return result
 
         # The last chosen wins (K4b DESIGN § 2.8): only a tunnel's dispatch hands a precedence. Asked
@@ -1401,6 +1448,9 @@ def _dispatch_item_holding(
                 log.info("dispatch.folder_gone_while_waiting", item=src.name, destination=str(dest))
                 spec = _filed_as_new(dispatcher, spec, leave)
             elif _is_another_medium(result, src, dest, spec):
+                return result
+            # Another special of that title may have been filed meanwhile.
+            elif _specials_unparted(dispatcher, result, src, dest, spec, leave):
                 return result
             if precedence is not None:
                 # A later choice of the same medium may have filed while this one waited: ask again

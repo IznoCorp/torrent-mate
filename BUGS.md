@@ -25,20 +25,15 @@ Nothing known.
 
 What is done, read or attached less than the person was given to expect, however rare.
 
-- A subtitle of a film or a show filed before its release's folders were read stays in its `Subs/` folder in the library,
-  or beside its video without its language: only the staging is read (`scraper/_loose_subtitles.py`). Moving a filed file
-  asks the index and Plex to follow.
-- Plex drops the SDH mark of a subtitle when the film's title has an accent; the subtitle and its language are read. The
-  name the application gives is right. Plex keeps the video's name composed and the library's disks list every name
-  decomposed (`docs/reference/plex-api.md`, « A name with an accent »): that this is the cause here too is not proved.
+Nothing known.
 
 ## 5. Late or cosmetic — fixed in groups by module, after the journeys
 
 Nothing is lost by it: it comes late, or shows nowhere.
 
-- A release that names its show before a special's number (`Show.S00E03…`) is given the provider's title of that
-  number, which may be another special's: its words, in the release's language, tell nothing for sure. At the
-  filing it then replaces the special of that title in the library, as the same one.
+- A staged special scraped before its release's name was kept in its sheet still replaces the special of that title in
+  place, as it always did: nothing says what it was released as. A new scrape does not find the name again; only those
+  waiting in the staging at the update are concerned (2026-12-30).
 - A film a provider lists twice with another first day and another text is shown twice in the title search (« Les
   Misérables », 1992): nothing says for sure that the two are one (2026-12-30).
 - A fake of 450 to 600 MB of a film of an hour and a half in 1080p whose name states no codec passes when it is alone:

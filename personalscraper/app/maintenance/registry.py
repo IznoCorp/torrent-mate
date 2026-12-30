@@ -28,6 +28,8 @@ Category mapping (from module to registry category):
   row of the same provider id that holds files)
 * ``keep_best_copy.py`` → ``"fix"`` (deletes the lower-ranked copies of a medium one
   row holds in several folders)
+* ``name_subtitles.py`` → ``"fix"`` (renames the filed subtitles Plex attaches to nothing or
+  whose language it cannot tell; no video is touched)
 * ``merge_duplicate_items.py`` → ``"fix"``
 * ``retire_ghost_items.py`` → ``"fix"``
 """
@@ -618,6 +620,16 @@ REGISTRY: list[MaintenanceAction] = [
         # french-ok: web maintenance registry copy, the registry has no translation layer
         category="fix",
         risk="destructive",
+        long_running=True,
+        dry_run="supported",
+        options=[],
+    ),
+    # ── name_subtitles.py (1 command) ─────────────────────────────────────
+    # A WRITE, NOT A DELETION: it gives names to subtitles, and takes none away.
+    MaintenanceAction(
+        id="library-name-subtitles",
+        category="fix",
+        risk="write",
         long_running=True,
         dry_run="supported",
         options=[],
