@@ -872,7 +872,7 @@ def _scope_refusal(client: TorrentAdder, source: TorrentSource, scope: TorrentSc
     return None
 
 
-def _taken_before(
+def taken_before(
     item: WantedItem, releases: Sequence[TrackerResult], exclude_hashes: frozenset[str]
 ) -> dict[RefusalCause, int]:
     """Count the releases a former grab of the item took, those somebody removed apart from those that failed.
@@ -1802,7 +1802,7 @@ class GrabOrchestrator:
             screened = self._screened(item, profile, results, original_language, exclude_hashes)
             refusals = dict(screened.refusals)
             # What the hard filters kept, with nothing left to rank, was tried already and publishes no hash.
-            refusals |= _taken_before(item, screened.survivors, exclude_hashes)
+            refusals |= taken_before(item, screened.survivors, exclude_hashes)
             if chosen.identity_dropped:
                 refusals = {RefusalCause.TITLE: chosen.identity_dropped, **refusals}
             return _SearchChainResult(
@@ -1826,7 +1826,7 @@ class GrabOrchestrator:
             others = [survivor for survivor in screened.survivors if survivor not in in_place]
             dead_swarms = [survivor for survivor in others if survivor.seeders < self._ranking.min_seeders]
             # Nor is one a former grab took: removed by hand and shared by fifty, it was said shared by nobody.
-            taken = _taken_before(item, [one for one in others if one not in dead_swarms], exclude_hashes)
+            taken = taken_before(item, [one for one in others if one not in dead_swarms], exclude_hashes)
             refusals = dict(screened.refusals)
             if dead_swarms:
                 refusals[RefusalCause.SEEDERS] = len(dead_swarms)

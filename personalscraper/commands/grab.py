@@ -252,7 +252,7 @@ def _run_dry(
         console.print("[yellow]" + msg + "[/yellow]")
         return
 
-    from personalscraper.acquire._filters import screen, takeable_films, was_tried  # noqa: PLC0415
+    from personalscraper.acquire._filters import screen, takeable_films  # noqa: PLC0415
     from personalscraper.acquire.cost_limits import NO_COST_LIMITS  # noqa: PLC0415
     from personalscraper.acquire.desired import held_copy_of  # noqa: PLC0415
     from personalscraper.acquire.held_copy import is_held_release, serving_trackers  # noqa: PLC0415
@@ -265,7 +265,9 @@ def _run_dry(
         search_spellings,
         season_year_window,
         sure_first,
+        taken_before,
     )
+    from personalscraper.acquire.refusals import SearchRefusals  # noqa: PLC0415
     from personalscraper.acquire.standing import RatioStanding, seed_time_resolver, tracker_economies  # noqa: PLC0415
     from personalscraper.core._contracts import CircuitOpenError  # noqa: PLC0415
 
@@ -506,8 +508,10 @@ def _run_dry(
         held = held_copy_of(item.criteria_json)
         others = [one for one in screened.survivors if held is None or not is_held_release(one, held)]
         starved = any(one.seeders < registry.ranking.min_seeders for one in others)
-        if not ranked and not starved and any(was_tried(one, tried) for one in others):
-            console.print("  [yellow]" + t("cli_acquisition.grab.already_tried") + "[/yellow]")
+        taken = SearchRefusals(raw=len(results), causes=taken_before(item, others, tried))
+        if not ranked and not starved and taken.causes:
+            key = "only_removed" if taken.only_removed else "already_tried"
+            console.print("  [yellow]" + t(f"cli_acquisition.grab.{key}") + "[/yellow]")
             continue
         if not representatives:
             console.print("  [yellow]" + t("cli_acquisition.grab.all_filtered") + "[/yellow]")
