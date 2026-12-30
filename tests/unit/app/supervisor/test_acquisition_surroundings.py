@@ -240,6 +240,7 @@ class TestTheRow:
             "ownership_unknown": 0,
             "skipped_partial": 0,
             "skipped_set_aside": 0,
+            "follows_ended": 0,
         }
         assert search == {
             "available": 1,
@@ -322,6 +323,28 @@ class TestTheRow:
             ("step.follow.film_ended", {"name": "Ferrari"}),
             ("step.follow.show_ended", {"name": "Nebula"}),
         ]
+        assert step["counts"]["follows_ended"] == 2
+
+    @pytest.mark.parametrize("ended", [0, 3])
+    def test_a_detect_gives_one_notice_for_all_the_follows_it_ended(
+        self, ended: int, store: AppStore, test_config: Config
+    ) -> None:
+        """Nine follows left on the first morning and nobody was told; one notice, or none when nothing ended."""
+        fake, told = _Fake([]), []
+        actions = [
+            DetectAction("show", f"Show {one}", None, None, None, None, DetectOutcome.SHOW_ENDED)
+            for one in range(ended)
+        ]
+        fake.detected = DetectResult(DetectStatus.OK, actions, DetectSummary())
+        request = _running(store, AcquisitionJob(JobKind.DETECT))
+
+        def tell(run_uid: str, follows: object) -> None:
+            """Keep the notice."""
+            told.append((run_uid, follows))
+
+        _run_worker(store, test_config, request.uid, _hooked([], fake, follows_ended=tell))
+
+        assert told == ([(request.uid, tuple(actions))] if ended else [])
 
     def test_a_detect_that_polled_nothing_records_no_counts(self, store: AppStore, test_config: Config) -> None:
         """``no_active`` / ``no_match`` is a success row with no numbers, as the command's was."""
