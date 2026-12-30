@@ -200,7 +200,7 @@ def test_what_is_copied_is_room_the_disk_has(
 def test_a_cut_filing_that_waits_for_room_waits_for_the_rest_alone(
     cut: Path, disk: Path, store: AppStore, free: dict[str, float], run: Callable[..., TunnelRunOutcome]
 ) -> None:
-    """No disk has the room: the wait says what is copied and where, so its lift counts it. Before, it asked all of it."""
+    """No disk has the room: the wait says what is copied and where: its lift counts it. Before, all of it was asked."""
     free.clear()
     free.update(disk1=900 / 1024**3, disk2=1300 / 1024**3)
 
