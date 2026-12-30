@@ -33,7 +33,7 @@ from personalscraper.app.tunnels.staged_contents import journeys_on, units_of
 from personalscraper.app.tunnels.video_owners import bringers
 from personalscraper.core.languages import language_code
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
-from personalscraper.core.video_length import played_minutes
+from personalscraper.core.video_length import empty_part, played_minutes
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 
@@ -125,6 +125,9 @@ DETAIL_SEARCH_REFUSED: Final = "audio_search_refused"
 #: The fact of the reason that says why no other release can be looked for (:class:`NoOther`); absent when one can.
 PARAM_REQUEST: Final = "request"
 
+#: Why a video is broken, when its size and its length are right and a part of it is zeros.
+CAUSE_EMPTY_PART: Final = "empty_part"
+
 #: How many whole episodes of a pack an answer files without its broken ones; absent when none does.
 PARAM_OTHERS: Final = "others"
 
@@ -162,7 +165,9 @@ class VideoRead:
         languages: The languages its audio tracks name, in their order.
         width: Its frame's width; ``None`` when not read.
         height: Its frame's height; ``None`` when not read.
-        broken: It is empty, no readable video, or stops before its end; ``False`` when nothing could tell.
+        broken: It is empty, no readable video, stops before its end or has a part that never came; ``False`` when
+            nothing could tell.
+        empty_part: It is broken for that last cause.
     """
 
     below: Path
@@ -171,6 +176,7 @@ class VideoRead:
     width: int | None
     height: int | None
     broken: bool = False
+    empty_part: bool = False
 
     def asked_by(self, question: StepReasonCode) -> bool:
         """Whether the video is one a question is about.
@@ -264,6 +270,7 @@ def read_videos(
         rows = reader(folder / below)
         picture = next((row for row in rows if row.kind == "video"), None)
         languages = [language_code(row.lang) for row in rows if row.kind == "audio"]
+        broken = played_minutes(folder / below) == 0
         read.append(
             VideoRead(
                 below=below,
@@ -271,7 +278,8 @@ def read_videos(
                 languages=tuple(dict.fromkeys(one for one in languages if one is not None)),
                 width=None if picture is None else picture.width,
                 height=None if picture is None else picture.height,
-                broken=played_minutes(folder / below) == 0,
+                broken=broken,
+                empty_part=broken and empty_part(folder / below) is True,
             )
         )
     return tuple(read)
@@ -392,6 +400,8 @@ def question_asked(
     if question is StepReasonCode.VERIFY_AUDIO_MISSING:
         assert tunnel.tracks_read is not None  # a wrong video was read
         facts |= {"accepted": list(tunnel.tracks_read.accepted), "found": list(tunnel.tracks_read.found)}
+    elif all(one.empty_part for one in wrong):
+        facts["cause"] = CAUSE_EMPTY_PART
     facts["episodes"] = list(units_of([str(one.below) for one in wrong])) if is_show(folder) else []
     if no_other is not None:
         facts[PARAM_REQUEST] = no_other.value

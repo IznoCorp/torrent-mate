@@ -174,6 +174,7 @@ export function reasonInWords(reason: StepReason): string {
     values.acceptedSaid = audioAskedInWords(listOf(reason.params.accepted));
     values.foundSaid = languagesInWords(listOf(reason.params.found));
   }
+  if (videoBroken(reason)) values.damageSaid = damageOf(reason);
   // STOPPED BY A HAND, named where the server knows whose. REFUSED FOR A YEAR NO SOURCE GIVES: it asks for it.
   const key = isStop(reason) && typeof reason.params.by === "string" ? `${reason.code}By`
     : asksAudio(reason) ? `${reason.code}${listOf(reason.params.episodes).length > 0 ? "Episodes" : ""}${NO_OTHER[String(reason.params.request)] ?? ""}`
@@ -253,6 +254,17 @@ export function videoBroken(reason: StepReason | null | undefined): boolean {
 export function mayLookAgain(reason: StepReason | null | undefined): boolean {
   return asksAudio(reason) && reason?.params.request === undefined;
 }
+
+/**
+ * What is wrong with a broken video, in words.
+ *
+ * @param reason The reason of a journey stopped on one.
+ * @returns A part of it that never came, where the server says so; else that it is empty, unreadable or cut short.
+ */
+const damageOf = (reason: StepReason): string => {
+  const own = `reasons.videoDamage.${String(reason.params.cause)}`;
+  return i18next.t(i18next.exists(own) ? own : "reasons.videoDamage.unknown");
+};
 
 /**
  * Whether an answer files the whole episodes of a pack without its broken one.
@@ -412,10 +424,10 @@ export function shortReasonInWords(reason: StepReason): string | null {
     return i18next.t(`${group}.${beside.length > 0 ? "undatedAmong" : "undated"}`, { othersSaid: worded("checks", beside) });
   }
   const episodes = listOf(reason.params.episodes);
-  if (asksAudio(reason) && episodes.length > 0) return i18next.t(`${group}.episodes`, { episodesSaid: episodes.join(", ") });
+  if (asksAudio(reason) && episodes.length > 0) return i18next.t(`${group}.episodes`, { episodesSaid: episodes.join(", "), damageSaid: damageOf(reason) });
   if (cause !== "" && i18next.exists(`${group}.${cause}`)) return i18next.t(`${group}.${cause}`);
   const checksSaid = worded("checks", reason.params.checks ?? []);
-  return i18next.exists(`${group}.unknown`) ? i18next.t(`${group}.unknown`, { ...reason.params, checksSaid }) : null;
+  return i18next.exists(`${group}.unknown`) ? i18next.t(`${group}.unknown`, { ...reason.params, checksSaid, damageSaid: damageOf(reason) }) : null;
 }
 
 /**

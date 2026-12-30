@@ -385,3 +385,23 @@ def test_one_broken_episode_alone_has_no_other_to_file(
     run("a", lobe)
 
     assert "others" not in _question(_read(store, "a")) and not may_leave(_read(store, "a"))
+
+
+def test_a_whole_arrival_takes_the_place_of_a_copy_with_an_empty_part(
+    config: Config, disk: Path, store: AppStore, lobe: SimpleNamespace, run: Run, whole: bytes
+) -> None:
+    """The length its header gives protects nothing: the whole one replaces it, with no question."""
+    padded = whole + bytes(2 * 1024 * 1024) + whole  # ffmpeg reads the first film, and its length
+    show = _show(config, padded)
+    store.tunnels.save(_journey("before", _RELEASE, show))
+    assert run("before", lobe) is TunnelRunOutcome.BLOCKED, "it would be held today"
+    _answer(store, "before", AudioAnswer.KEEP)
+    assert run("before", lobe) is TunnelRunOutcome.DONE
+    [held] = disk.rglob("*.mkv")
+    assert held.read_bytes() == padded
+    shutil.rmtree(show, ignore_errors=True)
+    store.tunnels.save(_journey("a", "Drift.S01E01.FRENCH.720p.WEB-GRP", _show(config, whole)))
+
+    assert run("a", lobe) is TunnelRunOutcome.DONE
+
+    assert [one.read_bytes() for one in disk.rglob("*.mkv")] == [whole]

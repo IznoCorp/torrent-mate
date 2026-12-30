@@ -192,7 +192,7 @@ class StepReasonCode(StrEnum):
     VERIFY_BLOCKED = "step.verify.blocked"  # name, checks: list of check names
     # name, release, accepted: the audio tiers asked, found: the languages held, episodes: those concerned (none for a
     # film), request: why no other release can be looked for
-    VERIFY_VIDEO_BROKEN = "step.verify.video_broken"  # name, release, episodes, request, others
+    VERIFY_VIDEO_BROKEN = "step.verify.video_broken"  # name, release, episodes, request, others, cause
     VERIFY_AUDIO_MISSING = "step.verify.audio_missing"  # name, release, accepted, found, episodes, request
 
     # The cause: ``refused`` (YouTube refuses this machine), ``none`` (nothing found), ``unanswered``, ``waiting``

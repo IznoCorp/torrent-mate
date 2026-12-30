@@ -3,21 +3,26 @@
 What the filing refuses now (:mod:`personalscraper.dispatch._whole`) may be in the library already, and nothing said so:
 the file bears the work's name. A film is compared to its sheet's runtime; an episode, whose sheet says none, to the
 median of its season's.
+
+A video may be as long and as heavy as it should and lack a part of itself all the same: :func:`with_empty_parts` reads
+the files, which nothing in the index can tell.
 """
 
 from __future__ import annotations
 
 import sqlite3
+import time
 from collections import defaultdict
 from pathlib import Path
 from statistics import median
 from typing import Final
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_extras_path, is_sample_path, is_trailer_path
+from personalscraper.core.video_length import empty_part
 from personalscraper.core.whole_work import same_parts
 from personalscraper.nfo_utils import film_runtime
 
-__all__ = ["short_works"]
+__all__ = ["short_works", "with_empty_parts"]
 
 #: Under these shares a video is said. No film of the operator's library is under 0.71 of its runtime; of its episodes,
 #: six are under 0.4 of their season's median, four of them cut off or a bonus.
@@ -38,6 +43,42 @@ SELECT d.mount_path, p.rel_path, f.filename,
   LEFT JOIN season n ON n.id = e.season_id
  WHERE f.deleted_at IS NULL AND d.mount_path IS NOT NULL AND (n.number IS NULL OR n.number > 0)
 """
+
+
+#: What is left to the disk between two videos: they are read while somebody may be watching one.
+_REST_SECONDS: Final = 0.05
+
+_VIDEOS: Final = """
+SELECT d.mount_path, p.rel_path, f.filename
+  FROM media_file f
+  JOIN path p ON p.id = f.path_id
+  JOIN disk d ON d.id = p.disk_id
+ WHERE f.deleted_at IS NULL AND d.mount_path IS NOT NULL
+ ORDER BY d.mount_path, p.rel_path, f.filename
+"""
+
+
+def with_empty_parts(conn: sqlite3.Connection) -> tuple[list[Path], int]:
+    """Read every video in place, one after the other, and find those a part of which is zeros.
+
+    Args:
+        conn: The library's database.
+
+    Returns:
+        Their paths, and how many videos could not be read.
+    """
+    found: list[Path] = []
+    unread = 0
+    for mount, below, name in conn.execute(_VIDEOS).fetchall():
+        video = Path(mount) / below / name
+        if video.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS:
+            continue
+        empty = empty_part(video)
+        if empty:
+            found.append(video)
+        unread += empty is None
+        time.sleep(_REST_SECONDS)
+    return found, unread
 
 
 def short_works(conn: sqlite3.Connection) -> list[Path]:

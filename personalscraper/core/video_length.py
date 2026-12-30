@@ -18,7 +18,7 @@ from typing import Final
 
 from personalscraper.logger import get_logger
 
-__all__ = ["each_length_read_once", "played_minutes", "video_minutes"]
+__all__ = ["each_length_read_once", "empty_part", "played_minutes", "video_minutes"]
 
 log = get_logger("video_length")
 
@@ -31,6 +31,12 @@ _PROMISING: Final = frozenset({".mkv", ".webm", ".mp4", ".m4v", ".mov"})
 #: How long before its announced end a file is read, and the share of its length its last picture must reach.
 _TAIL_SECONDS: Final = 30
 _WHOLE_SHARE: Final = 0.95
+#: The blocks read over a file, and how many of zeros say a part of it never came (:func:`empty_part`).
+_BLOCKS: Final = 48
+_BLOCK_BYTES: Final = 4096
+_ZERO_LEAST: Final = 2
+#: Under this size a file is not read by blocks: they would overlap.
+_SIZE_LEAST: Final = 1024 * 1024
 
 #: What was answered of each file, as it was then, while one filing runs; ``None`` outside of one.
 _ANSWERS: ContextVar[dict[tuple[object, ...], str | None] | None] = ContextVar("video_length_answers", default=None)
@@ -142,6 +148,56 @@ def video_minutes(video: Path) -> float | None:
     return max(_numbers(answer), default=0.0) / 60 or None
 
 
+def empty_part(video: Path) -> bool | None:
+    """Whether a part of a video is nothing but zeros: a download copied before all of it had come.
+
+    Args:
+        video: The file.
+
+    Returns:
+        Whether one is; ``None`` when the file could not be read, which is never taken for a fact about it.
+    """
+    answers = _ANSWERS.get()
+    try:
+        now = video.stat()
+        key = (video, now.st_size, now.st_mtime_ns, "empty part")
+        if answers is not None and key in answers:
+            return answers[key] == "yes"
+        zeros = _zero_blocks(video, now.st_size)
+    except OSError as exc:
+        log.warning("video_parts_unread", path=str(video), error=str(exc))
+        return None
+    if zeros >= _ZERO_LEAST:
+        log.warning("video_part_empty", path=str(video), zeros=zeros, read=_BLOCKS)
+    if answers is not None:
+        answers[key] = "yes" if zeros >= _ZERO_LEAST else "no"
+    return zeros >= _ZERO_LEAST
+
+
+def _zero_blocks(video: Path, size: int) -> int:
+    """Read blocks spread over a file, its two ends left out, and count those that hold only zeros.
+
+    Args:
+        video: The file.
+        size: Its size.
+
+    Returns:
+        How many; none for a file too small to be read by blocks.
+
+    Raises:
+        OSError: It could not be read.
+    """
+    if size < _SIZE_LEAST:
+        return 0
+    zeros = 0
+    with video.open("rb", buffering=0) as read:
+        for number in range(_BLOCKS):
+            read.seek(int(size * (number + 0.5) / _BLOCKS))
+            block = read.read(_BLOCK_BYTES)
+            zeros += bool(block) and not block.strip(b"\0")
+    return zeros
+
+
 def played_minutes(video: Path) -> float | None:
     """Read the length of a video about to take another's place, and that it goes to the end it announces.
 
@@ -149,9 +205,11 @@ def played_minutes(video: Path) -> float | None:
         video: The file.
 
     Returns:
-        As :func:`video_minutes`; 0 too when it stops before its end.
+        As :func:`video_minutes`; 0 too when it stops before its end, or a part of it is empty.
     """
     minutes = video_minutes(video)
+    if minutes and empty_part(video):
+        return 0.0
     if not minutes or video.suffix.lower() not in _PROMISING:
         return minutes
     seconds = minutes * 60

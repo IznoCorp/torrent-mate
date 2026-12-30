@@ -85,6 +85,7 @@ def test_doctor_clean_db_overall_ok(tmp_path, test_config) -> None:
         "canonical_provider_populated",
         "phantom_paths",
         "short_works",
+        "empty_parts",
         "acquire_quarantine",
         "videos_without_tracks",
     }
@@ -339,11 +340,11 @@ def test_doctor_json_schema_valid(tmp_path, test_config) -> None:
     assert result.exit_code == 0
     data = assert_json_schema(result, required_keys=["overall_status", "checks", "elapsed_s"])
     assert isinstance(data["checks"], list)
-    # 16 checks: the 11 core health checks (index_outbox_failed included) + the
+    # 17 checks: the 11 core health checks (index_outbox_failed included) + the
     # proactive nfo_missing check (lib-fold Phase 5, DESIGN decision #3) + the
     # acquire store's quarantine (row 696) + the filings the library was not told of + the videos with no track read +
     # the videos far shorter than their work.
-    assert len(data["checks"]) == 16
+    assert len(data["checks"]) == 17
 
 
 def test_doctor_error_exits_nonzero(test_config) -> None:

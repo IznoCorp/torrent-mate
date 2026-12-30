@@ -549,7 +549,7 @@ class TestAnswerJourneyAudio:
     _ADDRESS = "/acquisition/journeys/tunnel-1/audio"
 
     @pytest.mark.usefixtures("tunnels_on")
-    @pytest.mark.parametrize("answer", list(AudioAnswer))
+    @pytest.mark.parametrize("answer", [AudioAnswer.KEEP, AudioAnswer.REPLACE])
     def test_the_answer_is_kept_and_the_journey_goes_on(
         self, v1_client: Callable[..., TestClient], answer: AudioAnswer
     ) -> None:
@@ -563,7 +563,7 @@ class TestAnswerJourneyAudio:
         assert (response.status_code, response.json()["queued"]) == (202, False)
         stored = _services(client).app_store.tunnels.get(TunnelId("tunnel-1"))
         assert stored is not None
-        assert (stored.state, answer_given(stored)) == (TunnelState.QUEUED, answer)
+        assert (stored.state, answer_given(stored, StepReasonCode.VERIFY_AUDIO_MISSING)) == (TunnelState.QUEUED, answer)
         assert _problem(client.post(self._ADDRESS, json={"answer": "keep"})) == (409, "journey.audio_not_awaited")
 
     def test_a_journey_that_asks_nothing_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
@@ -573,6 +573,15 @@ class TestAnswerJourneyAudio:
 
         assert _problem(client.post(self._ADDRESS, json={"answer": "keep"})) == (409, "journey.audio_not_awaited")
         assert _services(client).app_store.runs.open_for_tunnel(TunnelId("tunnel-1")) == ()
+
+    def test_the_others_are_filed_only_where_the_question_counts_some(
+        self, v1_client: Callable[..., TestClient]
+    ) -> None:
+        """A question of audio names none: 409."""
+        client = v1_client(rights=_PILOT)
+        _awaiting_audio(client, closed=True)
+
+        assert _problem(client.post(self._ADDRESS, json={"answer": "leave"})) == (409, "journey.audio_not_awaited")
 
     def test_no_other_release_is_asked_for_a_closed_request(self, v1_client: Callable[..., TestClient]) -> None:
         """Nothing would be searched: 409; the file can still be kept."""

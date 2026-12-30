@@ -223,6 +223,13 @@
       "found_detail": "path ids (first 10): {{ids}}",
       "unverified": "{{disks}}: disk not verified, its paths were not checked"
     },
+    "empty_parts": {
+      "table_missing": "Index tables missing (database older than the migrations)",
+      "not_asked": "Video files not read: add --read-videos to look for those with an empty part (an hour or more)",
+      "none": "No video with an empty part.",
+      "found": "{{number}} video(s) with an empty part: a download copied before its end. Ask for them again.",
+      "unread": "{{number}} video(s) could not be read."
+    },
     "short_works": {
       "table_missing": "Index tables missing (database older than the migrations)",
       "none": "No video far shorter than its work",
@@ -252,6 +259,7 @@
       "found": "{{number}} scan_run row(s) stuck in 'running' > {{threshold}}s",
       "found_detail": "sample (id, mode, started_at): {{sample}}"
     },
+    "read_videos_help": "Also read every video of the library, to find those with an empty part. An hour or more.",
     "stuck_scan_threshold_help": "Seconds after which a running scan_run is considered stuck.",
     "table_title": "Library Doctor Report"
   },

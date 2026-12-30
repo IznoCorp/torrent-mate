@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.core.video_length import played_minutes, video_minutes
+from personalscraper.core.video_length import empty_part, played_minutes, video_minutes
 
 pytestmark = pytest.mark.real_lengths
 
@@ -50,6 +50,53 @@ def test_a_cut_file_still_announces_its_whole_length_and_is_known_to_be_cut(film
 
     assert video_minutes(cut) == pytest.approx(2, abs=0.02)
     assert played_minutes(cut) == 0
+
+
+@pytest.fixture
+def heavy(film: Path) -> Path:
+    """Make a film heavy enough to hold a part that never came.
+
+    Args:
+        film: A film.
+
+    Returns:
+        A Matroska file of several megabytes, of the same length.
+    """
+    made = film.with_name("heavy.mkv")
+    source = "testsrc=size=640x360:rate=5:duration=120,noise=alls=60:allf=t"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", source, "-c:v", "mpeg4", "-q:v", "3", str(made)], check=True
+    )
+    assert made.stat().st_size > 20 * 1024 * 1024
+    return made
+
+
+@pytest.mark.parametrize("share", [0.1, 0.34, 0.8])
+def test_a_file_with_a_part_that_never_came_is_no_whole_video(heavy: Path, share: float) -> None:
+    """Its size, its header and its last pictures are right: only what lies between is zeros."""
+    assert (empty_part(heavy), played_minutes(heavy)) == (False, pytest.approx(2, abs=0.05))
+
+    size = heavy.stat().st_size
+    with heavy.open("r+b") as written:
+        written.seek(int(size * 0.15))
+        written.write(b"\0" * int(size * share))
+
+    assert heavy.stat().st_size == size and video_minutes(heavy) == pytest.approx(2, abs=0.05)
+    assert (empty_part(heavy), played_minutes(heavy)) == (True, 0)
+
+
+def test_the_padding_of_a_whole_file_is_no_part_missing(tmp_path: Path) -> None:
+    """Zeros at its two ends, or one short run of them inside: containers write some."""
+    padded = tmp_path / "film.avi"
+    block = 1024 * 1024
+    padded.write_bytes(b"\0" * 8192 + b"\7" * 40 * block + b"\0" * 65536 + b"\7" * 40 * block + b"\0" * 8192)
+
+    assert empty_part(padded) is False
+
+
+def test_a_file_that_cannot_be_read_says_nothing_of_its_parts(tmp_path: Path) -> None:
+    """Nothing could tell, which holds nothing."""
+    assert empty_part(tmp_path / "gone.mkv") is None
 
 
 def test_a_cut_avi_is_as_long_as_what_is_left_of_it(film: Path) -> None:

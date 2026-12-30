@@ -183,6 +183,11 @@ describe("the question", () => {
       expect(reasonInWords(reason).includes(others)).toBe(params.others > 0);
     });
 
+  it.each([[[]], [["S01E02"]]])("says that a part of the file is empty, in place of the plain words: %j", (episodes) => {
+    const reason = { code: "step.verify.video_broken" as const, params: { name: TITLE, release: RELEASE, episodes, cause: "empty_part" } };
+    for (const words of [reasonInWords(reason), shortReasonInWords(reason)]) expect(words).toContain("une partie de ce fichier est vide"); // french-ok: the rendered words
+  });
+
   it("offers nothing to an account that may not answer", () => {
     world.rights = false;
     expect(verbsOver()).not.toContain("audio-keep");

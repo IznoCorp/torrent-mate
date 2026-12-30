@@ -29,6 +29,8 @@ Health checks implemented (SH-8 / BD-Y / CL-M):
   is gone from the filesystem, for mounted disks only).
 - **short_works** — no video far shorter than its work: a film against its sheet's runtime, an episode
   against its season (:mod:`personalscraper.indexer.short_works`).
+- **empty_parts** — no video with a part of zeros, a download copied before all of it had come. Read from the
+  files themselves, some 0.2 s each: only when asked (``--read-videos``).
 """
 
 from __future__ import annotations
@@ -787,6 +789,38 @@ def _check_short_works(conn: sqlite3.Connection) -> CheckResult:
     )
 
 
+def _check_empty_parts(conn: sqlite3.Connection, read_videos: bool) -> CheckResult:
+    """Check for videos with a part of zeros, one after the other; nothing is done to them.
+
+    Args:
+        conn: Open :class:`sqlite3.Connection` on the indexer DB.
+        read_videos: Whether the files are to be read.
+
+    Returns:
+        :class:`CheckResult` with status ``ok`` when there is none, ``warn`` naming every one otherwise, ``skip`` when
+        they were not to be read or on a database without the tables.
+    """
+    from personalscraper.indexer.short_works import with_empty_parts  # noqa: PLC0415 — keeps --help light
+
+    name, words = "empty_parts", "cli_library.doctor.empty_parts"
+    if not read_videos:
+        return CheckResult(name=name, status=CheckStatus.SKIP, message=t(f"{words}.not_asked"))
+    try:
+        found, unread = with_empty_parts(conn)
+    except sqlite3.OperationalError:
+        return CheckResult(name=name, status=CheckStatus.SKIP, message=t(f"{words}.table_missing"))
+    said = t(f"{words}.found", number=len(found)) if found else t(f"{words}.none")
+    if unread:
+        said = f"{said} {t(f'{words}.unread', number=unread)}"
+    return CheckResult(
+        name=name,
+        status=CheckStatus.WARN if found or unread else CheckStatus.OK,
+        message=said,
+        count=len(found),
+        detail="\n".join(str(one) for one in found),
+    )
+
+
 def _check_acquire_quarantine(acquire_db: Path | None) -> CheckResult:
     """Check for quarantined copies of ``acquire.db`` lying beside it (row 696).
 
@@ -846,6 +880,7 @@ def run_doctor(
     fs_type_overrides: dict[str, str] | None = None,
     acquire_db_path: Path | None = None,
     data_dir: Path | None = None,
+    read_videos: bool = False,
 ) -> DoctorReport:
     """Run all health checks and return a :class:`DoctorReport`.
 
@@ -864,6 +899,7 @@ def run_doctor(
             looks for; ``None`` skips that check.
         data_dir: The environment's data directory, which holds what the library is owed of the filings;
             ``None`` skips that check.
+        read_videos: Read every video in place too, which takes an hour or more on a large library.
 
     Returns:
         Populated :class:`DoctorReport` with one :class:`CheckResult` per check.
@@ -885,6 +921,7 @@ def run_doctor(
         _check_phantom_paths(conn),
         _check_nfo_missing(conn),
         _check_short_works(conn),
+        _check_empty_parts(conn, read_videos),
         _check_acquire_quarantine(acquire_db_path),
     ]
     elapsed = time.monotonic() - start
@@ -920,6 +957,7 @@ def library_doctor(
         "--stuck-scan-threshold-s",
         help=t("cli_library.doctor.stuck_scan_threshold_help"),
     ),
+    read_videos: bool = typer.Option(False, "--read-videos", help=t("cli_library.doctor.read_videos_help")),
     config: Path | None = typer.Option(None, "--config", "-c", help=t("cli_library.doctor.config_help")),
 ) -> None:
     """Run health checks on the library indexer database.
@@ -979,6 +1017,7 @@ def library_doctor(
                 fs_type_overrides=fs_type_overrides,
                 acquire_db_path=cfg.acquire.db_path,
                 data_dir=cfg.paths.data_dir,
+                read_videos=read_videos,
             )
     finally:
         conn.close()

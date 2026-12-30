@@ -4609,6 +4609,10 @@
             "name": "NFO of the titles",
             "found": "titles without a valid NFO: {{count}}. “Identify the whole library again” makes them again"
           },
+          "empty_parts": {
+            "name": "Videos with no empty part",
+            "found": "videos with an empty part: {{count}}. A download copied before its end: ask for them again"
+          },
           "short_works": {
             "name": "Videos as long as their work",
             "found": "videos far shorter than their work: {{count}}. A bonus, a part alone or a cut-off copy: look at them, then ask for them again"
@@ -6579,15 +6583,15 @@
         "blocked": "{{name}}: blocked by verification — points not met: {{checksSaid}}",
         "blockedUndated": "{{name}}: blocked by verification, no source gives the film's year. Enter it so it goes on.",
         "blockedUndatedAmong": "{{name}}: blocked by verification, no source gives the film's year: type it in. Other points not met: {{othersSaid}}.",
-        "video_broken": "{{name}}: the video is empty, unreadable or cut short. Look for another version, relaunch if it was replaced, or keep it as it is to file it anyway.",
+        "video_broken": "{{name}}: the video {{damageSaid}}. Look for another version, relaunch if it was replaced, or keep it as it is to file it anyway.",
         "video_brokenOthers": "The other episodes received can be filed without waiting.",
-        "video_brokenClosed": "{{name}}: the video is empty, unreadable or cut short. No request lets another one be looked for from here: relaunch if it was replaced, keep it as it is to file it anyway, or abandon it.",
-        "video_brokenEpisodes": "{{name}}: the video of {{episodesSaid}} is empty, unreadable or cut short. Look for another version, relaunch if it was replaced, or keep it as it is to file it anyway.",
-        "video_brokenEpisodesClosed": "{{name}}: the video of {{episodesSaid}} is empty, unreadable or cut short. No request lets another one be looked for from here: relaunch if it was replaced, keep it as it is to file it anyway, or abandon it.",
-        "video_brokenShared": "{{name}}: the video is empty, unreadable or cut short. Several versions are in this folder and nothing says which one brought this file, so none can be set aside alone: keep it as it is, or abandon it.",
-        "video_brokenEpisodesShared": "{{name}}: the video of {{episodesSaid}} is empty, unreadable or cut short. Several versions are in this folder and nothing says which one brought this file, so none can be set aside alone: keep it as it is, or abandon it.",
-        "video_brokenEpisodesGivenUp": "{{name}}: the video of {{episodesSaid}} is empty, unreadable or cut short. One of these episodes is no longer awaited, so no other version will be looked for: keep it as it is, or abandon it.",
-        "video_brokenEpisodesUnnumbered": "{{name}}: the video of {{episodesSaid}} is empty, unreadable or cut short. The name of one of these files does not say its episode, so no other version can be looked for: keep it as it is, or abandon it.",
+        "video_brokenClosed": "{{name}}: the video {{damageSaid}}. No request lets another one be looked for from here: relaunch if it was replaced, keep it as it is to file it anyway, or abandon it.",
+        "video_brokenEpisodes": "{{name}}: the video of {{episodesSaid}} {{damageSaid}}. Look for another version, relaunch if it was replaced, or keep it as it is to file it anyway.",
+        "video_brokenEpisodesClosed": "{{name}}: the video of {{episodesSaid}} {{damageSaid}}. No request lets another one be looked for from here: relaunch if it was replaced, keep it as it is to file it anyway, or abandon it.",
+        "video_brokenShared": "{{name}}: the video {{damageSaid}}. Several versions are in this folder and nothing says which one brought this file, so none can be set aside alone: keep it as it is, or abandon it.",
+        "video_brokenEpisodesShared": "{{name}}: the video of {{episodesSaid}} {{damageSaid}}. Several versions are in this folder and nothing says which one brought this file, so none can be set aside alone: keep it as it is, or abandon it.",
+        "video_brokenEpisodesGivenUp": "{{name}}: the video of {{episodesSaid}} {{damageSaid}}. One of these episodes is no longer awaited, so no other version will be looked for: keep it as it is, or abandon it.",
+        "video_brokenEpisodesUnnumbered": "{{name}}: the video of {{episodesSaid}} {{damageSaid}}. The name of one of these files does not say its episode, so no other version can be looked for: keep it as it is, or abandon it.",
         "audio_missing": "{{name}}: the audio asked for ({{acceptedSaid}}) is not in the file received, which holds: {{foundSaid}}. Keep it as it is, or look for another version.",
         "audio_missingClosed": "{{name}}: the audio asked for ({{acceptedSaid}}) is not in the file received, which holds: {{foundSaid}}. Its request is closed, no other version will be looked for: keep it as it is, or abandon it.",
         "audio_missingEpisodes": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. Keep these files as they are, or look for another version.",
@@ -6656,6 +6660,10 @@
       "unread": "could not be read to its end: nothing says that it is whole",
       "beside": "waits: the same episode is already there, cut another way, in several parts or in one file",
       "unknown": "is far too short to be the whole work"
+    },
+    "videoDamage": {
+      "unknown": "is empty, unreadable or cut short",
+      "empty_part": "is incomplete: a part of this file is empty"
     },
     "lengthCause": {
       "arrival": "the copy that arrives ({{file}}) stops before its end or cannot be read. The library's is kept. Look for another version.",
@@ -6756,8 +6764,8 @@
             "unknown": "points not met, {{checksSaid}}"
           },
           "video_broken": {
-            "unknown": "the video is empty, unreadable or cut short",
-            "episodes": "the video of {{episodesSaid}} is empty, unreadable or cut short"
+            "unknown": "the video {{damageSaid}}",
+            "episodes": "the video of {{episodesSaid}} {{damageSaid}}"
           },
           "audio_missing": {
             "unknown": "the audio asked for is not in the file",

@@ -165,15 +165,15 @@
       "blocked": "{{name}} : bloqué par la vérification — points non remplis : {{checksSaid}}",
       "blockedUndated": "{{name}} : bloqué par la vérification, aucune source ne donne l'année du film. Indiquez-la pour qu'il continue.",
       "blockedUndatedAmong": "{{name}} : bloqué par la vérification, aucune source ne donne l'année du film : indiquez-la. Autres points non remplis : {{othersSaid}}.",
-      "video_broken": "{{name}} : la vidéo est vide, illisible ou coupée. Cherchez une autre version, relancez si elle a été remplacée, ou gardez-la telle quelle pour la ranger quand même.",
+      "video_broken": "{{name}} : la vidéo {{damageSaid}}. Cherchez une autre version, relancez si elle a été remplacée, ou gardez-la telle quelle pour la ranger quand même.",
       "video_brokenOthers": "Les autres épisodes reçus peuvent être rangés sans attendre.",
-      "video_brokenClosed": "{{name}} : la vidéo est vide, illisible ou coupée. Aucune demande ne permet d'en chercher une autre d'ici : relancez si elle a été remplacée, gardez-la telle quelle pour la ranger quand même, ou abandonnez-la.",
-      "video_brokenEpisodes": "{{name}} : la vidéo de {{episodesSaid}} est vide, illisible ou coupée. Cherchez une autre version, relancez si elle a été remplacée, ou gardez-la telle quelle pour la ranger quand même.",
-      "video_brokenEpisodesClosed": "{{name}} : la vidéo de {{episodesSaid}} est vide, illisible ou coupée. Aucune demande ne permet d'en chercher une autre d'ici : relancez si elle a été remplacée, gardez-la telle quelle pour la ranger quand même, ou abandonnez-la.",
-      "video_brokenShared": "{{name}} : la vidéo est vide, illisible ou coupée. Plusieurs versions sont dans ce dossier et rien ne dit laquelle a apporté ce fichier, aucune ne peut donc être écartée seule : gardez-la telle quelle, ou abandonnez-la.",
-      "video_brokenEpisodesShared": "{{name}} : la vidéo de {{episodesSaid}} est vide, illisible ou coupée. Plusieurs versions sont dans ce dossier et rien ne dit laquelle a apporté ce fichier, aucune ne peut donc être écartée seule : gardez-la telle quelle, ou abandonnez-la.",
-      "video_brokenEpisodesGivenUp": "{{name}} : la vidéo de {{episodesSaid}} est vide, illisible ou coupée. L'un de ces épisodes n'est plus attendu, aucune autre version ne sera donc cherchée : gardez-la telle quelle, ou abandonnez-la.",
-      "video_brokenEpisodesUnnumbered": "{{name}} : la vidéo de {{episodesSaid}} est vide, illisible ou coupée. Le nom d'un de ces fichiers ne dit pas son épisode, aucune autre version ne peut donc être cherchée : gardez-la telle quelle, ou abandonnez-la.",
+      "video_brokenClosed": "{{name}} : la vidéo {{damageSaid}}. Aucune demande ne permet d'en chercher une autre d'ici : relancez si elle a été remplacée, gardez-la telle quelle pour la ranger quand même, ou abandonnez-la.",
+      "video_brokenEpisodes": "{{name}} : la vidéo de {{episodesSaid}} {{damageSaid}}. Cherchez une autre version, relancez si elle a été remplacée, ou gardez-la telle quelle pour la ranger quand même.",
+      "video_brokenEpisodesClosed": "{{name}} : la vidéo de {{episodesSaid}} {{damageSaid}}. Aucune demande ne permet d'en chercher une autre d'ici : relancez si elle a été remplacée, gardez-la telle quelle pour la ranger quand même, ou abandonnez-la.",
+      "video_brokenShared": "{{name}} : la vidéo {{damageSaid}}. Plusieurs versions sont dans ce dossier et rien ne dit laquelle a apporté ce fichier, aucune ne peut donc être écartée seule : gardez-la telle quelle, ou abandonnez-la.",
+      "video_brokenEpisodesShared": "{{name}} : la vidéo de {{episodesSaid}} {{damageSaid}}. Plusieurs versions sont dans ce dossier et rien ne dit laquelle a apporté ce fichier, aucune ne peut donc être écartée seule : gardez-la telle quelle, ou abandonnez-la.",
+      "video_brokenEpisodesGivenUp": "{{name}} : la vidéo de {{episodesSaid}} {{damageSaid}}. L'un de ces épisodes n'est plus attendu, aucune autre version ne sera donc cherchée : gardez-la telle quelle, ou abandonnez-la.",
+      "video_brokenEpisodesUnnumbered": "{{name}} : la vidéo de {{episodesSaid}} {{damageSaid}}. Le nom d'un de ces fichiers ne dit pas son épisode, aucune autre version ne peut donc être cherchée : gardez-la telle quelle, ou abandonnez-la.",
       "audio_missing": "{{name}} : la bande son demandée ({{acceptedSaid}}) n'est pas dans le fichier reçu, qui contient : {{foundSaid}}. Gardez-le tel quel, ou cherchez une autre version.",
       "audio_missingClosed": "{{name}} : la bande son demandée ({{acceptedSaid}}) n'est pas dans le fichier reçu, qui contient : {{foundSaid}}. Sa demande est close, aucune autre version ne sera cherchée : gardez-le tel quel, ou abandonnez-le.",
       "audio_missingEpisodes": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. Gardez ces fichiers tels quels, ou cherchez une autre version.",
@@ -257,6 +257,10 @@
     "beside": "attend : le même épisode est déjà là, découpé autrement, en plusieurs parties ou en un seul fichier",
     "unknown": "est bien trop court pour être l'œuvre entière"
   },
+  "videoDamage": {
+    "unknown": "est vide, illisible ou coupée",
+    "empty_part": "est incomplète : une partie de ce fichier est vide"
+  },
   "lengthCause": {
     "arrival": "la copie qui arrive ({{file}}) s'arrête avant la fin ou ne peut pas être lue. Celle de la médiathèque est gardée. Cherchez une autre version.",
     "arrival_unmeasured": "la copie qui arrive ({{file}}) n'a pas pu être mesurée : rien n'est remplacé. Relancez quand son disque répond.",
@@ -295,8 +299,8 @@
           "unknown": "points non remplis, {{checksSaid}}"
         },
         "video_broken": {
-          "unknown": "la vidéo est vide, illisible ou coupée",
-          "episodes": "la vidéo de {{episodesSaid}} est vide, illisible ou coupée"
+          "unknown": "la vidéo {{damageSaid}}",
+          "episodes": "la vidéo de {{episodesSaid}} {{damageSaid}}"
         },
         "audio_missing": {
           "unknown": "la bande son demandée n'est pas dans le fichier",
