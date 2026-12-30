@@ -304,11 +304,11 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
       ? { text: say("abandon"), icone: icons.trash, ton: "danger", ...ofItem(facts.stopItem), target: { "lost-abandon": follow.title, ...onJourney(facts) } }
       // NOR IS IT OFFERED WITHOUT ONE FOLDER TO SET ASIDE: none, or several, which their own cards each offer.
       : facts.tunnelError && facts.errorMedium !== null && facts.closure === null
-      ? { text: say("abandon"), icone: icons.trash, ton: "danger", ...ofItem(facts.stopItem), target: { "journey-abandon": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.errorMedium) } }
+      ? { text: say("abandon"), icone: icons.trash, ton: "danger", ...ofItem(facts.stopItem), target: { "journey-abandon": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.errorMedium), [JOURNEY_ID]: carriedId(facts.journeyId) } }
       : null,
     // The second foot « Mis de côté » offers.
     facts.setAside
-      ? { text: say("deleteStaged"), icone: icons.trash, ton: "danger", ...ofItem(facts.setAsideItem), target: { "staging-delete": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.setAsideMedium) } }
+      ? { text: say("deleteStaged"), icone: icons.trash, ton: "danger", ...ofItem(facts.setAsideItem), target: { "staging-delete": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.setAsideMedium), [JOURNEY_ID]: carriedId(facts.setAsideJourneyId) } }
       : null,
     // « Voir la fiche » is reachable whenever a sheet exists. It is omitted only
     // when it is ALREADY the primary action, which happens for a medium that is

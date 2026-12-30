@@ -585,6 +585,8 @@ class QueueCardModel(ContractModel):
         journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.
         acquisition_id: The wanted row's opaque id; ``None`` where the card names none.
         media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.
+        removal_media_id: The staged medium its removal names, its own files alone, where the folder is a later
+            journey's; left out on any other card.
         title: The medium's title, else the release's name.
         secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim
             (D-L08-5), and a server sends facts.
@@ -644,6 +646,7 @@ class QueueCardModel(ContractModel):
     journey_id: str | None
     acquisition_id: str | None
     media_id: str | None
+    removal_media_id: str | None = None
     title: str
     secondary_line: str | None = None
     kind: _Kind
@@ -734,6 +737,7 @@ class QueueCardModel(ContractModel):
             values["release_cost"] = RatioCostModel.from_cost(card.release_cost)
         # Each left out, never null, when the card holds none.
         optional = {
+            "removal_media_id": card.removal_media_id,
             "next_search_at": card.next_search_at,
             "pick_held": card.pick_held,
             "grab_failed": card.grab_failed,

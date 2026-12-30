@@ -1024,7 +1024,7 @@
       },
       "CopiesModel": {
         "additionalProperties": false,
-        "description": "``readStagedMediaCopies``'s answer: what the folder holds, and whether the staging holds the only copy.\n\nAttributes:\n    case: ``keeps_files``, ``only_copy`` or ``unknown``.\n    label: Its show or film, and every episode or video it holds.\n    videos: Every video of it; null when it cannot be read whole.\n    holds_others: The folder also holds files other accounts asked for, which the reader does not see: nothing\n        of it is named, and it is not theirs to remove.",
+        "description": "``readStagedMediaCopies``'s answer: what the folder holds, and whether the staging holds the only copy.\n\nAttributes:\n    case: ``keeps_files``, ``only_copy`` or ``unknown``.\n    label: Its show or film, and every episode or video it holds.\n    videos: Every video of it; null when it cannot be read whole.\n    holds_others: The folder also holds files other accounts asked for, which the reader does not see: nothing\n        of it is named, and it is not theirs to remove.\n    staying: While other journeys use the folder, the files an act leaves there because nobody can say whose they\n        are, by path below it; null when the whole folder goes.\n    journeys: The journeys that end with it: every one of the folder's, or the one asked for whose files go alone;\n        null when nothing is named.",
         "properties": {
           "case": {
             "enum": [
@@ -1039,9 +1039,37 @@
             "title": "Holdsothers",
             "type": "boolean"
           },
+          "journeys": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journeys"
+          },
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "staying": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Staying"
           },
           "videos": {
             "anyOf": [
@@ -1062,7 +1090,9 @@
           "case",
           "label",
           "videos",
-          "holdsOthers"
+          "holdsOthers",
+          "staying",
+          "journeys"
         ],
         "title": "CopiesModel",
         "type": "object"
@@ -2571,7 +2601,7 @@
       },
       "DiscardedModel": {
         "additionalProperties": false,
-        "description": "``discardStagedMedia``'s answer: the folder in the quarantine.\n\nAttributes:\n    ok: True.\n    journaled: Whether the move was read back from the deletion journal.\n    quarantine_path: Where the folder was put (snake_case on the wire, as the contract spells it).",
+        "description": "``discardStagedMedia``'s answer: the folder in the quarantine.\n\nAttributes:\n    ok: True.\n    journaled: Whether the move was read back from the deletion journal.\n    quarantine_path: Where it was put (snake_case on the wire, as the contract spells it); null when no file was\n        surely the journey's: none moved.",
         "properties": {
           "journaled": {
             "title": "Journaled",
@@ -2582,8 +2612,15 @@
             "type": "boolean"
           },
           "quarantine_path": {
-            "title": "Quarantine Path",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quarantine Path"
           }
         },
         "required": [
@@ -9358,7 +9395,7 @@
       },
       "QueueCardModel": {
         "additionalProperties": false,
-        "description": "The contract's ``QueueCard``: one acquisition's card, on its ladder.\n\nAttributes:\n    journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.\n    acquisition_id: The wanted row's opaque id; ``None`` where the card names none.\n    media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.\n    title: The medium's title, else the release's name.\n    secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim\n        (D-L08-5), and a server sends facts.\n    kind: ``movie`` or ``show``; ``None`` when nothing says it.\n    without_poster: True when no poster is known; left out when one is.\n    ids: The medium's provider identity, ``None`` before it is identified.\n    poster: The poster's address; ``None`` when none is known.\n    requester: The first who asked, and where, when anyone did.\n    ladder: The eight rungs.\n    failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.\n    failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity\n        veto names its cause); left out when the step said nothing, the card then names the step alone.\n    lacks: What its scrape could not put in place, or put for want of better; left out when nothing lacks.\n    typed_year: The year a person typed for its film, while it can still be corrected; left out otherwise.\n    tracks_read: What its files really hold, once its verification read them, where it differs from what was asked\n        or announced; left out otherwise.\n    plex_match: Plex's match, while it waits for the operator.\n    plex_check: Its Plex check under way: since when, and until when at the latest; left out otherwise.\n    dropped_by_hand: The folder was put in the staging by hand.\n    requesters: Who asked for it.\n    season: Its season, if any.\n    episode: Its episode, if any.\n    absorbed_by: The season's journey that carries it, if any.\n    trigger: Who launched the acquisition, when known.\n    release: The release it follows, once one is taken.\n    asked_for: What its request asked for, when its medium was identified as another: the title, the ids and the\n        poster are the medium identified's; left out else.\n    asked_for_ids: The film ``asked_for`` names, once the other one is filed; left out else.\n    taken_instead: What that release names when it is another film than the one asked for; left out else.\n    release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.\n    whole_season: Why the engine asked its season whole; left out otherwise.\n    closure: The tunnel's closure, until the reader saw it.\n    found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the\n        profile rejects every one there is); left out otherwise.\n    all_filtered: Releases exist and none passes the quality profile (with ``found_nothing``); left out otherwise.\n    release_date: Its film's release date while it is ahead and the request waits on a search (row 813): no\n        search runs before it; left out otherwise.\n    release_undated: Its film is announced with no date; left out otherwise.\n    release_unread: With it: the provider was not asked for the date yet; left out otherwise.\n    next_search_at: The search pass that finds it due again, epoch seconds; left out when\n        the row is not waiting on one.\n    replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    subtitles_accepted: Its acquisition also takes a release subtitled in French; left out otherwise.\n    pick_held: Why the release a person picked for it was not taken, while its row is held for that pick;\n        left out for a row no pick holds.\n    grab_failed: Why it still waits after a grab; left out when no grab left a reason, or once searched since.\n    search_refusals: What this row's own last search found and which demand refused it, while the row waits\n        on a search that kept none (row 886); left out otherwise.\n    search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.\n    tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.\n    folder_holds: Every episode or video of its staged folder, when the folder holds more than this card's\n        release; left out otherwise.\n    remarks: What its scrape, though it passed, left for a person; left out when it left nothing.",
+        "description": "The contract's ``QueueCard``: one acquisition's card, on its ladder.\n\nAttributes:\n    journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.\n    acquisition_id: The wanted row's opaque id; ``None`` where the card names none.\n    media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.\n    removal_media_id: The staged medium its removal names, its own files alone, where the folder is a later\n        journey's; left out on any other card.\n    title: The medium's title, else the release's name.\n    secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim\n        (D-L08-5), and a server sends facts.\n    kind: ``movie`` or ``show``; ``None`` when nothing says it.\n    without_poster: True when no poster is known; left out when one is.\n    ids: The medium's provider identity, ``None`` before it is identified.\n    poster: The poster's address; ``None`` when none is known.\n    requester: The first who asked, and where, when anyone did.\n    ladder: The eight rungs.\n    failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.\n    failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity\n        veto names its cause); left out when the step said nothing, the card then names the step alone.\n    lacks: What its scrape could not put in place, or put for want of better; left out when nothing lacks.\n    typed_year: The year a person typed for its film, while it can still be corrected; left out otherwise.\n    tracks_read: What its files really hold, once its verification read them, where it differs from what was asked\n        or announced; left out otherwise.\n    plex_match: Plex's match, while it waits for the operator.\n    plex_check: Its Plex check under way: since when, and until when at the latest; left out otherwise.\n    dropped_by_hand: The folder was put in the staging by hand.\n    requesters: Who asked for it.\n    season: Its season, if any.\n    episode: Its episode, if any.\n    absorbed_by: The season's journey that carries it, if any.\n    trigger: Who launched the acquisition, when known.\n    release: The release it follows, once one is taken.\n    asked_for: What its request asked for, when its medium was identified as another: the title, the ids and the\n        poster are the medium identified's; left out else.\n    asked_for_ids: The film ``asked_for`` names, once the other one is filed; left out else.\n    taken_instead: What that release names when it is another film than the one asked for; left out else.\n    release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.\n    whole_season: Why the engine asked its season whole; left out otherwise.\n    closure: The tunnel's closure, until the reader saw it.\n    found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the\n        profile rejects every one there is); left out otherwise.\n    all_filtered: Releases exist and none passes the quality profile (with ``found_nothing``); left out otherwise.\n    release_date: Its film's release date while it is ahead and the request waits on a search (row 813): no\n        search runs before it; left out otherwise.\n    release_undated: Its film is announced with no date; left out otherwise.\n    release_unread: With it: the provider was not asked for the date yet; left out otherwise.\n    next_search_at: The search pass that finds it due again, epoch seconds; left out when\n        the row is not waiting on one.\n    replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    subtitles_accepted: Its acquisition also takes a release subtitled in French; left out otherwise.\n    pick_held: Why the release a person picked for it was not taken, while its row is held for that pick;\n        left out for a row no pick holds.\n    grab_failed: Why it still waits after a grab; left out when no grab left a reason, or once searched since.\n    search_refusals: What this row's own last search found and which demand refused it, while the row waits\n        on a search that kept none (row 886); left out otherwise.\n    search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.\n    tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.\n    folder_holds: Every episode or video of its staged folder, when the folder holds more than this card's\n        release; left out otherwise.\n    remarks: What its scrape, though it passed, left for a person; left out when it left nothing.",
         "properties": {
           "absorbedBy": {
             "anyOf": [
@@ -9748,6 +9785,17 @@
               }
             ],
             "title": "Remarks"
+          },
+          "removalMediaId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removalmediaid"
           },
           "replacing": {
             "anyOf": [
@@ -11121,8 +11169,33 @@
       },
       "RemovalAsk": {
         "additionalProperties": false,
-        "description": "``discardStagedMedia``'s and ``deleteStagedMedia``'s ask: what was shown as going.\n\nAttributes:\n    videos: Every video the confirmation listed; null for a folder shown as one that cannot be read.",
+        "description": "``discardStagedMedia``'s and ``deleteStagedMedia``'s ask: what was shown as going.\n\nAttributes:\n    videos: Every video the confirmation listed; null for a folder shown as one that cannot be read.\n    journey_id: The journey whose card asked it: while others use the folder, its own files go alone. Left out, the\n        folder goes whole, and is refused while several journeys use it.\n    journeys: Every journey of the folder, as ``readStagedMediaCopies`` named them, when the confirmation showed\n        the whole folder: it goes whole and all of them end; refused when they are not exactly those that use it.",
         "properties": {
+          "journeyId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journeyid"
+          },
+          "journeys": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journeys"
+          },
           "videos": {
             "anyOf": [
               {
@@ -31470,7 +31543,7 @@
     },
     "/staging/media/{mediaId}/copies": {
       "get": {
-        "description": "What a staged folder holds, and whether the staging holds the only copy of it.\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Its videos, and ``keeps_files``, ``only_copy`` or ``unknown``.\n\nRaises:\n    AppNotFound: ``media.not_found``, for a medium whose card the actor does not read too: the answer\n        tells nothing of it.",
+        "description": "What a staged folder holds, and whether the staging holds the only copy of it.\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    journey_id: The journey whose card asks: while others use the folder, its own files alone are answered.\n\nReturns:\n    Its videos, and ``keeps_files``, ``only_copy`` or ``unknown``.\n\nRaises:\n    AppNotFound: ``media.not_found``, for a medium whose card the actor does not read too: the answer\n        tells nothing of it.",
         "operationId": "readStagedMediaCopies",
         "parameters": [
           {
@@ -31482,6 +31555,22 @@
               "description": "the staged item",
               "title": "Mediaid",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "journeyId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Journeyid"
             }
           }
         ],

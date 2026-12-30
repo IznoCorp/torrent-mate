@@ -31,7 +31,8 @@ import i18next from "i18next";
 import { registerProducer, type Action, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
 import { askFor, read } from "../../lib/query-client";
 import { asksSomebody, isBlock, ladderIdOf, heldUp, leftByTheTriage, plexCheckOwed, seasonCode, tabHolding, triageWait } from "../../lib/arrival-slots";
-import { STAGED_MEDIUM, carriedMedium, currentQueueQuery, currentStagingQuery, heldCardWhere, heldRead, journeyAddress, liveFirst, readableCards, servedCardWhere, type AcquisitionQueue, type Staging } from "../../lib/queue";
+import { removalMedium, removalTarget } from "../../lib/staged-removal";
+import { currentQueueQuery, currentStagingQuery, heldCardWhere, heldRead, journeyAddress, liveFirst, readableCards, servedCardWhere, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { QueueCard } from "../../lib/engine-queue";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
@@ -390,7 +391,8 @@ function closureSeenWords(closure: { seenAt?: number; seenBy?: { name: string; r
 function openActOn(own: QueueCard | undefined, acts: readonly QueuedAct[] | undefined): QueuedAct | undefined {
   if (own === undefined) return undefined;
   return (acts ?? []).find((act) => isOpenAct(act) && TAKES_THE_MEDIUM.includes(act.verb)
-    && ((act.journeyId !== null && act.journeyId === own.journeyId) || (act.mediaId !== null && act.mediaId === own.mediaId)));
+    && (act.journeyId !== null && own.journeyId != null ? act.journeyId === own.journeyId
+      : act.mediaId !== null && act.mediaId === own.mediaId));
 }
 
 /**
@@ -414,10 +416,10 @@ function mediumActs(own: QueueCard | undefined, waiting: QueuedAct | undefined):
       text: i18next.t("panels.journey.abandon"), icone: icons.trash, ton: "danger",
       target: { "lost-abandon": own.title, [JOURNEY_ID]: carriedId(own.journeyId) },
     }];
-  if (own?.mediaId == null || own.closure != null) return [];
+  if (own === undefined || removalMedium(own) === null || own.closure != null) return [];
   return [{
     text: i18next.t("panels.journey.abandon"), icone: icons.trash, ton: "danger",
-    target: { "journey-abandon": own.title, [STAGED_MEDIUM]: carriedMedium(own.mediaId) },
+    target: { "journey-abandon": own.title, ...removalTarget(own) },
   }];
 }
 

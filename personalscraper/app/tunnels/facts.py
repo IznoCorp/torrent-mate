@@ -756,6 +756,21 @@ class ProvenanceGrabDates:
         except Exception as exc:  # noqa: BLE001 — advisory: the removal is done, whatever acquire.db says
             log.warning("app.tunnels.facts.grab_close_failed", path=path, error=str(exc))
 
+    def close_release(self, info_hash: str) -> None:
+        """Take one release out of the folder it shared with others, and end the replacement it was.
+
+        Advisory, as :meth:`close_path`: its files are gone from there already.
+
+        Args:
+            info_hash: The release's torrent.
+        """
+        try:
+            with closing(self._open_store()) as store, store.transaction():
+                store.provenance.close_release(info_hash)
+                store.follow.end_replacements_of([info_hash])
+        except Exception as exc:  # noqa: BLE001 — advisory: the removal is done, whatever acquire.db says
+            log.warning("app.tunnels.facts.grab_close_failed", info_hash=info_hash, error=str(exc))
+
     def end_replacements(self, path: str) -> None:
         """End the replacements whose release is in a folder said to be no medium, its records left on it.
 

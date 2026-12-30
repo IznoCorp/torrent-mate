@@ -704,6 +704,7 @@ class Card:
         dropped_by_hand: The folder was put in the staging by hand.
         closure: The tunnel's closure, until the reader saw it.
         media_id: Its staging id, while it has a staging folder.
+        removal_media_id: The folder a removal of its own files names, once a later journey is the folder's.
         wanted_id: The acquisition it stands for (its wanted row); ``None`` for a direct add or a
             folder dropped by hand, and for a staged folder no tunnel links to its torrent yet.
         series: Its folder sits in a show's directory: a series even where ``kind`` is unknown.
@@ -761,6 +762,7 @@ class Card:
     dropped_by_hand: bool = False
     closure: Closure | None = None
     media_id: str | None = None
+    removal_media_id: str | None = None
     wanted_id: int | None = None
     series: bool = False
     poster: str | None = None
@@ -2282,6 +2284,15 @@ class CardReads:
                 for one in (tunnel, owner)
             )
         )
+        # STOPPED ELSEWHERE THAN THE FOLDER'S LATEST, it is removed from its own card all the same: the act takes its
+        # own files alone (``StagedMedia.discard``). Every other act on the folder stays with the latest.
+        removable = (
+            owner is not None
+            and not shares
+            and on_its_folder(owner)
+            and on_its_folder(tunnel)
+            and (tunnel.holds_set_aside or (tunnel.state is TunnelState.BLOCKED and tunnel.resumes is Resumes.HAND))
+        )
         # Only the folder the tunnel owns now holds its grabs: never a later folder of the same name.
         carried = self._carried(tunnel) if acquisition is None and owns else ()
         # The acquisition that names the medium: the tunnel's own, else the first its folder carries.
@@ -2397,6 +2408,7 @@ class CardReads:
             dropped_by_hand=dropped,
             closure=closure,
             media_id=media_id if owns or shares else None,
+            removal_media_id=media_id if removable else None,
             wanted_id=tunnel.wanted_id,
             series=series,
             poster=next((one.poster for one in (acquisition, *carried) if one is not None and one.poster), None)
