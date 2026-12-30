@@ -47,7 +47,7 @@ from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.cli_state import state
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.run_history_port import FINDINGS_EXIT
-from personalscraper.i18n import Language, t, use_language
+from personalscraper.i18n import Language, t, t_code, use_language
 
 # ---------------------------------------------------------------------------
 # Check result model
@@ -802,7 +802,7 @@ def _check_whole_videos(conn: sqlite3.Connection, read_videos: bool) -> CheckRes
             t(
                 "cli_library.doctor.whole_videos.one",
                 path=str(path),
-                fault=t(f"cli_library.doctor.whole_videos.{fault}"),
+                fault=t_code("cli_library.doctor.whole_videos", fault),
             )
             for path, fault in found.faults.items()
         ),
