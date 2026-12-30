@@ -9,9 +9,13 @@ from __future__ import annotations
 
 import json
 import os
+import pickle
+import pkgutil
 import shutil
 import signal
 import sqlite3
+import subprocess
+import sys
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -38,7 +42,17 @@ from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest
 from personalscraper.app.tunnels.blocks import step_reason_kept
 from personalscraper.app.tunnels.events import TunnelAdmitted, TunnelBlocked, TunnelDone, TunnelProgressed
 from personalscraper.app.tunnels.kernels import EngineKernels
-from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, RungState, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.model import (
+    BlockReason,
+    FiledRelease,
+    FilingUnit,
+    Resumes,
+    Rung,
+    RungState,
+    Tunnel,
+    TunnelId,
+    TunnelState,
+)
 from personalscraper.app.tunnels.steps import RungKernel
 from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
@@ -50,7 +64,9 @@ from personalscraper.dispatch import _transfer
 from personalscraper.dispatch._movie import replace as replace_folder
 from personalscraper.dispatch._tv import merge as merge_folder
 from personalscraper.dispatch._types import DispatchResult
+from personalscraper.dispatch.commit_record import keeping_until_told
 from personalscraper.dispatch.dispatcher import Dispatcher
+from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.indexer.scanner._shutdown import install_sigterm_handler, is_shutdown_requested, reset_shutdown
 from personalscraper.lock import (
     acquire_tunnel_lock,
@@ -898,11 +914,12 @@ def test_a_kill_the_post_dispatch_scan_takes_ends_the_tunnel_done(store: AppStor
     assert tunnel is not None and tunnel.state is TunnelState.DONE
 
 
-def _engine_dispatching(config: Config) -> dict[Rung, RungKernel]:
+def _engine_dispatching(config: Config, bus: EventBus | None = None) -> dict[Rung, RungKernel]:
     """The engine's layout with its own dispatch kernel, as ``by_rung`` serves it; the rungs before pass.
 
     Args:
         config: The configuration.
+        bus: What its events are said on; one nobody hears by default.
 
     Returns:
         Every rung's kernel but Plex's, the sort bringing the medium under its category.
@@ -910,7 +927,7 @@ def _engine_dispatching(config: Config) -> dict[Rung, RungKernel]:
     engine = EngineKernels(
         config=config,
         settings=Settings(),
-        event_bus=EventBus(),
+        event_bus=bus or EventBus(),
         registry=MagicMock(),
         torrent_client=None,
         acquire=None,
@@ -1062,9 +1079,6 @@ def _dispatching_by(monkeypatch: pytest.MonkeyPatch, move: str, dest: Path) -> l
         return DispatchResult(source=verified.media_path, action="moved", disk="disk_a")
 
     monkeypatch.setattr("personalscraper.dispatch._transfer.rsync", _copying)
-    monkeypatch.setattr(
-        "personalscraper.dispatch._transfer.rsync_merge", lambda source, dest, backup, **k: _copying(source, dest)
-    )
     monkeypatch.setattr("personalscraper.dispatch.run.dispatch_one", dispatch_one)
     return returned
 
@@ -1122,7 +1136,6 @@ def test_a_kill_while_the_medium_is_still_being_copied_interrupts_the_move(
     _verifying(monkeypatch)
     _dispatching_by(monkeypatch, move, tmp_path / "disk_a" / "movies" / medium.name)
     monkeypatch.setattr("personalscraper.dispatch._transfer.rsync", killed_copy)
-    monkeypatch.setattr("personalscraper.dispatch._transfer.rsync_merge", killed_copy)
 
     code = worker.tunnel_body(_opener(_engine_dispatching(test_config)))(test_config, None, request, store)  # type: ignore[arg-type]
 
@@ -1286,6 +1299,181 @@ def test_a_system_sigterm_after_filing_resumes_after_the_filing(
     assert [entry.rung for entry in tunnel.rungs].count(Rung.DISPATCH) == 1
 
 
+@pytest.mark.usefixtures("sigterm_net")
+@pytest.mark.parametrize("before", ["staged folder removed", "index written", "journey saved"])
+def test_a_worker_killed_outright_once_the_film_is_in_the_library_is_taken_up_as_filed(
+    store: AppStore, test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: str
+) -> None:
+    """SIGKILL, or a power cut, between the film's last rename and the journey's save: filed, told once.
+
+    The journey was closed ``files_absent``, its film in the library, with no notice and no Plex refresh.
+    """
+    if shutil.which("rsync") is None:
+        pytest.skip("rsync not available on this system")
+    config = _filing_disk(test_config, tmp_path / "Disk1")
+    medium = _staged_medium(config)
+    where = {
+        "staged folder removed": "personalscraper.dispatch._transfer.force_rmtree",
+        "index written": "personalscraper.dispatch.media_index.MediaIndex.add",
+        "journey saved": "personalscraper.dispatch._item.announce_filing_complete",
+    }[before]
+    (tmp_path / "config").write_bytes(pickle.dumps(config))
+    (tmp_path / "Disk1" / ".here").touch()  # mounted, for the worker
+    order = {
+        "config": str(tmp_path / "config"),
+        "source": str(medium),
+        "category": CID.MOVIES,
+        "journey": "tunnel-1",
+        "at": 0,
+        "said": str(tmp_path / "said.jsonl"),
+        "under": [str(tmp_path / "Disk1")],
+        "die_in": where,
+    }
+    ended = subprocess.run(
+        [sys.executable, "-m", "tests.dispatch._cut_worker"],
+        input=json.dumps(order) + "\n",
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert json.loads(ended.stdout) == -signal.SIGKILL
+    assert medium.exists() is (before == "staged folder removed"), "the kill fell elsewhere"
+
+    request = _running_tunnel(store)
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None
+    tunnel.rung, tunnel.staging_path = Rung.DISPATCH, str(medium)
+    store.tunnels.save(tunnel)
+    if before == "journey saved":
+        # Written by the filing just before: read alone, it says that another tunnel filed the medium.
+        store.tunnels.record_filed(
+            FiledRelease(FilingUnit("tmdb:1", None, None), tunnel.id, "a" * 40, "Release.a", chosen_at=1, filed_at=2)
+        )
+    verified = _verifying_what_is_staged(monkeypatch)
+    told: list[ItemDispatched] = []
+    bus = EventBus()
+    bus.subscribe(ItemDispatched, told.append)
+    kernels = _engine_dispatching(config, bus)
+    checked: list[str | None] = []
+    kernels[Rung.PLEX] = lambda tunnel, medium: checked.append(tunnel.filed_path)
+    body = worker.tunnel_body(_opener(kernels))
+
+    assert body(config, None, request, store) == 0  # type: ignore[arg-type]
+
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None and (tunnel.state, tunnel.closure_reason) == (TunnelState.DONE, None)
+    assert tunnel.filed_path is not None and (Path(tunnel.filed_path) / "movie.mkv").read_bytes() == b"\x00" * 16
+    assert not medium.exists()
+    assert [(event.action, str(event.target_path)) for event in told] == [("moved", tunnel.filed_path)]
+    assert checked == [tunnel.filed_path]
+    assert verified == [], "the medium was read again in the staging"
+    assert list((config.paths.data_dir / "filings").iterdir()) == []
+
+
+@pytest.mark.usefixtures("sigterm_net")
+@pytest.mark.parametrize("raises", ["index", "staged folder", "the end of the move", "remarks"])
+def test_what_raises_once_the_film_is_in_the_library_never_blocks_its_journey(
+    store: AppStore, test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raises: str
+) -> None:
+    """The library's database held by another writer, or anything raised after the move: filed, told once, done.
+
+    The journey was blocked by hand on « database is locked », then closed ``files_absent``, its film in the library,
+    with no notice and no Plex refresh.
+    """
+    if shutil.which("rsync") is None:
+        pytest.skip("rsync not available on this system")
+    config = _filing_disk(test_config, tmp_path / "Disk1")
+    medium = _staged_medium(config)
+    request = _running_tunnel(store)
+    _verifying(monkeypatch)
+    where = {
+        "index": "personalscraper.dispatch.media_index.MediaIndex.add",
+        "staged folder": "personalscraper.dispatch._transfer.force_rmtree",
+        "the end of the move": "personalscraper.dispatch.dispatcher.announce_filed",
+        "remarks": "personalscraper.app.tunnels.kernels.add_remarks",
+    }[raises]
+    module, name = where.rsplit(".", 1)
+    owner = pkgutil.resolve_name(module)
+    real, failures = getattr(owner, name), [sqlite3.OperationalError("database is locked")]
+
+    def _raising_once(*args: object, **kwargs: object) -> object:
+        """Raise the first time, then do as the real one."""
+        if failures:
+            raise failures.pop()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(owner, name, _raising_once)
+    told: list[ItemDispatched] = []
+    bus = EventBus()
+    bus.subscribe(ItemDispatched, told.append)
+    kernels = _engine_dispatching(config, bus)
+    checked: list[str | None] = []
+    kernels[Rung.PLEX] = lambda tunnel, medium: checked.append(tunnel.filed_path)
+    body = worker.tunnel_body(_opener(kernels))
+
+    for _execution in range(2):
+        body(config, None, request, store)  # type: ignore[arg-type] — the fake opener ignores the settings
+        tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+        assert tunnel is not None and tunnel.block_reason is None, tunnel
+        if tunnel.state is TunnelState.DONE:
+            break
+        _a_minute_later(store)
+
+    assert failures == [], "nothing raised: the case proves nothing"
+    assert (tunnel.state, tunnel.closure_reason) == (TunnelState.DONE, None)
+    assert tunnel.filed_path is not None and (Path(tunnel.filed_path) / "movie.mkv").read_bytes() == b"\x00" * 16
+    assert not medium.exists()
+    assert {(event.action, str(event.target_path)) for event in told} == {("moved", tunnel.filed_path)}
+    assert len({event.correlation_id for event in told}) == 1, "a second notice beside the first"
+    assert checked == [tunnel.filed_path]
+    assert list((config.paths.data_dir / "filings").iterdir()) == []
+
+
+@pytest.mark.usefixtures("sigterm_net")
+def test_a_filing_whose_journey_could_not_be_saved_is_taken_up_by_the_next_worker(
+    store: AppStore, test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The journeys' own database refuses every write from the filing on: the record stays, and the film is filed."""
+    if shutil.which("rsync") is None:
+        pytest.skip("rsync not available on this system")
+    config = _filing_disk(test_config, tmp_path / "Disk1")
+    medium = _staged_medium(config)
+    request = _running_tunnel(store)
+    _verifying(monkeypatch)
+    repository = type(store.tunnels)
+    refused: list[TunnelId] = []
+    holding = [True]
+    real_save = repository.save
+
+    def _held(self: object, tunnel: Tunnel) -> None:
+        """Refuse the save of a journey whose medium left the staging, during the first execution."""
+        if not medium.exists() and holding:
+            refused.append(tunnel.id)
+            raise sqlite3.OperationalError("database is locked")
+        real_save(self, tunnel)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(repository, "save", _held)
+    kernels = _engine_dispatching(config)
+    checked: list[str | None] = []
+    kernels[Rung.PLEX] = lambda tunnel, medium: checked.append(tunnel.filed_path)
+    body = worker.tunnel_body(_opener(kernels))
+    # As ``open_engine_kernels`` has it, around the whole execution.
+    with pytest.raises(sqlite3.OperationalError), keeping_until_told():
+        body(config, None, request, store)  # type: ignore[arg-type] — the fake opener ignores the settings
+    holding.clear()
+    assert refused
+    unsaved = store.tunnels.get(TunnelId("tunnel-1"))
+    assert unsaved is not None and unsaved.filed_path is None
+    assert len(list((config.paths.data_dir / "filings").iterdir())) == 1
+    _a_minute_later(store)
+
+    assert body(config, None, request, store) == 0  # type: ignore[arg-type]
+
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None and (tunnel.state, tunnel.closure_reason) == (TunnelState.DONE, None)
+    assert tunnel.filed_path is not None and (Path(tunnel.filed_path) / "movie.mkv").exists()
+    assert checked == [tunnel.filed_path]
+
+
 def test_a_block_after_filing_is_resumed_after_the_filing(
     store: AppStore, test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1386,10 +1574,10 @@ def test_a_system_sigterm_while_a_filed_medium_leaves_the_staging_waits_for_the_
 
 
 @pytest.mark.usefixtures("sigterm_net")
-def test_a_dispatch_failing_under_a_held_sigterm_blocks_then_ends_the_worker_terminated(
+def test_an_index_refusing_under_a_held_sigterm_leaves_the_film_filed_and_the_worker_terminated(
     store: AppStore, test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The held SIGTERM is never lost: a dispatch raising after its move keeps its error, then the worker dies."""
+    """The held SIGTERM is never lost, nor the filing: its folder saved and its index owed, then the worker dies."""
     if shutil.which("rsync") is None:
         pytest.skip("rsync not available on this system")
     config = _filing_disk(test_config, tmp_path / "Disk1")
@@ -1407,9 +1595,9 @@ def test_a_dispatch_failing_under_a_held_sigterm_blocks_then_ends_the_worker_ter
         body(config, None, request, store)  # type: ignore[arg-type] — the fake opener ignores the settings
 
     tunnel = store.tunnels.get(TunnelId("tunnel-1"))
-    assert tunnel is not None and (tunnel.state, tunnel.rung) == (TunnelState.BLOCKED, Rung.DISPATCH)
+    assert tunnel is not None and (tunnel.block_reason, tunnel.rung) == (None, Rung.DISPATCH)
+    assert tunnel.filed_path is not None and (Path(tunnel.filed_path) / "movie.mkv").exists()
     assert len(_owed(config)) == 1, "the film is in the library and nothing would tell the page"
-    assert tunnel.block_details == {"error": "the index would not write"}
 
 
 def _failing_filed_saves(store: AppStore, monkeypatch: pytest.MonkeyPatch, times: int) -> list[str]:

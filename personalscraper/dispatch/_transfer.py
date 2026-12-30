@@ -8,7 +8,6 @@ Functions:
     force_rmtree: Remove a directory tree, handling macOS permission errors.
     remove_filed: Remove from the staging what a filing that leaves files there placed in the library.
     rsync: Execute rsync for cross-filesystem transfer.
-    rsync_merge: Execute rsync with backup for merge operations.
     restore_merge_backup: Restore overwritten files from merge backup.
     verify_transfer: Verify file sizes match after transfer.
     has_ntfs_illegal_names: Check for NTFS-illegal characters in filenames.
@@ -31,7 +30,7 @@ from typing import Any
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.dispatch.copy_hold import run_rsync
-from personalscraper.dispatch.filing_progress import announce_copied, reading_copy
+from personalscraper.dispatch.filing_progress import announce_copied, reading_copy, rsync_appends
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.logger import get_logger
 from personalscraper.text_utils import _NTFS_ILLEGAL
@@ -47,20 +46,17 @@ def _build_rsync_cmd(
     *,
     delete: bool = False,
     resume: bool = False,
-    backup_dir: Path | None = None,
     leave: frozenset[Path] = frozenset(),
 ) -> list[str]:
     """Build the rsync argv from a :class:`FilesystemCapability`.
 
-    Single source of truth for both :func:`rsync` and :func:`rsync_merge` —
-    replaces the two previously hardcoded literal flag lists.  The capability
-    provides the full rsync flag prefix; the ``"rsync"`` binary name and the
-    source/dest paths are added here.
+    Single source of truth of the flags. The capability provides the full rsync
+    flag prefix; the ``"rsync"`` binary name and the source/dest paths are added
+    here.
 
     Argv layout (matches the legacy ordering byte-for-byte for ``ntfs_macfuse``)::
 
-        ["rsync", *capability.rsync_flags, (--delete?),
-         (--backup, --backup-dir=<dir>?), f"{source}/", str(dest)]
+        ["rsync", *capability.rsync_flags, (--delete?), (--append-verify?), f"{source}/", str(dest)]
 
     Args:
         source: Source directory.
@@ -69,8 +65,6 @@ def _build_rsync_cmd(
         delete: When True, append ``--delete`` (used by :func:`rsync`).
         resume: When True, append ``--append-verify`` (used by :func:`rsync`): the destination
             already holds an interrupted copy of the source.
-        backup_dir: When set, append ``--backup --backup-dir=<path>`` (used by
-            :func:`rsync_merge`).
         leave: What is not copied, by path below the source: one anchored ``--exclude`` each.
 
     Returns:
@@ -81,9 +75,6 @@ def _build_rsync_cmd(
         cmd.append("--delete")
     if resume:
         cmd.append("--append-verify")
-    if backup_dir is not None:
-        cmd.append("--backup")
-        cmd.append(f"--backup-dir={backup_dir}")
     cmd.extend(f"--exclude={_literal_pattern(path)}" for path in sorted(leave))
     cmd.extend([f"{source}/", str(dest)])
     return cmd
@@ -257,6 +248,11 @@ def rsync(
     Returns:
         True if rsync succeeded (returncode 0).
     """
+    if resume and not rsync_appends():
+        # macOS's own rsync refuses the option, and no attempt after a cut would ever pass: it starts over.
+        log.warning("rsync_cannot_resume", dest=str(dest))
+        force_rmtree(dest)
+        resume = False
     cmd = _build_rsync_cmd(source, dest, capability, delete=delete, resume=resume, leave=leave)
 
     log.info("rsync_start", source=source.name, dest=str(dest))
@@ -274,56 +270,12 @@ def rsync(
         return False
 
 
-def rsync_merge(
-    source: Path,
-    dest: Path,
-    backup_dir: Path,
-    capability: FilesystemCapability = NTFS_MACFUSE,
-    leave: frozenset[Path] = frozenset(),
-) -> bool:
-    """Execute rsync with backup for merge operations.
-
-    Backs up any overwritten files to backup_dir so they can
-    be restored on failure.  The rsync flag prefix is provided by
-    *capability* (same flags as :func:`rsync`); ``--backup`` /
-    ``--backup-dir`` are appended by :func:`_build_rsync_cmd`.  Note that
-    ``--inplace`` is compatible with ``--backup``: rsync still writes the
-    backup copy to ``backup_dir`` before overwriting the destination in place.
-
-    Args:
-        source: Source directory.
-        dest: Destination directory.
-        backup_dir: Directory to store backups of overwritten files.
-        capability: Filesystem capability for the destination volume.
-            Defaults to ``NTFS_MACFUSE`` (byte-identical to the legacy flags).
-        leave: What is not copied, by path below *source*.
-
-    Returns:
-        True if rsync succeeded.
-    """
-    cmd = _build_rsync_cmd(source, dest, capability, backup_dir=backup_dir, leave=leave)
-
-    log.info("rsync_merge_start", source=source.name, dest=str(dest), backup=str(backup_dir))
-    try:
-        # Read while it runs, when someone follows the filing; the command is *cmd*, untouched, otherwise.
-        with reading_copy(cmd, source, dest, leave=leave) as (followed, stdout):
-            proc = run_rsync(followed, stdout=stdout, timeout=3600)
-        if proc.returncode != 0:
-            log.error("rsync_merge_failed", returncode=proc.returncode, stderr=proc.stderr)
-            return False
-        announce_copied()
-        return True
-    except subprocess.TimeoutExpired:
-        log.error("rsync_merge_timeout", source=source.name)
-        return False
-
-
 def restore_merge_backup(dest: Path, backup_dir: Path) -> int:
     """Restore overwritten files from merge backup.
 
-    Copies files from backup_dir back to their original locations
-    within dest, dropping each backed-up copy once restored, then
-    removes the emptied backup directory. Continues restoring
+    Renames the files of backup_dir back to their original locations
+    within dest, on the same volume: each is whole at one place or the
+    other whatever cuts it. Then removes the emptied backup directory. Continues restoring
     remaining files even if one file fails. A backup holding a folder
     that cannot be listed, or anything left, is kept (row 645).
 
@@ -344,8 +296,7 @@ def restore_merge_backup(dest: Path, backup_dir: Path) -> int:
         original = dest / rel
         try:
             original.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(backup_file, original)
-            backup_file.unlink()
+            os.replace(backup_file, original)
             restored += 1
             log.info("backup_file_restored", rel=str(rel))
         except OSError as e:
