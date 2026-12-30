@@ -43,6 +43,9 @@ export function actionLine(action: { id: string; long: boolean }): string {
 // A file written beside a medium's video: its sheet, its artwork, its subtitles.
 const SIDECAR_FILE = /\.(nfo|jpe?g|png|webp|tbn|srt|ass|ssa|sub|idx|xml)$/i;
 
+// A folder below a medium's own: a season's, by either language's word for it, or its trailers'.
+const BELOW_MEDIUM = /^(?:(?:saison|season)\s*\d+|specials?|trailers)$/i; // french-ok: the names of the disk's folders
+
 /**
  * What a journal row is about: the medium, else the folder, else the index entry.
  *
@@ -54,6 +57,9 @@ function subjectOf(row: DeletionJournal["rows"][number]): string {
   const segments = row.path.split("/").filter(Boolean);
   // A SIDECAR IS NAMED BY THE FOLDER IT LIES IN: the title comes from the live index, so a line about a medium
   // deleted since has none, and « Nosferatu.nfo » stood for the film whose sheets were regenerated.
+  // NOR IS A SEASON'S FOLDER A NAME: « Saison 03 · fichier supprimé » said of no show which one it was.
+  const below = segments.findIndex((segment, at) => at > 0 && BELOW_MEDIUM.test(segment));
+  if (below > 0) return segments[below - 1];
   const sidecar = segments.length > 1 && SIDECAR_FILE.test(segments[segments.length - 1]);
   const last = (sidecar ? segments[segments.length - 2] : segments[segments.length - 1]) ?? row.path;
   return row.path.startsWith(INDEX_PATH)
@@ -136,4 +142,76 @@ export function journalRow(row: DeletionJournal["rows"][number]): FactRow {
       i18next.t(`screens.maintenance.actor.${row.actor}`, { defaultValue: row.actor }),
     ].join(" · "),
   };
+}
+
+/** How far apart, in seconds, two rows of one act may be: the same correction made again is another act. */
+const ACT_PAUSE = 120;
+
+/** From how many rows an act is told in one line: fewer are shorter told each. */
+const ACT_ROWS = 3;
+
+/** One line of the journal: a row, or what one act did to a medium's files. */
+export type JournalLine = FactRow & {
+  /** What the act did to each file, newest first; absent for a row that stands alone. */
+  each?: string[];
+  /** The line's own name in the list, whatever is journalled above it. */
+  id: string;
+};
+
+/**
+ * What one act did, counted.
+ *
+ * @param rows Its rows.
+ * @returns « 150 fichiers rendus à leur dossier, dont 140 … ».
+ */
+function actWords(rows: DeletionJournal["rows"]): string {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const did = row.kept ? (row.kept === "exchanged" && row.op === "delete" ? "exchanged-deleted" : row.kept) : "renamed";
+    counts.set(did, (counts.get(did) ?? 0) + 1);
+  }
+  return ["kept-apart", "put-back", "given-back", "exchanged-deleted", "exchanged", "renamed"]
+    .filter((did) => counts.has(did))
+    .map((did) => i18next.t(`screens.maintenance.act.${did}`, { count: counts.get(did) }))
+    .join(", ");
+}
+
+/**
+ * The journal's lines, one act on one medium told once.
+ *
+ * ONE CORRECTION WROTE 150 ROWS, the return of its files 300: every other change was pushed out of sight, and a person
+ * reads what was done to a show, not to each of its images. Each row stays a tap away.
+ *
+ * @param rows The rows held, newest first.
+ * @param more Whether older ones are still to be read: the last act may hold more than is counted.
+ * @returns The lines.
+ */
+export function journalLines(rows: DeletionJournal["rows"], more: boolean): JournalLine[] {
+  const acts: DeletionJournal["rows"][] = [];
+  for (const row of rows) {
+    const last = acts[acts.length - 1];
+    const before = last?.[last.length - 1];
+    // AN ACT CUT ON THE WAY IS NEVER COUNTED AMONG THOSE DONE: its row stands alone, and says so.
+    const joins = before !== undefined && row.act && row.act === before.act && row.actor === before.actor
+      && !row.partial && !row.unconfirmed && !before.partial && !before.unconfirmed && before.at - row.at <= ACT_PAUSE;
+    if (joins) last.push(row);
+    else acts.push([row]);
+  }
+  return acts.flatMap((act, index): JournalLine[] => {
+    if (act.length < ACT_ROWS) return act.map((row) => ({ ...journalRow(row), id: `${row.at} ${row.op} ${row.path}` }));
+    // A RETURN IS NAMED BY THE MEDIUM THE FILES ARE OF, not by the one whose images they took the place of.
+    const [first] = act;
+    const named = act.find((row) => row.kept === "given-back") ?? first;
+    const sentence = actWords(act);
+    return [{
+      ...journalRow(named),
+      value: dayStampOf(first.at),
+      secondaryLine: [
+        more && index === acts.length - 1 ? i18next.t("screens.maintenance.act.more", { sentence }) : sentence,
+        i18next.t(`screens.maintenance.actor.${first.actor}`, { defaultValue: first.actor }),
+      ].join(" · "),
+      each: act.map(opWords),
+      id: `${first.at} ${first.act}`,
+    }];
+  });
 }

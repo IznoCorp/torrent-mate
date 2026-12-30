@@ -34,6 +34,7 @@ from personalscraper.scraper._writeback import (
     names_no_other,
     remove_former_medium,
     remove_sheets_aside,
+    titled_for_another,
 )
 from personalscraper.scraper.classifier import _parse_folder_name
 from personalscraper.scraper.plexmatch import PLEXMATCH_FILENAME, write_plexmatch
@@ -245,9 +246,16 @@ class TvServiceWriteMixin:
         # the NFO write, and touches only the id / rating fields the writer keys on.
         self._apply_external_ids(show_data, match, year)
 
+        # Read while the former show's sheets are beside their episodes: they say which titles are its own.
+        corrected = self.former is not None or (held.exists() and not speaks)
+        former_titles = titled_for_another(show_dir, [show_dir]) if corrected else frozenset()
+
         # WHAT A PERSON CONFIRMED OF THE FORMER SHOW MOVES OUT FIRST: the new sheet bears the name of its sheet.
         if not self.dry_run and not keep_former_apart(self.former, show_dir, result):
             return result
+        if self.former is not None:
+            # A pass cut short had moved them already.
+            former_titles |= titled_for_another(show_dir, [self.former.place_made()])
 
         # Generate tvshow.nfo
         try:
@@ -362,7 +370,13 @@ class TvServiceWriteMixin:
             # log line alone left the scrape looking like a plain success.
             episode_reasons: list[StepReason] = []
             total_renamed, episode_warnings = self._match_seasons(
-                video_files, api_episodes, show_dir, show_data, episode_default_name, reasons=episode_reasons
+                video_files,
+                api_episodes,
+                show_dir,
+                show_data,
+                episode_default_name,
+                reasons=episode_reasons,
+                titled_for_another=former_titles,
             )
             result.warnings.extend(episode_warnings)
             result.reasons.extend(episode_reasons)

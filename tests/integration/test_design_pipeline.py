@@ -16,6 +16,7 @@ from personalscraper.naming_patterns import PATTERNS
 from personalscraper.pipeline_steps import DEFAULT_STEPS
 from personalscraper.scraper.run import run_scrape
 from tests._destruction_journal import RecordingJournal
+from tests._images import jpeg
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -83,8 +84,8 @@ class TestScrapeFastSkipContract:
             '<movie><uniqueid type="tmdb">42</uniqueid><title>Sample</title></movie>\n',
             encoding="utf-8",
         )
-        (movie / PATTERNS.format("movie_poster", Title="Sample")).write_bytes(b"\x00")
-        (movie / PATTERNS.format("movie_landscape", Title="Sample")).write_bytes(b"\x00")
+        (movie / PATTERNS.format("movie_poster", Title="Sample")).write_bytes(jpeg())
+        (movie / PATTERNS.format("movie_landscape", Title="Sample")).write_bytes(jpeg())
 
         # TV shows staging is empty — no work there either.
         (tmp_path / "002-TVSHOWS").mkdir()
@@ -231,8 +232,8 @@ class TestIdempotenceContract:
             '<movie><uniqueid type="tmdb">42</uniqueid><title>Sample</title></movie>\n',
             encoding="utf-8",
         )
-        (movie / PATTERNS.format("movie_poster", Title="Sample")).write_bytes(b"\x00")
-        (movie / PATTERNS.format("movie_landscape", Title="Sample")).write_bytes(b"\x00")
+        (movie / PATTERNS.format("movie_poster", Title="Sample")).write_bytes(jpeg())
+        (movie / PATTERNS.format("movie_landscape", Title="Sample")).write_bytes(jpeg())
         (tmp_path / "002-TVSHOWS").mkdir()
 
         with (

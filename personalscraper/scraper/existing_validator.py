@@ -63,12 +63,14 @@ from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path
 from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.nfo_utils import extract_nfo_metadata
 from personalscraper.owed import note_unread_titles
-from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
 from personalscraper.scraper.episode_manager import (
     LEFT_BY_A_RENAME,
     _extract_season_episode,
     create_season_dirs,
+    is_untitled_special,
     match_episode_files,
+    may_be_another_special,
     rename_episodes,
 )
 from personalscraper.scraper.existing_validator_drift import (
@@ -84,8 +86,9 @@ from personalscraper.scraper.existing_validator_repair import (
     _dedup_and_move_root_episode,
     _fetch_season_episodes,
     _fetch_season_episodes_tvdb,
+    group_by_words,
 )
-from personalscraper.scraper.held_images import best_of, season_posters
+from personalscraper.scraper.held_images import best_of, held_state, season_posters
 from personalscraper.scraper.rename_service import _cleanup_empty_release_dirs
 from personalscraper.text_utils import sanitize_filename
 
@@ -142,6 +145,19 @@ __all__ = [
 _RESIDUAL_SHEET = "not the medium's own sheet"
 
 
+def lacks_background(folder: Path) -> bool:
+    """Whether a medium's folder holds no real background, under any name (``landscape``, ``fanart``).
+
+    Args:
+        folder: It.
+
+    Returns:
+        Whether one is to be put in place.
+    """
+    state = held_state(folder, MissingPart.LANDSCAPE)
+    return state is None or state.replaceable
+
+
 class ExistingValidatorMixin:
     """Existing scrape validation and repair helper methods."""
 
@@ -174,7 +190,9 @@ class ExistingValidatorMixin:
         the episodes it covers, moves the root file into the organised file's
         place and only then removes the older copy, journaled first (R-3). A root
         file covering other episodes (a single against a double), or of unknown
-        coverage, replaces nothing: both stay. The key stays organised either way.
+        coverage, replaces nothing: both stay. So does a special whose words are not those of the one filed
+        under its number (:func:`~personalscraper.scraper.episode_manager.may_be_another_special`): it is filed
+        beside it (:meth:`_repair_episode_files`). The key stays organised either way.
 
         Design contract (operator-confirmed 2026-05-21): the latest download
         ALWAYS supersedes a previously-organised file. A fresh root download is
@@ -192,7 +210,8 @@ class ExistingValidatorMixin:
             organised ``(season, episode)`` tuples. The flag is ``True`` when at
             least one organised file was replaced by a fresher root copy.
         """
-        organized_files: dict[tuple[int, int], Path] = {}
+        # Several files of one number: two specials may be two episodes. An ordinary episode is the last listed.
+        organized_files: dict[tuple[int, int], list[Path]] = {}
         for season_dir in show_dir.iterdir():
             if season_dir.is_dir() and SEASON_DIR_RE.match(season_dir.name):
                 for f in season_dir.iterdir():
@@ -206,7 +225,7 @@ class ExistingValidatorMixin:
                     if f.is_file() and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS:
                         m = _SXXEXX_RE.search(f.stem)
                         if m:
-                            organized_files[(int(m.group(1)), int(m.group(2)))] = f
+                            organized_files.setdefault((int(m.group(1)), int(m.group(2))), []).append(f)
 
         repaired = False
         if organized_files:
@@ -223,15 +242,17 @@ class ExistingValidatorMixin:
                 if key in organized_files:
                     root_copies.setdefault(key, []).append(f)
             for key, copies in root_copies.items():
-                # Only the newest root copy replaces the organised one, once (R-3): the listing order is no
-                # date, and a second replace would set aside the copy just filed. The others stay at the root.
-                newest = _newest_root_copy(copies)
-                if newest is None:
-                    continue
-                if _replace_organised_episode(
-                    organized_files[key], newest, show_dir, self._journal, dry_run=self.dry_run
-                ):
-                    repaired = True
+                for filed in organized_files[key] if key[0] == 0 else organized_files[key][-1:]:
+                    # A special of other words is another one: it is filed beside, never in its place.
+                    alike = [one for one in copies if not _another_special(filed, one)]
+                    # Only the newest root copy replaces the organised one, once (R-3): the listing order is no
+                    # date, and a second replace would set aside the copy just filed. The others stay at the root.
+                    newest = _newest_root_copy(alike) if alike else None
+                    if newest is not None and _replace_organised_episode(
+                        filed, newest, show_dir, self._journal, dry_run=self.dry_run
+                    ):
+                        copies.remove(newest)
+                        repaired = True
 
         return set(organized_files.keys()), repaired
 
@@ -272,11 +293,18 @@ class ExistingValidatorMixin:
                 continue
             key = (int(m.group(1)), int(m.group(2)))
             if key in organized:
-                continue
+                beside = _filed_specials(show_dir, *key) if key[0] == 0 else []
+                if not beside or any(not _another_special(one, f) for one in beside):
+                    continue
+                _say_kept_beside(f, beside, reasons)
             root_new.setdefault(key, []).append(f)
 
         if not root_new:
             return False
+        for (season, _), files in root_new.items():
+            first, *others = group_by_words(files) if season == 0 else [files]
+            for group in others:
+                _say_kept_beside(group[0], first, reasons)
 
         nfo_path = show_dir / "tvshow.nfo"
         # TV-show repair must read TVDB id first (primary scraper for series per
@@ -340,10 +368,13 @@ class ExistingValidatorMixin:
             allow_synthetic_rename = (
                 _cfg is None or _cfg.metadata.episode_scraping_policy.allow_synthetic_rename_on_unmatched
             )
-            # Built before the moves: it reads which root copy is filed, and under what name.
-            root_moved = _build_root_moved_map(root_new, root_api_episodes, show_dir, self.patterns)
-            filed: set[tuple[int, int]] = set()
-            for (s_num, e_num), candidates in root_new.items():
+            root_moved: dict[Path, dict[str, Any]] = {}
+            for (s_num, e_num), candidates in (
+                (key, group) for key, files in root_new.items() for group in group_by_words(files)
+            ):
+                # Built before the move: it reads which root copy is filed, and under what name.
+                sheets = _build_root_moved_map({(s_num, e_num): candidates}, root_api_episodes, show_dir, self.patterns)
+                # An episode the repair could not file is still at the root: no sheet in its season for it.
                 if _dedup_and_move_root_episode(
                     show_dir,
                     s_num,
@@ -355,11 +386,9 @@ class ExistingValidatorMixin:
                     allow_synthetic_rename=allow_synthetic_rename,
                     journal=self._journal,
                 ):
-                    filed.add((s_num, e_num))
+                    root_moved |= sheets
                     repaired = True
 
-            # An episode the repair could not file is still at the root: no sheet in its season for it.
-            root_moved = {dest: info for dest, info in root_moved.items() if (info["season"], info["episode"]) in filed}
             if root_moved and not self.dry_run:
                 self._generate_episode_nfos(root_moved, show_dir, show_data, reasons=reasons)
         except (OSError, ConnectionError, TimeoutError, ValueError, KeyError) as e:
@@ -519,9 +548,8 @@ class ExistingValidatorMixin:
         poster = self.patterns.format("movie_poster", Title=title)
         if image_state(movie_dir / poster).replaceable:
             missing.append(poster)
-        landscape = self.patterns.format("movie_landscape", Title=title)
-        if image_state(movie_dir / landscape).replaceable:
-            missing.append(landscape)
+        if lacks_background(movie_dir):
+            missing.append(self.patterns.format("movie_landscape", Title=title))
         return missing
 
     def _check_missing_tvshow_artwork(self, show_dir: Path) -> list[str]:
@@ -539,7 +567,7 @@ class ExistingValidatorMixin:
         missing = []
         if image_state(show_dir / self.patterns.tvshow_poster).replaceable:
             missing.append(self.patterns.tvshow_poster)
-        if image_state(show_dir / self.patterns.tvshow_landscape).replaceable:
+        if lacks_background(show_dir):
             missing.append(self.patterns.tvshow_landscape)
         for season_dir in show_dir.iterdir():
             season_num = season_number_from_dir(season_dir.name) if season_dir.is_dir() else None
@@ -714,6 +742,66 @@ class ExistingValidatorMixin:
         return repaired
 
 
+def _filed_specials(show_dir: Path, season: int, episode: int) -> list[Path]:
+    """The videos of a special's number the show's season folders hold.
+
+    Args:
+        show_dir: The show's folder.
+        season: Its season.
+        episode: Its number.
+
+    Returns:
+        Them, by name.
+    """
+    return sorted(
+        file
+        for folder in show_dir.iterdir()
+        if folder.is_dir() and SEASON_DIR_RE.match(folder.name)
+        for file in folder.iterdir()
+        if file.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
+        and not file.name.startswith(".")
+        and (m := _SXXEXX_RE.search(file.stem)) is not None
+        and (int(m.group(1)), int(m.group(2))) == (season, episode)
+    )
+
+
+def _another_special(filed: Path, root_file: Path) -> bool:
+    """Whether a root file may be another special than one filed under its number.
+
+    Both can stay here, one at the root and one in its season: of two files of one name that says no words, only those
+    of one size are taken for copies.
+
+    Args:
+        filed: The one filed.
+        root_file: The one at the root.
+
+    Returns:
+        Whether it may; ``True`` when a size cannot be read.
+    """
+    if may_be_another_special(filed.name, root_file.name):
+        return True
+    if not is_untitled_special(filed.name):
+        return False
+    try:
+        return filed.stat().st_size != root_file.stat().st_size
+    except OSError:
+        return True
+
+
+def _say_kept_beside(special: Path, beside: list[Path], reasons: list[StepReason] | None) -> None:
+    """Say that a special stays beside those of its number: their words are not the same.
+
+    Args:
+        special: It.
+        beside: The others.
+        reasons: What the step says of the show, if anything listens.
+    """
+    others = [one.name for one in beside]
+    log.warning("special_kept_beside_another", kept=special.name, filed=others)
+    if reasons is not None:
+        reasons.append(StepReason(StepReasonCode.SCRAPE_SPECIAL_KEPT, {"file": special.name, "files": others}))
+
+
 def _say_unread(seasons: list[int], reasons: list[StepReason] | None) -> None:
     """Say each season a provider did not answer for, once.
 
@@ -797,6 +885,9 @@ def _replace_organised_episode(
     from personalscraper.process._journal import journaled  # noqa: PLC0415 — process imports the scraper
 
     old_covered, root_covered = _covered_episodes(old_file.name), _covered_episodes(root_file.name)
+    if _another_special(old_file, root_file):
+        log.warning("special_kept_beside_another", kept=old_file.name, filed=root_file.name)
+        return False
     # An empty coverage of the organised episode is a name no reader parses: what it holds is unknown, so
     # it is kept, never replaced because the root copy reads empty too.
     if not old_covered or root_covered is None or set(old_covered) != set(root_covered):

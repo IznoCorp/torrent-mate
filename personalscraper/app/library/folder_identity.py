@@ -118,6 +118,7 @@ class IdentityShown:
         folders: The folders.
         seen: The state of the whole, which the choice gives back.
         candidates: What the providers offer for that title; empty when they were not asked, or offer none.
+        answered: Whether the providers answered; ``False`` when they were asked and could not be heard.
     """
 
     kind: str
@@ -126,6 +127,7 @@ class IdentityShown:
     folders: tuple[FolderShown, ...]
     seen: str
     candidates: tuple[DecisionCandidate, ...]
+    answered: bool = True
 
 
 class Corrected(NamedTuple):
@@ -203,7 +205,7 @@ class FolderIdentities:
         kind, folders = self._shown(target)
         title, year = parse_title_year(folders[0].path.name)
         found = self._decisions.candidates_for(_media_kind(kind), title, year) if search else []
-        return IdentityShown(kind, title, year, folders, _seen(folders), tuple(found))
+        return IdentityShown(kind, title, year, folders, _seen(folders), tuple(found or ()), answered=found is not None)
 
     @requires("correctFolderIdentity")
     def correct(

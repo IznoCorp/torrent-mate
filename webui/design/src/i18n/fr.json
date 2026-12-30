@@ -1366,7 +1366,9 @@
       "plexUnrecognised": "Plex l'affiche sans l'avoir reconnu : il n'y a rien à confirmer. « Corriger » demande à Plex de le rattacher au titre ci-dessous.",
       "plexNoSection": "Aucune section de Plex ne couvre le dossier où ce média est rangé : Plex ne peut pas l'afficher. Ajoutez ce dossier à une section, puis revérifiez.",
       "plexSearched": "Titre cherché",
-      "noCandidates": "Les fournisseurs n'ont renvoyé aucun candidat pour ce nom. Il n'y a rien à choisir : la recherche manuelle est la seule voie.",
+      "noCandidates": "Aucun candidat n'est proposé pour ce nom : la recherche manuelle est la voie.",
+      "correctNoCandidates": "Les fournisseurs n'ont renvoyé aucun candidat pour ce nom, quelle que soit l'année. La recherche manuelle, sous un autre titre, est la seule voie.",
+      "correctUnanswered": "Les fournisseurs n'ont pas répondu : on ne sait pas ce qu'ils proposent pour ce nom. Rouvrez cette page plus tard, ou cherchez à la main.",
       "emptyTitle": "Aucun de ceux-là ?",
       "emptyBody": "La recherche manuelle s'ouvre pré-remplie avec le nom du dossier.",
       "searchManually": "Chercher manuellement →",
@@ -2748,6 +2750,10 @@
         "emptyElsewhere": "Rien d'autre n'a été mis de côté.",
         "returnWaiting": "Sa remise au dossier est en file : elle se fera à son tour.",
         "formerRight": "Ces fichiers sont ceux d'un dossier de la médiathèque : votre compte peut les rendre, pas les supprimer.",
+        "episodeGone_one": "{{count}} fichier reste gardé : son épisode n'est plus dans le dossier.",
+        "episodeGone_other": "{{count}} fichiers restent gardés : leurs épisodes ne sont plus dans le dossier.",
+        "episodeUnsure_one": "{{count}} fichier reste gardé : rien ne dit de quelle vidéo de son numéro il est.",
+        "episodeUnsure_other": "{{count}} fichiers restent gardés : rien ne dit de quelle vidéo de leur numéro ils sont.",
         "notMoved_one": "{{count}} fichier n'a pas pu être déplacé : il est toujours gardé. Vérifiez son disque, puis rendez-le à nouveau.",
         "notMoved_other": "{{count}} fichiers n'ont pas pu être déplacés : ils sont toujours gardés. Vérifiez leur disque, puis rendez-les à nouveau."
       },
@@ -2795,6 +2801,24 @@
         "exchanged": "« {{file}} » mis de côté : le fichier rendu au dossier a pris sa place",
         "exchanged-deleted": "« {{file}} » supprimé : le fichier rendu au dossier a pris sa place",
         "discarded": "fichiers mis de côté lors d'une correction, supprimés définitivement"
+      },
+      "act": {
+        "kept-apart_one": "{{count}} fichier mis de côté : son dossier est devenu celui d'un autre média",
+        "kept-apart_other": "{{count}} fichiers mis de côté : leur dossier est devenu celui d'un autre média",
+        "put-back_one": "{{count}} fichier remis à sa place : la correction n'a pas abouti",
+        "put-back_other": "{{count}} fichiers remis à leur place : la correction n'a pas abouti",
+        "given-back_one": "{{count}} fichier rendu à son dossier",
+        "given-back_other": "{{count}} fichiers rendus à leur dossier",
+        "exchanged-deleted_one": "dont {{count}} à la place de celui que l'application avait mis",
+        "exchanged-deleted_other": "dont {{count}} à la place de ceux que l'application avait mis",
+        "exchanged_one": "{{count}} fichier à vous mis de côté en échange",
+        "exchanged_other": "{{count}} fichiers à vous mis de côté en échange",
+        "renamed_one": "{{count}} fichier renommé",
+        "renamed_other": "{{count}} fichiers renommés",
+        "more": "{{sentence}} (la suite n'est pas encore lue)",
+        "open": "Voir le détail",
+        "rest_one": "Voir {{count}} de plus",
+        "rest_other": "Voir {{count}} de plus"
       },
       "renamed": "renommé : « {{before}} » devient « {{after}} »",
       "rewritten": {
@@ -5436,6 +5460,8 @@
       "restore_reclassified": "« {{title}} » est de retour dans les acquisitions.",
       "returnKept": {
         "names_another": "« {{title}} » : les fichiers qui nomment l'ancien média restent gardés. Tout le reste est de retour dans le dossier.",
+        "episode_gone": "« {{title}} » : des images d'épisodes qui ne sont plus dans le dossier restent gardées. Tout ce qui pouvait revenir est de retour dans le dossier.",
+        "episode_unsure": "« {{title}} » : des images d'épisodes restent gardées, car rien ne dit de quelle vidéo de leur numéro elles sont. Tout ce qui pouvait revenir est de retour dans le dossier.",
         "not_moved": "« {{title}} » : tous les fichiers n'ont pas pu être déplacés. La quarantaine montre ceux qu'elle garde encore ; vérifiez leur disque, puis rendez-les à nouveau."
       }
     },
@@ -6345,6 +6371,7 @@
         "image_unread": "{{name}} : {{partSaid}} est là, mais n'a pas pu être vérifiée. Elle a été laissée telle quelle.",
         "episode_nfo_failed": "{{name}} : fiche de l'épisode {{season}}×{{episode}} non écrite ({{errorClass}})",
         "episode_nfo_unreadable": "{{name}} : fiche de l'épisode {{season}}×{{episode}} illisible, gardée telle quelle ({{errorClass}})",
+        "special_kept": "{{name}} : {{file}} est gardé à côté de {{filesSaid}} — le même numéro d'épisode spécial, mais pas le même titre",
         "episode_exists": "{{name}} : {{file}} existe déjà dans {{destination}}",
         "episodes_not_renamed_one": "{{name}} : {{count}} épisode non renommé",
         "episodes_not_renamed_other": "{{name}} : {{count}} épisodes non renommés",
@@ -6409,6 +6436,7 @@
       },
       "dispatch": {
         "moved": "{{name}} → rangé sur {{disk}}",
+        "special_kept": "{{name}} : {{file}} est gardé à côté de {{filesSaid}} — le même numéro d'épisode spécial, mais pas le même titre",
         "merged": "{{name}} → fusionné sur {{disk}}",
         "replaced": "{{name}} → remplacé sur {{disk}}",
         "no_category": "{{name}} : aucune catégorie, rien rangé",

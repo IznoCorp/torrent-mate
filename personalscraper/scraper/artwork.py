@@ -682,11 +682,11 @@ class ArtworkDownloader:
                 found = give_found_poster(movie_dir, holding=partial(self._owing_plex_the_word, movie_dir))
             except (OSError, PlaceKept) as exc:
                 log.warning("poster_not_named_for_plex", folder=movie_dir.name, error=str(exc))
-        places = [
+        places: list[tuple[_Place, Iterable[str]]] = [
             (_Place(MissingPart.POSTER, poster, movie_dir), images.addresses("poster")),
             (_Place(MissingPart.LANDSCAPE, landscape, movie_dir), images.addresses("backdrop")),
         ]
-        came = self._obtain_each([one for one in places if only in (None, one[0].part)], images, reasons)
+        came = self._obtain_each(self._to_fill(places, only), images, reasons)
         return came if found is None or found in came else [found, *came]
 
     @contextmanager
@@ -710,6 +710,25 @@ class ArtworkDownloader:
             for medium in named[:1]:
                 note_owed(self._written.app_db, medium, POSTER_UNTOLD, "poster written")
             yield
+
+    def _to_fill(
+        self, places: list[tuple[_Place, Iterable[str]]], only: MissingPart | None
+    ) -> list[tuple[_Place, Iterable[str]]]:
+        """Keep the images asked, less the background a folder holds under another name (``fanart.jpg``).
+
+        Args:
+            places: Each, with where it can be downloaded.
+            only: The one part asked; ``None`` for all of them.
+
+        Returns:
+            Those to put in place: a second background would be read by nothing.
+        """
+        return [
+            (place, addresses)
+            for place, addresses in places
+            if only in (None, place.part)
+            and (place.part is not MissingPart.LANDSCAPE or self._held_otherwise(place) is not ImageState.REAL)
+        ]
 
     def download_tvshow_artwork(
         self,
@@ -769,7 +788,7 @@ class ArtworkDownloader:
             # One another tool wrote (``season-specials-poster.jpg``) is the season's own: no second one is fetched.
             if self._held_otherwise(place) is not ImageState.REAL:
                 places.append((place, addresses))
-        came = self._obtain_each([one for one in places if only in (None, one[0].part)], images, reasons)
+        came = self._obtain_each(self._to_fill(places, only), images, reasons)
         return [*(one for one in found if one not in came), *came]
 
     def download_episode_image(

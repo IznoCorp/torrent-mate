@@ -534,6 +534,25 @@ class TestCheckMissingArtwork:
         assert len(missing) == 1
         assert "landscape" in missing[0].lower()
 
+    @pytest.mark.parametrize("ahead", ["", "Inception-"])
+    def test_a_background_under_another_name_is_not_missing(self, tmp_path: Path, ahead: str) -> None:
+        """A real fanart is a background; a broken one is none."""
+        validator = _make_validator()
+        movie, show = tmp_path / "Inception (2010)", tmp_path / "Show (2020)"
+        fanarts = (movie / f"{ahead}fanart.jpg", show / "fanart.jpg")
+        for one in fanarts:
+            one.parent.mkdir()
+            one.write_bytes(jpeg())
+
+        assert validator._check_missing_movie_artwork(movie, "Inception") == ["Inception-poster.jpg"]
+        assert validator._check_missing_tvshow_artwork(show) == ["poster.jpg"]
+
+        for one in fanarts:
+            one.write_bytes(b"")
+
+        assert "Inception-landscape.jpg" in validator._check_missing_movie_artwork(movie, "Inception")
+        assert "landscape.jpg" in validator._check_missing_tvshow_artwork(show)
+
     def test_missing_tvshow_show_artwork(self, tmp_path: Path) -> None:
         """Show-level poster + landscape are both flagged when missing."""
         validator = _make_validator()

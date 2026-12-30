@@ -5,7 +5,7 @@
 // it, and a medium the index does not know says neither.
 import { describe, expect, it } from "vitest";
 import i18next from "../../lib/unit-words";
-import { journalRow } from "./compose";
+import { journalLines, journalRow } from "./compose";
 
 await i18next.changeLanguage("fr");
 
@@ -108,6 +108,18 @@ describe("a journal row about a medium the index no longer holds", () => {
       .toBe("Nosferatu (1922)");
   });
 
+  // The rehearsal of 2026-12-30: « Saison 03 · fichier supprimé de la médiathèque » named no show.
+  it.each([
+    "/medias/Nicky Larson (1987)/Saison 03/S03E01 - Un-thumb.jpg",
+    "/medias/Nicky Larson (1987)/Season 3/S03E01 - One.mkv",
+    "/medias/Nicky Larson (1987)/Specials/S00E01.mkv",
+    "/medias/Nicky Larson (1987)/Saison 03",
+    "/medias/Nicky Larson (1987)/Saison 03/Trailers/x.mp4",
+  ])("names the show, never its season's folder: %s", (path) => {
+    expect(journalRow(row({ op: "delete", removed: "library-file", title: null, kind: null, path })).label)
+      .toBe("Nicky Larson (1987)");
+  });
+
   it("still names a deleted folder by its own name", () => {
     expect(journalRow(row({ op: "delete", title: null, kind: null, path: "/medias/Le Kid (1921)" })).label)
       .toBe("Le Kid (1921)");
@@ -154,5 +166,50 @@ describe("the line of what a correction did to a folder's files", () => {
     const line = kept(act, extra);
     expect(line.label).toBe("Friends (1994)");
     expect(line.secondaryLine?.replace(/\u00a0/g, " ")).toBe(`${sentence} · depuis l'interface`); // french-ok: rendered
+  });
+});
+
+// The rehearsal of 2026-12-30: a correction wrote 150 lines, its return 300, and nothing else was in sight.
+describe("one act on a show's files", () => {
+  const lines = (count: number, extra: (index: number) => object) => Array.from({ length: count }, (_, index) => row({
+    op: "move", path: `/medias/Nicky Larson (1987)/Saison 01/S01E${index}.jpg`, title: "City Hunter (1985)", at: AT - index, ...extra(index),
+  }));
+  const alone = row({ op: "delete", removed: "library-folder", title: "Misery (1990)", at: AT + 60 });
+  const plain = (text: string | undefined) => text?.replace(/\u00a0/g, " ");
+
+  it("is one line that counts them, each file under it", () => {
+    const drawn = journalLines([alone, ...lines(150, () => ({ kept: "kept-apart", act: "a" }))], false);
+    expect(drawn.map((line) => line.label)).toEqual(["Misery (1990)", "City Hunter (1985)"]);
+    expect(drawn[0].each).toBeUndefined();
+    // french-ok: the rendered line
+    expect(plain(drawn[1].secondaryLine)).toBe("150 fichiers mis de côté : leur dossier est devenu celui d'un autre média · depuis l'interface");
+    expect(drawn[1].each).toHaveLength(150);
+    expect(drawn[1].each?.[0]).toContain("S01E0.jpg");
+  });
+
+  it("tells a return by the files given back, named by their medium", () => {
+    const pairs = lines(6, (index) => (index % 2 === 0
+      ? { op: "delete", kept: "exchanged", removed: "library-file", title: "Nicky Larson (1987)", act: "b" } : { kept: "given-back", act: "b" }));
+    const [line, ...rest] = journalLines(pairs, false);
+    expect(rest).toEqual([]);
+    expect(line.label).toBe("City Hunter (1985)");
+    // french-ok: the rendered line
+    expect(line.secondaryLine).toBe("3 fichiers rendus à leur dossier, dont 3 à la place de ceux que l'application avait mis · depuis l'interface");
+  });
+
+  it("counts renames, and says when more is still to be read", () => {
+    const renamed = lines(4, () => ({ renamedTo: "x.mkv", act: "c" }));
+    expect(journalLines(renamed, false)[0].secondaryLine).toContain("4 fichiers renommés ·"); // french-ok: rendered
+    expect(journalLines(renamed, true)[0].secondaryLine).toContain("la suite n'est pas encore lue"); // french-ok: rendered
+    expect(journalLines([...renamed, row({ at: AT - 900 })], true)[0].secondaryLine).not.toContain("la suite"); // french-ok: rendered
+  });
+
+  it("never merges two acts, two moments, a line cut on the way, nor lines of no act", () => {
+    const one = lines(3, () => ({ act: "a" }));
+    expect(journalLines([...one, ...lines(3, () => ({ act: "b" }))], false)).toHaveLength(2);
+    expect(journalLines([...one, ...lines(3, (index) => ({ act: "a", at: AT - 3600 - index }))], false)).toHaveLength(2);
+    expect(journalLines(lines(4, (index) => ({ act: "a", unconfirmed: index === 3 })), false)).toHaveLength(2);
+    expect(journalLines(lines(5, () => ({ act: null })), false)).toHaveLength(5);
+    expect(journalLines(lines(2, () => ({ act: "a" })), false)).toHaveLength(2);
   });
 });

@@ -3758,7 +3758,7 @@
       },
       "FolderIdentity": {
         "additionalProperties": false,
-        "description": "``readFolderIdentity``'s answer: what is shown before a choice.\n\nAttributes:\n    kind: ``movie`` or ``show``.\n    title: The title its folder's name gives.\n    year: Its year, or ``None``.\n    folders: The folders that hold it.\n    seen: Their state, given back by ``correctFolderIdentity``.\n    candidates: What the providers offer for that title.",
+        "description": "``readFolderIdentity``'s answer: what is shown before a choice.\n\nAttributes:\n    kind: ``movie`` or ``show``.\n    title: The title its folder's name gives.\n    year: Its year, or ``None``.\n    folders: The folders that hold it.\n    seen: Their state, given back by ``correctFolderIdentity``.\n    candidates: What the providers offer for that title.\n    providers_answered: Whether they answered: ``False`` when they were asked and could not be heard, which is not\n        that they have none.",
         "properties": {
           "candidates": {
             "items": {
@@ -3781,6 +3781,10 @@
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "providersAnswered": {
+            "title": "Providersanswered",
+            "type": "boolean"
           },
           "seen": {
             "title": "Seen",
@@ -3808,7 +3812,8 @@
           "year",
           "folders",
           "seen",
-          "candidates"
+          "candidates",
+          "providersAnswered"
         ],
         "title": "FolderIdentity",
         "type": "object"
@@ -4864,8 +4869,19 @@
       },
       "JournalRow": {
         "additionalProperties": false,
-        "description": "One entry of the journal of deletions (the contract's ``JournalRow``).\n\nAttributes:\n    at: When, epoch seconds.\n    op: What was done, as a code.\n    path: To what.\n    title: The medium's title, when the index knows it.\n    kind: ``movie`` or ``show`` when the index knows the medium; the interface words a film's row and a\n        show's differently.\n    actor: What did it, as a code.\n    run_uid: The run it belongs to.\n    rewritten: What a ``metadata-refresh`` wrote over its previous copy, as codes; ``None`` when the row does\n        not say, and for another operation.\n    removed: What a ``delete`` removed, as a code; ``None`` for another operation.\n    partial: Whether the act stopped part-way: some of it was done, the rest stayed.\n    unconfirmed: Whether how the act ended is not known: it was begun and nothing says it done (it still runs,\n        or its process stopped in the middle of it), or its call raised after it was made.\n    renamed_to: The name a ``move`` gave; ``None`` for another operation, or when the row does not say.\n    kept: What a correction did to a file of the folder it corrected, as a code; ``None`` for another act.",
+        "description": "One entry of the journal of deletions (the contract's ``JournalRow``).\n\nAttributes:\n    at: When, epoch seconds.\n    op: What was done, as a code.\n    path: To what.\n    title: The medium's title, when the index knows it.\n    kind: ``movie`` or ``show`` when the index knows the medium; the interface words a film's row and a\n        show's differently.\n    actor: What did it, as a code.\n    run_uid: The run it belongs to.\n    rewritten: What a ``metadata-refresh`` wrote over its previous copy, as codes; ``None`` when the row does\n        not say, and for another operation.\n    removed: What a ``delete`` removed, as a code; ``None`` for another operation.\n    partial: Whether the act stopped part-way: some of it was done, the rest stayed.\n    unconfirmed: Whether how the act ended is not known: it was begun and nothing says it done (it still runs,\n        or its process stopped in the middle of it), or its call raised after it was made.\n    renamed_to: The name a ``move`` gave; ``None`` for another operation, or when the row does not say.\n    kept: What a correction did to a file of the folder it corrected, as a code; ``None`` for another act.\n    act: What the lines of one act on one medium share, opaque; ``None`` for a line that stands alone.",
         "properties": {
+          "act": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Act"
+          },
           "actor": {
             "enum": [
               "clean",
@@ -5437,6 +5453,8 @@
         "description": "Why a kept file is not given back.",
         "enum": [
           "names_another",
+          "episode_gone",
+          "episode_unsure",
           "not_moved"
         ],
         "title": "LeftKept",
@@ -14001,6 +14019,7 @@
           "step.scrape.episode_nfo_failed",
           "step.scrape.episode_nfo_unreadable",
           "step.scrape.episode_exists",
+          "step.scrape.special_kept",
           "step.scrape.episodes_not_renamed",
           "step.scrape.episodes_unmatched",
           "step.scrape.episode_coverage_unknown",
@@ -14042,6 +14061,7 @@
           "step.follow.show_ended",
           "step.dispatch.moved",
           "step.dispatch.merged",
+          "step.dispatch.special_kept",
           "step.dispatch.replaced",
           "step.dispatch.no_category",
           "step.dispatch.illegal_names",

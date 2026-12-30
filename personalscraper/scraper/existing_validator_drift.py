@@ -10,7 +10,7 @@ from pathlib import Path
 from personalscraper.core.artwork_naming import artwork_status
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns
+from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, season_number_from_dir
 from personalscraper.scraper.classifier import _parse_folder_name
 from personalscraper.scraper.episode_manager import _extract_season_episode
 from personalscraper.text_utils import media_processor
@@ -201,7 +201,8 @@ def verify_tvshow_scrape_drift(
        ``S\d{2}E\d{2} - .+\.ext`` — a title segment is required. A bare
        ``SxxExx.ext`` indicates a legacy title-less fallback that must be
        upgraded to the synthetic-title form.
-    4. Every episode video has a sibling ``.nfo`` with the same stem.
+    4. Every episode video has a sibling ``.nfo`` with the same stem, the specials apart: one kept under its own
+       words has none.
     5. A show-level poster and landscape are present, in any canonical
        spelling (bare / Kodi ``folder`` / scraper-prefixed / MediaElch;
        per-season posters excluded) — see
@@ -275,7 +276,7 @@ def verify_tvshow_scrape_drift(
     artwork = artwork_status(show_dir, "tvshow")
     if not artwork.poster:
         return False, "poster_missing"
-    if not artwork.landscape:
+    if not artwork.background:
         return False, "landscape_missing"
 
     # 3 + 4. Episode naming + sibling NFO.
@@ -291,6 +292,11 @@ def verify_tvshow_scrape_drift(
             # legacy fallback name that must be upgraded.
             if not _EPISODE_STRICT_RE.match(ep_file.name):
                 return False, f"episode_naming_drift:{ep_file.name}"
+            if season_number_from_dir(season_dir.name) == 0:
+                # A special kept under its own words has no sheet of the application's, and may have a person's with no
+                # id: its number tells nobody which one it is. Held against the show, it would have it searched again
+                # at every pass, for nothing the scrape would write.
+                continue
             # Synthetic-title fallbacks (e.g. "S17E09 - Episode 9.mkv") are
             # NFO-less by design (TMDB had no record at scrape time and the
             # scraper refuses to fabricate metadata).  Treat the missing

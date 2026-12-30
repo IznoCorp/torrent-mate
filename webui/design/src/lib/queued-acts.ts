@@ -150,6 +150,9 @@ export function quarantineKeptWords(reason: string | null): string {
   return i18next.t(i18next.exists(key) ? key : "screens.maintenance.quarantine.kept.failed");
 }
 
+/** The reasons a return leaves files kept, each with a sentence of its own; any other is a disk's refusal. */
+const RETURN_KEPT = ["names_another", "episode_gone", "episode_unsure"] as const;
+
 /**
  * What became of an act, in one sentence.
  *
@@ -168,7 +171,7 @@ export function endWords(act: QueuedAct): string {
   if (state === "kept" && verb === "delete_quarantined") return say("end.kept", { title, reason: quarantineKeptWords(reason) });
   // BACK IN PART: what went back is no failure, and what stays says why.
   if (state === "kept" && verb === "return_quarantined") {
-    return say(`end.returnKept.${reason === "names_another" ? "names_another" : "not_moved"}`, { title });
+    return say(`end.returnKept.${RETURN_KEPT.find((one) => one === reason) ?? "not_moved"}`, { title });
   }
   if (state === "kept") {
     const kept = keptReason({
