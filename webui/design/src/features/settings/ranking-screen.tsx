@@ -59,15 +59,39 @@ function useRankingFile() {
  * What a criterion scores, in words: its score per value, or its thresholds.
  *
  * @param criterion The criterion.
+ * @param trackers The configured trackers' names; undefined while unread, and every name is then said.
  * @param t The interface's words.
  * @returns The line, in the file's order.
  */
-function scoring(criterion: Criterion, t: (key: string, values: Record<string, unknown>) => string): string {
+function scoring(
+  criterion: Criterion, trackers: ReadonlySet<string> | undefined, t: (key: string, values: Record<string, unknown>) => string,
+): string {
   if (criterion.values) {
-    return Object.entries(criterion.values).map(([value, score]) => `${value} ${score}`).join(" · ");
+    // A TRACKER TAKEN OUT KEEPS ITS SCORE IN THE FILE, where it waits for its return, and scores nothing: it is not said.
+    const counted = ([value]: [string, number]) => criterion.field !== TRACKER_CRITERION || trackers === undefined || trackers.has(value);
+    return Object.entries(criterion.values).filter(counted).map(([value, score]) => `${value} ${score}`).join(" · ");
   }
   return (criterion.thresholds ?? [])
     .map((threshold) => t("screens.ranking.threshold", { at: thresholdInWords(threshold.at), score: threshold.score })).join(" · ");
+}
+
+/** The criterion whose values are trackers' names. */
+const TRACKER_CRITERION = "provider";
+
+/** The key of the configured trackers, the one the « Trackers » page reads them under. */
+const configuredTrackersKey = ["/api/v1/trackers"];
+
+/**
+ * The names of the configured trackers.
+ *
+ * @returns The names, undefined while they are not read.
+ */
+function useConfiguredTrackers(): ReadonlySet<string> | undefined {
+  const { data } = useQuery({
+    queryKey: configuredTrackersKey,
+    queryFn: async () => read<Schemas["Tracker"][]>(configuredTrackersKey[0]),
+  });
+  return data === undefined ? undefined : new Set(data.map((tracker) => tracker.name));
 }
 
 /** The weights the operator typed, by criterion, as typed. */
@@ -112,6 +136,7 @@ export function RankingScreen(): ReactElement {
   const { t } = useTranslation();
   const { icons } = useEngineDrawing();
   const { data: file, isPending, isError, error } = useRankingFile();
+  const trackers = useConfiguredTrackers();
   const client = useQueryClient();
   // WHAT IS TYPED outlives the screen (`lib/screen-draft.ts`): « Retour » asks what becomes of it.
   const [typed, setTyped] = useScreenDraft(ADDRESS, UNTYPED);
@@ -222,7 +247,7 @@ export function RankingScreen(): ReactElement {
               <li key={criterion.field} className={`${factRow()} ${rankingCriterion()}`} data-part="ranking/criterion" data-field={criterion.field}>
                 <span className={factRowBody()}>
                   <span className={factName()}>{criterionName(criterion.field)}</span>
-                  <span className={factDetail()} data-part="ranking/scoring">{scoring(criterion, t)}</span>
+                  <span className={factDetail()} data-part="ranking/scoring">{scoring(criterion, trackers, t)}</span>
                 </span>
                 {/* THE BOX SAYS WHAT IT HOLDS: « 4 » alone beside a criterion named nothing. */}
                 <label className={weightField()}>

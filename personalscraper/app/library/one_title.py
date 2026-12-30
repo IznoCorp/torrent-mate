@@ -1,4 +1,4 @@
-"""The one title a medium is said with on every screen (row 811), and the poster its folder holds.
+"""The one title a medium is said with on every screen (row 811), its year, and the poster its folder holds.
 
 A follow keeps the provider's title of the day it was asked; the library says the title its NFO names
 (what the folder and Plex say). The two differ for one medium (« Pinky and the Brain » in Suivis,
@@ -12,6 +12,10 @@ library reads its follow's title again, and the trackers are still searched unde
 
 Its poster goes by the same rule: once the folder holds its file, the one Plex shows, a follow, a queue card and a
 torrent draw that file, as the library's tile does, and no longer the address kept when the medium was asked.
+
+Its year goes by the same rule: a folder and its provider date a third of a hundred media a year or more apart, and the
+list said one, the sheet the other. No stored year is rewritten: a tracker's releases are still told apart by the
+provider's.
 
 The library is read through ``LibraryIndex.reader()`` → ``LibraryReader.live_items()`` (the rows holding
 live files, identified), never ``library.db`` by SQL here. An index that cannot be read hides no screen:
@@ -74,15 +78,18 @@ class TitleBook:
         self,
         titles: Mapping[tuple[str, str, str], str],
         posters: Mapping[tuple[str, str, str], str] = MappingProxyType({}),
+        years: Mapping[tuple[str, str, str], int] = MappingProxyType({}),
     ) -> None:
-        """Hold the titles and the posters.
+        """Hold the titles, the posters and the years.
 
         Args:
             titles: ``{(kind, provider, id as text): title}`` of the media the library holds.
             posters: The address of the poster file of those whose folder holds one, by the same keys.
+            years: The year of those that have one, by the same keys.
         """
         self._titles = titles
         self._posters = posters
+        self._years = years
 
     def held(self, ref: MediaRef | None, kind: MediumKind | None) -> str | None:
         """The library's title of a medium, when the library holds it.
@@ -109,7 +116,9 @@ class TitleBook:
         return self._found(self._posters, ref, kind)
 
     @staticmethod
-    def _found(held: Mapping[tuple[str, str, str], str], ref: MediaRef | None, kind: MediumKind | None) -> str | None:
+    def _found[T: (str, int)](
+        held: Mapping[tuple[str, str, str], T], ref: MediaRef | None, kind: MediumKind | None
+    ) -> T | None:
         """Look a medium up by each of its ids.
 
         Args:
@@ -145,6 +154,19 @@ class TitleBook:
             The title to say.
         """
         return self.held(ref, kind) or fallback
+
+    def year(self, ref: MediaRef | None, kind: MediumKind | None, fallback: int | None) -> int | None:
+        """The one year a medium is said with: the library's when it holds the medium, else *fallback*.
+
+        Args:
+            ref: The medium's provider ids; ``None`` names nothing.
+            kind: ``"movie"`` or ``"show"``; ``None`` when the caller knows none.
+            fallback: The year the caller holds (its follow's, its provider's).
+
+        Returns:
+            The year to say.
+        """
+        return self._found(self._years, ref, kind) or fallback
 
 
 #: The book of a library that holds nothing, or that no reader was wired to: every title reads its fallback.
@@ -201,6 +223,7 @@ class OneTitle:
             return NO_LIBRARY_TITLES
         titles: dict[tuple[str, str, str], str] = {}
         posters: dict[tuple[str, str, str], str] = {}
+        years: dict[tuple[str, str, str], int] = {}
         # The most recently added row first: an older row of the same id does not replace it.
         for item in items:
             poster = poster_of_medium(item.kind, item.ids, item.has_local_poster, None)
@@ -210,4 +233,6 @@ class OneTitle:
                     titles.setdefault(key, item.title)
                 if poster is not None:
                     posters.setdefault(key, poster)
-        return TitleBook(titles, posters)
+                if item.year is not None:
+                    years.setdefault(key, item.year)
+        return TitleBook(titles, posters, years)

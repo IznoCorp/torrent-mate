@@ -25,6 +25,7 @@ import { posterArtworkMarkup } from "../../ui/poster";
 import { posterFallback } from "../../ui/variants";
 import { posterArtwork } from "../../lib/engine-drawing";
 import { trackerName } from "../../lib/tracker-name";
+import { awaitedUndatedSentence } from "./follow-vocabulary";
 import { richTextMarkup } from "./rich-text";
 import { originRow, footRow } from "./variants";
 import { currentRung, rungName } from "../../lib/current-rung";
@@ -140,6 +141,8 @@ export type MediumCard = {
   wholeSeason?: Schemas["WholeSeason"];
   /** Its film is announced with no release date (row 813). */
   releaseUndated?: boolean;
+  /** With it: the provider was not asked for the date yet. */
+  releaseUnread?: boolean;
   /** Why the release a person picked for it was not taken, while its row is held for that pick. */
   pickHeld?: Schemas["HeldPick"];
   /** Why it still waits after a grab that took nothing, or after a download that ended before its time. */
@@ -817,7 +820,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       // for a film no tracker can hold.
       : medium.releaseDate
       ? escapeMarkup(i18next.t("surfaces.card.awaitedRelease", { date: dateLabel(medium.releaseDate) ?? medium.releaseDate }))
-      : medium.releaseUndated && !medium.foundNothing ? escapeMarkup(i18next.t("surfaces.card.awaitedUndated"))
+      : medium.releaseUndated && !medium.foundNothing ? escapeMarkup(awaitedUndatedSentence(medium))
       : medium.foundNothing
       ? escapeMarkup(searchVerdict(medium.searchStopped === true ? null : medium.nextSearchAt, medium.allFiltered === true, medium.searchRefusals))
       : undefined))),

@@ -296,6 +296,7 @@ class Acquisition:
         release_date: Its film's release date while that date is ahead, ISO-8601 (row 813): the pass does not
             search the film before it; ``None`` for an episode, a season, or a film that is out.
         release_undated: The provider announces its film and names no date for it.
+        release_unread: With it: nobody read that date yet.
     """
 
     wanted_id: int
@@ -333,6 +334,7 @@ class Acquisition:
     search_under_way: bool = False
     release_date: str | None = None
     release_undated: bool = False
+    release_unread: bool = False
     asked_keys: frozenset[str] = frozenset()
 
 
@@ -694,6 +696,7 @@ class Card:
         release_date: Its film's release date while it is ahead and the row waits on a search (row 813): the
             card says « sortie prévue le … », and that no search runs before it.
         release_undated: Its film is announced with no date, and the row waits on a search.
+        release_unread: With it: nobody read that date yet.
         replacing: Its acquisition replaces a copy the library holds, from the ask until the replacement ends
             (row 1012): the card says the held version will be replaced at the filing.
         subtitles_accepted: Its acquisition also takes a release subtitled in French, asked for it alone.
@@ -741,6 +744,7 @@ class Card:
     found_nothing: bool = False
     release_date: str | None = None
     release_undated: bool = False
+    release_unread: bool = False
     all_filtered: bool = False
     next_search_at: int | None = None
     replacing: bool = False
@@ -2791,6 +2795,7 @@ class CardReads:
             # A FILM NOT OUT YET (row 813), said while its row still waits on a search.
             release_date=acquisition.release_date if acquisition.status == _PENDING else None,
             release_undated=acquisition.release_undated and acquisition.status == _PENDING,
+            release_unread=acquisition.release_unread and acquisition.status == _PENDING,
             replacing=acquisition.replacing,
             subtitles_accepted=acquisition.subtitles_accepted,
             # Said only while the row still waits to be taken: a release grabbed since is the pick met.
