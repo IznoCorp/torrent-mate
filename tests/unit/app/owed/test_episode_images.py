@@ -417,6 +417,40 @@ def test_an_image_always_refused_is_tried_less_and_less_then_said_until_it_chang
     assert world.library.reads().overdue() == 0
 
 
+def test_what_is_asked_is_written_down_before_plex_is_asked(world: _World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The process stopped once Plex had the image: the next pass knows the lock is ours."""
+    world.episode("7")
+    given = world.plex.send_image
+
+    def stopped(key: str, content: bytes) -> bool:
+        given(key, content)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(world.plex, "send_image", stopped)
+        with pytest.raises(KeyboardInterrupt):
+            world.run()
+    assert world.plex.locked == {"7"}
+
+    world.library.now += HOUR
+    assert world.run() == {"episode_images_for_plex": 1}
+    assert world.plex.locked == set()
+
+
+def test_an_image_a_person_sent_is_not_taken_for_ours(world: _World) -> None:
+    """It is a sent image as ours are, of another content: it stays, and so does its lock."""
+    world.episode("7")
+    world.plex.unlocks = False
+    world.run()
+    theirs = PlexImage(_sent(b"theirs"), None, True)
+    world.plex.show("7", theirs)
+    world.plex.unlocks = True
+    world.next_day()
+    world.next_day()
+
+    assert (world.plex.shown("7"), world.plex.locked) == (theirs.key, {"7"})
+
+
 def test_each_episode_waits_its_own_time(world: _World) -> None:
     """Another one of its show, tried again earlier, does not have it sent again."""
     world.episode("7")

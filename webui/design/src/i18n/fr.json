@@ -6622,8 +6622,8 @@
     "episode_images_untold": {
       "coming": "Image d'épisode que Plex ne montre pas encore, prochain essai {{when}}.",
       "noneFound": "Image d'épisode que Plex ne montre pas encore, prochain essai {{when}}.",
-      "noneFoundEnded": "Plex refuse l'image d'un épisode : elle lui sera redonnée si le fichier change.",
-      "failedEnded": "Plex refuse l'image d'un épisode : elle lui sera redonnée si le fichier change."
+      "noneFoundEnded": "Plex refuse l'image d'un épisode : elle lui sera redonnée si le fichier change.",
+      "failedEnded": "Plex refuse l'image d'un épisode : elle lui sera redonnée si le fichier change."
     },
     "episode_nfo": {
       "coming": "Fiche d'épisode à venir, prochain essai {{when}}.",
