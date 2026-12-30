@@ -26,6 +26,7 @@ from personalscraper.scraper.episode_manager import (
     episode_file_stem,
     episode_name_span,
     is_one_release,
+    is_untitled_special,
     may_be_another_special,
     released_as,
     special_is_proved,
@@ -251,7 +252,9 @@ def part_doubtful_specials(source: Path, dest: Path, leave: frozenset[Path], pat
             except SheetUnread as exc:
                 log.warning("special_release_unread", filename=name, error=str(exc))
             else:
-                if released == name or (released is None and not video.with_suffix(".nfo").is_file()):
+                # A name with no title is its release's: the merge judges it. One that says a title is judged below.
+                untitled = released == name and is_untitled_special(name)
+                if untitled or (released is None and not video.with_suffix(".nfo").is_file()):
                     continue
             if all(_is_known_same(name, released, one) for one in copies):
                 continue
