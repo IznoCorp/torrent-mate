@@ -1478,6 +1478,7 @@
       }
     },
     "system": {
+      "noActs": "Aucun acte en attente.",
       "errorSubject": "l'état de la machine",
       "attention": "À regarder",
       "services": "Services",

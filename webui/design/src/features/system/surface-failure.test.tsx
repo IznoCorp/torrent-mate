@@ -44,9 +44,9 @@ vi.mock("../../lib/query-client", async (importOriginal) => ({
   useServerStateVersion: () => 0,
 }));
 // THE PHASE IS THE TEST'S: "error" is a phase nothing served sets; "ready" is what a real refused read leaves.
-const screen = vi.hoisted(() => ({ phase: "error" }));
+const screen = vi.hoisted(() => ({ phase: "error", section: "" }));
 vi.mock("../../lib/store-access", () => ({
-  useUiState: () => ({ phase: screen.phase, scen: "" }),
+  useUiState: () => ({ phase: screen.phase, scen: "", sysSection: screen.section }),
   useStoreContent: () => 0,
   store: { read: () => ({ state: {} }) },
 }));
@@ -108,6 +108,7 @@ describe("SystemPage over real refused reads (the phase is not \"error\")", () =
     } finally {
       reads.onlyRefused = undefined;
       screen.phase = "error";
+      screen.section = "";
     }
   });
 });
@@ -149,14 +150,17 @@ describe("SystemPage while every read is out", () => {
     screen.phase = "ready";
     try {
       const { SystemPage } = await import("./page");
-      const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(SystemPage)));
-      const blocks = html.split('data-part="heading"').slice(1);
-      expect(blocks.length).toBeGreaterThan(5);
-      // « Réglages » is a door, and reads nothing.
-      for (const block of blocks.filter((one) => !one.startsWith(`>${i18next.t("screens.system.settings")}<`))) expect(block, block.slice(0, 80)).toContain('data-part="surface/reading"');
+      for (const section of ["services", "schedulers", "pipeline", "runs", "disks", "index", "dependencies", "errors"]) {
+        screen.section = section;
+        const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(SystemPage)));
+        const blocks = html.split('data-part="heading"').slice(1);
+        expect(blocks.length, section).toBeGreaterThan(0);
+        for (const block of blocks) expect(block, block.slice(0, 80)).toContain('data-part="surface/reading"');
+      }
     } finally {
       reads.onlyRefused = undefined;
       screen.phase = "error";
+      screen.section = "";
     }
   });
 });
