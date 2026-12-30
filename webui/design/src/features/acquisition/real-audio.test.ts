@@ -188,6 +188,11 @@ describe("the question", () => {
     for (const words of [reasonInWords(reason), shortReasonInWords(reason)]) expect(words).toContain("une partie de ce fichier est vide"); // french-ok: the rendered words
   });
 
+  it.each(["outlasted", "seconds"])("has its own words for a video that is not cut: %s", (cause) => {
+    const reason = { code: "step.verify.video_broken" as const, params: { name: TITLE, release: RELEASE, episodes: [], cause } };
+    for (const words of [reasonInWords(reason), shortReasonInWords(reason)]) expect(words).toContain(i18next.t(`reasons.videoDamage.${cause}`));
+  });
+
   it("offers nothing to an account that may not answer", () => {
     world.rights = false;
     expect(verbsOver()).not.toContain("audio-keep");

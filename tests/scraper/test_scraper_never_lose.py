@@ -351,11 +351,12 @@ def test_a_proven_merge_of_both_parts_names_them_as_one_film(mock_registry: Magi
     assert result.error is None
 
 
+@pytest.mark.parametrize("later", [video(12, "short"), video(119, "its sound goes on", stops_at=117)])
 def test_a_proven_merge_never_removes_the_whole_film_for_a_short_one(
-    mock_registry: MagicMock, test_config: Config
+    mock_registry: MagicMock, test_config: Config, later: bytes
 ) -> None:
-    """The later video is 12 minutes of a film of 119: both stay, whatever their dates."""
-    whole, short = ("Origines.1080p.mkv", video(119, "whole")), ("Origines.720p.mkv", video(12, "short"))
+    """The later video is 12 minutes of a film of 119, or its pictures stop two minutes before the other's."""
+    whole, short = ("Origines.1080p.mkv", video(119, "whole")), ("Origines.720p.mkv", later)
     result, target, journal = _merged(mock_registry, test_config, whole, short)
 
     assert _root_payloads(target) == {whole[1], short[1]}

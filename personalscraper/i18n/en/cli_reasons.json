@@ -265,11 +265,14 @@
   },
   "videoDamage": {
     "unknown": "is empty, unreadable or cut short",
-    "empty_part": "is incomplete: a part of this file is empty"
+    "empty_part": "is incomplete: a part of this file is empty",
+    "outlasted": "has pictures that stop long before the sound or the subtitles: the end of the pictures may be missing",
+    "seconds": "lasts only a few seconds"
   },
   "lengthCause": {
     "arrival": "the copy that arrives ({{file}}) stops before its end or cannot be read. The library's is kept. Look for another version.",
     "arrival_unmeasured": "the copy that arrives ({{file}}) could not be measured: nothing is replaced. Relaunch when its disk answers.",
+    "arrival_outlasted": "the copy that arrives ({{file}}) has pictures that stop long before the sound or the subtitles. The library's is kept. Look for another version.",
     "held": "the library's copy ({{file}}) could not be read: nothing is replaced. Relaunch when its disk answers.",
     "unknown": "one of the two copies ({{file}}) could not be read to its end: nothing is replaced."
   },
@@ -329,6 +332,7 @@
         },
         "length_unread": {
           "arrival": "the arrival stops before its end or cannot be read",
+          "arrival_outlasted": "the arrival's pictures stop long before its sound or subtitles",
           "arrival_unmeasured": "the arrival could not be measured",
           "held": "the library's copy could not be read",
           "unknown": "one of the two copies could not be read to its end"

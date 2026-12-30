@@ -39,6 +39,7 @@ import time
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import typer
 
@@ -48,6 +49,9 @@ from personalscraper.cli_state import state
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.run_history_port import FINDINGS_EXIT
 from personalscraper.i18n import Language, t, t_code, use_language
+
+if TYPE_CHECKING:
+    from personalscraper.indexer.whole_videos import Left
 
 # ---------------------------------------------------------------------------
 # Check result model
@@ -802,10 +806,32 @@ def _check_whole_videos(conn: sqlite3.Connection, read_videos: bool) -> CheckRes
             t(
                 "cli_library.doctor.whole_videos.one",
                 path=str(path),
-                fault=t_code("cli_library.doctor.whole_videos", fault),
+                fault=_left_in_words(found.left[path])
+                if path in found.left
+                else t_code("cli_library.doctor.whole_videos", fault),
             )
             for path, fault in found.faults.items()
         ),
+    )
+
+
+def _left_in_words(left: Left) -> str:
+    """Say what is left of an episode.
+
+    Args:
+        left: It.
+
+    Returns:
+        How long it lasts, of how much when known, and the whole video beside it when there is one.
+    """
+    seconds = max(1, round(left.seconds))
+    said = (
+        t("cli_library.doctor.whole_videos.seconds_of", seconds=seconds, minutes=round(left.minutes))
+        if left.minutes
+        else t("cli_library.doctor.whole_videos.seconds", seconds=seconds)
+    )
+    return (
+        said if left.beside is None else t("cli_library.doctor.whole_videos.beside", said=said, file=left.beside.name)
     )
 
 

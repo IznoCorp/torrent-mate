@@ -15,6 +15,7 @@ from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.video_length import Damage
 from personalscraper.dispatch.run import replacing_library_videos
 from personalscraper.reports.reason_words import reason_in_words
 from personalscraper.reports.reasons import StepReasonCode
@@ -356,6 +357,44 @@ def test_the_refusal_says_that_the_copy_held_has_an_empty_part(
     said = reason_in_words(reason)
     assert "a part of its file is empty" in said and "Look for another version" in said
     assert (library / "1917.mkv").read_bytes() == damaged
+
+
+def test_a_picture_that_stops_long_before_the_sound_replaces_nothing_and_is_not_said_cut(
+    config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The end of the pictures may be missing: the library's film stays, and the words say what is seen."""
+    _runtime(monkeypatch, 119)
+    monkeypatch.setattr("personalscraper.core.video_length._ends_early", lambda *_video: Damage.OUTLASTED)
+    held = {"1917.mkv": video(119, "film")}
+    library = _on_disk(config, disk, CID.MOVIES, _FILM, held)
+    staged = _folder(tmp_path / "staging", _FILM, {"1917.mkv": video(119, "its sound goes on")})
+
+    reason = _dispatch(config, staged, CID.MOVIES, None).step_reason
+
+    assert reason is not None and reason.params["cause"] == "arrival_outlasted"
+    assert "long before the sound" in reason_in_words(reason)
+    assert (library / "1917.mkv").read_bytes() == held["1917.mkv"]
+
+
+@pytest.mark.parametrize(("held", "filed"), [(119, False), (117, True)])
+@pytest.mark.parametrize("show", [False, True])
+def test_a_video_whose_sound_goes_on_replaces_no_copy_whose_pictures_go_further(
+    config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, show: bool, held: int, filed: bool
+) -> None:
+    """Within every bound of a whole file: only the copy held can say that pictures are missing."""
+    _runtime(monkeypatch, 119)
+    category, name, below = (CID.TV_SHOWS, _SHOW, _ONE) if show else (CID.MOVIES, _FILM, "1917.mkv")
+    library = _on_disk(config, disk, category, name, {below: video(held, "held")})
+    arriving = video(119, "its sound goes on", stops_at=117)
+    staged = _folder(tmp_path / "staging", name, {**({"tvshow.nfo": b"<tvshow/>"} if show else {}), below: arriving})
+
+    result = _dispatch(config, staged, category, None)
+
+    assert (library / below).read_bytes() == (arriving if filed else video(held, "held"))
+    if not filed:
+        reason = result.step_reason
+        assert reason is not None and reason.code is StepReasonCode.DISPATCH_LENGTH_UNREAD
+        assert (reason.params["cause"], reason.params["file"]) == ("arrival_outlasted", Path(below).name)
 
 
 def test_what_a_filing_would_replace_is_told_before_it(config: Config, disk: Path, tmp_path: Path) -> None:

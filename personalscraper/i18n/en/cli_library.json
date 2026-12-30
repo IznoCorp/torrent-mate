@@ -235,6 +235,10 @@
       "broken": "damaged on its way",
       "no_video": "no readable video",
       "short_film": "far shorter than the film",
+      "outlasted": "its pictures stop long before the sound or the subtitles: look at its end",
+      "seconds": "lasts only {{seconds}} s",
+      "seconds_of": "lasts only {{seconds}} s out of some {{minutes}} min",
+      "beside": "{{said}}; a whole video of the same episode is beside it, {{file}}: this one is a leftover",
       "away": "{{disks}}: disk not plugged in, its videos were not read."
     },
     "repair_queue": {
