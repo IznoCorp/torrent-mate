@@ -1018,6 +1018,8 @@ class TunnelService:
         with self._store.immediate():
             tunnel = self._plex_blocked(tunnel_id)
             tunnel.block_details = {**tunnel.block_details, DETAIL_MATCH_SENT: 1}
+            # THE LATER CHOICE: the match the card showed is not kept from it, however slow Plex is to show it.
+            tunnel.plex_first_match = None
             tunnel.resume(int(self._clock()))
             self._store.tunnels.save(tunnel)
             answer = self._ask(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB)

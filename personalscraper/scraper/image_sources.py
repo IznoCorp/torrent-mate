@@ -200,6 +200,8 @@ class MediumImages:
             no provider says it.
         answered: Whether a provider said what images it has: only then can « none has one » be said.
         unanswered: The classes of what kept a provider from answering: nothing then says it has no image.
+        carried_unanswered: The class of what kept TVDB from listing the images of the details it gave, until it is
+            asked for them again and answers.
     """
 
     registry: ProviderRegistry | None
@@ -210,7 +212,9 @@ class MediumImages:
     own_language: str | None = None
     answered: bool = True
     unanswered: list[str] = field(default_factory=list)
+    carried_unanswered: str | None = None
     _asked: dict[str, dict[ImageType, list[Artwork]]] = field(default_factory=dict)
+    _seasons: dict[int, list[Artwork] | None] = field(default_factory=dict)
 
     def addresses(self, wanted: ImageType) -> Iterator[str]:
         """The addresses of the images of one type, the best first; a provider is asked when the ones before ran out.
@@ -224,12 +228,11 @@ class MediumImages:
         said: set[str] = set()
         # A details read carries French, English and textless images alone: another language's are at the provider's own
         # list, which is asked before an English one is settled for. A background is best without text: none of this.
-        if wanted == "poster" and self.own_language is not None:
-            for read in self._pools(wanted):
-                for image in written_in(read(), self.own_language):
-                    if image["file_path"] not in said:
-                        said.add(image["file_path"])
-                        yield image["file_path"]
+        if wanted == "poster":
+            for address in self._own_posters():
+                if address not in said:
+                    said.add(address)
+                    yield address
         others: list[Artwork] = []
         for read in self._pools(wanted):
             for image in order_images(read(), self.languages):
@@ -244,6 +247,66 @@ class MediumImages:
                 said.add(image["file_path"])
                 yield image["file_path"]
 
+    def _own_posters(self) -> Iterator[str]:
+        """The medium's posters in its own language, a provider being asked when the ones before ran out.
+
+        Yields:
+            Each address, the same maybe twice; none when the medium's language is not asked for.
+        """
+        if self.own_language is None:
+            return
+        for read in self._pools("poster"):
+            for image in written_in(read(), self.own_language):
+                yield image["file_path"]
+
+    def own_language_posters(self, season: int | None, details: Mapping[str, Any]) -> Iterator[str]:
+        """The posters in the medium's own language that a scrape puts before any other.
+
+        Args:
+            season: The season they are of; ``None`` for the medium's.
+            details: What the details say of the season, as :meth:`season_addresses` takes it.
+
+        Returns:
+            Their addresses, the best first.
+        """
+        if season is None:
+            return self._own_posters()
+        return (one["file_path"] for one in written_in(self._season_posters(season, details), self.own_language))
+
+    def misses_own_language(self, taken: str, season: int | None, details: Mapping[str, Any]) -> bool:
+        """Whether a poster was taken in another language while one in the medium's own may exist.
+
+        Args:
+            taken: The address of the one taken.
+            season: The season it is of; ``None`` for the medium's.
+            details: What the details say of the season.
+
+        Returns:
+            Whether it was: one is listed and did not come, or what would list it did not answer.
+        """
+        if self.own_language is None:
+            return False
+        listed = False
+        # Read no further than the one taken: no provider is asked for the rest.
+        for address in self.own_language_posters(season, details):
+            if address == taken:
+                return False
+            listed = True
+        return listed or self.own_language_untold(season)
+
+    def own_language_untold(self, season: int | None) -> bool:
+        """Whether what would list a poster in the medium's own language did not answer.
+
+        Args:
+            season: The season; ``None`` for the medium.
+
+        Returns:
+            It, of what was asked so far.
+        """
+        if season is None:
+            return bool(self.unanswered or self.carried_unanswered)
+        return self._seasons.get(season, []) is None
+
     def season_addresses(self, season: int, details: Mapping[str, Any]) -> Iterator[str]:
         """The addresses of a season's poster: its own in the medium's language, the provider's pick, the medium's.
 
@@ -251,7 +314,8 @@ class MediumImages:
 
         Args:
             season: The season.
-            details: What the details say of it: its ``posters`` when they list them, and its ``poster_path``.
+            details: What the details say of it: its ``posters`` when they list them (``None``: their provider did not
+                answer), and its ``poster_path``.
 
         Yields:
             Each, as the provider gives it; the same may come twice.
@@ -275,17 +339,20 @@ class MediumImages:
         if self.own_language is None or not details:
             return []
         if "posters" in details:
-            return list(details["posters"])
+            if details["posters"] is None:
+                self._seasons[season] = None
+            return list(details["posters"] or [])
         # TVDB's details list them; TMDB's do not, and another provider may number the seasons otherwise.
         if "tmdb" not in self.ids or self.registry is None:
             return []
-        try:
-            tmdb = cast("TMDBClient", self.registry.get("tmdb"))
-            found = tmdb.get_season_posters(self.ids["tmdb"], season)
-        except Exception as exc:  # noqa: BLE001 — a client raises many classes: the pick of the details is left
-            log.warning("season_posters_unanswered", season=season, error=type(exc).__name__)
-            return []
-        return [as_artwork(one) for one in found]
+        if season not in self._seasons:
+            try:
+                tmdb = cast("TMDBClient", self.registry.get("tmdb"))
+                self._seasons[season] = [as_artwork(one) for one in tmdb.get_season_posters(self.ids["tmdb"], season)]
+            except Exception as exc:  # noqa: BLE001 — a client raises many classes: the pick of the details is left
+                log.warning("season_posters_unanswered", season=season, error=type(exc).__name__)
+                self._seasons[season] = None
+        return self._seasons[season] or []
 
     def _pools(self, wanted: ImageType) -> Iterator[Callable[[], list[Artwork]]]:
         """The places images are read from, in their order.
@@ -320,6 +387,8 @@ class MediumImages:
             medium = self.ids.get(name) or self._found_there(provider)
             items = provider.get_artwork_urls(medium, self.media_type) if medium else []
             self.answered = self.answered or bool(medium)
+            if name == "tvdb":
+                self.carried_unanswered = None
             for item in items:
                 if item.type in found:
                     found[item.type].append(as_artwork(item))
