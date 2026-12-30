@@ -49,6 +49,8 @@ export type Follow = {
   kind?: Schemas["Follow"]["kind"]; requesters?: Schemas["Follow"]["requesters"]; ownPaused?: boolean; paused?: boolean;
   /** A film's release, while it is ahead: its date, or that the provider names none. */
   releaseDate?: string; releaseUndated?: boolean;
+  /** The film its request brought in its place, nothing seeking this one any more. */
+  answeredBy?: string;
 };
 
 // One row of the season list: an owned-seasons row (`[n, aired, own]` from
