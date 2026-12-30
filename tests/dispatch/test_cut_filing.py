@@ -240,7 +240,9 @@ class World:
         write_id_nfo(folder, "movie" if category == CID.MOVIES else "show")
         return folder
 
-    def file(self, source: Path, category: str, *, at: int = 0, journey: str = "journey-1") -> int:
+    def file(
+        self, source: Path, category: str, *, at: int = 0, journey: str = "journey-1", rsync: Path | None = None
+    ) -> int:
         """Have a worker file a staged medium.
 
         Args:
@@ -248,6 +250,7 @@ class World:
             category: Its category.
             at: The change before which it is killed; ``0`` for none.
             journey: The journey it files for.
+            rsync: The folder of the ``rsync`` it runs; ``None`` for the machine's.
 
         Returns:
             How it ended: its exit code, or minus the signal.
@@ -259,6 +262,7 @@ class World:
             "journey": journey,
             "at": at,
             "said": str(self.said),
+            "rsync": None if rsync is None else str(rsync),
             "under": [str(self.disk), str(self.root / "staging"), str(self.config.paths.data_dir / "filings")],
         }
         assert self._workers.stdin is not None and self._workers.stdout is not None
@@ -479,6 +483,59 @@ def test_another_release_staged_under_the_same_name_is_filed(world: World) -> No
     assert world.file(source, case.category) == 0
 
     assert _digests(filed) == _expected({**case.library, **better})
+
+
+#: An ``rsync`` that runs the machine's own on a real copy, and has it stop in the middle of the video.
+_STOPPING_RSYNC = """#!/bin/sh
+case "$*" in *--version*) exec {real} "$@";; esac
+for stage; do :; done
+if [ {how} = full ]; then
+    free=$(df -m {disk} | awk 'NR==2 {{print $4}}')
+    dd if=/dev/zero of={disk}/ballast bs=1048576 count=$((free - 4)) 2>/dev/null
+    {real} "$@"
+    code=$?
+    echo $code > {met}
+    exit $code
+fi
+{real} --bwlimit=8000 "$@" &
+copy=$!
+until [ -n "$(find "$stage" -name '*.mkv' -size +2048 2>/dev/null)" ]; do kill -0 $copy || exit 99; sleep 0.02; done
+kill -9 $copy
+echo cut > {met}
+[ {how} = worker ] && kill -9 $PPID
+exit 137
+"""
+
+
+@pytest.mark.parametrize("how", ["rsync", "worker", "full"])
+def test_a_copy_stopped_in_the_middle_of_an_episode_leaves_the_show_as_before(
+    world: World, tmp_path: Path, request: pytest.FixtureRequest, how: str
+) -> None:
+    """Rsync dies, its worker with it, or the disk fills up: nothing of the copy shows, and a relaunch files it."""
+    if how == "full" and "image" not in request.node.name:
+        pytest.skip("only a disk of its own is filled")
+    case = CASES["the next episode"]
+    heavy = {"Saison 01/S01E02 - Deux.mkv": _video("two") * 80, "Saison 01/S01E02 - Deux-thumb.jpg": b"image"}
+    case = case._replace(staged=heavy, after={**case.library, **heavy})
+    source, filed = world.lay(case)
+    stopping, met = tmp_path / "bin" / "rsync", tmp_path / "met"
+    stopping.parent.mkdir()
+    stopping.write_text(_STOPPING_RSYNC.format(real=shutil.which("rsync"), how=how, disk=world.disk, met=met))
+    stopping.chmod(0o755)
+
+    ended = world.file(source, case.category, rsync=stopping.parent)
+
+    assert ended == (-signal.SIGKILL if how == "worker" else 0)
+    assert met.read_text().strip() not in ("", "0"), "the copy was not stopped"
+    assert _digests(filed) == _expected(case.library)
+    assert not (filed / MERGE_BACKUP_NAME).exists()
+    assert _digests(source) == _expected(heavy)
+    assert world.told("saved") == [] and world.told("notice") == []
+    assert set(world.told("result")) == (set() if how == "worker" else {"error"})
+
+    (world.disk / "ballast").unlink(missing_ok=True)
+    assert world.file(source, case.category) == 0
+    _filed_once(world, case, source, filed, how)
 
 
 def _cut_in_commit(world: World, case: Case, at: int) -> bool:

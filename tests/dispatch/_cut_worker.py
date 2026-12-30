@@ -56,7 +56,8 @@ def _file(order: dict[str, Any]) -> None:
     """File the medium as its journey's worker does.
 
     Args:
-        order: The order; ``die_in`` names a function at whose call the worker is killed.
+        order: The order; ``die_in`` names a function at whose call the worker is killed, ``rsync`` the folder of the
+            ``rsync`` it runs.
     """
     from uuid import uuid4
 
@@ -80,6 +81,8 @@ def _file(order: dict[str, Any]) -> None:
     bus.subscribe(ItemDispatched, notices.append)
     index = MediaIndex(config.indexer.db_path, event_bus=bus)
     dispatcher = Dispatcher(config, Settings(_env_file=None), index, event_bus=bus)
+    if order.get("rsync"):
+        os.environ["PATH"] = f"{order['rsync']}{os.pathsep}{os.environ['PATH']}"
     _die_at(order)
     if "die_in" in order:
         owner, _, name = order["die_in"].rpartition(".")
