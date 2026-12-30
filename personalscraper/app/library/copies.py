@@ -31,6 +31,7 @@ from personalscraper.core.media_types import (
     VIDEO_EXTENSIONS,
     is_sample_path,
     is_trailer_filename,
+    may_be_the_medium,
 )
 from personalscraper.core.units import ByteSize
 from personalscraper.indexer.duplicates import IndexCopy, IndexFile
@@ -398,7 +399,12 @@ def read_folder(directory: Path) -> FolderContent | None:
                 videos[relative], modified[relative] = files[relative]
             elif not path.name.startswith(".") and path.suffix.lstrip(".").casefold() in _SUBTITLE_EXTENSIONS:
                 subtitles.append(relative)
-            elif not _is_disposable(relative):
+            elif not _is_disposable(relative) or (
+                relative in files
+                and path.suffix.lstrip(".").casefold() in VIDEO_EXTENSIONS
+                and may_be_the_medium(PurePosixPath(relative), directory.name, files[relative][0])
+            ):
+                # What bears a trailer's name and may be the film is no copy's leftover: said, it keeps the copy whole.
                 others.append(relative)
     except OSError:
         return None

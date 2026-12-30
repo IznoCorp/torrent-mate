@@ -53,6 +53,7 @@ from personalscraper.trailers.purge_fs import (
     _HealTarget,
     _media_dir_has_content,
     _staging_root,
+    certain_trailers,
 )
 from personalscraper.trailers.scanner import ScanItem, Scanner
 from personalscraper.trailers.state import TrailerStateLocked, TrailerStateStore
@@ -934,7 +935,7 @@ def _discover_fs_orphan_trailers(
     disk: str | None,
     seasons_enabled: bool,
     min_size: int,
-) -> tuple[list[Path], list[_HealTarget]]:
+) -> tuple[list[Path], list[_HealTarget], list[Path]]:
     """Classify on-disk trailers into true orphans vs index gaps (P6.4 FS-truth).
 
     Since P6.4 a successful download CLEARS its ledger entry, so the ledger can
@@ -948,7 +949,9 @@ def _discover_fs_orphan_trailers(
       (:func:`_media_dir_has_content`) → NOT an orphan; the media is present but
       unindexed, so the dir is returned as an index gap to re-index;
     * absent from the index AND holding no media video → its trailers are true
-      orphans (the media is genuinely gone) and returned for deletion.
+      orphans (the media is genuinely gone) and returned for deletion, save where a
+      video may be the medium itself (:func:`certain_trailers`): it is returned
+      apart, to be said, and nothing of its folder goes.
 
     Deletion is therefore driven by filesystem truth, never by index membership
     alone — a present but non-dispatched media dir (MediaElch-managed,
@@ -967,7 +970,7 @@ def _discover_fs_orphan_trailers(
         min_size: Minimum trailer size forwarded to the scanner constructor.
 
     Returns:
-        A ``(orphan_trailers, index_gaps)`` tuple, both possibly empty.
+        A ``(orphan_trailers, index_gaps, left)`` tuple, all possibly empty: what is left may be the film.
     """
     from personalscraper.indexer.scanner._modes._item_stage import _category_dirs_on_disk  # noqa: PLC0415
 
@@ -975,10 +978,17 @@ def _discover_fs_orphan_trailers(
     if live_dirs is None:
         # Index unavailable — do NOT purge or heal on FS alone (would flag everything).
         log.warning("trailers_purge_fs_skipped_index_unavailable")
-        return [], []
+        return [], [], []
 
     orphans: list[Path] = []
     gaps: list[_HealTarget] = []
+    left: list[Path] = []
+
+    def sort_out(media_dir: Path) -> None:
+        """Add the trailers of a folder without its media to what goes, or to what may be the film."""
+        going, doubtful = certain_trailers(_trailers_in_media_dir(media_dir), media_dir)
+        orphans.extend(going)
+        left.extend(doubtful)
 
     # 1. Storage disks — scanner-parity iteration (video category folders present)
     #    so each gap carries the correct (disk_cfg, category_id, kind) for healing.
@@ -1002,7 +1012,7 @@ def _discover_fs_orphan_trailers(
                 if _media_dir_has_content(media_dir):
                     gaps.append(_HealTarget(disk_cfg, category_id, kind, media_dir))
                     continue  # present media, missing from index — heal, keep trailer
-                orphans.extend(_trailers_in_media_dir(media_dir))  # no media → true orphan
+                sort_out(media_dir)  # no media → true orphan
 
     # 2. Staging root (disk=None only) — deletion by FS truth, no heal (not a disk). Its film and
     #    show directories alone: elsewhere a file named as a trailer is a person's.
@@ -1024,9 +1034,9 @@ def _discover_fs_orphan_trailers(
                         continue
                     if _media_dir_has_content(media_dir):
                         continue  # staging media present — keep its trailer
-                    orphans.extend(_trailers_in_media_dir(media_dir))
+                    sort_out(media_dir)
 
-    return orphans, gaps
+    return orphans, gaps, left
 
 
 # ---------------------------------------------------------------------------
@@ -1059,7 +1069,8 @@ def purge(
     """Remove orphan trailers whose media video is gone; heal index gaps.
 
     A trailer is orphan only when its media directory holds no real media video
-    (FS truth) — present media, even if absent from the index, is never touched.
+    (FS truth) — present media, even if absent from the index, is never touched,
+    and a video that may be the medium itself stays and is listed.
     A present-but-unindexed media dir is instead re-indexed (via the scanner's
     single-dir stage), so ``purge`` writes to ``library.db`` on a real run.
 
@@ -1097,7 +1108,7 @@ def purge(
 
         # 1. FS truth (primary) — finds orphans regardless of ledger state, and
         #    surfaces present-but-unindexed media dirs as index gaps to re-index.
-        fs_orphans, index_gaps = _discover_fs_orphan_trailers(
+        fs_orphans, index_gaps, left = _discover_fs_orphan_trailers(
             config,
             app_context,
             disk=disk,
@@ -1115,8 +1126,12 @@ def purge(
                 trailer_path_str = getattr(entry_state, "trailer_path", None)
                 if trailer_path_str:
                     trailer_p = Path(str(trailer_path_str))
-                    if trailer_p.exists():
-                        orphan_by_path.setdefault(_normalize_path(trailer_p), trailer_p)
+                    if trailer_p.exists() and _normalize_path(trailer_p) not in {_normalize_path(p) for p in left}:
+                        # A row says where a trailer was written, not what stands there today.
+                        going, doubtful = certain_trailers([trailer_p], Path(str(media_path_str)))
+                        left.extend(doubtful)
+                        for one in going:
+                            orphan_by_path.setdefault(_normalize_path(one), one)
 
         orphan_trailer_paths = list(orphan_by_path.values())
 
@@ -1127,6 +1142,14 @@ def purge(
             orphan_trailer_paths = [
                 p for p in orphan_trailer_paths if any(str(p).startswith(str(dp)) for dp in disk_paths)
             ]
+            left = [p for p in left if any(str(p).startswith(str(dp)) for dp in disk_paths)]
+
+        # Said before anything goes, on a trial and on a real purge alike (§8, rien en silence).
+        if left:
+            log.warning("trailers_purge_left", paths=[str(p) for p in left])
+            console.print("[yellow]" + t("cli_trailers.purge.left", left=len(left)) + "[/yellow]")
+            for doubtful_p in left:
+                console.print("  ? " + str(doubtful_p), soft_wrap=True, markup=False)
 
         if dry_run:
             console.print(

@@ -317,10 +317,10 @@ class TestPurgeDiskFilter:
         disk2_dir.mkdir()
 
         # Orphan trailer ON Disk1.
-        orphan_d1 = disk1_dir / "orphan_d1-trailer.mp4"
+        orphan_d1 = disk1_dir / "missing1-trailer.mp4"
         orphan_d1.write_bytes(b"x" * 200000)
         # Orphan trailer ON Disk2.
-        orphan_d2 = disk2_dir / "orphan_d2-trailer.mp4"
+        orphan_d2 = disk2_dir / "missing2-trailer.mp4"
         orphan_d2.write_bytes(b"x" * 200000)
 
         cfg = _fake_config(tmp_path)
@@ -370,7 +370,7 @@ class TestPurgeRealDeletion:
         """
         from personalscraper.trailers.state import TrailerState, TrailerStatus
 
-        orphan = tmp_path / "orphan-trailer.mp4"
+        orphan = tmp_path / "missing-trailer.mp4"
         orphan.write_bytes(b"x" * 200000)
 
         entry = TrailerState(
@@ -400,7 +400,7 @@ class TestPurgeRealDeletion:
         """
         from personalscraper.trailers.state import TrailerState, TrailerStatus
 
-        orphan = tmp_path / "orphan-trailer.mp4"
+        orphan = tmp_path / "missing-trailer.mp4"
         orphan.write_bytes(b"x" * 200000)
 
         entry = TrailerState(

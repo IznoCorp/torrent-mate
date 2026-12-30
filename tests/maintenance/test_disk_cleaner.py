@@ -415,7 +415,7 @@ class TestCleanOrphans:
         movie = disk_path / "films" / "Trailer Only (2024)"
         movie.mkdir(parents=True)
         # Trailer marker in stem demotes it from "main video".
-        write_placeholder_media(movie / "movie-trailer.mp4", 60 * 1024 * 1024)
+        write_placeholder_media(movie / "Trailer Only-trailer.mp4", 60 * 1024 * 1024)
         (movie / "movie.nfo").write_text("<movie/>")
 
         config = _make_v15_config(disk_path, "disk1", "films", "movies", tmp_path)
@@ -525,8 +525,8 @@ class TestCleanOrphans:
         at = write_placeholder_media(tmp_path / "sample.mkv", SAMPLE_MAX_BYTES)
         under = write_placeholder_media(tmp_path / "movie-sample.mkv", SAMPLE_MAX_BYTES - 1)
 
-        assert _dc._is_residue(at) is False
-        assert _dc._is_residue(under) is True
+        assert _dc._is_residue(at, tmp_path) is False
+        assert _dc._is_residue(under, tmp_path) is True
 
     def test_a_video_named_as_residue_whose_size_cannot_be_read_keeps_its_folder(
         self, tmp_path: Path, monkeypatch

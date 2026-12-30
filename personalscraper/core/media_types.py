@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 from enum import Enum
-from pathlib import Path
+from pathlib import Path, PurePath
 
 from personalscraper.core.path_forms import fold_text
 
@@ -203,6 +203,56 @@ def is_sample_filename(name: str) -> bool:
 #: (``Show.S02E03.The.Sample.mkv``) is an episode (N-7); every destroying reader of such a name asks
 #: the size too, and keeps a file whose size it cannot read.
 SAMPLE_MAX_BYTES = 100 * 1024 * 1024
+
+
+def _words(text: str) -> tuple[str, ...]:
+    """A name's words, folded: « L'Âge de glace 4  La dérive » and « L'âge de glace 4 - la dérive » are one title."""
+    return tuple(re.findall(r"\w+", fold_text(text)))
+
+
+def _names_of(folder: str) -> set[tuple[str, ...]]:
+    """The words a medium's files start from: its folder's name, with its year and without; none for signs alone."""
+    return {_words(folder), _words(re.sub(r" \(\d{4}\)$", "", folder))} - {()}
+
+
+def bears_its_folders_name(name: str, folder: str) -> bool:
+    """Whether a video bears its medium folder's own name: it is the medium, whatever that name ends in.
+
+    Args:
+        name: The video's file name.
+        folder: The medium's folder name.
+
+    Returns:
+        True for « Free-sample.mkv » in « Free-sample (2012) ».
+    """
+    return _words(Path(name).stem) in _names_of(folder)
+
+
+def may_be_the_medium(below: PurePath, folder: str, size_bytes: int) -> bool:
+    """Whether a video named as a trailer, a sample or an extra may be the medium itself.
+
+    A NAME IS NO PROOF: a film may be titled « The Long-trailer ». Asked by every act that deletes such a video, or a
+    folder holding nothing else: what may be the medium is never deleted on its name.
+
+    Args:
+        below: The video's path below the medium's folder.
+        folder: That folder's name.
+        size_bytes: The video's size.
+
+    Returns:
+        False for what lies in a ``Trailers/`` folder, for a trailer named after the medium's folder, and for another
+        clip that does not bear the folder's name. True from :data:`SAMPLE_MAX_BYTES` up, where no reader takes a
+        name's word, and for a « …-trailer » named after anything else.
+    """
+    if any(part.casefold() == TV_TRAILER_SUBFOLDER.casefold() for part in below.parts[:-1]):
+        return False
+    if size_bytes >= SAMPLE_MAX_BYTES or bears_its_folders_name(below.name, folder):
+        return True
+    if not is_trailer_filename(below.name):
+        return False
+    # « {medium}-trailer », and what the version before this one wrote: « {folder} - trailer #1 -trailer ».
+    medium = re.sub(r" - trailer #\d+ $", "", fold_text(below.stem)[: -len("-trailer")])
+    return _words(medium) not in _names_of(folder)
 
 
 def is_sample_path(path: Path) -> bool:

@@ -25,6 +25,7 @@ from personalscraper.core.media_types import (
     SAMPLE_MAX_BYTES,
     VIDEO_EXTENSIONS,
     FileType,
+    bears_its_folders_name,
     is_archive_filename,
     is_extras_path,
     is_sample_path,
@@ -212,9 +213,12 @@ def _is_clip(path: Path, below: Path) -> bool:
         below: Its path below the release.
 
     Returns:
-        False for a full-size one whatever its name, and for one whose size cannot be read.
+        False for a full-size one whatever its name, for one that bears the release's own name (a short film titled
+        « …-trailer »), and for one whose size cannot be read.
     """
     if not (is_trailer_filename(path.name) or is_sample_path(below) or is_extras_path(below)):
+        return False
+    if bears_its_folders_name(path.name, path.parents[len(below.parts) - 1].name):
         return False
     try:
         return path.stat().st_size < SAMPLE_MAX_BYTES

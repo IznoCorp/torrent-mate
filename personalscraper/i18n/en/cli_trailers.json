@@ -23,10 +23,11 @@
     "all_ok": "All {{existing}} trailers verified OK."
   },
   "purge": {
-    "help": "Remove orphan trailers whose media video is gone; heal index gaps.\n\nA trailer is orphan only when its media directory holds no real media video\n(FS truth) — present media, even if absent from the index, is never touched.\nA present-but-unindexed media dir is instead re-indexed (via the scanner's\nsingle-dir stage), so ``purge`` writes to ``library.db`` on a real run.\n\nWhen --include-state is set, after the filesystem purge completes call\nstate_store.purge_orphans() and log the count in the CLI output.\n\nArgs:\n    ctx: Typer context carrying AppCtx (config available via ctx.obj.config).\n    disk: Optional disk ID filter.\n    since: Optional ISO date lower bound for item age.\n    dry_run: When True, show orphans without deleting.\n    include_state: When True, also call state_store.purge_orphans().\n    level: Trailer level filter (show / season / both).\n    season: Specific season number; implies --level=season.",
+    "help": "Remove orphan trailers whose media video is gone; heal index gaps.\n\nA trailer is orphan only when its media directory holds no real media video\n(FS truth) — present media, even if absent from the index, is never touched,\nand a video that may be the medium itself stays and is listed.\nA present-but-unindexed media dir is instead re-indexed (via the scanner's\nsingle-dir stage), so ``purge`` writes to ``library.db`` on a real run.\n\nWhen --include-state is set, after the filesystem purge completes call\nstate_store.purge_orphans() and log the count in the CLI output.\n\nArgs:\n    ctx: Typer context carrying AppCtx (config available via ctx.obj.config).\n    disk: Optional disk ID filter.\n    since: Optional ISO date lower bound for item age.\n    dry_run: When True, show orphans without deleting.\n    include_state: When True, also call state_store.purge_orphans().\n    level: Trailer level filter (show / season / both).\n    season: Specific season number; implies --level=season.",
     "would_purge": "Would purge {{orphans}} orphan trailer(s).",
     "would_reindex": "Would re-index {{gaps}} present media dir(s) missing from the index.",
     "would_wipe_state": "Would also wipe orphan state entries (--include-state).",
+    "left": "{{left}} video(s) left: may be the film.",
     "purged": "Purged {{deleted}} orphan trailer(s).",
     "reindexed": "Re-indexed {{healed}} present media dir(s) that were missing from the index.",
     "locked": "Another trailers process is running; try again later.",
