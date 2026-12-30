@@ -3958,7 +3958,7 @@
       },
       "FollowModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Follow``: a medium followed, as the signed-in account reads it.\n\nAttributes:\n    title: The title.\n    kind: ``movie`` or ``show``.\n    year: The year, ``None`` when unknown. The contract also lets a string through (the maquette's own\n        mocks hold one); the service serves an integer or ``None``.\n    status: The acquisition status token.\n    show_status: Whether the show is still running, ``None`` for a film.\n    added_at: Unix-epoch seconds the follow was made.\n    next_air_date: ISO date of the next release, ``None`` when none is known.\n    searches: How many searches have run for it.\n    next_search_at: The search pass that takes one of its waiting rows again, epoch seconds; left out when\n        none waits on a search, one was never searched (the next pass takes it), the follow is paused, or no\n        scheduled pass will run.\n    all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left\n        out otherwise.\n    search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers\n        hold (an outage, a broken key, an API error); left out otherwise.\n    search_key_refused: A waiting row's last search was refused by every tracker for the identifier given;\n        left out otherwise.\n    ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.\n    owned: A show's episodes held; unassigned on a film.\n    aired: A show's episodes aired; unassigned on a film.\n    fresh: Made recently enough to be marked as such.\n    ids: The medium's provider ids.\n    poster: The poster's address, ``None`` when none is known.\n    requesters: Who asked for it.\n    own_quality: The floor the caller set, ``None`` when none.\n    quality: The floor in force, ``None`` when none is set.\n    own_paused: Whether the caller asked for a pause.\n    paused: Whether the follow is paused in force.\n    search_refusals: What the latest concluded search of a row waiting on a search found and why it kept\n        none (row 857); left out when no waiting row's search concluded.\n    replacing: A film follow replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    search_set_aside: What the latest search that kept a release refused beside it, while that release is\n        offered or taken and not yet filed; left out when it refused none.\n    pick_held: Why the release a person picked for one of its rows was not taken, while that row waits to be\n        taken again; left out when no row is held for a pick.\n    release_date: A film's release date while it is ahead and nothing was found nor taken for it, the follow\n        paused or not (row 813); left out otherwise.\n    release_undated: The provider announces the film and names no date; left out otherwise.\n    release_unread: With it: the provider was not asked for the date yet; left out otherwise.\n    filed_since_asked: The film was filed since it was asked: deleted, it is not searched again; left out otherwise.\n    answered_by: The film this film's request brought in its place, corrected since; left out otherwise.\n    subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.\n    profile_override: What this acquisition changes in the quality profile for itself; left out when nothing.\n    refused_by_profile: How many of its requests a change of the profile searches again; left out when none.\n    grab_failed: Why one of its requests still waits after a grab; left out when none does.\n    rule: The follow rule that asked for it; left out when a person did.",
+        "description": "The contract's ``Follow``: a medium followed, as the signed-in account reads it.\n\nAttributes:\n    title: The title.\n    kind: ``movie`` or ``show``.\n    year: The year, ``None`` when unknown. The contract also lets a string through (the maquette's own\n        mocks hold one); the service serves an integer or ``None``.\n    status: The acquisition status token.\n    show_status: Whether the show is still running, ``None`` for a film.\n    added_at: Unix-epoch seconds the follow was made.\n    next_air_date: ISO date of the next release, ``None`` when none is known.\n    searches: How many searches have run for it.\n    next_search_at: The search pass that takes one of its waiting rows again, epoch seconds; left out when\n        none waits on a search, one was never searched (the next pass takes it), the follow is paused, or no\n        scheduled pass will run.\n    all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left\n        out otherwise.\n    search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers\n        hold (an outage, a broken key, an API error); left out otherwise.\n    search_key_refused: A waiting row's last search was refused by every tracker for the identifier given;\n        left out otherwise.\n    ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.\n    owned: A show's episodes held; unassigned on a film.\n    aired: A show's episodes aired; unassigned on a film.\n    on_its_way: Of those not held, the ones something brings; unassigned when none.\n    fresh: Made recently enough to be marked as such.\n    ids: The medium's provider ids.\n    poster: The poster's address, ``None`` when none is known.\n    requesters: Who asked for it.\n    own_quality: The floor the caller set, ``None`` when none.\n    quality: The floor in force, ``None`` when none is set.\n    own_paused: Whether the caller asked for a pause.\n    paused: Whether the follow is paused in force.\n    search_refusals: What the latest concluded search of a row waiting on a search found and why it kept\n        none (row 857); left out when no waiting row's search concluded.\n    replacing: A film follow replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    search_set_aside: What the latest search that kept a release refused beside it, while that release is\n        offered or taken and not yet filed; left out when it refused none.\n    pick_held: Why the release a person picked for one of its rows was not taken, while that row waits to be\n        taken again; left out when no row is held for a pick.\n    release_date: A film's release date while it is ahead and nothing was found nor taken for it, the follow\n        paused or not (row 813); left out otherwise.\n    release_undated: The provider announces the film and names no date; left out otherwise.\n    release_unread: With it: the provider was not asked for the date yet; left out otherwise.\n    filed_since_asked: The film was filed since it was asked: deleted, it is not searched again; left out otherwise.\n    answered_by: The film this film's request brought in its place, corrected since; left out otherwise.\n    subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.\n    profile_override: What this acquisition changes in the quality profile for itself; left out when nothing.\n    refused_by_profile: How many of its requests a change of the profile searches again; left out when none.\n    grab_failed: Why one of its requests still waits after a grab; left out when none does.\n    rule: The follow rule that asked for it; left out when a person did.",
         "properties": {
           "addedAt": {
             "title": "Addedat",
@@ -4091,6 +4091,17 @@
               }
             ],
             "title": "Nextsearchat"
+          },
+          "onItsWay": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onitsway"
           },
           "ownPaused": {
             "anyOf": [
@@ -4730,7 +4741,7 @@
       },
       "IncompleteShow": {
         "additionalProperties": false,
-        "description": "The contract's ``IncompleteShow``: a show missing aired episodes.\n\nAttributes:\n    title: The title the library files it under.\n    owned: Its aired episodes held.\n    aired: Its aired episodes.\n    year: Its year, or ``None`` when nothing states one.\n    ids: Its provider ids, at least one.\n    poster: Its poster's address, or ``None``.\n    category: The engine leaf category it is stored under.\n    kind: Always ``show``.",
+        "description": "The contract's ``IncompleteShow``: a show missing aired episodes.\n\nAttributes:\n    title: The title the library files it under.\n    owned: Its aired episodes held.\n    aired: Its aired episodes.\n    year: Its year, or ``None`` when nothing states one.\n    ids: Its provider ids, at least one.\n    poster: Its poster's address, or ``None``.\n    category: The engine leaf category it is stored under.\n    kind: Always ``show``.\n    on_its_way: Of the aired ones not held, those something brings.",
         "properties": {
           "aired": {
             "title": "Aired",
@@ -4763,6 +4774,11 @@
             "const": "show",
             "title": "Kind",
             "type": "string"
+          },
+          "onItsWay": {
+            "default": 0,
+            "title": "Onitsway",
+            "type": "integer"
           },
           "owned": {
             "title": "Owned",
@@ -6564,7 +6580,7 @@
       },
       "MediaSeasons": {
         "additionalProperties": false,
-        "description": "``readMediaSeasons``'s answer: the seasons, the held episodes, the aired counts and the tally.\n\nAttributes:\n    seasons: The catalogued and held seasons, by number.\n    owned: The held episode numbers, keyed by season number.\n    aired: How many episodes of each season have aired, keyed by season number.\n    tally: The show's aired episodes and the held ones among them, or ``None`` when never catalogued.\n    held_aired: How many of each season's aired episodes are held, keyed by season number; ``None``\n        where ``aired`` is.\n    missing: The numbers of each season's aired episodes not held, ascending, keyed by season number.",
+        "description": "``readMediaSeasons``'s answer: the seasons, the held episodes, the aired counts and the tally.\n\nAttributes:\n    seasons: The catalogued and held seasons, by number.\n    owned: The held episode numbers, keyed by season number.\n    aired: How many episodes of each season have aired, keyed by season number.\n    tally: The show's aired episodes and the held ones among them, or ``None`` when never catalogued.\n    held_aired: How many of each season's aired episodes are held, keyed by season number; ``None``\n        where ``aired`` is.\n    missing: The numbers of each season's aired episodes not held, ascending, keyed by season number.\n    on_its_way: Of those, the ones something brings, keyed by season number; a season with none is absent.",
         "properties": {
           "aired": {
             "additionalProperties": {
@@ -6602,6 +6618,17 @@
               "type": "array"
             },
             "title": "Missing",
+            "type": "object"
+          },
+          "onItsWay": {
+            "additionalProperties": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "default": {},
+            "title": "Onitsway",
             "type": "object"
           },
           "owned": {
@@ -9863,7 +9890,7 @@
       },
       "QueuedActModel": {
         "additionalProperties": false,
-        "description": "One act asked by hand that waited its turn.\n\nAttributes:\n    uid: What names it.\n    verb: What was asked; ``correct_identity`` is \u00ab Corriger \u00bb or \u00ab Identifier \u00bb on a library folder, which leaves\n        the list once done: its journey says how it ended.\n    title: The medium.\n    state: ``queued`` while it waits, ``running``, then ``settled``.\n    asked_at: When it was asked.\n    settled_at: When it ended; ``None`` before.\n    wait_reason: Why it still waits; ``None`` once started, and until the supervisor said it.\n    outcome: What became of it: ``done``; ``kept``, the medium was not deleted; ``refused``, it was no longer what\n        was confirmed, nothing was touched; ``interrupted``, it began and its end is not known, or it failed on\n        the way. ``None`` before.\n    reason: Why it was kept (a ``LibraryDeletion`` reason) or refused (a refusal's code); on ``interrupted``,\n        ``internal`` when it failed on the way, ``library.deletion_cut_short`` for a deletion whose process\n        stopped with something of what was to go still there; on ``done``, a code when there was nothing left to do.\n        ``None`` otherwise.\n    correction_block: On ``library.correction_refused``, why the file cannot be renamed, as its preview says it.\n    owed_until: On ``seed_owed``, when the seeding is met.\n    tracker: On ``seed_rules_unwritten``, the tracker.\n    folders_deleted: On ``kept``, how many of its folders went all the same.\n    folders_partly_deleted: On ``kept``, how many of its folders are still there with part of their files gone.\n    videos_left: On ``library.deletion_cut_short``, how many of the videos that were to go are still there, none\n        when only ``folders_left`` are; ``None`` otherwise.\n    videos_before: On the same, how many there were.\n    folders_left: On the same, the folders that stay with files the application does not delete, each named\n        ``<disk>:<category>/<media folder>``; empty otherwise.\n    folder_kept: On the same, for a ``keep_folder``, the folder kept, named so; ``None`` otherwise.\n    filed_again: On the same, whether files came in those folders since: deleting them again would take them too.\n    plex_follows: Whether folders went that Plex is told of apart, after the act ended.\n    ref: The library medium it acts on; ``None`` for any other act.\n    folder: The library folder a ``correct_identity`` writes in; ``None`` for any other act.\n    entry: The entry of the quarantine it deletes or gives back; ``None`` for any other act.\n    media_id: The staged medium it acts on, as it was when asked; ``None`` for any other act.\n    journey_id: The journey it ends, or that carries its staged medium; ``None`` when none does.\n    decision_id: The decision an ``enqueue_staged`` filed.\n    cancellable: Whether the reader may take it back now.\n    mine: Whether the reader asked it.",
+        "description": "One act asked by hand that waited its turn.\n\nAttributes:\n    uid: What names it.\n    verb: What was asked; ``correct_identity`` is \u00ab Corriger \u00bb or \u00ab Identifier \u00bb on a library folder, which leaves\n        the list once done: its journey says how it ended.\n    title: The medium.\n    state: ``queued`` while it waits, ``running``, then ``settled``.\n    asked_at: When it was asked.\n    settled_at: When it ended; ``None`` before.\n    wait_reason: Why it still waits; ``None`` once started, and until the supervisor said it.\n    outcome: What became of it: ``done``; ``kept``, the medium was not deleted; ``refused``, it was no longer what\n        was confirmed, nothing was touched; ``interrupted``, it began and its end is not known, or it failed on\n        the way. ``None`` before.\n    reason: Why it was kept (a ``LibraryDeletion`` reason) or refused (a refusal's code); on ``interrupted``,\n        ``internal`` when it failed on the way, ``library.deletion_cut_short`` for a deletion whose process\n        stopped with something of what was to go still there, ``library.deletion_unproven`` for one whose process\n        stopped before it said its end, when the journal and the disks do not both show it whole; on ``done``, a\n        code when there was nothing left to do. ``None`` otherwise.\n    correction_block: On ``library.correction_refused``, why the file cannot be renamed, as its preview says it.\n    owed_until: On ``seed_owed``, when the seeding is met.\n    tracker: On ``seed_rules_unwritten``, the tracker.\n    folders_deleted: On ``kept``, how many of its folders went all the same.\n    folders_partly_deleted: On ``kept``, how many of its folders are still there with part of their files gone.\n    videos_left: On ``library.deletion_cut_short``, how many of the videos that were to go are still there, none\n        when only ``folders_left`` are; ``None`` otherwise.\n    videos_before: On the same, how many there were.\n    folders_left: On the same, the folders that stay with files the application does not delete, each named\n        ``<disk>:<category>/<media folder>``; empty otherwise.\n    folder_kept: On the same, for a ``keep_folder``, the folder kept, named so; ``None`` otherwise.\n    filed_again: On the same, whether files came in those folders since: deleting them again would take them too.\n    plex_follows: Whether folders went that Plex is told of apart, after the act ended.\n    ref: The library medium it acts on; ``None`` for any other act.\n    folder: The library folder a ``correct_identity`` writes in; ``None`` for any other act.\n    entry: The entry of the quarantine it deletes or gives back; ``None`` for any other act.\n    media_id: The staged medium it acts on, as it was when asked; ``None`` for any other act.\n    journey_id: The journey it ends, or that carries its staged medium; ``None`` when none does.\n    decision_id: The decision an ``enqueue_staged`` filed.\n    cancellable: Whether the reader may take it back now.\n    mine: Whether the reader asked it.",
         "properties": {
           "askedAt": {
             "description": "epoch seconds",
@@ -13147,7 +13174,7 @@
       },
       "SeasonCompletenessModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SeasonCompleteness``.\n\nAttributes:\n    season: Its number.\n    total: Aired episodes.\n    owned: Of those, the ones in the library.\n    queued: Of those, the ones wanted and not yet held.\n    announced: Episodes announced and not yet aired.\n    episodes: Its episodes, by number.\n    set_aside: How many of its episodes a person stopped waiting for; left out when none.",
+        "description": "The contract's ``SeasonCompleteness``.\n\nAttributes:\n    season: Its number.\n    total: Aired episodes.\n    owned: Of those, the ones in the library.\n    queued: Of those, the ones wanted and not yet held.\n    announced: Episodes announced and not yet aired.\n    episodes: Its episodes, by number.\n    set_aside: How many of its episodes a person stopped waiting for; left out when none.\n    on_its_way: Of the aired ones not held, those something brings; left out when none.",
         "properties": {
           "announced": {
             "title": "Announced",
@@ -13159,6 +13186,17 @@
             },
             "title": "Episodes",
             "type": "array"
+          },
+          "onItsWay": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onitsway"
           },
           "owned": {
             "title": "Owned",

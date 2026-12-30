@@ -117,10 +117,10 @@ export type NavigationRow = {
    */
   opens?: readonly Right[];
   /**
-   * What an account without those rights sees of it (OPEN 3 = B). `reserved`:
-   * the drawer draws it MARKED and its address explains itself — hiding it
-   * would mislead. `absent`: no row, no badge, no address — the Acquisition
-   * section's named exception, and the pages that belong to it.
+   * What ITS ADDRESS says to an account without those rights: neither the bar
+   * nor the menu draws the page for it, whichever this is (operator,
+   * 2026-12-30). `reserved`: an address typed or kept explains itself.
+   * `absent`: it answers as an address nobody serves.
    */
   lacking?: "absent" | "reserved";
 };
@@ -186,9 +186,6 @@ export const NAVIGATION: readonly NavigationRow[] = [
   {
     // « DÉCOUVRIR », A PAGE OF THE BAR: it left
     // Acquisition's tabs. It draws its own body, as Acquisition does.
-    // RESERVED, NOT ABSENT, where the account may not ask for a medium: a page
-    // of its own, it stays in the menu marked (round 8 Q11) — the section's
-    // exception is Acquisition's, and Découvrir left the section.
     id: "discover",
     opens: ["acquisition.request"],
     lacking: "reserved",
@@ -241,8 +238,7 @@ export const NAVIGATION: readonly NavigationRow[] = [
   },
   {
     // « COMPTES », A FIRST-LEVEL PAGE OF THE MENU, beside Réglages (round 8 Q9 =
-    // B): the accounts, their roles and the roles' rights. Marked, never hidden,
-    // for an account that does not manage them (OPEN 3 = B).
+    // B): the accounts, their roles and the roles' rights.
     id: "accounts",
     path: PAGE_PATHS.accounts,
     Body: AccountsPage,
@@ -321,20 +317,6 @@ export function rowFor(id: string | undefined): NavigationRow | undefined {
  */
 export function opensFor(row: NavigationRow, rights: Rights): boolean {
   return row.opens === undefined || rights.holdsAny(row.opens);
-}
-
-/**
- * Whether a page is ABSENT for an account — not drawn, not counted, not addressed.
- *
- * Args:
- *     row: The page's row.
- *     rights: What the account may do.
- *
- * Returns:
- *     True when the account does not open it and the page is one hiding cannot mislead about.
- */
-export function absentFor(row: NavigationRow, rights: Rights): boolean {
-  return !opensFor(row, rights) && row.lacking === "absent";
 }
 
 /** The pages the drawer and the bar may draw — never the frame's own two. */

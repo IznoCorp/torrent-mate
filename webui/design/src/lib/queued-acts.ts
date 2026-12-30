@@ -222,6 +222,7 @@ export function endWords(act: QueuedAct): string {
     return say(saysIt ? "end.refusedSaid" : "end.refused", { title, reason: refusedBecause(act) });
   }
   if (isCutShort(act)) return cutShortWords(act);
+  if (reason === "library.deletion_unproven") return say("end.unproven", { title });
   return say("end.interrupted", { title });
 }
 

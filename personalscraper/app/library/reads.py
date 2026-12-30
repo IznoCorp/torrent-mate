@@ -47,6 +47,7 @@ from personalscraper.app.library.listing import (
     page_of,
 )
 from personalscraper.app.library.sheets import MediaSheets
+from personalscraper.app.tunnels.on_its_way import NOTHING_COMING, Coming, brought
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.media_types import is_extras_path
 from personalscraper.core.sqlite import is_mounted
@@ -148,11 +149,13 @@ class IncompleteEntry:
         entry: The show.
         owned: Its aired episodes the library holds.
         aired: Its aired episodes.
+        on_its_way: Of those not held, the ones a release taken or a journey brings.
     """
 
     entry: LibraryEntry
     owned: int
     aired: int
+    on_its_way: int = 0
 
 
 @dataclass(frozen=True)
@@ -206,6 +209,7 @@ class SeasonsFacts:
             season); ``None`` where ``aired`` is ``None``.
         missing: Per season, the numbers of the aired episodes not held, ascending (empty for a season
             with nothing aired, the specials, and a show never catalogued).
+        on_its_way: Per season, those of the missing ones a release taken or a journey brings.
     """
 
     seasons: tuple[SeasonFacts, ...]
@@ -214,6 +218,7 @@ class SeasonsFacts:
     tally: Completeness | None
     held_aired: Mapping[int, int | None]
     missing: Mapping[int, tuple[int, ...]]
+    on_its_way: Mapping[int, tuple[int, ...]] = MappingProxyType({})
 
 
 def _named(rows: Iterable[IndexItem]) -> list[tuple[str, Mapping[str, int | str]]]:
@@ -280,6 +285,7 @@ class LibraryReads:
         original_languages: Callable[[], OriginalLanguages] = dict,
         disks: Mapping[str, Path] = MappingProxyType({}),
         mounted: Callable[[Path], bool] = is_mounted,
+        on_its_way: Callable[[], Coming] = lambda: NOTHING_COMING,
     ) -> None:
         """Hold the index, the catalogue view and the sheets; nothing is opened yet.
 
@@ -296,7 +302,9 @@ class LibraryReads:
                 by default.
             disks: Where each configured disk is, by its id.
             mounted: Whether a disk is there.
+            on_its_way: Reads what is on its way to the library; nothing is without it.
         """
+        self._on_its_way = on_its_way
         self._disks = disks
         self._mounted = mounted
         self._language_synopses = language_synopses
@@ -500,6 +508,7 @@ class LibraryReads:
         Raises:
             AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
         """
+        coming = self._on_its_way()
         with open_reader(self._index) as reader:
             rows = reader.live_items()
             measured = self._view.library_completeness(reader, rows, self._today())
@@ -510,10 +519,34 @@ class LibraryReads:
             counts = measured.get(row.item_id)
             if counts is not None and counts.missing > 0:
                 found.append(
-                    (counts.missing, IncompleteEntry(_entry(row, posters, synopses), counts.owned, counts.aired))
+                    (
+                        counts.missing,
+                        IncompleteEntry(
+                            _entry(row, posters, synopses),
+                            counts.owned,
+                            counts.aired,
+                            self._count_coming(row, coming),
+                        ),
+                    )
                 )
         found.sort(key=lambda pair: -pair[0])
         return [entry for _, entry in found]
+
+    def _count_coming(self, row: IndexItem, coming: Coming) -> int:
+        """Count a show's missing episodes something brings.
+
+        Args:
+            row: The show's row.
+            coming: What is on its way.
+
+        Returns:
+            The count; its catalogue is read only for a show something is on its way for.
+        """
+        units = coming.of(row.ids)
+        if not units:
+            return 0
+        lacking = missing_pairs(self._view.catalogue_of(row) or [], self._view.owned_pairs(row), self._today())
+        return len(brought(units, lacking))
 
     @requires("readLibraryMembership")
     def read_membership(self, actor: Actor, ref: MediaRef) -> Membership:
@@ -650,6 +683,7 @@ class LibraryReads:
         provider, provider_id = ref_key(ref)
         if kind == "movie":
             raise refuse_not_found(provider.value)
+        coming = self._on_its_way()
         with open_reader(self._index) as reader:
             # A ``show`` kind asks the index for the show holders: a film held at the same TMDB number
             # would otherwise be the only holder it answers.
@@ -703,6 +737,7 @@ class LibraryReads:
             counted = completeness(listed, owned_pairs, today)
             held_aired[number] = counted.owned if counted is not None and aired[number] is not None else None
             missing[number] = tuple(sorted(episode for _, episode in missing_pairs(listed, owned_pairs, today)))
+        units = coming.of(ref) | (coming.of(held_row.ids) if held_row is not None else frozenset())
         return SeasonsFacts(
             seasons=tuple(seasons),
             owned=owned,
@@ -710,4 +745,5 @@ class LibraryReads:
             tally=completeness(episodes, owned_pairs, today),
             held_aired=held_aired,
             missing=missing,
+            on_its_way=_by_season(set(brought(units, ((one, number) for one in missing for number in missing[one])))),
         )

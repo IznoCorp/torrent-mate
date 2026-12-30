@@ -72,6 +72,7 @@ class BegunDeletion:
         kept: For the deletion of a medium's other folders, the disk's label and the folder of the one kept.
         looks: How many looks found files it could not take.
         look_from: From when it is looked at again, epoch seconds.
+        ended: Whether its process saw it to its end: only the end of its act was left to write.
     """
 
     id: int | None
@@ -90,6 +91,7 @@ class BegunDeletion:
     kept: tuple[str, str] | None = None
     looks: int = 0
     look_from: float = 0.0
+    ended: bool = False
 
 
 class BegunDeletionRepository:
@@ -157,6 +159,15 @@ class BegunDeletionRepository:
         self._conn.execute("UPDATE begun_deletion SET said = ? WHERE id = ?", (_said(begun), begun.id))
 
     @serialised
+    def end(self, row_id: int) -> None:
+        """Say that its process saw one to its end: it stays until its act has said its own.
+
+        Args:
+            row_id: Its row.
+        """
+        self._conn.execute("UPDATE begun_deletion SET said = json_set(said, '$.ended', 1) WHERE id = ?", (row_id,))
+
+    @serialised
     def forget(self, row_id: int) -> None:
         """Drop one: it ended, or was settled.
 
@@ -220,5 +231,6 @@ def _read(row_id: int, begun_at: float, said: dict[str, Any]) -> BegunDeletion:
         entries=tuple(BegunEntry(**one) for one in said.pop("entries")),
         spelled=tuple(said.pop("spelled")),
         kept=None if kept is None else (kept[0], kept[1]),
+        ended=bool(said.pop("ended", False)),
         **said,
     )

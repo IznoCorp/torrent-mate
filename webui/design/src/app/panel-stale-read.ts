@@ -7,7 +7,10 @@ import { hashKey, type QueryClient } from "@tanstack/react-query";
 
 import { accountQuery } from "../lib/account";
 import { isRequestFailure } from "../lib/query-client";
-import { followsEvents, needsFor, producerFor } from "../ui/panel/contract";
+import { followsEvents, furtherReadsOf, needsFor, producerFor, type PanelNeed } from "../ui/panel/contract";
+
+/** How long a read that failed is left alone by a panel drawn again, in milliseconds. */
+const FAILED_REST_MS = 60_000;
 
 /** The panel on screen, as its host knows it. */
 export type OpenPanel = {
@@ -44,8 +47,22 @@ function isTypingInPanel(): boolean {
 export function followStaleReads(queryClient: QueryClient, host: OpenPanel): (kind: string, subject: string) => void {
   const isStale = (key: readonly unknown[]) => queryClient.getQueryState(key)?.isInvalidated === true;
 
-  function readStaleNeeds(kind: string, subject: string): void {
-    const stale = needsFor(kind, subject).filter((required) => isStale(required.queryKey));
+  // ITS NEEDS, AND WHAT IT DRAWS BEYOND THEM: a follow's panel kept its seasons' first count for as long as the page
+  // lived, closed and opened again (preprod, 2026-12-30).
+  const drawn = (kind: string, subject: string): PanelNeed[] => [
+    ...needsFor(kind, subject),
+    ...furtherReadsOf(kind, subject, { held: (key) => queryClient.getQueryData(key as unknown[]) as never }),
+  ];
+
+  // A PANEL DRAWN AGAIN leaves alone the read that just failed: each drawing would ask it once more, in a loop.
+  const justFailed = (key: readonly unknown[]) => {
+    const state = queryClient.getQueryState(key);
+    return state?.status === "error" && Date.now() - state.errorUpdatedAt < FAILED_REST_MS;
+  };
+
+  function readStaleNeeds(kind: string, subject: string, asked = false): void {
+    const stale = drawn(kind, subject)
+      .filter(({ queryKey }) => isStale(queryKey) && (asked || !justFailed(queryKey)));
     if (stale.length === 0) return;
     void Promise.all(stale.map((required) => queryClient.prefetchQuery(required))).then(() => {
       // A READ THAT FAILED IS STILL STALE: the panel keeps what it says, and is not asked again in a loop.
@@ -64,7 +81,7 @@ export function followStaleReads(queryClient: QueryClient, host: OpenPanel): (ki
     queueMicrotask(() => {
       waiting = false;
       const open = host.open();
-      if (open !== null && followsEvents(open.kind)) readStaleNeeds(open.kind, open.subject);
+      if (open !== null && followsEvents(open.kind)) readStaleNeeds(open.kind, open.subject, true);
     });
   };
 
@@ -73,7 +90,7 @@ export function followStaleReads(queryClient: QueryClient, host: OpenPanel): (ki
     const open = host.open();
     if (open === null || !followsEvents(open.kind)) return;
     const moved = event.query.queryHash;
-    if (needsFor(open.kind, open.subject).some((required) => hashKey(required.queryKey) === moved)) readOnceMarked();
+    if (drawn(open.kind, open.subject).some((required) => hashKey(required.queryKey) === moved)) readOnceMarked();
   });
   return readStaleNeeds;
 }
@@ -95,19 +112,23 @@ const SERVER_FAILURE = 500;
 export async function standAgain(queryClient: QueryClient, host: OpenPanel, close: () => void): Promise<void> {
   const asked = host.open();
   if (asked === null) return;
-  let unknown = false;
-  await Promise.all([accountQuery, ...needsFor(asked.kind, asked.subject)].map(async (required) => {
+  const held = <Result>(key: readonly unknown[]) => queryClient.getQueryData<Result>(key as unknown[]);
+  // Whether each was answered, a refusal being an answer.
+  const askAgain = (reads: readonly PanelNeed[]) => Promise.all(reads.map(async (required) => {
     try {
       await queryClient.fetchQuery({ ...required, staleTime: 0 } as Parameters<QueryClient["fetchQuery"]>[0]);
     } catch (failure) {
-      if (isRequestFailure(failure) && failure.status < SERVER_FAILURE)
-        queryClient.removeQueries({ queryKey: required.queryKey, exact: true, type: "inactive" });
-      else unknown = true;
+      if (!isRequestFailure(failure) || failure.status >= SERVER_FAILURE) return false;
+      queryClient.removeQueries({ queryKey: required.queryKey, exact: true, type: "inactive" });
     }
+    return true;
   }));
+  const unknown = (await askAgain([accountQuery, ...needsFor(asked.kind, asked.subject)])).includes(false);
+  // WHAT IT DRAWS BEYOND ITS NEEDS is known from them, so asked after: one that failed is a line kept as it was, and
+  // never what decides whether the panel stands.
+  await askAgain(furtherReadsOf(asked.kind, asked.subject, { held }));
   const open = host.open();
   if (unknown || open?.kind !== asked.kind || open.subject !== asked.subject) return;
-  const held = <Result>(key: readonly unknown[]) => queryClient.getQueryData<Result>(key as unknown[]);
   if ((producerFor(asked.kind)?.(asked.subject, { held }) ?? null) === null) close();
   else if (followsEvents(asked.kind) && !isTypingInPanel()) host.redraw();
 }

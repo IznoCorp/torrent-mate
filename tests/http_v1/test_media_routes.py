@@ -680,6 +680,7 @@ class TestReadMediaSeasons:
             "tally": {"aired": 24, "owned": 2},
             "heldAired": {"1": 2, "2": None},
             "missing": {"1": list(range(3, 25)), "2": []},
+            "onItsWay": {},
         }
         assert asked == [("read_seasons", MediaRef(tvdb_id=79168))]
 

@@ -65,6 +65,7 @@ const doors = await import("../lib/shell-doors");
 const { installPanelHost } = await import("./panel-host");
 const { installLiveUpdates } = await import("./live-updates");
 const { createStore } = await import("./store");
+const { registerProducer } = await import("../ui/panel/contract");
 const { currentQueueQuery } = await import("../lib/queue");
 await import("../features/acquisition/panel-journey");
 await import("../features/acquisition/panel-suggestion");
@@ -132,6 +133,42 @@ describe("a journey's panel left open", () => {
     await settled();
     expect(isOpen()).toBe(true);
     expect(said).toEqual([]);
+  });
+});
+
+describe("what an open panel draws beyond its needs", () => {
+  // THE SECOND READ IS KNOWN FROM THE FIRST ALONE, as a follow's seasons are from its row.
+  const first = { queryKey: ["probe-first"], queryFn: async () => probe.first };
+  const beyond = { queryKey: ["probe-beyond"], queryFn: async () => (probe.asked += 1, probe.beyond) };
+  const probe = { first: "row" as string | null, beyond: "24", asked: 0 };
+  registerProducer("probe", {
+    produce: (_subject, cache) => {
+      const row = cache.held<string>(first.queryKey);
+      return row == null ? null : { titre: row, sous: String(cache.held(beyond.queryKey)), blocs: [] } as never;
+    },
+    needs: [first], followsEvents: true,
+    alsoReads: (_subject, cache) => (cache.held(first.queryKey) == null ? [] : [beyond]),
+  });
+  beforeEach(async () => {
+    Object.assign(probe, { first: "row", beyond: "24", asked: 0 });
+    await client.fetchQuery(first);
+    await client.fetchQuery(beyond);
+    await doors.panel.produce("probe", "one");
+    expect(drawn()).toContain("24");
+    probe.beyond = "23";
+  });
+
+  it("is asked again when a right of the account moves, and drawn", async () => {
+    tell("AccountRightsChanged");
+    await vi.waitFor(() => expect(drawn()).toContain("23"));
+  });
+
+  it("is asked again once when an event marks it with its need", async () => {
+    probe.asked = 0;
+    void client.invalidateQueries({ queryKey: beyond.queryKey });
+    void client.invalidateQueries({ queryKey: first.queryKey });
+    await vi.waitFor(() => expect(drawn()).toContain("23"));
+    expect(probe.asked).toBe(1);
   });
 });
 

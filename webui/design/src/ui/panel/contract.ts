@@ -298,6 +298,11 @@ export type PanelRegistration = {
    */
   needs?: readonly PanelNeed[] | ((subject: string) => readonly PanelNeed[]);
   holds?: (subject: string, cache: PanelCache) => boolean;
+  /**
+   * What the panel draws BEYOND its needs, known only once they landed: the producer asks for each the first time, and
+   * the host asks it again once an event made it stale, on opening and while the panel is open, as it does a need.
+   */
+  alsoReads?: (subject: string, cache: PanelCache) => readonly PanelNeed[];
 } & (
   /**
    * The open panel is read again the moment an event makes one of its needs stale: a panel of facts. A redraw puts
@@ -320,6 +325,7 @@ const needs = new Map<
 >();
 const holders = new Map<string, (subject: string, cache: PanelCache) => boolean>();
 const eventFollowers = new Set<string>();
+const furtherReads = new Map<string, (subject: string, cache: PanelCache) => readonly PanelNeed[]>();
 
 /**
  * Declares what produces a panel kind.
@@ -340,6 +346,22 @@ export function registerProducer(
   if (registration.needs !== undefined) needs.set(kind, registration.needs);
   if (registration.holds) holders.set(kind, registration.holds);
   if (registration.followsEvents === true) eventFollowers.add(kind);
+  if (registration.alsoReads !== undefined) furtherReads.set(kind, registration.alsoReads);
+}
+
+/**
+ * What a kind of panel draws beyond its needs, for a subject.
+ *
+ * Args:
+ *     kind: The panel's kind.
+ *     subject: What it is about.
+ *     cache: What the query cache holds.
+ *
+ * Returns:
+ *     The reads; none for a kind that declares none.
+ */
+export function furtherReadsOf(kind: string, subject: string, cache: PanelCache): readonly PanelNeed[] {
+  return furtherReads.get(kind)?.(subject, cache) ?? [];
 }
 
 /**
