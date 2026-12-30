@@ -147,10 +147,10 @@ def test_only_a_proof_on_this_attempt_stands_a_job_down(relied: str, attempt: in
     assert _stands_down(relied, attempt) is stands_down
 
 
-def test_relied_is_empty_unless_the_proof_step_wrote_one() -> None:
-    """The output is the attempt number only when the proof step's output is not empty."""
+def test_relied_is_empty_unless_a_proof_step_wrote_one() -> None:
+    """The output is the attempt number only when the label's or the tree's proof is not empty."""
     output = _jobs()["changes"]["outputs"]["relied"]
-    assert output == "${{ steps.proof.outputs.proof && github.run_attempt || '' }}"
+    assert output == "${{ (steps.proof.outputs.proof || steps.tree_proof.outputs.proof) && github.run_attempt || '' }}"
 
 
 @pytest.mark.parametrize(

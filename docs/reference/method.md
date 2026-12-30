@@ -103,7 +103,7 @@ forces.
 
 | Step | Invocation | Who, when |
 | --- | --- | --- |
-| Deploy `develop` to `main` | `scripts/promote.sh main [<sha>]` — `develop` → `main`; refused unless `develop`'s CI push run at the sha passed the whole suite (every `test-shard` and `test`; the run is printed), and every commit is a merged PR into `develop` whose required checks were green (a PR listed with its reason in `scripts/promote-exemptions.txt` skips that test and is printed at each deployment; an entry is added by a PR) | any session, at each green `develop`, before deploying the preprod |
+| Deploy `develop` to `main` | `scripts/promote.sh main [<sha>]` — `develop` → `main`; refused unless the whole suite passed at the sha, in `develop`'s CI push run there or, when that run stood down, in the pull request's run of the same tree (every `test-shard` and `test`; the run is printed), and every commit is a merged PR into `develop` whose required checks were green (a PR listed with its reason in `scripts/promote-exemptions.txt` skips that test and is printed at each deployment; an entry is added by a PR) | any session, at each green `develop`, before deploying the preprod |
 | Deploy the preprod | `scripts/promote.sh staging [<sha>]` — `main` → `staging`; the poller deploys it within 60 s (`tm-staging`'s `/api/v1/health` → `buildCommit` `staging @ <sha>`) | any session, at each green `develop`, right after `promote.sh main` at the same sha, without his word |
 | Deploy production | `scripts/promote.sh prod [<sha>]` — `staging` → `prod`, then the tag `v<__version__>`; refused if that tag exists | any session, on his word only (« mets en prod ») |
 | Raise the version | `scripts/promote.sh release` — when `develop`'s version is already tagged, opens the one PR into `develop` that raises it a patch (armed); otherwise says there is nothing to raise | before `promote.sh prod`, when it refuses a version already released |
@@ -126,14 +126,16 @@ squash-merged keeps its `rebase --onto`.
 | Before a push | `make lint` · maquette `npm run typecheck && npm test` · pytest of the touched modules | 1–2 min |
 | Push (hook) | ruff, mypy | < 1 min |
 | Before a pull request | `make check`: lint, the cheap guards, frontend (typecheck, vitest, OpenAPI and contract-type drift) | ~2 min |
-| CI | lint, mypy, pytest, guards + no-French, frontend, pip-audit, licenses, gitleaks, the built application in Chromium against a real v1 server (`app-e2e`); all of it again on `develop` after every merge | 11–14 min |
+| CI | lint, mypy, pytest, guards + no-French, frontend, pip-audit, licenses, gitleaks, the built application in Chromium against a real v1 server (`app-e2e`); all of it again on `develop` after a merge whose tree no pull request run tested whole | 11–14 min |
 
 A pull request runs only the Python tests in relation with its diff, plus the cheap pins
 (`scripts/choose-tests.py`; the map: `docs/reference/testing.md` « CI: the related tests »); an
 unknown, deleted or file-destroying path runs the whole suite. The label `full-suite` forces the
-whole suite on a pull request; a pull request into `prod` (a hotfix) always runs it. Every push to
-`develop` runs the whole suite in four shards balanced on measured times. `promote.sh main`,
-`staging` and `prod` refuse a sha whose `develop` push run did not plan and pass the whole suite
+whole suite on a pull request; a pull request into `prod` (a hotfix) always runs it. Work gathers on
+a wave branch, drafts run no CI, the wave's one pull request carries `full-suite`, and `develop`
+does not run the same tree twice (`docs/reference/testing.md` « One run per tree »); any other merge
+runs the whole suite in four shards balanced on measured times. `promote.sh main`,
+`staging` and `prod` refuse a sha no run planned and passed the whole suite on
 (every shard, `test`, and the run itself, its coverage threshold included), and print the run they
 read: the first deployable commit is the squash of the pull request that brought the gate
 (torrent-mate#1451); an older one has no shard to show. The way back to the previous version
