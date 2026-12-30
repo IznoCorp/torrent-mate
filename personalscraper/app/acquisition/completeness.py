@@ -31,7 +31,7 @@ from personalscraper.app.acquisition.states import (
     governing_facts_by_episode,
     governing_facts_by_season,
 )
-from personalscraper.app.tunnels.on_its_way import NOTHING_COMING, Coming, Unit, brought
+from personalscraper.app.tunnels.on_its_way import NOTHING_COMING, Coming, brought
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -128,8 +128,8 @@ class EpisodeCompleteness:
         last_search_outcome: The verdict of the governing ``wanted`` row the state was derived from.
         kept: Acquiring on a torrent the instance's own triage keeps for seeding only (or no longer its own):
             it will never be filed, and a grabbed row is never searched again (row 866).
-        on_its_way: Aired, not held, and brought by a release taken or a journey not ended
-            (:mod:`personalscraper.app.tunnels.on_its_way`): it is « acquiring », never missing.
+        on_its_way: Aired, not held, and brought by a release taken or a journey not ended, or its season asked
+            whole (:mod:`personalscraper.app.tunnels.on_its_way`): never missing.
         set_aside: A person stopped waiting for it (« Ne plus attendre cet épisode »), or for its whole season,
             and the library does not hold it: no pass asks for it until « Reprendre ».
     """
@@ -277,23 +277,27 @@ def episode_states(
         # SET ASIDE BY HAND, and not held: an episode the library holds is simply held, whatever was asked.
         if episodes[-1].state != "in_library" and ((season, number) in aside or (season, None) in aside):
             episodes[-1] = replace(episodes[-1], set_aside=True)
-    return _with_coming(episodes, coming.of(row.media_ref)), known.fetched_at
+    return _with_coming(episodes, coming, row.media_ref), known.fetched_at
 
 
-def _with_coming(episodes: list[EpisodeCompleteness], units: frozenset[Unit]) -> list[EpisodeCompleteness]:
+def _with_coming(episodes: list[EpisodeCompleteness], coming: Coming, ref: MediaRef) -> list[EpisodeCompleteness]:
     """Say of each episode whether something brings it, whatever its ask says.
 
     Args:
         episodes: The episodes, their state derived from their asks and the library.
-        units: The show's units on their way.
+        coming: What is on its way.
+        ref: The show's ids.
 
     Returns:
-        The episodes; one brought, aired and not held, reads « acquiring » and on its way.
+        The episodes, those aired and not held: one brought reads « acquiring » and on its way; one whose season is
+        asked and not taken yet is on its way too, and keeps the state its search gives it.
     """
     lacking = [(one.season, one.episode) for one in episodes if one.state not in ("in_library", "announced")]
-    coming = brought(units, lacking)
+    taken, on_its_way = brought(coming.taken(ref), lacking), brought(coming.of(ref), lacking)
     return [
-        replace(one, state="acquiring", on_its_way=True) if (one.season, one.episode) in coming else one
+        replace(one, state="acquiring" if (one.season, one.episode) in taken else one.state, on_its_way=True)
+        if (one.season, one.episode) in on_its_way
+        else one
         for one in episodes
     ]
 

@@ -9,6 +9,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import { rungName } from "../../lib/current-rung";
+import { fly } from "../../lib/acts-in-flight";
+import { seasonAskKey } from "./season-ask-key";
 import type { QueueCard } from "../../lib/engine-queue";
 import { queueKey } from "../../lib/queue";
 import { completenessQuery, seasonsQuery, type FollowCompleteness } from "../../lib/season-rows";
@@ -16,7 +18,7 @@ import { mediaSheetQuery } from "../../lib/media-sheet";
 import { rendererFor } from "../../ui/panel/contract";
 
 vi.mock("./season-unknown", () => ({ SeasonUnknown: () => null }));
-vi.mock("./season-grab", () => ({ useAskedInFlight: () => new Set(), askForSeason: vi.fn() }));
+vi.mock("./season-grab", () => ({ askForSeason: vi.fn() }));
 vi.mock("../../lib/account", () => ({ useRights: () => ({ holds: () => true, holdsAny: () => true }) }));
 vi.mock("../../lib/store-access", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/store-access")>()),
@@ -71,7 +73,7 @@ const STAGES: Record<string, Stage> = {
 const NUMBERS = Array.from({ length: 10 }, (_, index) => index + 1);
 
 /** What one surface draws of a show of three seasons whose third is at a stage: one season held, one missing whole. */
-async function drawn(surface: "sheet" | "panel", stage: Stage | null): Promise<string> {
+async function drawn(surface: "sheet" | "panel", stage: Stage | null, status = "acquiring"): Promise<string> {
   void i18next.changeLanguage("fr");
   const client = new QueryClient();
   const empty = { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] };
@@ -91,13 +93,14 @@ async function drawn(surface: "sheet" | "panel", stage: Stage | null): Promise<s
     aired: { 3: 10, 2: 10, 1: 10 }, owned: { 1: NUMBERS }, missing: { 2: NUMBERS, 3: NUMBERS },
     tally: null, heldAired: {}, onItsWay: coming ? { 3: NUMBERS } : {},
   };
+  client.setQueryData(["/api/v1/acquisition/followed", ""], [{ title: TITLE, status }]);
   client.setQueryData(completenessQuery(TITLE, "tvdb:9001").queryKey, completeness);
   client.setQueryData(seasonsQuery("tvdb", "9001", "show").queryKey, answer as never);
   client.setQueryData(mediaSheetQuery("tvdb", "9001", "show").queryKey, { ids: { tvdb: 9001 }, owned: true, seasons: [], episodes: {} } as never);
   if (surface === "panel") {
     await import("./panel-seasons");
     const node = rendererFor("saisons")!({
-      type: "saisons", follow: { title: TITLE, kind: "show", status: "acquiring", ids: { tvdb: 9001 } } as never, seasons,
+      type: "saisons", follow: { title: TITLE, kind: "show", status, ids: { tvdb: 9001 } } as never, seasons,
     });
     return renderToStaticMarkup(createElement(QueryClientProvider, { client }, node));
   }
@@ -133,6 +136,27 @@ describe("a season on its way", () => {
     // THE SEASON NOTHING BRINGS stays said, and offered.
     expect(rowOf(html, 2)).toContain("data-grab-season");
     expect(rowOf(html, 2)).toContain('data-part="season/missing"');
+  });
+
+  // FROM THE TAP: the ask is out, its card not read yet. The asks in flight are the application's, so a surface drawn
+  // again meanwhile, a panel closed and opened, says it too.
+  it.each(SURFACES)("just tapped, the %s says it asked and takes its act away until the card is read", async (surface) => {
+    let answered = (): void => undefined;
+    const ask = fly(seasonAskKey("tvdb:9001", 3), "", () => new Promise<void>((resolve) => { answered = resolve; }));
+    for (const html of [await drawn(surface, null), await drawn(surface, null)]) {
+      const row = rowOf(html, 3);
+      expect(row).toContain(i18next.t("screens.media.seasonRequested"));
+      expect(row).not.toContain("data-grab-season");
+      expect(row).not.toContain('data-part="season/missing"');
+      expect(rowOf(html, 2)).toContain("data-grab-season");
+    }
+    answered();
+    await ask;
+    expect(rowOf(await drawn(surface, null), 3)).toContain("data-grab-season");
+  });
+
+  it.each(SURFACES)("a show just followed, its seasons being found, the %s offers none of them", async (surface) => {
+    expect(await drawn(surface, null, "verifying")).not.toContain("data-grab-season");
   });
 
   it.each(SURFACES)("its ask ended with nothing filed, the %s says it missing and offers it again", async (surface) => {

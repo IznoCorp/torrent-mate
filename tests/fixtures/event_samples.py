@@ -340,6 +340,7 @@ from personalscraper.app.tunnels.events import (  # noqa: E402
     TunnelAdmitted,
     TunnelBlocked,
     TunnelClosed,
+    TunnelClosureSeen,
     TunnelDone,
     TunnelIdentity,
     TunnelProgressed,
@@ -386,6 +387,12 @@ def make_tunnel_resumed() -> TunnelResumed:
 def make_tunnel_closed() -> TunnelClosed:
     """Realistic :class:`TunnelClosed` factory."""
     return TunnelClosed(**_SAMPLE_TUNNEL, reason=ClosureReason.TORRENT_REMOVED)
+
+
+@register_factory(TunnelClosureSeen)
+def make_tunnel_closure_seen() -> TunnelClosureSeen:
+    """Realistic :class:`TunnelClosureSeen` factory."""
+    return TunnelClosureSeen(**_SAMPLE_TUNNEL)
 
 
 @register_factory(TunnelDone)
@@ -553,6 +560,7 @@ from personalscraper.acquire.events import (  # noqa: E402
     DownloadProgressed,
     DownloadRate,
     DownloadRates,
+    DownloadsMoved,
     DownloadStarted,
     FilmAcquired,
     GrabFailed,
@@ -696,6 +704,12 @@ def make_seed_obligation_satisfied() -> SeedObligationSatisfied:
 def make_ratio_alert_raised() -> RatioAlertRaised:
     """Realistic RatioAlertRaised factory."""
     return RatioAlertRaised(tracker="c411", ratio=1.12, threshold=1.2)
+
+
+@register_factory(DownloadsMoved)
+def make_downloads_moved() -> DownloadsMoved:
+    """Realistic DownloadsMoved factory: it carries nothing."""
+    return DownloadsMoved()
 
 
 @register_factory(DownloadRates)

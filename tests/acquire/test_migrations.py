@@ -58,6 +58,7 @@ _EXPECTED_TABLES = {
     "cross_seed_clock",
     "cross_seed_publication",
     "stall_watch",
+    "download_reading",
     "suggestion_source",
     "reswitch_withheld",
     "grab_cost",
@@ -205,6 +206,7 @@ class TestAcquireMigrations:
                 58,
                 59,
                 60,
+                61,
                 62,
             )
         ]

@@ -31,14 +31,17 @@ import i18next from "i18next";
 import { registerProducer, type Action, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
 import { askFor, read } from "../../lib/query-client";
 import { asksSomebody, isBlock, ladderIdOf, heldUp, leftByTheTriage, plexCheckOwed, seasonCode, tabHolding, triageWait } from "../../lib/arrival-slots";
-import { STAGED_MEDIUM, carriedMedium, currentQueueQuery, currentStagingQuery, everyCard, heldCardWhere, heldRead, journeyAddress, liveFirst, servedCardWhere, type AcquisitionQueue, type Staging } from "../../lib/queue";
+import { removalMedium, removalTarget } from "../../lib/staged-removal";
+import { currentQueueQuery, currentStagingQuery, heldCardWhere, heldRead, journeyAddress, liveFirst, readableCards, servedCardWhere, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { QueueCard } from "../../lib/engine-queue";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
 import { identityTarget } from "../../lib/held-identity";
+import { downloadChip, downloadSentences, downloadShare } from "../../lib/download-standing";
 import { filingDetails, filingLine } from "../../lib/filing-progress";
 import { withheldSentences } from "../../lib/replacement-withheld";
-import { plexCheckSaid } from "./card-markup";
+import { causeSentence, plexCheckSaid } from "./card-markup";
+import { requesterName } from "../../lib/co-followers";
 import { closureWords } from "./closure-markup";
 import { failureInWords, isStop, asksAudio, asksYear, abandonedInPlace, mayKeep, mayLeaveBroken, mayLookAgain, reasonInWords, videoBroken } from "../../lib/reasons";
 import { isOpenAct, lineWords, queuedActsQuery, type QueuedAct } from "../../lib/queued-acts";
@@ -101,6 +104,8 @@ const WITHOUT_TIME: Partial<Record<Stage["state"], string>> = {
  * @returns The words.
  */
 function timeWords(stage: Stage, lived: boolean, closed = false): string {
+  // A DOWNLOAD UNDER WAY SAYS HOW FAR IT IS, or that it was stopped or removed: « en cours » said none of it.
+  if (stage.download != null) return downloadChip(stage.download) ?? downloadShare(stage.download)?.label ?? NO_TIME;
   if (stage.at != null) {
     // A DAY, NEVER AN HOUR, where the line only ever said the day: a follow's « demandé » is dated
     // by the day it was added, and a folder set aside by the day he did it.
@@ -323,7 +328,7 @@ function journeyQuery(ladderId: string): PanelNeed {
  * @returns Its own card, the tab holding its cover now, and the cards it covers.
  */
 function coverOf(ladderId: string, queue: AcquisitionQueue | undefined, staging: Staging | undefined) {
-  const cards = everyCard(queue, staging);
+  const cards = readableCards(queue, staging);
   const own = ladderCardOf(cards, ladderId);
   // THE POINTER NAMES THE COVERING ACQUISITION (K4b-G4), not its journey: a season pack still
   // downloading has none yet. The id a landing is dialled to is that acquisition's.
@@ -368,6 +373,18 @@ function running(stages: Stage[]): boolean {
 const TAKES_THE_MEDIUM: readonly string[] = ["discard_staged", "delete_staged", "enqueue_staged", "reclassify_staged"];
 
 /**
+ * Who marked a closure seen, and when: one mark for every account.
+ *
+ * @param closure The closure, as served.
+ * @returns The sentence; without a name where the server gives none.
+ */
+function closureSeenWords(closure: { seenAt?: number; seenBy?: { name: string; removed?: boolean } }): string {
+  const day = stampOf(closure.seenAt ?? 0);
+  return closure.seenBy === undefined ? i18next.t("surfaces.card.closure.seen", { day })
+    : i18next.t("surfaces.card.closure.seenBy", { day, name: requesterName(closure.seenBy) });
+}
+
+/**
  * The act asked by hand that this journey's medium waits for, if any.
  *
  * @param own The sheet's card, if any.
@@ -377,7 +394,8 @@ const TAKES_THE_MEDIUM: readonly string[] = ["discard_staged", "delete_staged", 
 function openActOn(own: QueueCard | undefined, acts: readonly QueuedAct[] | undefined): QueuedAct | undefined {
   if (own === undefined) return undefined;
   return (acts ?? []).find((act) => isOpenAct(act) && TAKES_THE_MEDIUM.includes(act.verb)
-    && ((act.journeyId !== null && act.journeyId === own.journeyId) || (act.mediaId !== null && act.mediaId === own.mediaId)));
+    && (act.journeyId !== null && own.journeyId != null ? act.journeyId === own.journeyId
+      : act.mediaId !== null && act.mediaId === own.mediaId));
 }
 
 /**
@@ -401,10 +419,10 @@ function mediumActs(own: QueueCard | undefined, waiting: QueuedAct | undefined):
       text: i18next.t("panels.journey.abandon"), icone: icons.trash, ton: "danger",
       target: { "lost-abandon": own.title, [JOURNEY_ID]: carriedId(own.journeyId) },
     }];
-  if (own?.mediaId == null || own.closure != null) return [];
+  if (own === undefined || removalMedium(own) === null || own.closure != null) return [];
   return [{
     text: i18next.t("panels.journey.abandon"), icone: icons.trash, ton: "danger",
-    target: { "journey-abandon": own.title, [STAGED_MEDIUM]: carriedMedium(own.mediaId) },
+    target: { "journey-abandon": own.title, ...removalTarget(own) },
   }];
 }
 
@@ -473,6 +491,9 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   const removed = removedLine(own, stages);
   const waiting = openActOn(own, cache.held<{ acts: QueuedAct[] }>(queuedActsQuery.queryKey)?.acts);
   const held = heldUp(own?.ladder === undefined ? { ladder: stages } : own);
+  // WHAT ITS CARD SAYS SHORT is said whole here: the trackers by their names, the maintenance that runs before it.
+  const waits = own?.closure != null ? undefined : own?.ladder?.find((rung) => rung.reason === "queued"
+    || (rung.reason === "tracker_unreachable" && !isBlock(own)));
   const notAsked = notAskedSaid(own?.kind, own?.askedFor);
   const wholeSeason = wholeSeasonSaid(own);
   const tracks = tracksSaid(own?.tracksRead, asksAudio(own?.failedReason));
@@ -488,6 +509,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
     blocs: [
       // THE FIRST LINE OF A CLOSED JOURNEY IS ITS CLOSURE'S SENTENCE (row 866 (c)): why it ended, what follows.
       ...(own?.closure == null ? [] : [{ type: "note" as const, text: closureWords(own.closure) }]),
+      // AND WHO SETTLED IT, FOR EVERYBODY: it left « À traiter » by one person's act, which nobody else has to guess.
+      ...(own?.closure?.seenAt === undefined ? [] : [{ type: "note" as const, text: closureSeenWords(own.closure) }]),
       // THE RELEASE NAMED ABOVE IS ANOTHER FILM'S: said before any rung reads as this one's.
       ...(own?.takenInstead === undefined ? [] : [{
         type: "note" as const, text: translate("surfaces.card.takenInstead", { taken: own.takenInstead }),
@@ -525,6 +548,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       // A JOURNEY HELD UP SAYS BY WHAT, in its card's own sentence: the pipeline's pause, or its folder held.
       // ITS CARD'S LADDER ANSWERS where a card serves it: the journey's own read is kept from before the pause.
       ...(held === null ? [] : [{ type: "note" as const, text: translate(`surfaces.ladder.reasons.${held}`) }]),
+      ...(waits === undefined ? [] : [{ type: "note" as const, text: causeSentence(waits) }]),
       // FILED, AND PLEX IS ASKED: nothing is wrong, and it says so, since when and until when (operator, 2026-12-30:
       // « on peut pas savoir est-ce qu'il y a vraiment un problème »). A check that found something says that instead. // french-ok: operator verbatim
       ...(own === undefined || own.closure != null || own.plexMatch != null || own.failedStep != null || isBlock(own) || !plexCheckOwed(own) ? []
@@ -544,6 +568,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
         // progress is the season's to say.
         lignes: stages.flatMap((stage, index) => [
           stageLine(stage, stageName(stage.rung, own), index >= standing, closed),
+          // WHY A DOWNLOAD DOES NOT MOVE, since when, and what will happen.
+          ...(stage.download ? downloadSentences(stage.download, stage.replacementWithheld != null).map((sentence) => ({
+            c: sentence, v: "", pip: STAGE_PIP.waiting, terne: false,
+          })) : []),
           // A DEAD DOWNLOAD WHOSE REPLACEMENT IS HELD BACK says since when and why — two lines under its rung (row 954).
           ...(stage.replacementWithheld ? withheldSentences(stage.replacementWithheld, stampOf).map((sentence) => ({
             c: sentence, v: "", pip: TRACE_PIP, terne: false,
@@ -621,7 +649,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           // put back in the queue while it goes on.
           // A FILM WHOSE YEAR IS ASKED IS NOT PUT BACK AS IT IS: it would be refused again.
           // NOR A PLEX CHECK, WAITING BETWEEN TWO LOOKS: it is under way, and asked already.
-          ...(running(stages) || !tunnelled || own?.plexCheck !== undefined ? [] : asksAudio(own?.failedReason) ? [
+          ...(running(stages) || !tunnelled || closed || own?.plexCheck !== undefined ? [] : asksAudio(own?.failedReason) ? [
             // KEPT AS IT IS, OR SET ASIDE FOR ANOTHER RELEASE: put back as it is, it would ask the same again.
             // THE WHOLE EPISODES OF A PACK FIRST, where nothing else files them without its broken one.
             ...(mayLeaveBroken(own?.failedReason) ? [{ text: translate("panels.journey.audioLeave"), icone: icons.check, ton: "primary" as const,
@@ -653,7 +681,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
             target: { "journey-requeue": title, [JOURNEY_ID]: carriedId(own?.journeyId) },
           }]),
           // NOR ON A STOP THAT ASKS ABOUT ITS AUDIO: scraped again, the same files ask the same.
-          ...(tunnelled && !asksAudio(own?.failedReason) ? [{
+          ...(tunnelled && !closed && !asksAudio(own?.failedReason) ? [{
             text: translate("panels.journey.rescrape"),
             icone: icons.search,
             target: { "journey-rescrape": title, [JOURNEY_ID]: carriedId(own?.journeyId) },

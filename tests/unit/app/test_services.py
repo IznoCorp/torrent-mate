@@ -6,13 +6,16 @@ import hashlib
 import json
 import logging
 import time
+from contextlib import closing
 from datetime import date, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
 from personalscraper.acquire.delete_authority import StrictDeletePermit
+from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.acquire.follow_rules import FollowRule
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.metadata.registry import ProviderRegistry
@@ -38,6 +41,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.sqlite import db_lock
 from personalscraper.indexer.ownership import IndexerOwnershipChecker
 from tests._doubles.metadata_providers import ProvidersThatKnowNothing
 from tests.acquire.test_follow_rules import PosedCatalogue, film
@@ -61,6 +65,62 @@ def test_the_library_service_is_built_inert(test_config: Config) -> None:
     assert test_config.acquire.db_path is not None
     assert not test_config.acquire.db_path.exists()
     services.close()
+
+
+def _asked_season(config: Config) -> Path:
+    """Ask a show's season 3 whole, no release taken: the queue holds its card.
+
+    Args:
+        config: The configuration.
+
+    Returns:
+        ``acquire.db``.
+    """
+    assert config.acquire.db_path is not None
+    show = MediaRef(tvdb_id=404040)
+    with closing(build_acquire_store(config.acquire)) as store:
+        follow = store.follow.add(FollowedSeries(media_ref=show, title="Outer Range", active=True, added_at=1, id=None))
+        store.wanted.add(
+            WantedItem(
+                media_ref=show,
+                kind="season",
+                status="pending",
+                enqueued_at=1,
+                followed_id=follow,
+                season=3,
+                episode=None,
+            )
+        )
+    return config.acquire.db_path
+
+
+def test_the_figures_read_the_seasons_asked_while_the_stores_open_is_locked(test_config: Config) -> None:
+    """Another process opens or migrates ``acquire.db``: the figures do not wait for it, and miss nothing."""
+    acquire_db = _asked_season(test_config)
+    services = build_app_services(test_config, Settings(_env_file=None), event_bus=EventBus())  # type: ignore[call-arg]
+    try:
+        with db_lock(acquire_db):
+            began = time.monotonic()
+            coming = services.library._on_its_way()
+            assert time.monotonic() - began < 5
+    finally:
+        services.close()
+    assert coming.of({"tvdb": 404040}) == frozenset({(3, None)})
+
+
+@pytest.mark.parametrize("quarantined", [True, False], ids=["quarantined", "absent"])
+def test_the_figures_answer_with_no_acquire_db_and_create_none(test_config: Config, quarantined: bool) -> None:
+    """Its file quarantined, or gone: the figures say nothing on its way, and no empty store takes its place."""
+    acquire_db = _asked_season(test_config)
+    for name in ("-wal", "-shm"):
+        acquire_db.with_name(acquire_db.name + name).unlink(missing_ok=True)
+    acquire_db.rename(acquire_db.with_name(f"{acquire_db.name}.{'corrupt-1' if quarantined else 'away'}"))
+    services = build_app_services(test_config, Settings(_env_file=None), event_bus=EventBus())  # type: ignore[call-arg]
+    try:
+        assert services.library._on_its_way().of({"tvdb": 404040}) == frozenset()
+    finally:
+        services.close()
+    assert not acquire_db.exists()
 
 
 def test_the_web_process_never_creates_acquire_db(test_config: Config) -> None:

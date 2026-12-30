@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Any, Final
 from personalscraper.acquire.cadence import Cadence
 from personalscraper.acquire.desired import accepts_subtitles, cadence_from_json, effective_cadence
 from personalscraper.acquire.domain import HOLD_REASONS, OPEN_WANTED_STATUSES, FollowCard, WantedItem, grab_failure_of
+from personalscraper.acquire.download_readings import DownloadStanding, standing_of
 from personalscraper.acquire.film_release import followed_film_awaited, other_film_taken, released_at
 from personalscraper.acquire.reconcile import owned_for
 from personalscraper.acquire.season import without_covered
@@ -52,6 +53,7 @@ from personalscraper.app.tunnels.read_model import (
     RequesterVia,
     TrackerDown,
     WholeSeason,
+    stands_in_the_queue,
     watch_refusal,
 )
 from personalscraper.core import ApiError
@@ -76,6 +78,7 @@ __all__ = [
     "NeverTaken",
     "ProvenanceGrabDates",
     "SharedTorrentClient",
+    "WatchedDownloads",
 ]
 
 log = get_logger("app.tunnels.facts")
@@ -277,6 +280,39 @@ class AcquireFacts:
             owned = self._owned(store, kept)
             queued, searches = self._queued(), self._searched()
             return [replace(self._of(store, item, queued, searches), owned=item.id in owned) for item in kept]
+
+    def asked_seasons(self, down: Sequence[TrackerDown] = ()) -> list[tuple[frozenset[str], int]]:
+        """The seasons asked whole whose card stands in the queue, no release taken yet.
+
+        THE QUEUE'S OWN DERIVATION (:func:`stands_in_the_queue`) over the queue's own rows: a season one screen says
+        « Demandée » is counted missing by none. A search that found nothing leaves the queue, and is missing again.
+
+        Args:
+            down: The trackers that do not answer.
+
+        Returns:
+            Each show's keys, with the season.
+        """
+        with closing(self._open_store()) as store:
+            waiting = [
+                item
+                for listing in (store.wanted.list_pending, store.wanted.list_searching, store.wanted.list_available)
+                for item in listing()
+                if item.kind == "season" and item.season is not None and item.grabbed_hash is None
+            ]
+            if not waiting:
+                return []
+            stopped = {
+                follow.id for follow in store.follow.list_all() if follow.removed_at is not None or not follow.active
+            }
+            queued, searches = self._queued(), self._searched()
+            return [
+                (card.asked_keys, card.season)
+                for item in waiting
+                if item.followed_id not in stopped
+                if (card := self._of(store, item, queued, searches)).season is not None
+                and stands_in_the_queue(card, down)
+            ]
 
     def _owned(self, store: AcquireStore, items: Sequence[WantedItem]) -> set[int]:
         """The wanted rows whose film or episode the library holds a live file of (row 891).
@@ -722,6 +758,21 @@ class ProvenanceGrabDates:
         except Exception as exc:  # noqa: BLE001 — advisory: the removal is done, whatever acquire.db says
             log.warning("app.tunnels.facts.grab_close_failed", path=path, error=str(exc))
 
+    def close_release(self, info_hash: str) -> None:
+        """Take one release out of the folder it shared with others, and end the replacement it was.
+
+        Advisory, as :meth:`close_path`: its files are gone from there already.
+
+        Args:
+            info_hash: The release's torrent.
+        """
+        try:
+            with closing(self._open_store()) as store, store.transaction():
+                store.provenance.close_release(info_hash)
+                store.follow.end_replacements_of([info_hash])
+        except Exception as exc:  # noqa: BLE001 — advisory: the removal is done, whatever acquire.db says
+            log.warning("app.tunnels.facts.grab_close_failed", info_hash=info_hash, error=str(exc))
+
     def end_replacements(self, path: str) -> None:
         """End the replacements whose release is in a folder said to be no medium, its records left on it.
 
@@ -875,6 +926,70 @@ def _files(tunnel: Tunnel | None, grabbed_at: int | None) -> bool:
     return True
 
 
+#: The states whose beginning only the watcher read.
+_DATED: Final = frozenset({DownloadStanding.STILL, DownloadStanding.BROKEN})
+
+
+class WatchedDownloads:
+    """The client's torrents, read beside what the watcher last read of them: the card's ``DownloadFacts``.
+
+    ONE ANSWER CANNOT SAY since when a download stands still, that a torrent was removed, nor how it stood before the
+    client fell silent. The watcher's readings do (:mod:`personalscraper.acquire.download_readings`), and « removed »
+    is theirs alone: a torrent the client lacks at one answer keeps the last state it gave until the watcher's next one.
+    """
+
+    def __init__(
+        self,
+        client: SharedTorrentClient,
+        open_store: Callable[[], AcquireStore],
+    ) -> None:
+        """Hold both; nothing is contacted yet.
+
+        Args:
+            client: The download client.
+            open_store: Opens the acquire store for one read (closed after it).
+        """
+        self._client = client
+        self._open_store = open_store
+
+    def download(self, info_hash: str) -> Download | None:
+        """Read one torrent.
+
+        Args:
+            info_hash: Its hash.
+
+        Returns:
+            Its download as the client says it now; else as the watcher last read it, removed or dated; ``None`` for a
+            torrent neither knows.
+        """
+        silent = False
+        try:
+            now = self._client.read_downloads({info_hash}).get(info_hash.lower())
+        except ApiError:
+            now, silent = None, True
+        if now is not None and now.standing not in _DATED:
+            return now
+        with closing(self._open_store()) as store:
+            held = store.download_readings.get(info_hash)
+        if now is not None:
+            if held is not None and held.state == now.standing.value:
+                return replace(now, since=held.still_since)
+            # Read still once is a download just taken as often as one nobody serves: the watcher's reading says which.
+            return now if now.standing is DownloadStanding.BROKEN else replace(now, standing=DownloadStanding.RUNNING)
+        if held is None:
+            return None
+        if held.removed_at is not None:
+            return Download(held.progress or 0.0, standing=DownloadStanding.REMOVED, since=held.missed_at)
+        if held.state is None or held.progress is None:
+            return None
+        return Download(
+            held.progress,
+            standing=DownloadStanding(held.state),
+            since=held.still_since if held.state in _DATED else None,
+            known_at=held.answered_at if silent else None,
+        )
+
+
 class SharedTorrentClient:
     """The download client, borrowed from the process's one session at each call (``shared_torrent_client``).
 
@@ -982,9 +1097,24 @@ class SharedTorrentClient:
             read[key] = Download(
                 progress=float(progress),
                 kept=triage_skip_reason(one, scope),  # type: ignore[arg-type]  # a client item
+                standing=standing_of(one),
                 completed_at=int(completed_at) if isinstance(completed_at, int | float) and completed_at > 0 else None,
             )
         return read
+
+    def listed(self, hashes: Collection[str]) -> dict[str, object]:
+        """Of some torrents, those the client holds, whoever's they are, in one request.
+
+        Args:
+            hashes: Their hashes.
+
+        Returns:
+            The client's own items, by lowercase hash.
+
+        Raises:
+            ApiError: The client is not configured, or does not answer.
+        """
+        return {str(getattr(one, "hash", "") or "").lower(): one for one in self._read_whole(set(hashes))}
 
     def _read_whole(self, hashes: set[str]) -> Sequence[object]:
         """Answer the torrents among *hashes* the client holds, whoever's they are: for reading, never acting.
