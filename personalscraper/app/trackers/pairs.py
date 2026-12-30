@@ -101,8 +101,8 @@ class PublicationView:
         discardable: Whether the draft's identifier is recorded, which ``discardCrossSeedDraft`` deletes by;
             a draft the list found by its title alone has none (K7 DESIGN § 2.13), and ``False`` for a
             publication never drafted.
-        corrected_since: Whether the medium was corrected after the draft was written: it may describe the former
-            one, and only its person can keep it from being published on the site.
+        corrected_since: Whether the medium was corrected after the publication or its draft was written: its page
+            may describe the former one, and only its person can put it right on the site.
     """
 
     status: PublicationStatus
@@ -310,11 +310,11 @@ class PairsRead:
         """
         if row is None or (status := _STATUSES.get(row.state)) is None:
             return None
-        # Its tunnel is read for a draft alone: the list is polled.
+        # Its tunnel is read only where something was corrected: the list is polled.
         correction = (
-            corrected.correction_of(row.source_hash, self._tunnels.by_hash(row.source_hash))
-            if status in ("draft", "draft_missing")
-            else None
+            None
+            if corrected.empty
+            else corrected.correction_of(row.source_hash, self._tunnels.by_hash(row.source_hash))
         )
         return PublicationView(
             status=status,

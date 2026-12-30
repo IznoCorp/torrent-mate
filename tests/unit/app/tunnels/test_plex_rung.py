@@ -490,6 +490,43 @@ def test_a_match_plex_undoes_or_refuses_is_sent_again_then_asked(world: _World) 
     assert len(world.plex.matched) == 2
 
 
+def test_a_match_a_person_made_during_the_check_is_never_undone(world: _World) -> None:
+    """Plex's own match, then another nobody here sent: a person's. The card names both; one tap keeps it."""
+    world.plex.applied = None  # Plex does not show the match sent yet
+    world.plex.scan(world.folder, _WRONG, own="plex://movie/plex-s-own")
+    assert world.run() is TunnelRunOutcome.WAITING
+    assert len(world.plex.matched) == 1
+
+    world.plex.scan(world.folder, "tmdb://555", title="Inception, the making of", own="plex://movie/by-hand")
+    world.clock.now += 60
+    assert world.run() is TunnelRunOutcome.BLOCKED
+
+    assert len(world.plex.matched) == 1, "nothing is sent over a person's choice"
+    details = world.tunnel().block_details
+    assert (details["match_title"], details["held_title"]) == ("Inception, the making of", "Inception")
+
+    world.service.resolve_plex(_ADMIN, _ID)
+    assert world.tunnel().state is TunnelState.DONE
+    assert len(world.plex.matched) == 1
+
+
+def test_a_correction_asked_on_the_card_is_sent_over_the_match_made_before_it(world: _World) -> None:
+    """The later choice wins: slow to show, it is sent again at the next look as any other."""
+    world.plex.applied = None
+    world.plex.scan(world.folder, _WRONG, own="plex://movie/plex-s-own")
+    world.run()
+    world.plex.scan(world.folder, "tmdb://555", own="plex://movie/by-hand")
+    world.clock.now += 60
+    assert world.run() is TunnelRunOutcome.BLOCKED
+
+    world.service.resolve_plex(_ADMIN, _ID, correction=AcquisitionKey.of(MediaRef(tmdb_id=27205), "movie"))
+    world.plex.applied = [_HELD]
+    assert world.run() is TunnelRunOutcome.WAITING
+    assert len(world.plex.matched) == 3
+    world.clock.now += 60
+    assert world.run() is TunnelRunOutcome.DONE
+
+
 def test_a_held_id_plex_resolves_to_several_media_is_never_guessed(world: _World) -> None:
     """No first candidate taken on faith: the person is asked at once."""
     world.plex.scan(world.folder, _WRONG)

@@ -15,23 +15,13 @@ Nothing known.
 
 ## 2. Can spend his ratio or lie about a seeding obligation
 
-- A torrent added by hand and filed before torrent-mate#1614 has no protection, unless the filing recognised it by the
-  name and the size of its folder, which a renamed folder no longer bears: its seeding obligation names no library
-  folder and nothing says which one it was filed in, so the deletion authority answers that this folder is free. What
-  is filed since is recorded; migration 058 fills nothing in for the past. The seeding is really at risk only when the
-  torrent seeds from the library folder itself, since the ingest copies a torrent whose seeding is owed. The query
-  that finds these rows is in torrent-mate#1614. Code, 2026-12-28.
+Nothing known.
 
 ## 3. Seen, or to be seen, on a main journey
 
-- A match made by hand in Plex on a medium just filed, before its journey's Plex check has ended, can be replaced by the
-  one of the id held: Plex does not say who made a match, and an item the filing brought is put right. A match made
-  once the check has ended, or confirmed on the card, stands. Code, 2026-12-29.
 - A film's request answered by a file corrected since into another film stays closed and is not searched again: the film
   asked for is neither held nor sought. Opening it again would take a release, so it is the operator's decision, not a
   display fix.
-- A torrent already published on a tracker when its film is corrected is not reported: what is online describes the
-  former film. Only a draft says so (`corrected_since`, `app/trackers/pairs.py`).
 
 ## 4. Takes something away from the person — before section 5
 

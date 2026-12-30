@@ -55,6 +55,7 @@ from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping, Sequence
+    from pathlib import Path
 
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import CrossSeedPair, SatisfiedBy, SeedObligation, SeedRuleName
@@ -820,6 +821,7 @@ def sweep_obligations(
     economies: Mapping[str, TrackerEconomyConfig],
     confirm_absent_after_s: int = DEFAULT_CONFIRM_ABSENT_AFTER_S,
     tracker_of: Callable[[TorrentItem], str | None] | None = None,
+    folders_holding: Callable[[Collection[int]], Collection[Path]] | None = None,
 ) -> ObligationSweepReport:
     """Run one sweep pass over the unreleased obligations and the running cross-seed pairs.
 
@@ -844,6 +846,8 @@ def sweep_obligations(
             rows no writer recorded (:func:`~personalscraper.acquire.obligation_backfill.backfill_obligations`,
             row 873), so this very pass judges them; ``None`` writes none (a caller with no
             configuration to resolve trackers from).
+        folders_holding: The media folders of the library holding a video of one of these exact sizes, by which the
+            same back-fill finds where a torrent added by hand was filed; ``None`` looks for none.
 
     Returns:
         The :class:`ObligationSweepReport` of the pass.
@@ -856,7 +860,13 @@ def sweep_obligations(
     if tracker_of is not None:
         try:
             backfill = backfill_obligations(
-                store, cast("BackfillClient", client), now=now, scope=scope, tracker_of=tracker_of, economies=economies
+                store,
+                cast("BackfillClient", client),
+                now=now,
+                scope=scope,
+                tracker_of=tracker_of,
+                economies=economies,
+                folders_holding=folders_holding,
             )
         except Exception:  # noqa: BLE001 — fail-soft: a back-fill that fails leaves the sweep's own work to run
             log.warning("acquire.obligations.backfill_error", exc_info=True)

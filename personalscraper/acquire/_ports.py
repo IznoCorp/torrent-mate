@@ -577,6 +577,10 @@ class SeedSubStore(Protocol):
         """Backfill ``dispatched_path`` on the active obligations for *info_hash*."""
         ...
 
+    def untraced(self) -> list[SeedObligation]:
+        """Return the unreleased rows no library folder is known for and nothing ties to a medium."""
+        ...
+
     def find_active_under(self, path: Path) -> list[SeedObligation]:
         """Return all active obligations for *path* or any of its descendants.
 
@@ -1436,6 +1440,10 @@ class ProvenanceSubStore(Protocol):
 
     def file_loosely(self, info_hashes: list[str], dispatch_path: str) -> None:
         """Record that the filing at *dispatch_path* may hold files of these torrents, without it being known."""
+        ...
+
+    def knows(self, info_hash: str) -> bool:
+        """Whether anything is recorded of a torrent's way to the library, one added by hand included."""
         ...
 
     def ingest_path_of(self, info_hash: str) -> str | None:

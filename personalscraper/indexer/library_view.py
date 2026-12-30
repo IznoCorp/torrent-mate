@@ -27,7 +27,7 @@ import json
 import re
 import sqlite3
 import unicodedata
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -38,6 +38,7 @@ from personalscraper.core.identity import ItemId, MediaRef
 from personalscraper.core.languages import language_code
 from personalscraper.core.media_types import (
     MEDIA_FOLDER_DEPTH,
+    VIDEO_EXTENSIONS,
     is_extras_path,
     is_sample_path,
     is_trailer_path,
@@ -312,7 +313,7 @@ class ScanRecord:
     frozen: Mapping[str, int] | None = None
 
 
-def _marks(values: Sequence[str]) -> str:
+def _marks(values: Collection[object]) -> str:
     """The placeholders of an ``IN`` list.
 
     Args:
@@ -1081,6 +1082,28 @@ class LibraryReader:
             ``[(mount path, "<category>/<media folder>"), …]``, distinct and sorted.
         """
         return mounted_media_folders(self._conn, item_id)
+
+    def folders_holding(self, sizes: Collection[int]) -> set[Path]:
+        """The media folders holding a video of one of these exact sizes, on a mounted disk or not.
+
+        Args:
+            sizes: Sizes in bytes.
+
+        Returns:
+            The folders, as the index spells them.
+        """
+        rows = self._conn.execute(
+            "SELECT d.mount_path, p.rel_path, f.filename FROM media_file f JOIN path p ON p.id = f.path_id"
+            " JOIN disk d ON d.id = p.disk_id"
+            f" WHERE f.deleted_at IS NULL AND d.mount_path IS NOT NULL AND f.size_bytes IN ({_marks(sizes)})",
+            tuple(sizes),
+        )
+        return {
+            Path(mount) / media_folder_of(Path(place))
+            for mount, place, name in rows
+            if Path(name).suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
+            and len(Path(place).parts) >= MEDIA_FOLDER_DEPTH
+        }
 
     def episode_files(self) -> list[EpisodeFile]:
         """Every live episode video, with the numbers the index holds for it (:func:`~.episode_files.episode_files`).

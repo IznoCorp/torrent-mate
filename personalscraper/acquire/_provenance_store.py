@@ -656,6 +656,25 @@ class _ProvenanceSubStore:
         """Return the journey a follow opened for *info_hash*, or ``None`` (fail-soft)."""
         return self._read_one("WHERE by_hand = 0 AND info_hash = ?", (info_hash.lower(),))
 
+    def knows(self, info_hash: str) -> bool:
+        """Whether anything is recorded of a torrent's way to the library, one added by hand included.
+
+        Args:
+            info_hash: The torrent.
+
+        Returns:
+            Whether it is: its journey, or a folder that may hold its files.
+
+        Raises:
+            sqlite3.Error: The store cannot be read: that is not « nothing recorded ».
+        """
+        found = self._conn.execute(
+            "SELECT 1 FROM staging_provenance WHERE lower(info_hash) = ?1"
+            " UNION ALL SELECT 1 FROM loose_filing WHERE lower(info_hash) = ?1 LIMIT 1",
+            (info_hash.lower(),),
+        ).fetchone()
+        return found is not None
+
     def ingest_path_of(self, info_hash: str) -> str | None:
         """Return where a torrent was ingested, a torrent added by hand included.
 
