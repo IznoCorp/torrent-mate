@@ -936,6 +936,7 @@ def test_what_the_scanner_never_records_is_not_missed(scanned: Config) -> None:
     folder = _staged(scanned, _show(scanned))
     season = folder / "Saison 01"
     (season / "._S01E02 - Lies.mkv").write_bytes(b"x")
+    (folder / "poster.jpg").write_bytes(b"x")  # no video: the act that puts it owes the index by itself
     for stage in (".merge_backup", ".tmp_merge_S01E02"):
         (folder / stage).mkdir()
         (folder / stage / "S01E02 - Lies.mkv").write_bytes(b"x")
@@ -958,6 +959,7 @@ def test_a_video_that_goes_or_cannot_be_read_while_it_is_looked_for_raises_nothi
 ) -> None:
     """The refresh itself says what it could not read: this only compares what is there."""
     folder = _staged(scanned, _show(scanned))
+    season = folder / "Saison 01"
     listed = _walker._list_dir_entries
 
     def lists(path: str) -> list[os.DirEntry[str]]:
@@ -969,9 +971,10 @@ def test_a_video_that_goes_or_cannot_be_read_while_it_is_looked_for_raises_nothi
         Returns:
             Its entries.
         """
+        if path == str(season):
+            shutil.rmtree(season)
         entries = listed(path)
         if path == str(folder):
-            shutil.rmtree(folder / "Saison 01")
             (folder / "ghost.mkv").unlink()
         return entries
 
@@ -979,6 +982,7 @@ def test_a_video_that_goes_or_cannot_be_read_while_it_is_looked_for_raises_nothi
     monkeypatch.setattr(_walker, "_list_dir_entries", lists)
 
     assert missing_of(scanned, folder) is None
+    assert not season.exists()
 
 
 @pytest.mark.parametrize(
