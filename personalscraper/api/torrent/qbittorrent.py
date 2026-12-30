@@ -16,12 +16,13 @@ from __future__ import annotations
 
 import fcntl
 import os
+import threading
 import time
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any, ClassVar, NoReturn
+from typing import Any, ClassVar, Final, NoReturn
 
 import qbittorrentapi
 import requests
@@ -1371,6 +1372,10 @@ class _SignInGuard:
             raise qbittorrentapi.LoginFailed(f"not tried again for {remaining} s, the last login was refused")
 
 
+#: Whether the current thread is the one signing in.
+_SIGNING_IN: Final = threading.local()
+
+
 @contextmanager
 def _one_sign_in_at_a_time() -> Iterator[None]:
     """Hold every other sign-in, of this process or another, until this one is answered and its refusal written.
@@ -1378,8 +1383,12 @@ def _one_sign_in_at_a_time() -> Iterator[None]:
     Without it, clients that ask at the same moment each read « no lockout » and each send the refused password.
 
     Yields:
-        Nothing. The sign-in goes on unheld when the lock's file cannot be opened.
+        Nothing. The sign-in goes on unheld when the lock's file cannot be opened, and when this thread already holds
+        the others: it would wait for itself, for ever.
     """
+    if getattr(_SIGNING_IN, "held", False):
+        yield
+        return
     path = lockout_path()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1390,8 +1399,10 @@ def _one_sign_in_at_a_time() -> Iterator[None]:
         return
     try:
         fcntl.flock(held, fcntl.LOCK_EX)
+        _SIGNING_IN.held = True
         yield
     finally:
+        _SIGNING_IN.held = False
         os.close(held)
 
 
