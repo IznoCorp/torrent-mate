@@ -76,7 +76,7 @@ class RefusalCause(StrEnum):
     #: Recorded in a cinema: a camera or telesync picture, or a sound taken there (CAM, HDTS, MD…).
     RECORDED = "recorded"
 
-    #: Far too small for the resolution its name states, beside the other releases of the film: not what it says.
+    #: Far too small for the resolution its name states, while the other releases of the film are those of a long one.
     TOO_SMALL = "too_small"
 
     #: Adult content: the tracker's adult category, or an unambiguous adult mark in the name.

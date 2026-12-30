@@ -509,8 +509,8 @@ that is no video (`not_video`), the medium's extras alone (`extras`), a disc ima
 recording, by its picture or its sound (`recorded`: CAM, HDCAM, TS, HDTS, TELESYNC, TC, TELECINE, MD), the resolution floor (`resolution`), the 3D exclusion
 (`stereo_3d`), the audio (`language`), what the acquisition alone keeps to (`source`, `codec`, `track`), then the two cost limits (`cost_limits.py`): the size ceiling (`over_size`) and
 the freeleech-only trackers (`not_freeleech`). Last, over what is left: a film far too small for the resolution it states
-beside its other releases (`too_small`: under 600 MB for a 1080p, and four times under their median). A film in which
-nobody speaks (TMDB's `spoken_languages`, kept as the original language `xx`) passes the audio. A release is counted under the first filter that refuses it. Every pick
+(`too_small`: under 350 MB for a 1080p, when its other releases weigh six times that; they are those a grab could take
+now, no sharper, no remux, of the same source when there is one, so a short film is kept and one is always left). A release is counted under the first filter that refuses it. Every pick
 goes through the same chain (`rank_candidates`): the search pass, the grab's own choice, a release a person names and
 the `grab --dry-run` preview, which prints the count per cause.
 

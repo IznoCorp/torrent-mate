@@ -276,9 +276,7 @@ def test_a_short_film_is_never_too_small(offers: list[tuple[str, float, int]]) -
 
 def _screened(offers: list[TrackerResult], *, kind: str = "movie") -> Screened:
     """Run the hard filters as a search of one item does."""
-    return screen(
-        offers, QualityProfile(), original_language="en", takeable=takeable_films(kind, _RANKING.min_seeders)
-    )
+    return screen(offers, QualityProfile(), original_language="en", takeable=takeable_films(kind, _RANKING.min_seeders))
 
 
 def test_a_film_too_small_is_judged_by_the_other_releases() -> None:
