@@ -1207,13 +1207,16 @@ class TestOpenEngine:
         """
 
         @contextmanager
-        def boundary(_config: object, _settings: object, *, build_torrent_client: bool = False) -> Iterator[_Context]:
+        def boundary(
+            _config: object, _settings: object, *, build_torrent_client: bool = False, trial: bool = False
+        ) -> Iterator[_Context]:
             """Open the fake boundary.
 
             Args:
                 _config: Unused.
                 _settings: Unused.
                 build_torrent_client: Whether a client was asked.
+                trial: Unused.
 
             Yields:
                 The context.

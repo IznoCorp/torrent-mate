@@ -1408,7 +1408,7 @@
       "former": {
         "heading_one": "{{count}} file will be set aside",
         "heading_other": "{{count}} files will be set aside",
-        "note": "Their names are those of a medium's sheet, images and tune, and nothing says whether they come from the application or from you. Your choice takes them out of the folder and deletes none: the Maintenance page gives them back.",
+        "note": "These are the former medium's sheet, images, tune or trailers, and nothing says whether they come from the application or from you. Your choice takes them out of the folder and deletes none: the Maintenance page gives them back.",
         "none": "The choice writes the sheet and the images again, and renames the folder and its files after the new title. No video and no subtitle is deleted.",
         "several_one": "This medium is in {{count}} folder.",
         "several_other": "This medium is in {{count}} folders: your choice corrects them all.",

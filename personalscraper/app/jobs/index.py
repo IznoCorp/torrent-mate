@@ -47,7 +47,7 @@ def run(
         budget: Wall-clock cap in seconds; ``None`` keeps the configured one.
         no_budget: Run with no wall-clock cap.
         backfill_streams: With ``enrich``, re-extract the streams missing columns.
-        dry_run: Roll every write back.
+        dry_run: Roll every write back, and push nothing.
         wait_for_lock: Seconds to wait for the writer lock.
         config_path: The configuration the scan loads; ``None`` resolves the standard one.
         confirm_bulk_change: Bypass the bulk-change freeze guard.
@@ -65,7 +65,7 @@ def run(
 
     push_relay = (
         attach_push_relay(config, settings, event_bus)
-        if config is not None and settings is not None
+        if config is not None and settings is not None and not dry_run
         else AttachedRelay(None)
     )
     # Bind a fresh ``run_id`` for the duration of the scan — every Event

@@ -129,7 +129,7 @@ def test_grab_dry_run_top_is_real_ranked_candidate(tmp_path: Path, monkeypatch) 
     cfg = AcquireConfig(db_path=db_path)
     seed_store = seeded(build_acquire_store(cfg), "Alpha", 2024)
     seed_store.wanted.add(
-        WantedItem(media_ref=media_ref, kind="movie", status="pending", enqueued_at=int(time.time()), followed_id=1)
+        WantedItem(media_ref=media_ref, kind="movie", status="available", enqueued_at=int(time.time()), followed_id=1)
     )
     seed_store.close()
 
@@ -148,7 +148,7 @@ def test_grab_dry_run_top_is_real_ranked_candidate(tmp_path: Path, monkeypatch) 
     mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, trial=False):
         yield mock_app_ctx
 
     monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
@@ -185,7 +185,12 @@ def test_grab_dry_run_season_previews_as_tv(tmp_path: Path, monkeypatch) -> None
     seed_store = seeded(build_acquire_store(cfg), "Alpha", 2024)
     seed_store.wanted.add(
         WantedItem(
-            media_ref=media_ref, kind="season", season=1, status="pending", enqueued_at=int(time.time()), followed_id=1
+            media_ref=media_ref,
+            kind="season",
+            season=1,
+            status="available",
+            enqueued_at=int(time.time()),
+            followed_id=1,
         )
     )
     seed_store.close()
@@ -201,7 +206,7 @@ def test_grab_dry_run_season_previews_as_tv(tmp_path: Path, monkeypatch) -> None
     mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, trial=False):
         yield mock_app_ctx
 
     monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
@@ -250,7 +255,7 @@ def _seed_followed_episode(
             kind="episode",
             season=season,
             episode=episode,
-            status="pending",
+            status="available",
             enqueued_at=int(time.time()),
             followed_id=follow_id,
         )
@@ -298,7 +303,7 @@ def test_grab_dry_run_episode_preview_drops_wrong_series(tmp_path: Path, monkeyp
     mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, trial=False):
         yield mock_app_ctx
 
     monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
@@ -339,7 +344,7 @@ def test_grab_dry_run_season_preview_drops_wrong_series(tmp_path: Path, monkeypa
             media_ref=media_ref,
             kind="season",
             season=2,
-            status="pending",
+            status="available",
             enqueued_at=int(time.time()),
             followed_id=follow_id,
         )
@@ -370,7 +375,7 @@ def test_grab_dry_run_season_preview_drops_wrong_series(tmp_path: Path, monkeypa
     mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, trial=False):
         yield mock_app_ctx
 
     monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
@@ -416,7 +421,7 @@ def test_grab_dry_run_season_preview_drops_other_season_year(tmp_path: Path, mon
             media_ref=media_ref,
             kind="season",
             season=1,
-            status="pending",
+            status="available",
             enqueued_at=int(time.time()),
             followed_id=follow_id,
         )
@@ -447,7 +452,7 @@ def test_grab_dry_run_season_preview_drops_other_season_year(tmp_path: Path, mon
     mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, trial=False):
         yield mock_app_ctx
 
     monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
@@ -493,7 +498,7 @@ def test_grab_dry_run_episode_preview_drops_other_season_year(tmp_path: Path, mo
             kind="episode",
             season=1,
             episode=3,
-            status="pending",
+            status="available",
             enqueued_at=int(time.time()),
             followed_id=follow_id,
         )
@@ -524,7 +529,7 @@ def test_grab_dry_run_episode_preview_drops_other_season_year(tmp_path: Path, mo
     mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, trial=False):
         yield mock_app_ctx
 
     monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
@@ -567,7 +572,7 @@ def test_grab_dry_run_retries_original_title_after_a_book_only_query(tmp_path: P
         WantedItem(
             media_ref=media_ref,
             kind="movie",
-            status="pending",
+            status="available",
             enqueued_at=int(time.time()),
             followed_id=follow_id,
         )
@@ -611,7 +616,7 @@ def test_grab_dry_run_retries_original_title_after_a_book_only_query(tmp_path: P
     mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, trial=False):
         yield mock_app_ctx
 
     monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
@@ -648,7 +653,7 @@ def test_grab_dry_run_retries_the_apostrophe_glued(tmp_path: Path, monkeypatch) 
         WantedItem(
             media_ref=media_ref,
             kind="movie",
-            status="pending",
+            status="available",
             enqueued_at=int(time.time()),
             followed_id=follow_id,
         )
@@ -680,7 +685,7 @@ def test_grab_dry_run_retries_the_apostrophe_glued(tmp_path: Path, monkeypatch) 
     mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, trial=False):
         yield mock_app_ctx
 
     monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
@@ -717,7 +722,7 @@ def test_grab_dry_run_asks_on_past_the_copy_in_place(tmp_path: Path, monkeypatch
         WantedItem(
             media_ref=media_ref,
             kind="movie",
-            status="pending",
+            status="available",
             enqueued_at=int(time.time()),
             followed_id=follow_id,
             criteria_json=source_criteria_to_json(
@@ -763,7 +768,7 @@ def test_grab_dry_run_asks_on_past_the_copy_in_place(tmp_path: Path, monkeypatch
     mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, trial=False):
         yield mock_app_ctx
 
     monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)

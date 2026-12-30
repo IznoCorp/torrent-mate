@@ -312,7 +312,7 @@ def library_scan(
         app_context = build_app_context(loaded_config, settings)
         event_bus = app_context.event_bus
         # A disk's breaker opening during the scan is pushed to the accounts that receive it (K5).
-        push_relay = attach_push_relay(loaded_config, settings, event_bus)
+        push_relay = AttachedRelay(None) if dry_run else attach_push_relay(loaded_config, settings, event_bus)
     else:
         # init-config path: ``ctx.obj.config`` was never populated. Fresh
         # unobserved bus keeps the required-bus contract local to this

@@ -429,6 +429,15 @@ def test_run_pings_healthcheck_success_on_clean_run(_hc_for_run):
     _hc_for_run.fail.assert_not_called()
 
 
+def test_a_dry_run_pings_nothing(_hc_for_run):
+    """A trial tells nobody: the monitoring would take its ping for a run that worked."""
+    result = runner.invoke(app, ["run", "--dry-run"])
+    assert result.exit_code == 0
+    _hc_for_run.start.assert_not_called()
+    _hc_for_run.ok.assert_not_called()
+    _hc_for_run.fail.assert_not_called()
+
+
 @patch(_PATCH_PIPELINE_RUN, side_effect=RuntimeError("pipeline crash"))
 def test_run_pings_healthcheck_fail_on_exception(mock_pipeline_run, _hc_for_run, _mock_release_lock):
     """Pipeline.run() raising → ping_start + ping_fail (dead-man's-switch contract)."""

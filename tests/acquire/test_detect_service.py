@@ -1207,8 +1207,8 @@ def test_detect_keeps_a_film_year_already_stored(store: ConcreteAcquireStore) ->
     assert fetched is not None and fetched.year == 2014
 
 
-def test_detect_writes_no_year_on_a_show(store: ConcreteAcquireStore) -> None:
-    """Row 851 is the films' rule: a show's backfill leaves its year alone."""
+def test_detect_stores_an_undated_show_year(store: ConcreteAcquireStore) -> None:
+    """A show followed while its provider was away gets its year with the answer that heals its titles."""
     fid = store.follow.add(
         FollowedSeries(media_ref=MediaRef(tmdb_id=990003), title="Invented Show", added_at=1, kind="show")
     )
@@ -1216,7 +1216,7 @@ def test_detect_writes_no_year_on_a_show(store: ConcreteAcquireStore) -> None:
     _detect_with(store, _FakeTmdb(original_title="Invented Show", year=2031))
 
     fetched = store.follow.get(fid)
-    assert fetched is not None and fetched.year is None
+    assert fetched is not None and fetched.year == 2031
 
 
 def test_detect_backfill_skips_healed_rows(store: ConcreteAcquireStore) -> None:
@@ -1418,7 +1418,9 @@ class _FakeTvdb:
 
     def get_tv(self, tv_id: int) -> SimpleNamespace:
         self.tv_calls.append(tv_id)
-        answer = SimpleNamespace(title=self._title, original_title="", original_language=self._original_language)
+        answer = SimpleNamespace(
+            title=self._title, original_title="", original_language=self._original_language, year=2015
+        )
         if self._default_title is not None:
             answer.default_title = self._default_title
         return answer
@@ -1476,6 +1478,7 @@ def test_detect_heals_tvdb_only_show_named_in_original_language(store: ConcreteA
     assert tvdb.tv_calls == [293088], "the heal queries TVDB with its OWN id"
     assert healed.title == _LOCALIZED_TITLE
     assert healed.original_title == _ORIGINAL_LANGUAGE_TITLE
+    assert healed.year == 2015, "its card had no year"
 
     real_pack = TrackerResult(
         provider="c411",
