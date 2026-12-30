@@ -464,6 +464,10 @@ def _canonical(options: Asked) -> str:
     return json.dumps(data, sort_keys=True)
 
 
+class ReleaseChosen(Exception):
+    """A release is picked on a wanted row whose release was picked already, by a request not ended yet."""
+
+
 class RunRequestStateError(Exception):
     """A request was asked to make a move its state does not allow (a programming error, never a wire answer)."""
 
@@ -593,6 +597,16 @@ class RunRequest:
         return self.kind is RunKind.ACQUISITION and self.job.kind is JobKind.CHECK
 
     @property
+    def takes_up_running(self) -> bool:
+        """Whether an equal request already running answers this one: a check, or a person's pick of a release."""
+        return self.is_check or self.picked_row is not None
+
+    @property
+    def picked_row(self) -> int | None:
+        """The wanted row a person picked a release for with this request; ``None`` for any other request."""
+        return self.job.wanted_id if self.kind is RunKind.ACQUISITION else None
+
+    @property
     def tunnel_job(self) -> TunnelJob:
         """What a tunnel request was asked, parsed back from its canonical text.
 
@@ -667,7 +681,8 @@ class RunRequest:
         still queued joins it; a running one does not absorb it (new arrivals may have come). An
         acquisition pass follows the same rule (a running pass has already read the queue it works
         on), and so do a maintenance write and a job: another action, mode or job is another ask. A CHECK
-        joins a running one too: a second tap is the same check, whose figures are read under one uid.
+        joins a running one too: a second tap is the same check, whose figures are read under one uid. So does a
+        PICK of the very release the running one takes: there is nothing left for a second one to take.
         A rescrape joins a queued or a running request of the same item. A tunnel ask joins a
         queued or a running request of the same tunnel (the tunnel's state is in ``app.db``: the
         request that runs it reads it as the ask left it) — save a tunnel rescrape, which joins only
@@ -714,7 +729,7 @@ class RunRequest:
             theirs_said = (other.asked_by, their_act.verb, their_act.target)
             same = theirs_said == (self.asked_by, mine_act.verb, mine_act.target)
             return same and other.state in (RequestState.QUEUED, RequestState.RUNNING)
-        joinable = (RequestState.QUEUED, RequestState.RUNNING) if self.is_check else (RequestState.QUEUED,)
+        joinable = (RequestState.QUEUED, RequestState.RUNNING) if self.takes_up_running else (RequestState.QUEUED,)
         return other.state in joinable and other.options_json == self.options_json
 
     def promote(self, asked: RunRequest) -> bool:

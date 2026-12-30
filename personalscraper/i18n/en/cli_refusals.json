@@ -51,6 +51,7 @@
     "not_requester": "This acquisition is not yours: only those who asked for it set it.",
     "follow_shared": "Other accounts follow this title too: each one pauses it for itself.",
     "release_unavailable": "This release cannot be grabbed now: it is still being searched or grabbed, or already done.",
+    "release_chosen": "A release has just been chosen for “{{title}}”: it is being fetched. Yours was not requested.",
     "season_unknown": "The episode list of this show is not known yet. Its season cannot be asked for now.",
     "nothing_sought": "Nothing waits on a search for this title: no search was started.",
     "client_silent": "qBittorrent does not answer: there is no telling whether its download is still awaited. Nothing has changed, try again in a moment.",

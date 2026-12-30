@@ -55,7 +55,7 @@ from personalscraper.app.acquisition.model import AcquisitionKey, Follow, Follow
 from personalscraper.app.acquisition.refusals import (
     refuse_ambiguous,
     refuse_not_found,
-    refuse_not_requester,
+    refuse_not_own,
     refuse_season_unknown,
 )
 from personalscraper.app.errors import AppBadRequest, RefusalCode
@@ -299,7 +299,8 @@ class SeasonAsk:
 
         Raises:
             AppBadRequest: ``request.invalid`` naming ``season`` for a season outside 1 to 9999.
-            AppNotFound: ``acquisition.not_found`` when no follow, request or owned show answers the key.
+            AppNotFound: ``acquisition.not_found`` when no follow, request or owned show answers the key, or a follow
+                the actor may not see does.
             AppForbidden: ``acquisition.not_requester`` on a follow the actor neither asked for nor pilots.
             AppConflict: ``follow.ambiguous`` when two rows hold the key;
                 ``acquisition.season_unknown`` for a request whose show's episodes nothing lists.
@@ -489,7 +490,7 @@ class SeasonAsk:
         if follow is not None and follow.removed_at is None and follow.scope is Scope.FOLLOW:
             requesters = [one.account_id for one in follow.requesters_or_owner(owner)]
             if not actor.is_requester(requesters):
-                raise refuse_not_requester(key)
+                raise refuse_not_own(key, follow, actor, owner)
             asked = follow
         elif follow is not None:
             revived = follow.removed_at is not None
