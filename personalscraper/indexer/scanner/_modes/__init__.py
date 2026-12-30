@@ -18,7 +18,6 @@ from .enrich import (
     _inventory_artwork,
     _purge_non_video_stream_rows,
     _refresh_trailer_found,
-    _resolve_item_root_dir,
     _scan_disk_enrich,
     os,
 )
@@ -38,7 +37,6 @@ __all__ = [
     "_inventory_artwork",
     "_purge_non_video_stream_rows",
     "_refresh_trailer_found",
-    "_resolve_item_root_dir",
     "_run_paranoia_branch",
     "_scan_disk_enrich",
     "_scan_disk_enrich_backfill",

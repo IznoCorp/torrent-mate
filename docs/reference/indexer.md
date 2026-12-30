@@ -274,6 +274,10 @@ A filing reads its own files at once (`dispatch/post_maintenance.py`, `read_file
 the folder just filed or corrected, for 30 s at most, with no lock held while a file is read. What the budget leaves,
 and what no filing brought, is the `index_enrich` job's.
 
+A film's or a show's NFO status, artwork and trailer are read in its medium's folder, whichever of its files is enriched and
+whatever folder below holds it (a season, `CD1`, `BDMV/STREAM`, a release folder left inside). A pass over a whole disk also reads
+again the folder of every film and show recorded without a valid NFO or a poster, though none of its files is due.
+
 A video whose tracks cannot be read is never stamped `enriched_at`: the pass logs `indexer.enrich.tracks_unread` with the cause,
 records it in `unread_video` and tries it again at the next passes, five times for one content (`indexer/unread_videos.py`,
 `ENRICH_DUE_SQL`). The readers are handed an open file and never a path: libmediainfo spells a path in the process's locale, and
