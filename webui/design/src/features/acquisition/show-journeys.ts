@@ -1,12 +1,12 @@
 // THE JOURNEYS OF THE SHOW A SHEET IS ABOUT: « Voir le parcours », or « Voir les parcours (5) » where several run.
 //
-// ONE DERIVATION WITH ITS FOLLOW'S PANEL (`features/acquisition/journeys.ts`): the same journeys, the same list.
+// ONE DERIVATION WITH ITS FOLLOW'S PANEL (`./journeys.ts`): the same journeys, the same list.
 import { useAcquisitionQueue } from "../../lib/queue";
 import { asMediaKind } from "../../lib/held-identity";
 import { useStoreContent } from "../../lib/store-access";
 import { ofMedium } from "../../lib/film-request";
 import type { Action } from "../../ui/panel/contract";
-import { journeysAct, journeysOf } from "../acquisition/journeys";
+import { journeysAct, journeysOf } from "./journeys";
 
 /**
  * The act that leads from a show's sheet to its journeys under way, drawn again when the queue is read again.

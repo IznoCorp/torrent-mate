@@ -43,7 +43,7 @@ import { followOf, followStanding } from "./follow-of";
 import { DecisionBlock } from "../acquisition/decision-block";
 import { useDecisionsAwaited } from "../acquisition/decision-queries";
 import { cardPanelAddress } from "../acquisition/card-markup";
-import { useShowJourneys } from "./show-journeys";
+import { useShowJourneys } from "../acquisition/show-journeys";
 import { useLiveCard, useRequestsUnread } from "./film-acquisition";
 import { acquisitionStanding } from "../../lib/film-request";
 import { useReleaseFreeleech } from "./release-freeleech";
