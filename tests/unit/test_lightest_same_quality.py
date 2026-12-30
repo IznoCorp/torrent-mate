@@ -12,6 +12,8 @@ from typing import Any
 
 import json5
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from personalscraper.acquire.desired import QualityProfile
 from personalscraper.acquire.orchestrator import rank_candidates
@@ -143,6 +145,80 @@ def test_two_codecs_the_ranking_marks_alike_are_told_apart_by_the_weight() -> No
     order = _order(_release("MULTi.1080p.WEB.EAC3.5.1.x265", 4, 90), _release("MULTi.1080p.WEB.AAC.5.1.x265", 3, 5))
 
     assert order == ["3GB/5", "4GB/90"]
+
+
+def test_a_better_codec_goes_first_however_few_share_it() -> None:
+    """The codec is placed by the marks he gives it, never by the seeders of the release that carries it."""
+    order = _order(
+        _release("MULTi.VFF.1080p.BluRay.DTS.5.1.x265", 9, 100),
+        _release("MULTi.VFF.1080p.BluRay.TrueHD.5.1.x265", 4, 20),
+    )
+
+    assert order == ["4GB/20", "9GB/100"]
+
+
+def test_a_release_not_taken_does_not_change_the_one_that_is() -> None:
+    """An AC3 of 8 GB that a hundred and twenty share put a lighter AC3 before the TrueHD."""
+    truehd = _release("MULTi.VFF.1080p.BluRay.TrueHD.5.1.x265", 6, 20)
+    ac3 = _release("MULTi.VFF.1080p.BluRay.AC3.5.1.x265", 7, 20)
+    shared = _release("MULTi.VFF.1080p.BluRay.AC3.5.1.x265", 8, 120)
+
+    assert _order(truehd, ac3)[0] == "6GB/20"
+    assert _order(truehd, ac3, shared) == ["6GB/20", "7GB/20", "8GB/120"]
+
+
+def test_a_codec_the_ranking_does_not_know_scores_none_as_one_not_stated() -> None:
+    """Neither has a mark: they come after the codecs that have one, and between them the lightest is taken."""
+    order = _order(
+        _release("MULTi.VFF.1080p.WEB.5.1.x265", 3, 5, audio="NEWCODEC"),
+        _release("MULTi.VFF.1080p.WEB.5.1.x265", 2, 90, audio=None),
+        _release("MULTi.VFF.1080p.WEB.AC3.5.1.x265", 5, 1),
+    )
+
+    assert order == ["5GB/1", "2GB/90", "3GB/5"]
+
+
+@pytest.mark.parametrize("dropped", ["criterion", "weight"])
+def test_a_ranking_that_gives_the_audio_no_mark_leaves_the_weight_to_decide(dropped: str) -> None:
+    """No criterion on the codec, or one he set to nothing: every codec is one quality."""
+    facts = RANKING.model_dump()
+    kept = [one for one in facts["criteria"] if one["field"] != "audio"]
+    silent = [] if dropped == "criterion" else [{"field": "audio", "weight": 0, "values": {"TrueHD": 12, "AC3": 4}}]
+    ranking = RankingConfig.model_validate({**facts, "criteria": [*kept, *silent]})
+    heavy = _release("MULTi.VFF.1080p.BluRay.TrueHD.5.1.x265", 9, 100)
+
+    assert _order(heavy, _release("MULTi.VFF.1080p.BluRay.AC3.5.1.x265", 4, 1), ranking=ranking) == [
+        "4GB/1",
+        "9GB/100",
+    ]
+
+
+_ONE_PICTURE = st.builds(
+    lambda audio, gigabytes, seeders, provider, group: _release(
+        "MULTi.VFF.1080p.BluRay.5.1.x265",
+        gigabytes,
+        seeders,
+        audio=audio,
+        provider=provider,
+        group=f"GRP{group}",
+        tracker_id=f"{audio}/{gigabytes}/{seeders}/{provider}/{group}",
+    ),
+    st.sampled_from(["TrueHD", "DTS-HD", "DTS", "AC3", "EAC3", "AAC", "FLAC", "NEWCODEC", None]),
+    st.integers(0, 12),
+    st.sampled_from([1, 5, 20, 50, 100, 500]),
+    st.sampled_from(["c411", "draupnirr", "tr4ker"]),
+    st.integers(0, 3),
+)
+
+
+@given(st.lists(_ONE_PICTURE, min_size=3, max_size=6, unique_by=lambda one: one.tracker_id))
+def test_the_order_of_two_releases_owes_nothing_to_the_others(releases: list[TrackerResult]) -> None:
+    """At one picture, language, channels and freeleech state, taking a release away leaves the others in order."""
+    whole = _order(*releases)
+
+    for gone in releases:
+        rest = [one for one in releases if one is not gone]
+        assert _order(*rest) == [name for name in whole if name != gone.tracker_id]
 
 
 def test_a_stereo_is_taken_when_nothing_else_is_there() -> None:

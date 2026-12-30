@@ -195,20 +195,23 @@ def _mark(release: TrackerResult, field: str) -> frozenset[str] | None:
 def _lightest_first(
     scored: list[tuple[TrackerResult, int]],
     language_of: Callable[[TrackerResult], str | None],
-    audio_values: dict[str, int] | None,
+    audio_points: Callable[[TrackerResult], int],
 ) -> list[tuple[TrackerResult, int]]:
     """Put the lightest release of each quality first, the qualities staying where the ranking puts them.
 
     The operator's ruling of 2026-12-30 (``docs/reference/rulings/lightest-same-quality-2026-12-30.md``). A quality is
     a picture (resolution, codec, container, source), a language, a freeleech state (a free one costs no ratio) and a
     sound. The releases of one picture, one language and one freeleech state stand together, at the place of their
-    best scored one; among them :func:`_sound_place` decides first, then the audio codecs in the ranking's order (two
-    it gives the same points are one quality), then the weight, then the ranking.
+    best scored one; among them :func:`_sound_place` decides first, then the ranking's points for the audio codec, then
+    the weight, then the ranking. The points are the codec's own, never the total of the release that carries it: the
+    order of two releases owes nothing to a third, nor to who shares them. Two codecs of the same points are one
+    quality, and so are all of them for a ranking that marks none; a codec it does not know, and none stated, have no
+    point, as in the score.
 
     Args:
         scored: The releases and their scores, best first.
         language_of: Names the language each release scores as.
-        audio_values: The ranking's points by audio codec, its keys casefolded; ``None`` when it scores none.
+        audio_points: The points the ranking gives a release's audio codec, its weight counted.
 
     Returns:
         The same pairs, reordered.
@@ -216,9 +219,6 @@ def _lightest_first(
     places: dict[object, int] = {}
     keyed = []
     for place, (release, score) in enumerate(scored):
-        audio: object = _mark(release, "audio")
-        if audio is not None and audio_values is not None:
-            audio = categorical_points("audio", str(release.audio).casefold(), audio_values)
         picture = (
             *(_mark(release, field) for field in ("resolution", "codec", "format", "source")),
             release.language,
@@ -227,13 +227,11 @@ def _lightest_first(
             release.is_freeleech,
             release.is_silverleech,
         )
-        sound = _sound_place(release)
-        quality = (picture, sound, audio)
         size = release.size.bytes
         key = (
             places.setdefault(picture, place),
-            sound,
-            places.setdefault(quality, place),
+            _sound_place(release),
+            -audio_points(release),
             # A size the tracker does not state is never a light one.
             size <= 0,
             size,
@@ -335,5 +333,13 @@ def rank(
     # searching again, could pick two releases. A tie is broken by the swarm, then by the name: the same
     # set always ranks the same way.
     scored.sort(key=lambda x: (-x[1], -x[0].seeders, x[0].title, x[0].provider))
-    audio_values = next((cf for c, cf in zip(ranking.criteria, cf_values, strict=True) if c.field == "audio"), None)
-    return _lightest_first(scored, language_of or (lambda result: result.language), audio_values)
+
+    def audio_points(release: TrackerResult) -> int:
+        """The part of a release's score its audio codec gives."""
+        return sum(
+            int(categorical_points("audio", str(release.audio).casefold(), cf) * c.weight)
+            for c, cf in zip(ranking.criteria, cf_values, strict=True)
+            if c.field == "audio" and cf is not None and release.audio is not None
+        )
+
+    return _lightest_first(scored, language_of or (lambda result: result.language), audio_points)
