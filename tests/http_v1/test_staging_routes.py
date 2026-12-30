@@ -440,7 +440,7 @@ class TestDestinationsAndCopies:
 
         response = v1_client(rights=_READER).get(f"/staging/media/{media_id}/copies")
 
-        assert (response.status_code, response.json()) == (200, {**_SHOWN, "case": "unknown"})
+        assert (response.status_code, response.json()) == (200, {**_SHOWN, "case": "unknown", "journeys": []})
 
     @pytest.mark.parametrize(
         ("action", "held", "case"),
@@ -469,7 +469,7 @@ class TestDestinationsAndCopies:
 
         response = client.get(f"/staging/media/{media_id}/copies")
 
-        assert (response.status_code, response.json()) == (200, {**_SHOWN, "case": case})
+        assert (response.status_code, response.json()) == (200, {**_SHOWN, "case": case, "journeys": ["tunnel-1"]})
 
     def test_the_copies_of_a_medium_the_reader_has_no_card_of_are_not_found(
         self, v1_client: Callable[..., TestClient], test_config: Config
