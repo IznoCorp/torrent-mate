@@ -155,6 +155,46 @@ class TestTVShowStrategy:
         )
         assert dest == existing
 
+    def test_the_country_stays_in_the_folder(self, staging, cleaner, config):
+        """« The Office (US) » is another show than « The Office »."""
+        dest = TVShowStrategy().get_destination("The.Office.US.S03E01.1080p.WEB-GRP.mkv", staging, cleaner, config)
+        assert dest.name == "The Office (US)"
+
+    @pytest.mark.parametrize(
+        ("name", "folder"),
+        [
+            ("The.Office.UK.S01E01.1080p.WEB-GRP.mkv", "The Office (UK)"),
+            ("House.of.Cards.2013.US.S01E01.1080p.WEB-GRP.mkv", "House of Cards (US)"),
+            ("MasterChef.Australia.S15E01.1080p.WEB-GRP.mkv", "MasterChef Australia"),
+            ("Fargo.S01E02.Welcome.to.Australia.1080p.WEB-GRP.mkv", "Fargo"),
+            ("Breaking.Bad.S01E01.US.1080p.BluRay-GRP.mkv", "Breaking Bad"),
+            ("This.Is.Us.S01E01.1080p.WEB-GRP.mkv", "This Is Us"),
+        ],
+    )
+    def test_a_country_is_read_only_where_it_closes_the_title(self, staging, cleaner, config, name, folder):
+        """After the season's mark, a country is an episode's title or a tag, and says nothing of the show."""
+        assert TVShowStrategy().get_destination(name, staging, cleaner, config).name == folder
+
+    @pytest.mark.parametrize(
+        ("name", "there", "joined"),
+        [
+            ("The.Office.US.S03E01.1080p.WEB-GRP.mkv", "The Office (US)", True),
+            ("The.Office.US.S03E01.1080p.WEB-GRP.mkv", "The Office (US) (2005)", True),
+            ("The.Office.US.S03E01.1080p.WEB-GRP.mkv", "The Office (UK)", False),
+            ("The.Office.US.S03E01.1080p.WEB-GRP.mkv", "The Office (2001)", False),
+            ("Ghosts.US.S03E01.1080p.WEB-GRP.mkv", "Ghosts (2019)", False),
+            ("Ghosts.S03E01.1080p.WEB-GRP.mkv", "Ghosts (2021)", True),
+        ],
+    )
+    def test_a_folder_of_another_country_is_not_joined_on_its_name(self, staging, cleaner, config, name, there, joined):
+        """Two countries are two shows: the scrape joins their folders when their ids are the same, not the sort."""
+        existing = staging / "002-TVSHOWS" / there
+        existing.mkdir(parents=True)
+
+        dest = TVShowStrategy().get_destination(name, staging, cleaner, config)
+
+        assert (dest == existing) is joined
+
 
 class TestDefaultStrategy:
     """DefaultStrategy — places items in type-specific directories."""

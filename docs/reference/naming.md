@@ -68,6 +68,7 @@ Show Name (Year)/
   They are scraped, named and verified as any season's episodes. Their poster is written `season00-poster.jpg`;
   `season-specials-poster.jpg`, which other tools write and Plex reads alike, counts as it. A special its provider
   does not list keeps its name: it is never taken for the same number of another season.
+  Its image is asked of the provider that lists it under its number and its title; another one's is never taken.
 - Episode files follow the pattern: `S{nn}E{nn} - {Episode Title}.{ext}`.
 - Verify accepts the episode names dispatch reads (`personalscraper/verify/episode_names.py`): a
   season of two digits or four (a year-numbered season, `S1946E14`), an episode of two or three

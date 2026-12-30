@@ -21,6 +21,7 @@ from personalscraper.core.media_types import SUBTITLE_EXTENSIONS
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns, is_merge_landing
 from personalscraper.scraper._subtitle_episodes import same_episodes
+from personalscraper.text_utils import media_processor
 
 log = get_logger("episode_manager")
 
@@ -397,6 +398,37 @@ def create_season_dirs(
         created.append(season_dir)
 
     return created
+
+
+#: A special filed under words of its own: ``S00E03 - Opening``, the numbers first. A release names its show first.
+_OWN_SPECIAL_RE: Final = re.compile(r"^[Ss]0{1,2}[Ee]\d{1,4}(?:-[Ee]?\d{1,4})?\s*-\s*(\S.*)$")
+
+#: A title that is the episode's number again, shortened (« Ep 1 »), which says nothing of it.
+_NUMBER_ALONE_RE: Final = re.compile(r"ep?\.?\s*0*(\d+)", re.IGNORECASE)
+
+
+def own_special_title(name: str, episode: int, listed: str | None) -> str | None:
+    """The words a special keeps, because they say something else than the provider's special of that number.
+
+    Nobody numbers the specials alike: ``S00E03`` was an opening song here and is a TV film there, and by the number
+    alone the song took the film's title. Whether two titles name one special in two languages cannot be told either:
+    only the same words are the same special.
+
+    Args:
+        name: The file's name.
+        episode: Its number.
+        listed: The title the provider gives that number; ``None`` when it lists none.
+
+    Returns:
+        Its own words; ``None`` for a name with no title but its number, a release's name, or the title listed.
+    """
+    named = _OWN_SPECIAL_RE.match(unicodedata.normalize("NFC", Path(name).stem))
+    if named is None or is_placeholder_episode_title(named[1], episode):
+        return None
+    if (number := _NUMBER_ALONE_RE.fullmatch(named[1].strip())) and int(number[1]) == episode:
+        return None
+    words, title = ("".join(media_processor(one).split()) for one in (named[1], listed or ""))
+    return None if words == title else named[1].strip()
 
 
 def match_episode_files(

@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Hashable
 from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from personalscraper.api.metadata.registry._errors import UnknownProviderError
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
@@ -23,8 +23,9 @@ from personalscraper.reports.reasons import MissingPart, ReasonParam, StepReason
 from personalscraper.scraper._shared import unwritten_cause
 from personalscraper.scraper._writeback import canonical_details
 from personalscraper.scraper.artwork import ArtworkDownloader
+from personalscraper.scraper.episode_manager import episode_name_span, own_special_title
 from personalscraper.scraper.existing_validator_repair import _fetch_season_episodes, _fetch_season_episodes_tvdb
-from personalscraper.scraper.held_images import episode_file, held_state
+from personalscraper.scraper.held_images import episode_file, held_state, without_part
 from personalscraper.written_files import WrittenFiles
 
 if TYPE_CHECKING:
@@ -34,7 +35,10 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.core.destruction_port import DestructionPort
 
-__all__ = ["ProvidersAsked", "repair_missing_image"]
+__all__ = ["TITLE_UNREAD", "ProvidersAsked", "repair_missing_image"]
+
+#: The class a reason bears when a special may be the one listed, but its title was not read in the reader's language.
+TITLE_UNREAD: Final = "TitleUnread"
 
 log = get_logger("scraper.missing_images")
 
@@ -254,7 +258,13 @@ def _repair_episode(
     if video is None:
         return [_still_missing(MissingPart.EPISODE_IMAGE, season, episode, "gone")]
     listed, answered, unanswered = asked.once(("season", season), lambda: _listing(folder, season, registry))
-    address = listed.get((season, episode), {}).get("still_path", "")
+    named, unread = listed.get((season, episode), {}), False
+    if season == 0 and not _same_special(video, named):
+        # Another special under that number: nobody has an image of this one. One whose title was not read in the
+        # reader's language may be it: that is no answer, and it is asked for again.
+        unread = bool(named.get("title_unread"))
+        named = {}
+    address = named.get("still_path", "")
     dest = video.with_name(f"{video.stem}-thumb.jpg")
     return artwork.download_episode_image(
         address,
@@ -263,8 +273,30 @@ def _repair_episode(
         season,
         episode,
         answered=answered,
-        unanswered=("ConnectionError",) if unanswered else (),
+        unanswered=(TITLE_UNREAD,) if unread else ("ConnectionError",) if unanswered else (),
     )[1]
+
+
+def _same_special(video: Path, named: dict[str, Any]) -> bool:
+    """Whether the special a provider lists under a number is the one filed under it.
+
+    The specials of a library may be numbered as another provider numbers them: the words tell, a number does not
+    (:func:`~personalscraper.scraper.episode_manager.own_special_title`).
+
+    Args:
+        video: The special's file; one of several covers its first, one cut in parts is each part's.
+        named: What the provider lists under its number; empty when it lists none.
+
+    Returns:
+        Whether the file says nothing else than its title.
+    """
+    span = episode_name_span(video.name)
+    if not named or span is None:
+        return False
+    return any(
+        own_special_title(f"{stem}{video.suffix}", span[1], named["title"]) is None
+        for stem in (video.stem, without_part(video.stem))
+    )
 
 
 def _listing(
@@ -283,8 +315,7 @@ def _listing(
     named = extract_nfo_metadata(folder / PATTERNS.tvshow_nfo)
     listed: dict[tuple[int, int], dict[str, Any]] = {}
     unanswered: list[int] = []
-    # The specials are listed nowhere (``_fetch_season_episodes``): nobody is asked for theirs.
-    asked = season != 0 and bool(named["tvdb_id"] or named["tmdb_id"])
+    asked = bool(named["tvdb_id"] or named["tmdb_id"])
     try:
         if asked and named["tvdb_id"]:
             tvdb = cast("TVDBClient", registry.get("tvdb"))

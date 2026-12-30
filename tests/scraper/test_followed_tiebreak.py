@@ -120,7 +120,9 @@ def test_followed_movie_wins_an_ambiguous_tie(tmp_path: Path) -> None:
     ("scores", "followed_ids", "expected_match", "expected_trigger"),
     [
         # A clear non-followed winner is kept: the follow never overrides it.
-        ([(OTHER_A, 1.0), (FOLLOWED, 0.94)], {FOLLOWED}, OTHER_A, None),
+        ([(OTHER_A, 1.0), (FOLLOWED, 0.93)], {FOLLOWED}, OTHER_A, None),
+        # Set aside by its year alone, one year off, the followed film is still the one asked for.
+        ([(OTHER_A, 1.0), (FOLLOWED, 0.94)], {FOLLOWED}, FOLLOWED, None),
         # A follow below the 1.0/1.0 tie is not in the tie: the tie is asked.
         ([(OTHER_A, 1.0), (OTHER_B, 1.0), (FOLLOWED, 0.90)], {FOLLOWED}, OTHER_A, "ambiguous"),
         # Two followed candidates in the tie: the operator picks.
@@ -128,7 +130,13 @@ def test_followed_movie_wins_an_ambiguous_tie(tmp_path: Path) -> None:
         # A followed winner under the high-confidence bar stays an ambiguous tie, every candidate kept.
         ([(OTHER_A, 0.82), (FOLLOWED, 0.78), (OTHER_B, 0.60)], {FOLLOWED}, OTHER_A, "ambiguous"),
     ],
-    ids=["clear-winner-kept", "follow-outside-tie", "two-followed", "followed-under-high-confidence"],
+    ids=[
+        "clear-winner-kept",
+        "set-aside-by-the-year",
+        "follow-outside-tie",
+        "two-followed",
+        "followed-under-high-confidence",
+    ],
 )
 def test_follow_never_makes_a_wrong_pick(
     tmp_path: Path,
