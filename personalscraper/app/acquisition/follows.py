@@ -133,6 +133,7 @@ if TYPE_CHECKING:
     from personalscraper.app.acquisition.held_films import HeldFilms
     from personalscraper.app.store.store import AppStore
     from personalscraper.app.supervisor.service import RunService
+    from personalscraper.conf.models.config import Config
     from personalscraper.core.event_bus import EventBus, SubscriptionToken
     from personalscraper.core.identity import MediaRef
 
@@ -543,6 +544,58 @@ def _under_a_prime(status: str, on_its_way: int) -> str:
     if status == PAUSED_STATUS:
         return status
     return _ACQUIRING_STATUS if on_its_way > 0 or status == _ACQUIRING_STATUS else VERIFYING
+
+
+def reproject_follows(
+    app_store: AppStore, store: AcquireStore, ids: Iterable[FollowId] | None = None
+) -> tuple[int, list[FollowId]]:
+    """Re-save follows with what their requesters put in force now, inside the caller's transaction.
+
+    The rights live in ``app.db`` and what the engine reads of them in ``acquire.db``: a role changed while the
+    projection failed left the engine on the old pause. The rights' event does it at once, each detection again.
+
+    Args:
+        app_store: The environment's ``app.db``: the roles in force.
+        store: The open store, its transaction open.
+        ids: The follows; ``None`` for every one.
+
+    Returns:
+        How many were saved, and those the save turned on (taking work again).
+    """
+    repository = FollowRepository(store)
+    holds = account_rights(app_store)
+    count = 0
+    started: list[FollowId] = []
+    if ids is None:
+        ids = [FollowId(row.id) for row in store.follow.list_all() if row.id is not None]
+    for follow_id in ids:
+        follow = repository.get_by_id(follow_id)
+        if follow is None or follow.legacy is not None:
+            continue  # gone, or no requester: nothing but its own v0 settings is in force
+        if repository.save(follow, follow.in_force(holds)):
+            started.append(follow_id)
+        count += 1
+    return count, started
+
+
+def reproject_before_detection(config: Config, store: AcquireStore) -> None:
+    """Put back in the engine's rows what the follows' requesters may do now, before a detection reads them.
+
+    A failure is logged, and the detection goes on with what the rows say.
+
+    Args:
+        config: The typed configuration; it names ``app.db``.
+        store: The acquire store of the pass.
+    """
+    from personalscraper.app.store.store import build_app_store  # noqa: PLC0415 — loaded by a pass alone
+
+    try:
+        with closing(build_app_store(config)) as app_store, store.transaction():
+            count, started = reproject_follows(app_store, store)
+    except Exception:
+        log.warning("app.follows.reproject_failed", cause="detection", exc_info=True)
+        return
+    log.info("app.follows.reprojected", count=count, started=len(started), cause="detection")
 
 
 class FollowService:
@@ -1788,8 +1841,7 @@ class FollowService:
             How many follows were re-projected.
         """
         with closing(self._open_store()) as store, store.transaction():
-            ids = [FollowId(row.id) for row in store.follow.list_all() if row.id is not None]
-            count, started = self._reproject(store, ids)
+            count, started = reproject_follows(self._app_store, store)
         log.info("app.follows.reprojected", count=count, cause="maintenance", account_id=actor.account_id)
         self._prime_started(started)
         return count
@@ -1818,7 +1870,7 @@ class FollowService:
         try:
             with closing(self._open_store()) as store, store.transaction():
                 ids = [FollowId(one) for one in store.requesters.follows_of(event.account_ids)]
-                count, started = self._reproject(store, ids)
+                count, started = reproject_follows(self._app_store, store, ids)
         except Exception:  # a subscriber never breaks its publisher; the action repairs it
             log.exception("app.follows.reproject_failed", accounts=list(event.account_ids), cause=event.cause.value)
             return
@@ -1932,29 +1984,6 @@ class FollowService:
             True when it starts taking work.
         """
         return repository.save(follow, follow.in_force(account_rights(self._app_store)))
-
-    def _reproject(self, store: AcquireStore, ids: list[FollowId]) -> tuple[int, list[FollowId]]:
-        """Re-save each follow with what is in force now (inside the caller's transaction).
-
-        Args:
-            store: The open store, its transaction open.
-            ids: The follows.
-
-        Returns:
-            How many were saved, and those the save turned on (taking work again).
-        """
-        repository = FollowRepository(store)
-        holds = account_rights(self._app_store)
-        count = 0
-        started: list[FollowId] = []
-        for follow_id in ids:
-            follow = repository.get_by_id(follow_id)
-            if follow is None or follow.legacy is not None:
-                continue  # gone, or no requester: nothing but its own v0 settings is in force
-            if repository.save(follow, follow.in_force(holds)):
-                started.append(follow_id)
-            count += 1
-        return count, started
 
     def _prime_started(self, started: list[FollowId]) -> None:
         """Prime each follow a re-projection turned on, as the system actor, after the commit (§ 2.3).

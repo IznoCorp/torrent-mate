@@ -46,10 +46,13 @@ from personalscraper.app.acquisition.follows import (
     RefusedSearch,
     SearchRefusals,
     account_rights,
+    reproject_before_detection,
 )
 from personalscraper.app.acquisition.model import AcquisitionKey, QualityFloor
 from personalscraper.app.errors import AppConflict, AppForbidden, AppNotFound, AppRefusal, AppUnavailable, RefusalCode
-from personalscraper.app.supervisor.model import RunTrigger
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RunTrigger
+from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
@@ -381,6 +384,22 @@ class TestSettings:
 
         assert world.profile_floor(row) is None
         assert world.requesters(row)[ALICE][1] == 2160  # the setting itself is kept
+
+    def test_a_detection_projects_the_rights_in_force_first(
+        self, world: FollowWorld, test_config: Config, tmp_path: Path
+    ) -> None:
+        """A role's change whose event was lost left the engine on the old settings until a maintenance by hand."""
+        row = _create(world, ALICE)
+        world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(floor=QualityFloor.P1080))
+        world.app_store.roles.update_role(
+            MEMBER, name=None, rights=MEMBER_RIGHTS - {Right.ACQUISITION_QUALITY_OWN}, now=2.0
+        )
+        assert world.profile_floor(row) == 1080
+
+        with patch("personalscraper.app.store.store.build_app_store", return_value=AppStore(tmp_path / "app.db")):
+            reproject_before_detection(test_config, world.store)
+
+        assert world.profile_floor(row) is None
 
     def test_the_maintenance_reprojection_covers_every_follow(self, world: FollowWorld) -> None:
         """``acquisition-follows-reproject`` re-saves every follow with requesters, legacy ones left alone."""
