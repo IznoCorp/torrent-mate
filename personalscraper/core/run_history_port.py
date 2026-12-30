@@ -62,7 +62,8 @@ class RunErrorCode(StrEnum):
     is no absence), ``FOLLOW_NOT_ACTIVE`` when the follow the job names does not exist (one paused or
     removed while the job waited leaves nothing to do, and the job succeeds),
     ``RELEASE_GONE`` when the release a person picked is no longer offered, ``RELEASE_NOT_TAKEN`` when it
-    was not taken for another reason; a pass that grabs with no torrent client is ``NO_TORRENT_CLIENT``.
+    was not taken for another reason, ``RELEASE_ALREADY_CHOSEN`` when another release was taken for the same
+    request since the person picked; a pass that grabs with no torrent client is ``NO_TORRENT_CLIENT``.
 
     A pass refused before it ran names its obstacle: ``TORRENT_CATEGORY_MISSING``, the torrent client has no
     category for this instance (``category``); ``TORRENT_CATEGORY_MISPLACED``, the category files outside the
@@ -99,6 +100,7 @@ class RunErrorCode(StrEnum):
     FOLLOW_NOT_ACTIVE = "follow_not_active"
     RELEASE_GONE = "release_gone"
     RELEASE_NOT_TAKEN = "release_not_taken"
+    RELEASE_ALREADY_CHOSEN = "release_already_chosen"
     TORRENT_CATEGORY_MISSING = "torrent_category_missing"
     TORRENT_CATEGORY_MISPLACED = "torrent_category_misplaced"
     TORRENT_CLIENT_UNREAD = "torrent_client_unread"

@@ -406,6 +406,18 @@ def _never_left(followed_id: int) -> bool:
     return False
 
 
+def _not_taken(wanted_id: int) -> bool:
+    """The default of an engine that cannot say whether a row holds a release: none does.
+
+    Args:
+        wanted_id: The row.
+
+    Returns:
+        False.
+    """
+    return False
+
+
 def _tell_nobody_of_follows(run_uid: RunUid, follows: tuple[DetectAction, ...]) -> None:
     """The default of an engine nobody listens to.
 
@@ -429,6 +441,8 @@ class AcquisitionEngine:
         progressed: Told, during a check, that its figures moved: a pass was recorded, or an item is behind.
         follow_left: Whether a follow exists and is no longer at work, paused or removed: a request naming it waited
             and has no object left, where one naming a follow that never existed is an error.
+        row_taken: Whether a wanted row holds a release, taken or filed: a pick that took nothing on it came after
+            another one.
         follows_ended: Told the follows a detection ended, once a pass and only when it ended some.
     """
 
@@ -440,6 +454,7 @@ class AcquisitionEngine:
     follows_of: Callable[[str], frozenset[int]] = _no_follow
     progressed: Callable[[RunUid], None] = _told_nobody
     follow_left: Callable[[int], bool] = _never_left
+    row_taken: Callable[[int], bool] = _not_taken
     follows_ended: Callable[[RunUid, tuple[DetectAction, ...]], None] = _tell_nobody_of_follows
 
 
@@ -486,7 +501,8 @@ def run_acquisition_job(
     A grab that names a release (a person's choice, DESIGN O-14) asks the engine for that release alone. When
     it was not taken the request ends with exit 1 and says why: ``worker.acquisition_release_gone`` when the
     release is no longer offered (the wanted row records ``chosen_release_gone``, nothing was added, no other
-    release stands in), ``worker.acquisition_release_not_taken`` when nothing was grabbed for another reason.
+    release stands in), ``worker.acquisition_already_chosen`` when another release was taken for its row since,
+    ``worker.acquisition_release_not_taken`` when nothing was grabbed for another reason.
 
     Each exit 1 this function decides names its cause to *on_failure*, as the code the run's row is closed
     under: a bare « exit code 1 » told the reader of the run's page nothing of what had failed.
@@ -586,6 +602,11 @@ def _run_grab(
         raise _refusal(grabbed.refused, grabbed.refused_category)
     if not_taken:
         # What a person chose was not taken, and no other release stands in for it (DESIGN O-14).
+        if job.wanted_id is not None and engine.row_taken(job.wanted_id):
+            # Two picks crossed, or the engine took one meanwhile: nothing failed, and the one who picked is told so.
+            log.info("worker.acquisition_already_chosen", uid=run_uid, followed_id=job.followed_id, release=job.release)
+            on_failure(RunErrorCode.RELEASE_ALREADY_CHOSEN)
+            return 1
         event = "worker.acquisition_release_gone" if grabbed.release_gone else "worker.acquisition_release_not_taken"
         log.error(event, uid=run_uid, followed_id=job.followed_id, release=job.release, gone=grabbed.release_gone)
         on_failure(RunErrorCode.RELEASE_GONE if grabbed.release_gone else RunErrorCode.RELEASE_NOT_TAKEN)

@@ -105,6 +105,7 @@ from personalscraper.app.acquisition.refusals import (
     refuse_complete,
     refuse_not_found,
     refuse_not_held,
+    refuse_not_own,
     refuse_not_requester,
     refuse_not_restorable,
     refuse_now_followed,
@@ -1003,7 +1004,7 @@ class FollowService:
             The follow as the actor reads it.
 
         Raises:
-            AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
+            AppNotFound: ``acquisition.not_found`` when no standing follow the actor may see holds the key.
             AppForbidden: ``acquisition.follow_shared`` on a shared follow, ``acquisition.not_requester``
                 on a follow the actor did not ask for.
             AppConflict: ``follow.ambiguous`` when two rows hold the key.
@@ -1015,8 +1016,8 @@ class FollowService:
             follow = self._standing(repository, key)
             if actor.holds(Right.ACQUISITION_PILOT_ANY):
                 changed = follow.paused_for_all(paused, owner=owner)
-            elif not any(one.account_id == actor.account_id for one in follow.requesters_or_owner(owner)):
-                raise refuse_not_requester(key)
+            elif not self._requests(follow, actor, owner):
+                raise refuse_not_own(key, follow, actor, owner)
             elif follow.shared_beyond(actor.account_id, owner=owner):
                 raise refuse_shared(key)
             else:
@@ -1052,7 +1053,7 @@ class FollowService:
         Raises:
             AppBadRequest: ``request.invalid`` naming ``kind`` for a film (its request ends by « Abandonner la
                 demande »).
-            AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
+            AppNotFound: ``acquisition.not_found`` when no standing follow the actor may see holds the key.
             AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.
             AppConflict: ``follow.ambiguous`` when two rows hold the key.
         """
@@ -1094,7 +1095,7 @@ class FollowService:
 
         Raises:
             AppBadRequest: ``request.invalid`` naming ``kind`` for a film.
-            AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
+            AppNotFound: ``acquisition.not_found`` when no standing follow the actor may see holds the key.
             AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.
             AppConflict: ``follow.ambiguous`` when two rows hold the key.
         """
@@ -1126,7 +1127,7 @@ class FollowService:
 
         Raises:
             AppBadRequest: ``request.invalid`` naming ``kind`` when the follow is a film's.
-            AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
+            AppNotFound: ``acquisition.not_found`` when no standing follow the actor may see holds the key.
             AppForbidden: ``acquisition.not_requester`` when the actor neither asked for it nor pilots every
                 acquisition.
         """
@@ -1135,10 +1136,12 @@ class FollowService:
         row = repository.row(follow.id)
         if row is None:
             raise refuse_not_found(key)
+        owner = self._owner()
+        # Before its kind: « only a show » told an account that may not see a film's follow that one stands.
+        if not actor.is_requester([one.account_id for one in follow.requesters_or_owner(owner)]):
+            raise refuse_not_own(key, follow, actor, owner)
         if row.kind != "show":
             raise refuse_show_only()
-        if not actor.is_requester([one.account_id for one in follow.requesters_or_owner(self._owner())]):
-            raise refuse_not_requester(key)
         return follow, row
 
     @requires("deleteFollow")
@@ -1185,7 +1188,7 @@ class FollowService:
         stranded = read.never_taken
         with self._guarded(key) as store:
             repository = FollowRepository(store)
-            follow = self._standing(repository, key)
+            follow = self._own_ask(repository, key, actor)
             if request_only and follow.scope is Scope.FOLLOW:
                 raise refuse_now_followed(key)
             leaver = follow.ask_of(actor.account_id, owner=self._owner())
@@ -1551,7 +1554,7 @@ class FollowService:
             The follow as the actor reads it.
 
         Raises:
-            AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
+            AppNotFound: ``acquisition.not_found`` when no standing follow the actor may see holds the key.
             AppForbidden: ``acquisition.not_requester`` when the actor neither asked for it nor pilots every one,
                 or sends a floor for an acquisition it did not ask for.
             AppConflict: ``follow.ambiguous`` when two rows hold the key.
@@ -1560,8 +1563,10 @@ class FollowService:
         with self._guarded(key) as store:
             repository = FollowRepository(store)
             follow = self._standing(repository, key)
-            if not actor.holds(Right.ACQUISITION_PILOT_ANY) and not self._requests(follow, actor, owner):
-                raise refuse_not_requester(key)
+            # The floor is a requester's own: no right writes one for an account that asks for nothing.
+            every = actor.holds(Right.ACQUISITION_PILOT_ANY) and isinstance(chosen.floor, Unset)
+            if not every and not self._requests(follow, actor, owner):
+                raise refuse_not_own(key, follow, actor, owner)
             before = repository.row(follow.id)
             moved, started = None, False
             if not isinstance(chosen.floor, Unset):
@@ -1717,14 +1722,14 @@ class FollowService:
             The follow as the actor reads it.
 
         Raises:
-            AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
+            AppNotFound: ``acquisition.not_found`` when no standing follow the actor may see holds the key.
             AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.
             AppConflict: ``follow.ambiguous`` when two rows hold the key.
         """
         owner = self._owner()
         with self._guarded(key) as store:
             repository = FollowRepository(store)
-            follow = self._standing(repository, key)
+            follow = self._own_ask(repository, key, actor)
             changed = follow.with_setting(actor.account_id, owner=owner, paused=paused)
             started = self._save(repository, changed)
             moved = self._moved(repository, follow, changed, owner)
@@ -1771,7 +1776,7 @@ class FollowService:
             try:
                 moved = follow.reassigned(source, target, now, owner=owner)
             except NotARequester as exc:
-                raise refuse_not_requester(key) from exc
+                raise refuse_not_own(key, follow, actor, owner) from exc
             started = self._save(repository, moved)
             changed = self._moved(repository, follow, moved, owner)
         self._announce_changed(changed)
@@ -1897,6 +1902,26 @@ class FollowService:
         follow = repository.get(key)
         if follow is None or follow.removed_at is not None:
             raise refuse_not_found(key)
+        return follow
+
+    def _own_ask(self, repository: FollowRepository, key: AcquisitionKey, actor: Actor) -> Follow:
+        """The standing follow or request the key names, the actor among its requesters: no right stands for that.
+
+        Args:
+            repository: The repository.
+            key: The key.
+            actor: Who acts on its own ask.
+
+        Returns:
+            The follow.
+
+        Raises:
+            AppNotFound: ``acquisition.not_found`` when none stands under the key, or none the actor may see.
+            AppForbidden: ``acquisition.not_requester`` when the actor sees it and did not ask for it.
+        """
+        follow, owner = self._standing(repository, key), self._owner()
+        if not self._requests(follow, actor, owner):
+            raise refuse_not_own(key, follow, actor, owner)
         return follow
 
     @staticmethod

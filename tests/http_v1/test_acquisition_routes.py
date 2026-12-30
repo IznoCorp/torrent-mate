@@ -1125,8 +1125,8 @@ def test_the_read_only_instance_refuses_every_write_even_to_an_admin(
 def test_an_act_on_a_follow_the_caller_did_not_ask_for_is_refused(
     v1_client: ClientFactory, method: str, suffix: str, body: dict[str, Any] | None
 ) -> None:
-    """Own-scoped: 403 ``acquisition.not_requester`` naming the follow, and the follow is untouched."""
-    owner, stranger = v1_client(), v1_client(rights=MEMBER_WITH_QUALITY)
+    """Own-scoped, on a follow it sees: 403 ``acquisition.not_requester``, and the follow is untouched."""
+    owner, stranger = v1_client(), v1_client(rights=MEMBER_WITH_QUALITY | {Right.ACQUISITION_SEE_OTHERS})
     _follow(owner)
 
     response = stranger.request(method, f"/acquisition/followed/{SILO_KEY}{suffix}", json=body)

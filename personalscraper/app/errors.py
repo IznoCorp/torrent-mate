@@ -104,6 +104,7 @@ class RefusalCode(StrEnum):
     ACQUISITION_NOT_REQUESTER = "acquisition.not_requester"
     ACQUISITION_FOLLOW_SHARED = "acquisition.follow_shared"
     ACQUISITION_RELEASE_UNAVAILABLE = "acquisition.release_unavailable"
+    ACQUISITION_RELEASE_CHOSEN = "acquisition.release_chosen"
     ACQUISITION_SEASON_UNKNOWN = "acquisition.season_unknown"
     ACQUISITION_NOTHING_SOUGHT = "acquisition.nothing_sought"
     ACQUISITION_CLIENT_SILENT = "acquisition.client_silent"

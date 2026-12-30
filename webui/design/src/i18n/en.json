@@ -1768,6 +1768,7 @@
         "follow_not_active": "the follow is no longer active",
         "release_gone": "the release chosen is no longer offered",
         "release_not_taken": "the release chosen was not taken",
+        "release_already_chosen": "another release had already been chosen",
         "torrent_category_missing": "the torrent client has no category for the downloads",
         "torrent_category_misplaced": "the downloads' category files in the wrong place",
         "torrent_client_unread": "the torrent client did not answer",
@@ -2023,6 +2024,7 @@
         "follow_not_active": "This follow no longer exists or is no longer active: nothing was searched for it.",
         "release_gone": "The release chosen is no longer offered by its tracker: nothing was added, and no other was taken in its place.",
         "release_not_taken": "The release chosen was not taken: nothing was added, and no other was taken in its place.",
+        "release_already_chosen": "Another release has just been chosen for this same title: this one was not taken, and nothing else is downloaded.",
         "torrent_category_missing": "The category “{{category}}” does not exist in the torrent client: nothing was downloaded. Create it in the client, then run this again.",
         "torrent_category_misplaced": "The category “{{category}}” files its downloads outside this environment's folder: nothing was downloaded. Correct its location in the torrent client, then run this again.",
         "torrent_client_unread": "The torrent client did not answer: nothing was downloaded. Run this again once it answers.",
@@ -5436,7 +5438,8 @@
       "restored": "“{{title}}” is suggested again."
     },
     "releases": {
-      "taken": "“{{quality}}” chosen for “{{title}}” — follow it in the “In progress” tab."
+      "taken": "“{{quality}}” chosen for “{{title}}” — follow it in the “In progress” tab.",
+      "notTaken": "“{{title}}” — {{why}}"
     },
     "secret": {
       "replaceDone": "Key replaced.",
@@ -6060,10 +6063,11 @@
       "correction_refused": "This file cannot be renamed so: nothing changed."
     },
     "acquisition": {
-      "not_found": "This acquisition is unknown: nothing is followed or requested under this identifier, and the library does not hold it.",
+      "not_found": "This acquisition is unknown: no follow and no request you can see bears this identifier.",
       "not_requester": "This acquisition is not yours: only those who asked for it set it.",
       "follow_shared": "Other accounts follow this title too: each one pauses it for itself.",
       "release_unavailable": "This release cannot be grabbed now: it is still being searched or grabbed, or already done.",
+      "release_chosen": "A release has just been chosen for “{{title}}”: it is being fetched. Yours was not requested.",
       "season_unknown": "The episode list of this show is not known yet. Its season cannot be asked for now.",
       "nothing_sought": "Nothing waits on a search for this title: no search was started.",
       "client_silent": "qBittorrent does not answer: there is no telling whether its download is still awaited. Nothing has changed, try again in a moment.",

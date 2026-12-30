@@ -522,6 +522,8 @@ export function acquisitionRoutes(): MockRoute[] {
       cadence: SEARCH_CADENCE,
       nextSearch: null,
       runState: searchRunState(request.query.get("runUid")),
+      // THE LAYER HOLDS NO RUNNER: no run of its own ever fails.
+      runError: null,
     })),
     // THE VEILLE IS A RUN, and the 202 names it. Its figures are read from the
     // run once it has ended — an answer carrying them at once would be a lie

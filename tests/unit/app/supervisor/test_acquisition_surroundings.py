@@ -28,7 +28,7 @@ from personalscraper.acquire.detect import (
     DetectStatus,
     DetectSummary,
 )
-from personalscraper.acquire.domain import FollowedSeries
+from personalscraper.acquire.domain import FollowedSeries, WantedItem, WantedStatus
 from personalscraper.acquire.reconcile import ReconcileSummary
 from personalscraper.acquire.service import RunSummary
 from personalscraper.acquire.store import build_acquire_store
@@ -712,6 +712,7 @@ class TestAFollowLeftWhileItsRequestWaited:
         leave: Callable[[AcquireStore, int], None],
         release: str | None = None,
         unknown: bool = False,
+        row_status: WantedStatus | None = None,
     ) -> tuple[int, dict[str, Any], list[dict[str, Any]]]:
         """Follow a show, ask a pass of it, let it leave, then run the pass.
 
@@ -724,6 +725,8 @@ class TestAFollowLeftWhileItsRequestWaited:
             leave: What happens to the follow before the pass runs.
             release: The release named, for a grab.
             unknown: Whether the job names a follow that never existed.
+            row_status: Where the wanted row the release was picked on stands when the pass runs; ``None`` for a
+                job that names no row.
 
         Returns:
             The exit code, the run's row and what the worker logged at warning or above.
@@ -738,7 +741,21 @@ class TestAFollowLeftWhileItsRequestWaited:
             follow = acquire.follow.add(
                 FollowedSeries(media_ref=MediaRef(tvdb_id=5000001), title="Autumn Quarry", added_at=1, kind="show")
             )
-            job = AcquisitionJob(kind_asked, followed_id=follow + 40 if unknown else follow, release=release)
+            wanted_id = None
+            if row_status is not None:
+                ref = MediaRef(tvdb_id=5000001)
+                picked = WantedItem(
+                    media_ref=ref,
+                    kind="episode",
+                    status=row_status,
+                    enqueued_at=1,
+                    followed_id=follow,
+                    season=1,
+                    episode=1,
+                )
+                wanted_id = acquire.wanted.add(picked)
+            target = follow + 40 if unknown else follow
+            job = AcquisitionJob(kind_asked, followed_id=target, release=release, wanted_id=wanted_id)
             request = _running(app, job)
             leave(acquire, follow)
             with logged_events() as events, _opened(config, job, [], context=context) as engine:
@@ -803,6 +820,39 @@ class TestAFollowLeftWhileItsRequestWaited:
         )
 
         assert (code, row["error_code"]) == (worker.FAILED_EXIT, "release_not_taken")
+
+    @pytest.mark.parametrize(
+        ("status", "said"),
+        [
+            ("grabbed", "release_already_chosen"),
+            ("absorbed", "release_already_chosen"),
+            ("done", "release_already_chosen"),
+            ("available", "release_not_taken"),
+        ],
+    )
+    def test_a_release_picked_after_another_was_taken_says_so(
+        self,
+        store: AppStore,
+        test_config: Config,
+        tmp_path: Path,
+        logged_events: LoggedEvents,
+        status: WantedStatus,
+        said: str,
+    ) -> None:
+        """Another pick, or the engine, took one first: the run says that, and it is no error to look into."""
+        code, row, alerts = self._ran(
+            store,
+            test_config,
+            tmp_path,
+            logged_events,
+            kind_asked=JobKind.GRAB,
+            leave=lambda *_: None,
+            release=self._RELEASE,
+            row_status=status,
+        )
+
+        assert (code, row["error_code"]) == (worker.FAILED_EXIT, said)
+        assert ("worker.acquisition_release_not_taken" in [one["event"] for one in alerts]) is (status == "available")
 
     def test_a_follow_that_never_existed_stays_an_error(
         self, store: AppStore, test_config: Config, tmp_path: Path, logged_events: LoggedEvents

@@ -107,7 +107,7 @@ def search_for_follow(
 
     Raises:
         AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.
-        AppNotFound: ``acquisition.not_found`` when nothing stands under the key.
+        AppNotFound: ``acquisition.not_found`` when nothing the caller may see stands under the key.
         AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.
     """
     uid = app_services.acquisition.triggers.search(signed_in, AcquisitionKey.parse(followed_id))
@@ -140,9 +140,10 @@ def grab_for_follow(
 
     Raises:
         AppBadRequest: ``request.invalid`` naming ``followedId`` or ``releaseId``.
-        AppNotFound: ``acquisition.not_found`` when nothing stands under the key.
+        AppNotFound: ``acquisition.not_found`` when nothing the caller may see stands under the key.
         AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.
-        AppConflict: ``acquisition.release_unavailable`` when the picked release's row cannot take it.
+        AppConflict: ``acquisition.release_unavailable`` when the picked release's row cannot take it;
+            ``acquisition.release_chosen`` when a release was picked for it an instant before.
     """
     release_id = None if body is None else body.release_id
     uid = app_services.acquisition.triggers.grab(signed_in, AcquisitionKey.parse(followed_id), release_id)
@@ -180,7 +181,8 @@ def grab_season_for_follow(
 
     Raises:
         AppBadRequest: ``request.invalid`` naming ``followedId`` or ``season``.
-        AppNotFound: ``acquisition.not_found`` when no follow, request or owned show answers the key.
+        AppNotFound: ``acquisition.not_found`` when no follow the caller may see, request or owned show answers
+            the key.
         AppForbidden: ``acquisition.not_requester`` on a follow that is not the caller's.
         AppConflict: ``follow.ambiguous`` when two rows hold the key; ``acquisition.season_unknown``
             on a one-off request of a show whose episode list is not known yet.

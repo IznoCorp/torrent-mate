@@ -42,6 +42,7 @@ from personalscraper.app.services import (
     TunnelServices,
 )
 from personalscraper.app.store.store import build_app_store
+from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import Lane
 from personalscraper.app.supervisor.requesters import AcquireRequesters
 from personalscraper.app.supervisor.service import RunService
@@ -54,6 +55,7 @@ from personalscraper.config import env_file_path
 from personalscraper.core.app_context import AppContext
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.ownership import UnconfiguredOwnershipChecker
+from personalscraper.core.run_history_port import RunErrorCode, RunHistoryUnavailable
 from personalscraper.core.sqlite import SqliteSchemaNewerError
 from personalscraper.logger import get_logger
 from personalscraper.verify.config_home import check_config_home
@@ -1022,6 +1024,29 @@ class _PerCallTrackerHealth:
         return call
 
 
+def _failure_of_run(app_db: Path, uid: RunUid) -> RunErrorCode | None:
+    """Why a settled run did not do what it was asked, as its history says.
+
+    Args:
+        app_db: The application store.
+        uid: The run.
+
+    Returns:
+        The code; ``None`` for a run that failed with none, and for a history that cannot be read (logged): the
+        page that asked then goes on without it.
+    """
+    from personalscraper.app.history.reads import error_code_of  # noqa: PLC0415 — the history loads on first use
+    from personalscraper.app.history.run_reader import RunHistoryIndex  # noqa: PLC0415 — idem
+
+    try:
+        with RunHistoryIndex(app_db).reader() as reader:
+            row = reader.run(uid)
+    except RunHistoryUnavailable:
+        log.warning("app.acquisition.run_failure_unread", uid=uid, exc_info=True)
+        return None
+    return None if row is None else error_code_of(row.error_code)
+
+
 def _build_levers(config: Config, app_store: AppStore, event_bus: EventBus) -> PipelineLevers:
     """Build the pipeline's levers (K4b P21), inert: the run history is opened only to read the last run.
 
@@ -1714,6 +1739,7 @@ def _build_acquisition_services(
             runs=runs,
             owner=owner,
             schedules=schedules,
+            failure_of=partial(_failure_of_run, config.app_db_path),
         ),
         rules=FollowRules(
             open_store=open_store,

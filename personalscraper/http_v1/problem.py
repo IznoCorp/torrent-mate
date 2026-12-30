@@ -102,6 +102,7 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.ACQUISITION_NOT_REQUESTER: "The signed-in account did not ask for this acquisition.",
     RefusalCode.ACQUISITION_FOLLOW_SHARED: "Other accounts asked for this follow too: each pauses it for itself.",
     RefusalCode.ACQUISITION_RELEASE_UNAVAILABLE: "The picked release's row cannot take it now.",
+    RefusalCode.ACQUISITION_RELEASE_CHOSEN: "A release was just chosen for this acquisition.",
     RefusalCode.ACQUISITION_SEASON_UNKNOWN: "The episode list of that show is not known yet.",
     RefusalCode.ACQUISITION_NOTHING_SOUGHT: "No ask of this follow waits on a search.",
     RefusalCode.ACQUISITION_CLIENT_SILENT: "The torrent client says nothing of the removed follow's download.",

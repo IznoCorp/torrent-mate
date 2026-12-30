@@ -273,6 +273,23 @@ class QueueRepository:
         return None if row is None else _request(row)
 
     @serialised
+    def open_picks(self, wanted_id: int) -> tuple[RunRequest, ...]:
+        """The requests by which a person picked a release for a wanted row, still queued or running.
+
+        Args:
+            wanted_id: The row of ``acquire.db``.
+
+        Returns:
+            Them, oldest ask first.
+        """
+        rows = self._conn.execute(
+            f"SELECT {_COLUMNS} FROM run_request WHERE kind = ? AND state IN (?, ?)"  # noqa: S608 — fixed columns
+            f" AND json_extract(options_json, '$.wanted_id') = ? {_FIFO}",
+            (RunKind.ACQUISITION.value, RequestState.QUEUED.value, RequestState.RUNNING.value, wanted_id),
+        ).fetchall()
+        return tuple(_request(row) for row in rows)
+
+    @serialised
     def picker_of(self, wanted_id: int) -> str | None:
         """The account that last picked a release for a wanted row by hand.
 

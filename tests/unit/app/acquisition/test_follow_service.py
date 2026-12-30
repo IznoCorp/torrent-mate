@@ -69,6 +69,7 @@ from tests.unit.app.acquisition.follow_world import (
     NOW,
     OWNER,
     READ_ONLY,
+    SEER,
     SYSTEM,
     TODAY,
     FollowWorld,
@@ -228,7 +229,7 @@ class TestRequesters:
         row = _create(world, ALICE)
 
         with pytest.raises(AppForbidden) as refused:
-            world.follows.remove(actor(BOB), SHOW)
+            world.follows.remove(actor(BOB, role=SEER), SHOW)
 
         assert _code(refused) is RefusalCode.ACQUISITION_NOT_REQUESTER
         assert set(world.requesters(row)) == {ALICE}
@@ -281,7 +282,7 @@ class TestSettings:
         row = _create(world, ALICE)
 
         with pytest.raises(AppForbidden) as refused:
-            world.follows.set_profile(actor(BOB), SHOW, ChosenProfile(floor=QualityFloor.P2160))
+            world.follows.set_profile(actor(BOB, role=SEER), SHOW, ChosenProfile(floor=QualityFloor.P2160))
 
         assert _code(refused) is RefusalCode.ACQUISITION_NOT_REQUESTER
         assert world.profile_floor(row) is None
@@ -1040,7 +1041,7 @@ class TestGenericPauseRefusals:
         _create(world, DAVE)
 
         with pytest.raises(AppForbidden) as refused:
-            world.follows.set_status(actor(BOB), SHOW, "disabled")
+            world.follows.set_status(actor(BOB, role=SEER), SHOW, "disabled")
 
         assert _code(refused) is RefusalCode.ACQUISITION_NOT_REQUESTER
         assert world.row(row).active is True
@@ -1080,11 +1081,13 @@ class TestReassign:
         assert world.requesters(row) == {BOB: ("request", None, False)}
 
     def test_a_source_that_did_not_ask_is_not_requester(self, world: FollowWorld) -> None:
-        """Bob asked nothing: moving his ask is ``acquisition.not_requester``."""
+        """Bob asked nothing: moving his ask is ``acquisition.not_requester``, said to who sees the follow."""
+        erin = actor(ERIN)
+        seeing = dataclasses.replace(erin, role_rights=erin.role_rights | {Right.ACQUISITION_SEE_OTHERS})
         row = _create(world, ALICE)
 
         with pytest.raises(AppForbidden) as refused:
-            world.follows.reassign(actor(ERIN), "follow", SHOW, BOB, DAVE)
+            world.follows.reassign(seeing, "follow", SHOW, BOB, DAVE)
 
         assert _code(refused) is RefusalCode.ACQUISITION_NOT_REQUESTER
         assert set(world.requesters(row)) == {ALICE}

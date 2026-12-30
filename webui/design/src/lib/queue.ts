@@ -896,12 +896,12 @@ export function installQueueActions(queryClient: QueryClient): void {
     //
     // BY THE IDS THE ACT CARRIED, never a title: the follow's key addresses the grab and the card's
     // acquisition id takes that one card out of the queue — a title would take every card of its name.
-    take: (target, releaseId) => {
+    take: (target, releaseId, accepted) => {
       const scenario = scenarioNow();
       const held = takeOutOfQueue(queryClient, scenario, ofAcquisition(target.acquisitionId));
       return (target.followKey === ""
         ? Promise.reject(new Error("no follow key names that card"))
-        : send(
+        : send<{ runUid: string | null }>(
             "POST",
             `/api/v1/acquisition/followed/${followSegment(target.followKey)}/grab`,
             releaseId === undefined ? undefined : { releaseId },
@@ -923,6 +923,7 @@ export function installQueueActions(queryClient: QueryClient): void {
               sayWriteHeld();
               return "held";
             }
+            if (outcome?.runUid != null) accepted?.(outcome.runUid);
             // BOTH KEYS, because `takeOutOfQueue` writes to both. Invalidating
             // only the queue left staging holding the optimistic removal — the
             // asymmetry `ADDRESSES_THAT_MOVE_TOGETHER` names, present in the
@@ -972,8 +973,8 @@ declare global {
       ) => () => boolean;
       /** Sets a folder aside, and answers what came of it; null at once where no list holds the folder. */
       leave: (title: string, carried?: Subject) => Promise<LeaveOutcome> | null;
-      /** Takes, and answers what came of it: « taken » is the caller's to say, the two others are said here. */
-      take: (target: TakeTarget, releaseId?: string) => Promise<TakeOutcome>;
+      /** Takes, and answers what came of it: « taken » is the caller's to say, the two others are said here. `accepted` is given the run that takes it. */
+      take: (target: TakeTarget, releaseId?: string, accepted?: (runUid: string) => void) => Promise<TakeOutcome>;
     };
   }
 }

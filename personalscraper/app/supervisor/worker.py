@@ -484,6 +484,20 @@ def _follow_left(store: AcquireStore, followed_id: int) -> bool:
     return follow is not None and not follow.active
 
 
+def _row_taken(store: AcquireStore, wanted_id: int) -> bool:
+    """Whether a release was taken for a wanted row: its torrent is on its way, or its medium filed.
+
+    Args:
+        store: The open acquire store.
+        wanted_id: The row.
+
+    Returns:
+        ``True`` for a row taken, by itself or with the season that covers it.
+    """
+    row = store.wanted.get(wanted_id)
+    return row is not None and row.status in ("grabbed", "absorbed", "done")
+
+
 def _announce_progress(bus: EventBus, uid: RunUid) -> None:
     """Announce that a running check's figures moved.
 
@@ -632,6 +646,7 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
                 follows_of=partial(_follows_of, acquire.store),
                 progressed=partial(_announce_progress, context.event_bus),
                 follow_left=partial(_follow_left, acquire.store),
+                row_taken=partial(_row_taken, acquire.store),
                 follows_ended=partial(push_follows_ended, config, settings),
             )
 
