@@ -83,7 +83,7 @@ class StepReasonCode(StrEnum):
     CLEAN_EXTRACT_NO_VIDEO = "step.clean.extract_no_video"  # name
     CLEAN_EXTRACT_INCOMPLETE = "step.clean.extract_incomplete"  # name, files: listed, missing or cut short
     CLEAN_EXTRACT_RENAMED = "step.clean.extract_renamed"  # name, file: its videos under their new names
-    CLEAN_EXTRACT_PARTLY = "step.clean.extract_partly"  # name, out: brought out; file: its videos named otherwise
+    CLEAN_EXTRACT_PARTLY = "step.clean.extract_partly"  # name, out: brought out, file: its videos named otherwise
     CLEAN_SAMPLE_STRIPPED = "step.clean.sample_stripped"  # path
     CLEAN_WOULD_STRIP_SAMPLE = "step.clean.would_strip_sample"  # path
     CLEAN_SAMPLE_STRIP_FAILED = "step.clean.sample_strip_failed"  # path, errorClass
