@@ -552,7 +552,7 @@ def test_what_waits_on_the_index_and_its_files_are_counted(config: Config, store
         (fact_id, facts[fact_id].count, facts[fact_id].state) for fact_id in ("repair_queue", "outbox", "soft_deleted")
     ] == [
         ("repair_queue", 2, "to_clean"),
-        ("outbox", 1, "to_clean"),
+        ("outbox", 1, None),  # the index's next write propagates it: nobody has anything to do
         # No act takes them out: a figure, not something to do.
         ("soft_deleted", 2, None),
     ]

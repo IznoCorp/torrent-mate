@@ -1081,9 +1081,14 @@ class SystemReads:
             facts.append(IndexFact("last_scan", state=state, parts=counted, at=scan.started_at, mode=scan.mode))
         facts += [
             _counted("repair_queue", figures.repair_pending),
+            # A FIGURE, NOT AN ANOMALY: the index's next write propagates it, and no act does.
             # SINCE WHEN A WRITE WAITS (preprod reading): a count alone said « 1 en attente » of a write
             # published three days before as of one published a second ago.
-            replace(_counted("outbox", figures.outbox_pending), at=figures.outbox_oldest_at),
+            replace(
+                _counted("outbox", figures.outbox_pending),
+                state=None if figures.outbox_pending else IndexState.NONE,
+                at=figures.outbox_oldest_at,
+            ),
             _counted(
                 "nfo",
                 figures.nfo_invalid + figures.nfo_missing,

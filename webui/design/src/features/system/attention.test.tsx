@@ -77,6 +77,38 @@ describe("the first block of Système", () => {
     expect(systemBadge()).toBe(1);
   });
 
+  // EVERY STATE THE CONTRACT GIVES A DISK, and whether somebody has something to do about it.
+  it.each([
+    ["room", 0], // it takes media
+    ["nearly_full", 1], // the engine files nothing more on it: room is to be made
+    ["offline", 1], // nothing of it can be read nor filed: it is to be plugged back; mounted again, it leaves
+  ] as const)("counts a disk that is %s as %i", (state, count) => {
+    const html = drawn({ ...FINE, "/api/v1/maintenance/disks": [{ id: "medias1", state, freeBytes: null, totalBytes: null, floorBytes: 1 }] });
+    expect(systemBadge()).toBe(count);
+    expect(html.includes('data-system-section="disks"')).toBe(count === 1);
+  });
+
+  // EVERY STATE THE CONTRACT GIVES A FIGURE OF THE INDEX, and whether somebody has something to do about it.
+  it.each([
+    ["last_scan", "succeeded", null, 0],
+    ["last_scan", null, null, 0], // it runs, within its hour: a restart's own scan is here
+    ["last_scan", "late", null, 1], // past its hour, or cut short: nothing ends it but a look at it, or another scan
+    ["last_scan", "failed", null, 1], // the index is what it was before it: its cause is to be read
+    ["last_scan", "frozen", null, 1], // the guard waits for a person to check the disk and confirm
+    ["nfo", "none", 0, 0],
+    ["nfo", "to_clean", 2, 1],
+    ["unidentified", "to_clean", 4, 1],
+    ["repair_queue", "to_clean", 1, 1], // no scheduled job empties it
+    ["outbox", null, 3, 0], // the index's next write propagates them by itself
+    ["soft_deleted", null, 5, 0], // a figure: no act takes them out
+    ["without_french", null, 5, 0], // a figure, too
+    ["items", null, 9, 0],
+  ] as const)("counts the index's %s, state %s, as it asks for somebody", (id, state, figure, count) => {
+    const html = drawn({ ...FINE, "/api/v1/maintenance/index-health": [{ id, state, count: figure, parts: null, at: null, mode: null }] });
+    expect(systemBadge()).toBe(count);
+    expect(html.includes('data-system-section="index"')).toBe(count === 1);
+  });
+
   it("counts nothing for a component whose state is not known yet", () => {
     drawn({ ...FINE, "/api/v1/system/services": [{ id: "web", state: "unknown", since: null, checkedAt: null }] });
     expect(systemBadge()).toBe(0);

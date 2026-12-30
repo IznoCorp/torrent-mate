@@ -603,10 +603,11 @@ describe("what the preprod reading asked of the system page's rows", () => {
   // The outbox's pill was the generic « à nettoyer » beside « 1 écriture à propager », with no act named: nothing
   // cleans it, the index's next write propagates it.
   it("says pending writes wait, and what propagates them, never « à nettoyer »", () => {
-    const row = indexRow({ id: "outbox", count: 1, state: "to_clean", parts: null, at: null, mode: null });
+    const row = indexRow({ id: "outbox", count: 1, state: null, parts: null, at: null, mode: null });
     expect(row.value).toBe(i18next.t("screens.system.outboxWaiting"));
     expect(row.value).not.toBe(i18next.t("states.to_clean"));
-    expect(row.tone).toBe("warning");
+    // PROPAGATED BY ITSELF: nobody has anything to do about it, so it is drawn as a figure and not as a warning.
+    expect(row.tone).toBe("info");
     expect(row.secondaryLine).toContain("1 écriture à propager"); // french-ok: the rendered words
     expect(row.secondaryLine).toContain(i18next.t("screens.system.outboxPropagatedBy"));
     // THE OTHER FIGURES KEEP THEIR WORD.
@@ -618,10 +619,10 @@ describe("what the preprod reading asked of the system page's rows", () => {
   // propager » as of a write published a second ago. The contract now serves when the oldest was published.
   it("says since when the oldest pending write waits", () => {
     const published = Date.UTC(2031, 0, 5, 10, 30) / 1000;
-    const row = indexRow({ id: "outbox", count: 1, state: "to_clean", parts: null, at: published, mode: null });
+    const row = indexRow({ id: "outbox", count: 1, state: null, parts: null, at: published, mode: null });
     expect(row.secondaryLine).toContain(i18next.t("screens.system.outboxOldest", { moment: momentOf(published) }));
     // NO MOMENT SERVED, NONE SAID: the line keeps its two parts.
-    const unsaid = indexRow({ id: "outbox", count: 1, state: "to_clean", parts: null, at: null, mode: null });
+    const unsaid = indexRow({ id: "outbox", count: 1, state: null, parts: null, at: null, mode: null });
     expect(unsaid.secondaryLine).not.toContain("depuis"); // french-ok: the rendered words
   });
 

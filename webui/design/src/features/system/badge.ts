@@ -41,8 +41,7 @@ const INDEX_KEY = ["/api/v1/maintenance/index-health"];
 
 // The contract's tone for a fact that is wrong, and its sweep status for « not
 // counted yet ».
-const ALERT = "alert";
-const WARNING = "warning";
+const WRONG_TONES: readonly (string | undefined)[] = ["alert", "warning"];
 const SWEEP_PENDING = "pending";
 
 /** One thing the badge counts: the section of the page it stands in, none where Maintenance draws it, and its row. */
@@ -78,7 +77,7 @@ export function systemAttention(): Attention[] {
    * badge dropped when the disks or the index could not be read. What its last
    * answer held is not counted over it, since the page does not draw it.
    */
-  const add = <One extends Fact>(key: string[], section: string, tone: string, row: (fact: One) => FactRow,
+  const add = <One extends Fact>(key: string[], section: string, row: (fact: One) => FactRow,
     replayed: (facts: One[]) => One[] = (facts) => facts) => {
     if (sharedQueryClient?.getQueryState(key)?.status === "error") {
       said.push({ section, row: () => ({ ...unavailableRow(section), label: i18next.t(`screens.system.${section}`) }) });
@@ -86,16 +85,17 @@ export function systemAttention(): Attention[] {
     }
     const answer = sharedQueryClient?.getQueryData<unknown>(key);
     for (const fact of replayed(Array.isArray(answer) ? (answer as One[]) : [])) {
-      if (factTone(fact) === tone) said.push({ section, row: () => row(fact) });
+      if (WRONG_TONES.includes(factTone(fact))) said.push({ section, row: () => row(fact) });
     }
   };
-  add<Schemas["ServiceFact"]>(SERVICES_KEY, "services", ALERT, serviceRow,
+  add<Schemas["ServiceFact"]>(SERVICES_KEY, "services", serviceRow,
     (services) => (store.read().state.fault === true ? servicesDown(services) : services));
-  // A DISK NEARLY FULL AND AN INDEX ANOMALY COUNT TOO (L24, OPEN 2 = A), each
-  // read on the fact's own tone, never on its words.
-  add<Schemas["DiskFact"]>(DISKS_KEY, "disks", WARNING, diskRow);
-  add<Schemas["IndexFact"]>(INDEX_KEY, "index", WARNING, indexRow);
-  add<Schemas["DependencyFact"]>(DEPENDENCIES_KEY, "dependencies", ALERT, dependencyRow);
+  // WHAT THE PAGE DRAWS AS WRONG COUNTS, in the warning tone as in the alert one: a disk away weighs more than one
+  // nearly full, and only the second was counted. Read on the fact's own tone, never on its words: a state that mends
+  // itself, or is not known yet, is given another one where it is drawn (`state-words.ts`).
+  add<Schemas["DiskFact"]>(DISKS_KEY, "disks", diskRow);
+  add<Schemas["IndexFact"]>(INDEX_KEY, "index", indexRow);
+  add<Schemas["DependencyFact"]>(DEPENDENCIES_KEY, "dependencies", dependencyRow);
   // A PLEX THAT SHOWS NOTHING OF A CATEGORY has its own row on the page, and counts as one.
   if (sharedQueryClient?.getQueryState(DEPENDENCIES_KEY)?.status !== "error") {
     const answer = sharedQueryClient?.getQueryData<unknown>(DEPENDENCIES_KEY);
