@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -36,7 +37,7 @@ from personalscraper.app.supervisor.model import (
     WaitReason,
 )
 from personalscraper.app.supervisor.service import RunService
-from personalscraper.app.supervisor.supervisor import MAX_WORKER_START_ATTEMPTS, Supervisor
+from personalscraper.app.supervisor.supervisor import FAILED_START_PATIENCE_S, FAILED_START_WAITS_S, Supervisor
 from personalscraper.app.tunnels.blocks import step_reason_kept
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.service import TunnelService
@@ -641,7 +642,7 @@ class TestATunnelWorkerThatEnds:
 
 
 class TestATunnelWorkerThatNeverStarts:
-    """A worker that ends by itself before its work: tried again a few times, then said, never a queue left for good."""
+    """A worker that ends by itself before its work: tried again for an hour, then said, never a queue left for good."""
 
     @staticmethod
     def _queued(store: AppStore) -> None:
@@ -655,7 +656,7 @@ class TestATunnelWorkerThatNeverStarts:
     @pytest.mark.parametrize(
         ("code", "said"), [(1, StepReasonCode.NOT_STARTED), (SETTINGS_EXIT, StepReasonCode.SETTINGS_UNREAD)]
     )
-    def test_it_is_started_again_a_few_times_then_blocked_with_its_reason(
+    def test_it_is_started_again_for_an_hour_then_blocked_once_with_its_reason(
         self,
         store: AppStore,
         tunnels_on: Config,
@@ -664,18 +665,23 @@ class TestATunnelWorkerThatNeverStarts:
         code: int,
         said: StepReasonCode,
     ) -> None:
-        """Bounded, whatever the ticks after; the tunnel then waits for a hand on the step it was due to run."""
+        """Each try waits longer than the last; the tunnel then waits for a hand on the step it was due to run."""
         self._queued(store)
         uid = _ask_tunnel(store, clock, "tunnel-0")
         supervisor = _supervisor(store, tunnels_on, launcher, clock)
 
-        for _ in range(3 * MAX_WORKER_START_ATTEMPTS):
+        began, tries = clock.now, []
+        while clock.now < began + 2 * FAILED_START_PATIENCE_S:
             supervisor.tick_admission()
             if _state(store, uid)[0] is RequestState.RUNNING:
+                tries.append(clock.now)
                 launcher.exit(uid, code)
+            clock.now += 2
 
         tunnel = store.tunnels.get(TunnelId("tunnel-0"))
-        assert launcher.started == [uid] * MAX_WORKER_START_ATTEMPTS
+        waits = [after - before for before, after in pairwise(tries)]
+        assert waits == sorted(waits) and waits[-1] <= FAILED_START_WAITS_S[1] + 2 and len(tries) < 30
+        assert FAILED_START_PATIENCE_S <= tries[-1] - began <= FAILED_START_PATIENCE_S + FAILED_START_WAITS_S[1] + 2
         assert _state(store, uid)[:2] == (RequestState.SETTLED, Settlement.ERROR)
         assert tunnel is not None and tunnel.state is TunnelState.BLOCKED
         assert tunnel.block_reason is BlockReason.STEP_ERROR and tunnel.failed_step is Rung.INGEST
@@ -692,6 +698,9 @@ class TestATunnelWorkerThatNeverStarts:
         supervisor.tick_admission()
         launcher.exit(uid, SETTINGS_EXIT)
         supervisor.tick_admission()
+        assert _state(store, uid) == (RequestState.QUEUED, None, WaitReason.WORKER_START_FAILED)
+        clock.now += 4
+        supervisor.tick_admission()
         assert launcher.started == [uid, uid]
         _tunnel_on(store, "tunnel-0", TunnelState.DONE)
         launcher.exit(uid, 0)
@@ -699,6 +708,42 @@ class TestATunnelWorkerThatNeverStarts:
         supervisor.tick_admission()
 
         assert _state(store, uid)[:2] == (RequestState.SETTLED, Settlement.SUCCESS)
+
+    def test_one_waiting_for_its_next_try_lets_the_others_in(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """It takes no place in the lane, whose room is full of the others'."""
+        self._queued(store)
+        uid = _ask_tunnel(store, clock, "tunnel-0")
+        supervisor = _supervisor(store, tunnels_on, launcher, clock)
+        supervisor.tick_admission()
+        launcher.exit(uid, SETTINGS_EXIT)
+        other = _ask_tunnel(store, clock, "tunnel-c")
+
+        supervisor.tick_admission()
+
+        assert launcher.started == [uid, other]
+
+    def test_one_left_queued_with_no_request_is_asked_again_once(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """An earlier version settled its request over it. One that ended, or that a request will run, is left alone."""
+        self._queued(store)
+        left = _ask_tunnel(store, clock, "tunnel-0")
+        request = store.runs.get(left)
+        assert request is not None
+        request.abandon(clock.now)
+        store.runs.save(request)
+        _tunnel_on(store, "tunnel-done", TunnelState.DONE)
+        _tunnel_on(store, "tunnel-asked", TunnelState.QUEUED)
+        _ask_tunnel(store, clock, "tunnel-asked")
+        service = TunnelService(store=store, event_bus=EventBus(), clock=clock)
+
+        assert (service.ask_left_behind(_ADMIN), service.ask_left_behind(_ADMIN)) == (1, 0)
+
+        [asked] = store.runs.open_for_tunnel("tunnel-0")
+        assert (asked.uid != left, asked.state) == (True, RequestState.QUEUED)
+        assert store.runs.open_for_tunnel("tunnel-done") == ()
 
     def test_one_the_system_never_starts_is_said_too(
         self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock

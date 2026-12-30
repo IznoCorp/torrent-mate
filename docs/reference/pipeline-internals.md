@@ -177,8 +177,10 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   (`landed_before`). Killed after the sort's rename, it finds its medium in the category folders by the mark it kept
   before the move (`folder_mark.py`), and the provenance and the ingest's record follow it (`follow_sorted`).
 - **A tunnel's worker that ends before its work** (a settings file cut while it was written: each worker reads them
-  again) is started again, five times at most, then its journey is blocked by hand with the reason
-  (`step.settings_unread`, `step.not_started`).
+  again) is started again, each try waiting longer than the last (five minutes at most), for an hour; then its
+  journey is blocked by hand, once, with the reason
+  (`step.settings_unread`, `step.not_started`). A journey on its way that no request will run, left so by an earlier
+  version, is asked again at the engine's start and at each look of the watcher (`ask_left_behind`).
 - **TV merge (`_tv.merge`).** First the episode conflicts are resolved on the `(season, episode)` key, not the file
   name: a re-scrape can change the title part of a name, and plain rsync would keep two copies of an episode; the
   destination's copy under another name goes to the backup, only when the staged files cover every episode it covers
