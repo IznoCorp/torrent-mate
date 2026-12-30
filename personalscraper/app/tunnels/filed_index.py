@@ -25,6 +25,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 from uuid import uuid4
@@ -43,7 +44,16 @@ if TYPE_CHECKING:
     from personalscraper.core.event_bus import EventBus
     from personalscraper.dispatch._types import DispatchResult
 
-__all__ = ["OVERDUE_S", "owe_again", "owe_written", "overdue", "owing_filings", "settle_filing", "settle_owed"]
+__all__ = [
+    "OVERDUE_S",
+    "owe_again",
+    "owe_written",
+    "overdue",
+    "owing_filings",
+    "settle_filing",
+    "settle_owed",
+    "tell_at_once",
+]
 
 log = get_logger("app.tunnels.filed_index")
 
@@ -182,6 +192,31 @@ def owe_again(config: Config, folder: Path) -> None:
         log.error("tunnel.filing_of_no_disk", folder=str(folder))
         return
     _keep(_new_record(config), _Owed(disk.id, str(folder), PARTS, now, now))
+
+
+def tell_at_once(config: Config, event_bus: EventBus, folder: Path) -> None:
+    """Tell the index a filed folder before its resumed tunnel goes on, and owe the rest (:func:`owe_again`).
+
+    Its arrival is announced: until the supervisor's next cycle, up to a minute, the medium's sheet said that the
+    library did not have it. It never raises: what could not be told is owed as before.
+
+    Args:
+        config: The configuration.
+        event_bus: Where the pages that show the library are told to read it again.
+        folder: The media folder filed into.
+    """
+    owe_again(config, folder)
+    for record, owed in _records_of(config.paths.data_dir, folder):
+        disk = next((one for one in config.disks if one.id == owed.disk), None)
+        if INDEX not in owed.parts or disk is None or not is_mounted(str(disk.path)) or not folder.is_dir():
+            continue
+        try:
+            told = _done(INDEX, partial(_index_folder, config, owed.disk, folder, event_bus), {owed.disk: {folder}})
+        except _IndexHeld:
+            continue
+        if told and record.exists():  # gone, the supervisor told all of it meanwhile
+            left = tuple(part for part in owed.parts if part != INDEX)
+            _keep(record, replace(owed, parts=left) if left else None)
 
 
 def owe_written(config: Config, folders: Iterable[Path]) -> None:
