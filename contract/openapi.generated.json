@@ -13201,7 +13201,7 @@
       },
       "SeasonGrabbed": {
         "additionalProperties": false,
-        "description": "The contract's ``grabSeasonForFollow`` answer, on its 201 and its 200.\n\nAttributes:\n    season: The season asked.\n    absorbed_count: Its aired episodes the library does not hold.\n    queued: The ask is WAITING on the pipeline. Never here: a prime runs in the supervisor's\n        acquisition lane, which takes no pipeline lock.\n    run_uid: That request's uid; ``None`` when none was asked (a season already being recovered\n        that the ask did not turn on, or an ask the supervisor refused).\n    reused: Whether the season was already being recovered (a 200); false on a 201.",
+        "description": "The contract's ``grabSeasonForFollow`` answer, on its 201 and its 200.\n\nAttributes:\n    season: The season asked.\n    absorbed_count: Its aired episodes the library does not hold.\n    queued: The ask is WAITING on the pipeline. Never here: a prime runs in the supervisor's\n        acquisition lane, which takes no pipeline lock.\n    run_uid: That request's uid; ``None`` when none was asked (a season already being recovered\n        that the ask did not turn on, one the library holds whole, or an ask the supervisor refused).\n    reused: Whether the season was already being recovered, its Plex check included (a 200); false on a 201.",
         "properties": {
           "absorbedCount": {
             "title": "Absorbedcount",
