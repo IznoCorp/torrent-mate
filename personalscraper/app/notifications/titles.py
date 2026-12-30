@@ -102,6 +102,7 @@ def _stored_title(
     info_hash: str,
     dispatched_path: str | None,
     corrected: Callable[[], CorrectedMediaRead] | None,
+    titles: OneTitle | None,
 ) -> str | None:
     """Read the title from ``acquire.db``.
 
@@ -110,6 +111,7 @@ def _stored_title(
         info_hash: The torrent's hash.
         dispatched_path: Where the event says the files went, if it says.
         corrected: Gives the read of the torrents that hold another medium than asked; ``None`` knows of none.
+        titles: The library's titles, which a followed medium it holds is said with; ``None`` says the follow's.
 
     Returns:
         The title, ``None`` when nothing names the torrent.
@@ -125,7 +127,8 @@ def _stored_title(
             title = media.identified_title(store, info_hash)
     if title is None and row is not None and row.followed_id is not None:
         followed = store.follow.get(row.followed_id)
-        title = None if followed is None else followed.shown_title
+        if followed is not None:
+            title = followed.shown_title if titles is None else titles.of_follow(followed)
     if title is not None:
         if row is not None and row.season is not None and row.episode is not None:
             return f"{title} S{row.season:02d}E{row.episode:02d}"
@@ -164,6 +167,7 @@ def medium_title(
     *,
     torrent_client: TorrentLister | None = None,
     corrected: Callable[[], CorrectedMediaRead] | None = None,
+    titles: OneTitle | None = None,
 ) -> str | None:
     """Name the medium of a torrent, fail-soft.
 
@@ -174,6 +178,7 @@ def medium_title(
         dispatched_path: Where the event says the files went, if it says.
         torrent_client: The process's torrent client, asked only when ``acquire.db`` names nothing.
         corrected: Gives the read of the torrents that hold another medium than asked; ``None`` knows of none.
+        titles: The library's titles, which a followed medium it holds is said with; ``None`` says the follow's.
 
     Returns:
         The title, ``None`` when nothing names the torrent. When ``acquire.db`` cannot be read, the
@@ -183,7 +188,7 @@ def medium_title(
     try:
         store = open_store()
         try:
-            title = _stored_title(store, lower, dispatched_path, corrected)
+            title = _stored_title(store, lower, dispatched_path, corrected, titles)
         finally:
             store.close()
     except Exception:  # an unreadable store must not cost the push its send

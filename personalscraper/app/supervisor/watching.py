@@ -364,13 +364,14 @@ def _torrent_size_gib(torrent_client: TorrentLister | None, info_hash: str) -> f
     return items[0].size_bytes / _GIB if items else None
 
 
-def _followed_title(store: AcquireStore, row: ProvenanceRow, fallback: str) -> str:
+def _followed_title(store: AcquireStore, row: ProvenanceRow, fallback: str, config: Config) -> str:
     """Name a followed download as the operator follows it: ``Show S03E04``, fail-soft.
 
     Args:
         store: The acquisition store (its ``follow`` sub-store names the follow).
         row: The journey's ``staging_provenance`` row.
         fallback: The name used when the follow cannot be read (the release's name).
+        config: Names the library, whose title is said of a medium it holds.
 
     Returns:
         The follow's title with what the grab holds of it, or *fallback*.
@@ -384,9 +385,11 @@ def _followed_title(store: AcquireStore, row: ProvenanceRow, fallback: str) -> s
         return fallback
     if followed is None:
         return fallback
-    label = _followed_item_label(row)
+    from personalscraper.app.library.one_title import titles_of  # noqa: PLC0415 — read for this alert alone
+
+    title, label = titles_of(config).of_follow(followed), _followed_item_label(row)
     # ``S03E04`` / ``S03`` name a part of the show; a bare kind (``movie``) adds nothing to the title.
-    return f"{followed.shown_title} {label}" if label.startswith("S") else followed.shown_title
+    return f"{title} {label}" if label.startswith("S") else title
 
 
 def _alert_followed_space_deferrals(
@@ -482,7 +485,7 @@ def _alert_followed_space_deferrals(
                     disk_path=ingest_dir,
                     free_bytes=free_bytes,
                     threshold_bytes=int(needed_gib * _GIB),
-                    item=_followed_title(store, row, name),
+                    item=_followed_title(store, row, name, config),
                 )
             )
         except Exception:  # advisory: a subscriber's fault never breaks the watch

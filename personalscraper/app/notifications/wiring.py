@@ -34,7 +34,6 @@ if TYPE_CHECKING:
     from personalscraper.acquire.detect import DetectAction
     from personalscraper.api.notify.fcm import PushMessage
     from personalscraper.api.torrent._contracts import TorrentLister
-    from personalscraper.app.library.one_title import OneTitle
     from personalscraper.app.store.store import AppStore
     from personalscraper.app.trackers.corrected import CorrectedMediaRead
     from personalscraper.conf.models.config import Config
@@ -120,22 +119,6 @@ def _corrected_of(config: Config, store: AppStore) -> CorrectedMediaRead:
     return CorrectedMediaRead(store.tunnels, held_key, identification_under(config.paths.staging_dir))
 
 
-def _library_titles(config: Config) -> OneTitle:
-    """Give the reader of the titles the library says; its index is opened at a push.
-
-    Args:
-        config: The typed configuration; ``config.indexer`` names ``library.db``.
-
-    Returns:
-        The reader; every title reads its fallback where no index is configured.
-    """
-    from personalscraper.app.library.one_title import OneTitle  # noqa: PLC0415 — every command imports this module
-    from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
-
-    index_db = config.indexer.db_path
-    return OneTitle(None if index_db is None else LibraryIndex(index_db))
-
-
 def build_push_relay(
     config: Config,
     store: AppStore,
@@ -157,6 +140,9 @@ def build_push_relay(
     Returns:
         The relay, not yet subscribed.
     """
+    from personalscraper.app.library.one_title import titles_of  # noqa: PLC0415 — every command imports this module
+
+    titles = titles_of(config)
     return PushRelay(
         AppStoreAccounts(store),
         AppStoreSwitches(store),
@@ -166,12 +152,13 @@ def build_push_relay(
             lambda: build_acquire_store(config.acquire),
             torrent_client=torrent_client,
             corrected=partial(_corrected_of, config, store),
+            titles=titles,
         ),
         memory=push_memory_of(config),
         disk_name_of=partial(disk_name, config),
         notices=AppStoreNotices(store, bus=bus),
         asked_by=partial(askers_of, lambda: build_acquire_store(config.acquire)),
-        shown_title=partial(shown_title, _library_titles(config)),
+        shown_title=partial(shown_title, titles),
     )
 
 
