@@ -172,6 +172,20 @@ def is_no_medium(tunnel: Tunnel) -> bool:
     return _stopped_on(tunnel, StepReasonCode.NOT_A_MEDIUM)
 
 
+def waits_for_its_size(tunnel: Tunnel) -> bool:
+    """Whether a tunnel stands blocked on a video cut in the download, which the client may make whole again.
+
+    A person sees it, and may give it up; it also resumes by itself once the sizes agree.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        Whether it does.
+    """
+    return _stopped_on(tunnel, StepReasonCode.INGEST_SIZE_DIFFERS)
+
+
 def is_folder_lost(tunnel: Tunnel) -> bool:
     """Whether a tunnel stands blocked because nothing proves where its folder is (:class:`RungFolderLost`).
 

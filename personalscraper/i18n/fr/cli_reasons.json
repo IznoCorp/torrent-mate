@@ -21,6 +21,7 @@
       "transfer_failed": "{{name}} : transfert échoué",
       "transfer_refused": "{{name}} : transfert refusé sur {{path}}, rien n'a été modifié et la source est conservée",
       "symlink_refused": "{{name}} : non transféré, {{path}} est un lien symbolique : rien n'a été modifié et la source est conservée",
+      "size_differs": "{{name}} : {{file}} n'a pas, sur le disque, la taille que le client de téléchargement lui donne : la vidéo est sans doute coupée. Rien n'a été rangé ni supprimé. Tout reprendra seul dès que la taille sera bonne : vérifiez ce torrent dans le client, ou abandonnez ce parcours.",
       "dest_collision": "{{name}} : une copie différente est déjà dans {{dest}} (première différence : {{path}}), rien n'a été modifié et les fichiers de {{source}} sont conservés",
       "source_left": "{{name}} : déplacé, mais ses fichiers n'ont pas pu être retirés de {{path}} : le torrent reste dans le client",
       "item_failed": "{{name}} : arrivée échouée ({{errorClass}})",
@@ -277,6 +278,11 @@
       },
       "folder_lost": {
         "unknown": "dossier introuvable depuis une étape coupée"
+      },
+      "ingest": {
+        "size_differs": {
+          "unknown": "la vidéo n'a pas sa taille entière sur le disque ; reprend seul quand elle l'aura"
+        }
       },
       "not_a_medium": {
         "unknown": "ni film ni série reconnu, laissé tel quel"

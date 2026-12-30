@@ -21,6 +21,7 @@
       "transfer_failed": "{{name}}: transfer failed",
       "transfer_refused": "{{name}}: transfer refused at {{path}}, nothing was changed and the source is kept",
       "symlink_refused": "{{name}}: not transferred, {{path}} is a symbolic link: nothing was changed and the source is kept",
+      "size_differs": "{{name}}: {{file}} does not have, on the disk, the size the download client gives it: the video is probably cut short. Nothing was filed nor deleted. It goes on by itself once the size is right: check this torrent in the client, or abandon this journey.",
       "dest_collision": "{{name}}: a different copy is already at {{dest}} (first difference: {{path}}), nothing was changed and the files at {{source}} are kept",
       "source_left": "{{name}}: moved, but its files could not be removed from {{path}}: the torrent is kept in the client",
       "item_failed": "{{name}}: arrival failed ({{errorClass}})",
@@ -277,6 +278,11 @@
       },
       "folder_lost": {
         "unknown": "folder not found since a step was cut short"
+      },
+      "ingest": {
+        "size_differs": {
+          "unknown": "the video is not its whole size on the disk; goes on by itself once it is"
+        }
       },
       "not_a_medium": {
         "unknown": "neither a film nor a show, left as it is"

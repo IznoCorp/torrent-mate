@@ -29,7 +29,8 @@ A lifted cause resumes every tunnel it holds, and none another cause holds: each
 moves the block among the tunnel's lifted ones (``tunnel_block``) with its ``resumed_at`` — only
 when the tunnel still holds the very block that was probed (``TunnelService.lift``). A probe
 that fails keeps its blocks; a block whose details name nothing to probe is kept, never resumed
-blind. A block waiting on a judgement (``resumes`` hand) is never probed.
+blind. A block waiting on a judgement (``resumes`` hand) is never probed, save one: a video cut in the
+download, whose size may be right again without anybody.
 
 A block waiting on a judgement about a folder (a decision on the staged folder, a Plex match on the filed one)
 is never run again by itself: when the folder left a mounted volume (a staging purged, a medium deleted from the
@@ -48,6 +49,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Final, Protocol
 
+from personalscraper.app.tunnels.blocks import waits_for_its_size
 from personalscraper.app.tunnels.closures import carries_its_medium, held_folder
 from personalscraper.app.tunnels.model import BlockReason, Resumes, Tunnel, TunnelId
 from personalscraper.logger import get_logger
@@ -154,6 +156,17 @@ class LiftProbes(Protocol):
         """
         ...
 
+    def whole(self, info_hash: str) -> bool:
+        """Say whether the videos of a torrent have on the disk the sizes the client gives them.
+
+        Args:
+            info_hash: The torrent.
+
+        Returns:
+            Whether they do; ``False`` too for a torrent the client does not hold.
+        """
+        ...
+
     def ratio_floor(self, tracker: str | None) -> float | None:
         """Read the ratio floor now in force for a torrent of a tracker (a read of the config, no call out).
 
@@ -255,6 +268,13 @@ class LiftWatch:
             if volume is not None and _probed(BlockReason.CONTENT_MISSING, volume, partial(probes.mounted, volume)):
                 lifted += held
         lifted += _by_ratio(by_reason.get(BlockReason.RATIO_BELOW_THRESHOLD, []), probes)
+        lifted += [
+            one
+            for one in self._tunnels.blocked_by_hand()
+            if one.info_hash is not None
+            and waits_for_its_size(one)
+            and _probed(BlockReason.STEP_ERROR, one.info_hash, partial(probes.whole, one.info_hash)) is True
+        ]
         lifted += _by_room([t for r in _ROOM for t in by_reason.get(r, [])], probes)
         resumed: list[TunnelId] = []
         for tunnel in lifted:

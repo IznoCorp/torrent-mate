@@ -35,7 +35,7 @@ from personalscraper.conf.staging import find_by_file_type, find_ingest_dir, fol
 from personalscraper.config import Settings
 from personalscraper.core.delete_permit import ObligationState, SeedObligationChecker
 from personalscraper.core.event_bus import EventBus, current_run_uid
-from personalscraper.core.media_types import FileType
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, FileType
 from personalscraper.core.provenance_port import StagingProvenanceWriter
 from personalscraper.core.source_absent import every_content_missing
 from personalscraper.ingest.outcome import DeferralReason, IngestOutcome, OutcomeKind
@@ -1209,6 +1209,47 @@ def _ingest_path_of(provenance: object | None, info_hash: str) -> str | None:
     return said if isinstance(said, str) else None
 
 
+def cut_video(client: object, info_hash: str, source: Path) -> Path | None:
+    """Find a video whose size on the disk is not the one the client gives it, for a file it says whole.
+
+    Only a client that gives the sizes, and a file found on the disk, say anything: all else is no doubt.
+
+    Args:
+        client: The torrent client.
+        info_hash: The torrent.
+        source: Its content on the disk.
+
+    Returns:
+        The first such video; ``None`` when there is none, or nothing says so.
+
+    Raises:
+        TorrentClientError: The client could not be reached, or refused the session.
+    """
+    from personalscraper.api._contracts import ApiError  # noqa: PLC0415 — the engine loads lazily
+    from personalscraper.api.torrent import TorrentClientError  # noqa: PLC0415 — idem
+    from personalscraper.api.torrent._contracts import WholeFilesReader  # noqa: PLC0415 — idem
+
+    if not isinstance(client, WholeFilesReader):
+        return None
+    try:
+        listed = client.whole_files(info_hash)
+    except TorrentClientError:
+        raise
+    except ApiError as exc:
+        log.warning("ingest.file_sizes_unread", hash=info_hash, error=str(exc))
+        return None
+    for name, size in listed:
+        if Path(name).suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS:
+            continue
+        # Under the save path; under the content, for a torrent saved with no folder of its own; the content
+        # itself, for a folder of one file.
+        places = [source.parent / name, source / name, *([source] if source.name == Path(name).name else [])]
+        found = {place: place.stat().st_size for place in places if place.is_file()}
+        if found and size not in found.values():
+            return next(iter(found))
+    return None
+
+
 def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
     """Ingest one completed torrent: the ingest step's kernel.
 
@@ -1396,6 +1437,16 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
             return IngestOutcome(
                 OutcomeKind.DEFERRED, reason=DeferralReason.CONTENT_MISSING, details={"path": str(source)}
             )
+
+    cut = cut_video(client, torrent_hash, source)
+    if cut is not None:
+        # Copied as it is, it would be filed and announced, and could replace a whole one in the library.
+        log.error("ingest.video_size_differs", name=name, path=str(cut))
+        report.error_count += 1
+        tally.failed.append((name, "size_differs"))
+        report.reasons.append(StepReason(StepReasonCode.INGEST_SIZE_DIFFERS, {"name": name, "file": cut.name}))
+        event_bus.emit(ItemProgressed(step="ingest", item=name, status="failed", details={"error": "size_differs"}))
+        return IngestOutcome(OutcomeKind.FAILED, reason="size_differs")
 
     # Destination in {ingest_dir}/ (sort picks up from here)
     dest = ctx.ingest_dir / source.name

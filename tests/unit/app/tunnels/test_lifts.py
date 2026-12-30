@@ -461,6 +461,14 @@ class _Unordered:
         """
         return list(self._tunnels)
 
+    def blocked_by_hand(self) -> list[Tunnel]:
+        """None waits for a hand.
+
+        Returns:
+            Nothing.
+        """
+        return []
+
 
 def test_the_room_is_shared_by_block_time_whatever_order_the_tunnels_are_read_in(store: AppStore) -> None:
     """The newer block read first: the watch still hands the room to the older one."""

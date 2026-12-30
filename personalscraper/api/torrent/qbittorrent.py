@@ -47,6 +47,7 @@ from personalscraper.api.torrent._contracts import (
     TorrentLister,
     TorrentStateInspector,
     TorrentTagger,
+    WholeFilesReader,
 )
 from personalscraper.api.torrent._errors import (
     QBitAuthLockoutError,
@@ -120,6 +121,7 @@ class QBitClient(
     HeldCategoryReader,
     CategoryReader,
     TorrentInspector,
+    WholeFilesReader,
     AuthenticatedClient,
     TorrentStateInspector,
     TorrentController,
@@ -561,6 +563,34 @@ class QBitClient(
         except qbittorrentapi.APIError as exc:
             raise _map_qbit_api_error("list_files", exc, not_found_id=info_hash) from exc
         return [(entry.name, entry.size) for entry in files]
+
+    def whole_files(self, info_hash: str) -> list[tuple[str, int]]:
+        """Return the files asked for and wholly downloaded; one deselected or still coming is left out.
+
+        Args:
+            info_hash: V1 info-hash of an active torrent.
+
+        Returns:
+            Each one's path under the torrent's save path, and its size in bytes.
+
+        Raises:
+            ApiError: Torrent hash not found in qBittorrent (404), or another refusal.
+            TorrentAuthError: qBittorrent rejected the session (401/403).
+            TorrentUnreachableError: qBittorrent could not be reached.
+        """
+        try:
+            files = self._client.torrents_files(torrent_hash=info_hash)
+        except (qbittorrentapi.APIConnectionError, requests.ConnectionError) as exc:
+            _raise_neutral_torrent_error("whole_files", exc)
+        except qbittorrentapi.APIError as exc:
+            raise _map_qbit_api_error("whole_files", exc, not_found_id=info_hash) from exc
+        whole: list[tuple[str, int]] = []
+        for one in files:
+            size, done = one.get("size"), one.get("progress")
+            # A field the answer lacks says nothing of the file: it is left out.
+            if one.get("priority") and isinstance(size, int) and isinstance(done, int | float) and done >= 1:
+                whole.append((str(one["name"]), size))
+        return whole
 
     def properties(self, info_hash: str) -> dict[str, object]:
         """Return the raw ``torrents/properties`` dict for *info_hash*.

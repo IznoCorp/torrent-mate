@@ -62,7 +62,7 @@ from personalscraper.app.supervisor.model import (
     TunnelJob,
 )
 from personalscraper.app.supervisor.service import ANSWERS, RequesterLookup, RunAsked
-from personalscraper.app.tunnels.blocks import is_folder_lost, is_no_medium, stopped_on_archives
+from personalscraper.app.tunnels.blocks import is_folder_lost, is_no_medium, stopped_on_archives, waits_for_its_size
 from personalscraper.app.tunnels.closures import held_folder
 from personalscraper.app.tunnels.events import (
     TunnelBlocked,
@@ -453,7 +453,7 @@ class TunnelService:
         The watch reads the blocked tunnels, then probes, which can wait out a dead service's
         timeouts: meanwhile the tunnel may have been resumed by hand, run and blocked again. Under
         one transaction, the stored block is compared to the one seen — its cause, its time, still
-        ``resumes`` auto — and the tunnel resumed only when they are the same block.
+        ``resumes`` auto, or waiting for a video to be whole — and the tunnel resumed only when they are the same block.
 
         Args:
             actor: Who asks: the lift watch, as the system.
@@ -473,7 +473,7 @@ class TunnelService:
                 tunnel.state is TunnelState.BLOCKED
                 and tunnel.block_reason is seen.block_reason
                 and tunnel.blocked_since == seen.blocked_since
-                and tunnel.resumes is Resumes.AUTO
+                and (tunnel.resumes is Resumes.AUTO or waits_for_its_size(tunnel))
             )
             if not same:
                 log.info(

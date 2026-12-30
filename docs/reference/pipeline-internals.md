@@ -288,6 +288,11 @@ nothing is filed nor announced before the answer. Its journey may be relaunched 
 nothing could tell the length (no ffprobe, a disk that does not answer), the medium goes on. Each question has its own
 answer: a broken video kept as it is does not settle its audio.
 
+A video cut on the disk after its download is told before that, at the ingest: a file the client lists as asked for and
+whole, whose size on the disk is another, stops its journey (`step.ingest.size_differs`, `cut_video`) with nothing copied.
+The lift watch probes it and resumes it once the sizes agree. A client that gives no size, a file deselected or not
+found, is no doubt.
+
 For the audio, only a journey a request asked for stops: a medium added by hand is filed, and its card says what it holds. A resolution
 lower than the one the name announces is said too, and never stops anything (a crop reduces one direction only, a smaller
 frame both).

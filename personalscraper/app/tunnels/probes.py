@@ -203,6 +203,26 @@ class EngineLiftProbes:
             min_free_staging_gb=float(self._config.thresholds.min_free_space_staging_gb),
         )
 
+    def whole(self, info_hash: str) -> bool:
+        """Say whether the videos of a torrent have on the disk the sizes the client gives them.
+
+        Args:
+            info_hash: The torrent.
+
+        Returns:
+            Whether they do; ``False`` too for a torrent the client does not hold, or whose files are not there.
+        """
+        from personalscraper.ingest.ingest import cut_video  # noqa: PLC0415 — the engine loads lazily
+
+        client = self._client
+        if client is None:
+            return False
+        torrent = next((one for one in client.get_by_hashes({info_hash}) if one.hash == info_hash), None)
+        if torrent is None:
+            return False
+        source = client.get_content_path(torrent)
+        return source.exists() and cut_video(client, info_hash, source) is None
+
     def ratio_floor(self, tracker: str | None) -> float:
         """Read the ratio floor the config holds now for a torrent of a tracker.
 
