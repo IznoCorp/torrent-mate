@@ -32,6 +32,7 @@ import {
   followYear,
   followStatusLabel,
   gridBadge,
+  nextEpisodeDay,
   nextSearchSentence,
   askSentence,
 } from "./follow-vocabulary";
@@ -96,6 +97,11 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
         : follow.showStatus === "Ended"
           ? t("screens.acquisition.seriesEnded")
           : null;
+
+  const nextEpisodeOf = (follow: Follow) => {
+    const day = nextEpisodeDay(follow);
+    return day === null ? null : t("screens.acquisition.nextEpisodeOn", { date: day });
+  };
 
   const descriptorOf = (follow: Follow, showStatus: boolean) => ({
     title: follow.title,
@@ -162,6 +168,7 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
         // THE EXCEPTION A PERSON ASKED FOR IT ALONE is said on its card: every other follow is French only.
         follow.subtitlesAccepted === true ? t("surfaces.card.subtitlesAccepted") : null,
         follow.profileOverride === undefined ? null : t("surfaces.card.profileOverridden"),
+        nextEpisodeOf(follow),
       ]
         .filter(Boolean)
         .join(" · ") || undefined,

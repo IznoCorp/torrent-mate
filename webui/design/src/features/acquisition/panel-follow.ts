@@ -43,7 +43,7 @@ import { targetOfSubject } from "./medium-address";
 import { accountQuery, heldRights } from "../../lib/account";
 import { isOwn } from "../../lib/rights";
 import { acquisitionStatusQuery, followsQuery, incompleteShowsQuery, type AcquisitionStatus } from "./queries";
-import { STATUS_TONE, askSentence, nextSearchSentence, fractionMeta, followStatusLabel, nextSearchClock } from "./follow-vocabulary";
+import { STATUS_TONE, askSentence, nextSearchSentence, fractionMeta, followStatusLabel, nextSearchClock, nextEpisodeDay } from "./follow-vocabulary";
 import { CLOSED_TONE } from "./closure-markup";
 import { AWAITING_ANSWER_TONE } from "./card-markup";
 import { reasonInWords } from "../../lib/reasons";
@@ -264,6 +264,7 @@ function followPanel(
   // A FILM AWAITED SAYS ITS RELEASE, paused or not, though no ask of it is counted yet.
   const awaited = follow.releaseDate != null || (follow.releaseUndated === true && follow.status === "disabled");
   const asks = askSentence(follow, nextSearchAt) ?? (awaited ? nextSearchSentence(follow, nextSearchAt) : null);
+  const nextEpisode = nextEpisodeDay(follow);
   const setAside = setAsideSentence(follow, translate);
   const unanswered = unansweredSentence(
     unansweredOf(facts.isFollowed ? follow : null, facts.acquisitionCard === undefined ? [] : [facts.acquisitionCard]), translate);
@@ -369,6 +370,8 @@ function followPanel(
       // WHAT THE FOLLOW'S ASKS SAY, counted per outcome, as its card says it (row 633).
       facts.isFollowed && refused && asks?.includes(refused) !== true ? { type: "note", text: `${refused}.` } : null,
       facts.isFollowed && asks ? { type: "note", text: asks } : null,
+      // WHEN THE NEXT EPISODE AIRS, in its card's own date.
+      facts.isFollowed && nextEpisode !== null ? { type: "note", text: translate("panels.follow.nextEpisode", { date: nextEpisode }) } : null,
       facts.origin ? { type: "note", text: facts.origin } : null,
       // A FILM'S VARIANT draws no seasons and no episodes, not even a note
       // saying it has none (operator, 09-29): it is acquired or it is not.

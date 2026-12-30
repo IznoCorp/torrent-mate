@@ -6,7 +6,8 @@
 // fails by naming the key i18next returns instead; each function is asserted on every branch
 // it has (a film and a series, a readable cron and one that is not, a slot
 // later today and one that wraps to tomorrow).
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { freezeClock } from "../../lib/clock";
 import "../../lib/unit-words";
 import {
   STATUS_TONE,
@@ -17,6 +18,7 @@ import {
   followYear,
   followStatusLabel,
   gridBadge,
+  nextEpisodeDay,
 } from "./follow-vocabulary";
 import type { FollowSubject } from "./types";
 
@@ -126,5 +128,23 @@ describe("followYear", () => {
   it("writes nothing for a follow nothing dates, never « null »", () => {
     expect(followYear({ year: null })).toBe("");
     expect(followYear({ year: "" })).toBe("");
+  });
+});
+
+describe("the day of the next episode", () => {
+  afterEach(() => freezeClock(undefined as unknown as string));
+
+  it("is said of a show whose date is to come, today included", () => {
+    freezeClock("2026-12-30");
+    expect(nextEpisodeDay(series("up_to_date", { nextAirDate: "2027-01-03" }))).toBe("3 janv. 2027"); // french-ok: the rendered date, asserted
+    expect(nextEpisodeDay(series("pending", { nextAirDate: "2026-12-30" }))).toBe("30 déc. 2026"); // french-ok: the rendered date, asserted
+  });
+
+  it("is not said of a day gone, of no date, of an announced show nor of a film", () => {
+    freezeClock("2026-12-30");
+    expect(nextEpisodeDay(series("up_to_date", { nextAirDate: "2026-12-29" }))).toBeNull();
+    expect(nextEpisodeDay(series("up_to_date", { nextAirDate: null }))).toBeNull();
+    expect(nextEpisodeDay(series("announced", { nextAirDate: "2027-01-03" }))).toBeNull();
+    expect(nextEpisodeDay({ ...film("pending"), nextAirDate: "2027-01-03" })).toBeNull();
   });
 });
