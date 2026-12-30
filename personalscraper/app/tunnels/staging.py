@@ -1371,11 +1371,8 @@ class StagedMedia:
             self._move(staged.folder, origin, media_id)
             # Before the store's write: the folder is back whether or not the store records it. The request first of
             # all: until it holds its release again, a search may take a second copy.
-            self._settle(
-                media_id,
-                lambda: self._tunnels.stand_again(before.requests),
-                lambda: self._grabs.move_path(str(staged.folder), str(origin)),
-            )
+            self._tunnels.stand_again(before.requests)
+            self._grabs.move_path(str(staged.folder), str(origin))
             self._back_as_before(record, before, ended)
             self._settle(media_id, *([lambda: ask_again(origin)] if before.question and ask_again is not None else []))
         log.info("app.tunnels.staging.restored", media_id=media_id, account_id=actor.account_id)

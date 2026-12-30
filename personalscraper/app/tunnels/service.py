@@ -926,7 +926,8 @@ class TunnelService:
     def stand_again(self, before: Sequence[tuple[int, dict[str, Any]]]) -> None:
         """Put acquisitions back as they stood before their release was given up: the act was undone.
 
-        Searched on, each would take a second copy of what waits in the staging.
+        Searched on, each would take a second copy of what waits in the staging. A store that cannot be written is
+        logged: the folder is back whatever it says.
 
         Args:
             before: What :meth:`requests_of` read.
@@ -934,7 +935,11 @@ class TunnelService:
         if self._requests is None:
             return
         for wanted_id, stood in before:
-            back = self._requests.stand_again(wanted_id, stood)
+            try:
+                back = self._requests.stand_again(wanted_id, stood)
+            except Exception:
+                log.error("app.tunnels.request_not_put_back", wanted_id=wanted_id, exc_info=True)
+                continue
             log.info("app.tunnels.request_after_undo", wanted_id=wanted_id, back=back)
 
     @requires("dismissClosure")
