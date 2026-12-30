@@ -190,7 +190,9 @@ class _World:
         """
 
         @contextmanager
-        def boundary(_config: object, _settings: object, *, build_torrent_client: bool = False) -> Iterator[Any]:
+        def boundary(
+            _config: object, _settings: object, *, build_torrent_client: bool = False, trial: bool = False
+        ) -> Iterator[Any]:
             """Hand the test's engine and store."""
             self.opened.append(build_torrent_client)
             held = self.engine if engine == "wired" else engine

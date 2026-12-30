@@ -150,6 +150,11 @@ def test_one_folder_of_two_leaves_its_medium_and_the_other_stays(
     }
     conn = sqlite3.connect(str(config.indexer.db_path))
     assert find_provider_id_duplicates(conn) == []
+    # Each row bears the name of the folder it has now, whichever it was first read from.
+    titles = conn.execute(
+        "SELECT json_extract(external_ids_json, '$.tvdb.series_id'), title FROM media_item"
+    ).fetchall()
+    assert dict(titles) == {"79168": stays.name[: -len(" (1994)")], "70000": scraped.name[: -len(" (1994)")]}
     conn.close()
 
 

@@ -1,7 +1,7 @@
 """CLI command: ``personalscraper grab`` — batch acquisition run (RP5b).
 
-Drives ``AcquisitionService.run()`` over the pending wanted queue.
-``--dry-run`` searches + filters + ranks but never fetches or adds.
+Drives ``AcquisitionService.run()`` over the requests a search found a release for.
+``--dry-run`` searches + filters + ranks for the same ones, but never fetches, adds nor tells anyone.
 ``--limit N`` caps the number of items attempted in one run.
 
 Registered against the shared Typer ``app`` (imported side-effect in cli.py).
@@ -9,7 +9,6 @@ Registered against the shared Typer ``app`` (imported side-effect in cli.py).
 
 from __future__ import annotations
 
-from datetime import date
 from typing import TYPE_CHECKING
 
 import typer
@@ -38,6 +37,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire._filters import Screened
     from personalscraper.acquire.context import AcquireContext
     from personalscraper.acquire.cost_limits import CostLimits
+    from personalscraper.acquire.service import AcquisitionService
     from personalscraper.api.tracker._base import TrackerResult
     from personalscraper.conf.models.api_config import TrackerProviderConfig
 
@@ -79,9 +79,9 @@ def grab(
     settings = cli_helpers.get_settings()
     with (
         cli_run_row(config, "grab", dry_run=dry_run) as run_rec,
-        per_step_boundary(config, settings, build_torrent_client=not dry_run) as app_context,
+        per_step_boundary(config, settings, build_torrent_client=not dry_run, trial=dry_run) as app_context,
     ):
-        redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="cli")
+        redis_publisher = None if dry_run else build_redis_publisher(app_context.event_bus, config.web, origin="cli")
         try:
             acquire = app_context.acquire
             if acquire is None:
@@ -90,10 +90,15 @@ def grab(
                 raise typer.Exit(1)
 
             if dry_run:
-                from personalscraper.acquire.cost_limits import cost_limits_of  # noqa: PLC0415 — only for a preview
+                from personalscraper.acquire import build_search_service  # noqa: PLC0415 — only for a preview
+                from personalscraper.acquire.cost_limits import cost_limits_of  # noqa: PLC0415 — likewise
 
+                if acquire.store is None:
+                    console.print("[yellow]" + t("cli_acquisition.grab.dry_run_no_store") + "[/yellow]")
+                    return
                 _run_dry(
                     acquire,
+                    build_search_service(acquire, config, app_context.event_bus),
                     console,
                     limit=limit,
                     followed_id=followed_id,
@@ -197,6 +202,7 @@ def _refused_line(screened: Screened, cost_limits: CostLimits) -> str | None:
 
 def _run_dry(
     acquire: AcquireContext,
+    service: AcquisitionService,
     console: Console,
     *,
     limit: int | None,
@@ -207,15 +213,19 @@ def _run_dry(
 ) -> None:
     """Dry-run: search + filter + dedup + rank, print top candidates. No add.
 
+    THE REQUESTS ARE THE ONES THE GRAB WOULD ASK FOR, read by its own queue: what a search found a release for. It
+    used to search every request still waiting, which a grab never does.
+
     Under the same hard filters as the grab, cost limits included; it prints how many releases
     each filter refused, with the ceiling and the trackers of the cost refusals.
 
     Args:
         acquire: :class:`~personalscraper.acquire.context.AcquireContext`.
+        service: The acquisition service, whose queue the grab walks.
         console: Rich Console for output.
         limit: Max items to inspect.
         followed_id: When set, restrict the dry-run to one followed series'
-            pending items (mirrors the real run's OBJ3 per-series scoping).
+            items (mirrors the real run's OBJ3 per-series scoping).
         tracker_providers: The configured trackers (``config.tracker.providers``), whose
             ``economy`` blocks give each tracker's ratio standing, as the real grab reads it
             (F4). ``None`` or empty leaves every standing ``None``.
@@ -224,30 +234,20 @@ def _run_dry(
         cost_limits: The overlay's size ceiling and freeleech-only trackers, as the real grab
             reads them (F4); ``None`` is no limit, the default.
     """
-    from personalscraper.acquire.film_release import SEARCH_LEAD_DAYS, followed_film_can_exist  # noqa: PLC0415
     from personalscraper.api._contracts import MediaType  # noqa: PLC0415
 
     store = acquire.store
-    if store is None:
-        msg = t("cli_acquisition.grab.dry_run_no_store")
-        console.print("[yellow]" + msg + "[/yellow]")
-        return
-
-    pending = store.wanted.list_pending()
-    if followed_id is not None:
-        pending = [item for item in pending if item.followed_id == followed_id]
-    # A film no release can exist of yet is not grabbed: the preview leaves it out as the run does.
-    today = date.today()
-    pending = [
-        item
-        for item in pending
-        if item.kind != "movie" or followed_film_can_exist(store, item.followed_id, today, lead_days=SEARCH_LEAD_DAYS)
-    ]
-    if limit is not None:
-        pending = pending[:limit]
-
-    if not pending:
-        msg = t("cli_acquisition.grab.dry_run_empty")
+    assert store is not None  # the caller checked
+    preview = service.preview(limit=limit, followed_id=followed_id)
+    for label, left in (
+        (t("cli_acquisition.grab.dry_run_absorbed"), preview.absorbed),
+        (t("cli_acquisition.grab.dry_run_fall_back"), preview.falling_back),
+    ):
+        for item in left:
+            console.print(f"\n[bold]{label}[/bold] {item.media_ref} ({item.kind})")
+    if not preview.asked:
+        unsearched = [one for one in store.wanted.list_pending() if followed_id in (None, one.followed_id)]
+        msg = t("cli_acquisition.grab.dry_run_empty", waiting=len(unsearched))
         console.print("[yellow]" + msg + "[/yellow]")
         return
 
@@ -272,7 +272,7 @@ def _run_dry(
     standing = RatioStanding(store.ratio, economies)
     accepted = DEFAULT_ACCEPTED_AUDIO if accepted_audio is None else accepted_audio
     registry = acquire.tracker_registry
-    for item in pending:
+    for item in preview.asked:
         item_line = f"{item.media_ref} ({item.kind})"
         console.print("\n[bold]" + t("cli_acquisition.grab.item_label") + "[/bold] " + item_line)
         # A `season` row is TV too — it was classified as MOVIE here while the

@@ -20,7 +20,7 @@ import structlog.contextvars
 from personalscraper.acquire.events import WatcherRunTriggered
 from personalscraper.app.composition import attach_tracker_health, build_app_context
 from personalscraper.app.library.deletion import TOMBSTONE_REASON
-from personalscraper.app.notifications.wiring import attach_push_relay
+from personalscraper.app.notifications.wiring import AttachedRelay, attach_push_relay
 from personalscraper.app.supervisor.model import (
     RunOptions as RunOptions,
 )  # re-exported: the CLI and the tests import it from here
@@ -291,14 +291,19 @@ def execute_run(
     app_context = build_app_context(config, settings, build_torrent_client=True)
     # The run's refused downloads and the trackers' breakers on this bus are real calls (K5).
     attach_tracker_health(app_context.tracker_health, app_context.event_bus)
-    # The run's breaches and switch-offs are pushed to the accounts that receive them (K5).
-    push_relay = attach_push_relay(
-        config, settings, app_context.event_bus, torrent_client=getattr(app_context, "torrent_client", None)
+    # The run's breaches and switch-offs are pushed to the accounts that receive them (K5). A dry run sends nothing
+    # to anyone: neither a push, nor the ping that tells the monitoring a run worked.
+    push_relay = (
+        AttachedRelay(None)
+        if dry_run
+        else attach_push_relay(
+            config, settings, app_context.event_bus, torrent_client=getattr(app_context, "torrent_client", None)
+        )
     )
 
     # Healthcheck client (None if not configured — pings short-circuit at the call site).
     healthcheck: HealthcheckClient | None = None
-    if HealthcheckClient.is_configured(settings):
+    if not dry_run and HealthcheckClient.is_configured(settings):
         hc_transport = HttpTransport(
             HealthcheckClient.policy(settings.healthcheck_url),
             event_bus=app_context.event_bus,

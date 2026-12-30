@@ -8,6 +8,7 @@ relay, none after the process is done (the relay was closed).
 from __future__ import annotations
 
 from collections.abc import Iterator
+from contextlib import ExitStack
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -36,6 +37,10 @@ from personalscraper.i18n import Language
 from personalscraper.push.dispatch import DispatchReport
 
 _BUILD = "personalscraper.app.composition.build_app_context"
+
+
+class _OpenedError(Exception):
+    """A process was opened: the test read what it came for."""
 
 
 class _Push:
@@ -156,6 +161,62 @@ def test_a_one_shot_commands_boundary_pushes_what_its_bus_carries(test_config: C
     assert push.codes == ["system.service_down"]
 
 
+def test_a_dry_run_pushes_nothing(test_config: Config, push: _Push) -> None:
+    """The rehearsal of the switchover ran ``grab --dry-run``: a tracker that did not answer was pushed to phones."""
+    from personalscraper.trailers.cli import _trailers_boundary
+
+    context = _context()
+    with patch(_BUILD, return_value=context), per_step_boundary(test_config, Settings(), trial=True):
+        _trip(context.event_bus)
+    with (
+        patch("personalscraper.trailers.cli.build_app_context", return_value=context),
+        _trailers_boundary(test_config, trial=True),
+    ):
+        _trip(context.event_bus, "trailers_youtube")
+
+    assert push.codes == []
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["grab", "--dry-run"],
+        ["search", "--dry-run"],
+        ["follow", "detect", "--dry-run"],
+        ["follow", "backfill-metadata", "--dry-run"],
+        ["library-clean"],
+        ["library-rescrape", "--dry-run"],
+        ["ingest", "--dry-run"],
+        ["library-repair", "--dry-run"],
+        ["trailers", "download", "--dry-run"],
+        ["trailers", "purge", "--dry-run"],
+    ],
+    ids=" ".join,
+)
+def test_every_dry_run_opens_its_process_as_a_trial(loaded: Config, args: list[str]) -> None:
+    """Each command that can be tried says so to the boundary, which then attaches no push."""
+    seen: list[object] = []
+
+    def boundary(*_args: object, **kwargs: object) -> object:
+        """Note how the process is opened, and stop there."""
+        seen.append(kwargs.get("trial"))
+        raise _OpenedError
+
+    names = [
+        "personalscraper.cli_helpers.per_step_boundary",
+        "personalscraper.cli_helpers.boundary.per_step_boundary",
+        *(f"personalscraper.commands.{one}.per_step_boundary" for one in ("grab", "search", "follow")),
+        "personalscraper.commands.library.maintenance.per_step_boundary",
+        "personalscraper.trailers.cli._trailers_boundary",
+    ]
+    with ExitStack() as stack:
+        for name in names:
+            stack.enter_context(patch(name, boundary))
+        CliRunner().invoke(cli_app, args)
+
+    assert seen == [True]
+
+
 def test_the_acquisition_worker_pushes_once(test_config: Config, push: _Push) -> None:
     """``open_engine`` attaches its own relay over the boundary's: one listens, not two."""
     context = _context()
@@ -216,6 +277,8 @@ def test_an_index_command_pushes_what_its_scan_trips(loaded: Config, push: _Push
 
     with patch(_BUILD, return_value=context), patch("personalscraper.indexer.cli.library_index_command", _scan):
         _invoke([command, "--dry-run"])
+        assert push.codes == [], "a dry run tells nobody"
+        _invoke([command])
     _trip(context.event_bus, "after")
 
     assert push.codes == ["system.service_down"]
@@ -239,6 +302,8 @@ def test_the_id_backfill_pushes_what_its_provider_calls_trip(loaded: Config, pus
         patch("personalscraper.indexer.scanner._modes.backfill_ids.run_backfill_ids", _backfill),
     ):
         _invoke(["library-backfill-ids", "--dry-run"])
+        assert push.codes == [], "a dry run tells nobody"
+        _invoke(["library-backfill-ids"])
     _trip(context.event_bus, "after")
 
     assert push.codes == ["system.service_down"]

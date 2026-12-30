@@ -298,9 +298,9 @@ def follow_detect(
     settings = cli_helpers.get_settings()
     with (
         cli_run_row(config, "follow-detect", dry_run=dry_run) as run_rec,
-        per_step_boundary(config, settings, build_torrent_client=False) as app_context,
+        per_step_boundary(config, settings, build_torrent_client=False, trial=dry_run) as app_context,
     ):
-        redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="cli")
+        redis_publisher = None if dry_run else build_redis_publisher(app_context.event_bus, config.web, origin="cli")
         try:
             acquire = app_context.acquire
             if acquire is None or acquire.store is None:
@@ -512,7 +512,7 @@ def follow_backfill_metadata(
         console.print("[red]" + t("cli_acquisition.follow.backfill.no_db") + "[/red]")
         raise typer.Exit(1)
 
-    with per_step_boundary(config, settings, build_torrent_client=False) as app_context:
+    with per_step_boundary(config, settings, build_torrent_client=False, trial=dry_run) as app_context:
         registry = app_context.provider_registry
         tmdb_client = registry.get("tmdb")
         tvdb_client = registry.get("tvdb")

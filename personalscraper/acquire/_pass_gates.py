@@ -124,13 +124,7 @@ class PassGatesMixin:
         # abandoned (operator, 2026-12-12: only pausing or removing the follow
         # stops a request) — it keeps being searched at the coldest tier's
         # interval (see ``is_due_by_cadence``).
-        if (
-            is_past_cutoff(cadence, now=now, enqueued_at=item.enqueued_at)
-            and item.kind == "season"
-            and item.season is not None
-        ):
-            return self._fallback_season(item, now)
-
+        #
         # --- A SEASON HOLDING AN EPISODE SET ASIDE ---
         # No pass claims a season row under a mark of its season (its pack would bring the episode back),
         # while the open row still covers the season: the detection writes no episode row under it and
@@ -138,14 +132,30 @@ class PassGatesMixin:
         # unsearched and ungrabbed, until the cutoff above. Its bet is over the day the mark is written:
         # it falls back to its episodes at once, the ones set aside excepted (``_reenqueue_episodes``).
         # A season set aside whole hands nothing on and keeps its row, which no claim takes.
-        if (
-            item.kind == "season"
-            and item.season is not None
-            and self._store.set_aside.holds(item.followed_id, item.season, None)
-        ):
+        if self._falls_back(item, now, cadence=cadence):
             return self._fallback_season(item, now)
 
         return "proceed"
+
+    def _falls_back(self, item: WantedItem, now: int, *, cadence: Cadence) -> bool:
+        """Tell whether a pass sends a season back to its episodes instead of taking it; writes nothing.
+
+        Args:
+            item: The queued item.
+            now: Unix epoch seconds.
+            cadence: Effective cadence policy for this item.
+
+        Returns:
+            ``True`` for a season past the cutoff, or holding an episode set aside (:meth:`_apply_cutoff_gate`).
+        """
+        return (
+            item.kind == "season"
+            and item.season is not None
+            and (
+                is_past_cutoff(cadence, now=now, enqueued_at=item.enqueued_at)
+                or self._store.set_aside.holds(item.followed_id, item.season, None)
+            )
+        )
 
     # ------------------------------------------------------------------
     # R6: Season Cutoff Fallback
