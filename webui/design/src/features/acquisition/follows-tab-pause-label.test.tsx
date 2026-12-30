@@ -85,8 +85,8 @@ describe("the pause action of a follow's row", () => {
 
 // ONE PERSON'S PAUSE WAS SAID BY NOTHING where the follow goes on for others: her line read like theirs (2026-12-30).
 describe("the row of a follow the account paused for itself", () => {
-  const LAURA = { id: "b", name: "Laura" };
-  const shared: Follow = { ...show, requesters: [{ id: "a", name: "Camille" }, LAURA], keptGoingBy: [LAURA], paused: false };
+  const LEA = { id: "b", name: "Léa" };
+  const shared: Follow = { ...show, requesters: [{ id: "a", name: "Camille" }, LEA], keptGoingBy: [LEA], paused: false };
 
   /** The row's markup, for this follow alone. */
   async function rowOf(follow: Follow): Promise<string> {

@@ -45,6 +45,18 @@ STEPS: dict[str, tuple[str, str, dict[str, Any]]] = {
     "tracker silent": ("searched", "waiting", {"reason": "tracker_unreachable", "resumes": "auto", "tracker": "c411"}),
     "trackers silent": ("grabbed", "waiting", {"reason": "tracker_unreachable", "resumes": "auto", "tracker": "a, b"}),
     "downloading": ("downloading", "now", {}),
+    **{
+        f"download {name}": ("downloading", rung, {"download": {"progress": 0.42, "since": SINCE, **said}})
+        for name, rung, said in (
+            ("running", "now", {"state": "running"}),
+            ("queued", "now", {"state": "queued"}),
+            ("paused", "waiting", {"state": "paused"}),
+            ("still", "now", {"state": "still"}),
+            ("in error", "waiting", {"state": "broken"}),
+            ("removed", "waiting", {"state": "removed"}),
+            ("unheard", "waiting", {"state": "paused", "knownAt": SINCE}),
+        )
+    },
     "queued": ("arrived", "waiting", {"reason": "queued"}),
     "held": ("arrived", "waiting", {"reason": "medium_held"}),
     "paused": ("arrived", "waiting", {"reason": "pipeline_paused"}),
@@ -67,7 +79,7 @@ STEPS: dict[str, tuple[str, str, dict[str, Any]]] = {
 }
 
 
-def _card(season: int, rung: str, state: str, stage: dict[str, Any]) -> dict[str, Any]:
+def _card(season: int, rung: str, state: str, stage: dict[str, Any], title: str = "Kestrel") -> dict[str, Any]:
     """A season's card as the queue serves it.
 
     Args:
@@ -75,6 +87,7 @@ def _card(season: int, rung: str, state: str, stage: dict[str, Any]) -> dict[str
         rung: The rung it stands on.
         state: How it stands there.
         stage: What the rung says beside its state.
+        title: The show's title.
 
     Returns:
         The card.
@@ -82,7 +95,7 @@ def _card(season: int, rung: str, state: str, stage: dict[str, Any]) -> dict[str
     at = RUNGS.index(rung)
     plex = {"since": SINCE, **({"until": SINCE + 1800} if state == "now" else {})}
     return {
-        "title": "Kestrel",
+        "title": title,
         "kind": "show",
         "ids": IDS,
         "season": season,
@@ -157,8 +170,9 @@ def _heights(page: Page) -> list[int]:
     return heights
 
 
+@pytest.mark.parametrize("title", ["Kestrel", "The Long and Winding Chronicle of the Kestrels of Invented Harbour"])
 def test_a_card_keeps_its_height_at_every_step(
-    test_config: Config, app_server: AppServer, signed_in_page: Page
+    test_config: Config, app_server: AppServer, signed_in_page: Page, title: str
 ) -> None:
     """A sentence, a bar and an act come and go: the card under it stays where it was, in the longer language."""
     from playwright.sync_api import expect  # noqa: PLC0415 — absent from the jobs that run no browser
@@ -169,7 +183,7 @@ def test_a_card_keeps_its_height_at_every_step(
     _answer(page, {"/acquisition/to-handle": queue, "/acquisition/followed": []})
     heights, lines = {}, {}
     for name, (rung, state, stage) in STEPS.items():
-        queue["inFlight"] = [_card(4, rung, state, stage), _card(5, "searched", "pending", {})]
+        queue["inFlight"] = [_card(4, rung, state, stage, title), _card(5, "searched", "pending", {})]
         page.goto(f"{app_server.origin}/acquisition")
         page.get_by_role("tab").nth(1).click()
         expect(page.locator("[data-part=card]")).to_have_count(2)
@@ -177,7 +191,7 @@ def test_a_card_keeps_its_height_at_every_step(
         lines[name] = page.locator("[data-part='card/reason']").first.evaluate(
             "(room) => Math.round(room.getBoundingClientRect().height / parseFloat(getComputedStyle(room).lineHeight))"
         )
-    assert set(lines.values()) == {1}, lines
+    assert {name for name, count in lines.items() if count != 1} == set()
     assert len({tuple(both) for both in heights.values()}) == 1, heights
 
 

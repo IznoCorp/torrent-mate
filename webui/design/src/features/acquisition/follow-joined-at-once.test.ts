@@ -22,7 +22,7 @@ const queries = await import("./queries");
 const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const KEY = queries.followsQuery().queryKey;
 const ME = { id: "a", name: "Camille" };
-const LAURA = { id: "b", name: "Laura" };
+const LEA = { id: "b", name: "Léa" };
 const FOLLOW = { title: "The Invented Kitchen", kind: "show", status: "acquiring", ids: { tvdb: 9001 }, owned: 10, aired: 46 };
 
 /** Signs in an account holding these rights. */
@@ -39,19 +39,19 @@ describe("a follow others hold", () => {
 
   it("keeps its row when it is joined, with one follower more", () => {
     signIn(["acquisition.see.others"]);
-    client.setQueryData(KEY, [{ ...FOLLOW, requesters: [LAURA] }]);
+    client.setQueryData(KEY, [{ ...FOLLOW, requesters: [LEA] }]);
     void queries.followActions?.add({ title: FOLLOW.title, kind: "show", status: "unverified", ids: { tvdb: 9001 } } as never);
-    expect(drawn()).toEqual([{ ...FOLLOW, requesters: [LAURA, ME] }]);
+    expect(drawn()).toEqual([{ ...FOLLOW, requesters: [LEA, ME] }]);
   });
 
   it("keeps its row when it is left by who still reads it, and leaves the list of who does not", () => {
     signIn(["acquisition.see.others"]);
-    client.setQueryData(KEY, [{ ...FOLLOW, requesters: [LAURA, ME] }]);
+    client.setQueryData(KEY, [{ ...FOLLOW, requesters: [LEA, ME] }]);
     void queries.followActions?.remove("tvdb:9001");
-    expect(drawn()).toMatchObject([{ requesters: [LAURA] }]);
+    expect(drawn()).toMatchObject([{ requesters: [LEA] }]);
 
     signIn([]);
-    client.setQueryData(KEY, [{ ...FOLLOW, requesters: [LAURA, ME] }]);
+    client.setQueryData(KEY, [{ ...FOLLOW, requesters: [LEA, ME] }]);
     void queries.followActions?.remove("tvdb:9001");
     expect(drawn()).toEqual([]);
   });

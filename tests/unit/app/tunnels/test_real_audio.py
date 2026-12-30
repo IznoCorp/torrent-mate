@@ -495,7 +495,7 @@ def test_a_wrong_season_holds_no_other_season_back(
     if cut_short:
         # Its files went apart in an earlier pass, which stopped before the folder they left.
         with monkeypatch.context() as patched:
-            patched.setattr(real_audio, "_drop_emptied", lambda *_: None)
+            patched.setattr(real_audio, "drop_emptied", lambda *_: None)
             unplace(_read(store, "b"), show, [Path(second)])
         assert (show / "Saison 02").is_dir()
 

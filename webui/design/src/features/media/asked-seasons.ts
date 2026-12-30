@@ -21,6 +21,7 @@ import { seasonsInFlight } from "./season-ask-key";
 import { isSetAside } from "../../lib/set-aside";
 import { ofMedium } from "../../lib/film-request";
 import { currentRung } from "../../lib/current-rung";
+import type { DownloadStanding } from "../../lib/download-standing";
 import type { QueueCard } from "../../lib/engine-queue";
 import { useAcquisitionQueue, type AcquisitionQueue } from "../../lib/queue";
 import { useStoreContent } from "../../lib/store-access";
@@ -39,6 +40,8 @@ export type SeasonRecovery = {
   asked: boolean; rung: string | null;
   /** How that rung stands: under way it is named as such, « téléchargement », never « téléchargé ». */
   state: string;
+  /** On « téléchargement » while it is not done: where the download stands. */
+  download?: DownloadStanding | null;
   /** It stopped, for a person or an outside cause: « À traiter » draws its card. */
   stopped?: boolean;
   /** Its last search concluded and nothing is being grabbed: the row says that, not a rung it has not reached. */
@@ -83,6 +86,7 @@ export function askedSeasons(
     const asked = !ladder.some((rung) => rung.rung === REQUESTED && rung.state === SKIPPED);
     seasons.set(card.season, {
       asked, rung: standing === REQUESTED ? null : standing, state: at.state, foundNothing,
+      ...("download" in at && at.download != null ? { download: at.download } : {}),
       ...(isBlock(card) ? { stopped: true } : {}),
       allFiltered: card.allFiltered === true,
       ...(card.searchRefusals === undefined ? {} : { searchRefusals: card.searchRefusals }),

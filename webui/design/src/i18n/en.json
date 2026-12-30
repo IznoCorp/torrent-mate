@@ -4182,6 +4182,42 @@
       "turn": "“{{item}}”, medium {{position}} of {{queue}} in this run",
       "destination": "Destination: {{disk}}, folder {{folder}}"
     },
+    "download": {
+      "chip": {
+        "paused": "paused in qBittorrent",
+        "still": "standing still",
+        "broken": "in error in qBittorrent",
+        "removed": "removed from qBittorrent"
+      },
+      "said": {
+        "paused": "Paused in qBittorrent.",
+        "queued": "Waiting in qBittorrent.",
+        "still": "Standing still: nobody shares this torrent right now.",
+        "broken": "In error in qBittorrent.",
+        "removed": "Removed from qBittorrent."
+      },
+      "since": {
+        "still": "Standing still since {{moment}}: nobody shares this torrent right now.",
+        "broken": "In error in qBittorrent since {{moment}}.",
+        "removed": "Removed from qBittorrent (seen: {{moment}})."
+      },
+      "next": {
+        "paused": "It goes on once resumed there.",
+        "still": "After at least 2 h with nothing received, another release may be searched for.",
+        "broken": "After at least 2 h with nothing received, another release may be searched for.",
+        "removed": "The request is searched for again by itself, once this removal is confirmed."
+      },
+      "knownAt": "qBittorrent does not answer: last state given, {{moment}}."
+    },
+    "downloadCard": {
+      "paused": "Resume it in qBittorrent",
+      "queued": "Waits its turn in qBittorrent",
+      "still": "Standing still since {{moment}}",
+      "broken": "In error since {{moment}}",
+      "removed": "Searched again once confirmed",
+      "silent": "qBittorrent silent since {{moment}}",
+      "silentDay": "qBittorrent silent since {{day}}"
+    },
     "withheld": {
       "chip": "Replacement suspended",
       "since": "Replacement suspended since {{since}}",
@@ -5198,6 +5234,11 @@
         "heading": "Abandon “{{title}}”?",
         "bodyBefore": "The folder ",
         "bodyAfter": " will be quarantined in the sorting area and the move logged. Nothing is deleted.",
+        "ownBefore": "The files of ",
+        "ownAfter": " will be quarantined in the sorting area and the move logged. Nothing is deleted, and the folder's other files stay in it.",
+        "bodyNone": "No file of the folder is surely this journey's: nothing will be moved, and it will be closed.",
+        "confirmNone": "Close the journey",
+        "doneNone": "“{{title}}” abandoned: no file moved.",
         "bodyWaiting": " It waits for its disk: it will be taken out before its copy begins.",
         "bodyCopying": " Its copy onto the disk has begun and will go to its end: if it is filed first, it stays in the library and there is nothing left to quarantine.",
         "bodyFollow": " The follow continues: another release will be searched for.",
@@ -5241,6 +5282,8 @@
         "failed": "The network did not answer: dropping the request for “{{title}}” is not confirmed."
       },
       "stagedRemoval": {
+        "staying": "These files stay in the folder: nobody can say which journey brought them.",
+        "partUnread": "Other journeys use this folder too and its content could not be read: nothing can be taken out of it for now. Try again in a moment.",
         "gone": "The folder of “{{title}}” is no longer in the sorting area: there is nothing left to remove from it.",
         "notThere": "The folder of “{{title}}” is no longer where its card says: it may have been renamed or filed since. Nothing was removed.",
         "others": "Show the {{count}} other videos",
@@ -5251,6 +5294,13 @@
         "heading": "Delete “{{title}}” from disk?",
         "bodyBefore": "The folder ",
         "bodyAfter": " will be deleted from disk and the deletion logged. ",
+        "ownBefore": "The files of ",
+        "ownAfter": " will be deleted from disk and the deletion logged. The folder's other files stay in it. ",
+        "caseKeepsOwn": "The torrent keeps its files in qBittorrent: these are only a copy of them.",
+        "caseOnlyOwn": "This is the only copy: no torrent keeps these files.",
+        "bodyNone": "No file of the folder is surely this journey's: nothing will be deleted, and it will be closed.",
+        "confirmNone": "Close the journey",
+        "doneNone": "“{{title}}” closed: no file was deleted.",
         "caseKeepsFiles": "The torrent keeps its files in qBittorrent: this folder is only a copy of them.",
         "caseOnlyCopy": "This is the only copy: no torrent keeps these files.",
         "caseUnknown": "qBittorrent did not answer: this folder is treated as the only copy.",
