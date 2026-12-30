@@ -19,7 +19,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -37,6 +38,7 @@ from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.filing_signal import listening_for_complete_filing
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE
+from personalscraper.reports.reasons import StepReasonCode
 from tests._provider_ids import seed_entry, write_id_nfo
 
 _FILM = "tmdb:438631"
@@ -831,7 +833,7 @@ def test_the_aside_of_a_merge_that_never_began_is_put_back_and_filed(
     """A worker stopped once episode 2 was set aside, before its merge began: put back, the show whole, then filed."""
     in_place = _show_in_place(config, disk)
     source = _pack(tmp_path)
-    aside = _item._set_aside(source, frozenset({(1, 2)}))
+    aside = _item._set_aside(source, source, frozenset({(1, 2)}))
     assert not (source / _SEASON / "Silo S01E02.mkv").exists()
 
     result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 300, _NEWER_E2) if tunnel else None)
@@ -1168,3 +1170,98 @@ def test_a_medium_not_filed_is_never_announced_complete(
 
     assert result.action == {"superseded": "superseded", "dry_run": "replaced", "failed_move": "error"}[case]
     assert announced == []
+
+
+_SPECIALS = "Saison 00"
+_BRIDE, _OPENING = "S00E02 - The Bride", "S00E02 - Opening"
+
+
+def _specials_in(show: Path) -> dict[str, bytes]:
+    """The videos of a show's specials.
+
+    Args:
+        show: Its folder.
+
+    Returns:
+        Their contents, by name.
+    """
+    return {one.name: one.read_bytes() for one in sorted((show / _SPECIALS).glob("*.mkv"))}
+
+
+@pytest.mark.parametrize("precedence", [False, True], ids=["by-hand", "by-a-journey"])
+def test_a_special_of_other_words_is_filed_beside_the_one_of_its_number(
+    config: Config, disk: Path, tmp_path: Path, precedence: bool
+) -> None:
+    """The opening song replaced the TV film of its number at the filing: nobody numbers the specials alike."""
+    beside = {f"{_SPECIALS}/{_BRIDE}{end}": end.encode() for end in (".mkv", ".nfo", ".fr.srt", "-thumb.jpg")}
+    in_place = _on_disk(config, disk, CID.TV_SHOWS, "Silo (2023)", {"tvshow.nfo": b"<tvshow/>", **beside})
+    files = {"tvshow.nfo": b"<tvshow/>", f"{_SPECIALS}/{_OPENING}.mkv": b"opening"}
+    journal = _Journal()
+
+    result = _dispatch(
+        config,
+        _folder(tmp_path / "staging", "Silo (2023)", files),
+        CID.TV_SHOWS,
+        _precedence(_SHOW, 100) if precedence else None,
+        destruction=journal,
+    )
+
+    assert result.action == "merged"
+    assert _specials_in(in_place) == {f"{_BRIDE}.mkv": b".mkv", f"{_OPENING}.mkv": b"opening"}
+    assert all((in_place / name).read_bytes() == content for name, content in beside.items())
+    assert not [path for _, path, *_ in journal.rows if "The Bride" in path], "nothing is said replaced"
+    [said] = result.remarks()
+    assert said.code is StepReasonCode.DISPATCH_SPECIAL_KEPT
+    assert (said.params["file"], said.params["files"]) == (f"{_OPENING}.mkv", [f"{_BRIDE}.mkv"])
+
+
+def test_a_special_of_the_same_words_is_replaced_by_the_last_arrival(
+    config: Config, disk: Path, tmp_path: Path
+) -> None:
+    """« Last arrival replaces » stays: the same special, whatever its spelling, is filed once."""
+    names = {f"{_SPECIALS}/S00E02 - the bride{end}": b"old" for end in (".mkv", ".nfo")}
+    in_place = _on_disk(config, disk, CID.TV_SHOWS, "Silo (2023)", {"tvshow.nfo": b"<tvshow/>", **names})
+    source = _folder(tmp_path / "staging", "Silo (2023)", {f"{_SPECIALS}/S00E02 - The Bride !.mkv": b"new"})
+
+    result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100))
+
+    assert result.action == "merged"
+    assert _specials_in(in_place) == {"S00E02 - The Bride !.mkv": b"new"}
+    assert not (in_place / _SPECIALS / "S00E02 - the bride.nfo").exists()
+    assert result.remarks() == []
+
+
+@pytest.mark.parametrize("with_an_episode", [False, True])
+def test_a_later_choice_of_a_number_never_costs_another_special(
+    config: Config, disk: Path, tmp_path: Path, with_an_episode: bool
+) -> None:
+    """The later choice held the number: the special staged, another one, was set aside, then deleted with the rest."""
+    bride = {f"{_SPECIALS}/{_BRIDE}.mkv": b"bride"}
+    in_place = _on_disk(config, disk, CID.TV_SHOWS, "Silo (2023)", {"tvshow.nfo": b"<tvshow/>", **bride})
+    files = {
+        f"{_SPECIALS}/{_OPENING}.mkv": b"opening",
+        f"{_SPECIALS}/{_OPENING}.fr.srt": b"text",
+        f"{_SPECIALS}/S00E02 - the bride.mkv": b"older bride",
+        f"{_SPECIALS}/S00E02 - the bride.fr.srt": b"older text",
+    }
+    if with_an_episode:
+        files[f"{_SEASON}/S01E01.mkv"] = b"one"
+    source = _folder(tmp_path / "staging", "Silo (2023)", files)
+    newer = _in_place(FilingUnit(_SHOW, 0, 2), "Silo.S00E02.2160p", chosen_at=200)
+
+    result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100, newer))
+
+    assert result.action == "merged"
+    assert _specials_in(in_place) == {f"{_BRIDE}.mkv": b"bride", f"{_OPENING}.mkv": b"opening"}
+    assert {one.name for one in (in_place / _SPECIALS).glob("*.srt")} == {f"{_OPENING}.fr.srt"}
+    assert (0, 2) in result.episodes_filed
+
+
+def test_a_special_of_other_words_is_news_for_the_library(config: Config, disk: Path, tmp_path: Path) -> None:
+    """A filing asks whether it brings anything: by its number alone, another special brought nothing."""
+    names = {f"{_SPECIALS}/{_BRIDE}.mkv": b"bride"}
+    spec = cast(Any, SimpleNamespace(existing_action="merged"))
+    in_place = _folder(disk, "Silo (2023)", names)
+
+    assert _item._adds_media(spec, _folder(tmp_path / "a", "Silo", {f"{_SPECIALS}/{_OPENING}.mkv": b""}), in_place)
+    assert not _item._adds_media(spec, _folder(tmp_path / "b", "Silo", names), in_place)

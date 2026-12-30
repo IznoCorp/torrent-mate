@@ -856,6 +856,13 @@ class TestScrapeTvshow:
         assert not is_valid
         assert reason == "landscape_missing"
 
+    def test_verify_accepts_a_fanart_as_the_background(self, scraper: Scraper, tmp_path: Path) -> None:
+        """A show whose background is named ``fanart.jpg`` has one: it was searched again at every pass."""
+        show_dir = self._build_coherent_show_dir(tmp_path)
+        (show_dir / "landscape.jpg").rename(show_dir / "fanart.jpg")
+
+        assert scraper._verify_existing_scrape(show_dir, show_dir / "tvshow.nfo") == (True, "ok")
+
     def test_verify_rejects_nfo_without_title(
         self,
         scraper: Scraper,

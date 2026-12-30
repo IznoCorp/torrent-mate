@@ -42,7 +42,7 @@ from personalscraper.scraper.tv_service_episodes import (
 from personalscraper.written_files import set_sheet_aside
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Collection, Mapping
 
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.conf.models.config import Config
@@ -788,6 +788,7 @@ class TvServiceMixin:
         show_data: dict[str, Any],
         episode_default_name: str,
         reasons: list[StepReason] | None = None,
+        titled_for_another: Collection[Path] = (),
     ) -> tuple[int, list[str]]:
         """Match local video files to API episodes and organise into season dirs.
 
@@ -802,6 +803,7 @@ class TvServiceMixin:
             show_data: Full show data dict (for NFO generation).
             episode_default_name: Fallback title prefix for unnamed episodes.
             reasons: Receives the code of each warning, in order.
+            titled_for_another: The videos whose title is the one of the medium the folder was first taken for.
 
         Returns:
             Tuple of (count of episodes renamed, warnings): the NFO write failures,
@@ -833,6 +835,7 @@ class TvServiceMixin:
             season_pack_markers=season_pack_markers,
             provider_seasons=_provider_season_numbers(show_data),
             coverage_unknown=coverage_unknown,
+            titled_for_another=titled_for_another,
         )
         reasons = [] if reasons is None else reasons
         unknown_warnings: list[str] = []

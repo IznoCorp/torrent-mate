@@ -565,7 +565,7 @@ class FormerAside:
         Raises:
             OSError: One could not move or be read, or the journal does not answer: those that had are back.
         """
-        place = self._place_of()
+        place = self.place_made()
         record = _read_record(place)
         whole = record is not None and bool(record.get(_DONE))
         since = self._sheets_since(folder, () if whole else self._order.files)
@@ -682,7 +682,7 @@ class FormerAside:
         if self._place is not None:
             clear_place(self._place)
 
-    def _place_of(self) -> Path:
+    def place_made(self) -> Path:
         """The kept place of the order: the one an earlier pass made, whatever the folder was called then.
 
         Returns:
@@ -1167,7 +1167,15 @@ def _episode_gone(name: str, videos: Sequence[Path]) -> bool:
         True when it is.
     """
     path = PurePosixPath(name)
-    return len(path.parts) == 2 and not _is_trailers(path.parts[0]) and _video_today(path, videos) is None
+    if len(path.parts) != 2 or _is_trailers(path.parts[0]) or _video_today(path, videos) is not None:
+        return False
+    from personalscraper.scraper.episode_manager import may_hold_episodes  # noqa: PLC0415 — the scraper imports this module's peers
+
+    # A name that says no episode for sure proves nothing gone; a video of several holds each of them.
+    numbers = _episode_numbers(path.name)
+    return bool(numbers) and not any(
+        may_hold_episodes(video.name, season, [number]) for video in videos for season, number in numbers or ()
+    )
 
 
 def _beside_video(path: PurePosixPath) -> tuple[str, str]:
@@ -1183,17 +1191,18 @@ def _beside_video(path: PurePosixPath) -> tuple[str, str]:
     return path.name[: len(path.name) - len(ending)], ending
 
 
-def _episode_numbers(name: str) -> tuple[int, ...] | None:
-    """The season and the episodes a file's name begins with, however they are written: « S01E001 » is « S01E01 ».
+def _episode_numbers(name: str) -> tuple[tuple[int, int], ...] | None:
+    """The episodes a file's name says, however they are written: « Show.S01E001.1080p » is « S01E01 ».
 
     Args:
         name: The name.
 
     Returns:
-        The season, then each episode; ``None`` for a name that begins with none.
+        Each, its season first; ``None`` for a name that says none, or none for sure.
     """
-    found = _EPISODE.match(name)
-    return None if found is None else tuple(int(one) for one in re.findall(r"\d+", found[1]))
+    from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — the dispatch imports this module's peers
+
+    return covered_episodes(name) or None
 
 
 def _episode_videos(folder: Path) -> tuple[Path, ...]:

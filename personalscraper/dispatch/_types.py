@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from personalscraper.reports.reasons import StepReason
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 #: One episode of a show, as its file names it: ``(season, episode)``.
 type EpisodeKey = tuple[int, int]
@@ -101,6 +101,8 @@ class DispatchResult:
         needed_disk: The one disk that must have that room: the disk of the copy in place a
             supersede files over; ``None`` when any disk of the category may take the item.
         step_reason: Why the item was not filed, for the step report; ``None`` when it was.
+        specials_kept: Each special filed beside others of its number, whose words are not its own, with their names:
+            nothing of theirs was replaced.
     """
 
     source: Path
@@ -117,6 +119,20 @@ class DispatchResult:
     episodes_filed: tuple[EpisodeKey, ...] = ()
     kept_newer: tuple[EpisodeKey, ...] = ()
     step_reason: StepReason | None = None
+    specials_kept: tuple[tuple[str, tuple[str, ...]], ...] = ()
+
+    def remarks(self) -> list[StepReason]:
+        """What a filing that passed has to say.
+
+        Returns:
+            One reason per special kept beside others of its number.
+        """
+        return [
+            StepReason(
+                StepReasonCode.DISPATCH_SPECIAL_KEPT, {"name": self.source.name, "file": file, "files": list(others)}
+            )
+            for file, others in self.specials_kept
+        ]
 
 
 class FilingPrecedencePort(Protocol):

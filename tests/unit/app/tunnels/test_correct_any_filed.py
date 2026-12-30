@@ -10,12 +10,14 @@ import json
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from personalscraper import former_files
+from personalscraper.api.metadata._base import SeasonDetails
 from personalscraper.app.decisions.search import ProviderSearchError
 from personalscraper.app.errors import AppConflict, AppNotFound, AppRefusal, AppUnavailable, RefusalCode
 from personalscraper.app.library.folder_identity import (
@@ -889,6 +891,40 @@ class TestTheWayBack:
         assert not list(medium.now.glob("Saison 01/*"))
         assert "Saison 01/S01E01 - Arrivals-thumb.jpg" in medium.kept()
 
+    @pytest.mark.parametrize(
+        ("kept", "today", "goes_to"),
+        [
+            ("Show.S01E01.1080p-thumb.jpg", "S01E01 - Arrivals.mkv", "S01E01 - Arrivals-thumb.jpg"),
+            ("S01E01 - Arrivals-thumb.jpg", "S01E01-E02 - Arrivals.mkv", "S01E01 - Arrivals-thumb.jpg"),
+            ("S01E02 - Second-thumb.jpg", "S01E01-E03 - Arrivals.mkv", "S01E02 - Second-thumb.jpg"),
+            ("S01E01 - Arrivals-thumb.jpg", "Trailers/S01E01 - Arrivals-trailer.mkv", None),
+            ("S01E01 - Arrivals-thumb.jpg", "Saison 01/S01E01 - Arrivals-trailer.mkv", None),
+            ("Show.1080p-thumb.jpg", "S01E01 - Arrivals.mkv", "Show.1080p-thumb.jpg"),
+        ],
+        ids=["a-release-name", "a-double", "in-a-span", "a-trailer-folder", "a-trailer", "no-number"],
+    )
+    def test_an_episode_is_said_gone_only_when_no_video_holds_it(
+        self, tmp_path: Path, kept: str, today: str, goes_to: str | None
+    ) -> None:
+        """A release's name, and an episode a video of several holds, were said gone; a trailer is no episode.
+
+        Args:
+            tmp_path: The test's directory.
+            kept: The kept file's name.
+            today: The one video of the show.
+            goes_to: The name it returns under, ``None`` for an episode gone.
+        """
+        video = tmp_path / (today if "/" in today else f"Saison 01/{today}")
+        video.parent.mkdir()
+        video.write_bytes(b"video")
+        videos, name = former_files._episode_videos(tmp_path), f"Saison 01/{kept}"
+
+        assert former_files._episode_gone(name, videos) is (goes_to is None)
+        if goes_to is not None:
+            place = former_files._video_today(former_files.PurePosixPath(name), videos)
+            found = name if place is None else f"Saison 01/{place.stem}-thumb.jpg"
+            assert found == f"Saison 01/{goes_to}"
+
     def test_what_a_person_put_since_is_kept_in_exchange(self, filed: Callable[[str], _Unrecorded]) -> None:
         """A name a person's own file bears by now: the two change places, and neither is lost.
 
@@ -1248,3 +1284,52 @@ def test_providers_not_heard_are_not_providers_with_nothing(
     shown = medium.identities.read(_SYSTEM, medium.target, search=True)
 
     assert (shown.candidates, shown.answered) == ((), answered)
+
+
+@pytest.mark.parametrize(
+    ("name", "sheet", "after"),
+    [
+        ("S00E01 - Wrong Special", "Wrong Special", "S00E01 - Right Special"),
+        ("S00E01 - Opening", None, "S00E01 - Opening"),
+        ("S00E01 - Opening", "Wrong Special", "S00E01 - Opening"),
+        ("S00E01-E02 - Wrong Special", "Wrong Special", "S00E01-E02 - Right Special"),
+    ],
+    ids=["named-by-the-application", "no-sheet", "a-sheet-of-another-title", "several-numbers"],
+)
+def test_a_special_loses_the_wrong_show_s_title_only_when_its_sheet_proves_it(
+    filed: Callable[[str], _Unrecorded], monkeypatch: pytest.MonkeyPatch, name: str, sheet: str | None, after: str
+) -> None:
+    """The application had named it after the wrong show's: corrected, it kept that title as if a person had chosen it.
+
+    Args:
+        filed: What files a medium.
+        monkeypatch: The test's monkeypatch.
+        name: The special's name, without its extension.
+        sheet: The title its sheet says; none when it has no sheet.
+        after: Its name once its show is corrected.
+    """
+    medium = filed("tvshow")
+    provider = medium.medium.provider
+    season_of = provider.get_tv_season
+
+    def season(provider_id: int, number: int, **options: object) -> SeasonDetails:
+        """The specials of the right show bear a title of their own."""
+        listed = season_of(provider_id, number, **options)
+        if number != 0:
+            return listed
+        return replace(listed, episodes=[replace(listed.episodes[0], title="Right Special")])
+
+    monkeypatch.setattr(provider, "get_tv_season", season)
+    specials = medium.folder / "Saison 00"
+    specials.mkdir()
+    (specials / f"{name}.mkv").write_bytes(b"special" * 1000)
+    if sheet is not None:
+        said = f'<title>{sheet}</title><uniqueid type="tmdb" default="true">9000010</uniqueid>'
+        (specials / f"{name}.nfo").write_text(f"<episodedetails>{said}</episodedetails>")
+    medium.index(medium.folder)
+
+    medium.correct()
+    assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+
+    assert [one.name for one in (medium.now / "Saison 00").glob("*.mkv")] == [f"{after}.mkv"]
+    assert (medium.now / "Saison 00" / f"{after}.mkv").read_bytes() == b"special" * 1000

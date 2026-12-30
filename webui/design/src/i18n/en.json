@@ -6350,6 +6350,7 @@
         "image_unread": "{{name}}: {{partSaid}} is there, but could not be checked. It was left as it is.",
         "episode_nfo_failed": "{{name}}: sheet of episode {{season}}×{{episode}} not written ({{errorClass}})",
         "episode_nfo_unreadable": "{{name}}: sheet of episode {{season}}×{{episode}} unreadable, kept as it is ({{errorClass}})",
+        "special_kept": "{{name}}: {{file}} is kept beside {{filesSaid}} — the same special number, but not the same title",
         "episode_exists": "{{name}}: {{file}} already exists in {{destination}}",
         "episodes_not_renamed_one": "{{name}}: {{count}} episode not renamed",
         "episodes_not_renamed_other": "{{name}}: {{count}} episodes not renamed",
@@ -6414,6 +6415,7 @@
       },
       "dispatch": {
         "moved": "{{name}} → filed on {{disk}}",
+        "special_kept": "{{name}}: {{file}} is kept beside {{filesSaid}} — the same special number, but not the same title",
         "merged": "{{name}} → merged on {{disk}}",
         "replaced": "{{name}} → replaced on {{disk}}",
         "no_category": "{{name}}: no category, nothing filed",

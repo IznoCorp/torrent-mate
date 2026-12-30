@@ -19,9 +19,9 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.conf.staging import find_by_file_type, folder_name
 from personalscraper.config import Settings
-from personalscraper.core.artwork_naming import artwork_status
 from personalscraper.core.event_bus import EventBus, current_run_uid
 from personalscraper.core.filing_port import FiledRecords, NoFiledRecords
+from personalscraper.core.image_file import image_state
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, FileType
 from personalscraper.logger import get_logger
 from personalscraper.models import StepReport
@@ -30,6 +30,7 @@ from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.reports.reasons import QUESTION_UNWRITTEN, ReasonParam, StepReason, StepReasonCode
 from personalscraper.reports.scrape import ScrapeDetails
+from personalscraper.scraper.existing_validator import lacks_background
 from personalscraper.scraper.scraper import Scraper, ScrapeResult, verify_tvshow_scrape_drift
 
 if TYPE_CHECKING:
@@ -122,9 +123,9 @@ def _has_unscraped_items(settings: Settings, config: Config) -> bool:
                     return True
                 # Check essential artwork (poster + background)
                 poster = PATTERNS.format("movie_poster", Title=title)
-                if not (folder / poster).exists():
+                if image_state(folder / poster).replaceable:
                     return True
-                if not artwork_status(folder).background:
+                if lacks_background(folder):
                     return True
             else:
                 nfo_path = folder / PATTERNS.tvshow_nfo
@@ -138,6 +139,8 @@ def _has_unscraped_items(settings: Settings, config: Config) -> bool:
                 is_valid, reason = verify_tvshow_scrape_drift(folder, nfo_path, PATTERNS)
                 if not is_valid:
                     log.info("show_rescrape_drift_detected", directory=folder.name, reason=reason)
+                    return True
+                if lacks_background(folder):
                     return True
     return False
 

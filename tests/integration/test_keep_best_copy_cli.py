@@ -349,6 +349,15 @@ def _missing_episode(shelf: Shelf) -> None:
     shelf.file(first, 2, _SEASON, "S01E01 - A.mkv", video=_HD)
 
 
+def _two_specials_of_one_number(shelf: Shelf) -> None:
+    """Two copies of a show whose special of one number is not the same: one of them would be lost."""
+    [release] = shelf.show(1)
+    shelf.conn.execute("UPDATE season SET number = 0")
+    folder = _SEASON.replace("Saison 01", "Saison 00")
+    shelf.file(release, 1, folder, "S00E01 - A TV Film.mkv")
+    shelf.file(release, 2, folder, "S00E01 - Opening.mkv", video=_HD)
+
+
 def _double_episode(shelf: Shelf) -> None:
     """A double-episode file against a single one linked to the same index episode."""
     first, _second = shelf.show()
@@ -480,6 +489,7 @@ def _corrected_by_hand(shelf: Shelf) -> None:
         (_seed_obligation, "seed_owed"),
         (_file_the_index_does_not_hold, "files_differ"),
         (_missing_episode, "episodes_differ"),
+        (_two_specials_of_one_number, "episodes_differ"),
         (_double_episode, "episodes_differ"),
         (_truncated_film, "durations_differ"),
         (_truncated_episode, "durations_differ"),
