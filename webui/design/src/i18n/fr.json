@@ -643,7 +643,7 @@
       "conflictReload": "Relire le classement",
       "weightRefused": "Ce poids est vide ou illisible : tapez un nombre. Rien ne s'enregistre tant qu'il n'est pas lisible.",
       "previewTitle": "Aperçu en direct",
-      "lightestFirst": "La taille ne donne aucun point : à image, langue et son égaux, c'est toujours la release la plus légère qui est prise. Un son 5.1 ou 7.1 passe devant une version stéréo plus légère.",
+      "lightestFirst": "La taille ne donne aucun point : à image, langue et son égaux, la release la plus légère est prise. Un son 5.1 ou 7.1 passe devant une version stéréo plus légère, et une release freeleech garde son bonus.",
       "previewLead": "Les releases types, classées comme les poids affichés les classeraient — avant tout enregistrement.",
       "previewScore": "{{score}} points",
       "previewExcluded": "Écartée",
