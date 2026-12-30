@@ -101,6 +101,7 @@ class _Shared(_Show):
         DecisionWriter(self.config.app_db_path).upsert(self.folder, "show", "Owl", 2020, "no_match", "[]", None)
         for one in seasons:
             journey = self.journey(one)
+            journey.rung = Rung.SCRAPE
             journey.block_reason = BlockReason.IDENTITY_PENDING
             self.services.app_store.tunnels.save(journey)
 
