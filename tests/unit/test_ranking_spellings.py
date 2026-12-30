@@ -96,6 +96,55 @@ def test_dts_hd_written_with_a_dot_is_not_a_plain_dts() -> None:
     assert parse_title_quality("Invented.Film.2020.1080p.BluRay.DTS.x264-GRP")["audio"].casefold() == "dts"
 
 
+@pytest.mark.parametrize(
+    ("spelled", "canonical"),
+    [
+        # An Opus is scored as the AC3, like an AAC: the map names neither.
+        ("1080p.BluRay.HDLight.Opus.5.1.x265", "1080p.BluRay.HDLight.AC3.5.1.x265"),
+        ("[1080p] BluRay x265 10bits 5.1 Opus - GRP", "1080p.BluRay.AC3.5.1.x265"),
+        ("1080p.BluRay.Vorbis.5.1.x265", "1080p.BluRay.AC3.5.1.x265"),
+        ("1080p.BluRay.LPCM.2.0.x265", "1080p.BluRay.DTS-HD.2.0.x265"),
+        ("1080p.BluRay.True-HD.Atmos.7.1.x265", "1080p.BluRay.TrueHD.7.1.x265"),
+        ("1080p.BluRay.MLP.FBA.7.1.x265", "1080p.BluRay.TrueHD.7.1.x265"),
+        ("1080p.BluRay.DTS-X.7.1.x265", "1080p.BluRay.DTS-HD.7.1.x265"),
+        ("1080p.BluRay.DTS.X.x265", "1080p.BluRay.DTS-HD.x265"),
+        ("1080p WEB-DL DDP5 1 H 264", "1080p.WEB-DL.DDP5.1.x264"),
+        ("1080p.WEB-DL.DDPA5.1.x264", "1080p.WEB-DL.DDP5.1.x264"),
+        ("GERMAN.EAC3D.DL.1080p.WEB.x264", "GERMAN.DL.1080p.WEB.EAC3.x264"),
+    ],
+)
+def test_a_sound_no_tracker_client_read_scores_as_the_codec_it_is(spelled: str, canonical: str) -> None:
+    """Spellings of recorded answers: each was read as no sound, as Atmos alone or as a plain DTS."""
+    name, silent = f"Invented.Film.2020.{spelled}-GRP", "Invented.Film.2020.1080p.x265-GRP"
+
+    assert parse_title_quality(silent)["audio"] is None
+    assert _score(name) == _score(f"Invented.Film.2020.{canonical}-GRP")
+
+
+def test_a_codec_nothing_places_is_read_and_gets_no_point() -> None:
+    """An AC-4 is no codec of the map nor near one: read, it scores as a name that states no sound."""
+    assert parse_title_quality("Invented.Film.2020.1080p.WEB-DL.AC-4.5.1.x265-GRP")["audio"] == "AC-4"
+    assert _score("Invented.Film.2020.1080p.WEB-DL.AC-4.5.1.x265-GRP") == _score(
+        "Invented.Film.2020.1080p.WEB-DL.x265-GRP"
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "audio"),
+    [
+        ("Invented.Opus.2020.1080p.WEB.x264-GRP", None),
+        ("Invented.Opus.2020.1080p.WEB.AAC.x264-GRP", "AAC"),
+        ("Invented.Show.S01E05.Magnum.Opus.1080p.WEB.x264-GRP", None),
+        ("Invented.Film.2020.1080p.BluRay.x265-OPUS", None),
+        ("Invented.Film.2020.1080p.BluRay.DTS.x264-GRP", "DTS"),
+        ("Invented.Film.2020.1080p.BluRay.DTS.X264-GRP", "DTS"),
+    ],
+)
+def test_a_word_of_a_title_or_a_group_is_no_codec(name: str, audio: str | None) -> None:
+    """Opus is a word too, and the X of a video codec is not that of DTS:X."""
+    assert parse_title_quality(name)["audio"] == audio
+
+
 def test_an_e_ac3_track_scores_its_own_entry_and_the_ac3_s_only_without_one() -> None:
     """``DDP5.1`` is E-AC3: a map holding DDP gives it that; one holding AC3 alone, its nearest, never nothing."""
     with_ddp = RankingConfig.model_validate(

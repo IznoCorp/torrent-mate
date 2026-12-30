@@ -38,10 +38,14 @@ _TITLE_PATTERNS: dict[str, re.Pattern[str]] = {
     ),
     # ``DTS.HD.MA`` is DTS-HD: its dot was read as the end of a plain DTS (row 834). E-AC3 is written
     # DDP, DD+ or EAC3, with or without its channels. The channels may be glued to any codec (``AAC2.0``,
-    # ``DDP2.0``). Atmos is no codec: ``Atmos.TrueHD.7.1`` read as « Atmos » scored nothing (:data:`_FALLBACKS`).
+    # ``DDP2.0``), a point or a space between their figures (``DDP5 1``). ``DDPA`` is a DDP with Atmos, ``DTS:X`` a
+    # DTS-HD with objects (never the ``DTS`` of ``DTS.x264``), ``MLP FBA`` MediaInfo's name for TrueHD, and the D of
+    # ``EAC3D`` a German group's « dubbed ». Atmos is no codec: ``Atmos.TrueHD.7.1`` read as « Atmos » scored nothing
+    # (:data:`_FALLBACKS`).
     "audio": re.compile(
-        r"\b(truehd|dts[-. ]?hd|dts|e-?ac-?3|ddp?\+?(?:[. ]?[57]\.1)?|aac|ac3|flac|mp3)"
-        r"(?=[. ]?\d\.\d|ma\b|[^a-z0-9]|$)",
+        r"\b(true-?hd|mlp[. ]fba|dts[-. ]?hd|dts[-:. ]?x(?![a-z0-9]|[-. ]?26[45])|dts|e-?ac-?3"
+        r"|ddpa|ddp?\+?(?:[. ]?[57]\.1)?|aac|ac3|ac-?4|flac|alac|l?pcm|vorbis|mp[23])"
+        r"(?=[. ]?\d[. ]\d|ma\b|(?<=3)d\b|[^a-z0-9]|$)",
         re.IGNORECASE,
     ),
     "format": re.compile(r"\.(mkv|mp4|avi|m4v|wmv|mov)$", re.IGNORECASE),
@@ -53,8 +57,16 @@ _ULTRA_HD = re.compile(r"\b(4k|uhd)\b", re.IGNORECASE)
 #: Dolby Atmos, the audio's mark when no codec carries one.
 _ATMOS = re.compile(r"\b(atmos)\b", re.IGNORECASE)
 
-#: What is read, by field, when the field's own pattern finds nothing.
-_FALLBACKS: dict[str, re.Pattern[str]] = {"resolution": _ULTRA_HD, "audio": _ATMOS}
+#: Opus, a codec and a word of titles (« Mr. Holland's Opus », an episode « Magnum Opus »): the codec comes after a mark
+#: of the picture, or before its channels, and is never the group (``x265-OPUS``).
+_OPUS = re.compile(
+    r"\b(?:(?:\d{3,4}[pi]|[xh][-. ]?26[45]|hevc|av1|blu-?ray|bdrip|dvdrip)\b.*?|(?=opus[-. ]?\d[. ]\d))"
+    r"\b(?<!-)(opus)(?=[. ]?\d[. ]\d|[^a-z0-9]|$)",
+    re.IGNORECASE,
+)
+
+#: What is read, by field and in this order, when the field's own pattern finds nothing.
+_FALLBACKS: dict[str, tuple[re.Pattern[str], ...]] = {"resolution": (_ULTRA_HD,), "audio": (_OPUS, _ATMOS)}
 
 #: Where a release's name stops being the medium's title: a year, a season or a resolution.
 _FIRST_MARKER = re.compile(r"(?<=[\W_])(?:19\d\d|20\d\d|S\d{1,2}(?:E\d{1,3})*|\d{3,4}p)(?=[\W_]|$)", re.IGNORECASE)
@@ -110,8 +122,8 @@ def parse_title_quality(title: str) -> dict[str, str | None]:
     for field, pattern in _TITLE_PATTERNS.items():
         # The source is read after the medium's title first: a title word (« Charlotte's Web ») is no source.
         match = (pattern.search(tags) if field == "source" else None) or pattern.search(title)
-        if match is None and field in _FALLBACKS:
-            match = _FALLBACKS[field].search(title)
+        for fallback in _FALLBACKS.get(field, ()):
+            match = match or fallback.search(title)
         out[field] = match.group(1) if match else None
     # The language comes from the one parser the hard filter reads too (row 857): read after
     # the medium's title, so a title word (« French ») is no mark.
