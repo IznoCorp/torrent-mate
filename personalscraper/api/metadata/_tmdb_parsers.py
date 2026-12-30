@@ -11,6 +11,7 @@ and are pinned by the golden samples in docs/reference/_samples/tmdb/.
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any
 
 from personalscraper.api._contracts import MediaType
@@ -25,6 +26,7 @@ from personalscraper.api.metadata._base import (
     SeasonInfo,
     TitleCard,
     Video,
+    names_in_order,
 )
 from personalscraper.api.metadata._base import original_language_of as _original_language
 
@@ -100,6 +102,107 @@ def _optional_text(value: Any) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def _entries(value: Any) -> list[dict[str, Any]]:
+    """Return a payload list's objects, an absent or malformed list having none.
+
+    Args:
+        value: Raw value from the provider payload.
+
+    Returns:
+        Its objects.
+    """
+    return [one for one in value if isinstance(one, dict)] if isinstance(value, list) else []
+
+
+def _credits(raw: dict[str, Any]) -> dict[str, Any]:
+    """Return a details response's credits, a movie's or a show's.
+
+    Args:
+        raw: Full movie or TV details response.
+
+    Returns:
+        The credits; empty when the response carries none.
+    """
+    credits = raw.get("credits") or raw.get("aggregate_credits")
+    return credits if isinstance(credits, dict) else {}
+
+
+def _directing(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return the crew members who directed.
+
+    Args:
+        raw: Full movie details response.
+
+    Returns:
+        Them, in the provider's order.
+    """
+    return [one for one in _entries(_credits(raw).get("crew")) if one.get("job") == "Director"]
+
+
+def _created_by(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return a show's creators.
+
+    Args:
+        raw: Full TV details response.
+
+    Returns:
+        Them, in the provider's order.
+    """
+    return _entries(raw.get("created_by"))
+
+
+def _people(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return everyone a sheet names: the cast, the directors and the creators.
+
+    Args:
+        raw: Full movie or TV details response.
+
+    Returns:
+        Them, the payload's own objects.
+    """
+    return [*_entries(_credits(raw).get("cast")), *_directing(raw), *_created_by(raw)]
+
+
+def _in_another_script(name: Any) -> bool:
+    """Say whether a name holds letters and none of them is Latin.
+
+    Args:
+        name: Raw name from the provider payload.
+
+    Returns:
+        ``True`` for « 于仁泰 »; ``False`` for « Éric », and for what holds no letter.
+    """
+    letters = [char for char in name if char.isalpha()] if isinstance(name, str) else []
+    return bool(letters) and not any(unicodedata.name(char, "").startswith("LATIN") for char in letters)
+
+
+def lacks_latin_names(raw: dict[str, Any]) -> bool:
+    """Say whether a sheet would name someone in a script its reader may not read.
+
+    Args:
+        raw: Full movie or TV details response.
+
+    Returns:
+        ``True`` when one of the people named has no Latin letter in their name.
+    """
+    return any(_in_another_script(person.get("name")) for person in _people(raw))
+
+
+def spell_in_latin(raw: dict[str, Any], english: dict[str, Any]) -> None:
+    """Give each person named in another script the name TMDB's English answer has for the same person.
+
+    A name the English answer does not spell in Latin letters either stays as it was.
+
+    Args:
+        raw: Full movie or TV details response, changed in place.
+        english: The same medium's response, asked in English.
+    """
+    spelt = {one.get("id"): one.get("name") for one in _people(english) if not _in_another_script(one.get("name"))}
+    for person in _people(raw):
+        if _in_another_script(person.get("name")):
+            person["name"] = spelt.get(person.get("id")) or person["name"]
+
+
 def parse_cast(raw: dict[str, Any]) -> list[CastMember]:
     """Map a details response's cast → list[CastMember], in TMDB's ``order``.
 
@@ -114,14 +217,8 @@ def parse_cast(raw: dict[str, Any]) -> list[CastMember]:
     Returns:
         The cast; members without a name are left out. Empty when TMDB lists none.
     """
-    credits = raw.get("credits") or raw.get("aggregate_credits") or {}
-    people = credits.get("cast") if isinstance(credits, dict) else None
-    if not isinstance(people, list):
-        return []
     ranked: list[tuple[float, CastMember]] = []
-    for person in people:
-        if not isinstance(person, dict):
-            continue
+    for person in _entries(_credits(raw).get("cast")):
         name = _optional_text(person.get("name"))
         if name is None:
             continue
@@ -365,24 +462,9 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
             year = None
 
     # -- Media-sheet fields (DESIGN D4/D9) ----------------------------------
-    # Director: movies → first crew member with job == "Director";
-    #           TV     → created_by[0]["name"] if present.
-    director: str | None = None
-    # Creator: TV only → created_by[0]["name"] (operator arbitration
-    # 2026-08-04: series show « Créateur », not « Réalisateur »).
-    creator: str | None = None
-    directors: list[str] = []
-    if is_tv:
-        created_by = raw.get("created_by") or []
-        if created_by and isinstance(created_by[0], dict):
-            name = created_by[0].get("name") or None
-            director = name
-            creator = name
-    else:
-        crew = (raw.get("credits") or {}).get("crew") or []
-        named = [one.get("name") for one in crew if isinstance(one, dict) and one.get("job") == "Director"]
-        directors = list(dict.fromkeys(name for name in named if isinstance(name, str) and name))
-        director = directors[0] if directors else None
+    # A show names its creators, never a director (operator arbitration 2026-08-04); a movie its directors.
+    creators = names_in_order(one.get("name") for one in _created_by(raw)) if is_tv else []
+    directors = [] if is_tv else names_in_order(one.get("name") for one in _directing(raw))
 
     # Series status: TV only; movie stays None.
     series_status: str | None = None
@@ -443,12 +525,11 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
         production_countries=production_countries,
         production_country_names=country_names,
         primary_backdrop_url=primary_backdrop_url,
-        director=director,
         directors=directors,
         series_status=series_status,
         episode_count=episode_count,
         trailer_url=trailer_url,
-        creator=creator,
+        creators=creators,
         cast=parse_cast(raw),
         trailer_name=trailer_name,
         trailer_language=trailer_language,

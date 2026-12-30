@@ -11,9 +11,10 @@ import unicodedata
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
+import requests
 from rapidfuzz import fuzz
 
-from personalscraper.api._contracts import ApiError, MediaType, ProviderName
+from personalscraper.api._contracts import ApiError, CircuitOpenError, MediaType, ProviderName
 from personalscraper.api.metadata._base import (
     ArtworkItem,
     EpisodeInfo,
@@ -37,6 +38,7 @@ from personalscraper.api.metadata._contracts import (
 )
 from personalscraper.api.metadata._tmdb_catalogue import TmdbCatalogueReads
 from personalscraper.api.metadata._tmdb_parsers import (
+    lacks_latin_names,
     parse_artwork,
     parse_external_ids,
     parse_keywords,
@@ -47,6 +49,7 @@ from personalscraper.api.metadata._tmdb_parsers import (
     parse_title_card,
     parse_titles,
     parse_video,
+    spell_in_latin,
 )
 from personalscraper.api.transport._auth import BearerAuth
 from personalscraper.api.transport._policy import (
@@ -71,6 +74,9 @@ _DEFAULT_RETRY = RetryPolicy(max_attempts=4)
 #: How many seasons TMDB appends to one show's answer, and how many such calls are made of one show.
 _APPENDED_SEASONS = 20
 _WHOLE_SHOW_CALLS = 5
+
+#: The language a person's name is asked in when the client's own answer gives it in another script than Latin.
+_LATIN_NAMES_LANGUAGE = "en-US"
 
 # Minimum rapidfuzz WRatio (0-100) between the expected title and a title TMDB holds for the series
 # for ``TMDBClient.validate_id`` to confirm a cross-referenced id: the scraper's auto-accept bar
@@ -286,6 +292,7 @@ class TMDBClient(
         raw = self._transport.get(f"/movie/{movie_id}", params=params)
         if not isinstance(raw, dict):
             raise TypeError(f"Expected dict response, got {type(raw).__name__}")
+        self._name_in_latin(raw, f"/movie/{movie_id}", "credits")
         return parse_media_details(raw, "tmdb")
 
     def get_tv(self, tv_id: str | int) -> MediaDetails:
@@ -307,7 +314,30 @@ class TMDBClient(
         raw = self._transport.get(f"/tv/{tv_id}", params=params)
         if not isinstance(raw, dict):
             raise TypeError(f"Expected dict response, got {type(raw).__name__}")
+        self._name_in_latin(raw, f"/tv/{tv_id}", "aggregate_credits")
         return parse_media_details(raw, "tmdb")
+
+    def _name_in_latin(self, raw: dict[str, Any], path: str, credits: str) -> None:
+        """Spell in Latin letters the people an answer names in another script (« 于仁泰 »: Ronny Yu).
+
+        TMDB answers a person's native name when it holds none in the language asked. The English answer is asked
+        once, only for a medium that has such a name; when it fails, the native names stand.
+
+        Args:
+            raw: The details response, changed in place.
+            path: The medium's path.
+            credits: What its credits are appended by.
+        """
+        if not lacks_latin_names(raw):
+            return
+        params: dict[str, object] = {"language": _LATIN_NAMES_LANGUAGE, "append_to_response": credits}
+        try:
+            english = self._transport.get(path, params=params)
+        except (ApiError, CircuitOpenError, requests.RequestException) as exc:
+            log.warning("tmdb_latin_names_unread", path=path, error=str(exc))
+            return
+        if isinstance(english, dict):
+            spell_in_latin(raw, english)
 
     def validate_id(
         self,

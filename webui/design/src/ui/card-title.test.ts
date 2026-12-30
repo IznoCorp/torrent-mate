@@ -12,7 +12,8 @@ import { breakableMarkup } from "./breakable";
 import { CardTitle } from "./card";
 import { cardMarkup } from "./card-markup";
 import { selectionRowMarkup } from "./rows";
-import { optionKind } from "./variants";
+import { tileMarkup } from "./tile";
+import { keyValueRow, optionKind } from "./variants";
 
 const RELEASE = "Show.Name.S01E01.1080p.WEB-FW";
 const BROKEN = "Show.<wbr>Name.<wbr>S01E01.<wbr>1080p.<wbr>WEB-<wbr>FW";
@@ -21,6 +22,11 @@ const BROKEN = "Show.<wbr>Name.<wbr>S01E01.<wbr>1080p.<wbr>WEB-<wbr>FW";
 // 2026-12-27).
 describe("the line that names a release on a sheet", () => {
   it("breaks inside a name that holds no space", () => expect(optionKind()).toContain("[overflow-wrap:anywhere]"));
+});
+
+// « Sous-titres » and « Il manque » were cut in two on half of the shows' sheets, their value being long (2026-12-30).
+describe("the caption of a fact", () => {
+  it("keeps its width beside a long value", () => expect(keyValueRow()).toContain("[&>span:first-child:not(:last-child)]:shrink-0"));
 });
 
 describe("a release-name card title", () => {
@@ -47,6 +53,15 @@ describe("a release-name card title", () => {
 
     // React serialises a void element as `<wbr/>`: the same break opportunities, spelt as React writes them.
     expect(markup).toContain(BROKEN.replaceAll("<wbr>", "<wbr/>"));
+  });
+
+  it("opens no line with the colon or the mark its title sets apart, in the four places", () => {
+    const title = "La Bataille : J'écris « ton nom » !"; // french-ok: a title's own punctuation
+    const bound = "La Bataille\u00a0: J'écris «\u00a0ton nom\u00a0»\u00a0!"; // french-ok: the same title, bound
+    expect(breakableMarkup(title)).toContain(bound);
+    expect(cardMarkup({ title, side: { picture: "" }, body: {} })).toContain(`title="${title}">${bound}`);
+    expect(renderToStaticMarkup(createElement(CardTitle, null, title)).replaceAll("&#x27;", "'")).toContain(bound);
+    expect(tileMarkup({ title, subtitle: "", artwork: { source: undefined, icon: "", label: "?" } as never, attributes: {} })).toContain(bound);
   });
 
   it("escapes markup and keeps the text the page reads", () => {

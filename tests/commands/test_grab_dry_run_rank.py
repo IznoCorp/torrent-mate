@@ -778,3 +778,70 @@ def test_grab_dry_run_asks_on_past_the_copy_in_place(tmp_path: Path, monkeypatch
     assert "Quiet.Harbour.2026" in result.output, f"the better copy must be the Top; got:\n{result.output}"
 
     test_store.close()
+
+
+def test_grab_dry_run_says_of_a_release_already_tried_that_it_was(tmp_path: Path, monkeypatch) -> None:
+    """A hundred people share it, and the preview said that no candidate had enough seeders."""
+    name = "Havre.Calme.2026.MULTi.1080p.WEB.H264-ONE"
+    db_path = tmp_path / "acquire.db"
+    cfg = AcquireConfig(db_path=db_path)
+    seed_store = build_acquire_store(cfg)
+    media_ref = MediaRef(tmdb_id=1)
+    follow_id = seed_store.follow.add(
+        FollowedSeries(
+            media_ref=media_ref,
+            title="Havre Calme",
+            original_title="Quiet Harbour",
+            year=2026,
+            added_at=int(time.time()),
+            active=True,
+            kind="movie",
+        )
+    )
+    wanted_id = seed_store.wanted.add(
+        WantedItem(
+            media_ref=media_ref,
+            kind="movie",
+            status="available",
+            enqueued_at=int(time.time()),
+            followed_id=follow_id,
+        )
+    )
+    seed_store.wanted.append_tried_hash(wanted_id, "d00d0005")
+    seed_store.close()
+
+    shared = TrackerResult(
+        provider="c411",
+        tracker_id="shared",
+        title=name,
+        size=ByteSize(6_000_000_000),
+        seeders=100,
+        leechers=0,
+        resolution="1080p",
+        info_hash="d00d0005",
+        download_url="https://c411.test/t/shared",
+    )
+    mock_registry = MagicMock()
+    mock_registry.search_candidates.side_effect = lambda q, _t, _y, only=None: SearchOutcome(
+        results=[shared] if "Havre" in q else [], trackers_queried=1, trackers_errored=0
+    )
+    mock_registry.ranking = _SEEDER_RANKING
+
+    test_store = build_acquire_store(cfg)
+    from personalscraper.acquire.context import AcquireContext
+
+    mock_acquire = AcquireContext(tracker_registry=mock_registry, store=test_store, grab=None)
+    mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
+
+    @contextmanager
+    def _fake_boundary(config, settings, *, build_torrent_client=False, trial=False):
+        yield mock_app_ctx
+
+    monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
+
+    result = runner.invoke(app, ["grab", "--dry-run"])
+    assert result.exit_code == 0, f"expected exit 0; got {result.exit_code}:\n{result.output}"
+    assert "already tried" in result.output, result.output
+    assert "seeders threshold" not in result.output, result.output
+
+    test_store.close()

@@ -101,8 +101,36 @@ def _row_to_followed(row: sqlite3.Row) -> FollowedSeries:
     )
 
 
-def decode_tried_hashes(blob: str | None) -> tuple[str, ...]:
-    """Decode the ``tried_hashes_json`` column to a tuple of lowercase hashes.
+#: What begins the mark a row keeps, beside a tried hash, of a torrent that left the client by itself.
+_REMOVED = "removed:"
+
+
+def removed_mark(info_hash: str) -> str:
+    """Name a torrent that was removed, among what a row tried: a release that failed by itself has no such mark.
+
+    Args:
+        info_hash: Its lowercase info-hash.
+
+    Returns:
+        The entry kept beside the hash.
+    """
+    return f"{_REMOVED}{info_hash}"
+
+
+def holds_removed_mark(blob: str | None) -> bool:
+    """Tell whether a row tried a release whose torrent was removed.
+
+    Args:
+        blob: The raw ``tried_hashes_json`` value.
+
+    Returns:
+        Whether one of its entries is a :func:`removed_mark`.
+    """
+    return any(one.startswith(_REMOVED) for one in decode_tried_entries(blob))
+
+
+def decode_tried_entries(blob: str | None) -> tuple[str, ...]:
+    """Decode every entry of the ``tried_hashes_json`` column, the marks of :func:`removed_mark` included.
 
     Fail-soft: a NULL, empty, or malformed blob yields an empty tuple (never
     raises) so a corrupt value can never block a grab. Order is preserved and
@@ -113,7 +141,7 @@ def decode_tried_hashes(blob: str | None) -> tuple[str, ...]:
             ``None``.
 
     Returns:
-        The tried info-hashes as a tuple of lowercase strings.
+        The entries as a tuple of lowercase strings.
     """
     if not blob:
         return ()
@@ -128,6 +156,18 @@ def decode_tried_hashes(blob: str | None) -> tuple[str, ...]:
         if isinstance(h, str) and h:
             seen.setdefault(h.lower(), None)
     return tuple(seen)
+
+
+def decode_tried_hashes(blob: str | None) -> tuple[str, ...]:
+    """Decode the releases of the ``tried_hashes_json`` column.
+
+    Args:
+        blob: The raw ``tried_hashes_json`` value, or ``None``.
+
+    Returns:
+        The tried info-hashes, and the tokens of the releases with none, lower-case; empty for a malformed value.
+    """
+    return tuple(one for one in decode_tried_entries(blob) if not one.startswith(_REMOVED))
 
 
 def _row_to_wanted(row: sqlite3.Row) -> WantedItem:

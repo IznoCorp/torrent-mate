@@ -13,6 +13,7 @@ import {
   actionButton, body, factActions, factDetail, factList, factName, factRow, factRowBody, factValue, sectionHeading, type ChipTone,
 } from "./variants";
 import { guidance as guidanceText } from "./variants/layout";
+import { marksUnbroken } from "../lib/unbroken";
 
 /** The tone of each state. */
 const TONES: Record<ActState, ChipTone> = {
@@ -72,7 +73,7 @@ export function QueuedActs({
         return (
           <li className={factRow()} data-part="queued-acts/act" data-act-state={state} key={act.uid}>
             <div className={factRowBody()}>
-              <span className={factName({ wraps: true })}>{act.title}</span>
+              <span className={factName({ wraps: true })}>{marksUnbroken(act.title)}</span>
               <span className={factValue()}><Chip tone={TONES[state]} label={t(`acts.state.${state}`)} /></span>
               <span className={factDetail()}>{lineWords(act)}</span>
               {/* TWO ACCOUNTS MAY ASK THE SAME ACT: the line that is not the reader's own says so, before « Annuler ». */}

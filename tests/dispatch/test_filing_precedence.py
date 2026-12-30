@@ -435,7 +435,7 @@ def test_a_failed_merge_puts_the_held_episode_back_in_the_pack(
     """The merge fails: the staged pack is whole again, the held episode with it, the library unchanged."""
     in_place = _show_in_place(config, disk)
     source = _pack(tmp_path)
-    monkeypatch.setattr("personalscraper.dispatch._transfer.rsync_merge", lambda *args, **kwargs: False)
+    monkeypatch.setattr("personalscraper.dispatch._transfer.rsync", lambda *args, **kwargs: False)
 
     result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100, _NEWER_E2))
 
@@ -663,7 +663,7 @@ def test_a_raising_merge_keeps_its_error_and_leaves_its_aside_named(
     def _merge(*args: object, **kwargs: object) -> bool:
         raise RuntimeError("rsync died")
 
-    monkeypatch.setattr("personalscraper.dispatch._transfer.rsync_merge", _merge)
+    monkeypatch.setattr("personalscraper.dispatch._transfer.rsync", _merge)
 
     with pytest.raises(RuntimeError) as raised:
         _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100, _NEWER_E2))
@@ -849,10 +849,15 @@ class _Stop(BaseException):
     """A stop raised as an exception (SystemExit, KeyboardInterrupt, a cancellation)."""
 
 
-def test_a_stop_after_the_merge_filed_leaves_its_aside_held(
-    config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("dropped", [False, True], ids=["relaunched", "a folder dropped later"])
+def test_a_stop_after_the_merge_filed_is_taken_up_and_its_aside_never_goes_back(
+    config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dropped: bool
 ) -> None:
-    """A's merge files, a stop is raised while its staged copy is removed: the aside stays, the next pass holds."""
+    """A's merge files, a stop is raised while its staged copy is removed: the next pass says it filed, once.
+
+    The record of the merge proves it: the superseded episode set aside goes with the staged show, never back in it.
+    A folder of the show dropped there later is no part of that filing: it waits, and the episode stays out of it.
+    """
     in_place = _show_in_place(config, disk)
     source = _pack(tmp_path)
     aside = _aside(source)
@@ -869,11 +874,19 @@ def test_a_stop_after_the_merge_filed_leaves_its_aside_held(
     monkeypatch.setattr("personalscraper.dispatch._transfer.force_rmtree", real_rmtree)
     assert (aside / _SEASON / "Silo S01E02.mkv").read_bytes() == b"pack-e2"
     assert any(str(aside) in note for note in getattr(raised.value, "__notes__", []))
-    later = _folder(tmp_path / "staging", "Silo (2023)", {"tvshow.nfo": b"<tvshow/>"})
+    if dropped:
+        episode = f"{_SEASON}/Silo S01E04.mkv"
+        later = _folder(tmp_path / "staging", "Silo (2023)", {"tvshow.nfo": b"<tvshow/>", episode: b"e4"})
+        _assert_waits_on(_dispatch(config, later, CID.TV_SHOWS, None), aside)
+        assert (aside / _SEASON / "Silo S01E02.mkv").read_bytes() == b"pack-e2"
+        assert [one.name for one in (later / _SEASON).iterdir()] == ["Silo S01E04.mkv"]
+        assert not (in_place / _SEASON / "Silo S01E02.mkv").exists()
+        return
 
-    result = _dispatch(config, later, CID.TV_SHOWS, None)
+    result = _dispatch(config, source, CID.TV_SHOWS, None)
 
-    _assert_waits_on(result, aside)
+    assert (result.action, result.kept_newer) == ("merged", ((1, 2),))
+    assert not aside.exists() and not (source / _SEASON).exists()
     assert (in_place / _SEASON / "Silo S01E02 - The Newer.mkv").read_bytes() == b"newer-e2"
     assert not (in_place / _SEASON / "Silo S01E02.mkv").exists()
 
@@ -1432,8 +1445,12 @@ def _met(config: Config, disk: Path, tmp_path: Path, held: dict[str, bytes], sta
     return in_place
 
 
-@pytest.mark.parametrize("sheet", [b"<episodedetails><title>The Bri", b"", b"\x00\x01"], ids=["cut", "empty", "binary"])
-def test_a_special_whose_sheet_cannot_be_read_replaces_nothing(
+@pytest.mark.parametrize(
+    "sheet",
+    [b"<episodedetails><title>The Bri", b"", b"\x00\x01", b"<episodedetails><title>The Bride</title></episodedetails>"],
+    ids=["cut", "empty", "binary", "written-before-the-release-was-kept"],
+)
+def test_a_special_whose_sheet_does_not_say_its_release_replaces_nothing(
     config: Config, disk: Path, tmp_path: Path, sheet: bytes
 ) -> None:
     """Read as one that says nothing, the sheet let the merge write over the special in place."""

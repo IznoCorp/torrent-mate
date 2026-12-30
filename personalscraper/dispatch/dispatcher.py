@@ -30,6 +30,17 @@ from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.dispatch import _movie, _transfer, _tv
 from personalscraper.dispatch._types import DispatchError, ExistingCopyUnknown, FilingPrecedencePort
 from personalscraper.dispatch._types import DispatchResult as DispatchResult
+from personalscraper.dispatch.commit_record import (
+    Commit,
+    NotBegun,
+    NotProven,
+    current_filing,
+    facts_of,
+    files_below,
+    is_video,
+    size_of,
+    sync_files,
+)
 from personalscraper.dispatch.copy_hold import holding_copy
 from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir
 from personalscraper.dispatch.disk_scanner import get_disk_configs
@@ -37,6 +48,7 @@ from personalscraper.dispatch.filing_progress import announce_turn
 from personalscraper.dispatch.filing_signal import announce_filed
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability, resolve_capability
+from personalscraper.io_utils import sync_folder
 from personalscraper.logger import get_logger
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.reports.reasons import StepReason, StepReasonCode
@@ -410,12 +422,15 @@ class Dispatcher:
                 # restarted a 151 GB copy from zero (row 408). What it holds is kept only when proven to come from
                 # this source, and nobody else writes it: a file of another version, or of another release of the
                 # same size, never ends up in the media folder.
-                hold = held.enter_context(holding_copy(tmp_dir, resumes=True))
+                hold = held.enter_context(holding_copy(tmp_dir))
+                origin = facts_of(source)
                 resume = hold.keep_what_is_of(source, leave)
             except OSError as e:
                 log.error("move_not_started", dest=str(dest), error=str(e), exc_info=True)
                 return False
-            return _commit_new(self, source, dest, tmp_dir, resume=resume, capability=capability, leave=leave)
+            return _commit_new(
+                self, source, dest, tmp_dir, resume=resume, capability=capability, leave=leave, origin=origin
+            )
 
 
 def _commit_new(
@@ -427,6 +442,7 @@ def _commit_new(
     resume: bool,
     capability: FilesystemCapability,
     leave: frozenset[Path],
+    origin: dict[str, list[int]],
 ) -> bool:
     """Copy a new medium into its stage and commit it (:meth:`Dispatcher._move_new`), the stage held.
 
@@ -438,14 +454,12 @@ def _commit_new(
         resume: Whether the stage holds the start of this very copy.
         capability: Filesystem capability for the destination volume.
         leave: What stays in the staging, by path below *source*.
+        origin: What the staged files were when their copy began.
 
     Returns:
         True if successful.
     """
-    # dest is this call's own copy only once the stage became it: before, a dest that exists is a
-    # library folder the disk scan missed, and os.rename refusing it must not lead to its deletion.
-    renamed = False
-
+    filing = current_filing()
     try:
         # Stage: rsync to temporary directory. The NTFS flags carry --no-times, so the stage's mtimes never
         # match and a plain rsync would send every file again whole: resume=True (--append-verify) skips the
@@ -456,41 +470,56 @@ def _commit_new(
             if tmp_dir.exists():
                 _transfer.force_rmtree(tmp_dir)
             return False
+        # Measured before it takes its name: a folder the library shows is whole.
+        if not dispatcher._verify_transfer(source, tmp_dir, leave):
+            log.error("transfer_verify_failed", source=source.name)
+            _transfer.force_rmtree(tmp_dir)
+            return False
 
-        # Commit: atomic rename to final destination
+        # Commit: written down, then an atomic rename to the final destination. A dest that exists is a library
+        # folder the disk scan missed: os.rename refuses it, and it is never touched.
+        copied = files_below(tmp_dir)
+        sync_files(copied.values())
+        files = {str(one.relative_to(tmp_dir)): one.lstat().st_size for one in copied.values()}
+        filing.write(Commit("new", source, dest, tmp_dir, None, files, origin=origin, leave=leave))
         os.rename(tmp_dir, dest)
-        renamed = True
-
-        # Verify and clean source
-        if dispatcher._verify_transfer(source, dest, leave):
-            announce_filed()
-            # The verified dest is the only whole copy once the source removal starts: a removal
-            # that fails leaves the item filed, never sends dest to the failure cleanup below.
-            try:
-                if leave:
-                    _transfer.remove_filed(source, dest, leave)
-                else:
-                    _transfer.force_rmtree(source)
-            except OSError as e:
-                log.warning("move_source_cleanup_failed", path=str(source), error=str(e), exc_info=True)
-            return True
-
-        # Verification failed -- remove dest to restore clean state
-        log.error("transfer_verify_failed", source=source.name)
-        try:
-            if dest.exists():
-                _transfer.force_rmtree(dest)
-                log.info("failed_dest_cleaned", dest=str(dest))
-        except OSError as cleanup_err:
-            log.warning("failed_dest_cleanup_failed", dest=str(dest), error=str(cleanup_err))
-        return False
     except OSError as e:
         log.error("move_failed", error=str(e), exc_info=True)
-        # Clean up only what this call created: the stage, and dest once the stage became it
-        for path in (tmp_dir, dest) if renamed else (tmp_dir,):
-            try:
-                if path.exists():
-                    _transfer.force_rmtree(path)
-            except OSError as cleanup_err:
-                log.warning("move_cleanup_failed", path=str(path), error=str(cleanup_err))
+        # Clean up only what this call created: the stage.
+        try:
+            if tmp_dir.exists():
+                _transfer.force_rmtree(tmp_dir)
+            filing.forget()
+        except OSError as cleanup_err:
+            log.warning("move_cleanup_failed", path=str(tmp_dir), error=str(cleanup_err))
         return False
+
+    announce_filed()
+    sync_folder(dest.parent)
+    # dest is the only whole copy once the source removal starts: a removal that fails leaves the item filed.
+    try:
+        if leave:
+            _transfer.remove_filed(source, dest, leave)
+        else:
+            _transfer.force_rmtree(source)
+    except OSError as e:
+        log.warning("move_source_cleanup_failed", path=str(source), error=str(e), exc_info=True)
+    return True
+
+
+def finish_new(commit: Commit) -> None:
+    """Say whether a new medium whose commit was cut is in the library; nothing is moved.
+
+    Args:
+        commit: What its record says.
+
+    Raises:
+        NotBegun: It still waits in its stage, which is resumed.
+        NotProven: A video of it is not whole in the library.
+        OSError: The disk refused.
+    """
+    if commit.stage.exists():
+        raise NotBegun
+    lost = [rel for rel, size in commit.files.items() if is_video(rel) and size_of(commit.dest / rel) != size]
+    if lost:
+        raise NotProven(lost[0])

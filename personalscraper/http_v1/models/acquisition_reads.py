@@ -103,7 +103,7 @@ class ReleaseModel(ContractModel):
         ratio_cost: What taking it would add to the account's counted download, as its search read it.
         season: The season it numbers, ``None`` for a film.
         episode: The episode it numbers, ``None`` for a season and for a film.
-        year_unsaid: Whether it is a film's and its name states no year.
+        year_unsaid: Whether its name states no year, for a film or a show whose title carries its year.
     """
 
     id: str

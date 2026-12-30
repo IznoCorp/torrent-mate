@@ -193,6 +193,23 @@ class RungWaiting(Exception):
     """What the rung waits for is not here yet: the execution ends, the tunnel waits inside the rung."""
 
 
+class SheetAwaited(RungWaiting):
+    """The medium joins a staged folder whose sheet another journey is still to write.
+
+    Attributes:
+        folder: That folder.
+    """
+
+    def __init__(self, folder: Path) -> None:
+        """Name the folder waited on.
+
+        Args:
+            folder: It.
+        """
+        super().__init__(f"the sheet of {folder} is still to be written")
+        self.folder = folder
+
+
 class PlacementChanged(FolderBusy):
     """A rung refused to move the medium: its real destination is not the folder it holds.
 
@@ -537,11 +554,22 @@ def _refused(tunnel: Tunnel, rung: Rung, folder: Path, ctx: TunnelRunContext) ->
         ``locked``.
     """
     log.warning("tunnel.medium_lock_refused", tunnel_id=tunnel.id, rung=rung, medium=str(folder))
+    _record_wait(tunnel, folder, ctx)
+    return TunnelRunOutcome.LOCKED
+
+
+def _record_wait(tunnel: Tunnel, folder: Path, ctx: TunnelRunContext) -> None:
+    """Record the folder a tunnel waits on; a failure is logged.
+
+    Args:
+        tunnel: The tunnel.
+        folder: The folder.
+        ctx: The run's context.
+    """
     try:
         record_tunnel_wait(tunnel.id, folder, tunnel_locks_dir_for(ctx.data_dir))
-    except OSError:  # advisory: unrecorded, the tunnel is only tried again at the next admission
+    except OSError:  # advisory: unrecorded, the tunnel is only tried again at the next admission, or watch cycle
         log.warning("tunnel.wait_unrecorded", tunnel_id=tunnel.id, medium=str(folder), exc_info=True)
-    return TunnelRunOutcome.LOCKED
 
 
 def _at_boundary(
@@ -736,6 +764,8 @@ def _leave_inside(
     if isinstance(early, FilingStopped):
         log.info("tunnel.killed", tunnel_id=tunnel.id, rung=rung)
         return TunnelRunOutcome.KILLED
+    if isinstance(early, SheetAwaited):
+        _record_wait(tunnel, early.folder, ctx)
     tunnel.wait(ctx.now())
     ctx.tunnels.save(tunnel)
     log.info("tunnel.waiting", tunnel_id=tunnel.id, rung=rung, why=str(early))
@@ -1152,9 +1182,13 @@ def run_tunnel(
             log.info("tunnel.nothing_to_run", tunnel_id=tunnel_id, state=None if tunnel is None else tunnel.state)
             return TunnelRunOutcome.IDLE
         _pass_filed_dispatch(tunnel, ctx)
-        if _filed_by_sibling(tunnel, ctx):
+        # Its own dispatch, cut before its folder was saved, reads as a sibling's: the dispatch has it to say, once.
+        from personalscraper.dispatch.commit_record import is_to_take_up  # noqa: PLC0415 — the engine is reached lazily
+
+        own = not tunnel.filed and is_to_take_up(ctx.data_dir, tunnel.id)
+        if not own and _filed_by_sibling(tunnel, ctx):
             return _done(tunnel, ctx)
-        winner = _held_by_sibling_filing(tunnel, ctx)
+        winner = None if own else _held_by_sibling_filing(tunnel, ctx)
         if winner is not None:
             return _end(tunnel, tunnel.rung, RungSuperseded(winner), ctx)
         start = _start_rung(tunnel, action)

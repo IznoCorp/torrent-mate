@@ -27,6 +27,7 @@ import {
   cardTop,
   posterFrame,
 } from "./variants";
+import { marksUnbroken } from "../lib/unbroken";
 
 /** What a part passes to its element: its attributes, `data-*` included. */
 type Attributes = ButtonHTMLAttributes<HTMLElement> & {
@@ -112,7 +113,7 @@ export function CardBody({ as = "button", ...attributes }: Attributes & { as?: "
  * @returns The title's element.
  */
 export function CardTitle({ children, ...attributes }: Attributes): ReactElement {
-  const text = typeof children === "string" ? <Breakable text={children} at={RELEASE_SEPARATORS} /> : children;
+  const text = typeof children === "string" ? <Breakable text={marksUnbroken(children)} at={RELEASE_SEPARATORS} /> : children;
   return part("span", cardTitle(), "card/title", { ...attributes, children: text });
 }
 

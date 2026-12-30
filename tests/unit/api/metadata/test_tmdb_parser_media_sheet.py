@@ -38,9 +38,8 @@ class TestTMDBMovieMediaSheet:
         raw = _load("movie_details.json")
         md = parse_media_details(raw, "tmdb")
         # Fight Club → David Fincher
-        assert md.director == "David Fincher"
-        assert isinstance(md.director, str)
-        assert md.director != ""
+        assert md.directors == ["David Fincher"]
+        assert md.creators == []
 
     def test_series_status_none_for_movie(self) -> None:
         """Movies never have a series_status (DESIGN D4/D9: absent, not empty)."""
@@ -75,16 +74,21 @@ class TestTMDBTVMediaSheet:
         assert isinstance(md.series_status, str)
         assert md.series_status != ""
 
-    def test_director_from_created_by(self) -> None:
-        """For TV, director AND creator come from created_by[0]['name']."""
+    def test_creators_from_created_by(self) -> None:
+        """A show names its creators, never a director."""
         raw = _load("tv_details.json")
         md = parse_media_details(raw, "tmdb")
-        assert md.director == "Vince Gilligan"
-        assert isinstance(md.director, str)
-        assert md.director != ""
-        # Creator is also populated for TV (operator arbitration 2026-08-04).
-        assert md.creator == "Vince Gilligan"
-        assert isinstance(md.creator, str)
+        assert (md.creators, md.directors) == (["Vince Gilligan"], [])
+
+    def test_every_creator_is_named_in_an_order_that_is_not_the_provider_s(self) -> None:
+        """« Ted Lasso » has four, whom TMDB lists in another order from one read to the next."""
+        named = ["Bill Lawrence", "Jason Sudeikis", "Joe Kelly", "Brendan Hunt"]
+        raw = _load("tv_details.json")
+        orders = [named, named[::-1]]
+
+        read = [parse_media_details({**raw, "created_by": [{"name": n} for n in one]}, "tmdb") for one in orders]
+
+        assert [md.creators for md in read] == [["Bill Lawrence", "Brendan Hunt", "Jason Sudeikis", "Joe Kelly"]] * 2
 
     def test_episode_count_from_number_of_episodes(self) -> None:
         """episode_count comes from raw['number_of_episodes']."""
@@ -104,8 +108,8 @@ class TestTMDBTVMediaSheet:
 class TestAbsentFieldsNeverEmptyString:
     """DESIGN D4/D9: absent fields must be None, never an empty string."""
 
-    def test_movie_without_credits_director_none(self) -> None:
-        """A movie response without a 'credits' key → director is None."""
+    def test_movie_without_credits_names_no_director(self) -> None:
+        """A movie response without a 'credits' key → nobody directed."""
         md = parse_media_details(
             {
                 "id": 1,
@@ -114,10 +118,10 @@ class TestAbsentFieldsNeverEmptyString:
             },
             "tmdb",
         )
-        assert md.director is None
+        assert md.directors == []
 
     def test_movie_with_credits_but_no_director(self) -> None:
-        """credits.crew exists but no Director job → director is None."""
+        """credits.crew exists but no Director job → nobody directed."""
         md = parse_media_details(
             {
                 "id": 2,
@@ -132,10 +136,10 @@ class TestAbsentFieldsNeverEmptyString:
             },
             "tmdb",
         )
-        assert md.director is None
+        assert md.directors == []
 
-    def test_tv_without_created_by_director_none(self) -> None:
-        """A TV response without 'created_by' → director AND creator are None."""
+    def test_tv_without_created_by_names_nobody(self) -> None:
+        """A TV response without 'created_by' → nobody is named."""
         md = parse_media_details(
             {
                 "id": 3,
@@ -144,8 +148,7 @@ class TestAbsentFieldsNeverEmptyString:
             },
             "tmdb",
         )
-        assert md.director is None
-        assert md.creator is None
+        assert (md.directors, md.creators) == ([], [])
 
     def test_movie_without_video_results_trailer_none(self) -> None:
         """videos.results without any Trailer → trailer_url is None."""

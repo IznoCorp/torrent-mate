@@ -38,7 +38,8 @@ library) nothing is left to judge, and the watch closes the tunnel ``files_absen
 a Plex check that waits for a Plex that does not answer: nothing is left to check, whenever Plex comes back.
 
 Each cycle also asks the run of the tunnels waiting inside their Plex check (DESIGN § 2.11), through
-``TunnelService.recheck``, which asks nothing while a request of the tunnel is open.
+``TunnelService.recheck``, which asks nothing while a request of the tunnel is open, and of those waiting inside
+their scrape for the sheet of the staged folder they join, once nothing is left to wait for.
 """
 
 from __future__ import annotations
@@ -198,6 +199,14 @@ class BlockedTunnels(Protocol):
         """
         ...
 
+    def waiting_on_sheet(self) -> list[Tunnel]:
+        """Read the tunnels waiting inside their scrape for the sheet of the staged folder they join.
+
+        Returns:
+            The tunnels, the longest waiting first.
+        """
+        ...
+
     def blocked_by_hand(self) -> list[Tunnel]:
         """Read the tunnels blocked on a judgement (``resumes`` hand).
 
@@ -219,6 +228,7 @@ class LiftWatch:
         vanish: Callable[[Tunnel], object] | None = None,
         gone: Callable[[Tunnel], object] | None = None,
         sweep: Callable[[], object] | None = None,
+        sheet_settled: Callable[[Tunnel], bool] | None = None,
     ) -> None:
         """Hold where the blocked tunnels are read and how one is resumed.
 
@@ -235,6 +245,8 @@ class LiftWatch:
                 (``VanishedTunnels.folder_gone``); ``None`` reads no such folder.
             sweep: Supersedes the decisions pending on a folder that is gone
                 (``DecisionWriter.mark_superseded_orphans``); ``None`` sweeps none.
+            sheet_settled: Whether one tunnel waiting for another folder's sheet has nothing left to wait for
+                (:func:`~personalscraper.app.tunnels.first_folder.sheet_settled`); ``None`` asks none of them.
         """
         self._tunnels = tunnels
         self._resume = resume
@@ -242,6 +254,7 @@ class LiftWatch:
         self._vanish = vanish
         self._gone = gone
         self._sweep = sweep
+        self._sheet_settled = sheet_settled
         # How many reads of the client in a row did not list a hand-blocked tunnel's torrent.
         self._absent_reads: dict[TunnelId, int] = {}
 
@@ -353,11 +366,17 @@ class LiftWatch:
             log.warning("tunnel.decision_sweep_failed", exc_info=True)
 
     def _recheck_waiting(self) -> None:
-        """Ask the run of each tunnel waiting inside its Plex check; a refusal is logged, the others go on."""
+        """Ask the run of each tunnel waiting inside its Plex check, or for a sheet now settled.
+
+        A refusal is logged, the others go on.
+        """
         if self._recheck is None:
             return
-        for tunnel in self._tunnels.waiting_on_plex():
+        on_sheet = [] if self._sheet_settled is None else self._tunnels.waiting_on_sheet()
+        for tunnel in (*self._tunnels.waiting_on_plex(), *on_sheet):
             try:
+                if tunnel in on_sheet and self._sheet_settled is not None and not self._sheet_settled(tunnel):
+                    continue  # its run would only find the sheet missing again
                 self._recheck(tunnel)
             except Exception:  # one tunnel moved or refused meanwhile: the others are asked
                 log.warning("tunnel.recheck_failed", tunnel_id=tunnel.id, exc_info=True)

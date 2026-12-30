@@ -159,9 +159,9 @@
       "session_idle_days": "Session lifetime when unused",
       "cookie_secure": "Cookie reserved for secure connections",
       "config_version": "Configuration format version",
-      "scraper.language": "Language targeted by scraping",
-      "scraper.fallback_language": "Scraping fallback language",
-      "scraper.prefer_local_title": "Prefer the local title when scraping",
+      "scraper.language": "Language targeted by the identification",
+      "scraper.fallback_language": "Identification fallback language",
+      "scraper.prefer_local_title": "Prefer the local title when identifying",
       "web.enabled": "Web server enabled",
       "cron": "Schedule",
       "schedules.enabled": "Passes scheduled by the application",
@@ -241,8 +241,8 @@
       "standup": "Stand-up",
       "theater": "Theater",
       "audiobooks": "Audiobooks",
-      "episode_scraping": "Episode scraping",
-      "episode_scraping_policy": "Episode scraping policy",
+      "episode_scraping": "Episode identification",
+      "episode_scraping_policy": "Episode identification policy",
       "season_pack_policy": "Single-file seasons",
       "anime_rule": "Anime rule",
       "drift": "Drift",
@@ -386,7 +386,7 @@
       },
       "identite": {
         "title": "What we know of them",
-        "line": "The metadata providers, the scraping and the trailers."
+        "line": "The providers, the identification and the trailers."
       },
       "service": {
         "title": "What runs",
@@ -1005,7 +1005,7 @@
       "notReleasedUndated": "Not searched yet: the film is announced with no release date, and nothing is searched automatically before it is out.",
       "neverSearched": "Not searched yet: no search has run for this title.",
       "yearUnsaid": "the name does not state the year",
-      "yearUnsaidAll": "None is taken automatically: another film has this title, and none of these names states the year. The choice is yours.",
+      "yearUnsaidAll": "None is taken automatically: another film or show has this title, and none of these names states the year. The choice is yours.",
       "pickThis": "Take this one",
       "undersizedAll": "None is taken automatically: each is too light for the film's length at the quality stated, and may be a fake. The choice is yours."
     },
@@ -1058,8 +1058,24 @@
       "synopsisUnknown": "Synopsis unknown — the provider does not supply one.",
       "castHeadingFilm": "Direction and cast",
       "castHeadingSeries": "Creation and cast",
-      "director": "Director",
-      "creator": "Creator",
+      "directors_one": "Director",
+      "directors_other": "Directors",
+      "creators_one": "Creator",
+      "creators_other": "Creators",
+      "roleMarks": {
+        "voice": "voice",
+        "singing_voice": "singing",
+        "uncredited": "uncredited",
+        "archive_footage": "archive footage",
+        "archive_sound": "archive sound"
+      },
+      "roleSelf": "Self",
+      "roleSelfAs": "Self - {{as}}",
+      "roleSelfParts": {
+        "host": "Host",
+        "guest": "Guest",
+        "narrator": "Narrator"
+      },
       "unknown": "unknown",
       "unknownFeminine": "unknown",
       "roleUnknown": "role unknown",
@@ -1628,7 +1644,9 @@
         "qbittorrent": "qBittorrent",
         "plex": "Plex",
         "tmdb": "TMDB",
-        "tvdb": "TVDB"
+        "tvdb": "TVDB",
+        "app.db": "the application's database",
+        "PM2": "the service manager"
       },
       "since": "since {{time}}",
       "unknownSeen": "last checked: {{time}}",
@@ -1800,6 +1818,7 @@
       },
       "orphanPrefix": {
         ".tmp_dispatch_": "left by an interrupted filing",
+        ".tmp_merge_": "new episodes of an interrupted merge",
         ".tmp_replace_new_": "new copy of an interrupted replacement",
         ".tmp_replace_old_": "old version set aside by an interrupted replacement",
         ".ingest_tmp_": "left by an interrupted arrival",
@@ -1897,6 +1916,7 @@
         "skipped_covered": "covered by a requested season",
         "unverified": "searches not concluded",
         "unverified_no_seeders": "searches with no source for the releases found",
+        "waiting_tried": "searches that found only releases already tried",
         "unverified_key_refused": "searches refused, tracker key to replace",
         "unverified_not_asked": "searches with no tracker to ask",
         "unverified_silent": "searches the trackers did not answer",
@@ -2238,6 +2258,10 @@
           "tooFew_one": "{{count}} found, without enough seeders",
           "tooFew_other": "{{count}} found, none with enough seeders"
         },
+        "tried": {
+          "only_one": "{{count}} found, already tried: it is not taken again automatically",
+          "only_other": "{{count}} found, all already tried: they are not taken again automatically"
+        },
         "not_video": {
           "only_one": "{{count}} found, which is not a video",
           "only_other": "{{count}} found, none is a video"
@@ -2296,8 +2320,8 @@
           "onTrackers_other": "{{count}} releases not freeleech on {{trackers}}"
         },
         "year": {
-          "notStated_one": "{{count}} passes the profile, but its name does not state the year and another film has this title",
-          "notStated_other": "{{count}} pass the profile, but no name states the year and another film has this title"
+          "notStated_one": "{{count}} passes the profile, but its name does not state the year and another film or show has this title",
+          "notStated_other": "{{count}} pass the profile, but no name states the year and another film or show has this title"
         },
         "source": {
           "notKept_one": "{{count}} found, not of a source kept for this title",
@@ -2331,6 +2355,8 @@
           "stereo_3d_other": "{{count}} in 3D",
           "seeders_one": "{{count}} without enough sources",
           "seeders_other": "{{count}} without enough sources",
+          "tried_one": "{{count}} already tried",
+          "tried_other": "{{count}} already tried",
           "not_video_one": "{{count}} that is not a video",
           "not_video_other": "{{count}} that are not videos",
           "disc_one": "{{count}} disc copy that Plex does not play",
@@ -3851,7 +3877,7 @@
         "grabbed",
         "downloaded",
         "ingested",
-        "scraped",
+        "identified",
         "shelved"
       ],
       "searchVerdict": "Searched, nothing found — next search on {{day}}.",
@@ -3939,6 +3965,7 @@
       "allFiltered": "off profile",
       "nothingBetter": "nothing better",
       "tooFewSources": "not enough seeders",
+      "alreadyTried": "already tried",
       "filteredAndLimit": "off profile and {{limit}}",
       "searchAwaited": "waiting for a search",
       "rungsInProgress": {
@@ -4998,6 +5025,8 @@
       "searchQueued": "“{{title}}”: search queued — the result will arrive on its sheet and in the release picker.",
       "searchDone_one": "“{{title}}”: {{count}} search made, {{found}} with a release to take.",
       "searchDone_other": "“{{title}}”: {{count}} searches made, {{found}} with a release to take.",
+      "searchOnlyTried_one": "“{{title}}”: {{count}} search found only releases already tried, which are not taken again automatically.",
+      "searchOnlyTried_other": "“{{title}}”: {{count}} searches found only releases already tried, which are not taken again automatically.",
       "searchNoSeeders_one": "“{{title}}”: {{count}} search found only releases nobody shares any more.",
       "searchNoSeeders_other": "“{{title}}”: {{count}} searches found only releases nobody shares any more.",
       "searchKeyRefused_one": "“{{title}}”: {{count}} search did not conclude, the trackers refused their key.",
@@ -6647,7 +6676,7 @@
         "orphans_cleaned_other": "{{count}} temporary leftovers removed",
         "would_clean_orphans_one": "{{count}} temporary leftover would be removed",
         "would_clean_orphans_other": "{{count}} temporary leftovers would be removed",
-        "merge_backup_left": "Merge backup left in place, to check then clean by hand: {{path}}"
+        "merge_backup_left": "The former files of an interrupted filing are kept in {{path}}: nothing proves they are duplicates. Compare them with the library's, put back those that are missing, delete this folder, then relaunch."
       }
     },
     "identityCause": {

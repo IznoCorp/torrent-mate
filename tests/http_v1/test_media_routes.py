@@ -55,8 +55,8 @@ _FILM = MediaSheetFacts(
     genres=(GenreId.CRIME, GenreId.THRILLER),
     runtime=170,
     overview="A thief and a detective.",
-    director="Michael Mann",
-    creator=None,
+    directors=("Michael Mann",),
+    creators=(),
     cast=(CastFact(name="Al Pacino", role="Vincent Hanna"),),
     cast_portraits={"Al Pacino": "https://image.tmdb.org/t/p/w185/pacino.jpg"},
     trailer_key="abc123XYZ",
@@ -83,8 +83,8 @@ _SHOW = MediaSheetFacts(
     genres=(),
     runtime=None,
     overview=None,
-    director=None,
-    creator="David Crane",
+    directors=(),
+    creators=("David Crane", "Marta Kauffman"),
     cast=(),
     cast_portraits={},
     trailer_key=None,
@@ -234,8 +234,8 @@ class TestReadMediaSheet:
             "genres": ["crime", "thriller"],
             "runtime": 170,
             "overview": "A thief and a detective.",
-            "director": "Michael Mann",
-            "creator": None,
+            "directors": ["Michael Mann"],
+            "creators": [],
             "cast": [{"name": "Al Pacino", "role": "Vincent Hanna"}],
             "castPortraits": {"Al Pacino": "https://image.tmdb.org/t/p/w185/pacino.jpg"},
             "trailer": "Heat — bande-annonce",  # french-ok: a trailer title, provider data
@@ -281,7 +281,7 @@ class TestReadMediaSheet:
         }
         assert body["seasons"] == [{"number": 1, "episodes": 24, "airDate": "1994-09-22"}]
         assert body["tmdbTelevisionId"] == "1668"
-        assert body["creator"] == "David Crane"
+        assert body["creators"] == ["David Crane", "Marta Kauffman"]
         assert body["trailer"] is None
         assert body["trailerVideo"] is None
         assert body["castPortraits"] == {}
@@ -405,7 +405,7 @@ class TestOnePosterForOneMedium:
         monkeypatch.setattr(
             MediaSheets,
             "provider_sheet",
-            lambda self, provider, provider_id, kind: ProviderSheet(details, "show", None),
+            lambda self, provider, provider_id, kind: ProviderSheet(details, "show", ()),
         )
         client = v1_client(rights=_READ)
 

@@ -98,14 +98,14 @@ def test_a_film_no_provider_says_more_of_has_no_empty_line() -> None:
     assert not [one.tag for one in sheet if one.tag in ("actor", "director", "originaltitle")]
 
 
-def test_tmdb_s_directors_are_all_read_once() -> None:
-    """The first alone was kept."""
+def test_tmdb_s_directors_are_all_read_once_in_an_order_of_ours() -> None:
+    """The first alone was kept; TMDB returns them in another order from one read to the next."""
     raw = _sample("tmdb/movie_details.json")
     raw["credits"]["crew"] = [{"name": name, "job": "Director"} for name in ("Joel Coen", "Ethan Coen", "Joel Coen")]
 
     details = _tmdb_parsers.parse_media_details(raw, "tmdb")
 
-    assert (details.director, details.directors) == ("Joel Coen", ["Joel Coen", "Ethan Coen"])
+    assert details.directors == ["Ethan Coen", "Joel Coen"]
 
 
 def test_a_show_s_sheet_names_its_actors_whoever_lists_them() -> None:
@@ -253,7 +253,7 @@ def test_tvdb_s_directors_are_all_read() -> None:
     raw = {
         "id": 1,
         "name": "S",
-        "characters": [{"peopleType": "Director", "personName": name} for name in ("A", "B", "A")],
+        "characters": [{"peopleType": "Director", "personName": name} for name in ("B", "A", "B")],
     }
 
     assert _tvdb_parsers.parse_media_details(raw, "tvdb").directors == ["A", "B"]

@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.core.event_bus import EventBus
-from personalscraper.dispatch import _transfer, filing_progress
+from personalscraper.dispatch import _transfer, _tv, filing_progress
 from personalscraper.dispatch.events import FilingProgressed
 from personalscraper.dispatch.filing_progress import (
     CopyMeter,
@@ -435,18 +435,16 @@ def test_a_kept_start_that_is_wrong_is_never_said_finished_while_it_is_copied_ag
 
 
 @pytest.mark.usefixtures("needs_rsync")
-def test_a_merge_says_its_bytes_and_still_keeps_what_it_replaces(tmp_path: Path) -> None:
-    """The merge's copy is read like the other; its backup is made as before."""
+def test_a_merge_says_its_bytes(tmp_path: Path) -> None:
+    """The merge's copy is read like the others."""
     source = _tree(tmp_path / "src", {"Saison 01/e02.mkv": 2 * _MIB, "Saison 01/e01.mkv": 3 * _MIB})
-    dest = _tree(tmp_path / "dst", {"Saison 01/e01.mkv": 1 * _MIB})
-    backup = tmp_path / "backup"
-    backup.mkdir()
+    dest = _tree(tmp_path / "disk" / "shows" / "Show", {"Saison 01/e01.mkv": 1 * _MIB})
     board = _Board()
 
-    assert _filed(board, lambda: _transfer.rsync_merge(source, dest, backup), total=5 * _MIB)
+    assert _filed(board, lambda: _tv.merge(source, dest), total=5 * _MIB)
 
     assert (board.written[-1].state, board.written[-1].bytes_done) == (FilingState.FINISHING, 5 * _MIB)
-    assert (backup / "Saison 01/e01.mkv").stat().st_size == 1 * _MIB
+    assert (dest / "Saison 01/e01.mkv").stat().st_size == 3 * _MIB
 
 
 @pytest.mark.usefixtures("needs_rsync")
@@ -592,6 +590,41 @@ def test_only_an_rsync_that_knows_the_option_is_given_it(
     )
 
     assert filing_progress._rsync_says_progress() is knows
+
+
+@pytest.mark.parametrize(
+    ("said", "knows"),
+    [
+        ("rsync  version 3.4.1  protocol version 32\n", True),
+        ("rsync  version 3.0.9  protocol version 30\n", True),
+        ("openrsync: protocol version 29\nrsync version 2.6.9 compatible\n", False),
+        (None, True),  # it did not answer in time: a copy is not started over on a slow machine
+    ],
+)
+def test_a_copy_is_taken_up_only_by_an_rsync_that_can(
+    said: str | None, knows: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rsync of macOS refuses ``--append-verify``: every attempt after a cut failed, for ever. It starts over."""
+
+    def answer(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if said is None:
+            raise subprocess.TimeoutExpired(cmd, 1)
+        return subprocess.CompletedProcess(cmd, 0, said, "")
+
+    monkeypatch.setattr(filing_progress.subprocess, "run", answer)
+    seen: list[tuple[list[str], bool]] = []
+
+    def run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen.append((cmd, (stage / "film.mkv").exists()))
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(_transfer, "run_rsync", run)
+    source, stage = _tree(tmp_path / "src", {"film.mkv": 10}), _tree(tmp_path / "stage", {"film.mkv": 4})
+
+    assert _transfer.rsync(source, stage, resume=True)
+
+    ((cmd, kept),) = seen
+    assert ("--append-verify" in cmd, kept) == (knows, knows)
 
 
 def test_an_rsync_that_cannot_say_its_progress_copies_with_its_bytes_unknown(

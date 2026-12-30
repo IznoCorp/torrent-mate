@@ -1344,6 +1344,7 @@ def test_confirmed_absence_acts_as_before_and_drops_the_mark(store: ConcreteAcqu
     assert [(e.info_hash, e.by) for e in seen] == [("g0ne0001", "goneFromClient")]
     assert tunnels.removed == ["g0ne0001"]
     assert store.wanted.list_tried_hashes(wanted_id) == ("g0ne0001",)
+    assert store.wanted.tried_a_removed(wanted_id)
     assert store.watch.get_marks("absent_since:") == {}
 
 

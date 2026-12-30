@@ -142,16 +142,17 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   once indexed as a title), on the destination's volume so that the commit is one atomic `os.rename`. A stage left by an
   interrupted attempt is resumed, not deleted, for what is proven to be this copy's (below): rsync runs with
   `--append-verify`, never `--delete` (HFS+ spells accents its own way, and rsync would delete the half it is about to
-  resume). After the rename the sizes are verified
-  against the source (`verify_transfer`: each source file exists at the destination with the same size); only then the
-  source folder is removed. A failed verification removes the destination.
+  resume). An rsync that does not know the option (macOS's own) starts the copy over. The stage is measured against the
+  source (`verify_transfer`: each source file exists there with the same size), then renamed; only then the source
+  folder is removed. A failed verification removes the stage. The disk an interrupted attempt copied onto is judged with
+  what it copied counted as free, so that the next attempt goes on there.
 - **Movie replace (`_movie.replace`).** Three phases: the new copy is written to `.tmp_replace_new_*`; the swap parks the
   original as `.tmp_replace_old_*` and renames the new copy into place, restoring the original if that fails; the
   cleanup removes the parked original and the source, and only warns if it fails, the replace being complete. Before it,
   the trailers the original had are moved into the new folder, all of them, when that one came without any (`_carry_trailer`): never over
-  a file, never beside another trailer. After a
-  crash in the swap the parked copy may be the only copy of the original, so the orphan sweep never removes the
-  `.tmp_replace_*` folders.
+  a file, never beside another trailer. The orphan sweep never removes a
+  `.tmp_replace_*` folder: a parked film no record names goes back to its place when that place is empty; beside a film
+  in place it stays, and the next replacement of that film is refused with its path (`step.dispatch.merge_backup_left`).
 - **None of these is a medium.** The names are written once, in `core/dispatch_marks.py`; the indexer skips them wherever
   it walks, and a scan retires the rows an earlier one wrote for them ([`indexer.md`](indexer.md#the-dispatchs-own-folders)).
 - **One writer, one origin (`copy_hold.py`).** A copy has a record, `<disk>/.tmp_copy_<digest>`. Its `flock` is held by the
@@ -161,15 +162,14 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   65 minutes, then the filing fails with nothing touched. The record also gives the size, the modification time and the
   inode of each source file: a file of a leftover stage is kept only when it was written from the very file the source
   holds now; the rest is removed, and a stage without a record starts again. That costs one `lstat` per file, never a
-  read. A merge holds the same lock on its show, and waits for a leftover instead of stopping it: it writes into the
-  library itself. The sweep leaves a stage, or a `.merge_backup/`, that a living rsync writes.
+  read. The sweep leaves a stage that a living rsync writes.
 - **A new medium's copy goes on where it was begun (`begun_copies.py`).** Before the disk with the most room is picked, a
   disk that holds a stage whose record names this very medium's videos is taken, when what is copied there and what is
   free make the room needed. Otherwise the medium is copied whole to the disk picked, and once a tunnel has filed it the
   stage left behind is removed, journalled, intent first. The proof is the record: every video it names is one a filing
   just took out of the staging, or one a filed journey brought (`Tunnel.brought_files`: inode, size, date) and whose
   size a file of its library folder still has, so a disk that was away is cleaned at the first filing after its return. A stage with no record, one being written, or one with
-  a video nobody filed stays, counted in System.
+  a video nobody filed stays, counted in System; so does one a commit not over holds (`held_by_commits`).
 - **A journey cut in its ingest or its sort goes on.** The ingest's copy keeps a note beside its temporary place,
   `.ingest_copy_<digest>`, locked while it runs: the next copy removes the place the note names and starts again, and
   leaves any other leftover, copying beside it. Killed after the ingest was recorded, the journey takes the folder
@@ -183,14 +183,44 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   journey is blocked by hand, once, with the reason
   (`step.settings_unread`, `step.not_started`). A journey on its way that no request will run, left so by an earlier
   version, is asked again at the engine's start and at each look of the watcher (`ask_left_behind`).
-- **TV merge (`_tv.merge`).** First the episode conflicts are resolved on the `(season, episode)` key, not the file
-  name: a re-scrape can change the title part of a name, and plain rsync would keep two copies of an episode; the
-  destination's copy under another name goes to the backup, only when the staged files cover every episode it covers
-  (a double episode `S01E01E02` or a pack `S02E01-E10` met by a single `S01E01` stays). Then rsync runs with
-  `--backup --backup-dir=.merge_backup/` inside the destination, and on any failure `restore_merge_backup` puts the
-  originals back one file at a time, going on past an individual error. The backup is removed once the merge is
-  verified; a cleanup that fails then is logged, the merge stays a success. A merge refuses to start over a
-  `.merge_backup/` already there: an earlier merge's, which may hold the only copy of a library episode.
+- **TV merge (`_tv.merge`).** The show is copied to a hidden stage, `<disk>/.tmp_merge_<len>_<category>_<name>`, resumed
+  and measured as a new medium's is: until it is whole the library is untouched, and no video ever bears its final name
+  before that. Then the commit, renames alone (`_place`): the library files that give their place go to
+  `.merge_backup/` in the show's folder, the staged ones take theirs. Those that give their place are the files of the
+  same path, and those of the same `(season, episode)` key under another name, since a re-scrape can change the title
+  part of a name; the latter only when the staged files cover every episode it covers (a double episode `S01E01E02` or a
+  pack `S02E01-E10` met by a single `S01E01` stays). A rename the disk refuses undoes them all. The backup is removed
+  last; a cleanup that fails then is logged, the merge stays a success. A merge refuses to start over a
+  `.merge_backup/` no record proves (`step.dispatch.merge_backup_left`, which names it and says what to do): it may hold
+  the only copy of a library episode.
+- **A commit is written down (`commit_record.py`).** Before its first rename, each of the three moves writes its record in
+  `<data_dir>/filings/`: what the stage held, which library files give their place, from which staged files it was
+  copied (size, modification time, inode), for which journey, and what the dispatch has still to tell. The worker locks
+  the file as long as it lives, and removes it once the journey has saved its filed folder and what tells of it (the
+  person's notice, Plex's refresh) is over (`keeping_until_told`). A record whose worker is dead
+  is settled by the next dispatch, whatever its medium, and by the sweep (`settle_cut_filings`), under the library
+  folder's lock:
+
+  | Cut | What is found | What is done |
+  | --- | --- | --- |
+  | during the copy | no record, a stage | the library is untouched; the copy is resumed |
+  | record written, nothing renamed | the whole stage, the former files in place | the record goes; filed again from the stage |
+  | within the renames | files in the stage, or former files in the backup | the renames go on to the last |
+  | after them, before the journey knows | every video in place, of its size | the backup or the parked film goes, its images and trailer kept |
+  | after the journey's save, before the notice is sent | the record, ended | the next tunnel's worker, whichever it is, says the filing again (`tell_untold_filings`) |
+  | a video found nowhere whole | | nothing is removed: the backup stays and is said |
+  | the disk is not mounted | | the record waits; the journey blocks `content_missing`, its staged folder whole or gone, and is resumed when the disk is back |
+  | another worker has the record, or the disk answers errors | | the journey stays queued and tries again (`CutFilingWaits`); it is never closed « files absent » while its record is there |
+  | anything raises once the files are placed (the library's database held by another writer) | the record | never a block: the index is owed (`dispatch.index_not_told`), anything else queues the journey again, and it goes on from its record (`EngineKernels._after_placed`) |
+  | the videos are no more in the library when the journey comes | the record, settled | the record goes, the staged copy is filed again; nothing is removed nor said on the record's word (`is_filed`) |
+  | a release chosen later has taken their place | the record, settled | that release keeps its files and its record: the film is `superseded`, the episode left to it (`kept_newer`) |
+
+  The library side alone is settled for another journey. Its own dispatch (`Filing.taken_up`, asked by the tunnel before
+  it reads the staged folder, `cut_filing_of`) then copies nothing: it removes the staged files the record proves, closes
+  the journal's row, and tells the index, the bus and the journey, under the correlation id of the dispatch that was cut,
+  so that a notice already sent is not sent twice. A journey's record waits for it without limit; one of the batch whose
+  staged folder is gone has nobody to tell, and goes after thirty days, logged. Staged files that are not those of the
+  record are another release, filed as usual.
 - **The template.** `_dispatch_item` serves both families: it finds the existing folder, gates on free space and on the
   destination's capability (including its illegal-name check), consults the seed-obligation permit (a file a tracker
   still requires to be seeded is not destroyed: a filing over the very files an owed torrent seeds from waits,
@@ -234,7 +264,7 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   holds the disk lock of the destination (`dispatch_disk_lock`) and the library folder lock of the folder it files into,
   so two tunnels onto one disk serialise and a library deletion waits for a tunnel filing into the folder it deletes. The
   lock order is in [`architecture.md`](architecture.md#concurrency-the-writer-hold-and-the-lease).
-- **Crash recovery.** `crash_recovery.py` owns the single orphan sweep: `.tmp_dispatch_*` stages and their older
+- **Crash recovery.** `crash_recovery.py` first settles the cut commits (above), then owns the single orphan sweep: `.tmp_dispatch_*` and `.tmp_merge_*` stages and the older
   `_tmp_dispatch_*` form, `.merge_backup/` snapshots, `.ingest_tmp_*` copy stages and a stale torrent-client lockout
   file. In the staging it looks into the movie and show folders alone. A `.merge_backup/` is never deleted with what it holds: each file goes back to its free place in the library;
   one whose place is taken stays, and the backup is left and reported (`merge_backup_left`). One that
