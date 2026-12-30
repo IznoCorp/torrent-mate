@@ -832,7 +832,8 @@ jobs:
       - run: python -m playwright install --with-deps chromium
         timeout-minutes: 10
         if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
-      - run: python -m pytest -m app_e2e tests/app_e2e -q --no-header
+      # Each test has its own data directory, server and browser context: four at once.
+      - run: python -m pytest -m app_e2e tests/app_e2e -q --no-header -n 4 --durations=15
         if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
 
   # ── Stage 3: Coverage gate + upload ───────────────────
