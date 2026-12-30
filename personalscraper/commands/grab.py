@@ -9,6 +9,7 @@ Registered against the shared Typer ``app`` (imported side-effect in cli.py).
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING
 
 import typer
@@ -257,6 +258,8 @@ def _run_dry(
     from personalscraper.acquire.held_copy import serving_trackers  # noqa: PLC0415
     from personalscraper.acquire.orchestrator import (  # noqa: PLC0415
         DEFAULT_ACCEPTED_AUDIO,
+        light_ones,
+        may_be_another,
         rank_candidates,
         search_spellings,
         season_year_window,
@@ -309,10 +312,12 @@ def _run_dry(
             if row is not None and ask_titles is not None
             else None
         )
+        # The releases whose longer title the catalogue could not judge.
+        unread: set[str] = set()
         ask_film = getattr(acquire, "other_film_named", None)
         other_film = (
             (lambda release_title, ref=row.media_ref, ask=ask_film: ask(ref, release_title))
-            if row is not None and ask_film is not None
+            if row is not None and row.media_ref.tmdb_id is not None and ask_film is not None
             else None
         )
         # #435 — mirror the real grab's original-title retry: a fruitless
@@ -423,6 +428,7 @@ def _run_dry(
                     year,
                     other_titles=other_titles,
                     other_film=other_film,
+                    unread=unread,
                 )
             if narrowed:
                 known = {(one.provider, one.tracker_id, one.title) for one in results or []}
@@ -496,6 +502,22 @@ def _run_dry(
             # no_seeders (retryable), so there is no candidate to act on today.
             console.print("  [yellow]" + t("cli_acquisition.grab.no_seeders") + "[/yellow]")
             continue
+        # Mirror the real grab: a release too light for the film's length goes last, and is never taken alone.
+        length_of = getattr(acquire, "film_length", None)
+        if item.kind == "movie" and row is not None and length_of is not None:
+            light = light_ones(ranked, partial(length_of, row.media_ref))
+            if light is None or len(light) == len(ranked):
+                unknown = light is None
+                said = t("cli_acquisition.grab.length_unread") if unknown else t("cli_acquisition.grab.undersized")
+                console.print("  [yellow]" + said + "[/yellow]")
+                continue
+            ranked = [pair for pair in ranked if pair not in light]
+        # Mirror the real grab: one that may be another film's, the catalogue silent, is never taken for sure.
+        if unjudged := may_be_another(ranked, item, unread):
+            ranked = [pair for pair in ranked if pair not in unjudged]
+            if not ranked:
+                console.print("  [yellow]" + t("cli_acquisition.grab.film_unread") + "[/yellow]")
+                continue
         # Mirror the real grab: a film's release whose name states a year goes first, and where none does the engine
         # takes none for a title another film bears (``RefusalCause.YEAR``).
         ranked, sure = sure_first(ranked, item, (title, original_title))
