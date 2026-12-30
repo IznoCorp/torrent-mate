@@ -583,8 +583,8 @@ connecte par l'un ou l'autre.
 **Ce qu'un compte voit par défaut.** On ne voit pas les acquisitions qu'on n'a pas demandées. Un
 compte qui ne peut ni demander ni voir les demandes des autres **ne voit pas la section
 Acquisition** — et c'est l'**exception nommée** de la règle 2 ci-dessus : cacher ne trompe pas sur
-l'état du système quand rien ne concerne ce compte. Le pipeline et la configuration, eux, restent
-visibles et expliqués comme réservés, jamais absents en silence.
+l'état du système quand rien ne concerne ce compte. Ce qu'un compte n'a pas le droit de faire ne lui
+est pas montré : ni entrée de menu, ni mention réservé.
 
 **Le rôle « lecture seule » de l'instance staging n'est plus un rôle : c'est un plafond
 d'instance.** Sur cette instance, tout compte est ramené à la lecture seule quel que soit son
