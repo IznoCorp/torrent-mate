@@ -4,7 +4,8 @@ import { mockState } from "../state";
 import { POST, route } from "./shared";
 import { refused, type MockRoute } from "../router";
 import type { components } from "../../contract/types";
-import { NO_JOURNEY, closedAcquisition, keyOfJourney } from "../held-card";
+import { NO_JOURNEY, closedAcquisition, keyOfJourney, type HeldCard } from "../held-card";
+import { requestersOf, signedIn, signedInId, signedInRights } from "../identity";
 
 type Rung = components["schemas"]["JourneyStage"];
 
@@ -17,6 +18,9 @@ const QUEUE_LISTS = [
 // A closure marked seen on a journey not closed: refused, as the server refuses it.
 const CONFLICT = 409;
 const NOT_CLOSED = "That journey is not closed.";
+// Marked by an account that only reads it.
+const FORBIDDEN = 403;
+const NOT_THEIRS = "That account may not act on that journey.";
 
 /**
  * The ladder a closed tunnel's card holds, as its journey answers it.
@@ -26,7 +30,7 @@ const NOT_CLOSED = "That journey is not closed.";
  */
 export function closedLadderOf(subject: string): Rung[] | undefined {
   const state = mockState();
-  for (const list of QUEUE_LISTS) {
+  for (const list of [...QUEUE_LISTS, "closed"] as const) {
     const closed = state[list].find((row) => acquisitionKey(row) === subject && row.closure != null);
     if (closed !== undefined) return closed.ladder;
   }
@@ -36,8 +40,8 @@ export function closedLadderOf(subject: string): Rung[] | undefined {
 /** The routes of a closure: « Marquer comme vu ». */
 export function closureRoutes(): MockRoute[] {
   return [
-    // SEEN IS GONE, for this account, in every world: the closed tunnel's card
-    // leaves the queue's answer for good. IDEMPOTENT — a closure already seen
+    // SEEN IS SETTLED FOR EVERYBODY (operator, 2026-12-30), in every world: the closed tunnel's card leaves the
+    // lists for the queue's `closed`, saying who marked it. Refused to a mere reader. IDEMPOTENT — one already seen
     // answers the same; a journey not closed is refused, as the server refuses it.
     // BY THE KEY ITS CARD SERVED (K4b-G1): the closed tunnel's own journey, never the fresh one's.
     route("dismissClosure", POST, "/acquisition/journeys/{journeyId}/closure/seen", (request) => {
@@ -47,8 +51,16 @@ export function closureRoutes(): MockRoute[] {
       const subject = closedAcquisition(key);
       if (subject === null) return refused(CONFLICT, NOT_CLOSED, "journey.not_closed");
       const state = mockState();
-      for (const list of QUEUE_LISTS)
-        state[list] = state[list].filter((row) => acquisitionKey(row) !== subject || row.closure == null);
+      const isIt = (row: HeldCard) => acquisitionKey(row) === subject && row.closure != null;
+      if (state.closed.some(isIt)) return { ok: true };
+      const card = QUEUE_LISTS.flatMap((list) => state[list]).find(isIt);
+      if (card?.closure != null) {
+        const asked = requestersOf(card.title).some((one) => one.id === signedInId());
+        if (!asked && !signedInRights().holds("acquisition.pilot.any")) return refused(FORBIDDEN, NOT_THEIRS, "right.missing");
+        const seenBy = { id: signedInId(), name: signedIn().name };
+        state.closed = [{ ...card, closure: { ...card.closure, seenBy, seenAt: Math.floor(Date.now() / 1000) } }, ...state.closed];
+      }
+      for (const list of QUEUE_LISTS) state[list] = state[list].filter((row) => !isIt(row));
       return { ok: true };
     }),
   ];

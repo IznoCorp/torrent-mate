@@ -48,7 +48,7 @@ export type MediaSheetFields = {
 // matched by, its status, which says whether it is paused, and who asked for it and paused it: what its pause reads.
 export type Follow = {
   title: string; ids?: Record<string, number | string> | null; status?: string;
-  kind?: Schemas["Follow"]["kind"]; requesters?: Schemas["Follow"]["requesters"]; ownPaused?: boolean; paused?: boolean;
+  kind?: Schemas["Follow"]["kind"]; requesters?: Schemas["Follow"]["requesters"]; keptGoingBy?: Schemas["Follow"]["keptGoingBy"]; ownPaused?: boolean; paused?: boolean;
   /** A film's release, while it is ahead: its date, or that the provider names none, or that nobody asked it yet. */
   releaseDate?: string; releaseUndated?: boolean; releaseUnread?: boolean;
   /** The film its request brought in its place, nothing seeking this one any more. */

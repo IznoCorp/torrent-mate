@@ -198,7 +198,10 @@ the rows of vanished files and never creates or mutates a file from a row.
   asked: a deletion says it then, and tells Plex apart (`plexFollows`), whose scan may outlast a large copy; its worker
   stays until Plex was told, so the next act waits for it, not the reader.
 - **The staging's quarantine** (`app/tunnels/quarantine.py`): « Abandonner » moves a medium to `<staging>/_quarantine`, and
-  the entries chosen in Maintenance are deleted there, as acts of the same lane. An entry goes only when it is a direct
+  the entries chosen in Maintenance are deleted there, as acts of the same lane. While several journeys use one folder,
+  « Abandonner » and « Supprimer » name theirs (`journeyId`): the videos surely its own (`real_audio.py::own_videos`) and
+  the files named after them go alone, and it ends alone; the common files, and a video nobody or somebody else may have
+  brought, stay for the last journey, which takes the folder whole. A page that names none is refused there. An entry goes only when it is a direct
   child of that folder and not a link, holds what was shown, no torrent of the whole client has its files in it, and none
   of its files has a hard link outside it. A client that does not answer, or a journal that does not, deletes nothing.
   A quarantine that is a link or cannot be listed is refused (`staging.quarantine_unreadable`), never read as empty. It

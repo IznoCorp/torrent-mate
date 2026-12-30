@@ -33,12 +33,12 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.model import Account
 from personalscraper.app.composition import build_ownership_checker
-from personalscraper.app.errors import AppForbidden
+from personalscraper.app.errors import AppForbidden, RefusalCode
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger
 from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, RungVanished
 from personalscraper.app.tunnels.closures import VanishedTunnels, library_owns
-from personalscraper.app.tunnels.events import TunnelClosed, TunnelDone
+from personalscraper.app.tunnels.events import TunnelClosed, TunnelClosureSeen, TunnelDone
 from personalscraper.app.tunnels.kernels import EngineKernels
 from personalscraper.app.tunnels.model import (
     BlockReason,
@@ -50,6 +50,7 @@ from personalscraper.app.tunnels.model import (
     TunnelId,
     TunnelState,
 )
+from personalscraper.app.tunnels.repository import ClosureSight
 from personalscraper.app.tunnels.service import TunnelNotFound, TunnelService
 from personalscraper.app.tunnels.steps import (
     TunnelRunContext,
@@ -1029,17 +1030,33 @@ def _closed(store: AppStore) -> Tunnel:
     return tunnel
 
 
-def test_a_closure_seen_by_one_account_is_still_unseen_by_another(store: AppStore, bus: EventBus) -> None:
-    """``dismiss_closure``: seen by A, still unseen by B; seen twice keeps the first sight."""
+def test_a_closure_seen_by_one_is_seen_for_everybody(store: AppStore, bus: EventBus) -> None:
+    """``dismiss_closure``: two requesters at once, the first stays who did it, and it is announced once."""
     _closed(store)
     alice, bob = _account(store, "account-a"), _account(store, "account-b")
     service = TunnelService(store=store, event_bus=bus, clock=lambda: 3000.0)
 
-    service.dismiss_closure(alice, _TUNNEL)
-    service.dismiss_closure(alice, _TUNNEL)
+    told: list[TunnelClosureSeen] = []
+    bus.subscribe(TunnelClosureSeen, told.append)
+    both = {alice.account_id, bob.account_id}
 
-    assert store.tunnels.has_seen(_TUNNEL, alice.account_id)
-    assert not store.tunnels.has_seen(_TUNNEL, bob.account_id)
+    service.dismiss_closure(alice, _TUNNEL, both)
+    service.dismiss_closure(bob, _TUNNEL, both)
+
+    assert store.tunnels.closure_seen(_TUNNEL) == ClosureSight(alice.account_id, 3000)
+    assert [event.tunnel_id for event in told] == [_TUNNEL]
+
+
+def test_a_mere_reader_settles_no_closure(store: AppStore, bus: EventBus) -> None:
+    """An account that neither asked for the medium nor pilots everything is refused, nothing recorded."""
+    _closed(store)
+    alice, bob = _account(store, "account-a"), _account(store, "account-b")
+
+    with pytest.raises(AppForbidden) as refused:
+        TunnelService(store=store, event_bus=bus).dismiss_closure(bob, _TUNNEL, {alice.account_id})
+
+    assert refused.value.code is RefusalCode.RIGHT_MISSING
+    assert store.tunnels.closure_seen(_TUNNEL) is None
 
 
 def test_only_a_closure_is_dismissed(store: AppStore, bus: EventBus) -> None:
@@ -1049,10 +1066,10 @@ def test_only_a_closure_is_dismissed(store: AppStore, bus: EventBus) -> None:
     service = TunnelService(store=store, event_bus=bus)
 
     with pytest.raises(IllegalMove):
-        service.dismiss_closure(alice, _TUNNEL)
+        service.dismiss_closure(alice, _TUNNEL, {alice.account_id})
     with pytest.raises(TunnelNotFound):
-        service.dismiss_closure(alice, TunnelId("no-such"))
-    assert not store.tunnels.has_seen(_TUNNEL, alice.account_id)
+        service.dismiss_closure(alice, TunnelId("no-such"), {alice.account_id})
+    assert store.tunnels.closure_seen(_TUNNEL) is None
 
 
 def test_a_read_only_instance_records_no_sight(store: AppStore, bus: EventBus) -> None:
@@ -1061,8 +1078,8 @@ def test_a_read_only_instance_records_no_sight(store: AppStore, bus: EventBus) -
     viewer = _account(store, "account-a", read_only=True)
 
     with pytest.raises(AppForbidden):
-        TunnelService(store=store, event_bus=bus).dismiss_closure(viewer, _TUNNEL)
-    assert not store.tunnels.has_seen(_TUNNEL, viewer.account_id)
+        TunnelService(store=store, event_bus=bus).dismiss_closure(viewer, _TUNNEL, {viewer.account_id})
+    assert store.tunnels.closure_seen(_TUNNEL) is None
 
 
 def test_a_tunnel_is_not_closed_while_a_writer_runs(

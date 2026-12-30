@@ -31,7 +31,7 @@ import { queueActions } from "../../lib/queue";
 import { fillLandingDoor, followLink, panel, replaceAddress, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { baseTitle } from "../../lib/titles";
-import { settleSwipeRow } from "./follow-verbs";
+import { settleSwipeRow } from "./settle-swipe-row";
 
 /* THE PAGE'S SELECTORS. A TAB IS A SETTING OF THE PAGE, so its address
    REPLACES the entry it is on and the list starts again from the top; a

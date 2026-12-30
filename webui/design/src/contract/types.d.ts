@@ -1779,8 +1779,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Mark one closed tunnel seen, for the caller — the seen mark stored per account (BK5); the engine closes the tunnel itself, its medium vanished (BK3) or a later choice in place (BK4)
-         * @description « Marquer comme vu » in a closure card's panel (Q8, Q9; maquette-blocked § 1.5, § 1.6, DECIDED 2): the account has read why the tunnel closed — its medium vanished, or a later-chosen release is in place. The queue stops answering `closure` on that acquisition for THAT account, everywhere and for good: a reload does not bring it back. Idempotent: a closure already seen answers the same. A session write (K4b-G11): any signed-in account marks its own seen, no right asked; the read-only instance refuses it by its own server. A DEMAND (BK5): the engine stores the seen mark per account; it closes the tunnel itself (BK3, BK4).
+         * Mark one closed tunnel seen, for everybody — one mark on the closure, with who set it and when
+         * @description « Marquer comme vu » in a closure card's panel (Q8, Q9; maquette-blocked § 1.5, § 1.6, DECIDED 2): somebody has read why the tunnel closed — its medium vanished, or a later-chosen release is in place. ONE MARK FOR EVERYBODY (operator, 2026-12-30: « Si moi je les marque comme vu, ça doit être marqué vu pour tout le monde »): the closure leaves « À traiter » for every account at once, and its card is one of the queue's `closed`, saying who marked it. Whoever asked for the medium may mark it, and whoever pilots every acquisition (`acquisition.pilot.any`); an account that only reads it is refused, 403 `right.missing`. Idempotent: two people at once, the second answers the same and the first stays who marked it. A session write (K4b-G11): the read-only instance refuses it by its own server.
          */
         post: operations["dismissClosure"];
         delete?: never;
@@ -2731,6 +2731,8 @@ export interface components {
             acquisitionId: string | null;
             /** @description the STAGED MEDIUM this card stands for — the staging's id of its folder, the key `continueStagedMedia`, `discardStagedMedia`, `deleteStagedMedia`, `readStagedMediaCopies`, `reclassifyStagedMedia` and `enqueueForResolution` are addressed by. Null where no staging folder backs the card. Opaque: the interface reads it off the card and never composes it (row 106) */
             mediaId: string | null;
+            /** @description the staged medium « Abandonner » and « Supprimer » name from this card when its folder is a later journey's, so that `mediaId` is null here: with this card's `journeyId` beside it, the removal takes the files of this journey alone. Left out on any other card */
+            removalMediaId?: string;
             title: string;
             /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. Optional (K4b-G2): a server that sends no line leaves the card's subtitle empty. */
             secondaryLine?: string;
@@ -2791,7 +2793,7 @@ export interface components {
             releaseCost?: components["schemas"]["RatioCost"];
             /** @description the engine asked the whole season because nothing gave some of its episodes alone; the card says so until it is filed; left out otherwise, and for a season a person or the detection asked whole */
             wholeSeason?: components["schemas"]["WholeSeason"];
-            /** @description the tunnel's closure, until the account has seen it — the card then sits in « À traiter » (Q8, Q9) */
+            /** @description the tunnel's closure: to read, the card then sits in « À traiter » (Q8, Q9); seen, the card is one of `closed` */
             closure?: components["schemas"]["Closure"] | null;
             /** @description the acquisition's last search concluded and nothing is being grabbed — no release is there yet, or releases exist and the quality profile rejects every one (`allFiltered`): the card says so, and when it searches again, rather than speak a rung it has not reached. Left out otherwise (row 585, I-02; row 616). */
             foundNothing?: boolean;
@@ -3065,6 +3067,8 @@ export interface components {
             profileOverride?: components["schemas"]["ProfileOverride"];
             /** @description how many of its requests its profile stands in the way of (refused by one of its demands, or held because it refused the release a person picked): a change of the profile searches them again, and downloads a release that then suits. The screen says so before the save. Left out when none, or while it is paused */
             refusedByProfile?: number;
+            /** @description who else follows it, holds `acquisition.pause.own` and has not paused it: while there is one, THE CALLER's own pause stops nothing (operator, 2026-12-30: « Tant que tout le monde l'a pas mis […] en pause »). Left out when nobody */
+            keptGoingBy?: components["schemas"]["AccountRef"][];
             /** @description of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose card stands in the queue: neither held nor missing. Shows only; left out when none */
             onItsWay?: number;
         };
@@ -3097,6 +3101,7 @@ export interface components {
             kind: "movie" | "show";
             overview: string;
             owned: boolean;
+            /** @description whether THE CALLER follows it: a title only others follow is offered to be followed too (operator, 2026-12-30) */
             followed: boolean;
             /** @description the medium's provider identity — the key its sheet is addressed by — or null when no sheet identifies it */
             ids: components["schemas"]["ProviderIds"] | null;
@@ -4044,6 +4049,8 @@ export interface components {
             lostSeeds: components["schemas"]["LostSeed"][];
             /** @description ONE CARD PER TRACKER THAT DOES NOT ANSWER, in « À traiter » (ruling A of 2026-12-10: « Une seule carte pour la panne (« C411 injoignable — 9 recherches en attente »), avec sa cause, où la régler, et la reprise automatique ; les médias touchés restent dans « En cours » avec la raison sur leur carte. »). Each acquisition its outage holds stays where it is, its reason `tracker_unreachable` on its card: a search it left inconclusive in `inFlight`, its « searched » rung waiting, a tunnel it blocked in `arrivals`; the card leaves once the engine sees the tracker answer. */
             outages: components["schemas"]["TrackerOutage"][];
+            /** @description THE CLOSED JOURNEYS SOMEBODY ALREADY MARKED SEEN (`dismissClosure`), the latest closed first, at most a hundred: nobody has anything left to do about them, so no card of « À traiter » or « En cours » draws them; their journey stays to be read, from the show, the film or a link. Filtered as every other list. Absent reads as none */
+            closed: components["schemas"]["QueueCard"][];
         };
         /** @description a Plex check under way: what the card says of it while nothing can be answered */
         PlexCheck: {
@@ -4966,7 +4973,7 @@ export interface components {
             /** @description whether nobody asked the client to answer: the active client is switched off or none is configured, so that no torrent is read; a state, not an outage (an outage is the 503 `download.client_unavailable`); false while it answers */
             clientOff: boolean;
         };
-        /** @description A TUNNEL CLOSED, said once (Q8, Q9; maquette-blocked § 1.5, § 1.6): present on the card until the account has seen it (`dismissClosure`). A DEMAND (BK3, BK4, BK5) */
+        /** @description A TUNNEL CLOSED, said until somebody it concerns marks it seen (Q8, Q9; maquette-blocked § 1.5, § 1.6): ONE MARK FOR EVERYBODY (operator, 2026-12-30: « des choses qui ont été traitées par quelqu'un doivent plus être traitables par d'autres »; `dismissClosure`) */
         Closure: {
             /**
              * @description why it closed: the torrent removed from the client, its files gone from a volume still present, a later-chosen release in place, or the instance's own triage leaving the torrent alone for good: `kept_for_seeding` (kept for seeding only) or `not_own` (no longer this instance's), never filed (row 866)
@@ -4981,6 +4988,10 @@ export interface components {
             folderGone?: boolean;
             /** @description with `folderGone`, served when true: the folder that left was the library's, where the medium was filed, never the staging's. A DELETION of the library closes the identification that waits on the folder it deletes */
             libraryFolder?: boolean;
+            /** @description who marked it seen, for everybody; absent while it is still to read */
+            seenBy?: components["schemas"]["CardAccount"];
+            /** @description when it was marked seen, epoch seconds; absent alike */
+            seenAt?: number;
         };
         /** @description A BLOCK THE ENGINE LIFTED on one rung (Q7, maquette-blocked § 1.4): its cause, when it stopped, when it resumed. A DEMAND (BK2) */
         LiftedBlock: {
@@ -5700,6 +5711,10 @@ export interface components {
         RemovalAsk: {
             /** @description every video listed; null for a folder shown as one that cannot be read, which may be quarantined and never deleted */
             videos: components["schemas"]["StagedVideo"][] | null;
+            /** @description the journey whose card asked: while other journeys use the folder, its own files go alone, and it ends alone. Left out or null, the whole folder goes; refused `library.folders_changed` while several journeys use the folder, or when the one named uses it no more */
+            journeyId?: string | null;
+            /** @description every journey of the folder, as `readStagedMediaCopies` named them, for a confirmation that showed the whole folder: it goes whole and all of them end; refused `library.folders_changed` when they are not exactly those that use it */
+            journeys?: string[] | null;
         };
         /** @description a torrent the download client still holds whose files left the disk while its seeding was owed: its tracker counts the obligation broken. ONE card in « À traiter », until the client seeds the files again or the torrent leaves it; the application removes nothing on its own */
         LostSeed: {
@@ -8204,7 +8219,10 @@ export interface operations {
     };
     readStagedMediaCopies: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description the journey whose card asks: while other journeys use the folder, the answer is its own files alone, those its removal takes */
+                journeyId?: string | null;
+            };
             header?: never;
             path: {
                 /** @description the staged item */
@@ -8225,10 +8243,14 @@ export interface operations {
                         case: "keeps_files" | "only_copy" | "unknown";
                         /** @description the show or the film, and every episode or video it holds: « Silo · S01E01, S01E02 » */
                         label: string;
-                        /** @description every video of the folder; null when it cannot be read whole */
+                        /** @description every video that goes: the folder's, or the journey's own alone where others use the folder; null when it cannot be read whole */
                         videos: components["schemas"]["StagedVideo"][] | null;
                         /** @description the folder also holds files other accounts asked for, which the reader does not see (`acquisition.see.others`): nothing of it is named (`videos` is null, `case` is `unknown`), and removing it is refused `right.missing` */
                         holdsOthers: boolean;
+                        /** @description where the removal takes one journey's own files alone: the files it leaves because nobody can say whose they are, by path below the folder, named only to who sees every account's; null when the whole folder goes */
+                        staying: string[] | null;
+                        /** @description the journeys that end with the removal: every one that uses the folder, or the one asked for where its own files go alone; null when nothing of the folder is named */
+                        journeys: string[] | null;
                     };
                 };
             };
@@ -8332,8 +8354,8 @@ export interface operations {
                         ok: boolean;
                         /** @description whether the move was written to the deletion journal */
                         journaled: boolean;
-                        /** @description where the folder was put */
-                        quarantine_path: string;
+                        /** @description where the folder, or the journey's own files, were put; null when no file was surely the journey's: it ended and nothing moved */
+                        quarantine_path: string | null;
                     };
                 };
             };
