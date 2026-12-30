@@ -43,6 +43,7 @@ from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper.rename_service import _merge_dirs
 from personalscraper.scraper.scraper import Scraper
 from tests._destruction_journal import RecordingJournal
+from tests._fake_lengths import video
 from tests._written_files import AllOurs
 
 _TMDB_ID = 438631
@@ -203,15 +204,16 @@ def _codes(result: ScrapeResult) -> set[StepReasonCode]:
 
 
 @pytest.mark.parametrize(
-    ("older", "newer"),
+    ("older", "newer", "code"),
     [
-        ("Kill.Bill.CD1.avi", "Kill.Bill.CD3.avi"),
-        ("Kill.Bill.1080p.mkv", "Kill.Bill.720p.mkv"),
+        ("Kill.Bill.CD1.avi", "Kill.Bill.CD3.avi", StepReasonCode.SCRAPE_PIECE_HELD),
+        ("Kill.Bill.CD1.avi", "Kill.Bill.avi", StepReasonCode.SCRAPE_ROOT_VIDEOS_KEPT),
+        ("Kill.Bill.1080p.mkv", "Kill.Bill.720p.mkv", StepReasonCode.SCRAPE_ROOT_VIDEOS_KEPT),
     ],
-    ids=["a-part-missing", "two-releases-no-merge"],
+    ids=["a-part-missing", "a-part-and-another", "two-releases-no-merge"],
 )
 def test_two_root_videos_with_no_merge_both_stay_with_a_reason(
-    tmp_path: Path, mock_registry: MagicMock, test_config: Config, older: str, newer: str
+    tmp_path: Path, mock_registry: MagicMock, test_config: Config, older: str, newer: str, code: StepReasonCode
 ) -> None:
     """R-1: with no merge in this pass every root video stays, unrenamed, and the scrape says why.
 
@@ -226,8 +228,7 @@ def test_two_root_videos_with_no_merge_both_stay_with_a_reason(
 
     assert {p.name for p in folder.iterdir() if p.suffix in {".mkv", ".avi"}} == {older, newer}
     assert _root_payloads(folder) == {b"OLDER", b"NEWER"}
-    said = result.refusal.code if result.refusal is not None else None
-    assert {StepReasonCode.SCRAPE_ROOT_VIDEOS_KEPT, StepReasonCode.SCRAPE_PIECE_HELD} & {*_codes(result), said}
+    assert code in ({result.refusal.code} if result.refusal is not None else _codes(result))
     assert [row for row in journal.rows if row["op"] == "delete"] == []
 
 
@@ -307,24 +308,59 @@ def test_a_proven_merge_keeps_the_newest_video_and_journals_the_removal_first(
     assert merged and str(merged[0]["detail"]).startswith(INTENT_PREFIX)
 
 
-def test_a_proven_merge_never_removes_a_part_file(
-    tmp_path: Path, mock_registry: MagicMock, test_config: Config
-) -> None:
-    """R-1: even after a proven merge, a part file (``cdN``, ``partN``, ``discN``) is never removed."""
-    movies = test_config.paths.staging_dir / "001-MOVIES"
-    source = movies / "Origines (2017)"
-    target = movies / "Origines (2018)"
-    _video(source / "Origines-part1.mkv", b"PART1", 1_000_000)
+def _merged(
+    registry: MagicMock, config: Config, older: tuple[str, bytes], newer: tuple[str, bytes]
+) -> tuple[ScrapeResult, Path, RecordingJournal]:
+    """Scrape a staged film into the folder of the same film, their ids equal, each holding one video.
+
+    Args:
+        registry: The mocked providers.
+        config: The test's config.
+        older: The first video's name and bytes.
+        newer: The later one's.
+
+    Returns:
+        The result, the folder both are in, and the journal.
+    """
+    movies = config.paths.staging_dir / "001-MOVIES"
+    source, target = movies / "Origines (2017)", movies / "Origines (2018)"
+    _video(source / older[0], older[1], 1_000_000)
     _nfo(source, "movie.nfo", _TMDB_ID)
-    _video(target / "Origines-part2.mkv", b"PART2", 2_000_000)
+    _video(target / newer[0], newer[1], 2_000_000)
     _nfo(target, "Origines.nfo", _TMDB_ID)
+    journal = RecordingJournal()
+    return _forced(_scraper(registry, config, journal), source, "Origines", 2018), target, journal
 
-    result = _forced(_scraper(mock_registry, test_config, RecordingJournal()), source, "Origines", 2018)
 
-    assert _root_payloads(target) == {b"PART1", b"PART2"}
-    # All its parts are there: one film, named as Plex joins them.
+@pytest.mark.parametrize("newer", ["Origines.1080p.mkv", "Origines-part3.mkv"], ids=["another-copy", "another-part"])
+def test_a_proven_merge_never_removes_a_part_file(mock_registry: MagicMock, test_config: Config, newer: str) -> None:
+    """R-1: even after a proven merge, a part file (``cdN``, ``partN``, ``discN``) is never removed."""
+    _, target, journal = _merged(mock_registry, test_config, ("Origines-part1.mkv", b"PART1"), (newer, b"NEWER"))
+
+    assert _root_payloads(target) == {b"PART1", b"NEWER"}
+    assert (target / "Origines-part1.mkv").is_file()
+    assert [row for row in journal.rows if row["op"] == "delete"] == []
+
+
+def test_a_proven_merge_of_both_parts_names_them_as_one_film(mock_registry: MagicMock, test_config: Config) -> None:
+    """All its parts are there: Plex joins them."""
+    parts = [(f"Origines-part{n}.mkv", f"PART{n}".encode()) for n in (1, 2)]
+    result, target, _ = _merged(mock_registry, test_config, parts[0], parts[1])
+
     assert {(target / f"Origines - cd{n}.mkv").read_bytes() for n in (1, 2)} == {b"PART1", b"PART2"}
     assert result.error is None
+
+
+def test_a_proven_merge_never_removes_the_whole_film_for_a_short_one(
+    mock_registry: MagicMock, test_config: Config
+) -> None:
+    """The later video is 12 minutes of a film of 119: both stay, whatever their dates."""
+    whole, short = ("Origines.1080p.mkv", video(119, "whole")), ("Origines.720p.mkv", video(12, "short"))
+    result, target, journal = _merged(mock_registry, test_config, whole, short)
+
+    assert _root_payloads(target) == {whole[1], short[1]}
+    assert [row for row in journal.rows if row["op"] == "delete"] == []
+    assert StepReasonCode.SCRAPE_ROOT_VIDEOS_KEPT in _codes(result)
 
 
 # --- R-2 / R-10: a merge needs both ids read and equal ---------------------------------------------------------

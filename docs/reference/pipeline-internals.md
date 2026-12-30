@@ -200,9 +200,14 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   episode's number, less what the work's own titles say, and corrected by the length (a « BONUS » as long as the film is
   the film with its extras). A piece keeps its name and stays in the staging (`step.scrape.piece_held`); the parts of a
   work are filed when all are there, under the names Plex joins (see [`naming.md`](naming.md#works-in-several-files)).
-  THE LENGTH, read by both families' guard (`dispatch/_whole.py`, ffprobe): under 0.7 of the copy held and of the
-  sheet's runtime, or a length nobody can read against one that can, nothing is filed, both stay, and the card gives both
-  lengths (`step.dispatch.shorter_kept`). The rules and their one word list, shared with the automatic search, are
+  THE LENGTH, read by both families' guard (`dispatch/_whole.py`, ffprobe): each arriving file on its own, against what
+  it takes the place of (its fair share of a double, the parts of one work added up). Under 0.7 of it and of the sheet's
+  runtime nothing is filed, both stay, and the card gives both lengths (`step.dispatch.shorter_kept`). A Matroska or MP4
+  file about to replace another is also read near the end it announces: one that stops before is not whole. A length
+  nothing could read (no ffprobe, a slow disk) is a doubt, not a fact: nothing is replaced, unless the runtime judges the
+  arrival (`step.dispatch.length_unread`). In the staging the same judgement (`doubt_of`) guards the second copy of a
+  film or of an episode, a repair of a placed episode, and the joining of two folders. A whole episode takes the place of
+  no part, nor a part that of a whole one. The rules and their one word list, shared with the automatic search, are
   `core/whole_work.py`. `library-doctor` finds what the library held before (`short_works`: a film under 0.6 of its
   runtime, an episode under 0.4 of its season's median).
 - **Locks.** The batch dispatch runs as the writer its admission makes (`app/supervisor/hold.py`). A tunnel's dispatch (a filing started from the interface)

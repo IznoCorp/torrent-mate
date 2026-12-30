@@ -111,15 +111,21 @@ describe("a file that is not the whole work", () => {
     const params = { name: "1917 (2019)", file: "1917.2019.BONUS.mkv", cause: "bonus", minutes: 24, expected: 119 };
     const reason = { code: "step.scrape.piece_held" as const, params };
     expect(plain(reasonInWords(reason))).toBe(
-      "1917 (2019) : pas rangé, 1917.2019.BONUS.mkv est un bonus, pas l'œuvre elle-même (24 min au lieu de 119 min). Rien n'a été remplacé.", // french-ok: the words of the catalogue
+      "1917 (2019) : 1917.2019.BONUS.mkv est un bonus, pas l'œuvre elle-même (24 min au lieu de 119 min). Ce fichier n'est pas rangé et n'a rien remplacé.", // french-ok: the words of the catalogue
     );
     expect(shortReasonInWords(reason)).toBe("un bonus, pas l'œuvre elle-même"); // french-ok: the words of the catalogue
   });
 
-  it("names the library's file it did not replace, a length nobody could read said as such", () => {
-    const params = { name: "Luther (2010)", file: "S01E01.mkv", expected: 52 };
+  it("names the library's file it did not replace, with both lengths", () => {
+    const params = { name: "Luther (2010)", file: "S01E01.mkv", minutes: 26, expected: 52 };
     const reason = { code: "step.dispatch.shorter_kept" as const, params };
-    expect(plain(reasonInWords(reason))).toContain("S01E01.mkv, déjà dans la médiathèque (durée illisible, au lieu de 52 min)"); // french-ok: the words of the catalogue
+    expect(plain(reasonInWords(reason))).toContain("S01E01.mkv, déjà dans la médiathèque (26 min au lieu de 52 min)"); // french-ok: the words of the catalogue
     expect(shortReasonInWords(reason)).toBe("arrivée bien plus courte que la copie déjà en place"); // french-ok: the words of the catalogue
+  });
+
+  it("never calls short a file nothing could read", () => {
+    const reason = { code: "step.dispatch.length_unread" as const, params: { name: "Luther (2010)", file: "S01E01.mkv" } };
+    expect(plain(reasonInWords(reason))).toContain("S01E01.mkv n'a pas pu être lu jusqu'au bout"); // french-ok: the words of the catalogue
+    expect(reasonInWords(reason)).not.toContain("courte");
   });
 });

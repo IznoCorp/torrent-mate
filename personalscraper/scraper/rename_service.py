@@ -24,6 +24,8 @@ from personalscraper.core.media_types import (
     is_sample_path,
 )
 from personalscraper.core.path_forms import fold_text
+from personalscraper.core.video_length import played_minutes, video_minutes
+from personalscraper.core.whole_work import doubt_of
 from personalscraper.indexer.destructive_journal import OP_DELETE, OP_OVERWRITE
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import (
@@ -171,7 +173,8 @@ def _merge_dirs(source: Path, target: Path) -> tuple[int, int]:
     (source always wins), once the source's item has moved in beside
     them: a refused move destroys nothing. Subdirectories are merged recursively.
     A file never replaces a directory, nor a directory a file (R-2): the item
-    stays in source and counts failed. A ``samefile`` that cannot answer is no
+    stays in source and counts failed. So does a video that is not whole beside the one of its
+    name (:func:`~personalscraper.core.whole_work.doubt_of`). A ``samefile`` that cannot answer is no
     merge (R-10). Per-item errors are logged and skipped — the merge continues
     with remaining items. Source is only removed if fully emptied.
 
@@ -222,6 +225,13 @@ def _merge_dirs(source: Path, target: Path) -> tuple[int, int]:
                 # other would remove a whole tree, or a file, that the source does not hold.
                 failed += 1
                 log.warning("merge_item_kind_mismatch", item=item.name, dest=str(dest))
+            elif (
+                dest.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
+                and dest.exists()
+                and (doubt := doubt_of(played_minutes(item), video_minutes(dest))) is not None
+            ):
+                failed += 1
+                log.warning("merge_video_not_whole", item=item.name, dest=str(dest), doubt=doubt.value)
             elif dest.exists():
                 # Move first, beside what it replaces: a refused move leaves both where they were.
                 # The landing name never starts with « ._ »: an item named « _… » would otherwise land

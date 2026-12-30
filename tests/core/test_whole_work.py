@@ -7,14 +7,15 @@ from pathlib import Path
 import pytest
 
 from personalscraper.core.whole_work import (
-    EPISODE_SLACK,
-    FILM_SLACK,
+    WHOLE_EPISODE,
+    WHOLE_FILM,
+    Doubt,
     Piece,
     Said,
     after_year,
     complete_parts,
+    doubt_of,
     is_piece,
-    much_shorter,
     part_suffix,
     said_by,
     same_parts,
@@ -56,6 +57,10 @@ FILMS: list[tuple[str, tuple[str, ...], int, int | None, float | None, Piece | N
     ("Your.Name.2016.BONUS.MULTI.VFF.1080p.BluRay.HDLight", ("Your Name.",), 2016, 106, 106, None),
     ("Dune.Premiere.Partie.2021.BONUS.VOSTFR.1080p.BluRay-ZEKEY", ("Dune",), 2021, 155, 70, Piece.BONUS),
     ("Film.2019.MULTi.1080p.BluRay.+.BONUS-GRP", ("Film",), 2019, None, None, None),
+    ("1917.CD1.2019", ("1917",), 2019, 119, 60, Piece.PART),
+    ("1917.CD1.2019", ("1917",), 2019, None, None, Piece.PART),
+    ("Amadeus.Part.1.1984.DVDRip", ("Amadeus",), 1984, 160, 80, Piece.PART),
+    ("Dune.Part.One.2021.2160p.WEB", ("Dune",), 2021, None, 155, None),
     ("Nymphomaniac.2013.1of2.1080p", ("Nymphomaniac",), 2013, None, 117, Piece.PART),
 ]
 
@@ -71,6 +76,9 @@ EPISODES: list[tuple[str, tuple[str, ...], int | None, float | None, Piece | Non
     (".Behind.the.Scenes.1080p", ("Secrets",), 51, 8, Piece.BONUS),
     (".The.Interview.MULTi.AD.1080p.WEB", ("The Interview",), None, None, None),
     (".The.Interview.MULTi.AD.1080p.WEB", ("L'entretien",), 45, 42, None),  # french-ok: provider's title
+    (".The.Interview.1080p.WEB", ("L'entretien",), 60, 42, None),  # french-ok: provider's title
+    (".Part.1.1080p.WEB", ("Une aube nouvelle",), 60, 42, None),  # french-ok: provider's title
+    (".BONUS.1080p.WEB", ("Une aube nouvelle",), 60, 42, Piece.BONUS),  # french-ok: provider's title
     (".Making.Of.VOSTFR.1080p.WEB", ("Dollar Store",), 48, 12, Piece.BONUS),
     (".BONUS.VOSTFR.1080p.BluRay", ("Que la terre s'ouvre !",), 62, 6, Piece.BONUS),  # french-ok: provider's title
     (".Gag.Reel.1080p", ("Pilot",), 22, 5, Piece.BONUS),
@@ -88,7 +96,7 @@ def test_a_film_is_a_piece_only_when_its_name_and_its_length_say_so(
 ) -> None:
     """The words after the year, less the titles', then the length."""
     said = said_by(after_year(name, [year]), titles, film=name)
-    kind = said.kind if said is not None and is_piece(said, minutes, runtime, FILM_SLACK) else None
+    kind = said.kind if said is not None and is_piece(said, minutes, runtime, WHOLE_FILM) else None
     assert kind is expected
 
 
@@ -98,33 +106,43 @@ def test_an_episode_is_a_piece_only_when_its_name_and_its_length_say_so(
 ) -> None:
     """The words after its number, less its titles', then the length."""
     said = said_by(rest, titles)
-    kind = said.kind if said is not None and is_piece(said, minutes, runtime, EPISODE_SLACK) else None
+    kind = said.kind if said is not None and is_piece(said, minutes, runtime, WHOLE_EPISODE) else None
     assert kind is expected
 
 
 @pytest.mark.parametrize(
     ("new", "held", "runtime", "expected"),
     [
-        (25, 119, 119, True),  # a bonus under the film's own name
-        (80, 160, None, True),  # one disc of two
-        (114, 119, 119, False),  # a PAL speed-up
-        (178, 228, 179, False),  # the theatrical cut after the extended one
-        (149, 293, 149, False),  # « Das Boot » after its series cut
-        (228, 178, 179, False),  # a longer cut
-        (None, None, None, False),  # nobody knows
-        (None, None, 119, False),  # neither file is read
-        (None, 119, None, True),  # the arriving one alone cannot be read
-        (90, None, None, False),
-        (25, None, 119, True),
-        (86, None, 120, False),  # a stand-up whose runtime is a placeholder
-        (22, 48, None, True),  # one half of a double under one number
+        (25, 119, 119, Doubt.SHORTER),  # a bonus under the film's own name
+        (80, 160, None, Doubt.SHORTER),  # one disc of two
+        (114, 119, 119, None),  # a PAL speed-up
+        (178, 228, 179, None),  # the theatrical cut after the extended one
+        (149, 293, 149, None),  # « Das Boot » after its series cut
+        (228, 178, 179, None),  # a longer cut
+        (22, 48, None, Doubt.SHORTER),  # one half of a double under one number
+        (None, 119, 119, Doubt.ARRIVAL_UNREAD),  # no ffprobe, or a slow disk
+        (0, 119, 119, Doubt.ARRIVAL_UNREAD),  # no video, or cut before its end
+        (0, 0, None, Doubt.ARRIVAL_UNREAD),
+        (None, None, None, Doubt.ARRIVAL_UNREAD),
+        (90, None, None, Doubt.HELD_UNREAD),  # our failure says nothing of the copy held
+        (110, None, 119, None),  # ... the runtime does
+        (25, None, 119, Doubt.SHORTER),
+        (86, None, 120, None),  # a stand-up whose runtime is a placeholder
+        (90, 0, None, None),  # the copy held is no readable video
+        (25, 0, 119, Doubt.SHORTER),
     ],
 )
-def test_a_copy_much_shorter_takes_no_place(
-    new: float | None, held: float | None, runtime: float | None, expected: bool
+def test_a_video_takes_no_place_on_a_doubt(
+    new: float | None, held: float | None, runtime: float | None, expected: Doubt | None
 ) -> None:
-    """Compared to the held copy and to the runtime: both must say it."""
-    assert much_shorter(new, held, runtime) is expected
+    """Compared to the copy held and to the runtime: both must say that it is short; a length unread says nothing."""
+    assert doubt_of(new, held, runtime) is expected
+
+
+def test_two_parts_are_no_whole_when_one_is_cut_off() -> None:
+    """Disc 1 whole and disc 2 stopped at 35 minutes of 80: added up, 0.72 of the film."""
+    assert doubt_of(115, 160, 160, parts=True) is Doubt.SHORTER
+    assert doubt_of(154, 160, 160, parts=True) is None
 
 
 def test_parts_make_a_work_only_when_all_are_there() -> None:
@@ -132,14 +150,14 @@ def test_parts_make_a_work_only_when_all_are_there() -> None:
     one, two, three = Path("a"), Path("b"), Path("c")
     part = {number: Said(Piece.PART, number) for number in (1, 2, 3)}
     minutes: dict[Path, float | None] = {one: 80, two: 79, three: 80}
-    assert complete_parts({two: part[2], one: part[1]}, minutes, 160) == [one, two]
-    assert complete_parts({two: part[2], one: part[1]}, minutes, None) == [one, two]
-    assert complete_parts({two: part[2], one: part[1]}, minutes, 240) is None
-    assert complete_parts({one: part[1]}, minutes, 160) is None
-    assert complete_parts({one: part[1], three: part[3]}, minutes, 160) is None
-    assert complete_parts({one: part[1], two: part[1]}, minutes, 160) is None
-    assert complete_parts({one: part[1], two: None}, minutes, 160) is None
-    assert complete_parts({one: Said(Piece.PART, 1, 3), two: Said(Piece.PART, 2, 3)}, minutes, None) is None
+    assert complete_parts({two: part[2], one: part[1]}, minutes, 160, WHOLE_FILM) == [one, two]
+    assert complete_parts({two: part[2], one: part[1]}, minutes, None, WHOLE_FILM) == [one, two]
+    assert complete_parts({two: part[2], one: part[1]}, minutes, 240, WHOLE_FILM) is None
+    assert complete_parts({one: part[1]}, minutes, 160, WHOLE_FILM) is None
+    assert complete_parts({one: part[1], three: part[3]}, minutes, 160, WHOLE_FILM) is None
+    assert complete_parts({one: part[1], two: part[1]}, minutes, 160, WHOLE_FILM) is None
+    assert complete_parts({one: part[1], two: None}, minutes, 160, WHOLE_FILM) is None
+    assert complete_parts({one: Said(Piece.PART, 1, 3), two: Said(Piece.PART, 2, 3)}, minutes, None, WHOLE_FILM) is None
 
 
 def test_a_placed_part_is_told_from_a_title() -> None:

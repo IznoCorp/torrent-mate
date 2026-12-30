@@ -2,9 +2,14 @@
 
 :mod:`personalscraper.dispatch._identity` proves which work the arriving medium is; a bonus, a trailer or one disc of
 two carries the very same ids. Before anything is destroyed, the length of what arrives is compared to the length of
-what it would destroy (:func:`~personalscraper.core.whole_work.much_shorter`): on a doubt nothing is filed, both stay,
-and the card gives both lengths. Neither the size nor the quality is ever looked at: the last copy to arrive replaces a
-better one, which is the operator's wish.
+what it would destroy (:func:`~personalscraper.core.whole_work.doubt_of`): on a doubt nothing is filed, both stay,
+and the card says it. Neither the size nor the quality is ever looked at: the last copy to arrive replaces a better
+one, which is the operator's wish.
+
+WHICH FILE IS JUDGED AGAINST WHICH. A film: the film that arrives, its parts added up, against the film held, its parts
+added up. A show: each episode file that arrives, on its own, against the length its episodes have in the files it
+destroys: all of it for a file of the same episodes, its share for one that held more (a double's half), their sum
+where it takes the place of several. One bad file holds the show. A part takes the place of the same part alone.
 
 It is part of each family's guard, so the supervised journeys, the hand commands and the relaunch all pass through it,
 the dry run included, and a journey asks it again under the folder's lock.
@@ -12,12 +17,13 @@ the dry run included, and a journey asks it again under the folder's lock.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path, is_trailer_path
-from personalscraper.core.video_length import video_minutes
-from personalscraper.core.whole_work import much_shorter, same_parts
+from personalscraper.core.video_length import played_minutes, video_minutes
+from personalscraper.core.whole_work import Doubt, doubt_of, is_named_part, part_suffix, same_parts
 from personalscraper.dispatch._types import GuardVeto
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import film_runtime
@@ -54,51 +60,76 @@ def _films_in(movie_dir: Path) -> list[Path]:
     )
 
 
-def _together(videos: Sequence[Path]) -> float | None:
-    """The length of one work several files may hold.
+def _together(videos: Sequence[Path], minutes: Callable[[Path], float | None]) -> float | None:
+    """The length of one film several files may hold.
 
     Args:
         videos: Its files: the parts of it, or copies.
+        minutes: What reads one.
 
     Returns:
-        The sum of the parts when they are all there, else the longest; ``None`` when none can be read.
+        The sum of the parts, else the longest copy; ``None`` when nothing could tell one, 0 when one part is no video.
     """
-    lengths = [video_minutes(one) for one in videos]
-    known = [length for length in lengths if length]
-    if not known:
+    lengths = [minutes(one) for one in videos]
+    if None in lengths:
         return None
-    if len(known) == len(lengths) and same_parts([one.stem for one in videos]) is not None:
-        return sum(known)
+    known = [length or 0.0 for length in lengths]
+    if same_parts([one.stem for one in videos]) is not None:
+        return sum(known) if all(known) else 0.0
     return max(known)
 
 
-def _veto(staged: Path, held: Path, new: float | None, old: float | None) -> GuardVeto:
-    """Word the refusal, both lengths in it.
+def _veto(staged: Path, doubt: Doubt, arriving: Path, held: Path, new: float | None, old: float | None) -> GuardVeto:
+    """Word the refusal.
 
     Args:
         staged: The staged medium.
+        doubt: Why.
+        arriving: The staged video.
         held: The library's video that would go.
         new: The arriving length.
-        old: The held one, or the work's runtime when it cannot be read.
+        old: The held one, or its share of it, or the work's runtime when it cannot be read.
 
     Returns:
-        The refusal.
+        The refusal: both lengths, or which of the two files could not be read.
     """
-    params: dict[str, ReasonParam] = {"name": staged.name, "file": held.name}
-    if new:
-        params["minutes"] = max(1, round(new))
-    if old:
-        params["expected"] = max(1, round(old))
-    log.warning("dispatch.shorter_kept", staged=str(staged), held=str(held), minutes=new, held_minutes=old)
-    lengths = f"{params.get('minutes', '?')} min against {params.get('expected', '?')}"
+    log.warning(
+        "dispatch.not_whole", staged=str(arriving), held=str(held), doubt=doubt.value, minutes=new, held_minutes=old
+    )
+    if doubt is not Doubt.SHORTER or not new or not old:
+        unread = held if doubt is Doubt.HELD_UNREAD else arriving
+        return GuardVeto(
+            f"Not filed: {unread.name} cannot be read to its end, nothing says which copy is whole",
+            StepReason(StepReasonCode.DISPATCH_LENGTH_UNREAD, {"name": staged.name, "file": unread.name}),
+        )
+    params: dict[str, ReasonParam] = {
+        **{"name": staged.name, "file": held.name},
+        **{"minutes": max(1, round(new)), "expected": max(1, round(old))},
+    }
     return GuardVeto(
-        f"Not filed: what arrives is much shorter than {held.name} ({lengths})",
+        f"Not filed: what arrives is much shorter than {held.name} ({params['minutes']} min against "
+        f"{params['expected']})",
         StepReason(StepReasonCode.DISPATCH_SHORTER_KEPT, params),
     )
 
 
+def _part_of_another(arriving: Sequence[Path], held: Iterable[Path]) -> bool:
+    """Whether what arrives is one part of a work, and would destroy something else than that very part.
+
+    Args:
+        arriving: The files of one arriving work.
+        held: What it would destroy.
+
+    Returns:
+        Whether it is.
+    """
+    if len(arriving) != 1 or not is_named_part(arriving[0].stem):
+        return False
+    return any(part_suffix(one.stem) != part_suffix(arriving[0].stem) for one in held)
+
+
 def shorter_replace(staging_dir: Path, target_dir: Path) -> GuardVeto | None:
-    """Refuse a film's replace by a video too short to be the film held.
+    """Refuse a film's replace by a video too short to be the film held, or not known to be whole.
 
     Args:
         staging_dir: The staged film.
@@ -117,8 +148,9 @@ def shorter_replace(staging_dir: Path, target_dir: Path) -> GuardVeto | None:
         )
     if not arriving or not held:
         return None  # nothing to compare
-    new, old, runtime = _together(arriving), _together(held), film_runtime(staging_dir)
-    return _veto(staging_dir, held[0], new, old or runtime) if much_shorter(new, old, runtime) else None
+    new, old, runtime = _together(arriving, played_minutes), _together(held, video_minutes), film_runtime(staging_dir)
+    doubt = Doubt.SHORTER if _part_of_another(arriving, held) else doubt_of(new, old, runtime, parts=len(arriving) > 1)
+    return _veto(staging_dir, doubt, arriving[0], held[0], new, old or runtime) if doubt else None
 
 
 def _episodes_in(video: Path) -> frozenset[_Episode]:
@@ -135,63 +167,79 @@ def _episodes_in(video: Path) -> frozenset[_Episode]:
     return frozenset(_covered_episodes(video.name) or _covered_episodes(video.name, marked_only=True) or ())
 
 
-def _length_of(videos: Iterable[Path]) -> float | None:
-    """The length of the episodes several videos hold: each episode's files together, then added up.
+@dataclass(frozen=True)
+class _Work:
+    """One episode, or one file of several: a video, or the parts of one, all there.
+
+    Attributes:
+        files: The videos.
+        episodes: What they cover.
+    """
+
+    files: tuple[Path, ...]
+    episodes: frozenset[_Episode]
+
+
+def _works(videos: Iterable[Path]) -> list[_Work]:
+    """Put the parts of one work together, every other video being one alone.
 
     Args:
-        videos: Them.
+        videos: The videos.
 
     Returns:
-        It; ``None`` when that of an episode cannot be read.
+        The works.
     """
-    by_episodes: dict[frozenset[_Episode], list[Path]] = {}
+    alike: dict[tuple[Path, frozenset[_Episode], bool], list[Path]] = {}
     for one in videos:
-        by_episodes.setdefault(_episodes_in(one), []).append(one)
-    total = 0.0
-    for group in by_episodes.values():
-        length = _together(group)
-        if length is None:
-            return None
-        total += length
-    return total
+        alike.setdefault((one.parent, _episodes_in(one), part_suffix(one.stem) is not None), []).append(one)
+    works: list[_Work] = []
+    for (_, episodes, _), files in alike.items():
+        parts = len(files) > 1 and same_parts([one.stem for one in files]) is not None
+        works += [_Work(tuple(files), episodes)] if parts else [_Work((one,), episodes) for one in files]
+    return works
 
 
-def _exchanges(destroyed: Iterable[Path], arriving: Iterable[Path]) -> list[tuple[list[Path], list[Path]]]:
-    """Put each library video that would go beside what arrives in its place, those that share an episode together.
+def _expected(episodes: frozenset[_Episode], rivals: Sequence[tuple[_Work, float | None]]) -> float | None:
+    """How long the episodes of an arriving file are in what it destroys.
+
+    A held file gives each of its episodes an equal share of its length; an episode held twice, alone and in a double,
+    is counted once, at its longest; one held nowhere is taken to be as long as the others.
 
     Args:
-        destroyed: The library videos the merge destroys.
-        arriving: The staged videos it files.
+        episodes: What the arriving file covers; none when its name does not say, its rival then bearing its name.
+        rivals: The works it destroys, each with its length.
 
     Returns:
-        The pairs: a double is as long as the two episodes it replaces.
+        It; ``None`` when nothing could tell the length of one of them, 0 when none is a readable video.
     """
-    groups: list[tuple[frozenset[_Episode], list[Path], list[Path]]] = []
-    for video, new in [*((one, False) for one in destroyed), *((one, True) for one in arriving)]:
-        keys = _episodes_in(video)
-        joined = [group for group in groups if group[0] & keys]
-        groups = [group for group in groups if group not in joined]
-        olds, news = [one for group in joined for one in group[1]], [one for group in joined for one in group[2]]
-        (news if new else olds).append(video)
-        groups.append((keys.union(*(group[0] for group in joined)), olds, news))
-    return [(olds, news) for _, olds, news in groups if olds and news]
+    if any(length is None for _, length in rivals):
+        return None
+    if not episodes:
+        return max(length or 0.0 for _, length in rivals)
+    shares: dict[_Episode, float] = {}
+    for work, length in rivals:
+        for one in work.episodes & episodes:
+            shares[one] = max(shares.get(one, 0.0), (length or 0.0) / len(work.episodes))
+    known = [share for share in shares.values() if share]
+    return sum(known) / len(known) * len(episodes) if known else 0.0
 
 
 def shorter_merge(staging_dir: Path, target_dir: Path) -> GuardVeto | None:
-    """Refuse a show's merge when one of its videos is too short to be the episode it would destroy.
+    """Refuse a show's merge when one of its videos is not known to be as whole as what it would destroy.
 
     Args:
         staging_dir: The staged show.
         target_dir: The library folder the merge would write into.
 
     Returns:
-        The refusal, of the first such episode; ``None`` when the merge may proceed.
+        The refusal, of the first such video; ``None`` when the merge may proceed.
     """
     from personalscraper.dispatch._item import (  # noqa: PLC0415 — as above
         _covered_episodes,
         _is_library_content,
         _merge_impact,
     )
+    from personalscraper.scraper.episode_manager import may_be_another_special  # noqa: PLC0415 — idem
     from personalscraper.verify.unplaced import is_unplaced, unplaced_entries  # noqa: PLC0415 — idem
 
     leave = unplaced_entries(staging_dir)
@@ -202,14 +250,34 @@ def shorter_merge(staging_dir: Path, target_dir: Path) -> GuardVeto | None:
     arriving = [staging_dir / one for one in below if _is_library_content(one) and not is_unplaced(one, leave)]
     brought: frozenset[_Episode] = frozenset().union(*map(_episodes_in, arriving))
     # A library file holding more than what arrives stays (``purge_episode_conflicts``): nothing takes its place.
-    going = [
+    going = _works(
         one
         for one in destroyed
         if (staging_dir / one.relative_to(target_dir)).exists()
         or ((covered := _covered_episodes(one.name)) and brought.issuperset(covered))
-    ]
-    for olds, news in _exchanges(going, arriving):
-        before, after = _length_of(olds), _length_of(news)
-        if much_shorter(after, before):
-            return _veto(staging_dir, olds[0], after, before)
+    )
+
+    def takes_the_place(new: _Work, old: _Work) -> bool:
+        """Whether an arriving work is one of those a held one goes for: same season folder, an episode of it."""
+        at, held_at = (one.files[0].relative_to(root) for one, root in ((new, staging_dir), (old, target_dir)))
+        if at == held_at:
+            return True
+        return (
+            at.parent == held_at.parent
+            and bool(new.episodes & old.episodes)
+            and not may_be_another_special(at.name, held_at.name)
+        )
+
+    for new in _works(arriving):
+        rivals = [old for old in going if takes_the_place(new, old)]
+        if not rivals:
+            continue
+        first, held = new.files[0], [one for old in rivals for one in old.files]
+        length = _together(new.files, played_minutes)
+        expected = _expected(new.episodes, [(old, _together(old.files, video_minutes)) for old in rivals])
+        doubt = (
+            Doubt.SHORTER if _part_of_another(new.files, held) else doubt_of(length, expected, parts=len(new.files) > 1)
+        )
+        if doubt is not None:
+            return _veto(staging_dir, doubt, first, held[0], length, expected)
     return None

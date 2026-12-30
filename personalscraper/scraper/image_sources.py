@@ -174,16 +174,21 @@ def whole_still(address: str) -> str:
 
 
 def told_of(ep: EpisodeInfo) -> dict[str, Any]:
-    """What a provider tells of an episode: its plot and its air date for its sheet, and how long it runs.
+    """What a provider tells of an episode: its plot and air date for its sheet, its length and its first title.
 
     Args:
         ep: The episode, as the provider's client parsed it.
 
     Returns:
-        ``overview``, ``air_date`` and ``runtime_minutes``, those it gives.
+        ``overview``, ``air_date``, ``runtime_minutes`` and ``original_title``, those it gives.
     """
-    told = (("overview", ep.overview), ("air_date", ep.air_date), ("runtime_minutes", ep.runtime_minutes))
-    return {key: value for key, value in told if value}
+    told = {
+        "overview": ep.overview,
+        "air_date": ep.air_date,
+        "runtime_minutes": ep.runtime_minutes,
+        "original_title": ep.original_title,
+    }
+    return {key: value for key, value in told.items() if value}
 
 
 @dataclass

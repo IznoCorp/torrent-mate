@@ -703,6 +703,7 @@ def parse_episode(raw: dict[str, Any], *, title_fallback: bool = False, title_un
         external_ids=external_ids,
         title_fallback=title_fallback or not title.strip(),
         title_unread=title_unread,
+        original_title=raw.get("originalName") or "",
     )
 
 

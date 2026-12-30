@@ -15,8 +15,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_filename, is_trailer_filename
-from personalscraper.core.video_length import video_minutes
-from personalscraper.core.whole_work import much_shorter
+from personalscraper.core.video_length import played_minutes, video_minutes
+from personalscraper.core.whole_work import doubt_of
 from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import is_merge_landing
@@ -104,8 +104,8 @@ def settle_root_videos(
 
     With two root videos, the older is removed, journaled first, only when this pass merged one root
     video onto the one the folder held, ids proven (``result.merged_one_onto_one``), the folder is staged,
-    neither is a part file, both modification times were read and the newer is not much shorter than the older
-    (:func:`~personalscraper.core.whole_work.much_shorter`). Otherwise all stay, with
+    neither is a part file, both modification times were read and the newer is whole beside the older
+    (:func:`~personalscraper.core.whole_work.doubt_of`). Otherwise all stay, with
     ``SCRAPE_ROOT_VIDEOS_KEPT``.
 
     Args:
@@ -129,7 +129,7 @@ def settle_root_videos(
         return True
     newest = _newest(videos) if result.merged_one_onto_one and staged and len(videos) == 2 else None
     if newest is not None and any(
-        much_shorter(video_minutes(newest), video_minutes(video)) for video in videos if video != newest
+        doubt_of(played_minutes(newest), video_minutes(video)) for video in videos if video != newest
     ):
         newest = None  # a bonus, or one disc of two, of the same ids: the longer one may be the only whole copy
     if newest is None or any(PART_RE.search(video.stem) for video in videos):

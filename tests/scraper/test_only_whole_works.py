@@ -6,6 +6,7 @@ library's film with it. Each folder here is the one the sort made on 2026-12-30,
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -19,23 +20,14 @@ from personalscraper.core.completeness import media_completeness
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper.orchestrator import Scraper
+from personalscraper.scraper.rename_service import _merge_dirs
 from tests._destruction_journal import RecordingJournal
-from tests._fake_lengths import say_lengths, video
+from tests._fake_lengths import UNKNOWN, video
 from tests.scraper.test_existing_validator_extra import _make_validator, _write_show_nfo
 from tests.scraper.test_scraper_never_lose import _movie_data, _patch_transport, _scraper
 from tests.scraper.test_tv_service_write_collisions import _SHOW_DATA, _SHOW_TVDB_ID, scraper
 
 __all__ = ["_patch_transport", "scraper"]
-
-
-@pytest.fixture(autouse=True)
-def _lengths(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fake videos say their length.
-
-    Args:
-        monkeypatch: The patcher.
-    """
-    say_lengths(monkeypatch)
 
 
 def _put(folder: Path, files: dict[str, bytes]) -> Path:
@@ -106,9 +98,10 @@ def _film(
         ),
         ("Toy Story", 1995, 81, {"Toy.Story.1995.TRAILER.1080p.WEB.mkv": video(2, "trailer")}, "bonus"),
         ("Amadeus", 1984, 160, {"Amadeus.1984.FRENCH.DVDRip.XviD-UTT.CD1.avi": video(82, "disc 1")}, "part"),
+        ("1917", 2019, 119, {"1917.CD1.2019.avi": video(60, "disc 1")}, "part"),
         ("Dune", 2021, 155, {"Dune.2021.mkv": video(12, "cut off")}, "short"),
     ],
-    ids=["bonus", "making-of", "trailer", "one-disc", "cut-off"],
+    ids=["bonus", "making-of", "trailer", "one-disc", "a-disc-before-the-year", "cut-off"],
 )
 def test_a_piece_of_a_film_keeps_its_name_and_says_so(
     mock_registry: MagicMock,
@@ -156,12 +149,19 @@ def test_a_whole_film_is_named(
 def test_a_bonus_left_there_does_not_hold_back_the_film(mock_registry: MagicMock, test_config: Config) -> None:
     """The film is named; the bonus of the day before goes to the folder Plex reads bonuses in."""
     bonus = "1917.2019.BONUS.MULTi.1080p.mkv"
-    files = {bonus: video(24, "bonus"), "1917.2019.FRENCH.480p.mkv": video(114, "film")}
+    its_subtitles = f"{Path(bonus).stem}.fr.srt"
+    files = {
+        **{bonus: video(24, "bonus"), its_subtitles: b"of the bonus"},
+        **{"1917.2019.FRENCH.480p.mkv": video(114, "film"), "1917.2019.FRENCH.480p.fr.srt": b"of the film"},
+    }
 
     result, folder = _film(mock_registry, test_config, "1917", 2019, 119, files)
 
     assert result.refusal is None
-    assert _media(folder) == {"1917.mkv": video(114, "film"), f"Featurettes/{bonus}": video(24, "bonus")}
+    assert _media(folder) == {
+        **{"1917.mkv": video(114, "film"), "1917.fr.srt": b"of the film"},
+        **{f"Featurettes/{bonus}": video(24, "bonus"), f"Featurettes/{its_subtitles}": b"of the bonus"},
+    }
 
 
 def test_the_two_discs_of_a_film_are_named_as_plex_joins_them(mock_registry: MagicMock, test_config: Config) -> None:
@@ -194,6 +194,8 @@ def show(scraper: Scraper, tmp_path: Path) -> Iterator[Any]:
     episodes = {
         (1, 1): {"title": "The Beginning", "still_path": "", "runtime_minutes": 50},
         (1, 2): {"title": "The Interview", "still_path": "", "runtime_minutes": 50},
+        (1, 3): {"title": "L'aube", "original_title": "Part 1", "still_path": ""},  # french-ok: provider's title
+        (1, 4): {"title": "L'entretien", "still_path": "", "runtime_minutes": 60},  # french-ok: provider's title
     }
 
     def scrape(files: dict[str, bytes]) -> tuple[ScrapeResult, Path]:
@@ -259,6 +261,29 @@ def test_the_two_parts_of_an_episode_are_named_as_plex_joins_them(show: Any) -> 
     assert _media(folder) == {f"Saison 01/S01E01 - The Beginning - pt{n}.mkv": video(25, str(n)) for n in (1, 2)}
 
 
+def test_an_episode_whole_and_in_parts_is_filed_once(show: Any) -> None:
+    """A whole copy that arrives beside the parts already placed waits, and says so: the pair is not broken."""
+    placed = {f"Saison 01/S01E01 - The Beginning - pt{n}.mkv": video(25, str(n)) for n in (1, 2)}
+    whole = {"Fallout.S01E01.1080p.mkv": video(50, "whole")}
+
+    result, folder = show({**placed, **whole})
+
+    assert _media(folder) == {**placed, **whole}
+    assert [one.params["cause"] for one in result.reasons if one.code is StepReasonCode.SCRAPE_PIECE_HELD] == ["beside"]
+
+
+def test_an_episode_is_known_by_its_first_title_and_its_slot(show: Any) -> None:
+    """« Part 1 » is its title in its own language; 42 minutes fill a slot of 60."""
+    _, folder = show(
+        {"Fallout.S01E03.Part.1.mkv": video(42, "three"), "Fallout.S01E04.The.Interview.mkv": video(42, "four")}
+    )
+
+    assert set(_media(folder)) == {
+        "Saison 01/S01E03 - L'aube.mkv",  # french-ok: provider's title
+        "Saison 01/S01E04 - L'entretien.mkv",  # french-ok: provider's title
+    }
+
+
 def test_an_episode_titled_as_a_bonus_is_placed(show: Any) -> None:
     """« The Interview » is its title; one with no word of its own is never measured."""
     _, folder = show({"Fallout.S01E02.The.Interview.mkv": video(50, "two"), "Fallout.S01E01.mkv": video(9, "one")})
@@ -283,23 +308,77 @@ def test_a_clip_of_a_bonus_folder_never_takes_the_episodes_place(show: Any) -> N
         ("Show.S01E01.BONUS.mkv", 8, False),
         ("Show.S01E01.Part.1.mkv", 26, False),
         ("Show.S01E01.1080p.mkv", 20, False),
+        ("Show.S01E01.1080p.mkv", UNKNOWN, False),
         ("Show.S01E01.1080p.mkv", 50, True),
+        ("Show.S01E01.The.Interview.mkv", 51, True),
     ],
-    ids=["bonus", "one-part", "much-shorter", "whole"],
+    ids=["bonus", "one-part", "much-shorter", "no-ffprobe", "whole", "whole-with-a-title"],
 )
 def test_a_repair_replaces_a_placed_episode_by_a_whole_one_alone(
     tmp_path: Path, name: str, minutes: int, replaced: bool
 ) -> None:
-    """The copy at the show's root took the placed episode's place, whatever it was."""
+    """The copy at the show's root took the placed episode's place, whatever it was; one that does not says why."""
     show = _put(tmp_path / "Show (2020)", {"Saison 01/S01E01 - Pilot.mkv": video(52, "placed")})
     _put(show, {name: video(minutes, "root")})
 
-    _make_validator()._repair_season_dir(show)
+    reasons: list[StepReason] = []
 
+    _make_validator()._repair_season_dir(show, reasons)
+
+    assert [one.code for one in reasons] == ([] if replaced else [StepReasonCode.SCRAPE_PIECE_HELD])
     kept = {"Saison 01/S01E01 - Pilot.mkv": video(minutes, "root")}
     if not replaced:
         kept = {"Saison 01/S01E01 - Pilot.mkv": video(52, "placed"), name: video(minutes, "root")}
     assert _media(show) == kept
+
+
+def test_a_repair_never_puts_a_whole_episode_in_the_place_of_one_part(tmp_path: Path) -> None:
+    """The whole one took the name of part 1, and made a pair with part 2 that then replaced the library's copy."""
+    files = {f"Saison 01/S01E01 - Pilot - pt{n}.mkv": video(26, str(n)) for n in (1, 2)}
+    files["Show.S01E01.1080p.mkv"] = video(52, "whole")
+    show = _put(tmp_path / "Show (2020)", files)
+    reasons: list[StepReason] = []
+
+    _make_validator()._repair_season_dir(show, reasons)
+
+    assert _media(show) == files
+    assert [one.params["cause"] for one in reasons] == ["beside"]
+
+
+def test_a_repack_is_not_measured_against_a_double_beside_it(tmp_path: Path) -> None:
+    """The whole single takes the place of the filed one; the double of the root is another file, and stays."""
+    double = {"Show.S01E01E02.mkv": video(104, "double")}
+    show = _put(tmp_path / "Show (2020)", {"Saison 01/S01E01 - Pilot.mkv": video(52, "placed"), **double})
+    _put(show, {"Show.S01E01.REPACK.mkv": video(51, "repack")})
+
+    _make_validator()._repair_season_dir(show)
+
+    assert _media(show) == {"Saison 01/S01E01 - Pilot.mkv": video(51, "repack"), **double}
+
+
+def test_a_repair_never_removes_the_whole_copy_for_a_later_short_one(tmp_path: Path) -> None:
+    """Two copies of one episode at the root: the later one, cut, is set aside and said; the whole one is filed."""
+    show = _put(tmp_path / "Show (2020)", {"Show.S01E01.1080p.mkv": video(52, "whole")})
+    _put(show, {"Show.S01E01.720p.mkv": video(20, "short")})
+    os.utime(show / "Show.S01E01.1080p.mkv", (1_000_000, 1_000_000))
+    _write_show_nfo(show / "tvshow.nfo", tmdb_id=42)
+    validator = _make_validator()
+    validator._tmdb.get_tv.return_value = {"id": 42, "name": "Show"}
+    validator._tmdb.get_tv_season.return_value = SeasonDetails(
+        season_number=1,
+        tv_id="42",
+        episodes=[EpisodeInfo(season_number=1, episode_number=1, title="Pilot")],
+        provider="t",
+    )
+    reasons: list[StepReason] = []
+
+    assert validator._repair_episode_files(show, organized=set(), reasons=reasons)
+
+    assert _media(show) == {
+        "Saison 01/S01E01 - Pilot.mkv": video(52, "whole"),
+        "Show.S01E01.720p.mkv": video(20, "short"),
+    }
+    assert [one.params["cause"] for one in reasons] == ["short"]
 
 
 def test_a_repair_places_the_parts_and_leaves_the_bonus(tmp_path: Path) -> None:
@@ -326,3 +405,15 @@ def test_a_repair_places_the_parts_and_leaves_the_bonus(tmp_path: Path) -> None:
         "Show.S01E02.BONUS.mkv": video(8, "bonus"),
     }
     assert [one.code for one in reasons] == [StepReasonCode.SCRAPE_PIECE_HELD]
+
+
+def test_two_staged_folders_joined_never_replace_a_whole_video_by_a_cut_one(tmp_path: Path) -> None:
+    """The same release arrived twice, the second one cut off: the names are the same, the first stays."""
+    source, target = tmp_path / "source", tmp_path / "target"
+    _put(source, {"Film.2019.mkv": video(119, "cut", stops_at=12), "Other.mkv": video(90, "other")})
+    _put(target, {"Film.2019.mkv": video(119, "whole")})
+
+    assert _merge_dirs(source, target) == (1, 1)
+
+    assert _media(target) == {"Film.2019.mkv": video(119, "whole"), "Other.mkv": video(90, "other")}
+    assert (source / "Film.2019.mkv").is_file()

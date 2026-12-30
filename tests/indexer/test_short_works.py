@@ -140,6 +140,19 @@ def test_a_bonus_held_as_the_film_and_a_cut_off_episode_are_found(index: sqlite3
     assert "1917.mkv" in result.detail
 
 
+def test_a_sheet_in_an_unknown_encoding_says_nothing_and_stops_nothing(
+    index: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """The one sheet stopped the whole check."""
+    _film(index, tmp_path, "1917", 119, {"1917.mkv": 24})
+    for title, encoding in (("Broken", "klingon"), ("Wide", "utf-7")):
+        _film(index, tmp_path, title, 119, {f"{title}.mkv": 24})
+        sheet = f'<?xml version="1.0" encoding="{encoding}"?><movie><runtime>119</runtime></movie>'
+        (tmp_path / title / f"{title}.nfo").write_text(sheet, encoding="utf-8")
+
+    assert short_works(index) == [tmp_path / "1917" / "1917.mkv"]
+
+
 def test_a_whole_library_is_ok_and_an_old_database_is_skipped(index: sqlite3.Connection, tmp_path: Path) -> None:
     """No false word, and no failure without the tables."""
     _film(index, tmp_path, "1917", 119, {"1917.mkv": 119})

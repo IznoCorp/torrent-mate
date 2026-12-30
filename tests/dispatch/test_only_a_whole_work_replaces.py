@@ -14,7 +14,7 @@ import pytest
 from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
 from personalscraper.reports.reasons import StepReasonCode
-from tests._fake_lengths import say_lengths, video
+from tests._fake_lengths import BROKEN, UNKNOWN, video
 from tests._provider_ids import write_id_nfo
 from tests.dispatch.test_filing_precedence import _dispatch, _folder, _on_disk, config, disk
 
@@ -23,16 +23,6 @@ __all__ = ["config", "disk"]
 _FILM = "1917 (2019)"
 _SHOW = "Luther (2010)"
 _ONE = "Saison 01/S01E01 - Pilot.mkv"
-
-
-@pytest.fixture(autouse=True)
-def _lengths(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fake videos say their length.
-
-    Args:
-        monkeypatch: The patcher.
-    """
-    say_lengths(monkeypatch)
 
 
 def _runtime(monkeypatch: pytest.MonkeyPatch, minutes: int) -> None:
@@ -71,18 +61,26 @@ def _tree(folder: Path) -> dict[str, bytes]:
 
 
 @pytest.mark.parametrize(
-    "arriving",
+    ("arriving", "minutes"),
     [
-        {"1917.mkv": video(24, "bonus")},
-        {"1917.avi": video(59, "one disc")},
-        {"1917.mkv": video(0, "unreadable")},
+        ({"1917.mkv": video(24, "bonus")}, 24),
+        ({"1917.avi": video(59, "one disc")}, 59),
+        ({"1917 - cd1.avi": video(60, "disc 1"), "1917 - cd2.avi": video(25, "disc 2, cut")}, 85),
+        ({"1917.mkv": video(BROKEN, "no video")}, None),
+        ({"1917.mkv": video(119, "cut off", stops_at=12)}, None),
+        ({"1917.mkv": video(UNKNOWN, "no ffprobe")}, None),
     ],
-    ids=["a-bonus", "one-disc-of-two", "a-length-nobody-reads"],
+    ids=["a-bonus", "one-disc-of-two", "one-disc-cut", "no-video", "cut-off", "no-ffprobe"],
 )
 def test_a_film_is_not_replaced_by_a_shorter_video(
-    config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, arriving: dict[str, bytes]
+    config: Config,
+    disk: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    arriving: dict[str, bytes],
+    minutes: int | None,
 ) -> None:
-    """Both stay, whole, and the card gives the library's file and both lengths."""
+    """Both stay, whole, and the card gives the library's file and both lengths, or the file nothing could read."""
     _runtime(monkeypatch, 119)
     library = _on_disk(config, disk, CID.MOVIES, _FILM, {"1917.mkv": video(119, "film"), "1917.fr.srt": b"subtitles"})
     before = _tree(library)
@@ -93,8 +91,59 @@ def test_a_film_is_not_replaced_by_a_shorter_video(
     assert _tree(library) == before
     assert {n: d for n, d in _tree(staged).items() if not n.endswith(".nfo")} == arriving
     assert result.action == "skipped"
-    assert result.step_reason is not None and result.step_reason.code is StepReasonCode.DISPATCH_SHORTER_KEPT
-    assert (result.step_reason.params["file"], result.step_reason.params["expected"]) == ("1917.mkv", 119)
+    reason = result.step_reason
+    assert reason is not None
+    if minutes is None:
+        assert reason.code is StepReasonCode.DISPATCH_LENGTH_UNREAD
+        assert reason.params == {"name": _FILM, "file": "1917.mkv"}
+    else:
+        assert reason.code is StepReasonCode.DISPATCH_SHORTER_KEPT
+        assert reason.params == {"name": _FILM, "file": "1917.mkv", "minutes": minutes, "expected": 119}
+
+
+@pytest.mark.parametrize(
+    ("held", "arriving", "runtime", "replaced"),
+    [
+        (UNKNOWN, 119, 0, False),
+        (UNKNOWN, 119, 119, True),
+        (UNKNOWN, 24, 119, False),
+        (BROKEN, 24, 119, False),
+        (BROKEN, 119, 0, True),
+    ],
+    ids=["nothing-says", "the-runtime-says-whole", "the-runtime-says-short", "broken-but-short", "broken"],
+)
+def test_a_held_film_nothing_measures(
+    config: Config,
+    disk: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    held: int,
+    arriving: int,
+    runtime: int,
+    replaced: bool,
+) -> None:
+    """No ffprobe is our failure, not a fact about the film: it goes only when it is known to be broken, or short."""
+    _runtime(monkeypatch, runtime)
+    library = _on_disk(config, disk, CID.MOVIES, _FILM, {"1917.mkv": video(held, "held")})
+    staged = _folder(tmp_path / "staging", _FILM, {"1917.mkv": video(arriving, "arriving")})
+
+    result = _dispatch(config, staged, CID.MOVIES, None)
+
+    assert (library / "1917.mkv").read_bytes() == (video(arriving, "arriving") if replaced else video(held, "held"))
+    assert result.action == ("replaced" if replaced else "skipped")
+    if held == UNKNOWN and not runtime:
+        assert result.step_reason is not None
+        assert result.step_reason.code is StepReasonCode.DISPATCH_LENGTH_UNREAD
+
+
+def test_a_disc_alone_never_takes_the_place_of_the_film(config: Config, disk: Path, tmp_path: Path) -> None:
+    """Named by the scrape as a disc, long as it is: the other disc is not there."""
+    held = {"1917 - cd1.avi": video(60, "1"), "1917 - cd2.avi": video(20, "2")}
+    library = _on_disk(config, disk, CID.MOVIES, _FILM, held)
+    staged = _folder(tmp_path / "staging", _FILM, {"1917 - cd1.avi": video(60, "again")})
+
+    assert _dispatch(config, staged, CID.MOVIES, None).action == "skipped"
+    assert {n: d for n, d in _tree(library).items() if n.endswith(".avi")} == held
 
 
 @pytest.mark.parametrize(
@@ -104,11 +153,10 @@ def test_a_film_is_not_replaced_by_a_shorter_video(
         ({"1917.mkv": video(228, "extended")}, {"1917.mkv": video(178, "theatrical")}, 178),
         ({"1917.mkv": video(119, "film")}, {"1917.mkv": video(114, "PAL")}, 119),
         ({"1917.mkv": video(24, "a bonus held")}, {"1917.mkv": video(119, "film")}, 119),
-        ({"1917.mkv": video(0, "unreadable")}, {"1917.mkv": video(119, "film")}, 0),
         ({"1917.mkv": video(300, "a wrong length held")}, {"1917.mkv": video(119, "film")}, 119),
         ({"1917.mkv": video(119, "film")}, {"1917 - cd1.avi": video(60, "1"), "1917 - cd2.avi": video(58, "2")}, 119),
     ],
-    ids=["last-arrival", "theatrical", "pal", "over-a-bonus", "held-unreadable", "runtime-says-so", "both-discs"],
+    ids=["last-arrival", "theatrical", "pal", "over-a-bonus", "runtime-says-so", "both-discs"],
 )
 def test_a_whole_film_replaces_the_one_held(
     config: Config,
@@ -144,6 +192,54 @@ def test_an_episode_is_not_replaced_by_a_shorter_video(config: Config, disk: Pat
     assert result.step_reason.params == {"name": _SHOW, "file": "S01E01 - Pilot.mkv", "minutes": 26, "expected": 52}
 
 
+_DOUBLE = "Saison 01/S01E01-E02 - Both.mkv"
+_TWO = "Saison 01/S01E02 - Next.mkv"
+
+
+@pytest.mark.parametrize(
+    ("held", "arriving"),
+    [
+        ({_DOUBLE: video(90, "both")}, {_ONE: video(45, "1"), _TWO: video(20, "2, cut")}),
+        ({_DOUBLE: video(90, "both")}, {_ONE: video(45, "1"), _TWO: video(45, "2, cut", stops_at=20)}),
+        ({_ONE: video(45, "1"), _TWO: video(45, "2")}, {_ONE: video(80, "longer"), _TWO: video(12, "cut")}),
+        ({_ONE: video(45, "1"), _TWO: video(45, "2")}, {_DOUBLE: video(50, "cut")}),
+        ({_ONE: video(45, "1")}, {_DOUBLE: video(46, "one of the two")}),
+        ({_ONE: video(45, "1")}, {_ONE: video(UNKNOWN, "no ffprobe")}),
+        ({_ONE: video(UNKNOWN, "no ffprobe")}, {_ONE: video(8, "short")}),
+        ({_ONE: video(52, "whole")}, {"Saison 01/S01E01 - Pilot - pt1.mkv": video(40, "part 1")}),
+        (
+            {
+                "Saison 01/S01E01 - Pilot - pt1.mkv": video(26, "1"),
+                "Saison 01/S01E01 - Pilot - pt2.mkv": video(26, "2"),
+            },
+            {"Saison 01/S01E01 - Pilot - pt1.mkv": video(50, "part 1 again")},
+        ),
+    ],
+    ids=[
+        "one-of-two-cut",
+        "one-of-two-stops",
+        "a-long-one-hides-none",
+        "a-double-too-short",
+        "a-double-of-one",
+        "arrival-unknown",
+        "held-unknown",
+        "a-part-over-the-whole",
+        "a-part-over-both",
+    ],
+)
+def test_one_bad_file_holds_the_show(
+    config: Config, disk: Path, tmp_path: Path, held: dict[str, bytes], arriving: dict[str, bytes]
+) -> None:
+    """Each file is judged against what it takes the place of: a whole one beside it says nothing for it."""
+    library = _on_disk(config, disk, CID.TV_SHOWS, _SHOW, held)
+    staged = _folder(tmp_path / "staging", _SHOW, {"tvshow.nfo": b"<tvshow/>", **arriving})
+
+    result = _dispatch(config, staged, CID.TV_SHOWS, None)
+
+    assert {name: data for name, data in _tree(library).items() if name.startswith("Saison")} == held
+    assert result.action == "skipped"
+
+
 @pytest.mark.parametrize(
     ("held", "arriving"),
     [
@@ -160,8 +256,34 @@ def test_an_episode_is_not_replaced_by_a_shorter_video(config: Config, disk: Pat
             {"Saison 01/S01E05-E06 - Both.mkv": video(52, "both")},
             {"Saison 01/S01E05 - Five.mkv": video(26, "5"), "Saison 01/S01E06 - Six.mkv": video(26, "6")},
         ),
+        ({_DOUBLE: video(90, "both"), _ONE: video(45, "1")}, {"Saison 01/S01E01-E02 - Deux.mkv": video(90, "new")}),
+        ({_ONE: video(45, "1"), _TWO: video(45, "2")}, {_ONE: video(44, "1 new"), _TWO: video(80, "2 longer")}),
+        (
+            {
+                "Saison 01/S01E01 - Pilot - pt1.mkv": video(26, "1"),
+                "Saison 01/S01E01 - Pilot - pt2.mkv": video(26, "2"),
+            },
+            {_ONE: video(52, "whole")},
+        ),
+        ({_ONE: video(70, "1"), _TWO: video(20, "2")}, {_ONE: video(68, "1 new"), _TWO: video(21, "2 new")}),
+        (
+            {"Saison 01/S01E01 - Part 1.mkv": video(52, "old")},
+            {"Saison 01/S01E01 - Part 1.mkv": video(50, "the new one")},
+        ),
+        ({_ONE: video(BROKEN, "no video")}, {_ONE: video(52, "whole")}),
     ],
-    ids=["last-arrival", "another-title", "both-parts", "two-for-a-double"],
+    ids=[
+        "last-arrival",
+        "another-title",
+        "both-parts",
+        "two-for-a-double",
+        "a-double-over-a-double-and-a-single",
+        "one-far-longer",
+        "over-both-parts",
+        "each-its-own",
+        "titled-part-1",
+        "over-a-broken-one",
+    ],
 )
 def test_a_whole_episode_replaces_the_one_held(
     config: Config, disk: Path, tmp_path: Path, held: dict[str, bytes], arriving: dict[str, bytes]

@@ -19,6 +19,7 @@ from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
 from personalscraper.dispatch._identity import replace_identity_conflict
+from personalscraper.dispatch._whole import shorter_replace
 from personalscraper.dispatch.crash_recovery import SORT_PARKED_PREFIX
 from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE
 from personalscraper.logger import get_logger
@@ -432,8 +433,9 @@ class Sorter:
 
         if is_movie_dir_replace:
             # A staged film may be the only copy of a download: it is replaced only when both folders'
-            # provider ids are read and equal, the dispatch guard's own readers (§7), never on a name.
-            unproven = replace_identity_conflict(item, dest_path)
+            # provider ids are read and equal, the dispatch guard's own readers (§7), never on a name, and
+            # only by a film as whole as it: the filing's own reading too.
+            unproven = replace_identity_conflict(item, dest_path) or shorter_replace(item, dest_path)
             if unproven is not None:
                 log.warning("sort_replace_refused", source=str(item), dest=str(dest_path), reason=unproven)
                 return SortResult(

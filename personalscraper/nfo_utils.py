@@ -504,7 +504,9 @@ def film_runtime(movie_dir: Path) -> float | None:
         for name in own_sheet_first(movie_dir, names):
             try:
                 said = (ET.parse(movie_dir / name).getroot().findtext("runtime") or "").strip()
-            except ET.ParseError:
+            except (ET.ParseError, LookupError, ValueError) as exc:
+                # An encoding the parser does not know raises one of the last two: that sheet says nothing.
+                log.warning("nfo_runtime_unread", folder=str(movie_dir), sheet=name, error=str(exc))
                 continue
             if said.isdecimal() and int(said) > 0:
                 return float(said)

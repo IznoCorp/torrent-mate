@@ -15,16 +15,18 @@ from pathlib import Path
 from typing import Any, Final
 
 from personalscraper.core.media_types import SUBTITLE_EXTENSIONS
-from personalscraper.core.video_length import video_minutes
+from personalscraper.core.video_length import played_minutes, video_minutes
 from personalscraper.core.whole_work import (
-    EPISODE_SLACK,
-    FILM_SLACK,
+    WHOLE_EPISODE,
+    WHOLE_FILM,
+    Doubt,
     Piece,
     Said,
     after_year,
     complete_parts,
+    doubt_of,
+    is_named_part,
     is_piece,
-    much_shorter,
     part_suffix,
     said_by,
     same_parts,
@@ -34,7 +36,17 @@ from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonC
 from personalscraper.scraper._root_videos import rename_video, root_feature_videos
 from personalscraper.scraper._shared import ScrapeResult, _find_video_file
 
-__all__ = ["EpisodePieces", "FilmVideos", "episode_pieces", "film_videos", "name_parts", "piece_reason", "whole_copies"]
+__all__ = [
+    "EpisodePieces",
+    "FilmVideos",
+    "episode_pieces",
+    "film_videos",
+    "in_parts",
+    "name_parts",
+    "piece_reason",
+    "subtitles_of",
+    "whole_copies",
+]
 
 log = get_logger("scraper")
 
@@ -119,14 +131,14 @@ def film_videos(
     aside = tuple(
         one
         for one, kind in said.items()
-        if kind and kind.kind is Piece.BONUS and is_piece(kind, minutes[one], runtime, FILM_SLACK)
+        if kind and kind.kind is Piece.BONUS and is_piece(kind, minutes[one], runtime, WHOLE_FILM)
     )
     if aside and len(aside) < len(videos):
         videos = [one for one in videos if one not in aside]
         said = {one: said[one] for one in videos}
     else:
         aside = ()
-    if parts := complete_parts(said, minutes, runtime):
+    if parts := complete_parts(said, minutes, runtime, WHOLE_FILM):
         return FilmVideos(parts=tuple(parts), aside=aside)
     if len(videos) > 1:
         if all(one is not None and one.kind is Piece.PART for one in said.values()):
@@ -135,12 +147,29 @@ def film_videos(
         return FilmVideos(aside=aside)
     (video,) = videos
     named = said[video]
-    if named is not None and is_piece(named, minutes[video], runtime, FILM_SLACK):
+    if named is not None and is_piece(named, minutes[video], runtime, WHOLE_FILM):
         return FilmVideos(piece_reason(movie_dir.name, video, named.kind, minutes[video], runtime))
     length = minutes[video]
     if length and runtime and runtime >= _LONG_FILM_MINUTES and length < _NO_FILM_SHARE * runtime:
         return FilmVideos(piece_reason(movie_dir.name, video, Piece.SHORT, length, runtime))
     return FilmVideos(aside=aside)
+
+
+def subtitles_of(video: Path) -> list[Path]:
+    """The subtitles that bear a video's name, beside it.
+
+    Args:
+        video: It.
+
+    Returns:
+        Them.
+    """
+    return [
+        one
+        for one in video.parent.iterdir()
+        if one.suffix.lstrip(".").lower() in SUBTITLE_EXTENSIONS
+        and re.match(rf"{re.escape(video.stem)}(?![\w])", one.name)
+    ]
 
 
 def name_parts(parts: Sequence[Path], title: str, result: ScrapeResult, *, dry_run: bool) -> bool:
@@ -162,12 +191,7 @@ def name_parts(parts: Sequence[Path], title: str, result: ScrapeResult, *, dry_r
         stem = f"{title} - cd{number}"
         if part.stem == stem or dry_run:
             continue
-        beside = [
-            one
-            for one in part.parent.iterdir()
-            if one.suffix.lstrip(".").lower() in SUBTITLE_EXTENSIONS
-            and re.match(rf"{re.escape(part.stem)}(?![\w])", one.name)
-        ]
+        beside = subtitles_of(part)
         if rename_video(part, part.with_name(f"{stem}{part.suffix}"), result) == part:
             whole = False
             continue
@@ -204,15 +228,21 @@ def _runtime_of(span: tuple[int, int, int], episodes: Mapping[tuple[int, int], M
     return float(sum(one for one in each if one)) if all(each) else None
 
 
-def episode_pieces(videos: Iterable[Path], episodes: Mapping[tuple[int, int], Mapping[str, Any]]) -> EpisodePieces:
+def episode_pieces(
+    videos: Iterable[Path],
+    episodes: Mapping[tuple[int, int], Mapping[str, Any]],
+    share: tuple[float, float] = WHOLE_EPISODE,
+) -> EpisodePieces:
     """Read which videos of a show are pieces of an episode, and which are the parts of a whole one.
 
     Only a name that says a piece is looked at, and its length then: nothing is read of any other file. A name the
-    scrape gave says a title, and a part only beside its others. A special may be the bonus itself.
+    scrape gave says a title, and a part only beside its others. A special may be the bonus itself. A whole episode that
+    arrives beside its parts, and parts that arrive beside it, take no place: they wait for the others to be filed.
 
     Args:
         videos: Them, under the names they came with.
         episodes: The provider's, by ``(season, episode)``.
+        share: The shares of the runtimes these give between which an episode is whole.
 
     Returns:
         The pieces.
@@ -225,6 +255,7 @@ def episode_pieces(videos: Iterable[Path], episodes: Mapping[tuple[int, int], Ma
     found = EpisodePieces()
     placed: dict[tuple[tuple[int, int, int], Path], list[Path]] = {}
     said: dict[tuple[int, int, int], dict[Path, Said]] = {}
+    arrived: dict[tuple[int, int, int], list[Path]] = {}
     for video in videos:
         span = episode_name_span(video.name)
         if span is None:
@@ -232,42 +263,93 @@ def episode_pieces(videos: Iterable[Path], episodes: Mapping[tuple[int, int], Ma
         if _PLACED_RE.match(video.name):
             placed.setdefault((span, video.parent), []).append(video)
             continue
-        title = episodes.get(span[:2], {}).get("title")
-        one = said_by(title_after_episode(video.stem) or "", (title,))
+        arrived.setdefault(span, []).append(video)
+        told = episodes.get(span[:2], {})
+        one = said_by(title_after_episode(video.stem) or "", (told.get("title"), told.get("original_title")))
         if one is not None and not (span[0] == 0 and one.kind is Piece.BONUS):
             said.setdefault(span, {})[video] = one
-    for group in placed.values():
+    for (span, _), group in placed.items():
         if same_parts([one.stem for one in group]) is not None:
             found.parts.update({one: part_suffix(one.stem) or "" for one in group})
+            for video in arrived.get(span, ()):
+                length, runtime = video_minutes(video), _runtime_of(span, episodes)
+                found.held[video] = piece_reason(None, video, Piece.BESIDE, length, runtime)
     for span, named in said.items():
         runtime = _runtime_of(span, episodes)
         minutes = {video: video_minutes(video) for video in named}
         of_parts = {video: one for video, one in named.items() if one.kind is Piece.PART}
-        if parts := complete_parts(of_parts, minutes, runtime):
-            found.parts.update({video: f" - pt{number}" for number, video in enumerate(parts, start=1)})
+        if parts := complete_parts(of_parts, minutes, runtime, share):
+            if any(one not in named for one in arrived[span]) or any(at == span for at, _ in placed):
+                total = sum(one or 0 for one in minutes.values())
+                found.held.update({one: piece_reason(None, one, Piece.BESIDE, total, runtime) for one in parts})
+            else:
+                found.parts.update({video: f" - pt{number}" for number, video in enumerate(parts, start=1)})
         for video, one in named.items():
-            if video not in found.parts and is_piece(one, minutes[video], runtime, EPISODE_SLACK):
+            if video not in found.parts and video not in found.held and is_piece(one, minutes[video], runtime, share):
                 found.held[video] = piece_reason(None, video, one.kind, minutes[video], runtime)
     return found
 
 
-def whole_copies(copies: Sequence[Path], held: Path | None = None) -> list[Path]:
-    """The copies of one episode that may take another's place: none much shorter than a copy it would remove.
+def _covered(video: Path) -> frozenset[tuple[int, int]]:
+    """The episodes a video covers.
+
+    Args:
+        video: It.
+
+    Returns:
+        Them; none when its name does not say.
+    """
+    from personalscraper.scraper.episode_manager import episode_name_span  # noqa: PLC0415 — as above
+
+    span = episode_name_span(video.name)
+    return frozenset() if span is None else frozenset((span[0], one) for one in range(span[1], span[2] + 1))
+
+
+def whole_copies(copies: Sequence[Path], filed: Path | None = None) -> tuple[list[Path], list[StepReason]]:
+    """The copies of one episode that may take another's place, each judged against those it would destroy.
+
+    Those are the one already filed, or, when none is, the other copies that hold no more episodes than it: a double is
+    never measured against a single, but against what the single is of it. Every length is read only when one could be
+    lost.
 
     Args:
         copies: Those in the staging.
-        held: The one already filed there, which the newest would replace.
+        filed: The one already filed, which the newest would replace.
 
     Returns:
-        Them; every length is read only when one could be lost.
+        Them, and why each other one is not.
     """
-    others = [*copies, *([held] if held is not None else [])]
-    if len(others) < 2:
-        return list(copies)
-    minutes = {one: video_minutes(one) for one in others}
-    longest = max((length for length in minutes.values() if length), default=None)
-    kept = [one for one in copies if not much_shorter(minutes[one], longest)]
+    kept: list[Path] = []
+    reasons: list[StepReason] = []
     for one in copies:
-        if one not in kept:
-            log.warning("shorter_copy_kept_aside", filename=one.name, minutes=minutes[one], longest=longest)
-    return kept
+        its = _covered(one)
+        others = (
+            [filed] if filed is not None else [o for o in copies if o != one and _covered(o) and _covered(o) <= its]
+        )
+        reason = None
+        for other in others:
+            minutes, share = played_minutes(one), len(its) / max(1, len(_covered(other)))
+            held = video_minutes(other)
+            doubt = doubt_of(minutes, held and held * (share or 1))
+            if doubt is not None:
+                piece = Piece.SHORT if doubt is Doubt.SHORTER else Piece.UNREAD
+                reason = piece_reason(None, one, piece, minutes, held)
+                break
+        if reason is None:
+            kept.append(one)
+        else:
+            reasons.append(reason)
+    return kept, reasons
+
+
+def in_parts(videos: Iterable[Path]) -> bool:
+    """Whether some placed files are parts of one episode, or one of them is.
+
+    Args:
+        videos: Them.
+
+    Returns:
+        Whether they are.
+    """
+    stems = [one.stem for one in videos]
+    return any(map(is_named_part, stems)) or same_parts(stems) is not None

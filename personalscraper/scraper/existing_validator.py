@@ -60,15 +60,18 @@ if TYPE_CHECKING:
 # directly, dropping two ``Callable`` cross-mixin contracts.
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_trailers_folder, is_extras_path, is_sample_path
+from personalscraper.core.video_length import video_minutes
+from personalscraper.core.whole_work import WHOLE_FILM, Piece
 from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.nfo_utils import extract_nfo_metadata
 from personalscraper.owed import note_unread_titles
 from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
-from personalscraper.scraper._pieces import episode_pieces, whole_copies
+from personalscraper.scraper._pieces import episode_pieces, in_parts, piece_reason, whole_copies
 from personalscraper.scraper.episode_manager import (
     LEFT_BY_A_RENAME,
     _extract_season_episode,
     create_season_dirs,
+    episode_name_span,
     is_untitled_special,
     match_episode_files,
     may_be_another_special,
@@ -186,7 +189,9 @@ class ExistingValidatorMixin:
         if config is not None and not self.dry_run:
             note_unread_titles(config.app_db_path, tvdb_id, episodes, show_dir)
 
-    def _repair_season_dir(self, show_dir: Path) -> tuple[set[tuple[int, int]], bool]:
+    def _repair_season_dir(
+        self, show_dir: Path, reasons: list[StepReason] | None = None
+    ) -> tuple[set[tuple[int, int]], bool]:
         """Collect organised episodes and replace them when a new root duplicate exists.
 
         Iterates ``Saison XX/`` directories to build the ``organized`` mapping of
@@ -207,14 +212,25 @@ class ExistingValidatorMixin:
         the opposite semantics (root duplicate deleted) which silently lost the
         newer copy.
 
+        What takes the place of what: one whole root copy, that of one whole filed file of the same episodes, and
+        judged against it alone (:func:`~personalscraper.scraper._pieces.whole_copies`). An episode filed in parts gives
+        way to nothing here, nor does a part take the place of a whole one: named after the part it replaced, a whole
+        episode made a pair with the other part.
+
         Args:
             show_dir: Path to the TV show directory.
+            reasons: When given, receives why each root copy that is no whole episode, or not known to be, stays.
 
         Returns:
             Tuple of ``(organized_set, repaired_flag)``. The set contains the
             organised ``(season, episode)`` tuples. The flag is ``True`` when at
             least one organised file was replaced by a fresher root copy.
         """
+
+        def played(video: Path) -> float:
+            """A video's minutes; 0 when they cannot be read."""
+            return video_minutes(video) or 0.0
+
         # Several files of one number: two specials may be two episodes. An ordinary episode is the last listed.
         organized_files: dict[tuple[int, int], list[Path]] = {}
         for season_dir in show_dir.iterdir():
@@ -253,10 +269,19 @@ class ExistingValidatorMixin:
                     # Only the newest root copy replaces the organised one, once (R-3): the listing order is no
                     # date, and a second replace would set aside the copy just filed. The others stay at the root.
                     # Nor one that is no whole episode: a bonus, a part, a copy much shorter than the one filed.
-                    named = {key: {"title": title_after_episode(filed.stem)}}
-                    pieces = episode_pieces(alike, named)
-                    alike = [one for one in alike if one not in pieces.held and one not in pieces.parts]
-                    alike = whole_copies(alike, filed)
+                    # The one filed says how long the episode is, to the minute.
+                    its = [filed] if key[0] == 0 else organized_files[key]
+                    length = sum(map(played, its)) if (parted := in_parts(its)) else played(filed)
+                    named = {key: {"title": title_after_episode(filed.stem), "runtime_minutes": length}}
+                    pieces = episode_pieces(alike, named, WHOLE_FILM)
+                    beside = alike if parted else [one for one in alike if one in pieces.parts]
+                    said = {one: piece_reason(None, one, Piece.BESIDE, played(one), length) for one in beside}
+                    said = pieces.held | said
+                    covered = episode_name_span(filed.name)
+                    alike = [one for one in alike if one not in said and episode_name_span(one.name) == covered]
+                    alike, shorter = whole_copies(alike, filed)
+                    if reasons is not None:
+                        reasons.extend(one for one in (*said.values(), *shorter) if one not in reasons)
                     newest = _newest_root_copy(alike) if alike else None
                     if newest is not None and _replace_organised_episode(
                         filed, newest, show_dir, self._journal, dry_run=self.dry_run
@@ -388,12 +413,15 @@ class ExistingValidatorMixin:
                 repaired = bool(root_moved)
             aside = {*pieces.held, *pieces.parts}
             root_new = {key: [one for one in files if one not in aside] for key, files in root_new.items()}
-            for (s_num, e_num), candidates in (
-                (key, whole_copies(group))
-                for key, files in root_new.items()
-                if files
-                for group in group_by_words(files)
+            for (s_num, e_num), group in (
+                (key, group) for key, files in root_new.items() if files for group in group_by_words(files)
             ):
+                # Each judged against the older copies it would remove: one too short is set aside, and said.
+                candidates, shorter = whole_copies(group)
+                if reasons is not None:
+                    reasons.extend(shorter)
+                if not candidates:
+                    continue
                 # Built before the move: it reads which root copy is filed, and under what name.
                 sheets = _build_root_moved_map({(s_num, e_num): candidates}, root_api_episodes, show_dir, self.patterns)
                 # An episode the repair could not file is still at the root: no sheet in its season for it.
@@ -757,7 +785,7 @@ class ExistingValidatorMixin:
                 repaired = self._remove_residual_sheet(nfo) or repaired
 
         # 2 + 3. Collect organised episodes from season dirs + remove root duplicates
-        organized, season_repaired = self._repair_season_dir(show_dir)
+        organized, season_repaired = self._repair_season_dir(show_dir, reasons)
         if season_repaired:
             repaired = True
 

@@ -6517,7 +6517,7 @@
         "episodes_not_renamed_other": "{{name}} : {{count}} épisodes non renommés",
         "episodes_unmatched": "{{name}} : épisodes non reconnus — {{filesSaid}}",
         "episode_coverage_unknown": "{{name}} : fichier(s) gardé(s) sous leur nom — les épisodes qu'ils contiennent n'ont pas pu être lus dans ce nom : {{filesSaid}}",
-        "piece_held": "{{name}} : pas rangé, {{file}} {{causeSaid}} ({{minutesSaid}}). Rien n'a été remplacé.",
+        "piece_held": "{{name}} : {{file}} {{causeSaid}} ({{minutesSaid}}). Ce fichier n'est pas rangé et n'a rien remplacé.",
         "medium_gone": "{{name}} : supprimé de la médiathèque entre-temps, il n'y avait plus rien à re-scraper",
         "folder_unreadable": "{{name}} : son dossier n'a pas pu être lu sur les disques (disque absent, ou dossier manquant). Rien n'a été modifié.",
         "folder_removed": "{{name}} : son dossier n'est plus sur les disques, et la médiathèque l'a donc retiré de sa liste. Rien n'a été modifié.",
@@ -6588,6 +6588,7 @@
         "replace_identity_conflict": "{{name}} : pas remplacé, l'identifiant {{provider}} diffère ({{sourceId}} contre {{targetId}})",
         "merge_identity_conflict": "{{name}} : pas fusionné, l'identifiant {{provider}} diffère ({{sourceId}} contre {{targetId}})",
         "identity_unverified": "{{name}} : pas rangé, {{causeSaid}}",
+        "length_unread": "{{name}} : pas rangé, {{file}} n'a pas pu être lu jusqu'au bout. Rien ne dit laquelle des deux copies est entière, les deux sont gardées. Relancez ; si le message revient, vérifiez que ce fichier se lit.",
         "shorter_kept": "{{name}} : pas rangé, l'arrivée est bien plus courte que {{file}}, déjà dans la médiathèque ({{minutesSaid}}). Les deux sont gardés. Pour prendre l'arrivée, supprimez l'autre depuis sa fiche, puis relancez.",
         "merge_landing_kept": "{{name}} : pas rangé, {{path}} contient un reste d'une fusion interrompue, peut-être la seule copie : à vérifier à la main",
         "folder_unlisted": "{{name}} : pas rangé, {{path}} n'a pas pu être lu en entier : ce qu'il contient est inconnu",
@@ -6620,6 +6621,8 @@
       "bonus": "est un bonus, pas l'œuvre elle-même",
       "part": "n'est qu'une partie de l'œuvre ; elle sera rangée quand toutes ses parties seront là",
       "short": "est bien trop court pour être l'œuvre entière",
+      "unread": "n'a pas pu être lu jusqu'au bout : rien ne dit qu'il est entier",
+      "beside": "attend : le même épisode est déjà là, découpé autrement, en plusieurs parties ou en un seul fichier",
       "unknown": "est bien trop court pour être l'œuvre entière"
     },
     "lengths": {
@@ -6692,6 +6695,8 @@
             "bonus": "un bonus, pas l'œuvre elle-même",
             "part": "une partie seule, les autres manquent",
             "short": "bien trop court pour être l'œuvre entière",
+            "unread": "impossible de lire ce fichier jusqu'au bout",
+            "beside": "le même épisode est déjà là, découpé autrement",
             "unknown": "ce fichier n'est pas l'œuvre entière"
           }
         },
@@ -6719,6 +6724,9 @@
             "staged_no_id": "dossier à ranger sans identifiant lisible",
             "no_common_provider": "aucun identifiant commun avec le dossier en place",
             "unknown": "identité du dossier en place non vérifiée"
+          },
+          "length_unread": {
+            "unknown": "une des deux copies n'a pas pu être lue jusqu'au bout"
           },
           "shorter_kept": {
             "unknown": "arrivée bien plus courte que la copie déjà en place"

@@ -7,6 +7,9 @@ are one film for every provider. Two independent signs tell them apart, and only
   what the work's own titles say (« The Interview », « Part 1 », « The Making Of… » are titles);
 * THE LENGTH of the video, against the copy it would replace and the provider's runtime.
 
+EACH FILE IS JUDGED ON ITS OWN, against what it takes the place of (:func:`doubt_of`): lengths added up over several
+episodes once let a whole one hide a cut-off one. The parts of one episode or one film are one work, added up.
+
 Never the file's size nor its quality: the last copy to arrive replaces a better one, as the operator wants. A doubt
 replaces nothing. Everything here is pure: the lengths are read by :mod:`personalscraper.core.video_length`.
 """
@@ -16,7 +19,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Final
@@ -24,17 +27,19 @@ from typing import Final
 from personalscraper.core.path_forms import fold_text
 
 __all__ = [
-    "EPISODE_SLACK",
     "EXTRAS_WORDS",
-    "FILM_SLACK",
     "MAKING_OF_WORDS",
+    "WHOLE_EPISODE",
+    "WHOLE_FILM",
+    "Doubt",
     "Piece",
     "Said",
     "WITH_EXTRAS_RE",
     "after_year",
     "complete_parts",
+    "doubt_of",
+    "is_named_part",
     "is_piece",
-    "much_shorter",
     "part_suffix",
     "said_by",
     "same_parts",
@@ -48,6 +53,21 @@ class Piece(StrEnum):
     PART = "part"
     #: Nothing in its name says it, its length does.
     SHORT = "short"
+    #: It cannot be read to its end, or nothing could measure it: nothing says that it is whole.
+    UNREAD = "unread"
+    #: A whole episode beside its parts, or a part beside the whole: neither takes the other's place.
+    BESIDE = "beside"
+
+
+class Doubt(StrEnum):
+    """Why a video does not take the place of another."""
+
+    #: It is much shorter than what it would destroy.
+    SHORTER = "shorter"
+    #: It cannot be read to its end, or nothing could measure it.
+    ARRIVAL_UNREAD = "arrival_unread"
+    #: Nothing could measure the copy held, nor says how long the work is.
+    HELD_UNREAD = "held_unread"
 
 
 @dataclass(frozen=True)
@@ -58,25 +78,33 @@ class Said:
         kind: A bonus or a part.
         number: The part's number; ``None`` for a bonus.
         total: How many parts there are, when the name says it (« 1of2 »).
+        title_like: The words may be those of a title nobody told (« The Interview », « Part 1 »).
+        before_year: A film's part said where its title is said too (« Dune.Part.One.2021 »): its length alone tells.
     """
 
     kind: Piece
     number: int | None = None
     total: int | None = None
+    title_like: bool = False
+    before_year: bool = False
 
 
-#: How far from the runtime a video named as a bonus may be and still be the work: a film's runtime is exact (nineteen
-#: in twenty of the library's films lie within 6 % of it, a PAL copy at 4 %), an episode's is its broadcast slot.
-FILM_SLACK: Final = 0.06
-EPISODE_SLACK: Final = 0.15
+#: The shares of its runtime between which a video is the whole work, whatever piece its name says. A film's runtime is
+#: exact: nineteen in twenty of the library's films lie within 6 % of it, a PAL copy at 4 %.
+WHOLE_FILM: Final = (0.9, 1.06)
+#: An episode's is its broadcast slot, advertisements included: 42 minutes for a slot of 60. Of 7,443 episodes of the
+#: library, one in a hundred is under 0.66 of its slot; one part of two is about half of the EPISODE.
+WHOLE_EPISODE: Final = (0.65, 1.15)
+#: From where a video named with words no title is made of (« BONUS », « Making.Of ») is the work with its extras.
+_SURE_WORDS_SHARE: Final = 0.85
 
 #: Under this share of the held copy AND of the runtime, a video is not the same whole: a theatrical cut is 0.72 to 0.86
 #: of its extended version, one disc of two about half.
 _SHORT_OF_HELD: Final = 0.7
+#: The same for the parts of a work added up: a whole one never hides a second one cut off.
+_PARTS_SHORT_OF_HELD: Final = 0.8
 #: The same when only the runtime is known: placeholders (« 120 ») make it a weaker witness.
-_SHORT_OF_RUNTIME: Final = 0.5
-#: The length from which parts, or a file named as one, make the whole.
-_WHOLE_SHARE: Final = 0.9
+_SHORT_OF_RUNTIME: Final = 0.6
 
 #: The words of a work's extras: ONE LIST, the search's and the filing's. No episode is titled with one of these alone:
 #: a search, which knows no episode's title, refuses a release on them.
@@ -94,6 +122,7 @@ WITH_EXTRAS_RE: Final = re.compile(
     r"(?:[+&]|\b(?:AVEC|INCL|INCLUS|WITH|ET|PLUS)[-_. ]+)[-_. ]*(?:BONUS|EXTRAS)\b", re.IGNORECASE
 )
 _BONUS_RE: Final = re.compile(rf"\b(?:{EXTRAS_WORDS}|{MAKING_OF_WORDS}|{_TITLE_LIKE_WORDS})\b")
+_SURE_BONUS_RE: Final = re.compile(rf"\b(?:{EXTRAS_WORDS}|{MAKING_OF_WORDS})\b")
 _NUMBERS: Final[Mapping[str, int]] = {
     **{str(number): number for number in range(1, 21)},
     **{f"0{number}": number for number in range(1, 10)},
@@ -115,6 +144,8 @@ _LAST_NUMBER_RE: Final = re.compile(rf"\b({_NUMBER})$")
 _NO_TITLE_RE: Final = re.compile(r"ep(?:isode)? ?\d+")
 _YEAR_RE: Final = re.compile(r"(?<![0-9a-z])(?:19|20)\d\d(?![0-9a-z])", re.IGNORECASE)
 #: How a placed file says its part, in the forms Plex joins: « Title - cd1 », « Title-part2 ».
+#: The same, as the scrape alone writes it: no title ends so, while an episode may be titled « Part 1 ».
+_NAMED_PART_RE: Final = re.compile(r" - (?:cd|pt)\d+$", re.IGNORECASE)
 _SUFFIX_RE: Final = re.compile(r"[ ._-]+(?:cd|dis[ck]|dvd|part|pt)[ ._-]?(\d{1,2})$", re.IGNORECASE)
 
 
@@ -163,7 +194,7 @@ def _part_in(words: str) -> Said | None:
     number, total, before, of_number, of_total = found.groups()
     said = _NUMBERS[number or before] if (number or before) else int(of_number)
     many = total or of_total
-    return Said(Piece.PART, said, int(many) if many else None)
+    return Said(Piece.PART, said, int(many) if many else None, title_like=True)
 
 
 def said_by(rest: str, titles: Iterable[str | None] = (), *, film: str | None = None) -> Said | None:
@@ -172,21 +203,23 @@ def said_by(rest: str, titles: Iterable[str | None] = (), *, film: str | None = 
     Args:
         rest: What the name says after its title: after the year, or after the episode's number.
         titles: The titles of the work, or of the episode, in every language known.
-        film: A film's whole name, whose making-of may be said before the year.
+        film: A film's whole name, whose making-of, disc or part may be said before the year.
 
     Returns:
         The bonus or the part it names; ``None`` when it names none, or when a title is what says it.
     """
     words = _plain(rest)
     own = [plain for title in titles if title and not _NO_TITLE_RE.fullmatch(plain := _plain(title))]
-    disc = _DISC_RE.search(words)
+    named = words if film is None else _plain(film)
+    disc = _DISC_RE.search(words) or _DISC_RE.search(named)
     if disc is not None and not any(_DISC_RE.search(title) for title in own):
         return Said(Piece.PART, int(disc[1]))
-    named = words if film is None else _plain(film)
     with_the_work = WITH_EXTRAS_RE.search(rest) is not None
     if not with_the_work and _BONUS_RE.search(named) is not None and not any(_BONUS_RE.search(title) for title in own):
-        return Said(Piece.BONUS)
+        return Said(Piece.BONUS, title_like=_SURE_BONUS_RE.search(named) is None)
     part = _part_in(words)
+    if part is None and (part := _part_in(named)) is not None:
+        part = replace(part, before_year=True)
     if part is None:
         return None
     for title in own:
@@ -196,27 +229,33 @@ def said_by(rest: str, titles: Iterable[str | None] = (), *, film: str | None = 
     return part
 
 
-def is_piece(said: Said, minutes: float | None, runtime: float | None, slack: float) -> bool:
+def is_piece(said: Said, minutes: float | None, runtime: float | None, whole: tuple[float, float]) -> bool:
     """Whether a video whose name says a piece is one: its length may prove that it holds the whole work.
 
     Args:
         said: What its name says.
-        minutes: Its length; ``None`` when it cannot be read.
-        runtime: The work's, or that of the copy held; ``None`` when nobody knows it.
-        slack: How far from the runtime a whole work may be.
+        minutes: Its length; ``None`` or 0 when it cannot be read.
+        runtime: The work's; ``None`` when nobody knows it.
+        whole: The shares of the runtime between which it is whole.
 
     Returns:
-        ``True`` unless its length is the work's: a doubt leaves the name its word.
+        ``True`` unless its length is the work's: a doubt leaves the name its word, save a part said where a film's
+        title is.
     """
     if not minutes or not runtime:
-        return True
+        return not said.before_year
+    least, most = whole
+    share = minutes / runtime
     if said.kind is Piece.BONUS:
-        return abs(minutes / runtime - 1) > slack
-    return minutes < _WHOLE_SHARE * runtime
+        return not (least if said.title_like else max(least, _SURE_WORDS_SHARE)) <= share <= most
+    return share < least
 
 
 def complete_parts(
-    said: Mapping[Path, Said | None], minutes: Mapping[Path, float | None], runtime: float | None
+    said: Mapping[Path, Said | None],
+    minutes: Mapping[Path, float | None],
+    runtime: float | None,
+    whole: tuple[float, float],
 ) -> list[Path] | None:
     """The videos of one work in the order of their parts, when they are all of them.
 
@@ -224,6 +263,7 @@ def complete_parts(
         said: What the name of each video of the work says.
         minutes: Their lengths.
         runtime: The work's; ``None`` when nobody knows it.
+        whole: The shares of the runtime between which they are the whole work.
 
     Returns:
         Them; ``None`` when one is no part, a number is missing or held twice, or their lengths together are short of
@@ -240,28 +280,48 @@ def complete_parts(
         return None
     lengths = [minutes.get(video) for video in said]
     known = [length for length in lengths if length]
-    if runtime and len(known) == len(lengths) and sum(known) < _WHOLE_SHARE * runtime:
+    if runtime and len(known) == len(lengths) and sum(known) < whole[0] * runtime:
         return None
     return [numbers[number] for number in sorted(numbers)]
 
 
-def much_shorter(new: float | None, held: float | None, runtime: float | None = None) -> bool:
-    """Whether a video is too short to take the place of a copy held, or cannot be told not to be.
+def doubt_of(
+    new: float | None, held: float | None, runtime: float | None = None, *, parts: bool = False
+) -> Doubt | None:
+    """Why a video does not take the place of a copy held, were it alone to replace it.
+
+    A length nothing could measure (``None``: no ffprobe, a disk too slow) is our failure, never a fact about the file:
+    nothing is replaced on it. A length of 0 is a fact: the file cannot be read as a video.
 
     Args:
-        new: The arriving length; ``None`` when it cannot be read.
-        held: The held one; ``None`` when it cannot be read.
+        new: The arriving length; 0 too when the file stops before the end it announces.
+        held: That of what it would destroy, or its fair share of it.
         runtime: The work's; ``None`` when nobody knows it.
+        parts: The arriving length is that of several parts added up.
 
     Returns:
-        ``True`` for a doubt too: the arriving video cannot be read while the held one can. ``False`` when neither can,
-        nobody knowing how long the work is.
+        The doubt; ``None`` when it may. A held copy that cannot be read as a video gives way to one that can.
     """
+    if not new:
+        return Doubt.ARRIVAL_UNREAD
     if held:
-        if not new:
-            return True
-        return new < _SHORT_OF_HELD * held and (not runtime or new < _SHORT_OF_HELD * runtime)
-    return bool(new and runtime and new < _SHORT_OF_RUNTIME * runtime)
+        least = _PARTS_SHORT_OF_HELD if parts else _SHORT_OF_HELD
+        return Doubt.SHORTER if new < least * held and (not runtime or new < least * runtime) else None
+    if runtime:
+        return Doubt.SHORTER if new < _SHORT_OF_RUNTIME * runtime else None
+    return Doubt.HELD_UNREAD if held is None else None
+
+
+def is_named_part(stem: str) -> bool:
+    """Whether the scrape named a file as one part of its work (« Title - cd1 », « S01E01 - Title - pt1 »).
+
+    Args:
+        stem: The name, without its extension.
+
+    Returns:
+        Whether it did.
+    """
+    return _NAMED_PART_RE.search(stem) is not None
 
 
 def part_suffix(stem: str) -> str | None:

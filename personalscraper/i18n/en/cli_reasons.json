@@ -122,7 +122,7 @@
       "episodes_not_renamed_other": "{{name}}: {{count}} episodes not renamed",
       "episodes_unmatched": "{{name}}: episodes not recognised — {{filesSaid}}",
       "episode_coverage_unknown": "{{name}}: file(s) kept under their name — the episodes they hold could not be read from that name: {{filesSaid}}",
-      "piece_held": "{{name}}: not filed, {{file}} {{causeSaid}} ({{minutesSaid}}). Nothing was replaced.",
+      "piece_held": "{{name}}: {{file}} {{causeSaid}} ({{minutesSaid}}). That file is not filed and replaced nothing.",
       "medium_gone": "{{name}}: deleted from the library in the meantime, there was nothing left to rescrape",
       "folder_unreadable": "{{name}}: its folder could not be read on the disks (a disk is absent, or the folder is missing). Nothing was changed.",
       "folder_removed": "{{name}}: its folder is no longer on the disks, so the library took it off its list. Nothing was changed.",
@@ -193,6 +193,7 @@
       "replace_identity_conflict": "{{name}}: not replaced, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
       "merge_identity_conflict": "{{name}}: not merged, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
       "identity_unverified": "{{name}}: not filed, {{causeSaid}}",
+      "length_unread": "{{name}}: not filed, {{file}} could not be read to its end. Nothing says which of the two copies is whole, both are kept. Relaunch; if this message comes back, check that this file plays.",
       "shorter_kept": "{{name}}: not filed, what arrived is much shorter than {{file}}, already in the library ({{minutesSaid}}). Both are kept. To take the arrival, delete the other from its page, then relaunch.",
       "merge_landing_kept": "{{name}}: not filed, {{path}} holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
       "folder_unlisted": "{{name}}: not filed, {{path}} could not be read whole: what it holds is unknown",
@@ -239,6 +240,8 @@
     "bonus": "is a bonus, not the work itself",
     "part": "is only a part of the work; it will be filed once all its parts are there",
     "short": "is far too short to be the whole work",
+    "unread": "could not be read to its end: nothing says that it is whole",
+    "beside": "waits: the same episode is already there, cut another way, in several parts or in one file",
     "unknown": "is far too short to be the whole work"
   },
   "lengths": {
@@ -279,6 +282,9 @@
           "staged_no_id": "folder to file with no readable id",
           "no_common_provider": "no id in common with the folder in place",
           "unknown": "identity of the folder in place not verified"
+        },
+        "length_unread": {
+          "unknown": "one of the two copies could not be read to its end"
         },
         "shorter_kept": {
           "unknown": "much shorter than the copy already in place"
@@ -340,6 +346,8 @@
           "bonus": "a bonus, not the work itself",
           "part": "a part alone, the others are missing",
           "short": "far too short to be the whole work",
+          "unread": "this file could not be read to its end",
+          "beside": "the same episode is already there, cut another way",
           "unknown": "this file is not the whole work"
         }
       }
