@@ -96,15 +96,16 @@ def test_dts_hd_written_with_a_dot_is_not_a_plain_dts() -> None:
     assert parse_title_quality("Invented.Film.2020.1080p.BluRay.DTS.x264-GRP")["audio"].casefold() == "dts"
 
 
-def test_an_e_ac3_track_is_never_scored_as_the_ac3_it_is_not() -> None:
-    """``DDP5.1`` is E-AC3: a map holding AC3 alone gives it nothing, one holding DDP gives it that."""
+def test_an_e_ac3_track_scores_its_own_entry_and_the_ac3_s_only_without_one() -> None:
+    """``DDP5.1`` is E-AC3: a map holding DDP gives it that; one holding AC3 alone, its nearest, never nothing."""
     with_ddp = RankingConfig.model_validate(
         {"criteria": [{"field": "audio", "weight": 1, "values": {"DDP": 7, "AC3": 4}}], "min_seeders": 1}
     )
     title = "Invented.Film.2020.1080p.WEB-DL.DDP5.1.x264-GRP"
 
     assert rank([_result(title)], with_ddp)[0][1] == 7
-    assert _score(title) == _score("Invented.Film.2020.1080p.WEB-DL.x264-GRP")
+    assert _score(title) == _score("Invented.Film.2020.1080p.WEB-DL.AC3.x264-GRP")
+    assert _score(title) > _score("Invented.Film.2020.1080p.WEB-DL.x264-GRP")
 
 
 @pytest.mark.parametrize("mark", ["VF2", "VFI", "VOF", "VF"])
