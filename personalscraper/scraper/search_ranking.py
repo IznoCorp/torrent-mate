@@ -119,8 +119,8 @@ _DISAMBIGUATOR = re.compile(r"\s*\((?:\d{4}|[A-Z]{2,3})\)\s*$")
 _ARTICLE = re.compile(r"^(?:the|le|la|les|l|un|une)\s+(?=\S)")  # french-ok: the articles of the titles typed
 #: The roman numbers of sequels, « 3 » being typed for « III ». Those of one letter are letters too often.
 _ROMAN = {"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9"}
-#: The numbers of a title, in figures or in words: « le problème à trois corps » is « Le Problème à 3 corps ». « un » and
-#: « one » are left out, an article and a pronoun first. The French word comes first: it is the one searched for a figure.
+#: The numbers of a title, in figures or in words: « le problème à trois corps » is « Le Problème à 3 corps ». « un »
+#: and « one » are left out, an article and a pronoun first. The French word is first: the one searched for a figure.
 _NUMBER_WORDS = {  # french-ok: the numbers of the titles typed
     "2": ("deux", "two"),
     "3": ("trois", "three"),
@@ -182,7 +182,7 @@ def _own_titles(result: SearchResult) -> list[str]:
 
 
 def _words(title: str) -> list[str]:
-    """The words of a title as they are compared: no accent nor punctuation, « & » read « et », « III » and « trois » read « 3 ».
+    """The words of a title as they are compared: no accent nor punctuation, « & » read « et », a number in figures.
 
     Args:
         title: The title.

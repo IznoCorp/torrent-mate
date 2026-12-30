@@ -289,6 +289,7 @@ def _finish_app_context(
     # handed to the acquisition context. The registry is then built with the health: its factory skips a tracker
     # the engine switched off for a failure, and the registry reports each search's outcome to it. The process
     # subscribes the health to its bus where it hears of real calls (:func:`attach_tracker_health`).
+    from personalscraper.acquire.film_length import ProviderFilmLength  # noqa: PLC0415 — same as the next
     from personalscraper.acquire.film_year import tmdb_film_year  # noqa: PLC0415 — keeps --help / init-config network-light, like the store below
     from personalscraper.acquire.known_titles import ProviderKnownTitles  # noqa: PLC0415 — same
     from personalscraper.acquire.other_film import ProviderOtherFilm  # noqa: PLC0415 — same
@@ -322,6 +323,8 @@ def _finish_app_context(
         other_film_named=films.names_another,
         # A release named by the medium's English title or an alias is the followed medium's.
         known_titles=ProviderKnownTitles(provider_registry),
+        # A release alone for its film, too light for the film's length, is left to a person.
+        film_length=ProviderFilmLength(provider_registry),
     )
 
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
@@ -1876,6 +1879,7 @@ def _build_library_services(
         MediaSheets,
     )
     from personalscraper.app.owed.image_marks import ImageMarks  # noqa: PLC0415 — the library tree loads here
+    from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
     from personalscraper.indexer.library_view import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         LibraryIndex,
@@ -1906,6 +1910,7 @@ def _build_library_services(
         return read_synopses(acquire_db, config.scraper.language, media)
 
     sheets = MediaSheets(
+        answered_by=partial(FilmJourneys(config.app_db_path).answered_ids, acquire_db),
         index=index,
         view=view,
         providers=providers,

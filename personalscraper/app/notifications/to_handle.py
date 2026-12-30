@@ -4,8 +4,10 @@ No event says an acquisition entered the list, and none could: the list is deriv
 therefore reads it on its watch cadence, from the ONE card derivation the page reads (§ 13), and pushes what is new.
 
 WHAT IS PUSHED is a card stopped until a hand answers it: a medium to identify, a match of Plex to judge, a step that
-failed. Never what the engine lifts on its own (a tracker, a provider or Plex that does not answer, a full disk, a
-ratio), a closure to read, a folder set aside, nor a download a person marked to be kept for seeding.
+failed, and a request whose every release a demand of its quality profile or a cost limit refused, named by the demand
+(the operator, 2026-12-23: told of it, to change the profile). Never what the engine lifts on its own (a tracker, a
+provider or Plex that does not answer, a full disk, a ratio), a closure to read, a folder set aside, nor a download a
+person marked to be kept for seeding.
 
 WHEN: a card still there after :data:`SETTLE_S`, so that what is answered or resolved within minutes says nothing.
 Several cards arriving together make one push: the push waits for the last of them to settle, never longer than
@@ -66,6 +68,8 @@ class WaitingItem:
         journey_id: Its journey, which a tap opens; ``None`` for a folder no journey carries.
         since: When it stopped, epoch seconds; ``None`` when nothing says it.
         askers: The accounts it belongs to.
+        refused: For a request whose every release was refused, the demand that refused them
+            (:attr:`~personalscraper.acquire.refusals.SearchRefusals.demand`); ``None`` for any other card.
     """
 
     key: str
@@ -73,6 +77,7 @@ class WaitingItem:
     journey_id: str | None
     since: int | None
     askers: frozenset[str]
+    refused: str | None = None
 
 
 class ToHandlePush(Protocol):

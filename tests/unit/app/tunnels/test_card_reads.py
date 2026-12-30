@@ -868,6 +868,51 @@ def test_what_waits_for_a_hand_is_named_and_what_the_engine_lifts_is_not(
     assert {one.askers for one in waiting} == {frozenset({ALICE})}
 
 
+def _refused(trigger: str, waited_days: float, *causes: RefusalCause, outcome: str = "all_filtered") -> Acquisition:
+    """A request whose last search refused a release for each cause, so many days after it was asked."""
+    return _acquisition(
+        1, ALICE, status="pending", grabbed_hash=None, grabbed_at=None, trigger=trigger, last_search_outcome=outcome,
+        last_search_at=10 + int(waited_days * 86_400),
+        search_refusals=SearchRefusals(raw=len(causes), causes=dict.fromkeys(causes, 1), accepted_audio=("VF",)),
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("acquisition", "refused"),
+    [
+        # Asked by hand: told at once, with the demand that refused them all, whatever is of another film.
+        (_refused("manual", 0.01, RefusalCause.LANGUAGE), "language"),
+        (_refused("manual", 0.01, RefusalCause.RESOLUTION, RefusalCause.TITLE), "resolution"),
+        (_refused("manual", 0.01, RefusalCause.OVER_SIZE), "over_size"),
+        (_refused("manual", 0.01, RefusalCause.NOT_FREELEECH), "not_freeleech"),
+        (_refused("manual", 0.01, RefusalCause.LANGUAGE, RefusalCause.RESOLUTION), "several"),
+        (_refused("manual", 0.01, RefusalCause.YEAR, RefusalCause.LANGUAGE), "pick"),
+        (_refused("manual", 0.01, RefusalCause.UNDERSIZED), "pick"),
+        # Asked by a follow: the French release of an episode comes days after it airs.
+        (_refused("automatic", 1.9, RefusalCause.LANGUAGE), None),
+        (_refused("automatic", 2.1, RefusalCause.LANGUAGE), "language"),
+        # Nothing a person can change: a dead swarm, a disc, the version in place, nothing found at all.
+        (_refused("manual", 3, RefusalCause.SEEDERS), None),
+        (_refused("manual", 3, RefusalCause.DISC), None),
+        (_refused("manual", 3, RefusalCause.LANGUAGE, RefusalCause.NOT_BETTER), None),
+        (_refused("manual", 3, outcome="no_candidates"), None),
+        (_refused("manual", 3, RefusalCause.LANGUAGE, outcome="trackers_unavailable"), None),
+    ],
+)
+def test_a_request_whose_every_release_was_refused_is_told_with_the_demand(
+    reads: CardReads, acquisitions: FakeAcquisitions, acquisition: Acquisition, refused: str | None
+) -> None:
+    """The operator, 2026-12-23: told that no version passes, element by element, so as to change the profile."""
+    acquisitions.add(acquisition)
+
+    waiting = reads.waiting_for_a_hand(_actor(ALICE))
+
+    assert [one.refused for one in waiting] == ([] if refused is None else [refused])
+    assert [(one.key, one.title, one.askers) for one in waiting] == (
+        [] if refused is None else [("refused:1", "Silo S02E05", frozenset({ALICE}))]
+    )
+
+
 def test_a_match_already_corrected_waits_for_nobody_while_it_is_checked_again(
     reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
 ) -> None:
@@ -4178,6 +4223,8 @@ def test_a_medium_identified_otherwise_names_and_draws_its_card(
 
     assert (body["title"], body["ids"], body["poster"]) == ("Harbour Lights", {"tmdb": 7000002}, None)
     assert (body["withoutPoster"], body["askedFor"], "takenInstead" in body) == (True, "Autumn Quarry", False)
+    # Filed under the other film, its request seeks nothing any more: the card carries what to search again.
+    assert body.get("askedForIds") == (None if filed is None else {"tmdb": 7000001})
 
 
 def test_a_medium_identified_as_asked_keeps_its_requests_title_and_poster(

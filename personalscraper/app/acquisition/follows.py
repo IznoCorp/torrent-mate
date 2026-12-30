@@ -368,6 +368,8 @@ class FollowView:
         release_date: A film's release date while it is still ahead, ISO-8601 (row 813), paused or not;
             ``None`` for a show, a film that is out, or one whose date is not known.
         release_undated: The provider announces the film and names no date for it.
+        answered_by: The film a film's request brought in its place, nothing seeking the one asked for; ``None``
+            otherwise.
         filed_since_asked: A journey filed the film since it was asked and nothing seeks it: deleted from the
             library, it is not searched again, and its follow ends.
         subtitles_accepted: A person asked, for this acquisition alone, that a release in the original version
@@ -411,6 +413,7 @@ class FollowView:
     release_date: str | None = None
     release_undated: bool = False
     filed_since_asked: bool = False
+    answered_by: str | None = None
     subtitles_accepted: bool = False
     grab_failed: str | None = None
     rule: RuleAsk | None = None
@@ -707,6 +710,7 @@ class FollowService:
             else:
                 follow = found.followed_by(actor.account_id, now, owner=owner)
                 self._forget_exception(store, found)
+            follow, strayed = self._asked_anew(store, follow, found, now)
             if release is not None:
                 store.follow.set_release(
                     int(follow.id), release_date=release.release_date, unreleased=release.unreleased, read_at=now
@@ -721,11 +725,28 @@ class FollowService:
                 self._write_shared(store, follow.id, profile)
             again = [] if profile is None else self._due_again(store, before, follow, actor, owner)
             row = repository.row(follow.id)
-            started = started or (only_asked and row is not None and row.active)
+            started = started or ((only_asked or strayed) and row is not None and row.active)
             log.info("app.follows.requester_added", followed_id=follow.id, account_id=actor.account_id)
         if not held and row is not None:
             self._bus.emit(SeriesFollowed(media_ref=row.media_ref, title=row.title))
         return self._after_write(actor, key, follow.id, started and prime, again, until)
+
+    def _asked_anew(self, store: AcquireStore, follow: Follow, found: Follow | None, now: int) -> tuple[Follow, bool]:
+        """Date from now the ask of a film whose request brought another one in its place.
+
+        Args:
+            store: The open acquire store.
+            follow: The follow as the ask leaves it.
+            found: The follow that stood before it, if any; a removed one is dated by its return already.
+            now: Epoch seconds.
+
+        Returns:
+            The follow, and whether it was: it is then searched at once.
+        """
+        row = None if found is None or found.removed_at is not None else store.follow.get(int(follow.id))
+        if row is None or self._answered_by(store, row) is None:
+            return follow, False
+        return follow.asked_again(now), True
 
     def _refuse_whole(self, key: AcquisitionKey, kind: FollowKind, title: str, until: float) -> None:
         """Refuse the follow of a show that would leave by itself at once, instead of making it vanish.
@@ -2135,6 +2156,7 @@ class FollowService:
             release_date=announced.release_date if announced is not None else None,
             release_undated=announced is not None and announced.release_date is None,
             filed_since_asked=self._filed_since_asked(store, row),
+            answered_by=self._answered_by(store, row),
             subtitles_accepted=accepts_subtitles(row.quality_profile_json),
             rule=self._rule_of(store, follow, actor, owner),
             profile_override=override_of(row.quality_profile_json),
@@ -2166,6 +2188,24 @@ class FollowService:
         except Exception:  # an unread journey only loses this reading
             log.warning("app.follows.film_journey_unread", followed_id=row.id, exc_info=True)
             return False
+
+    def _answered_by(self, store: AcquireStore, row: FollowedSeries) -> str | None:
+        """Name the film a film's request brought in its place, while nothing seeks the one asked for.
+
+        Args:
+            store: The open acquire store.
+            row: The follow's row.
+
+        Returns:
+            Its title; ``None`` when the request brought its own film, still seeks it, or cannot be read (logged).
+        """
+        if self._journeys is None or not self._filed_since_asked(store, row):
+            return None
+        try:
+            return self._journeys.answered_by(row)
+        except Exception:  # an unread journey only loses this reading
+            log.warning("app.follows.film_journey_unread", followed_id=row.id, exc_info=True)
+            return None
 
     def _awaited(self, row: FollowedSeries, card: FollowCard | None) -> Awaited | None:
         """Whether a film follow's film is not out yet, from the release kept on its row (row 813).

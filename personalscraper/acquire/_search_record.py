@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from personalscraper.acquire.domain import WantedCandidate, aired_of_season
 from personalscraper.acquire.numbering import ReleaseNumbering
-from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
+from personalscraper.acquire.refusals import PICK_CAUSES, SearchRefusals
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -150,7 +150,7 @@ def set_aside_of(verdict: SearchVerdict | None) -> SearchRefusals | None:
         verdict: The verdict of the search that kept a release; ``None`` when it stated none.
 
     Returns:
-        It, without the doubt on the year (:attr:`RefusalCause.YEAR`), which asks for a pick no longer owed;
+        It, without the doubts a person was to lift (:data:`PICK_CAUSES`), whose pick is no longer owed;
         ``None`` when nothing was left aside.
     """
     if verdict is None or not (verdict.refusals or verdict.unanswered_on):
@@ -158,7 +158,7 @@ def set_aside_of(verdict: SearchVerdict | None) -> SearchRefusals | None:
     aside = refusals_of(verdict)
     if aside is None:
         return None
-    return replace(aside, causes={cause: n for cause, n in aside.causes.items() if cause is not RefusalCause.YEAR})
+    return replace(aside, causes={cause: n for cause, n in aside.causes.items() if cause not in PICK_CAUSES})
 
 
 __all__ = ["MAX_CANDIDATES", "SearchRecordMixin", "refusals_of", "set_aside_of"]

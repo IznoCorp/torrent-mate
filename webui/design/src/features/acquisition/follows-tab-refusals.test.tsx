@@ -72,6 +72,18 @@ beforeAll(async () => {
   await i18next.changeLanguage("fr");
 });
 
+describe("a film's request another film came for", () => {
+  it("names the film that came, and searches again on a tap", async () => {
+    const strayed = { ...refusedFollow("frenchOnly"), searchRefusals: undefined, answeredBy: "Quiet Quay (2019)" } as Follow;
+    // french-ok: the sentence, answeredBy
+    expect(await textOf(strayed)).toContain("Le fichier reçu pour ce film était «\u00a0Quiet Quay (2019)\u00a0». Ce film n'est ni dans la médiathèque ni recherché.".replace(/\s+/g, " "));
+    const markup = await markupOf(strayed);
+    expect(markup).toContain(`data-follow="${strayed.title}"`);
+    expect(markup).toContain("data-follow-ids=");
+    expect(markup).not.toContain("data-profile=");
+  });
+});
+
 describe("a follow let off the French-only rule", () => {
   it("says so on its card, and only on its card", async () => {
     const follow = refusedFollow("frenchOnly");
@@ -304,7 +316,7 @@ describe("a follow's card whose last search kept nothing", () => {
       { cause: "disc", count: 3 },
       { cause: "extras", count: 2 },
     ]);
-    // french-ok: the sentence, refused.noMedium.several and its parts
+    // french-ok: the sentence, refused.several and its parts
     expect(await textOf(mixed)).toContain("5 trouvées : 3 copies de disque que Plex ne lit pas, 2 avec uniquement des bonus.");
     expect(await markupOf(mixed)).not.toContain("data-profile=");
     await i18next.changeLanguage("en");
@@ -315,7 +327,8 @@ describe("a follow's card whose last search kept nothing", () => {
 
   it("does not call every release a disc where the language refused one of them", async () => {
     const shared = refusedFor(3, [{ cause: "disc", count: 2 }, { cause: "language", count: 1 }]);
-    expect(await textOf(shared)).not.toContain("disque"); // french-ok: the word it must not say
+    // french-ok: the sentence, refused.several and its parts
+    expect(await textOf(shared)).toContain("3 trouvées : 2 copies de disque que Plex ne lit pas, 1 pas en français.");
   });
 
   it("counts what the floor refused once the other films are set aside", async () => {
@@ -327,14 +340,13 @@ describe("a follow's card whose last search kept nothing", () => {
     expect(await textOf(rest)).toContain("2 trouvées, aucune à la résolution demandée par le profil.");
   });
 
-  it("keeps today's sentence where two demands of the profile share the releases found", async () => {
+  it("names each demand of the profile with its count where two share the releases found", async () => {
     const shared = refusedFor(5, [
       { cause: "language", count: 3 },
       { cause: "resolution", count: 2 },
     ]);
-    const text = await textOf(shared);
-    expect(text).toContain("Aucune release conforme au profil."); // french-ok: today's sentence, noConformRelease
-    expect(text).not.toContain("trouvées"); // french-ok: the sentences it must not say
+    // french-ok: the sentence, refused.several and its parts
+    expect(await textOf(shared)).toContain("5 trouvées : 3 pas en français, 2 pas à la résolution du profil.");
   });
 
   it("says how many releases are above the size ceiling, with the ceiling, and offers no profile", async () => {
@@ -395,8 +407,8 @@ describe("a follow's card whose last search kept nothing", () => {
         maxReleaseSizeGigabytes: 2,
       },
     });
-    // french-ok: the two sentences, refused.over_size.aboveCeiling_other and refused.offProfile_one
-    expect(await textOf(shared)).toContain("2 releases au-dessus de la taille maximale (2 Gio), 1 release hors profil.");
+    // french-ok: the sentence, refused.several and its parts
+    expect(await textOf(shared)).toContain("3 trouvées : 2 releases au-dessus de la taille maximale (2 Gio), 1 pas en français.");
   });
 
   it("says today's sentence where the server names a cause this client does not know (row 970)", async () => {
