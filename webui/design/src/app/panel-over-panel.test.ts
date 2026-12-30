@@ -62,3 +62,18 @@ it("still gives the first panel back on a Back", () => {
   expect(entries.at).toBe(1);
   expect(reopened).toEqual(["tracker:digitalcore"]);
 });
+
+it("gives the list back on a Back from the season's journey opened in it, and the tab on a Back from its card's", () => {
+  entries.states = [{ tm: "nav", page: "acq" }, sheet("journeys", "show:tvdb:1"), sheet("ladder", "wanted-3")];
+  entries.at = 1;
+  land();
+  expect(reopened).toEqual(["journeys:show:tvdb:1"]);
+
+  // OPENED ON A CARD'S STRIP, nothing stands under it but the tab.
+  entries.states = [{ tm: "nav", page: "acq" }, sheet("ladder", "wanted-3")];
+  entries.at = 0;
+  reopened.length = 0;
+  open = true;
+  land();
+  expect([open, reopened, entries.at]).toEqual([false, [], 0]);
+});

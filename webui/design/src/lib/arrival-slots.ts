@@ -427,3 +427,38 @@ export function liveCards(queue: { inFlight: QueueCard[]; arrivals: QueueCard[];
 export function lostSeedCards(queue: { lostSeeds?: LostSeed[] }): LostSeed[] {
   return queue.lostSeeds ?? [];
 }
+
+/** The lists of the queue's answer a journey under way may be in; an answer read short of one serves none there. */
+type JourneyLists = CardLists & { takeable?: QueueCard[] };
+
+/**
+ * Every journey under way of one medium, one card each, a season after the other.
+ *
+ * A SHOW HAS ONE JOURNEY PER SEASON, and one per episode asked alone: read as « the first found », a show of five
+ * seasons downloading opened the first one's alone (operator, 2026-12-30).
+ *
+ * THOSE « EN COURS » AND « À TRAITER » DRAW, a stopped one and a Plex check included, and those waiting to be taken,
+ * which have a journey of their own. An episode its season's recovery covers is that season's, never a line beside it.
+ * ONE PER JOURNEY SHEET: a closed tunnel and the live one of one acquisition open the same sheet, the live one's.
+ *
+ * @param queue The queue's answer.
+ * @param isMediums Whether a card is of the medium.
+ * @returns The cards, by season then episode, a whole season before its episodes and an unnumbered card last.
+ */
+export function journeysUnderWay(queue: JourneyLists, isMediums: (card: QueueCard) => boolean): QueueCard[] {
+  const cards = [...inFlightCards(queue), ...stoppedCards(queue),
+    ...(queue.takeable ?? []).filter((card) => !isSetAside(card) && !isBlock(card))]
+    .filter((card) => isMediums(card) && card.absorbedBy == null);
+  const sheets = new Map<string, QueueCard>();
+  for (const card of cards) {
+    const id = ladderIdOf(card);
+    if (id === null) continue;
+    const held = sheets.get(id);
+    if (held === undefined || (held.closure != null && card.closure == null)) sheets.set(id, card);
+  }
+  const place = (value: number | null | undefined, absent: number) => value ?? absent;
+  return [...sheets.values()].sort((one, other) =>
+    place(one.season, Infinity) === place(other.season, Infinity)
+      ? place(one.episode, -1) - place(other.episode, -1)
+      : place(one.season, Infinity) - place(other.season, Infinity));
+}

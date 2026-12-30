@@ -42,6 +42,7 @@ export function MediaDetails({
   acquisitionMoves = true,
   acquisitionLeft = false,
   acquisitionPanel = null,
+  journeys = null,
   followUnread = false,
   requestUnread = false,
   answeredBy,
@@ -76,6 +77,8 @@ export function MediaDetails({
   acquisitionMoves?: boolean;
   /** The panel address of that live card, or null when the card serves no id to address it by. */
   acquisitionPanel?: string | null;
+  /** What leads to the show's journeys under way, null where none is. */
+  journeys?: Action | null;
   /** Whether the follows could not be read: « inactif » and « Suivre » would answer for them. */
   followUnread?: boolean;
   /** Whether what is being acquired could not be read: a film is not asked for again over an acquisition nobody saw. */
@@ -186,6 +189,13 @@ export function MediaDetails({
       </div>
 
       <div className={sheetActions({ secondary: true })} data-part="sheet/actions">
+        {/* WHAT RUNS FOR THIS SHOW, held or not, followed or not: its journey, or the list of them, one a season. */}
+        {journeys === null ? null : (
+          <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" {...attributesOf(journeys)}>
+            <Icon paths={journeys.icone ?? icons.list} />
+            {journeys.text}
+          </button>
+        )}
         {settling ? <SkeletonLine width="half" /> : !identified ? (
           // NOTHING IS OFFERED FOR A MEDIUM NOBODY HAS IDENTIFIED. Not the
           // destructive pair, which would act on an ownership nobody knows, and

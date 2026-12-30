@@ -3895,6 +3895,7 @@
         }
       },
       "sheetOf": "Sheet for {{title}}",
+      "journeyOf": "See the journey of {{named}}: {{where}}",
       "folderActions": "Actions for the {{title}} folder",
       "folder": "Folder",
       "freshTag": "New",
@@ -4807,7 +4808,13 @@
         }
       }
     },
+    "journeys": {
+      "meta": "Journeys under way",
+      "stopped": "Stopped: {{state}}",
+      "none": "No journey under way any more."
+    },
     "journey": {
+      "plexFine": "All is well. {{check}}",
       "metaBefore": "Acquisition journey · release ",
       "metaAlone": "Acquisition journey",
       "yearLabel": "Release year of the film",
@@ -4877,6 +4884,8 @@
       "searchNow": "Search now",
       "seeSheet": "See the sheet",
       "seeJourney": "See the journey",
+      "seeJourneys": "See the journeys ({{total}})",
+      "ofItem": "{{item}}: {{said}}",
       "nextEpisode": "Next episode on {{date}}.",
       "noSeasonData": "No season data known for this series.",
       "catalogueAiredUnknown": "Known catalogue: {{catalogue}}. How many episodes have aired is not known.",
