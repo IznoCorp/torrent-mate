@@ -120,9 +120,10 @@ def categorical_points(field: str, token: str, values: dict[str, int]) -> int:
     Returns:
         The map's entry for the token; else, for a token one of :data:`_SPELLINGS` knows, the best entry
         the map holds for another spelling of it; else, for an audio codec, the entry of the nearest one the
-        map holds (:data:`_AUDIO_KIN`); else, for a French-audio language mark the map does not
-        hold (``VF2``, ``VFI``, ``VOF``, a bare ``VF``), the map's own ``FRENCH`` entry — a fallback, never
-        an override (row 863: such a release scored 0, under a VOSTFR one); else 0.
+        map holds (:data:`_AUDIO_KIN`); else, for ``VOF``, the right mark of a French film, the map's ``VFF``
+        entry; else, for a French-audio language mark the map does not hold (``VF2``, ``VFI``, a bare ``VF``),
+        the map's own ``FRENCH`` entry — a fallback, never an override (row 863: such a release scored 0, under
+        a VOSTFR one); else 0.
     """
     if token in values:
         return values[token]
@@ -132,6 +133,8 @@ def categorical_points(field: str, token: str, values: dict[str, int]) -> int:
             return max(held)
     if field == "audio":
         return _kin_points(token, values)
+    if field == "language" and token == "vof" and "vff" in values:
+        return values["vff"]
     if field == "language" and tier_of(token) is AudioTier.FRENCH:
         return values.get("french", 0)
     return 0

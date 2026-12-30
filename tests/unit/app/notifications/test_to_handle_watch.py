@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.api.notify.fcm import PushMessage
 from personalscraper.app.accounts.actor import RoleKind
 from personalscraper.app.accounts.ids import RoleId
@@ -189,6 +191,30 @@ def test_one_item_is_pushed_once_settled_and_never_again(world: _World) -> None:
     expected = [("acquisition.to_handle", {"title": "Title j1"}, "/acquisition?tab=todo&panel=journey:j1")]
     assert world.said_to(_ASKER) == expected
     assert world.said_to(_KEEPER) == expected
+
+
+def test_a_request_whose_releases_were_all_refused_names_the_demand(world: _World) -> None:
+    """The push says which demand, and opens the list: the card there carries the way to the profile."""
+    world.items = [replace(_item("refused:1"), journey_id=None, refused="language")]
+
+    world.watch.tick(_T0 + SETTLE_S)
+
+    expected = [("acquisition.to_handle.refused_language", {"title": "Title refused:1"}, "/acquisition?tab=todo")]
+    assert world.said_to(_ASKER) == expected
+
+
+def test_every_demand_a_push_can_name_is_a_code_of_the_contract() -> None:
+    """A device words the codes the contract lists, and no other."""
+    every: set[str | None] = {"pick"}
+    for causes in ([one] for one in RefusalCause):
+        every.add(SearchRefusals(raw=1, causes=dict.fromkeys(causes, 1), accepted_audio=()).demand)
+    two = {RefusalCause.LANGUAGE: 1, RefusalCause.CODEC: 1}
+    every.add(SearchRefusals(raw=2, causes=two, accepted_audio=()).demand)
+    contract = json.loads((Path(__file__).parents[4] / "contract" / "openapi.json").read_text(encoding="utf-8"))
+    codes = contract["components"]["schemas"]["PushCode"]["enum"]
+    prefix = "acquisition.to_handle.refused_"
+
+    assert {f"{prefix}{one}" for one in every if one is not None} == {one for one in codes if one.startswith(prefix)}
 
 
 def test_an_item_blocked_again_is_not_announced_twice(world: _World) -> None:

@@ -10,7 +10,7 @@ accepts, never guessed by the client).
 
 Every filter that can refuse every release of a search names its cause: the hard filters
 (``acquire/_filters.py``: the tracker's own identifier, its category, a cinema recording (``recorded``), a size its
-resolution cannot have (``too_small``), the resolution floor, the 3D
+resolution cannot have (``too_small``, ``undersized``), the resolution floor, the 3D
 exclusion, the language, what the acquisition's own override keeps to (``source``, ``codec``, ``track``:
 ``acquire/profile_override.py``), the two cost limits of ``acquire/cost_limits.py``), the film-identity filter
 (``title``, row 970), the season and episode filters (``not_the_season``, ``not_the_episode``: they count when nothing
@@ -86,6 +86,10 @@ class RefusalCause(StrEnum):
     #: Far too small for the resolution its name states, while the other releases of the film are those of a long one.
     TOO_SMALL = "too_small"
 
+    #: Every release left is too light for the film's length at the resolution its name states: a fake, or a picture not
+    #: worth it. The search keeps them for a person to pick from.
+    UNDERSIZED = "undersized"
+
     #: Adult content: the tracker's adult category, or an unambiguous adult mark in the name.
     ADULT = "adult"
 
@@ -126,8 +130,19 @@ PROFILE_CAUSES: Final = frozenset(
         RefusalCause.TRACK,
         RefusalCause.BETTER_OFF_PROFILE,
         RefusalCause.YEAR,
+        RefusalCause.UNDERSIZED,
     }
 )
+
+#: The demands a person set: those of the profile, the 3D it excludes, and the two cost limits.
+_DEMANDS: Final = (PROFILE_CAUSES - {RefusalCause.YEAR, RefusalCause.UNDERSIZED}) | {
+    RefusalCause.STEREO_3D,
+    RefusalCause.OVER_SIZE,
+    RefusalCause.NOT_FREELEECH,
+}
+
+#: The causes whose releases the search keeps for a person to pick from, and the engine never takes.
+PICK_CAUSES: Final = frozenset({RefusalCause.YEAR, RefusalCause.UNDERSIZED})
 
 
 @dataclass(frozen=True)
@@ -158,23 +173,39 @@ class SearchRefusals:
 
     @property
     def leaves_a_pick(self) -> bool:
-        """Whether releases are kept for a person to pick from (:attr:`RefusalCause.YEAR`).
+        """Whether releases are kept for a person to pick from (:data:`PICK_CAUSES`).
 
         Returns:
             ``True`` from the search that found the doubt until the next one that concludes.
         """
-        return RefusalCause.YEAR in self.causes
+        return not PICK_CAUSES.isdisjoint(self.causes)
+
+    @property
+    def demand(self) -> str | None:
+        """What a person can change for a search that took nothing, as the push names it (``RefusedBy``).
+
+        Returns:
+            ``pick`` when the releases wait for their choice; the demand of the profile, or the cost limit, that alone
+            refused every release of the medium; ``several`` when it shares them with another cause. ``None`` when no
+            such demand refused one, or when a release passed them all and is no better than the copy in place.
+        """
+        if self.leaves_a_pick:
+            return "pick"
+        causes = self.causes.keys() - {RefusalCause.TITLE, RefusalCause.IDENTITY}
+        if causes & {RefusalCause.NOT_BETTER, RefusalCause.HELD_COPY} or not causes & _DEMANDS:
+            return None
+        sole = next(iter(causes))
+        return "several" if len(causes) > 1 or sole is RefusalCause.BETTER_OFF_PROFILE else sole.value
 
     def of_unconcluded_search(self) -> SearchRefusals | None:
         """What the search that did not conclude refused by itself, without the doubt an earlier one left.
 
         Returns:
-            The refusals without :attr:`RefusalCause.YEAR`; ``None`` when nothing else is left of them.
+            The refusals without :data:`PICK_CAUSES`; ``None`` when nothing else is left of them.
         """
         if not self.leaves_a_pick:
             return self
-        causes = dict(self.causes)
-        del causes[RefusalCause.YEAR]
+        causes = {cause: count for cause, count in self.causes.items() if cause not in PICK_CAUSES}
         return replace(self, causes=causes) if causes else None
 
     def to_json(self) -> str:
@@ -243,14 +274,14 @@ def with_kept_pick(refusals: SearchRefusals | None, before: SearchRefusals | Non
         before: What the row held.
 
     Returns:
-        *refusals*, with *before*'s count of :attr:`RefusalCause.YEAR` when it held one.
+        *refusals*, with *before*'s count of its :data:`PICK_CAUSES` when it held one.
     """
     if before is None or not before.leaves_a_pick:
         return refusals
-    doubt = {RefusalCause.YEAR: before.causes[RefusalCause.YEAR]}
+    doubt = {cause: count for cause, count in before.causes.items() if cause in PICK_CAUSES}
     if refusals is None:
         return SearchRefusals(raw=before.raw, causes=doubt, accepted_audio=before.accepted_audio)
     return replace(refusals, causes={**refusals.causes, **doubt})
 
 
-__all__ = ["PROFILE_CAUSES", "RefusalCause", "SearchRefusals", "with_kept_pick"]
+__all__ = ["PICK_CAUSES", "PROFILE_CAUSES", "RefusalCause", "SearchRefusals", "with_kept_pick"]

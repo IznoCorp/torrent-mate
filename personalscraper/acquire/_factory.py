@@ -64,6 +64,7 @@ class OrchestratorResolvers(TypedDict):
     other_film_resolver: Callable[[WantedItem], bool | None]
     known_titles_resolver: Callable[[WantedItem], tuple[str, ...]]
     other_film_named_resolver: Callable[[WantedItem, str], bool | None]
+    film_length_resolver: Callable[[WantedItem], int | None]
 
 
 def build_orchestrator_resolvers(
@@ -74,6 +75,7 @@ def build_orchestrator_resolvers(
     other_film: Callable[[MediaRef, Sequence[str | None], int | None], bool | None] | None = None,
     known_titles: Callable[[MediaRef, Literal["movie", "show"], str], tuple[str, ...]] | None = None,
     other_film_named: Callable[[MediaRef, str], bool | None] | None = None,
+    film_length: Callable[[MediaRef], int | None] | None = None,
 ) -> OrchestratorResolvers:
     """Build the orchestrator's resolvers over *store*, for the grab and the search pass alike.
 
@@ -95,6 +97,8 @@ def build_orchestrator_resolvers(
             « unknown ».
         known_titles: Reads the other titles a provider knows a followed medium by
             (:class:`~personalscraper.acquire.known_titles.ProviderKnownTitles`); ``None`` knows none.
+        film_length: Reads a followed film's minutes (:class:`~personalscraper.acquire.film_length.ProviderFilmLength`);
+            ``None`` knows none, and no release is doubted for its size alone.
 
     Returns:
         The resolvers, keyed by the :class:`GrabOrchestrator` parameter each one fills.
@@ -194,15 +198,21 @@ def build_orchestrator_resolvers(
             return ()
         return known_titles(row.media_ref, "movie" if item.kind == "movie" else "show", row.title)
 
-    # Another-film resolver: whether a release's title is another film's than the followed one's. None for a
-    # missing row, no catalogue, or one it could not read: the release is not refused.
+    # Another-film resolver: whether a release's title is another film's than the followed one's. False for a
+    # missing row, no catalogue or a follow with no TMDB id: nothing can be asked. None is an outage.
     def _other_film_named_resolver(item: WantedItem, release_title: str) -> bool | None:
         row = store.follow.get(item.followed_id)
-        if row is None or other_film_named is None:
-            return None
+        if row is None or other_film_named is None or row.media_ref.tmdb_id is None:
+            return False
         return other_film_named(row.media_ref, release_title)
 
+    # Film-length resolver: 0, which judges nothing, for a missing row or no catalogue. None is an outage.
+    def _film_length_resolver(item: WantedItem) -> int | None:
+        row = store.follow.get(item.followed_id)
+        return 0 if row is None or film_length is None else film_length(row.media_ref)
+
     return OrchestratorResolvers(
+        film_length_resolver=_film_length_resolver,
         other_film_named_resolver=_other_film_named_resolver,
         known_titles_resolver=_known_titles_resolver,
         other_film_resolver=_other_film_resolver,
@@ -251,6 +261,7 @@ def build_acquire_context(
     other_film: Callable[[MediaRef, Sequence[str | None], int | None], bool | None] | None = None,
     known_titles: Callable[[MediaRef, Literal["movie", "show"], str], tuple[str, ...]] | None = None,
     other_film_named: Callable[[MediaRef, str], bool | None] | None = None,
+    film_length: Callable[[MediaRef], int | None] | None = None,
 ) -> AcquireContext:
     """Build the AcquireContext at the composition-root boundary.
 
@@ -312,6 +323,8 @@ def build_acquire_context(
         known_titles: Reads the other titles a provider knows a followed medium by (its English one, its aliases), given
             its ids, its kind and its title; ``None`` knows none. The composition root passes
             :class:`~personalscraper.acquire.known_titles.ProviderKnownTitles`.
+        film_length: Reads a followed film's minutes, given to the grab's resolvers and kept on the context for the
+            search pass's (:class:`~personalscraper.acquire.film_length.ProviderFilmLength`). ``None`` knows none.
 
     Returns:
         A populated :class:`AcquireContext` with ``tracker_registry`` set, a
@@ -388,7 +401,7 @@ def build_acquire_context(
             accepted_audio=frozenset(config.acquire.accepted_audio),
             cost_limits=cost_limits_of(config.acquire),
             **build_orchestrator_resolvers(
-                store, economy, film_year, other_series, other_film, known_titles, other_film_named
+                store, economy, film_year, other_series, other_film, known_titles, other_film_named, film_length
             ),
         )
         service = AcquisitionService(
@@ -459,6 +472,7 @@ def build_acquire_context(
         other_film=other_film,
         known_titles=known_titles,
         other_film_named=other_film_named,
+        film_length=film_length,
     )
 
 
@@ -500,6 +514,7 @@ def build_search_service(
         acquire.other_film,
         acquire.known_titles,
         acquire.other_film_named,
+        acquire.film_length,
     )
 
     orchestrator = GrabOrchestrator(

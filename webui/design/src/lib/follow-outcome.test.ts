@@ -17,7 +17,7 @@ const NOT_THE_MEDIUM = [
   "not_video", "disc", "extras", "recorded", "too_small", "adult", "identity", "not_the_season", "not_the_episode",
 ];
 const CAUSES = [
-  "better_off_profile", "not_better", "year", "held_copy", "title", "seeders", ...PROFILE, ...LIMITS, ...NOT_THE_MEDIUM,
+  "better_off_profile", "not_better", "year", "undersized", "held_copy", "title", "seeders", ...PROFILE, ...LIMITS, ...NOT_THE_MEDIUM,
 ];
 const PAIRS = CAUSES.flatMap((one, at) => CAUSES.slice(at).map((other) => [one, other] as const));
 
@@ -40,6 +40,8 @@ function expected(pair: readonly string[]): Said {
   if (has("not_better")) return { word: "rien de mieux", says: /meilleure que la version en place/ };
   // french-ok: idem
   if (has("year")) return { word: "année non dite", says: /ne dit (pas )?l'année/ };
+  // french-ok: idem
+  if (has("undersized")) return { word: "trop légère pour ce film", says: /à vous de juger/ };
   const left = pair.filter((cause) => cause !== "held_copy" && cause !== "title");
   if (left.length === 0) {
     return has("held_copy") ? { word: "rien de mieux", says: /la version déjà en place/i } // french-ok: idem
@@ -80,6 +82,8 @@ describe("one search, one reason", () => {
     expect(filteredWord(follow.searchRefusals, i18next.t)).toBe(word);
     expect(sentence).toMatch(says);
     if (never !== undefined) expect(sentence).not.toMatch(never);
+    // EVERY CAUSE A PERSON CAN ACT ON IS NAMED WITH ITS COUNT, where two share the releases found.
+    expect(sentence).not.toContain(i18next.t("screens.acquisition.noConformRelease"));
     // The door opens the limit that was named, and none where another reason was.
     const door = costDoor(follow.searchRefusals, i18next.t) ?? costDoorBesideProfile(follow.searchRefusals, i18next.t);
     expect(door !== null).toBe(Object.values(LIMIT_WORDS).some((limit) => word.includes(limit)));
