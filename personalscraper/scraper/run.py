@@ -12,7 +12,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from personalscraper.conf.models.config import Config
@@ -21,6 +21,7 @@ from personalscraper.conf.staging import find_by_file_type, folder_name
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus, current_run_uid
 from personalscraper.core.filing_port import FiledRecords, NoFiledRecords
+from personalscraper.core.image_file import image_state
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, FileType
 from personalscraper.logger import get_logger
 from personalscraper.models import StepReport
@@ -29,6 +30,7 @@ from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.reports.reasons import QUESTION_UNWRITTEN, ReasonParam, StepReason, StepReasonCode
 from personalscraper.reports.scrape import ScrapeDetails
+from personalscraper.scraper.existing_validator import lacks_background
 from personalscraper.scraper.scraper import Scraper, ScrapeResult, verify_tvshow_scrape_drift
 
 if TYPE_CHECKING:
@@ -40,6 +42,7 @@ if TYPE_CHECKING:
     from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.identity import MediaRef
     from personalscraper.core.provenance_port import StagingProvenanceWriter
+    from personalscraper.scraper.decision_candidate import DecisionCandidate
 
 log = get_logger("run")
 
@@ -119,12 +122,11 @@ def _has_unscraped_items(settings: Settings, config: Config) -> bool:
                 nfo_path = folder / nfo_name
                 if not _is_nfo_complete(nfo_path):
                     return True
-                # Check essential artwork (poster + landscape)
+                # Check essential artwork (poster + background)
                 poster = PATTERNS.format("movie_poster", Title=title)
-                if not (folder / poster).exists():
+                if image_state(folder / poster).replaceable:
                     return True
-                landscape = PATTERNS.format("movie_landscape", Title=title)
-                if not (folder / landscape).exists():
+                if lacks_background(folder):
                     return True
             else:
                 nfo_path = folder / PATTERNS.tvshow_nfo
@@ -138,6 +140,8 @@ def _has_unscraped_items(settings: Settings, config: Config) -> bool:
                 is_valid, reason = verify_tvshow_scrape_drift(folder, nfo_path, PATTERNS)
                 if not is_valid:
                     log.info("show_rescrape_drift_detected", directory=folder.name, reason=reason)
+                    return True
+                if lacks_background(folder):
                     return True
     return False
 
@@ -282,6 +286,48 @@ def _build_provenance_movie_resolver(config: Config) -> "Callable[[Path], int | 
         return ref.tmdb_id if (ref is not None and ref.tmdb_id is not None) else None
 
     return _resolver
+
+
+def _build_held_ids(config: Config) -> dict[str, frozenset[tuple[str, int]] | None]:
+    """Read the provider ids of what the library holds, keyed by media kind.
+
+    Args:
+        config: The loaded config (its ``indexer`` sub-config locates the library's index).
+
+    Returns:
+        ``{"movie": {(provider, id), ...}, "tvshow": {...}}``: empty where there is no index yet, ``None`` for each
+        kind when it could not be read. An index whose scan did not end answers with what it holds.
+    """
+    from personalscraper.indexer.ownership import IndexerOwnershipChecker  # noqa: PLC0415
+
+    db_path = getattr(config.indexer, "db_path", None)
+    if not isinstance(db_path, (str, Path)):
+        return {}
+    checker = IndexerOwnershipChecker(Path(db_path))
+    try:
+        library = checker.live_titles()
+    finally:
+        checker.close()
+    if library.unknown == "unreadable":
+        log.warning("scrape_held_ids_unread")
+        return {"movie": None, "tvshow": None}
+    ids: dict[str, set[tuple[str, int]]] = {"movie": set(), "tvshow": set()}
+    for kind, provider, one in library.ids:
+        if provider != "imdb" and one.isdigit():
+            ids["movie" if kind == "movie" else "tvshow"].add((provider, int(one)))
+    return {kind: frozenset(pairs) for kind, pairs in ids.items()}
+
+
+def _candidate_row(candidate: "DecisionCandidate") -> dict[str, Any]:
+    """Write one candidate as the queue stores it.
+
+    Args:
+        candidate: The candidate.
+
+    Returns:
+        Its fields; ``held`` only when it is, for a version without that field refuses the whole candidate.
+    """
+    return candidate.model_dump(exclude=None if candidate.held else {"held"})
 
 
 def _build_followed_ids(config: Config) -> dict[str, frozenset[tuple[str, int]]]:
@@ -473,6 +519,7 @@ def run_scrape(
         follow_movie_resolver=_build_provenance_movie_resolver(config),
         # A tie between same-titled candidates goes to the one the operator follows.
         followed_ids=_build_followed_ids(config),
+        held_ids=_build_held_ids(config),
         provenance=prov_store.provenance if prov_store is not None else None,
         # F3 run-linkage: stamp the scraping run onto each item's provenance row.
         run_uid=current_run_uid(),
@@ -649,7 +696,9 @@ def _write_decisions(
                     if r.media_type == "tvshow":
                         title = series_title(title)
                     candidates_json = (
-                        json.dumps([c.model_dump() for c in r.decision_candidates]) if r.decision_candidates else "[]"
+                        json.dumps([_candidate_row(c) for c in r.decision_candidates])
+                        if r.decision_candidates
+                        else "[]"
                     )
                     decision_id = writer.upsert(
                         staging_path=r.media_path,
@@ -748,6 +797,7 @@ def open_scrape_context(
             follow_tvdb_resolver=_build_follow_tvdb_resolver(config),
             follow_movie_resolver=_build_provenance_movie_resolver(config),
             followed_ids=_build_followed_ids(config),
+            held_ids=_build_held_ids(config),
             provenance=prov_store.provenance if prov_store is not None else None,
             run_uid=current_run_uid(),
             filings=filed_records(config, prov_store),

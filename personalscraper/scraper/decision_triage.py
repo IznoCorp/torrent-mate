@@ -140,11 +140,40 @@ def level_with_followed(
     return sorted(raised, key=lambda c: c.score, reverse=True)
 
 
+def level_with_held(
+    candidates: list[DecisionCandidate] | None, held_ids: Collection[tuple[str, int]]
+) -> list[DecisionCandidate] | None:
+    """Put a medium the library holds level with the match that outvoted it, for a person to say.
+
+    Of two films of one title and one year, the unknown one gives way to the known one
+    (:func:`~personalscraper.scraper._match_score.outvotes`): not when it is the one on the disk.
+
+    Args:
+        candidates: Top-N scored candidates, best first.
+        held_ids: ``(provider, provider_id)`` pairs the library holds.
+
+    Returns:
+        The candidates, the held one at the top score; ``None`` when the votes set none aside, or the match is held.
+    """
+    if not candidates:
+        return None
+    top = candidates[0]
+    if (top.provider, top.provider_id) in held_ids:
+        return None
+    outvoted = {
+        (c.provider, c.provider_id)
+        for c in candidates
+        if c.year == top.year and round(top.score - c.score, 4) == SET_ASIDE
+    }
+    return level_with_followed(candidates, outvoted & set(held_ids))
+
+
 def apply_decision_to_result(
     result: ScrapeResult,
     match: MatchResult | None,
     candidates: list[DecisionCandidate] | None,
     trigger: str,
+    held_ids: Collection[tuple[str, int]] | None = (),
 ) -> None:
     """Apply a classified decision trigger to a :class:`ScrapeResult`.
 
@@ -164,6 +193,7 @@ def apply_decision_to_result(
         candidates: Top-N scored candidates for the decision queue. When
             falsy, ``result.decision_candidates`` is left unchanged.
         trigger: The trigger reason from :func:`classify_decision_trigger`.
+        held_ids: ``(provider, provider_id)`` pairs the library holds, said on each candidate; ``None`` when unread.
     """
     if trigger == "below_threshold":
         result.action = "skipped_low_confidence"
@@ -171,5 +201,8 @@ def apply_decision_to_result(
         result.action = "queued_for_decision"
         result.match = match
     if candidates:
-        result.decision_candidates = candidates
+        result.decision_candidates = [
+            c.model_copy(update={"held": True}) if (c.provider, c.provider_id) in (held_ids or ()) else c
+            for c in candidates
+        ]
     result.decision_trigger = trigger

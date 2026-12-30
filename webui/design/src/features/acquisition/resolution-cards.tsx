@@ -58,6 +58,8 @@ export function ReleaseCard({
     identity?: { provider: string; id: number | string; kind: MediaKind };
     /** The candidate a re-opened decision had kept (« Corriger »): marked, so the choice being corrected is seen. */
     kept?: boolean;
+    /** The library holds this medium: what is on the disk says more than a score of what a folder is. */
+    held?: boolean;
     /** The provider that names the candidate, announced with the pick. */
     provider?: string;
     /** A card nothing is picked from — the title Plex was searched for and did not find. */
@@ -123,9 +125,10 @@ export function ReleaseCard({
               unnecessary: an arbitration that sends you to a full sheet to
               decide loses the queue you were working through. */}
           {opts.overview ? <CardOverview>{opts.overview}</CardOverview> : ""}
-          {confidence || opts.kept ? (
+          {confidence || opts.kept || opts.held ? (
             <CardMeta>
               {opts.kept ? <Chip tone="success" label={t("screens.resolution.kept")} /> : ""}
+              {opts.held ? <Chip tone="success" label={t("screens.add.alreadyInLibrary")} /> : ""}
               {confidence ? (
                 <Chip tone="info" label={<>{t("screens.resolution.confidence")} {confidence}</>} />
               ) : (
@@ -282,6 +285,7 @@ export function Candidates({ decision }: { decision: PendingDecision }) {
             poster: candidate.poster,
             noPoster: candidate.withoutPoster,
             overview: candidate.overview,
+            held: candidate.held,
             identity: { provider: candidate.provider, id: candidate.id, kind: decision.kind },
             // A RE-OPENED DECISION OFFERS ITS OWN CANDIDATES, the one it kept
             // marked: « Corriger » is read against what is being corrected.

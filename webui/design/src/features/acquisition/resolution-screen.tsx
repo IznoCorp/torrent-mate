@@ -90,6 +90,18 @@ function offeredHere(
   };
 }
 
+/**
+ * What is said where no candidate is offered: that the providers have none is said only when they were asked here and
+ * were heard. A decision does not keep whether they were.
+ *
+ * @param identity What was read of the medium being corrected, if one is.
+ * @returns The sentence's key.
+ */
+function noneWords(identity: FolderIdentity | undefined): string {
+  if (identity === undefined) return "screens.resolution.noCandidates";
+  return identity.providersAnswered ? "screens.resolution.correctNoCandidates" : "screens.resolution.correctUnanswered";
+}
+
 export function ResolutionScreen() {
   const { folder: raw } = useParams({ from: "/resolution/$folder" });
   // Defensive: `__screens.resolution` already normalises on write, but an entry
@@ -276,7 +288,7 @@ export function ResolutionScreen() {
               ) : null}
             </>
           ) : (
-            <p className={ruleNote()}>{t("screens.resolution.noCandidates")}</p>
+            <p className={ruleNote()}>{t(noneWords(corrected === null ? undefined : identity))}</p>
           )}
           {nothingFound || settledHere || unread || (identity && !canCorrect(identity)) ? null : (
             <>

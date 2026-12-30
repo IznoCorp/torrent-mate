@@ -37,6 +37,7 @@ from personalscraper.core.units import ByteSize
 from personalscraper.indexer.duplicates import IndexCopy, IndexFile
 from personalscraper.indexer.library_view import audio_language
 from personalscraper.indexer.release_linker import parse_episode_span
+from personalscraper.scraper.episode_manager import is_untitled_special, may_be_another_special
 
 __all__ = [
     "CopyReport",
@@ -880,6 +881,31 @@ def _durations_apart(copies: Sequence[CopyReport]) -> str | None:
     return None
 
 
+def _specials_apart(copies: Sequence[CopyReport]) -> str | None:
+    """The first special whose copies are not known to be one: they share a number, not their words.
+
+    Args:
+        copies: Copies holding the same episodes.
+
+    Returns:
+        ``"<folder>/<file>"``, or ``None``.
+    """
+    first = {one.episode: one.name for one in copies[0].files}
+    return next(
+        (
+            f"{copy.folder}/{one.name}"
+            for copy in copies[1:]
+            for one in copy.files
+            if one.episode is not None
+            and (
+                may_be_another_special(PurePosixPath(first[one.episode]).name, PurePosixPath(one.name).name)
+                or is_untitled_special(PurePosixPath(one.name).name)
+            )
+        ),
+        None,
+    )
+
+
 def _not_comparable(copies: Sequence[CopyReport], kind: str) -> tuple[KeptWhole, str | None] | None:
     """Why the copies cannot be compared file by file (content, facts, durations), ``None`` when they can."""
     for copy in copies:
@@ -889,6 +915,9 @@ def _not_comparable(copies: Sequence[CopyReport], kind: str) -> tuple[KeptWhole,
     held = [{one.episode for one in copy.files} for copy in copies]
     if any(episodes != held[0] for episodes in held):
         return KeptWhole.EPISODES_DIFFER, None
+    apart = _specials_apart(copies)
+    if apart is not None:
+        return KeptWhole.EPISODES_DIFFER, apart
     for copy in copies:
         for one in copy.files:
             if one.missing is not None:

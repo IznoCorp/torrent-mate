@@ -227,6 +227,8 @@ class FolderIdentity(ContractModel):
         folders: The folders that hold it.
         seen: Their state, given back by ``correctFolderIdentity``.
         candidates: What the providers offer for that title.
+        providers_answered: Whether they answered: ``False`` when they were asked and could not be heard, which is not
+            that they have none.
     """
 
     kind: Literal["movie", "show"]
@@ -235,6 +237,7 @@ class FolderIdentity(ContractModel):
     folders: list[IdentityFolder]
     seen: str
     candidates: list[DecisionCandidateModel]
+    providers_answered: bool
 
     @classmethod
     def from_shown(cls, shown: IdentityShown) -> FolderIdentity:
@@ -261,6 +264,7 @@ class FolderIdentity(ContractModel):
             ],
             seen=shown.seen,
             candidates=[DecisionCandidateModel.from_candidate(one) for one in shown.candidates],
+            providers_answered=shown.answered,
         )
 
 

@@ -373,6 +373,7 @@ def _record_dispatch_terminal(report: StepReport, bus: EventBus, r: DispatchResu
             reason=StepReason(_FILED_CODES[r.action], {"name": name, "disk": r.disk or ""}),
             event_details={"dest": str(r.destination) if r.destination else "", "disk": r.disk or ""},
         )
+        report.reasons.extend(r.remarks())
     elif r.action in ("skipped", "superseded"):
         # A tunnel's medium a later choice outranks (K4b DESIGN § 2.8) is left unfiled, as a skip is.
         record(

@@ -51,6 +51,12 @@ Nothing is lost by it: it comes late, or shows nowhere.
 - The card of what a partly placed pack left in the staging comes about a minute late: the filing ends the pack's
   journey, and the files left get a new one from the arrivals watch, once their folder has been still for the settling
   time. Seen on dev, 2026-12-28.
+- The background the application fetches is written `landscape.jpg`, or `<Title>-landscape.jpg`, which Plex does not
+  read: it shows its own, or the `fanart` another tool wrote. Read on the server, 2026-12-30. Writing it as a
+  `fanart` changes a name read in `former_files.py`, `dispatch/real_images.py` and the media already filed.
+- A release that names its show before a special's number (`Show.S00E03…`) is given the provider's title of that
+  number, which may be another special's: its words, in the release's language, tell nothing for sure. At the
+  filing it then replaces the special of that title in the library, as the same one.
 - A binary frame sent on `/api/v1/events` would end the socket with a `KeyError` logged as a server error: the route
   reads text frames alone. The interface sends none. Read in the code, not reproduced.
 - A sheet left open is not redrawn when the retry of what a filed medium misses fails, or puts an image in place: only a

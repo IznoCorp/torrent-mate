@@ -65,7 +65,7 @@ export function identityRoutes(): MockRoute[] {
       if (!("folder" in medium)) return medium;
       return {
         kind: medium.kind, title: medium.title, year: medium.year ?? null, seen: medium.folder, candidates: medium.candidates,
-        folders: [{ path: medium.folder, disk: "disk1", files: filesOf(medium), standing: null }],
+        providersAnswered: true, folders: [{ path: medium.folder, disk: "disk1", files: filesOf(medium), standing: null }],
       };
     }),
     route("correctFolderIdentity", POST, "/library/identity", (request) => {

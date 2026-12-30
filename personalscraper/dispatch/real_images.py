@@ -31,7 +31,7 @@ from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filena
 from personalscraper.dispatch._transfer import list_tree_entries, remove_emptied_tree
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE, is_merge_landing, season_number_from_dir
-from personalscraper.scraper.episode_manager import episode_name_span
+from personalscraper.scraper.episode_manager import episode_name_span, may_be_another_special
 from personalscraper.scraper.held_images import (
     best_of,
     episode_images,
@@ -192,12 +192,21 @@ def _keep_episode_images(season_dir: Path, entries: list[Path], dest: Path, stay
         if video.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS or is_trailer_filename(video.name):
             continue
         span = episode_name_span(video.name)
-        theirs = [one for held in library for one in held.get(span, [])] if span is not None else []
+        theirs = [
+            one
+            for held in library
+            for one in (held.get(span, []) if span is not None else [])
+            if not may_be_another_special(video.name, _named_as_video(one, video.suffix))
+        ]
         if span is None or not theirs:
             continue
         stay.update(one for one in theirs if not _readable(one))
         held = {one: image_state(one, decode=True) for one in theirs if one not in stay}
-        ours = {one: judged(one) for one in staged.get(span, [])}
+        ours = {
+            one: judged(one)
+            for one in staged.get(span, [])
+            if not may_be_another_special(video.name, _named_as_video(one, video.suffix))
+        }
         spelled = {one.name.casefold(): one for one in ours}
         taken: set[Path] = set()
         kept = [one for one, state in held.items() if state in _KEPT]
@@ -386,8 +395,8 @@ def _place_of(image: Path, backup: Path, dest: Path) -> Path | None:
         dest: The show's library folder, merged.
 
     Returns:
-        Its former place, or beside the file its episode has now; ``None`` for the image of an episode's file that no
-        longer is, which goes with it.
+        Its former place, or beside the file its episode has now; ``None`` for the image of an episode no file of the
+        season is any more, which goes with it.
 
     Raises:
         OSError: A folder could not be listed.
@@ -398,14 +407,31 @@ def _place_of(image: Path, backup: Path, dest: Path) -> Path | None:
     season = dest / image.parent.relative_to(backup)
     if not season.is_dir():
         return None
-    for video in sorted(season.iterdir()):
-        if (
-            video.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
-            and not is_trailer_filename(video.name)
-            and episode_name_span(video.name) == span
-        ):
+    videos = [
+        video
+        for video in sorted(season.iterdir())
+        if video.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
+        and not is_trailer_filename(video.name)
+        and episode_name_span(video.name) == span
+    ]
+    for video in videos:
+        if not may_be_another_special(video.name, _named_as_video(image, video.suffix)):
             return video.with_name(f"{video.stem}-thumb{image.suffix}")
-    return None
+    # Of a special's number, and maybe of none of its files: AT A DOUBT AN IMAGE IS KEPT, under the name it had.
+    return season / image.name if videos else None
+
+
+def _named_as_video(image: Path, ending: str = ".mkv") -> str:
+    """The name an episode's image has in common with its video.
+
+    Args:
+        image: It.
+        ending: The extension of the video it is compared with; the same for two images.
+
+    Returns:
+        The name of the video it would be beside.
+    """
+    return f"{image.stem.removesuffix('-thumb')}{ending}"
 
 
 def _images_below(folder: Path) -> list[Path]:
@@ -484,4 +510,9 @@ def _shown_alike(image: Path, source: Path, dest: Path) -> list[Path]:
     span = episode_name_span(image.name)
     if season is None or span is None:
         return []
-    return [one for place in season_folders(dest, season) for one in episode_images(place, span)]
+    return [
+        one
+        for place in season_folders(dest, season)
+        for one in episode_images(place, span)
+        if not may_be_another_special(_named_as_video(image), _named_as_video(one))
+    ]

@@ -367,6 +367,55 @@ describe("the screen « Corriger » opens on a staged film", () => {
   });
 });
 
+// A FILED SHOW WHOSE FOLDER BEARS A WRONG YEAR: « the providers returned no candidate » was said while they had the
+// show, two years off, and while nobody had answered at all.
+describe("the screen « Corriger » opens on a filed medium", () => {
+  const FILED = "/disk/shows/City Hunter (1985)";
+  const target = { folder: FILED };
+
+  /**
+   * The screen, drawn on what the identity read answered.
+   *
+   * @param said What it said beside the folder.
+   * @returns Its text.
+   */
+  function drawnOn(said: { candidates: unknown[]; providersAnswered: boolean }): string {
+    held.param = FILED;
+    held.state = { resolveTarget: FILED, resolveCorrection: { folder: FILED, target } };
+    const client = new QueryClient();
+    client.setQueryData(identityQuery(target).queryKey, {
+      kind: "show", title: "City Hunter", year: 1985, seen: "s",
+      folders: [{ path: FILED, disk: "disk", files: [{ name: "tvshow.nfo", part: "sheet" }], standing: null }], ...said,
+    } as never);
+    return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(ResolutionScreen)))
+      .replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'");
+  }
+
+  const noneThere = () => i18next.t("screens.resolution.correctNoCandidates");
+  const unheard = () => i18next.t("screens.resolution.correctUnanswered");
+
+  it("shows the year of each candidate, whichever the folder's is", () => {
+    const text = drawnOn({ candidates: [{ ...candidate("Nicky Larson", 72877), year: 1987 }], providersAnswered: true });
+    expect(text).toContain("Nicky Larson");
+    expect(text).toContain("1987");
+    expect(text).not.toContain(noneThere());
+  });
+
+  it("says that the providers have none only when they were heard", () => {
+    expect(drawnOn({ candidates: [], providersAnswered: true })).toContain(noneThere());
+    const silent = drawnOn({ candidates: [], providersAnswered: false });
+    expect(silent).toContain(unheard());
+    expect(silent).not.toContain(noneThere());
+  });
+
+  it("claims nothing of the providers where only a decision is read", () => {
+    held.pending = [{ ...pendingDecision(), candidates: [] }];
+    held.state = { resolveTarget: RELEASE, resolveMedium: MEDIUM };
+    expect(screenText()).toContain(i18next.t("screens.resolution.noCandidates"));
+    expect(i18next.t("screens.resolution.noCandidates")).not.toContain("fournisseurs");
+  });
+});
+
 // The replay of 2026-12-29: reloaded, the correction of a medium no decision is recorded for said « Aucun média
 // identifié », showed no file and offered « Ce n'est pas un média » over a film of the library.
 describe("the correction screen opened by its address alone, on a library folder no decision names", () => {

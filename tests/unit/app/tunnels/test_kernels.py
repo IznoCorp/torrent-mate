@@ -42,7 +42,7 @@ from personalscraper.app.tunnels.model import (
     TunnelKind,
 )
 from personalscraper.app.tunnels.plex import PlexMatchRung
-from personalscraper.app.tunnels.remarks import remarks_of, trailer_remark_of
+from personalscraper.app.tunnels.remarks import keep_remarks, remarks_of, trailer_remark_of
 from personalscraper.app.tunnels.steps import PlacedKernel, PlacementChanged, RungSuperseded
 from personalscraper.app.tunnels.video_owners import videos_brought
 from personalscraper.conf.models.config import Config
@@ -870,6 +870,25 @@ def test_a_failed_scrape_is_refused(config: Config, monkeypatch: pytest.MonkeyPa
 
     with pytest.raises(RungRefused, match="TMDB down"):
         _kernels(config).scrape(_tunnel(), medium)
+
+
+def test_a_special_filed_beside_another_is_said_in_the_history_once(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The library holds two specials of one number: the journey says it, beside what its scrape said, once."""
+    medium = _folder(config, "002-TVSHOWS", "Silo (2023)")
+    tunnel = _tunnel()
+    unread = StepReason(StepReasonCode.SCRAPE_SEASON_UNREAD, {"season": 2})
+    keep_remarks(config.paths.data_dir, tunnel.id, medium.name, [unread])
+    beside = (("S00E02 - Opening.mkv", ("S00E02 - The Bride.mkv",)),)
+    _filing(monkeypatch, DispatchResult(source=medium, action="merged", disk="disk_a", specials_kept=beside))
+
+    _kernels(config).dispatch(tunnel, medium)
+    _kernels(config).dispatch(tunnel, medium)
+
+    [first, said] = remarks_of(config.paths.data_dir, tunnel.id)
+    assert (first.code, said.code) == (unread.code, StepReasonCode.DISPATCH_SPECIAL_KEPT)
+    assert (said.params["file"], said.params["files"]) == (beside[0][0], list(beside[0][1]))
 
 
 def test_a_scrape_awaiting_a_decision_is_refused(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:

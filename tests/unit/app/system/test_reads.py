@@ -1387,6 +1387,37 @@ def test_what_a_correction_moved_is_named_by_its_medium(config: Config, store: A
     ]
 
 
+def test_the_lines_of_one_act_on_one_medium_bear_its_key(config: Config, store: AppStore, clock: _Clock) -> None:
+    """One correction wrote 150 lines, and its return 300: the screen tells them as one act each."""
+    disk = config.disks[0].path
+    kept = disk / ".torrentmate-kept" / "6de553287a85-Friends (1994)"
+    other = disk / ".torrentmate-kept" / "aaaaaaaaaaaa-Friends (1994)"
+    now = disk / "series" / "Winter Harbour (2021)"
+    lines = [
+        ("move", now / "tvshow.nfo", f"{KEPT_DETAIL}{kept / 'tvshow.nfo'}"),
+        ("move", now / "Season 01" / "a.jpg", f"{KEPT_DETAIL}{kept / 'Season 01' / 'a.jpg'}"),
+        ("move", now / "poster.jpg", f"{KEPT_DETAIL}{other / 'poster.jpg'}"),
+        ("move", kept / "Season 01" / "a.jpg", f"{GIVEN_BACK_DETAIL}{now / 'Season 01' / 'b.jpg'}"),
+        ("delete", kept / ".replaced" / "Season 01" / "b.jpg", f"{EXCHANGED_DELETED_DETAIL}{now.name}"),
+        ("move", now / "Season 01" / "c.jpg", f"{EXCHANGED_DETAIL}{kept / 'Season 01' / 'c.jpg'}"),
+        ("move", now / "Season 01" / "S01E12 - x.mkv", "corrected: S01E12 - x.mkv -> S01E05 - y.mkv"),
+        ("move", now / "Season 02" / "S02E01 - x.nfo", "corrected: S02E01 - x.nfo -> S02E02 - y.nfo"),
+        ("move", now, f"renamed: {now.name} -> Winter Harbor (2021)"),
+        ("delete", now / "Season 02" / "S02E01 - x.mkv", "removed"),
+        ("delete", kept, "Delete quarantined medium: Friends (1994)"),
+        ("move", Path("/elsewhere/a/b/c.mkv"), "moved: c.mkv -> d.mkv"),
+    ]
+    for op, path, detail in lines:
+        record_destruction(config.app_db_path, op=op, path=path, actor="web:account-1", detail=detail)
+
+    keys = [row.act for row in reversed(_reads(config, store, clock).deletion_journal().rows)]
+
+    apart, back, renamed = keys[0], keys[3], keys[6]
+    assert len({apart, back, renamed, None}) == 4
+    assert keys == [apart, apart, keys[2], back, back, back, renamed, renamed, None, None, None, None]
+    assert keys[2] not in {None, apart}, "another correction of the folder is another act"
+
+
 def test_what_an_interrupted_filing_left_is_working_matter_even_on_a_disk(
     config: Config, store: AppStore, clock: _Clock
 ) -> None:

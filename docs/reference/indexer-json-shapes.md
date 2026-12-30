@@ -353,6 +353,7 @@ conforms to the `DecisionCandidate` model. Writers validate via
 | `score`       | float                | Confidence score (0.0–1.0) assigned by the matching engine.         |
 | `poster_url`  | str \| null          | Provider poster URL, or `null` when no poster is available.         |
 | `overview`    | str \| null          | Short plot summary, or `null` when the provider did not return one. |
+| `held`        | bool                 | `true` when the library held it at filing; left out otherwise.      |
 
 Notes:
 

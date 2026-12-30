@@ -52,6 +52,7 @@ class DecisionCandidateModel(ContractModel):
         without_poster: True where the provider has no poster.
         overview: Its overview, where the provider gives one.
         poster: Its own poster's address, or ``None``.
+        held: True where the library held it when the question was filed.
     """
 
     title: str
@@ -62,6 +63,7 @@ class DecisionCandidateModel(ContractModel):
     without_poster: bool | None = None
     overview: str | None = None
     poster: str | None
+    held: bool | None = None
 
     @classmethod
     def from_candidate(cls, candidate: DecisionCandidate) -> DecisionCandidateModel:
@@ -71,7 +73,7 @@ class DecisionCandidateModel(ContractModel):
             candidate: The scraper's candidate.
 
         Returns:
-            The body; ``withoutPoster`` and ``overview`` left out where they say nothing.
+            The body; ``withoutPoster``, ``overview`` and ``held`` left out where they say nothing.
         """
         values: dict[str, Any] = {
             "title": candidate.title,
@@ -85,6 +87,8 @@ class DecisionCandidateModel(ContractModel):
             values["without_poster"] = True
         if candidate.overview is not None:
             values["overview"] = candidate.overview
+        if candidate.held:
+            values["held"] = True
         return cls(**values)
 
 

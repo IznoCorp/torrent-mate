@@ -26,6 +26,7 @@ from personalscraper.dispatch.real_images import (
     restore_real_images,
     settle_image_backup,
 )
+from personalscraper.dispatch.specials import goes_with, replaced_by, videos_of
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.logger import get_logger
@@ -364,6 +365,9 @@ def purge_episode_conflicts(
     covers (row 645): a double episode ``S01E01E02`` or a season pack ``S02E01-E10`` met by a
     single ``S01E01`` stays, or its other episodes would be in no copy once the backup is cleared.
 
+    For season 0 the number is not the key: a special is moved only when a staged one that is filed says the same words
+    (:mod:`personalscraper.dispatch.specials`), and what lies beside it only with it.
+
     On rsync failure ``restore_merge_backup`` puts the moved files
     back, restoring the previous state.
 
@@ -428,7 +432,9 @@ def purge_episode_conflicts(
             if (s, e) in keys:
                 src_filenames_for_keys.setdefault((s, e), set()).add(f.name)
 
-        for f in dest_season.iterdir():
+        filed = list(dest_season.iterdir())
+        staged_videos = videos_of(f for f in src_season.iterdir() if not is_unplaced(f.relative_to(source), leave))
+        for f in filed:
             if not f.is_file():
                 continue
             if is_merge_landing(f):
@@ -446,6 +452,12 @@ def purge_episode_conflicts(
             if f.name in src_filenames_for_keys.get((s, e), set()):
                 # Same filename → rsync will overwrite normally.
                 continue
+            if s == 0:
+                # A special goes only for one of the same words, and what lies beside it with it.
+                its_video = goes_with(f.name, videos_of(filed))
+                if its_video is None or not replaced_by(its_video, staged_videos):
+                    log.info("merge_special_kept", show=dest.name, season=season_dir_name, kept=f.name)
+                    continue
             covered = _covered_episodes(f.name)
             if covered is None or not set(covered) <= src_covered:
                 # The file also holds episodes the staged show does not bring, or may (its coverage is

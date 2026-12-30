@@ -140,6 +140,8 @@ class StepReasonCode(StrEnum):
     SCRAPE_EPISODE_NFO_FAILED = "step.scrape.episode_nfo_failed"  # name, part, season, episode, errorClass
     SCRAPE_EPISODE_NFO_UNREADABLE = "step.scrape.episode_nfo_unreadable"  # name, season, episode, errorClass: kept
     SCRAPE_EPISODE_EXISTS = "step.scrape.episode_exists"  # name, file, destination
+    # One number, other words: each stays under its own name, whatever would have replaced an ordinary episode.
+    SCRAPE_SPECIAL_KEPT = "step.scrape.special_kept"  # name, file, files: list, those of its number it is kept beside
     SCRAPE_EPISODES_NOT_RENAMED = "step.scrape.episodes_not_renamed"  # name, count
     SCRAPE_EPISODES_UNMATCHED = "step.scrape.episodes_unmatched"  # name, files: list
     SCRAPE_EPISODE_COVERAGE_UNKNOWN = "step.scrape.episode_coverage_unknown"  # name, files: list, kept as named
@@ -194,6 +196,7 @@ class StepReasonCode(StrEnum):
 
     DISPATCH_MOVED = "step.dispatch.moved"  # name, disk
     DISPATCH_MERGED = "step.dispatch.merged"  # name, disk
+    DISPATCH_SPECIAL_KEPT = "step.dispatch.special_kept"  # name, file, files: list, as SCRAPE_SPECIAL_KEPT
     DISPATCH_REPLACED = "step.dispatch.replaced"  # name, disk
     DISPATCH_NO_CATEGORY = "step.dispatch.no_category"  # name
     DISPATCH_ILLEGAL_NAMES = "step.dispatch.illegal_names"  # name
@@ -289,6 +292,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.SCRAPE_EPISODE_NFO_FAILED,
         StepReasonCode.SCRAPE_EPISODE_NFO_UNREADABLE,
         StepReasonCode.SCRAPE_EPISODE_EXISTS,
+        StepReasonCode.SCRAPE_SPECIAL_KEPT,
         StepReasonCode.SCRAPE_EPISODES_NOT_RENAMED,
         StepReasonCode.SCRAPE_EPISODES_UNMATCHED,
         StepReasonCode.SCRAPE_EPISODE_COVERAGE_UNKNOWN,
@@ -311,6 +315,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.VERIFY_AUDIO_MISSING,
         StepReasonCode.TRAILERS_STATE_LOCKED,
         StepReasonCode.TRAILERS_STATE_WRITE_FAILED,
+        StepReasonCode.DISPATCH_SPECIAL_KEPT,
         StepReasonCode.DISPATCH_NO_CATEGORY,
         StepReasonCode.DISPATCH_ILLEGAL_NAMES,
         StepReasonCode.DISPATCH_DISK_FULL,

@@ -18,6 +18,7 @@ from typing import Any, Final
 
 from personalscraper.api.metadata._tmdb_parsers import is_placeholder_episode_title
 from personalscraper.core.media_types import SUBTITLE_EXTENSIONS
+from personalscraper.core.path_forms import fold_text
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns, is_merge_landing
 from personalscraper.scraper._subtitle_episodes import same_episodes
@@ -401,10 +402,96 @@ def create_season_dirs(
 
 
 #: A special filed under words of its own: ``S00E03 - Opening``, the numbers first. A release names its show first.
-_OWN_SPECIAL_RE: Final = re.compile(r"^[Ss]0{1,2}[Ee]\d{1,4}(?:-[Ee]?\d{1,4})?\s*-\s*(\S.*)$")
+#: The numbers are read whole, several of them or a span: « S00E01-02 » has no title.
+_OWN_SPECIAL_RE: Final = re.compile(r"^[Ss]0{1,2}[Ee]\d{1,4}(?:-?[Ee]\d{1,4}|-\d{1,4}(?=\s*(?:-|$)))*+\s*-\s*(\S.*)$")
 
 #: A title that is the episode's number again, shortened (« Ep 1 »), which says nothing of it.
 _NUMBER_ALONE_RE: Final = re.compile(r"ep?\.?\s*0*(\d+)", re.IGNORECASE)
+
+
+def _words_of_special(name: str, episode: int) -> str | None:
+    """What a special's name says after its number.
+
+    Args:
+        name: The file's name.
+        episode: Its first number.
+
+    Returns:
+        Its words; ``None`` for a name with no title but its number, or a release's name.
+    """
+    named = _OWN_SPECIAL_RE.match(unicodedata.normalize("NFC", Path(name).stem))
+    if named is None or is_placeholder_episode_title(named[1], episode):
+        return None
+    if (number := _NUMBER_ALONE_RE.fullmatch(named[1].strip())) and int(number[1]) == episode:
+        return None
+    return named[1].strip()
+
+
+def _one_spelling(words: str) -> str:
+    """The form two titles are compared in: no space, no accent, no case, no punctuation.
+
+    Args:
+        words: A title.
+
+    Returns:
+        It; its folded text when it is all in another script, of which nothing would be left.
+    """
+    return "".join(media_processor(words).split()) or fold_text(words)
+
+
+def may_be_another_special(one: str, other: str) -> bool:
+    """Whether two files of one number may be two different specials: neither may then be taken for a copy.
+
+    NOBODY NUMBERS THE SPECIALS ALIKE: for season 0 one number is not one episode. Every step that replaces a video, or
+    removes one as a copy, asks this first. ONE NAME IS ONE FILE, whatever it says: that is answered before the words.
+    Two names are copies only when both say the same words; one that says none is a doubt, and a doubt never deletes a
+    video. An ordinary episode is its number.
+
+    Args:
+        one: A file's name.
+        other: Another's, of the same number.
+
+    Returns:
+        ``True`` when either is a special and the words of both are not known to be the same.
+    """
+    if fold_text(one) == fold_text(other):
+        return False
+    numbers = [_extract_season_episode(name) for name in (one, other)]
+    if all(season != 0 for season, _ in numbers):
+        return False
+    said = [_words_of_special(name, episode or 0) for name, (_, episode) in zip((one, other), numbers, strict=True)]
+    return said[0] is None or said[1] is None or _one_spelling(said[0]) != _one_spelling(said[1])
+
+
+def is_untitled_special(name: str) -> bool:
+    """Whether a file is a special whose name says no words: two of that one name may still be two specials.
+
+    Asked where both files can stay: at the filing, a folder holds one file of a name.
+
+    Args:
+        name: The file's name.
+
+    Returns:
+        Whether it is.
+    """
+    season, episode = _extract_season_episode(name)
+    return season == 0 and _words_of_special(name, episode or 0) is None
+
+
+def bears_title(name: str, title: str) -> bool:
+    """Whether a special's name, or that of a file of several episodes, says a title and nothing else.
+
+    Args:
+        name: The file's name.
+        title: The title.
+
+    Returns:
+        Whether it does; ``False`` for any other name, whose words are never kept.
+    """
+    span = _extract_season_episode_range(Path(name).stem)
+    season, episode = _extract_season_episode(name)
+    words = span[3] if span is not None else _words_of_special(name, episode or 0) if season == 0 else None
+    return bool(words) and bool(title) and _one_spelling(words or "") == _one_spelling(title)
 
 
 def own_special_title(name: str, episode: int, listed: str | None) -> str | None:
@@ -422,13 +509,52 @@ def own_special_title(name: str, episode: int, listed: str | None) -> str | None
     Returns:
         Its own words; ``None`` for a name with no title but its number, a release's name, or the title listed.
     """
-    named = _OWN_SPECIAL_RE.match(unicodedata.normalize("NFC", Path(name).stem))
-    if named is None or is_placeholder_episode_title(named[1], episode):
+    words = _words_of_special(name, episode)
+    return None if words is None or _one_spelling(words) == _one_spelling(listed or "") else words
+
+
+def _own_special(
+    video: Path, season: int, episode: int, listed: str | None, titled_for_another: Collection[Path]
+) -> str | None:
+    """The words a file keeps, a special of its own, said in the log.
+
+    Args:
+        video: The file.
+        season: Its season.
+        episode: Its first number.
+        listed: The title the provider gives that number.
+        titled_for_another: The specials whose words are not their own (:func:`match_episode_files`).
+
+    Returns:
+        Them; ``None`` for an ordinary episode, or one that takes the title listed.
+    """
+    if season != 0 or (listed and video in titled_for_another):
         return None
-    if (number := _NUMBER_ALONE_RE.fullmatch(named[1].strip())) and int(number[1]) == episode:
-        return None
-    words, title = ("".join(media_processor(one).split()) for one in (named[1], listed or ""))
-    return None if words == title else named[1].strip()
+    own = own_special_title(video.name, episode, listed)
+    if own is not None:
+        log.warning("special_keeps_its_words", filename=video.name, listed=listed)
+    return own
+
+
+def _kept_under_its_words(episode: int, words: str, episode_range: dict[str, Any]) -> dict[str, Any]:
+    """The match of a special kept under its own words: nothing of the one listed is written beside it.
+
+    Args:
+        episode: Its first number.
+        words: Its words.
+        episode_range: Its last number when it covers several (``episode_end``).
+
+    Returns:
+        The entry of :func:`match_episode_files`.
+    """
+    return {
+        "season": 0,
+        "episode": episode,
+        "api_title": words,
+        "still_path": "",
+        "fallback": True,
+        **episode_range,
+    }
 
 
 def match_episode_files(
@@ -439,10 +565,12 @@ def match_episode_files(
     season_pack_markers: list[str] | None = None,
     provider_seasons: set[int] | None = None,
     coverage_unknown: list[Path] | None = None,
+    titled_for_another: Collection[Path] = (),
 ) -> dict[Path, dict[str, Any]]:
     """Match video files to API episode data by season/episode numbers.
 
-    Resolves each file in three cascading passes:
+    A special whose own name says something else than the provider's title keeps its words
+    (:func:`own_special_title`). Every other file is resolved in three cascading passes:
 
     1. **Direct match** — the ``(season, episode)`` parsed from the filename
        exists in ``api_episodes``. Uses the provider title and still_path.
@@ -496,12 +624,14 @@ def match_episode_files(
             ``api_episodes`` count as known (legacy behavior).
         coverage_unknown: When given, receives every file left out because what its name covers is
             unknown (:func:`episode_name_span`): renaming it would name its first episode alone.
+        titled_for_another: The specials the application itself named, after the medium their folder was first taken
+            for: their words are that one's, and are not kept.
 
     Returns:
         Dict mapping video path to match info:
         {path: {"season": int, "episode": int, "api_title": str,
                 "still_path": str, "fallback": bool, "title_fallback": bool}}.
-        ``fallback=True`` signals synthetic data (no provider record) —
+        ``fallback=True`` signals synthetic data (no provider record), or a special kept under its own words —
         downstream NFO generation should skip these entries.
         ``title_fallback=True`` signals a provider title not in the client's language
         (see :func:`kept_filed_title`). Files
@@ -526,11 +656,18 @@ def match_episode_files(
         if already_range is not None:
             r_season, r_start, r_end, r_title = already_range
             r_info = api_episodes.get((r_season, r_start), {})
+            own = _own_special(video_path, r_season, r_start, r_info.get("title"), titled_for_another)
+            if own is not None:
+                matched[video_path] = _kept_under_its_words(r_start, own, {"episode_end": r_end})
+                continue
             matched[video_path] = {
                 "season": r_season,
                 "episode": r_start,
                 "episode_end": r_end,
-                "api_title": r_title or r_info.get("title") or f"Saison {r_season}",
+                "api_title": (r_info.get("title") if video_path in titled_for_another else None)
+                or r_title
+                or r_info.get("title")
+                or f"Saison {r_season}",
                 "still_path": r_info.get("still_path", ""),
                 "fallback": False,
                 "is_season_pack": True,
@@ -566,8 +703,16 @@ def match_episode_files(
             continue
         episode_range: dict[str, Any] = {"episode_end": span[2]} if span[2] != episode else {}
 
-        # Pass 1: direct API match.
         key = (season, episode)
+        # A special is matched by its words too: its number alone would give it another one's name, sheet and image.
+        # One no provider lists stays where it is (Pass 3), unless a name was to be made up for it.
+        if season == 0 and (key in api_episodes or allow_synthetic_rename):
+            own = _own_special(video_path, season, episode, api_episodes.get(key, {}).get("title"), titled_for_another)
+            if own is not None:
+                matched[video_path] = _kept_under_its_words(episode, own, episode_range)
+                continue
+
+        # Pass 1: direct API match.
         if key in api_episodes:
             ep_info = api_episodes[key]
             matched[video_path] = {

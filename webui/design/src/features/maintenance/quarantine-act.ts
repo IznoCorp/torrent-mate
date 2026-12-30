@@ -165,12 +165,16 @@ async function giveBack(entry: QuarantinedEntry, control?: Element | null): Prom
       if (answer === HELD || answer === undefined) return;
       if (answer.act !== null) return sayQueued("return_quarantined", title, answer.act);
       const { back } = answer;
-      // TWO REASONS, TWO SENTENCES: a file its disk refused is not one the correction holds back.
+      // A REASON, A SENTENCE: a file its disk refused is not one the correction holds back.
       const stuck = answer.kept.filter(({ reason }) => reason === "not_moved").length;
-      const naming = answer.kept.length - stuck;
+      const gone = answer.kept.filter(({ reason }) => reason === "episode_gone").length;
+      const unsure = answer.kept.filter(({ reason }) => reason === "episode_unsure").length;
+      const naming = answer.kept.length - stuck - gone - unsure;
       toast?.show({ message: [
         back.length === 0 ? say("returnedNone", { title }) : say("returned", { count: back.length, title }),
         ...(stuck === 0 ? [] : [say("notMoved", { count: stuck })]),
+        ...(gone === 0 ? [] : [say("episodeGone", { count: gone })]),
+        ...(unsure === 0 ? [] : [say("episodeUnsure", { count: unsure })]),
         ...(naming === 0 ? [] : [say("stillKept", { count: naming })]),
       ].join(" ") });
     } catch (failure) {
