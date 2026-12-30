@@ -1553,6 +1553,8 @@
       "runSorted_other": "{{count}} shelved",
       "runBlocked_one": "{{count}} blocked",
       "runBlocked_other": "{{count}} blocked",
+      "followsEnded_one": "{{count}} completed follow removed",
+      "followsEnded_other": "{{count}} completed follows removed",
       "runNothing": "nothing new",
       "runNothingOwned_one": "nothing new, {{count}} already owned",
       "runNothingOwned_other": "nothing new, {{count}} already owned",
@@ -1843,6 +1845,8 @@
         "skipped_owned": "already owned",
         "skipped_dup": "duplicates",
         "skipped_partial": "shows not read in full",
+        "skipped_set_aside": "episodes you set aside",
+        "follows_ended": "completed follows removed",
         "resurrected": "resumed",
         "closed_owned": "closed, already owned",
         "ownership_unknown": "left untouched, library unreadable",
@@ -5914,7 +5918,11 @@
     "acquisition": {
       "arrived": {
         "title": "Filed in the library",
-        "body": "{{title}} is available."
+        "body": "{{title}} is available.",
+        "follows_ended": {
+          "title": "Follows completed",
+          "body": "Complete in your library, removed from your follows: {{count}}."
+        }
       },
       "to_handle": {
         "title": "To handle",
@@ -6031,7 +6039,7 @@
       "acquisition": {
         "arrived": {
           "label": "Filed in the library",
-          "description": "A followed movie or episode is filed in the library."
+          "description": "A followed movie or episode is filed in the library. Also says, once for all of them, when completed follows are removed."
         },
         "to_handle": {
           "label": "To handle",

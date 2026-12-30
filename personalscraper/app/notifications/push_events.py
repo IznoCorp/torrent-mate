@@ -21,6 +21,8 @@
 - ``ItemDispatched`` of a filing that added media to the library → ``acquisition.arrived``, once for each medium
   per run (the event's correlation id: a pipeline run, a standalone step, a tunnel's rung) across the processes
   that share a :class:`~.push_memory.PushMemory`;
+- the follows a detection ended have no event of their own: the worker hands them to
+  :meth:`PushRelay.push_follows_ended`, as ``acquisition.arrived.follows_ended``, one push an account and a run;
 - ``ServiceStateChanged`` to ``offline`` → ``system.supervisor_down`` for the supervisor, else
   ``system.service_down`` (``.key_refused`` for a dependency that refuses the key it is given), once until the
   component answers again. A component and the breaker of its name are
@@ -49,8 +51,10 @@ their own that holds what they said (an obligation, an arrival, a tracker).
 from __future__ import annotations
 
 import time
+from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from typing import TYPE_CHECKING, Final, Protocol
 from urllib.parse import quote
 from weakref import WeakKeyDictionary, ref
@@ -81,6 +85,7 @@ from personalscraper.logger import get_logger
 from personalscraper.pipeline_events import StepErrored
 
 if TYPE_CHECKING:
+    from personalscraper.acquire.detect import DetectAction
     from personalscraper.acquire.domain import BreachCause
     from personalscraper.app.accounts.model import Account
     from personalscraper.app.notifications.push_memory import PushMemory
@@ -120,6 +125,7 @@ _SERVICE_DOWN: Final = "system.service_down"
 _KEY_REFUSED: Final = "system.service_down.key_refused"
 _SUPERVISOR_DOWN: Final = "system.supervisor_down"
 _ARRIVED: Final = "acquisition.arrived"
+_FOLLOWS_ENDED: Final = "acquisition.arrived.follows_ended"
 _TO_HANDLE: Final = "acquisition.to_handle"
 _TO_HANDLE_SEVERAL: Final = "acquisition.to_handle.several"
 
@@ -156,6 +162,9 @@ _TRACKERS_LINK: Final = "/trackers?list=trackers"
 
 #: Where a system push lands.
 _SYSTEM_LINK: Final = "/system"
+
+#: Where the follows lie, for an account that cannot open a run.
+_FOLLOWS_LINK: Final = "/acquisition?tab=follows"
 
 #: Where what waits for a person lands: « À traiter ».
 _TO_HANDLE_LINK: Final = "/acquisition?tab=todo"
@@ -329,6 +338,18 @@ def _no_title(info_hash: str, dispatched_path: str | None) -> None:
         dispatched_path: Unused.
     """
     return None
+
+
+def _counted(count: int) -> Mapping[str, str | float | None]:
+    """The parameters of a push that says how many.
+
+    Args:
+        count: How many.
+
+    Returns:
+        Them.
+    """
+    return {"count": count}
 
 
 def _nobody(media_ref: MediaRef | None, kind: str | None) -> Collection[str]:
@@ -657,6 +678,31 @@ class PushRelay:
                 memory.remember(key, True, UNTIL_REARMED_S)
 
         self._relay(_RUN_FAILED, _JOB_FAILED, lambda: {"job": job}, _SYSTEM_LINK, object_key=job, settled=settled)
+
+    def push_follows_ended(self, run_uid: str, follows: Sequence[DetectAction]) -> None:
+        """Push ``acquisition.arrived.follows_ended``: the follows a detection ended, one notice an account.
+
+        ONE FOR ALL OF THEM: a first detection ends nine at once. Each account is told of its own (§17): those it
+        asked for, or every one when it reads every acquisition. The tap opens the run that names them.
+
+        Args:
+            run_uid: The detection's run.
+            follows: The decisions that ended a follow.
+        """
+        readers = {account.id for account in self._accounts.holding(Right.SYSTEM_VIEW)}
+        all_of_them = {account.id for account in self._accounts.holding(Right.ACQUISITION_SEE_OTHERS)}
+        told = Counter(
+            account_id for one in follows for account_id in {*all_of_them, *self._asked_by(one.media_ref, one.kind)}
+        )
+        for account_id, count in sorted(told.items()):
+            self._relay(
+                _ARRIVED,
+                _FOLLOWS_ENDED,
+                partial(_counted, count),
+                f"/run/{quote(run_uid, safe='')}" if account_id in readers else _FOLLOWS_LINK,
+                object_key=run_uid,
+                only=partial(frozenset, (account_id,)),
+            )
 
     def push_to_handle(self, account_id: str, items: Sequence[WaitingItem], settled: Callable[[bool], None]) -> None:
         """Push one account what waits for it in « À traiter »: the item by its name, or how many there are.

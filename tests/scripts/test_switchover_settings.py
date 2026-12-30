@@ -11,7 +11,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -23,7 +23,9 @@ from personalscraper.conf import ids as CID
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 _SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "switchover_settings.py"
-_TODAY = datetime.now(ZoneInfo("Europe/Paris")).date().isoformat()
+#: The day of the switchover, as these tests set the script's clock: a run that crosses midnight changes nothing.
+_NOW = datetime(2027, 1, 4, 10, 0, tzinfo=ZoneInfo("Europe/Paris"))
+_TODAY = _NOW.date().isoformat()
 
 _STAGING_TRACKER = """{
   // the preprod's own words
@@ -164,7 +166,28 @@ def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Machine:
     spec.loader.exec_module(module)
     monkeypatch.setenv("PERSONALSCRAPER_ENV", "prod")
     _pm2(monkeypatch, {})
+    _clock(monkeypatch, module, _NOW)
     return Machine(tmp_path, module)
+
+
+def _clock(monkeypatch: pytest.MonkeyPatch, module: ModuleType, now: datetime) -> None:
+    """Set the script's clock.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+        module: The script.
+        now: The instant it reads.
+    """
+
+    class _Set(datetime):
+        """A clock that stands still."""
+
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:  # type: ignore[override]
+            """Answer the instant, in the zone asked."""
+            return now.astimezone(tz)
+
+    monkeypatch.setattr(module, "datetime", _Set)
 
 
 def _pm2(monkeypatch: pytest.MonkeyPatch, apps: dict[str, str]) -> None:
@@ -267,6 +290,19 @@ def test_apply_is_refused_outside_the_day(
     assert machine.run(*arguments) == 1
     assert "REFUSED" in capsys.readouterr().err
     assert machine.written() == before
+
+
+def test_past_midnight_yesterday_s_date_is_refused_and_the_new_one_written(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The day is Paris's: refused whole a second after midnight, the refusal naming the date to give."""
+    midnight = _NOW.replace(hour=0) + timedelta(days=1)
+    _clock(monkeypatch, machine.module, midnight.astimezone(ZoneInfo("UTC")))
+    before = machine.written()
+    assert machine.run("--apply", "--day", _TODAY) == 1
+    assert "2027-01-05" in capsys.readouterr().err
+    assert machine.written() == before
+    assert machine.run("--apply", "--day", "2027-01-05") == 0
 
 
 def test_settings_that_do_not_load_are_never_written(machine: Machine) -> None:

@@ -19,7 +19,7 @@ from typing import Any, Final
 from personalscraper.acquire import migrations as acquire_migrations
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES
 from personalscraper.app.acquisition.follow_repository import legacy_settings
-from personalscraper.app.reprise.payloads import series
+from personalscraper.app.reprise.payloads import carried_search_date, series
 from personalscraper.app.reprise.plan import Titles, check_environment, filed_folders, owned
 from personalscraper.app.reprise.source import Row, V0Data, read_source
 from personalscraper.app.reprise.target import StorePaths, V1Stores, open_target, read_ref, tried_hashes
@@ -43,7 +43,6 @@ _FOLLOW_COLUMNS: Final = (
 _ASK_COLUMNS: Final = (
     "status",
     "enqueued_at",
-    "last_search_at",
     "attempts",
     "grabbed_hash",
     "last_search_outcome",
@@ -282,7 +281,11 @@ def _asks(source: V0Data, target: V1Stores, paths: StorePaths, where: Mapping[in
         for row in source.wanted
         if row["status"] not in OPEN_WANTED_STATUSES | {"abandoned"} and row["followed_id"] is not None
     ]
-    unchanged = (all(row[name] == ask[name] for name in _ASK_COLUMNS) for row in live if (ask := standing(row)))
+    unchanged = (
+        carried_search_date(row) == ask["last_search_at"] and all(row[name] == ask[name] for name in _ASK_COLUMNS)
+        for row in live
+        if (ask := standing(row))
+    )
     tried = (
         tried_hashes(row["tried_hashes_json"]) <= tried_hashes(ask["tried_hashes_json"])
         for row in source.wanted
