@@ -11,7 +11,9 @@ from pathlib import Path
 
 import pytest
 
+from personalscraper.acquire.domain import WantedItem
 from personalscraper.app.acquisition.model import AcquisitionKey
+from personalscraper.app.tunnels.facts import AcquireFacts
 from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.on_its_way import NOTHING_COMING, OnItsWay
 from tests.unit.app.acquisition.follow_world import ALICE, NOW, FollowWorld, actor
@@ -174,6 +176,86 @@ def test_a_show_whose_pass_still_searches_says_what_already_comes(tmp_path: Path
         assert [one.status for one in world.follows.read_follows(actor(ALICE))] == ["verifying"]
         _ask(world, "grabbed")
         assert [one.status for one in world.follows.read_follows(actor(ALICE))] == ["acquiring"]
+    finally:
+        world.close()
+
+
+def test_a_film_added_by_hand_says_one_thing_on_the_follows_and_in_the_queue(tmp_path: Path) -> None:
+    """Its journey under way: « acquiring » with no next search, and no card of its waiting request beside its own."""
+    world = FollowWorld(tmp_path)
+    try:
+        film = AcquisitionKey.parse("tmdb:10001")
+        world.follows.create(actor(ALICE), film, title="Nebula", kind="movie", year=2026)
+        world.settle_all()
+        world.store.wanted.add(
+            WantedItem(media_ref=film.ref(), kind="movie", status="pending", enqueued_at=NOW, followed_id=1)
+        )
+        cards = AcquireFacts(
+            open_store=world.open_store,
+            name_of=lambda account: (str(account), False),
+            owner=lambda: ALICE,
+            on_its_way=world.on_its_way,
+        )
+        assert len(cards.open_acquisitions()) == 1
+        journey = Tunnel(id=TunnelId("t"), created_at=NOW, updated_at=NOW, info_hash=HASH, media_key=film.wire)
+        world.app_store.tunnels.save(journey)
+        (follow,) = world.follows.read_follows(actor(ALICE))
+        assert (follow.status, follow.next_search_at) == ("acquiring", None)
+        assert cards.open_acquisitions() == []
+        journey.done(NOW)
+        world.app_store.tunnels.save(journey)
+        assert [one.status for one in world.follows.read_follows(actor(ALICE))] == ["unverified"]
+        assert len(cards.open_acquisitions()) == 1
+    finally:
+        world.close()
+
+
+@pytest.mark.parametrize("carried", [(), ((3, 1), (3, 2))], ids=["whole", "its episodes named"])
+def test_a_season_added_by_hand_says_one_thing_on_the_follows_and_in_the_queue(
+    tmp_path: Path, carried: tuple[tuple[int, int], ...]
+) -> None:
+    """Asked whole, every aired episode of it brought by hand: no next search and no second card, sorted or not."""
+    world = FollowWorld(tmp_path)
+    try:
+        show = AcquisitionKey.parse("tvdb:81189")
+        world.follows.create(actor(ALICE), show, title="Breaking Bad", kind="show", year=2008)
+        world.settle_all()
+        world.aired(1, [(3, 1, "2020-01-01"), (3, 2, "2020-01-08")])
+        world.store.wanted.add(
+            WantedItem(
+                media_ref=show.ref(),
+                kind="season",
+                status="pending",
+                enqueued_at=NOW,
+                followed_id=1,
+                season=3,
+                last_search_at=NOW - 3_600,
+            )
+        )
+        cards = AcquireFacts(
+            open_store=world.open_store,
+            name_of=lambda account: (str(account), False),
+            owner=lambda: ALICE,
+            open_ownership=lambda: world.ownership,
+            on_its_way=world.on_its_way,
+        )
+        journey = Tunnel(
+            id=TunnelId("t"),
+            created_at=NOW,
+            updated_at=NOW,
+            info_hash=HASH,
+            media_key=show.wire,
+            season=3,
+            carried=carried,
+        )
+        world.app_store.tunnels.save(journey)
+        (follow,) = world.follows.read_follows(actor(ALICE))
+        assert (follow.next_search_at, cards.open_acquisitions()) == (None, [])
+        journey.done(NOW)
+        world.app_store.tunnels.save(journey)
+        (follow,) = world.follows.read_follows(actor(ALICE))
+        assert follow.next_search_at is not None
+        assert len(cards.open_acquisitions()) == 1
     finally:
         world.close()
 

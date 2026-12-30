@@ -315,6 +315,7 @@ def _finish_app_context(
         build_tracker_health,
         fail_open,
     )
+    from personalscraper.app.tunnels.on_its_way import OnItsWay  # noqa: PLC0415 — same
 
     films = ProviderOtherFilm(provider_registry)
     series = ProviderOtherSeries(provider_registry)
@@ -346,6 +347,10 @@ def _finish_app_context(
         film_length=ProviderFilmLength(provider_registry),
         # An episode or a season's pack alone, too light for the length of its episodes, is too.
         show_length=ProviderShowLength(provider_registry),
+        # What comes already, a torrent added by hand included, is neither asked, searched nor taken again.
+        on_its_way=None
+        if config.acquire.db_path is None
+        else OnItsWay(app_db=config.app_db_path, acquire_db=config.acquire.db_path),
     )
 
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
@@ -1129,6 +1134,7 @@ def _build_tunnel_services(
         searches_under_way,
     )
     from personalscraper.app.tunnels.film_ending import FilmJourneys, FollowEnding  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.on_its_way import OnItsWay  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.plex import (  # noqa: PLC0415 — idem
         held_key,
         held_keys,
@@ -1203,6 +1209,7 @@ def _build_tunnel_services(
                 queued_follows=lambda: queued_follow_passes(app_store.runs),
                 searches=lambda: searches_under_way(app_store.runs),
                 titles=titles,
+                on_its_way=OnItsWay(app_db=config.app_db_path, acquire_db=acquire_db),
             ),
             WatchedDownloads(client, lambda: build_acquire_store(config.acquire))
             if client is not None

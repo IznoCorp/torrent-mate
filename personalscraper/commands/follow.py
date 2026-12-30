@@ -319,6 +319,7 @@ def follow_detect(
                 config=config,
                 journeys=FilmJourneys(config.app_db_path),
                 ended_shows=EndedShows.for_environment(config, settings),
+                on_its_way=acquire.on_its_way,
             )
             result = service.run(
                 series=series,

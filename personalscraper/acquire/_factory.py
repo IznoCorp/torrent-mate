@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.arriving import ReadsArriving
     from personalscraper.acquire.domain import WantedItem
     from personalscraper.acquire.service import AcquisitionService
     from personalscraper.acquire.store import ConcreteAcquireStore
@@ -291,6 +292,7 @@ def build_acquire_context(
     film_length: Callable[[MediaRef], int | None] | None = None,
     namesake_shows: Callable[[MediaRef, Sequence[str | None], int], tuple[int | None, ...] | None] | None = None,
     show_length: Callable[[MediaRef, int], SeasonLength | None] | None = None,
+    on_its_way: ReadsArriving | None = None,
 ) -> AcquireContext:
     """Build the AcquireContext at the composition-root boundary.
 
@@ -360,6 +362,8 @@ def build_acquire_context(
         show_length: Reads how long the episodes of a followed show's season last, given to the grab's resolvers and
             kept on the context for the search pass's
             (:class:`~personalscraper.acquire.show_length.ProviderShowLength`). ``None`` knows none.
+        on_its_way: Reads what comes to the library already (``app/tunnels/on_its_way.py``), given to the grab and
+            kept on the context for the search and the detection. ``None`` where no journey is known.
 
     Returns:
         A populated :class:`AcquireContext` with ``tracker_registry`` set, a
@@ -454,6 +458,7 @@ def build_acquire_context(
             event_bus=event_bus,
             config=config,
             ownership=ownership,
+            on_its_way=on_its_way,
         )
         grab = GrabCore(service=service, orchestrator=orchestrator)
 
@@ -519,6 +524,7 @@ def build_acquire_context(
         film_length=film_length,
         namesake_shows=namesake_shows,
         show_length=show_length,
+        on_its_way=on_its_way,
     )
 
 
@@ -581,6 +587,7 @@ def build_search_service(
         event_bus=event_bus,
         config=config,
         ownership=acquire.ownership,
+        on_its_way=acquire.on_its_way,
     )
 
 
