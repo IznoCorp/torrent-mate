@@ -3226,7 +3226,7 @@
           "stopped": "A correction of this file stopped in the middle: under “Recent corrections”, undo it, or close it when it no longer can be.",
           "other_medium": "The sheet (NFO) of this show's folder names another show: nothing is written there.",
           "name_too_long": "The new name is too long for a disk.",
-          "number_unreadable": "A number of 1000 or more is not read back from a file name."
+          "number_unreadable": "A number of 10000 or more is not read back from a file name."
         },
         "left_one": "Keeps its name, since nothing says it goes with this video: {{names}}.",
         "left_other": "Keep their names, since nothing says they go with this video: {{names}}.",

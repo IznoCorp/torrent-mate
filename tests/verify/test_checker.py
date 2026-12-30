@@ -303,9 +303,9 @@ class TestCheckTvshow:
         renamed = next(r for r in results if r.name == "episode_renamed")
         assert renamed.passed, renamed.message
 
-    @pytest.mark.parametrize("name", ["S01E1000 - Invented Title.mkv", "S01E10-99 - Invented Title.mkv"])
+    @pytest.mark.parametrize("name", ["S01E10000 - Invented Title.mkv", "S01E10-99 - Invented Title.mkv"])
     def test_a_name_dispatch_misreads_stays_refused(self, checker: MediaChecker, tmp_path: Path, name: str) -> None:
-        """A four-digit episode, or a bare range past dispatch's bound, still blocks the show."""
+        """A five-digit episode, or a bare range past dispatch's bound, still blocks the show."""
         d = _make_tvshow_dir(tmp_path)
         (d / "Saison 01" / name).write_bytes(b"\x00" * 1024)
 

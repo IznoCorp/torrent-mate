@@ -57,6 +57,15 @@ class TestResolveFollowedTvdb:
         grabbed = _grabbed(457770, 14, [(1, 6), (1, 7), (1, 8)])
         assert resolve_followed_tvdb(show, grabbed, {14: "Rooster"}) == 457770
 
+    def test_a_double_the_scraper_named_gives_both_its_episodes(self, tmp_path: Path) -> None:
+        """``S01E06-E07`` was read as episode 6 alone: a follow that never grabbed 7 forced its id on the folder."""
+        show = tmp_path / "Rooster Fighter"
+        show.mkdir()
+        (show / "S01E06-E07 - Invented Title.mkv").write_bytes(b"")
+
+        assert resolve_followed_tvdb(show, _grabbed(457770, 14, [(1, 6)]), {14: "Rooster"}) is None
+        assert resolve_followed_tvdb(show, _grabbed(457770, 14, [(1, 6), (1, 7)]), {14: "Rooster"}) == 457770
+
     def test_two_follows_sharing_episode_abstains(self, tmp_path: Path) -> None:
         """ACC-02: two follows both grabbed S01E06 → ambiguous → None."""
         show = _show_dir(tmp_path, "Some Show", [(1, 6)])

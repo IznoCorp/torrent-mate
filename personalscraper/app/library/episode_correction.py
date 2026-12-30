@@ -191,7 +191,7 @@ class CorrectionBlock(StrEnum):
     NAME_TOO_LONG = "name_too_long"
     """A new name is longer than a disk holds."""
     NUMBER_UNREADABLE = "number_unreadable"
-    """The index cannot read the number back from a name: a thousand and over."""
+    """The index cannot read the number back from a name: ten thousand and over."""
     OTHER_SPAN = "other_span"
     UNKNOWN_EPISODE = "unknown_episode"
     """The show's catalogue holds no such episode."""

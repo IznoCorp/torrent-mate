@@ -39,6 +39,7 @@ from personalscraper.logger import get_logger
 log = get_logger("indexer.release_linker")
 
 
+from personalscraper.naming_patterns import MAX_BARE_SPAN  # noqa: E402
 from personalscraper.naming_patterns import season_number_from_dir as parse_season_dir  # noqa: E402
 
 # Match ``S01E02`` / ``s1e2`` / ``1x02`` style markers anywhere in the filename.
@@ -50,25 +51,23 @@ from personalscraper.naming_patterns import season_number_from_dir as parse_seas
 # (``Saison 1934/S1934E06``, Looney Tunes); the ``1x02`` form stays at two, and each of
 # its numbers is read whole (no digit before, none after): the tail of a resolution
 # (``1920x1080`` held a ``20x108``) is no marker, and a whole one never fits.
-# A span's end is read whole too: ``S01E01-2023`` holds a year, no span to 202.
+# Every number is read whole, four digits at most: ``S01E1015`` is no episode 101. A bare end that a ``p`` or an
+# ``i`` follows is a resolution. The episodes chained after the first (``S01E01E02``) come before the span.
 _EPISODE_RE = re.compile(
-    r"[sS](?P<season>\d{1,2}|\d{4})[eE](?P<start>\d{1,3})(?:[-–](?:[eE](?P<marked>\d{1,3})|(?P<bare>\d{1,3}))(?!\d))?"
+    r"[sS](?P<season>\d{1,2}|\d{4})[eE](?P<start>\d{1,4})(?!\d)(?P<chained>(?:[eE]\d{1,4}(?!\d))*)"
+    r"(?:[-–](?:[eE](?P<marked>\d{1,4})(?!\d)|(?P<bare>\d{1,4})(?![\dpiPI])))?"
     r"|(?<!\d)(?P<x_season>\d{1,2})x(?P<x_start>\d{1,3})(?!\d)"
 )
-
-# Widest believable BARE span (``S09E23-24``): anything larger is a parsing artefact (a resolution, a year) and
-# degrades to single. An ``-Ezz`` one names its last episode, as the scraper writes a season held in one file
-# (``S02E01-E151``): it is believed at any length, as the dispatch believes it (``dispatch._item``).
-_MAX_BARE_SPAN = 60
 
 
 def parse_episode_span(filename: str) -> tuple[int, int] | None:
     """Extract the full ``(start, end)`` episode coverage from a filename.
 
-    Recognises ``SxxEyy`` (with an optional ``-zz`` / ``-Ezz`` span suffix) and
-    ``xxXyy`` markers. A single-episode file returns ``(n, n)``. A reversed span,
-    or an absurdly long one no ``E`` marks, degrades to ``(start, start)`` — the start
-    episode is always real, the suffix is then treated as title noise.
+    Recognises ``SxxEyy`` (with the episodes chained after it, ``S01E01E02``, and an optional
+    ``-zz`` / ``-Ezz`` span suffix) and ``xxXyy`` markers. A single-episode file returns ``(n, n)``.
+    A reversed span, or an absurdly long one no ``E`` marks, is title noise: the episodes written before
+    it are always real. Chained episodes that do not follow one another (``S01E01E03``) degrade to
+    ``(start, start)``: a span would say held an episode the file does not hold.
 
     Args:
         filename: Bare filename (no directory component).
@@ -83,13 +82,17 @@ def parse_episode_span(filename: str) -> tuple[int, int] | None:
     if start_str is None:
         return None
     start = int(start_str)
+    numbers = sorted({start, *(int(one) for one in re.findall(r"\d+", match["chained"] or ""))})
+    first, last = numbers[0], numbers[-1]
+    if last - first != len(numbers) - 1:
+        return (start, start)
     end_str = match["marked"] or match["bare"]
-    if end_str is None:
-        return (start, start)
-    end = int(end_str)
-    if end <= start or (match["marked"] is None and (end - start) > _MAX_BARE_SPAN):
-        return (start, start)
-    return (start, end)
+    end = last if end_str is None else int(end_str)
+    # An ``-Ezz`` end names the last episode of a season held in one file, however long; one of four digits far past
+    # its start is a year (``S01E01-E2023``).
+    if end <= last or (end - last > MAX_BARE_SPAN and (match["marked"] is None or end > 999)):
+        return (first, last)
+    return (first, end)
 
 
 def parse_episode_number(filename: str) -> int | None:
@@ -472,11 +475,30 @@ def link_recorded_folders(conn: sqlite3.Connection) -> int:
     return linked + moved + settled
 
 
+#: An episode numbered past 999, whose first three digits alone were once read as its number.
+_PAST_999_RE = re.compile(r"[sS]\d+[eE](\d{3})\d(?!\d)")
+
+
+def _once_cut(filename: str, first: int) -> bool:
+    """Tell whether the index holds a file under the first three digits of its number, as it once read them.
+
+    Args:
+        filename: The file's name (``S01E1015 - …``).
+        first: The episode the index holds it as (``101``).
+
+    Returns:
+        Whether it does.
+    """
+    match = _PAST_999_RE.search(filename)
+    return match is not None and int(match.group(1)) == first
+
+
 def settle_spans(conn: sqlite3.Connection, releases: Collection[int] | None = None) -> int:
     """Give each episode file the release of its own span, as its name says it.
 
     Files that start at one episode used to share one release, whose end was the last one linked: « E06-E08 » and
-    « E06-E07 » both read « 6 to 7 ». A file whose season or first episode the index holds otherwise is left alone.
+    « E06-E07 » both read « 6 to 7 ». A file whose season or first episode the index holds otherwise is left alone,
+    but for an episode past 999 held under its first three digits (« E1015 » as 101): it takes its own number.
 
     Args:
         conn: Open SQLite connection.
@@ -495,11 +517,13 @@ def settle_spans(conn: sqlite3.Connection, releases: Collection[int] | None = No
     settled = 0
     for file_id, filename, release_id, mount, rel_path, first, last in rows:
         span = parse_episode_span(filename)
-        if (releases is not None and release_id not in releases) or span is None or span[0] != first or span[1] == last:
+        if (releases is not None and release_id not in releases) or span is None or span == (first, last):
+            continue
+        if span[0] != first and not _once_cut(filename, first):
             continue
         abs_path = str(Path(mount) / rel_path / filename)
         held, own = _release_identity(conn, release_id), _path_identity(conn, abs_path)
-        if held is not None and own is not None and held[:3] == own[:3]:
+        if held is not None and own is not None and held[:2] == own[:2]:
             try:
                 settled += relink_after_rename(conn, file_id, abs_path)
             except sqlite3.IntegrityError as exc:
