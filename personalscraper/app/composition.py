@@ -1625,7 +1625,9 @@ def _build_acquisition_services(
 
     acquire_db = config.acquire.db_path
     assert acquire_db is not None  # resolved by the config loader
+    library_shows = IndexedShows(index=LibraryIndex(index_db), view=view)
     follows = FollowService(
+        shows=library_shows,
         read_show=read_show,
         poster_of=poster_of,
         open_store=open_store,
@@ -1663,7 +1665,7 @@ def _build_acquisition_services(
         seasons=SeasonAsk(
             open_store=open_store,
             open_ownership=open_ownership,
-            shows=IndexedShows(index=LibraryIndex(index_db), view=view),
+            shows=library_shows,
             app_store=app_store,
             runs=runs,
             owner=owner,
@@ -1955,6 +1957,7 @@ def _build_library_services(
     from personalscraper.app.library.reads import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         LibraryReads,
     )
+    from personalscraper.app.library.reread import SheetReread  # noqa: PLC0415 — idem
     from personalscraper.app.library.rescrape import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         LibraryRescrape,
     )
@@ -2001,6 +2004,7 @@ def _build_library_services(
         language_synopses=language_synopses,
         owed=owed.of,
         judging=lambda: ImageMarks(config.app_db_path),
+        reread=SheetReread(db_path=acquire_db, providers=providers).ask,
     )
     return (
         view,

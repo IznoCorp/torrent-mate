@@ -93,6 +93,10 @@ class FollowSubStore(Protocol):
         """Persist a follow on its medium's row of its kind (learned ids merged), else insert it; return the rowid."""
         ...
 
+    def learn_ids(self, followed_id: int, ref: MediaRef) -> None:
+        """Add to a row the provider ids it lacks, unless another row already names exactly the widened set."""
+        ...
+
     def get(self, followed_id: int) -> FollowedSeries | None:
         """Return the :class:`FollowedSeries` for *followed_id*, or ``None``."""
         ...

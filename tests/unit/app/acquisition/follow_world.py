@@ -353,6 +353,7 @@ class FollowWorld:
             cadence=CADENCE,
             search_fire=lambda due: self.search_fire(due),
             held_films=self.held_films,
+            shows=self.shows,
             journeys=FilmJourneys(tmp_path / "app.db"),
             on_its_way=self.on_its_way.read,
             read_show=lambda ref, title, today: self.read_show(ref, title, today),

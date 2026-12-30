@@ -125,6 +125,7 @@ from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.library.one_title import NO_LIBRARY_TITLES, OneTitle, TitleBook
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RequestState, RunTrigger
 from personalscraper.app.tunnels.on_its_way import NOTHING_COMING, Coming
+from personalscraper.core.identity import MediaRef
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -133,10 +134,10 @@ if TYPE_CHECKING:
     from personalscraper.acquire.domain import FollowCard, WantedKind
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.acquisition.held_films import HeldFilms
+    from personalscraper.app.acquisition.seasons import HeldShows
     from personalscraper.app.store.store import AppStore
     from personalscraper.app.supervisor.service import RunService
     from personalscraper.core.event_bus import EventBus, SubscriptionToken
-    from personalscraper.core.identity import MediaRef
 
 log = get_logger("app.follows")
 
@@ -575,6 +576,7 @@ class FollowService:
         on_its_way: Callable[[], Coming] = lambda: NOTHING_COMING,
         read_show: Callable[[MediaRef, str, date], SeriesCatalog | None] | None = None,
         poster_of: PosterChoice | None = None,
+        shows: HeldShows | None = None,
     ) -> None:
         """Build the service; nothing is opened until a call.
 
@@ -605,9 +607,12 @@ class FollowService:
             on_its_way: Reads what is on its way to the library; nothing is without it.
             read_show: Reads a show at its provider now, for the ask of one that is over and held whole; without it
                 no ask is refused for that.
+            shows: What the library holds of a show, whose ids a new or returning follow is written under; without
+                it, the ids its key names.
             poster_of: Chooses a follow's poster as the scrape files it; ``None`` takes its provider's first.
         """
         self._read_show = read_show
+        self._shows = shows
         self._titles = titles
         self._journeys = journeys
         self._on_its_way = on_its_way
@@ -726,11 +731,12 @@ class FollowService:
         # A FILM'S RELEASE IS READ AT THE FOLLOW (row 813), before the writer lock is taken: the card says
         # « sortie prévue le … » from its first read, and the amorce's search leaves the film alone.
         release = answer_by(until, lambda: self._film_release(key)) if kind == "movie" else None
+        ref = self._identity(key, kind)
         with self._guarded(key) as store:
             if guard is not None:
                 guard.before(store)
             repository = FollowRepository(store)
-            found = repository.get(key, kind)
+            found = self._standing_row(store, repository, key, ref, kind)
             held = found is not None and self._asks(found, actor.account_id, owner)
             # A request's row already takes work, but only its own season was ever looked at: becoming a
             # follow starts the show's first look, as a new follow does.
@@ -738,9 +744,11 @@ class FollowService:
             joins = found is not None and found.removed_at is None and not self._requests(found, actor, owner)
             if found is None:
                 row_id = store.follow.add(
-                    FollowedSeries(media_ref=key.ref(), title=title, added_at=now, active=False, kind=kind, year=year)
+                    FollowedSeries(media_ref=ref, title=title, added_at=now, active=False, kind=kind, year=year)
                 )
-                follow = Follow.first_ask(FollowId(row_id), key, Scope.FOLLOW, actor.account_id, now)
+                follow = Follow.first_ask(
+                    FollowId(row_id), AcquisitionKey.of(ref, kind), Scope.FOLLOW, actor.account_id, now
+                )
             else:
                 follow = found.followed_by(actor.account_id, now, owner=owner)
                 self._forget_exception(store, found)
@@ -781,6 +789,66 @@ class FollowService:
         if row is None or self._answered_by(store, row) is None:
             return follow, False
         return follow.asked_again(now), True
+
+    @staticmethod
+    def _standing_row(
+        store: AcquireStore,
+        repository: FollowRepository,
+        key: AcquisitionKey,
+        ref: MediaRef,
+        kind: FollowKind,
+    ) -> Follow | None:
+        """The row of a medium about to be followed; a removed one learns the ids it comes back under.
+
+        Args:
+            store: The open acquire store.
+            repository: The follows over it.
+            key: The key asked.
+            ref: The medium's ids (:meth:`_identity`).
+            kind: Its kind.
+
+        Returns:
+            The follow, or ``None`` when no row holds it.
+
+        Raises:
+            FollowAmbiguous: Two or more rows hold it.
+        """
+        found = repository.get(key, kind)
+        if found is None and ref != key.ref():
+            # The library may know the show by an id the key does not name, which a row holds.
+            found = repository.get(AcquisitionKey.of(ref, kind), kind)
+        if found is not None and found.removed_at is not None:
+            store.follow.learn_ids(int(found.id), ref)
+        return found
+
+    def _identity(self, key: AcquisitionKey, kind: FollowKind) -> MediaRef:
+        """The ids a follow is written under: the key's, and those the library holds the show by.
+
+        A follow is polled under its TVDB id, else its TMDB id, and the library reads the show under its own:
+        written under the one id a screen named, the two would read two catalogues.
+
+        Args:
+            key: The medium's key.
+            kind: Its kind.
+
+        Returns:
+            The key's ref, widened for a show the library holds; the key's alone when the library cannot say.
+        """
+        ref = key.ref()
+        if kind != "show" or self._shows is None:
+            return ref
+        try:
+            held = self._shows.held_show(ref)
+        except AppUnavailable:
+            log.warning("app.follows.library_identity_unread", media_ref=str(ref), exc_info=True)
+            return ref
+        if held is None:
+            return ref
+        return MediaRef(
+            tvdb_id=ref.tvdb_id or held.ref.tvdb_id,
+            tmdb_id=ref.tmdb_id or held.ref.tmdb_id,
+            imdb_id=ref.imdb_id or held.ref.imdb_id,
+        )
 
     def _refuse_whole(self, key: AcquisitionKey, kind: FollowKind, title: str, until: float) -> None:
         """Refuse the follow of a show that would leave by itself at once, instead of making it vanish.

@@ -7,8 +7,9 @@ sheets and « Incomplets » answer from the same rows.
 
 The detection pass writes the shows that are followed or asked, each pass.
 ``personalscraper library-catalogue-refresh`` writes the shows of the index, under
-the politeness rule (a continuing show once a week, an ended show once, a show
-whose attempt failed no sooner than a week later), and
+the politeness rule (a continuing show once a week, an ended show once a month
+and a thirtieth of them a run, a show whose attempt failed no sooner than a week later); a sheet opened on a
+reading a month old asks it again behind itself (:func:`reread_show`), and
 :func:`fill_missing_catalogue` fills, at filing, a show never fetched. All of them
 write through :meth:`CatalogueStore.record_reading`, which never lets an empty or
 shortened answer erase what is known. A show never fetched reads ``None`` from
@@ -27,6 +28,7 @@ from collections.abc import Callable, Iterable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from datetime import date, datetime
+from math import ceil
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
@@ -56,6 +58,10 @@ _MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 # no status at all, is a show that may still announce episodes.
 
 _CONTINUING_AFTER_S = 7 * 86400.0
+#: How old an ended show's reading gets before it is read again: it may have come back.
+ENDED_AFTER_S = 30 * 86400.0
+#: Over how many runs of the daily refresh the ended shows are spread.
+_ENDED_SHARE = 30
 #: How long a reading shorter than the stored one is refused: past it, the provider's shorter catalogue
 #: is a correction and not a truncated answer.
 _SHORTER_READING_GRACE_S = 7 * 86_400
@@ -593,7 +599,9 @@ class CatalogueStore:
 
         A show is due when it was never fetched, or when it may still announce
         episodes (not ended, or ended with no episode stored: an empty answer is
-        doubt, not closure) and was fetched more than ``continuing_after_s`` ago. A
+        doubt, not closure) and was fetched more than ``continuing_after_s`` ago. An
+        ended show may come back: it is due again after :data:`ENDED_AFTER_S`, a
+        thirtieth of the ended shows at most in one run. A
         show whose last attempt failed waits ``continuing_after_s`` from that
         attempt, whatever it was.
 
@@ -606,9 +614,9 @@ class CatalogueStore:
                 leaving the stale and the failed to the daily refresh.
 
         Returns:
-            Never-fetched known shows (in the order given), then stored shows
-            past their period, stalest first, then the shows that failed, whose
-            period has elapsed, last. An ended show with episodes is never due.
+            Never-fetched known shows (in the order given), the run's share of the
+            ended shows, then the other stored shows past their period, each stalest
+            first, then the shows that failed, whose period has elapsed, last.
         """
         conn = self._ensure_open()
         rows = conn.execute(
@@ -625,14 +633,22 @@ class CatalogueStore:
             return never
         stale: list[tuple[float, tuple[str, str]]] = []
         failing: list[tuple[float, tuple[str, str]]] = []
+        ended: list[tuple[float, tuple[str, str]]] = []
+        ended_shows = 0
         for provider, provider_id, status, fetched_at, last_attempt_at, failures, n_episodes in rows:
             key = (provider, provider_id)
             if failures:
                 if now - last_attempt_at > continuing_after_s:
                     failing.append((last_attempt_at, key))
-            elif (not series_has_ended(status) or n_episodes == 0) and now - fetched_at > continuing_after_s:
+            elif series_has_ended(status) and n_episodes:
+                ended_shows += 1
+                if now - fetched_at > ENDED_AFTER_S:
+                    ended.append((fetched_at, key))
+            elif now - fetched_at > continuing_after_s:
                 stale.append((fetched_at, key))
-        return never + [key for _, key in sorted(stale)] + [key for _, key in sorted(failing)]
+        # Before the running shows, so a long queue of those never starves them; bounded, so it stays short.
+        share = sorted(ended)[: ceil(ended_shows / _ENDED_SHARE)]
+        return never + [key for _, key in share + sorted(stale) + sorted(failing)]
 
 
 def air_date_of(raw: str | None) -> date | None:
@@ -818,6 +834,23 @@ def refresh_catalogue(
             continue
         refreshed += 1
     return CatalogueRefreshReport(refreshed=refreshed, failed=failed, skipped=skipped, remaining=remaining)
+
+
+def reread_show(store: CatalogueStore, client: TvCatalogueClient, provider: str, provider_id: str, now: float) -> None:
+    """Read one show at its provider and record what it answers.
+
+    Args:
+        store: The catalogue store.
+        client: The provider's client.
+        provider: ``"tvdb"`` or ``"tmdb"``.
+        provider_id: The show's id there.
+        now: Current unix time.
+
+    Raises:
+        Exception: Whatever the provider or the store raises; nothing is then recorded.
+    """
+    status, episodes, undated = _fetch_show(client, provider_id)
+    store.record_reading(provider, provider_id, status, episodes, now, undated_seasons=undated)
 
 
 def fill_missing_catalogue(

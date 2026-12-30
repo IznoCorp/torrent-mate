@@ -27,6 +27,7 @@ from personalscraper.api.metadata._contracts import EpisodeFetcher, TvDetailsPro
 from personalscraper.app.acquisition.completeness import episode_states
 from personalscraper.app.acquisition.seasons import SeasonAsk
 from personalscraper.app.library.completeness import CatalogueView
+from personalscraper.app.library.reread import SheetReread
 from personalscraper.app.tunnels.show_ending import EndedShows
 from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
 from personalscraper.core.event_bus import EventBus
@@ -220,3 +221,30 @@ def test_a_refresh_never_takes_from_the_follows_what_the_detection_read(
     _refresh(tmp_path, ref, answer, 2_000_000_000 + 86_400)
 
     assert _answers(tmp_path, store, fid, ref, "tvdb") == before
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["answered", "failed"])
+def test_a_sheet_reread_writes_what_it_reads_and_a_failure_changes_nothing(
+    tmp_path: Path, store: ConcreteAcquireStore, fails: bool
+) -> None:
+    """The reading made behind a sheet: a show that came back is written; a provider down leaves every row."""
+    ref = MediaRef(tvdb_id=468000)
+    _refresh(tmp_path, ref, OVER_UNTIL_NOW, 1_000_000_000)
+    source = _Provider("tvdb", BACK)
+    if fails:
+        source.get_tv = MagicMock(side_effect=RuntimeError("down"))  # type: ignore[method-assign]
+    catalogue = CatalogueStore(tmp_path / "acquire.db")
+    rows = "SELECT * FROM catalogue_show"
+    before = sqlite3.connect(tmp_path / "acquire.db").execute(rows).fetchall()
+    reread = SheetReread(
+        db_path=tmp_path / "acquire.db",
+        providers=ProviderClients(tvdb=source, tmdb=None),
+        clock=lambda: 2_000_000_000,
+        spawn=lambda work: work(),
+    )
+
+    reread.ask(("tvdb", "468000"), 1_000_000_000)
+
+    assert len(catalogue.episodes("tvdb", "468000") or []) == (2 if fails else 3)
+    assert (sqlite3.connect(tmp_path / "acquire.db").execute(rows).fetchall() == before) is fails
+    catalogue.close()

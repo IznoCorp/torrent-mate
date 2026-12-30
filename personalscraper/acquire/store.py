@@ -522,6 +522,24 @@ class _FollowSubStore:
         )
         return target.id
 
+    def learn_ids(self, followed_id: int, ref: MediaRef) -> None:
+        """Add to a row the provider ids it lacks, unless another row already names exactly the widened set.
+
+        Args:
+            followed_id: Rowid of the ``followed_series`` row.
+            ref: Ids of the same medium.
+        """
+        row = self.get(followed_id)
+        widened = None if row is None else _widened_ref(row.media_ref, ref, [])
+        if widened is None:
+            return
+        with _write_tx(self._conn):
+            self._conn.execute(
+                "UPDATE followed_series SET media_ref_json = ? WHERE id = ? AND NOT EXISTS "
+                "(SELECT 1 FROM followed_series WHERE media_ref_json = ? AND id != ?)",
+                (_media_ref_to_json(widened), followed_id, _media_ref_to_json(widened), followed_id),
+            )
+
     def get(self, followed_id: int) -> FollowedSeries | None:
         """Return the :class:`FollowedSeries` for *followed_id*, or ``None``.
 
