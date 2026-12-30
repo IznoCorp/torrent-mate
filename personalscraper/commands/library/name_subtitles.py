@@ -131,7 +131,7 @@ def _lines(medium: MediumNames) -> list[str]:
     return [
         (
             t("cli_library.name_subtitles.silent_line", file=one.former, name=one.name)
-            if one.silent
+            if one.silent and one.name is not None
             else f"{one.former} → {one.name}"
         )
         if one.kept is None
