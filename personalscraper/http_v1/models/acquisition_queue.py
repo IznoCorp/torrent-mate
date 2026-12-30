@@ -86,6 +86,7 @@ class AcquisitionQueueModel(ContractModel):
         arrivals: Every tunnel's card, on its ladder.
         outages: One card per tracker that does not answer.
         lost_seeds: One card per torrent whose files left the disk while it was owed.
+        closed: The closed journeys somebody already marked seen, the latest first.
     """
 
     takeable: list[QueueCardModel]
@@ -94,6 +95,7 @@ class AcquisitionQueueModel(ContractModel):
     arrivals: list[QueueCardModel]
     outages: list[TrackerOutageModel]
     lost_seeds: list[LostSeedModel]
+    closed: list[QueueCardModel]
 
     @classmethod
     def from_queue(cls, queue: Queue) -> AcquisitionQueueModel:
@@ -112,6 +114,7 @@ class AcquisitionQueueModel(ContractModel):
             arrivals=spelt(queue.arrivals),
             outages=[TrackerOutageModel.from_outage(outage) for outage in queue.outages],
             lost_seeds=[LostSeedModel.from_lost(lost) for lost in queue.lost_seeds],
+            closed=spelt(queue.closed),
         )
 
 

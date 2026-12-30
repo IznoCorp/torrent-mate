@@ -35,6 +35,7 @@ from personalscraper.app.tunnels.read_model import (
     Card,
     CardRequester,
     Closure,
+    Download,
     PlexMatch,
     Stage,
     WholeSeason,
@@ -243,6 +244,39 @@ class ReplacementWithheldModel(ContractModel):
         return cls.model_validate({"reason": record.reason, "since": record.since, "readAt": record.read_at})
 
 
+class DownloadStandingModel(ContractModel):
+    """The contract's ``DownloadStanding``: where a download under way stands in the torrent client.
+
+    Attributes:
+        state: How it stands; ``removed`` once two answers of the client in a row lacked it.
+        progress: The share downloaded, ``0`` to ``1``.
+        since: Since when it stands still, is broken or was removed; ``None`` when no reading dated it.
+        known_at: While the client does not answer, when it last said this state; ``None`` while it answers.
+    """
+
+    state: Literal["running", "paused", "queued", "still", "broken", "removed"]
+    progress: float
+    since: float | None = None
+    known_at: float | None = None
+
+    @classmethod
+    def of(cls, download: Download) -> DownloadStandingModel:
+        """Map a download.
+
+        Args:
+            download: The read model's download.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            state=download.standing.value,
+            progress=download.progress,
+            since=download.since,
+            known_at=download.known_at,
+        )
+
+
 class JourneyStageModel(ContractModel):
     """The contract's ``JourneyStage``: one rung of a ladder, or one step a rung carries.
 
@@ -271,6 +305,7 @@ class JourneyStageModel(ContractModel):
         replacement_withheld: On « downloading » while it runs: why the replacement of this dead download is held
             back, and since when (row 954); ``None`` otherwise.
         filing: On « rangé » while its dispatch runs: where the copy stands; ``None`` otherwise.
+        download: On « downloading » while it is not done: where the download stands; ``None`` otherwise.
     """
 
     rung: Literal[
@@ -307,6 +342,7 @@ class JourneyStageModel(ContractModel):
     steps: list[JourneyStageModel] | None = None
     replacement_withheld: ReplacementWithheldModel | None = None
     filing: FilingProgressModel | None = None
+    download: DownloadStandingModel | None = None
 
     @classmethod
     def from_stage(cls, stage: Stage) -> JourneyStageModel:
@@ -337,6 +373,8 @@ class JourneyStageModel(ContractModel):
             values["replacement_withheld"] = ReplacementWithheldModel.from_record(stage.replacement_withheld)
         if stage.filing is not None:
             values["filing"] = FilingProgressModel.of(stage.filing)
+        if stage.download is not None:
+            values["download"] = DownloadStandingModel.of(stage.download)
         return cls(**values)
 
 
@@ -351,6 +389,8 @@ class ClosureModel(ContractModel):
         folder_gone: For ``files_absent``, the medium's staging folder left the disk (not the torrent's
             content from the client's); served only when true.
         library_folder: That folder was the library's, where the medium was filed; served only when true.
+        seen_by: Who marked it seen, for everybody; left out while it is still to read.
+        seen_at: When, epoch seconds; left out alike.
     """
 
     reason: Literal["torrent_removed", "files_absent", "superseded", "kept_for_seeding", "not_own"]
@@ -358,6 +398,8 @@ class ClosureModel(ContractModel):
     winner: str | None
     folder_gone: bool | None = None
     library_folder: bool | None = None
+    seen_by: CardAccountModel | None = None
+    seen_at: float | None = None
 
     @classmethod
     def from_closure(cls, closure: Closure) -> ClosureModel:
@@ -369,9 +411,13 @@ class ClosureModel(ContractModel):
         Returns:
             The body.
         """
-        extra = {"folder_gone": True} if closure.folder_gone else {}
+        extra: dict[str, Any] = {"folder_gone": True} if closure.folder_gone else {}
         if closure.library_folder:
             extra["library_folder"] = True
+        if closure.seen is not None:
+            by = CardAccountModel(id=closure.seen.account_id, name=closure.seen.name)
+            extra["seen_by"] = by.model_copy(update={"removed": True}) if closure.seen.removed else by
+            extra["seen_at"] = closure.seen.at
         return cls(reason=closure.reason.value, at=closure.at, winner=closure.winner, **extra)
 
 
@@ -577,6 +623,8 @@ class QueueCardModel(ContractModel):
         journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.
         acquisition_id: The wanted row's opaque id; ``None`` where the card names none.
         media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.
+        removal_media_id: The staged medium its removal names, its own files alone, where the folder is a later
+            journey's; left out on any other card.
         title: The medium's title, else the release's name.
         secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim
             (D-L08-5), and a server sends facts.
@@ -636,6 +684,7 @@ class QueueCardModel(ContractModel):
     journey_id: str | None
     acquisition_id: str | None
     media_id: str | None
+    removal_media_id: str | None = None
     title: str
     secondary_line: str | None = None
     kind: _Kind
@@ -726,6 +775,7 @@ class QueueCardModel(ContractModel):
             values["release_cost"] = RatioCostModel.from_cost(card.release_cost)
         # Each left out, never null, when the card holds none.
         optional = {
+            "removal_media_id": card.removal_media_id,
             "next_search_at": card.next_search_at,
             "pick_held": card.pick_held,
             "grab_failed": card.grab_failed,

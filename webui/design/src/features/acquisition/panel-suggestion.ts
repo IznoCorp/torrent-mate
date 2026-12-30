@@ -18,7 +18,9 @@ import { identityTarget, providerAddress } from "../../lib/held-identity";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { heldRights } from "../../lib/account";
 import { profileDoor } from "./act-rights";
-import { suggestionsQuery } from "./queries";
+import { followActions, suggestionsQuery } from "./queries";
+import { followedByOthersOnly } from "./followed-already";
+import { joinNote } from "./join-follow";
 import { factsLine, reasonSegments } from "./suggestion-words";
 
 
@@ -43,6 +45,8 @@ function suggestionPanel(id: string, cache: PanelCache): PanelDescriptor | null 
   if (suggestion === undefined) return null;
   const translate = i18next.t.bind(i18next);
   const isFilm = suggestion.kind === "movie";
+  // OTHERS FOLLOW IT: it is followed too, and nothing already asked for is asked again (operator, 2026-12-30).
+  const theirs = followedByOthersOnly(followActions?.all() ?? [], suggestion);
   return {
     title: suggestion.title,
     // NO RATING CAME, NONE IS SAID (row 940).
@@ -58,14 +62,14 @@ function suggestionPanel(id: string, cache: PanelCache): PanelDescriptor | null 
             // THE VERB FOLLOWS THE KIND: a film is ADDED and a series is
             // FOLLOWED, which is §5 read from the interface's side — the one
             // has an end and the other does not.
-            text: translate(isFilm
+            text: translate(theirs !== null ? "panels.follow.followToo" : isFilm
               ? "panels.suggestion.addFilm"
               : "panels.suggestion.followSeries"),
             icone: icons.plus,
             ton: "primary",
             target: { follow: suggestion.title, sugid: suggestion.id },
           },
-          profileDoor(suggestion, heldRights()),
+          theirs !== null ? null : profileDoor(suggestion, heldRights()),
           // A TITLE NOBODY IDENTIFIED HAS NO SHEET (§ 11).
           providerAddress(suggestion.ids, suggestion.kind) === null ? null : {
             text: translate("panels.suggestion.seeSheet"),
@@ -86,7 +90,7 @@ function suggestionPanel(id: string, cache: PanelCache): PanelDescriptor | null 
           },
         ],
       },
-      isFilm
+      theirs !== null ? { type: "note", text: joinNote(theirs.follow, theirs.names) } : isFilm
         ? { type: "note", text: translate("panels.suggestion.filmLeavesNote") }
         : { type: "note", text: translate("panels.add.unownedShow") },
     ],

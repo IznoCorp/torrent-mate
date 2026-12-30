@@ -16,7 +16,7 @@ let queue: unknown;
 const bodies: unknown[] = [];
 /** What the new copy's folder holds, or null for a read that fails. */
 let staged: unknown = null;
-const STAGED = { label: "Yannick (2023)", case: "only_copy", videos: [{ name: "Yannick.2160p.mkv", sizeBytes: 9_000 }], holdsOthers: false };
+const STAGED = { label: "Yannick (2023)", case: "only_copy", videos: [{ name: "Yannick.2160p.mkv", sizeBytes: 9_000 }], holdsOthers: false, staying: null, journeys: ["journey-7"] };
 let refusal: unknown = null;
 let discarded: unknown = {};
 let plexFollows = false;
@@ -127,7 +127,26 @@ describe("deleting a medium whose new copy is on its way", () => {
     expect(JSON.stringify(opened[0].body)).toContain("Yannick.2160p.mkv");
     await confirm(true);
 
-    expect(bodies).toEqual([{ videos: STAGED.videos }]);
+    expect(bodies).toEqual([{ videos: STAGED.videos, journeys: ["journey-7"] }]);
+  });
+
+  it("sets a folder two journeys share aside once, both named: neither card alone would take it whole", async () => {
+    const [card] = holding().inFlight;
+    // THE EARLIER JOURNEY'S CARD names the folder for its removal alone.
+    queue = { ...holding(), blocked: [{ ...card, journeyId: "journey-6", mediaId: null, removalMediaId: "medium-7", ladder: [] }] };
+    staged = { ...STAGED, journeys: ["journey-7", "journey-6"] };
+    await openDeleteDialog([YANNICK]);
+    await confirm(true);
+
+    expect(sent).toEqual(["POST /api/v1/staging/media/medium-7/discard", "delete"]);
+    expect(bodies).toEqual([{ videos: STAGED.videos, journeys: ["journey-7", "journey-6"] }]);
+  });
+
+  it("offers nothing on a shared folder one of whose journeys is being copied", async () => {
+    const [copying] = holding({}, "copying").inFlight;
+    queue = { ...holding(), blocked: [{ ...copying, journeyId: "journey-6" }] };
+    await openDeleteDialog([YANNICK]);
+    expect(choice()).toBeUndefined();
   });
 
   it.each([

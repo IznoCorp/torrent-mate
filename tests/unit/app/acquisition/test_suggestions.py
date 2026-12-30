@@ -255,10 +255,10 @@ class TestRead:
         # The show row of TMDB 27205 is another medium than the followed film of that number.
         assert _titles(service.read(_actor("account-owner"), None).items) == ["27205", "5"]
 
-    def test_a_follow_the_reader_does_not_read_leaves_the_title_suggested(
+    def test_a_follow_that_is_not_the_readers_own_leaves_the_title_suggested(
         self, store: ConcreteAcquireStore, tmp_path: Path
     ) -> None:
-        """Another account's follow hides nothing from an own-only reader, total included; a reader of all is told."""
+        """Another account's follow hides nothing, total included: the title is offered to be followed too."""
         store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=81189), title="Breaking Bad", added_at=1))
         store.suggestions.replace_deck([_row("tvdb", "81189"), _row("tvdb", "5")])
         service, _ = _service(tmp_path)
@@ -267,7 +267,7 @@ class TestRead:
         assert _titles(page.items) == ["81189", "5"]
         assert page.totals is not None and page.totals["show"] == 2
         everyone = _actor("account-admin", frozenset({Right.ACQUISITION_REQUEST, Right.ACQUISITION_SEE_OTHERS}))
-        assert _titles(service.read(everyone, None).items) == ["5"]
+        assert _titles(service.read(everyone, None).items) == ["81189", "5"]
 
     def test_a_removed_follow_and_a_request_row_do_not_exclude(
         self, store: ConcreteAcquireStore, tmp_path: Path

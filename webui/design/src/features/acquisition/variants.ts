@@ -303,6 +303,10 @@ export const filmYearField = cva(
 
 /**
  * The follows' rows, at the height of a card saying all it can on one line each: its asks' sentence, three pixels over
- * the card's own floor, came and went with each search and moved every follow under it.
+ * the card's own floor, came and went with each search and moved every follow under it. A card with an act at its foot
+ * (« Suivre aussi ») keeps the room of that sentence too, two lines of it at a phone's width.
  */
-export const followRows = cva("[&_.card]:min-h-[130px]");
+export const followRows = cva(
+  "[&_.card]:min-h-[130px] [&_.card:has([data-part='card/foot'])]:min-h-[196px] "
+    + "desktop:[&_.card:has([data-part='card/foot'])]:min-h-[166px]",
+);
