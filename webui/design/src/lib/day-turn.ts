@@ -22,7 +22,7 @@ const PAST_MS = 5_000;
 /** The part of a document this listens to. */
 type Page = Pick<Document, "visibilityState" | "addEventListener" | "removeEventListener">;
 
-const parisDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" });
+const serverDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" });
 
 /**
  * The days an instant falls on, the reader's and Paris's.
@@ -31,7 +31,7 @@ const parisDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" });
  */
 function daysNow(): string {
   const now = new Date();
-  return `${now.toDateString()} ${parisDay.format(now)}`;
+  return `${now.toDateString()} ${serverDay.format(now)}`;
 }
 
 let drawn = daysNow();
