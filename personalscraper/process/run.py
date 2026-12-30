@@ -249,7 +249,7 @@ def run_clean(
                 left_report = leave_out_release_files(
                     folder, app_db=config.app_db_path, staging_dir=staging, journal=journal, dry_run=dry_run
                 )
-                bring_bonuses_up(folder, journal=journal, dry_run=dry_run)
+                bring_bonuses_up(folder, show=media_type == "tvshow", journal=journal, dry_run=dry_run)
                 left_out_total += left_report.success_count
                 clean_report.reasons.extend(left_report.reasons)
 
@@ -375,14 +375,14 @@ def clean_item(
     left_report = leave_out_release_files(
         folder, app_db=config.app_db_path, staging_dir=config.paths.staging_dir, journal=journal, dry_run=dry_run
     )
-    bring_bonuses_up(folder, journal=journal, dry_run=dry_run)
+    tvshows_dir = config.paths.staging_dir / folder_name(find_by_file_type(config, FileType.TVSHOW))
+    media_type = "tvshow" if folder.parent == tvshows_dir else "movie"
+    bring_bonuses_up(folder, show=media_type == "tvshow", journal=journal, dry_run=dry_run)
     report.error_count += strip_report.error_count
     report.reasons.extend(extract_report.reasons)
     report.reasons.extend(strip_report.reasons)
     report.reasons.extend(left_report.reasons)
 
-    tvshows_dir = config.paths.staging_dir / folder_name(find_by_file_type(config, FileType.TVSHOW))
-    media_type = "tvshow" if folder.parent == tvshows_dir else "movie"
     reclean = reclean_folder(folder, NameCleaner(), dry_run, journal=journal, media_type=media_type)
     report.success_count += reclean.report.success_count
     report.skip_count += reclean.report.skip_count

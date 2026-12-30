@@ -1,92 +1,154 @@
 """A double episode met by the single ones the library holds: « S01E05-E06 » arrives, E05 and E06 are filed.
 
 The last arrival replaces what it brings again, and a double brings both. Its name is no proof: a file of one episode
-named as two would send the only copy of the other to its end. A double replaces the singles it names only when it is
-long enough to hold them; when it is read as too short, both stay.
+named as two would send the only copy of the other to its end. A double is measured against ALL the singles it names,
+added up: long enough to hold them it replaces them all, else it replaces none, a length nobody could read included.
+
+ONE READING, ONE DECISION. The lengths are read once for a filing (:func:`singles_met`) and what they say is handed to
+each step that acts on it: read again at the removal, a disk that answered late would have a single destroyed that
+neither the seeding nor the journal had been asked about.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import NamedTuple
 
 from personalscraper.dispatch._item import _covered_episodes
 from personalscraper.dispatch.specials import goes_with, videos_of
 from personalscraper.logger import get_logger
 from personalscraper.scraper.video_frame import seconds_of
+from personalscraper.verify.unplaced import is_unplaced
 
 __all__ = ["Singles", "singles_met"]
 
 log = get_logger("dispatch.doubles")
 
 
-class Singles(NamedTuple):
-    """The library's files a staged double names the episodes of, with what lies beside them.
+@dataclass(frozen=True)
+class Singles:
+    """The library's files the staged doubles name the episodes of, with what lies beside them.
 
     Attributes:
-        held: Those the double holds: they go, as any replaced episode does.
-        apart: Those it is not proved to hold: they stay.
+        held: Those a double holds, each with that double: they go, as any replaced episode does.
+        apart: Those no double is proved to hold: they stay.
     """
 
-    held: frozenset[Path]
-    apart: frozenset[Path]
+    held: Mapping[Path, Path] = field(default_factory=dict)
+    apart: frozenset[Path] = frozenset()
+
+    def __bool__(self) -> bool:
+        """Whether a double was met at all."""
+        return bool(self.held or self.apart)
+
+    def go(self, file: Path) -> bool:
+        """Whether a file gives way to a double that is still staged: one set aside since replaces nothing.
+
+        Args:
+            file: The library's file.
+
+        Returns:
+            Whether it does.
+        """
+        double = self.held.get(file)
+        return double is not None and double.is_file()
 
 
-def singles_met(filed: Iterable[Path], staged: Iterable[Path]) -> Singles:
-    """Tell which files of a library season a staged double replaces, and which it must leave.
+def singles_met(source: Path, dest: Path, leave: frozenset[Path] = frozenset()) -> Singles:
+    """Tell which files of a library show its staged doubles replace, and which they must leave.
+
+    Args:
+        source: The staged show.
+        dest: Its library folder.
+        leave: What stays in the staging, by path below *source*.
+
+    Returns:
+        Them. A special is in neither (its number is not its key), nor a single that arrives again on its own.
+    """
+    held: dict[Path, Path] = {}
+    apart: set[Path] = set()
+    for season in (one for one in source.iterdir() if one.is_dir() and (dest / one.name).is_dir()):
+        staged = [one for one in season.iterdir() if one.is_file() and not is_unplaced(one.relative_to(source), leave)]
+        filed = [one for one in (dest / season.name).iterdir() if one.is_file()]
+        goes, stays = _of_season(filed, staged)
+        held |= goes
+        apart |= stays
+    return Singles(held, frozenset(apart))
+
+
+def _of_season(filed: list[Path], staged: list[Path]) -> tuple[dict[Path, Path], set[Path]]:
+    """The same, of one season.
 
     Args:
         filed: The files of the library's season folder.
         staged: The staged files of the same season.
 
     Returns:
-        Them. A special is in neither (its number is not its key), nor the double's
-        first episode when a length could not be read: it is then judged by its number alone, as every other.
+        Those that go, each with its double, and those that stay.
     """
-    in_place = [one for one in filed if one.is_file()]
-    arriving = [one for one in staged if one.is_file()]
-    videos = {name: folder for name in videos_of(arriving) for folder in {one.parent for one in arriving}}
-    covering = {name: set(_covered_episodes(name) or ()) for name in videos}
-    verdicts: dict[str, bool] = {}
-    for video in in_place:
-        if video.name not in videos_of([video]) or video.name in videos:
+    arriving = {name: set(_covered_episodes(name) or ()) for name in videos_of(staged)}
+    in_place = {name: set(_covered_episodes(name) or ()) for name in videos_of(filed)}
+    folder = {one.name: one for one in filed}
+    going: dict[str, Path] = {}
+    staying: set[str] = set()
+    for double, episodes in arriving.items():
+        met = {
+            name: own
+            for name, own in in_place.items()
+            if own and own < episodes and name not in arriving and all(season != 0 for season, _ in own)
+        }
+        if not met:
             continue
-        own = set(_covered_episodes(video.name) or ())
-        if not own or any(season == 0 for season, _ in own) or any(own == one for one in covering.values()):
-            continue
-        for name, covered in covering.items():
-            if not own < covered:
-                continue
-            fits = _fits(videos[name] / name, len(covered), video, len(own))
-            if fits is None and min(own) == min(covered):
-                continue
-            # Unread, nothing proves the double holds the episodes after its first: those stay.
-            verdicts[video.name] = verdicts.get(video.name, False) or bool(fits)
-    names = videos_of(in_place)
-    owners = {one: goes_with(one.name, names) for one in in_place}
-    return Singles(
-        frozenset(one for one, owner in owners.items() if owner is not None and verdicts.get(owner) is True),
-        frozenset(one for one, owner in owners.items() if owner is not None and verdicts.get(owner) is False),
+        place = next(one for one in staged if one.name == double)
+        holds = _holds(place, len(episodes), {folder[name]: own for name, own in met.items()})
+        # One that arrives again on its own is replaced by that copy, whatever the double is.
+        for name in (one for one, own in met.items() if own not in arriving.values()):
+            if holds:
+                going[name] = place
+            else:
+                staying.add(name)
+    owners = {one: goes_with(one.name, in_place) for one in filed}
+    return (
+        {one: going[owner] for one, owner in owners.items() if owner in going},
+        {one for one, owner in owners.items() if owner in staying and owner not in going},
     )
 
 
-def _fits(double: Path, episodes: int, single: Path, own: int) -> bool | None:
-    """Tell whether a double lasts long enough to hold a single and its other episodes.
+def _holds(double: Path, episodes: int, singles: Mapping[Path, set[tuple[int, int]]]) -> bool:
+    """Tell whether a double lasts long enough to hold every single it names, and its other episodes.
 
     Args:
         double: The staged video.
         episodes: How many episodes its name covers.
-        single: The library's.
-        own: How many episodes that one covers.
+        singles: The library's videos it names the episodes of, with those of each.
 
     Returns:
-        Whether it lasts as long as its episodes, half of one less; ``None`` when a length could not be read.
+        Whether it lasts as long as them all, half of the shortest less: one episode more or less is always seen. An
+        episode the library does not hold counts for the mean of the others. ``False`` when a length was not read.
     """
-    whole, part = seconds_of(double), seconds_of(single)
-    if whole <= 0 or part <= 0:
-        log.warning("dispatch.double_length_unread", double=double.name, single=single.name)
-        return None
-    fits = whole >= (episodes - 0.5) * part / own
-    log.info("dispatch.double_measured", double=double.name, single=single.name, holds=fits)
-    return fits
+    lengths: list[float] = []
+    counted: set[tuple[int, int]] = set()
+    # The longest first, so that an episode filed twice counts once.
+    for single, seconds in sorted(((one, seconds_of(one)) for one in singles), key=lambda one: -one[1]):
+        if seconds <= 0:
+            log.warning("dispatch.double_length_unread", double=double.name, unread=single.name)
+            return False
+        if not singles[single] <= counted:
+            counted |= singles[single]
+            lengths.append(seconds)
+    whole = seconds_of(double)
+    if whole <= 0:
+        log.warning("dispatch.double_length_unread", double=double.name, unread=double.name)
+        return False
+    expected = sum(lengths) * episodes / len(counted)
+    holds = whole >= expected - min(lengths) / 2
+    log.info(
+        "dispatch.double_measured",
+        double=double.name,
+        singles=sorted(one.name for one in singles),
+        seconds=round(whole),
+        expected=round(expected),
+        holds=holds,
+    )
+    return holds

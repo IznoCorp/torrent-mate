@@ -1,105 +1,106 @@
 """Put a release's bonus videos where the library keeps them: ``Featurettes/`` directly under the medium's folder.
 
 A release lies whole in its medium's staged folder. The scrape takes its film or its episodes out; its ``Featurettes/``
-stayed in a folder bearing the release's name, which was filed so. Nothing is removed nor written over here.
+stayed in a folder bearing the release's name, which was filed so. Nothing is removed nor written over here
+(:mod:`personalscraper.bonus_files`).
 """
 
 from __future__ import annotations
 
-import re
+import os
+from itertools import count
 from pathlib import Path
-from typing import Final
 
+from personalscraper.bonus_files import BonusUnit, bonus_folders, move_together, units_of
 from personalscraper.core.destruction_port import DestructionPort
-from personalscraper.core.media_types import EXTRAS_DIR_NAMES, TV_TRAILER_SUBFOLDER
 from personalscraper.indexer.destructive_journal import OP_MOVE
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import SEASON_DIR_RE, is_merge_landing
+from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.process._journal import journaled
 
 __all__ = ["bring_bonuses_up"]
 
 log = get_logger("process.bonuses")
 
-#: Trailers have their own folder and their own rules.
-_BONUS_FOLDERS: Final = EXTRAS_DIR_NAMES - {TV_TRAILER_SUBFOLDER.casefold()}
-_SEASON: Final = re.compile(r"(?<![a-z0-9])s(\d{1,2})(?!\d)", re.IGNORECASE)
 
-
-def bring_bonuses_up(folder: Path, *, journal: DestructionPort, dry_run: bool = False) -> int:
+def bring_bonuses_up(folder: Path, *, show: bool, journal: DestructionPort, dry_run: bool = False) -> int:
     """Move the bonus folders of a staged medium's releases directly under it.
 
     « Dark.S01.MULTi-SEiGHT/Featurettes/Making.of.mkv » becomes « Featurettes/S01 - Making.of.mkv »: without its season,
-    the same name of the next season's release would take its place in the library.
+    nothing would tell it from the next season's. One whose place is taken takes a number.
 
-    A file that cannot be moved, or whose place is taken, stays, and the log says it.
+    What cannot be moved stays, and the log says it: nothing here stops the clean of the next medium.
 
     Args:
         folder: The medium's folder, in the staging.
+        show: Whether the medium is a show: a film's bonuses have no season.
         journal: The destructive journal: each move is recorded before and after it.
         dry_run: If True, move nothing.
 
     Returns:
-        How many files were moved, or would be.
+        How many files, or folders of a disc, were moved, or would be.
     """
     moved = 0
-    for bonuses in _bonus_folders(folder):
-        kept = folder / bonuses.name
-        season = _SEASON.search("/".join(bonuses.relative_to(folder).parts[:-1]))
-        for file in sorted(one for one in bonuses.rglob("*") if one.is_file() and not one.is_symlink()):
-            below = file.relative_to(bonuses)
-            if season is not None and _SEASON.search(file.name) is None:
-                below = below.with_name(f"S{int(season[1]):02d} - {file.name}")
-            place = kept / below
-            if is_merge_landing(file.relative_to(folder)) or place.exists():
-                log.warning("process_bonus_left", path=str(file.relative_to(folder)), folder=folder.name)
-                continue
-            if not dry_run:
-                try:
-                    _move(file, place, journal)
-                except OSError as exc:
-                    log.warning("process_bonus_failed", path=str(file.relative_to(folder)), error=str(exc))
-                    continue
-            log.info("process_bonus_moved", path=str(place.relative_to(folder)), folder=folder.name, dry_run=dry_run)
-            moved += 1
+    try:
+        for bonus in bonus_folders(folder):
+            above = bonus.relative_to(folder).parts[:-1]
+            if not above or (len(above) == 1 and SEASON_DIR_RE.match(above[0]) is not None):
+                continue  # the medium's own, or its season's
+            for unit in units_of(bonus):
+                label = _season_label(unit, above) if show else ""
+                moved += _bring_up(unit, folder / bonus.name, label, journal, dry_run)
+    except OSError as exc:
+        log.warning("process_bonuses_unread", folder=folder.name, error=str(exc))
     return moved
 
 
-def _move(file: Path, place: Path, journal: DestructionPort) -> None:
-    """Move one file to a place that is free, between its journal's rows.
+def _bring_up(unit: BonusUnit, kept: Path, label: str, journal: DestructionPort, dry_run: bool) -> int:
+    """Move one unit to the first place that is free.
 
     Args:
-        file: The file.
-        place: Where it goes.
+        unit: It.
+        kept: The medium's own bonus folder.
+        label: What its name takes in front.
         journal: The destructive journal.
-
-    Raises:
-        OSError: It could not be moved, or the journal does not answer: it stays where it was.
-    """
-    place.parent.mkdir(parents=True, exist_ok=True)
-    detail = f"bonus of the release, kept as {place.name}"
-    journaled(journal, op=OP_MOVE, path=file, actor="clean", detail=detail, act=lambda: file.rename(place))
-
-
-def _bonus_folders(folder: Path) -> list[Path]:
-    """The bonus folders that lie in a release's folder, the outermost of each.
-
-    Args:
-        folder: The medium's folder.
+        dry_run: If True, move nothing.
 
     Returns:
-        Them, sorted; none directly under the medium's folder, nor in a season's.
+        How many entries were moved, or would be; 0 when it stays.
     """
-    found: list[Path] = []
-    for one in sorted(folder.rglob("*")):
-        above = one.relative_to(folder).parts[:-1]
-        if (
-            above
-            and one.name.casefold() in _BONUS_FOLDERS
-            and one.is_dir()
-            and not one.is_symlink()
-            and SEASON_DIR_RE.match(above[-1]) is None
-            and not any(part.casefold() in _BONUS_FOLDERS for part in above)
-        ):
-            found.append(one)
-    return found
+    places = (unit.placed(kept, label, number) for number in count(1))
+    moves = next(one for one in places if not any(os.path.lexists(place) for _, place in one))
+
+    def move(one: Path, place: Path) -> None:
+        """Move one entry between its journal's rows."""
+        detail = f"bonus of the release, kept as {place.name}"
+        journaled(journal, op=OP_MOVE, path=one, actor="clean", detail=detail, act=lambda: one.rename(place))
+
+    try:
+        if not dry_run:
+            move_together(moves, move)
+    except OSError as exc:
+        log.warning("process_bonus_failed", path=str(unit.entries[0]), error=str(exc))
+        return 0
+    medium = kept.parent
+    for _, place in moves:
+        log.info("process_bonus_moved", path=str(place.relative_to(medium)), folder=medium.name, dry_run=dry_run)
+    return len(moves)
+
+
+def _season_label(unit: BonusUnit, folders: tuple[str, ...]) -> str:
+    """The season a show's bonus is of, as its name takes it in front.
+
+    Args:
+        unit: The bonus.
+        folders: Those it lies in, below the show's.
+
+    Returns:
+        « S01 - »; empty when its own name says a season, or when its folders say none, or several.
+    """
+    from personalscraper.scraper._subtitle_episodes import seasons_allowed
+    from personalscraper.scraper.episode_manager import _file_season
+
+    seasons = seasons_allowed(folders)
+    if seasons is None or len(seasons) != 1 or _file_season(unit.stem) is not None:
+        return ""
+    return f"S{min(seasons):02d} - "

@@ -87,6 +87,7 @@ if TYPE_CHECKING:
     from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.event_bus import Event
     from personalscraper.dispatch.dispatcher import Dispatcher
+    from personalscraper.dispatch.doubles import Singles
 
 log = get_logger("dispatcher.item")
 
@@ -251,7 +252,11 @@ def replace_transfer(source: Path, dest: Path, capability: FilesystemCapability)
 
 
 def merge_transfer(
-    source: Path, dest: Path, capability: FilesystemCapability, leave: frozenset[Path] = frozenset()
+    source: Path,
+    dest: Path,
+    capability: FilesystemCapability,
+    leave: frozenset[Path] = frozenset(),
+    singles: Singles | None = None,
 ) -> TransferOutcome:
     """TV transfer strategy: backup/restore merge (REUSES ``_tv.merge``).
 
@@ -271,6 +276,7 @@ def merge_transfer(
         dest: Existing on-disk show directory to merge into.
         capability: Filesystem capability of the destination volume.
         leave: What stays in the staging, by path below *source*.
+        singles: What the staged doubles replace, as this filing decided it; read here when ``None``.
 
     Returns:
         A :class:`TransferOutcome`; ``destroyed`` is True only when the merge
@@ -280,8 +286,10 @@ def merge_transfer(
     """
     from personalscraper.dispatch._tv import merge  # noqa: PLC0415  (lazy: avoid import cycle after P2.3 rewiring)
 
-    destroyed, rewritten = _merge_impact(source, dest, leave)
-    success = merge(source, dest, capability=capability, leave=leave)
+    if singles is None:
+        singles = _singles_met(source, dest, leave)
+    destroyed, rewritten = _merge_impact(source, dest, leave, singles)
+    success = merge(source, dest, capability=capability, leave=leave, singles=singles)
     return TransferOutcome(
         success=success,
         destroyed=success and bool(destroyed),
@@ -290,8 +298,28 @@ def merge_transfer(
     )
 
 
+def _singles_met(source: Path, dest: Path, leave: frozenset[Path]) -> Singles:
+    """What the staged doubles of a show replace in its library folder (:mod:`personalscraper.dispatch.doubles`).
+
+    Args:
+        source: The staged show.
+        dest: Its library folder.
+        leave: What stays in the staging, by path below *source*.
+
+    Returns:
+        It.
+    """
+    from personalscraper.dispatch.doubles import singles_met  # noqa: PLC0415 — it reads this module
+
+    return singles_met(source, dest, leave)
+
+
 def _destroyed_payload(
-    spec: DispatchSpec, source: Path, dest: Path, leave: frozenset[Path] = frozenset()
+    spec: DispatchSpec,
+    source: Path,
+    dest: Path,
+    leave: frozenset[Path] = frozenset(),
+    singles: Singles | None = None,
 ) -> tuple[Path, ...]:
     """Name the library paths filing ``source`` over ``dest`` deletes or replaces, where a seed may be owed.
 
@@ -305,13 +333,14 @@ def _destroyed_payload(
         source: Staging directory (the new version).
         dest: Existing on-disk directory.
         leave: What stays in the staging, by path below *source*.
+        singles: What the staged doubles replace, as this filing decided it.
 
     Returns:
         The destroyed paths; empty when the filing deletes or replaces no library content under ``dest``.
     """
     if spec.existing_action == "replaced":
         return (dest,)
-    return tuple(_merge_impact(source, dest, leave)[0])
+    return tuple(_merge_impact(source, dest, leave, singles)[0])
 
 
 def _adds_media(
@@ -380,7 +409,7 @@ def _is_library_content(rel: Path) -> bool:
 
 
 def _merge_impact(
-    source: Path, dest: Path, leave: frozenset[Path] = frozenset()
+    source: Path, dest: Path, leave: frozenset[Path] = frozenset(), singles: Singles | None = None
 ) -> tuple[list[Path], frozenset[RewrittenKind]]:
     """Walk what merging ``source`` into ``dest`` touches: the library files it destroys, and the sidecars.
 
@@ -392,6 +421,7 @@ def _merge_impact(
         source: Staging show directory (the new version).
         dest: Existing on-disk show directory.
         leave: What stays in the staging, by path below *source*.
+        singles: What the staged doubles replace, as this filing decided it; read here when ``None``.
 
     Returns:
         The on-disk library files the merge overwrites (same relative path) or purges (same
@@ -400,7 +430,6 @@ def _merge_impact(
     """
     # Lazy-import mirrors purge_episode_conflicts (avoids a package-init cycle
     # between dispatcher and scraper).
-    from personalscraper.dispatch.doubles import singles_met  # noqa: PLC0415 — it reads this module
     from personalscraper.scraper.episode_manager import (  # noqa: PLC0415
         _extract_season_episode,
         may_be_another_special,
@@ -444,12 +473,12 @@ def _merge_impact(
             d_season, d_episode = _extract_season_episode(dest_file.name)
             if (d_season, d_episode) == (season, episode) and not may_be_another_special(src_file.name, dest_file.name):
                 destroyed[dest_file] = None
-    for season_dir in (one for one in source.iterdir() if one.is_dir() and (dest / one.name).is_dir()):
-        staged = [one for one in season_dir.iterdir() if not is_unplaced(one.relative_to(source), leave)]
-        singles = singles_met((dest / season_dir.name).iterdir(), staged)
-        for single in singles.apart:
-            destroyed.pop(single, None)
-        destroyed.update(dict.fromkeys(f for f in sorted(singles.held) if _is_library_content(f.relative_to(dest))))
+    singles = _singles_met(source, dest, leave) if singles is None else singles
+    for single in singles.apart:
+        destroyed.pop(single, None)
+    destroyed.update(
+        dict.fromkeys(f for f in sorted(singles.held) if singles.go(f) and _is_library_content(f.relative_to(dest)))
+    )
     return list(destroyed), frozenset(rewritten)
 
 
@@ -1247,7 +1276,7 @@ def _category_held(dispatcher: Dispatcher, dest: Path, category_id: str) -> str:
 def _specials_unparted(
     dispatcher: Dispatcher, result: DispatchResult, src: Path, dest: Path, spec: DispatchSpec, leave: frozenset[Path]
 ) -> bool:
-    """Part the staged specials from those in place they are not known to be; a failure holds the show, said.
+    """Part the staged specials and bonuses from others in place that bear their name; a failure holds the show, said.
 
     Args:
         dispatcher: The dispatcher; a dry run renames nothing.
@@ -1262,9 +1291,11 @@ def _specials_unparted(
     """
     if spec.media_type == "movie" or dispatcher.dry_run:
         return False
+    from personalscraper.dispatch.bonuses import part_bonuses  # noqa: PLC0415 — only a merge meets others
     from personalscraper.dispatch.specials import SpecialNotRenamed, part_doubtful_specials  # noqa: PLC0415 — it imports this module
 
     try:
+        part_bonuses(src, dest, leave)
         part_doubtful_specials(src, dest, leave, PATTERNS)
     except SpecialNotRenamed as exc:
         log.warning("dispatch.special_not_renamed", item=src.name, error=str(exc))
@@ -1277,7 +1308,7 @@ def _specials_unparted(
     except OSError as exc:
         log.warning("dispatch.specials_not_parted", item=src.name, error=str(exc))
         result.action = "skipped"
-        result.reason = f"Not filed: the specials of {src.name} could not be told from those in place ({exc})"
+        result.reason = f"Not filed: specials or bonuses of {src.name} could not be told from those in place ({exc})"
         result.step_reason = StepReason(
             StepReasonCode.DISPATCH_FOLDER_UNLISTED, {"name": src.name, "path": str(exc.filename or src)}
         )
@@ -1497,7 +1528,12 @@ def _dispatch_item_holding(
         # obligations are not consulted (row 528). Only a torrent whose content lies in what the
         # filing destroys makes it wait (row 1013).
         decision: PermitDecision = ALLOW
-        destroyed = () if gone else _destroyed_payload(spec, src, dest, leave)
+        # What a staged double replaces is decided here, once: what the seeding is asked, what the journal says and what
+        # the merge removes are the same files.
+        singles = None if gone or spec.media_type == "movie" else _singles_met(src, dest, leave)
+        if singles:
+            spec = replace(spec, transfer_fn=partial(merge_transfer, leave=leave, singles=singles))
+        destroyed = () if gone else _destroyed_payload(spec, src, dest, leave, singles)
         supersedes = bool(destroyed)
         if supersedes:
             try:

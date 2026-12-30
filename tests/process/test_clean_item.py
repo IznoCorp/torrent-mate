@@ -9,6 +9,8 @@ and ``run_cleanup`` calls ``cleanup_item`` once per category directory it sweeps
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from personalscraper.conf.models.fuzzy import FuzzyMatchConfig
 from personalscraper.conf.staging import find_by_file_type, find_ingest_dir, folder_name
 from personalscraper.core.event_bus import EventBus
@@ -73,6 +75,24 @@ def test_clean_on_one_medium_leaves_the_other_untouched(tmp_path: Path) -> None:
     assert cleaned.report.renames == {"Movie Alpha (2024)": first.name}
     assert (second / "Sample" / "clip.mkv").exists()
     assert set(items) == {first.name}
+
+
+@pytest.mark.parametrize("batch", [False, True])
+def test_the_clean_brings_a_releases_bonuses_up(tmp_path: Path, batch: bool) -> None:
+    """A show's are named after its season, a film's are not: « Open Season 2 » is a title."""
+    show = tmp_path / "002-TVSHOWS" / "Dark (2017)"
+    film = tmp_path / "001-MOVIES" / "Open Season 2 (2008)"
+    for folder, release in ((show, "Dark.Saison.1.FRENCH-GRP"), (film, "Open.Season.2.2008.1080p-GRP")):
+        (folder / release / "Bonus").mkdir(parents=True)
+        (folder / release / "Bonus" / "Making.of.mkv").write_bytes(b"bonus")
+    config, bus, journal = _config(tmp_path), EventBus(), RecordingJournal()
+    if batch:
+        run_clean(MagicMock(), config, event_bus=bus, journal=journal)
+    else:
+        for folder in (show, film):
+            clean_item(folder, config, event_bus=bus, journal=journal)
+    assert (show / "Bonus" / "S01 - Making.of.mkv").is_file()
+    assert (film / "Bonus" / "Making.of.mkv").is_file()
 
 
 def test_the_batch_reclean_calls_the_kernel_once_per_medium(tmp_path: Path) -> None:

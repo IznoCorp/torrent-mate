@@ -319,6 +319,10 @@ def test_an_episode_numbered_without_its_season_is_a_shows(name: str) -> None:
         "WALL-E.2008.MULTi.1080p.mkv",
         "Apollo.13.1995.1080p.mkv",
         "Room.237.VOSTFR.1080p.mkv",
+        "Star.Wars.EP05.The.Empire.Strikes.Back.1980.1080p.mkv",
+        "Star.Wars.EP05.The.Empire.Strikes.Back.1080p.mkv",
+        "Star Wars - E04 - A New Hope 1977.mkv",
+        "[Group] Ocean's - 11 (2001) [1080p].mkv",
         "[Group] Your Name - 2016 [1080p].mkv",
         "[Group] Detective Conan Movie - 05 [BD].mkv",
         "[Group] Akira (1988) [1080p][E1071F2C].mkv",
@@ -329,3 +333,26 @@ def test_an_episode_numbered_without_its_season_is_a_shows(name: str) -> None:
 def test_a_film_with_a_number_stays_a_film(name: str) -> None:
     """A year, a title's number, a numbered film and a checksum are no episode."""
     assert detect_file_type(Path(name)) == FileType.MOVIE
+
+
+@pytest.mark.parametrize(
+    ("folder", "file", "expected"),
+    [
+        ("[Team] Berserk - 41 (Digital)", "Berserk 41.cbz", FileType.EBOOK),
+        ("[Team] One Piece - 1100 (Digital)", "One Piece 1100.epub", FileType.EBOOK),
+        ("Bone.Thugs-N-Harmony-E1999.Eternal.1995.FLAC", "01 - Da Introduction.flac", FileType.AUDIO),
+        ("Artist.E404.2018.FLAC", "01 - Song.flac", FileType.AUDIO),
+        ("[SubsPlease] Sousou no Frieren - 28 (1080p)", "video.mkv", FileType.TVSHOW),
+        ("One.Piece.E1071.VOSTFR.1080p.WEB.x264-FANSUB", "video.mkv", FileType.TVSHOW),
+        ("Star.Wars.EP05.The.Empire.Strikes.Back.1980.1080p", "video.mkv", FileType.MOVIE),
+        ("One.Piece.E1071.VOSTFR.1080p.WEB.x264-FANSUB", "video.r00", FileType.TVSHOW),
+    ],
+)
+def test_a_folders_number_is_an_episodes_only_when_it_holds_videos(
+    tmp_path: Path, folder: str, file: str, expected: FileType
+) -> None:
+    """A manga's volume and an album bear a number too: what the folder holds is read first."""
+    release = tmp_path / folder
+    release.mkdir()
+    (release / file).touch()
+    assert detect_dir_type(release) == expected

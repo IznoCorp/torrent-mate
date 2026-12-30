@@ -56,13 +56,59 @@ def test_a_double_as_long_as_one_episode_takes_neither(tmp_path: Path, monkeypat
     assert destroyed == set()
 
 
-def test_a_double_whose_length_is_unread_never_takes_the_second(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("unread", ["S01E05-E06 - Both.mkv", "S01E06 - Six.mkv"])
+def test_a_length_nobody_read_takes_neither(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unread: str) -> None:
+    """Without the length of each, nothing proves the double holds both: both stay."""
+    stayed, destroyed = _filing(tmp_path, monkeypatch, {**_LENGTHS, unread: 0.0}, "S01E05-E06 - Both.mkv")
+    assert {"S01E05 - Five.mkv", "S01E06 - Six.mkv", "S01E06 - Six.nfo"} <= stayed
+    assert destroyed == set()
+
+
+@pytest.mark.parametrize(("minutes", "holds"), [(45, False), (64, True)])
+def test_a_double_is_measured_against_both_together(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, minutes: int, holds: bool
 ) -> None:
-    """Without a length, nothing proves the double holds E06: it stays."""
-    stayed, destroyed = _filing(tmp_path, monkeypatch, {}, "S01E05-E06 - Both.mkv")
-    assert "S01E06 - Six.mkv" in stayed
-    assert "S01E06 - Six.mkv" not in destroyed
+    """E05 lasts 20 minutes and E06 45: a double of 45 is longer than two E05, and holds E06 alone."""
+    lengths = {"S01E05-E06 - Both.mkv": minutes * 60.0, "S01E05 - Five.mkv": 1200.0, "S01E06 - Six.mkv": 2700.0}
+    stayed, destroyed = _filing(tmp_path, monkeypatch, lengths, "S01E05-E06 - Both.mkv")
+    singles = {"S01E05 - Five.mkv", "S01E06 - Six.mkv"}
+    assert stayed & singles == (set() if holds else singles)
+    assert destroyed == (singles if holds else set())
+
+
+def _both(tmp_path: Path) -> tuple[Path, Path]:
+    """A staged double beside another episode, and a season holding E05 and E06."""
+    source, dest = tmp_path / "staging" / "Show (2016)", tmp_path / "library" / "Show (2016)"
+    for show, names in (
+        (source, ("S01E05-E06 - Both.mkv", "S01E08 - Eight.mkv")),
+        (dest, ("S01E05 - Five.mkv", "S01E06 - Six.mkv")),
+    ):
+        (show / "Saison 01").mkdir(parents=True)
+        for name in names:
+            (show / "Saison 01" / name).write_bytes(b"x")
+    return source, dest
+
+
+def test_a_filing_reads_the_lengths_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Unread when the seeding was asked and read at the removal, a length would remove what nobody was asked about."""
+    source, dest = _both(tmp_path)
+    monkeypatch.setattr(doubles, "seconds_of", lambda _video: 0.0)
+    decided = doubles.singles_met(source, dest)
+    monkeypatch.setattr(doubles, "seconds_of", lambda video: _LENGTHS[video.name])
+    purge_episode_conflicts(source, dest, tmp_path / "backup", singles=decided)
+    assert len(list((dest / "Saison 01").iterdir())) == 2
+
+
+def test_a_double_set_aside_since_replaces_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A later choice took the double out of the staged show after the decision: the singles stay."""
+    source, dest = _both(tmp_path)
+    monkeypatch.setattr(doubles, "seconds_of", lambda video: _LENGTHS[video.name])
+    decided = doubles.singles_met(source, dest)
+    assert len(decided.held) == 2
+    (source / "Saison 01" / "S01E05-E06 - Both.mkv").unlink()
+    assert _merge_impact(source, dest, singles=decided)[0] == []
+    purge_episode_conflicts(source, dest, tmp_path / "backup", singles=decided)
+    assert len(list((dest / "Saison 01").iterdir())) == 2
 
 
 def test_a_single_still_replaces_its_own_beside_a_short_double(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
