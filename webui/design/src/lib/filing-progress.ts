@@ -8,7 +8,7 @@
 // guess. A copy that no longer moves says so, and since when: AT WHAT TIME, not for how long, as nothing more is
 // served while it stands still and a length would stay the one of the moment the page was drawn.
 import i18next from "i18next";
-import { sizeOf, written } from "./byte-size";
+import { doneOf, sizeOf, written } from "./byte-size";
 import { momentOf } from "./clock";
 import type { Schemas } from "./contract-schemas";
 
@@ -21,6 +21,9 @@ export type FilingShare = { value: number; label: string };
 // THE DURATION UNITS A LINE COUNTS IN.
 const MINUTE_S = 60;
 const HOUR_MINUTES = 60;
+
+// A SIZE OF THREE FIGURES, « 888 Mio ».
+const WIDE = /^\d{3}/;
 
 /**
  * A length of time as a filing's line says it: « 12 min », « 1 h 05 ».
@@ -96,6 +99,33 @@ export function filingLine(filing: FilingProgress, now: number = Date.now()): st
   return etaSeconds == null
     ? i18next.t("surfaces.filing.copyingUnfounded", { disk, done, total, share })
     : i18next.t("surfaces.filing.copying", { disk, done, total, share, left: timeLeft(etaSeconds) });
+}
+
+/**
+ * The same copy on one line of a card, at a phone's width: the disk's name and the whole sentence are its journey's.
+ *
+ * @param filing The copy.
+ * @param now The instant it is read at, in milliseconds.
+ * @returns The line.
+ */
+export function filingCardLine(filing: FilingProgress, now: number = Date.now()): string {
+  const { bytesDone, bytesTotal, etaSeconds, position, queueLength, since, state } = filing;
+  if (state === "waiting") {
+    return position == null || queueLength == null
+      ? i18next.t("surfaces.filingCard.waiting")
+      : i18next.t("surfaces.filingCard.waitingAt", { position, queue: queueLength });
+  }
+  if (state === "resuming") return i18next.t("surfaces.filingCard.resuming");
+  if (state === "finishing") return i18next.t("surfaces.filingCard.finishing");
+  if (state === "stalled") return i18next.t("surfaces.filingCard.stalled", { moment: momentOf(since, new Date(now)) });
+  const read = filingShare(filing);
+  if (read === undefined || bytesDone == null || bytesTotal == null) return i18next.t("surfaces.filingCard.unread");
+  const said = { ...doneOf(bytesDone, bytesTotal), share: read.label };
+  if (etaSeconds == null) return i18next.t("surfaces.filingCard.copyingUnfounded", said);
+  const left = Math.round(etaSeconds / MINUTE_S) === 0
+    ? i18next.t("surfaces.filingCard.leftUnderAMinute") : timeLeft(etaSeconds);
+  // THREE FIGURES A SIDE LEAVE NO ROOM FOR THE SHARE, which the bar under the line draws.
+  return i18next.t(WIDE.test(said.total) ? "surfaces.filingCard.copyingWide" : "surfaces.filingCard.copying", { ...said, left });
 }
 
 /**

@@ -164,7 +164,8 @@ export function TodoTab(): ReactElement {
     // journey serves cannot be marked: it keeps « Voir la fiche ».
     if (cause === "closed") {
       if (idOffered(card.journeyId))
-        return { label: t("panels.journey.markSeen"), attributes: { "data-closure-seen": card.title, ...onJourney(card) } };
+        return offeredFeet({ label: t("panels.journey.markSeen"), attributes: { "data-closure-seen": card.title, ...onJourney(card) } }, card, rights)
+          ?? closureFoot(card);
       // A DOWNLOAD COMPLETE THAT WILL NEVER BE FILED: the act that ends its request, where the account may end
       // it (its own film or one-off) — the card stood here with no way out but qBittorrent.
       // A FOLLOWED SHOW'S EPISODE has its own act: « Ne plus attendre cet épisode », the follow going on.

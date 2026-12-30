@@ -58,7 +58,7 @@ export function withRequesters<Row extends { title: string }>(rows: Row[]): (Row
  * @param title The acquisition.
  * @returns The caller's own settings and the ones in force.
  */
-function settingsOf(title: string): Pick<Schemas["Follow"], "ownQuality" | "quality" | "ownPaused" | "paused"> {
+function settingsOf(title: string): Pick<Schemas["Follow"], "ownQuality" | "quality" | "ownPaused" | "paused" | "keptGoingBy"> {
   const preferences = preferencesOf(title);
   const holders = (right: Right) => requestersOf(title)
     .map((one) => one.id)
@@ -69,7 +69,11 @@ function settingsOf(title: string): Pick<Schemas["Follow"], "ownQuality" | "qual
   const quality = floors.sort((left, right) => FLOORS.indexOf(right) - FLOORS.indexOf(left))[0] ?? null;
   const pausers = holders("acquisition.pause.own");
   const own = preferences[signedInId()] ?? {};
+  // WHO ELSE FOLLOWS IT AND HAS NOT PAUSED IT: while there is one, the caller's pause stops nothing.
+  const going = pausers.filter((id) => id !== signedInId() && preferences[id]?.paused !== true);
+  const keptGoingBy = requestersOf(title).filter((one) => going.includes(one.id));
   return {
+    ...(keptGoingBy.length === 0 ? {} : { keptGoingBy }),
     ownQuality: own.quality ?? null,
     quality,
     ownPaused: own.paused === true,

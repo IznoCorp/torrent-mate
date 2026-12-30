@@ -1209,6 +1209,7 @@ class TestAFolderSeveralJourneysShare:
             "videos": left.WHOLE["videos"],
             "holdsOthers": False,
             "staying": None,
+            "journeys": ["episode-2", "episode-1"],
         }
 
     @pytest.mark.parametrize(("method", "suffix"), [("POST", "/discard"), ("DELETE", "")])
@@ -1358,7 +1359,8 @@ class TestAFolderSeveralJourneysShare:
         shown = client.get(f"{address}/copies").json()
         refused = client.request(method, f"{address}{suffix}", json=shared.WHOLE)
 
-        assert shown == {"label": "Silo", "case": "unknown", "videos": None, "holdsOthers": True, "staying": None}
+        unsaid = dict.fromkeys(("videos", "staying", "journeys"))
+        assert shown == {"label": "Silo", "case": "unknown", "holdsOthers": True, **unsaid}
         assert (refused.status_code, refused.json()["code"]) == (403, "right.missing")
         assert refused.json()["params"] == {"rights": ["acquisition.see.others"]}
         assert "Silo.S01E01.mkv" in self._names(shared.folder)
