@@ -17,7 +17,7 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -719,6 +719,31 @@ def test_a_medium_whose_volume_is_gone_blocks_its_tunnel_content_missing(config:
 
     assert blocked.value.reason is BlockReason.CONTENT_MISSING
     assert blocked.value.details == {"path": str(gone), "volume": "/Volumes/TMScratch-absent"}
+
+
+@pytest.mark.parametrize("staged", [True, False], ids=["still staged", "no more staged"])
+def test_a_film_filed_onto_a_disk_pulled_out_waits_for_it(config: Config, staged: bool) -> None:
+    """Cut once its film was in the library, the disk away: it waits for that disk, whatever its staging holds.
+
+    Its folder gone it was closed; its folder whole it was refused, and never started again at the disk's return.
+    """
+    from personalscraper.dispatch.commit_record import Commit, Filing, facts_of
+
+    medium = config.paths.staging_dir / "001-MOVIES" / "Inception (2010)"
+    dest = Path("/Volumes/TMScratch-absent/films/Inception (2010)")
+    if staged:
+        medium.mkdir(parents=True)
+        (medium / "f.mkv").write_bytes(b"\x00" * 9)
+    cut = Filing(config.paths.data_dir, "tunnel-1")
+    origin = facts_of(medium) or {"f.mkv": [9, 1, 2]}
+    cut.write(Commit("new", medium, dest, dest.parent.parent / ".stage", None, {"f.mkv": 9}, origin=origin))
+    cut.close()  # as its worker's death does
+
+    with pytest.raises(RungBlocked) as blocked:
+        _kernels(config).by_rung()[Rung.DISPATCH](_tunnel(None), medium)
+
+    assert blocked.value.reason is BlockReason.CONTENT_MISSING
+    assert blocked.value.details == {"path": str(dest), "volume": "/Volumes/TMScratch-absent"}
 
 
 def test_a_relaunched_arrival_whose_folder_is_gone_ends_closed_not_blocked_again(
@@ -1956,6 +1981,78 @@ def test_a_destination_the_sandbox_guard_refused_is_marked_beside_its_reason(
         "reason": "Sandbox guard refused the destination: outside",
         "refusal": "outside_sandbox",
     }
+
+
+def test_a_disk_pulled_out_in_the_middle_of_the_copy_is_waited_for(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The copy failed because its disk went: the journey waits for it by its name, and is not a person's to lift."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    _dispatching(monkeypatch, medium)
+    disk = config.disks[0]
+    dest = disk.path / "films" / "Inception (2010)"
+    monkeypatch.setattr("personalscraper.dispatch.disk_scanner._volume_is_mounted", lambda path: path != disk.path)
+    monkeypatch.setattr(
+        "personalscraper.dispatch.run.dispatch_one",
+        lambda verified, *args, **kwargs: DispatchResult(
+            source=verified.media_path, destination=dest, disk=disk.id, action="error"
+        ),
+    )
+
+    with pytest.raises(RungBlocked) as blocked:
+        _kernels(config).dispatch(_tunnel(), medium)
+
+    assert blocked.value.reason is BlockReason.CONTENT_MISSING
+    assert blocked.value.details == {"disk": disk.id, "disk_state": "absent", "failed_copies": 1}
+
+
+def test_a_filing_whose_disk_came_back_already_is_queued_again(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its renames failed half way, the record there: the next execution finishes them, no person has to."""
+    from personalscraper.app.tunnels.steps import PlacementChanged
+    from personalscraper.dispatch.commit_record import Commit, Filing
+
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    _dispatching(monkeypatch, medium)
+    monkeypatch.setattr("personalscraper.dispatch.disk_scanner._volume_is_mounted", lambda path: True)
+    disk = config.disks[0].path
+    disk.mkdir(parents=True, exist_ok=True)
+    dest = disk / "films" / "Inception (2010)"
+
+    def failing(verified: object, *args: object, **kwargs: object) -> DispatchResult:
+        """Write the filing down, then fail among its renames."""
+        filing = Filing(config.paths.data_dir, "tunnel-1")
+        filing.write(Commit("new", medium, dest, disk / ".stage", None, {"f.mkv": 9}))
+        filing.close()
+        return DispatchResult(source=medium, destination=dest, action="error")
+
+    monkeypatch.setattr("personalscraper.dispatch.run.dispatch_one", failing)
+
+    with pytest.raises(PlacementChanged) as waits:
+        _kernels(config).dispatch(_tunnel(), medium)
+
+    assert waits.value.folder == dest
+
+
+def test_a_cut_filing_another_worker_has_leaves_the_journey_queued(config: Config) -> None:
+    """The execution stops on the held folder, tried again: the tunnel is neither closed nor blocked."""
+    from personalscraper.app.tunnels.steps import PlacementChanged
+    from personalscraper.dispatch.commit_record import Commit, Filing
+
+    disk = config.disks[0].path
+    disk.mkdir(parents=True, exist_ok=True)
+    medium, dest = config.paths.staging_dir / "001-MOVIES" / "Inception (2010)", disk / "films" / "Inception (2010)"
+    held = Filing(config.paths.data_dir, "tunnel-1")
+    held.write(Commit("new", medium, dest, disk / ".stage", None, {"f.mkv": 9}))
+    try:
+        with (
+            patch("personalscraper.dispatch.commit_record.is_mounted", return_value=True),
+            pytest.raises(PlacementChanged) as waits,
+        ):
+            _kernels(config).by_rung()[Rung.DISPATCH](_tunnel(None), medium)
+    finally:
+        held.forget()
+
+    assert waits.value.folder == dest
 
 
 def test_a_dispatch_refused_with_no_reason_never_words_none(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:

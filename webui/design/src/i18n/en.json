@@ -1800,6 +1800,7 @@
       },
       "orphanPrefix": {
         ".tmp_dispatch_": "left by an interrupted filing",
+        ".tmp_merge_": "new episodes of an interrupted merge",
         ".tmp_replace_new_": "new copy of an interrupted replacement",
         ".tmp_replace_old_": "old version set aside by an interrupted replacement",
         ".ingest_tmp_": "left by an interrupted arrival",
@@ -6648,7 +6649,7 @@
         "orphans_cleaned_other": "{{count}} temporary leftovers removed",
         "would_clean_orphans_one": "{{count}} temporary leftover would be removed",
         "would_clean_orphans_other": "{{count}} temporary leftovers would be removed",
-        "merge_backup_left": "Merge backup left in place, to check then clean by hand: {{path}}"
+        "merge_backup_left": "The former files of an interrupted filing are kept in {{path}}: nothing proves they are duplicates. Compare them with the library's, put back those that are missing, delete this folder, then relaunch."
       }
     },
     "identityCause": {

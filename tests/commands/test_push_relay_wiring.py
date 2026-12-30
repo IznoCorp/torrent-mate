@@ -8,7 +8,7 @@ relay, none after the process is done (the relay was closed).
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -235,6 +235,125 @@ def test_the_tunnel_kernels_push_once(test_config: Config, push: _Push) -> None:
         _trip(context.event_bus)
 
     assert push.codes == ["system.service_down"]
+
+
+def test_a_filing_cut_before_its_notice_was_sent_is_said_by_the_next_worker(
+    test_config: Config, push: _Push, tmp_path: Any
+) -> None:
+    """The journey had saved its filed folder: its dispatch never runs again, and nobody was told. Once, no more."""
+    from personalscraper.dispatch.commit_record import Commit, Filing
+
+    dest = tmp_path / "disk" / "shows" / "Silo (2023)"
+    dest.mkdir(parents=True)
+    cut = Filing(test_config.paths.data_dir, "tunnel-1")
+    cut.say(is_show=True, action="merged", adds_media=True, arriving=((1, 2),), category="tv_shows")
+    cut.write(Commit("merge", tmp_path / "staging" / dest.name, dest, tmp_path / "disk" / ".stage", None, {}))
+    cut.ending()
+    cut.close()  # as its worker's death does
+    saved: dict[str, str] = {}
+    tunnels: Any = SimpleNamespace(get=lambda one: SimpleNamespace(filed_path=saved.get(one)))
+    told: list[list[str]] = []
+    for _ in range(3):
+        with (
+            patch(_BUILD, return_value=_context()),
+            patch("personalscraper.dispatch.commit_record.is_mounted", return_value=True),
+            open_engine_kernels(test_config, Settings(), filings=tunnels),
+        ):
+            pass
+        told.append(list(push.codes))
+        saved["tunnel-1"] = str(dest)  # left to its own dispatch until then
+
+    assert told == [[], ["acquisition.arrived.episode"], ["acquisition.arrived.episode"]]
+
+
+def test_a_journey_killed_after_its_filing_gives_exactly_one_notice(
+    test_config: Config, push: _Push, tmp_path: Any
+) -> None:
+    """Its film was in the library, its staged folder gone, nothing saved nor said: said once, by whoever comes back."""
+    from personalscraper.app.tunnels.model import Rung
+    from personalscraper.dispatch.commit_record import Commit, Filing
+    from tests.unit.app.tunnels.test_kernels import _tunnel
+
+    disk = test_config.disks[0]
+    dest = disk.path / "films" / "Inception (2010)"
+    dest.mkdir(parents=True)
+    (dest / "movie.mkv").write_bytes(b"film")
+    medium = test_config.paths.staging_dir / "001-MOVIES" / dest.name
+    cut = Filing(test_config.paths.data_dir, "tunnel-1")
+    cut.say(is_show=False, disk=disk.id, category="movies", action="moved", adds_media=True, arriving=())
+    cut.say(episodes_filed=(), kept_newer=(), specials_kept=(), supersedes=False)
+    cut.write(Commit("new", medium, dest, disk.path / ".stage", None, {"movie.mkv": 4}))
+    cut.close()  # as its worker's death does
+    tunnel = _tunnel(None)
+    tunnels: Any = SimpleNamespace(get=lambda _one: tunnel)
+    told: list[list[str]] = []
+    for execution in range(2):
+        context = _context()
+        context.config, context.settings = test_config, Settings()
+        with (
+            patch(_BUILD, return_value=context),
+            patch("personalscraper.dispatch.commit_record.is_mounted", return_value=True),
+            patch("personalscraper.app.tunnels.filed_index.settle_filing"),
+            open_engine_kernels(test_config, Settings(), filings=tunnels) as kernels,
+        ):
+            if execution == 0:
+                kernels[Rung.DISPATCH](tunnel, medium)
+        told.append(list(push.codes))
+
+    assert tunnel.filed_path == str(dest)
+    assert told == [["acquisition.arrived"], ["acquisition.arrived"]]
+
+
+@pytest.mark.parametrize(
+    ("body", "closing", "saved", "left"),
+    [
+        (SystemExit, None, True, 0),
+        (SystemExit, None, False, 1),
+        (RuntimeError, None, False, 1),
+        (None, KeyboardInterrupt, True, 1),
+        (SystemExit, KeyboardInterrupt, True, 1),
+        (None, RuntimeError, True, 1),
+        (None, None, False, 1),
+        (None, None, True, 0),
+    ],
+)
+def test_the_record_of_a_filing_goes_only_once_it_was_told_and_saved(
+    test_config: Config,
+    tmp_path: Any,
+    body: type[BaseException] | None,
+    closing: type[BaseException] | None,
+    saved: bool,
+    left: int,
+) -> None:
+    """A stop held until the save is told on the way out; one that comes while the pushes are sent leaves the record."""
+    from personalscraper.dispatch.commit_record import Commit, filing_for_journey, following_commit
+
+    dest = tmp_path / "disk" / "films" / "Silo (2023)"
+    dest.mkdir(parents=True)
+    data_dir = test_config.paths.data_dir
+    tunnels: Any = SimpleNamespace(get=lambda _one: SimpleNamespace(filed_path=str(dest) if saved else None))
+
+    def close() -> None:
+        """Send the pushes, or be stopped there."""
+        if closing is not None:
+            raise closing
+
+    expected = closing or body
+    with (
+        patch(_BUILD, return_value=_context()),
+        patch("personalscraper.dispatch.commit_record.is_mounted", return_value=True),
+        patch("personalscraper.app.notifications.wiring.attach_push_relay", return_value=SimpleNamespace(close=close)),
+        nullcontext() if expected is None else pytest.raises(expected),
+        open_engine_kernels(test_config, Settings(), filings=tunnels),
+    ):
+        with filing_for_journey("tunnel-1"), following_commit(data_dir) as filing:
+            filing.write(Commit("new", tmp_path / "staging" / dest.name, dest, tmp_path / ".stage", None, {}))
+            filing.ending()
+            filing.known()
+        if body is not None:
+            raise body
+
+    assert len(list((data_dir / "filings").iterdir())) == left
 
 
 def test_the_seed_sweep_pushes_once(tmp_path: Any, test_config: Config, push: _Push) -> None:

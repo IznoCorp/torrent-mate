@@ -17,6 +17,7 @@ counted.
 from __future__ import annotations
 
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -31,7 +32,7 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.dispatch._types import DispatchResult
 
-__all__ = ["MAX_FAILED_COPIES", "library_wait", "names_library_disks", "staging_wait"]
+__all__ = ["MAX_FAILED_COPIES", "library_away", "library_wait", "names_library_disks", "staging_wait"]
 
 log = get_logger("app.tunnels.disk_waits")
 
@@ -98,6 +99,39 @@ def library_wait(
             details = {**room, "disk": suspects[0].id if in_place else None, "category": category}
             return _counted(tunnel, staged, BlockReason.LIBRARY_FULL, details, suspects[0].id, copied, why)
     return None
+
+
+def library_away(config: Config, folder: Path, mounted: Callable[[str], bool]) -> RungBlocked | None:
+    """Say that the disk of a folder already filed into is away, when it is: its filing waits to be finished.
+
+    Args:
+        config: The configuration, for the disks.
+        folder: The library folder.
+        mounted: Tells whether a volume is mounted, for a folder no configured disk holds.
+
+    Returns:
+        The block on that disk; ``None`` when it can be read and written.
+    """
+    from personalscraper.dispatch.disk_scanner import disk_fault  # noqa: PLC0415 — the engine is reached lazily
+
+    for disk in config.disks:
+        if folder.is_relative_to(disk.path):
+            fault = disk_fault(disk)
+            if fault is None:
+                return None
+            return RungBlocked(
+                BlockReason.CONTENT_MISSING,
+                {"disk": disk.id, "disk_state": fault.value},
+                f"the disk of a filing cut short is {fault.value}: {disk.id}",
+            )
+    volume = volume_of(str(folder))
+    if volume is None or mounted(volume):
+        return None
+    return RungBlocked(
+        BlockReason.CONTENT_MISSING,
+        {"path": str(folder), "volume": volume},
+        f"the destination's volume is not mounted: {volume}",
+    )
 
 
 def staging_wait(tunnel: Tunnel, rung: Rung, raised: Exception) -> RungBlocked | None:

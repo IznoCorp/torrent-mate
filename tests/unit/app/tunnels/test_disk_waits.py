@@ -16,17 +16,19 @@ import pytest
 from personalscraper.api.torrent._errors import TorrentAuthError, TorrentUnreachableError
 from personalscraper.app.tunnels import disk_waits
 from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused
-from personalscraper.app.tunnels.disk_waits import MAX_FAILED_COPIES, library_wait, staging_wait
+from personalscraper.app.tunnels.disk_waits import MAX_FAILED_COPIES, library_away, library_wait, staging_wait
 from personalscraper.app.tunnels.kernels import EngineKernels
 from personalscraper.app.tunnels.model import BlockDetails, BlockReason, LiftedBlock, Rung, Tunnel, TunnelId
 from personalscraper.app.tunnels.probes import EngineLiftProbes
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
+from personalscraper.core.dispatch_marks import MERGE_BACKUP_NAME
 from personalscraper.core.event_bus import EventBus
-from personalscraper.dispatch import disk_scanner
+from personalscraper.dispatch import commit_record, disk_scanner
 from personalscraper.dispatch._types import DispatchResult
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.verify.verifier import VerifyResult
+from tests._provider_ids import write_id_nfo
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 _NAME = "An Invented Film (2021)"
@@ -115,6 +117,9 @@ def _dispatch(
     monkeypatch: pytest.MonkeyPatch,
     result: DispatchResult | None = None,
     client: object = None,
+    *,
+    media_type: str = "movie",
+    category: str = "movies",
 ) -> None:
     """Run the filing's kernel: the real dispatch, or one answering *result*.
 
@@ -124,10 +129,12 @@ def _dispatch(
         monkeypatch: The test's monkeypatch.
         result: What the dispatch answers; ``None`` runs the real one.
         client: The torrent client.
+        media_type: The medium's type, as its verification says it.
+        category: Its category.
     """
     monkeypatch.setattr(
         "personalscraper.verify.run.verify_one",
-        lambda path, *a, **k: VerifyResult(media_path=path, media_type="movie", category="movies", status="valid"),
+        lambda path, *a, **k: VerifyResult(media_path=path, media_type=media_type, category=category, status="valid"),
     )
     if result is not None:
         monkeypatch.setattr("personalscraper.dispatch.run.dispatch_one", lambda *a, **k: result)
@@ -326,3 +333,78 @@ def test_a_disk_s_fault_is_what_the_probe_waits_out(config: Config, monkeypatch:
         assert disk_scanner.disk_fault(disk) is disk_scanner.DiskFault.UNREADABLE
     config.disks[1].path.rmdir()
     assert disk_scanner.disk_fault(config.disks[1]) is disk_scanner.DiskFault.ABSENT
+
+
+def test_a_show_cut_with_files_set_aside_waits_for_its_disk_and_is_finished_at_its_return(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The disk goes among the renames: the wait is this module's, its end is the commit record's, and no hand."""
+    disk = config.disks[1]
+    disk.categories.append("tv_shows")
+    away = disk.path.with_name("away")
+    files = {"Saison 01/S01E01 - Un.mkv": b"better one" * 999, "Saison 01/S01E02 - Deux.mkv": b"two" * 999}
+    staged = config.paths.staging_dir / "002-TVSHOWS" / "An Invented Show (2021)"
+    filed = disk.path / config.category("tv_shows").folder_name / staged.name
+    for folder, held in ((staged, files), (filed, {"Saison 01/S01E01 - Un.mkv": b"old one" * 999})):
+        for rel, data in held.items():
+            (folder / rel).parent.mkdir(parents=True, exist_ok=True)
+            (folder / rel).write_bytes(data)
+        write_id_nfo(folder, "show")
+    monkeypatch.setattr(commit_record, "is_mounted", lambda path: Path(path).exists())
+    rename, met = os.rename, []
+
+    def _lost_after_one(old: str | Path, new: str | Path, **kwargs: int) -> None:
+        if str(new).startswith(str(filed)):
+            met.append(str(new))
+            if len(met) == 2:
+                rename(disk.path, away)
+        rename(old, new, **kwargs)
+
+    monkeypatch.setattr(os, "rename", _lost_after_one)
+    probes = EngineLiftProbes(config, torrent_client=None, registry=None)
+
+    waits: list[BlockDetails] = []
+    for _ in ("cut", "still away"):
+        with pytest.raises(RungBlocked) as raised:
+            _dispatch(config, staged, monkeypatch, media_type="tvshow", category="tv_shows")
+        assert raised.value.reason is BlockReason.CONTENT_MISSING
+        waits.append(raised.value.details)
+    # The copy that failed and, after it, the record of the cut filing name the same disk.
+    assert [(wait["disk"], wait["disk_state"]) for wait in waits] == [("disk_b", "absent")] * 2
+    assert not probes.receives("disk_b")
+    assert MERGE_BACKUP_NAME in met[0] and (away / filed.relative_to(disk.path) / MERGE_BACKUP_NAME).is_dir()
+
+    rename(away, disk.path)
+    assert probes.receives("disk_b")
+    _dispatch(config, staged, monkeypatch, media_type="tvshow", category="tv_shows")
+
+    assert {str(f.relative_to(filed)): f.read_bytes() for f in filed.rglob("*.mkv")} == files
+    assert not (filed / MERGE_BACKUP_NAME).exists() and not staged.exists()
+    assert [p.name for p in disk.path.iterdir() if p.name.startswith(".tmp")] == []
+
+
+@pytest.mark.parametrize(("mounted", "named"), [(False, "/Volumes/Gone"), (True, None)])
+def test_a_filing_cut_on_a_disk_no_longer_configured_waits_for_its_volume(
+    config: Config, mounted: bool, named: str | None
+) -> None:
+    """No disk of the configuration holds its folder: it waits for the volume by its mount point, while it is away."""
+    block = library_away(config, Path("/Volumes/Gone/films/Inception (2010)"), lambda _volume: mounted)
+
+    assert (None if block is None else block.details["volume"]) == named
+
+
+def test_a_filing_cut_whose_disk_came_back_read_only_waits_for_it(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its renames cannot be finished there: queued again at once, it would start over without end."""
+    monkeypatch.setattr(disk_scanner, "disk_fault", lambda _disk: disk_scanner.DiskFault.READ_ONLY)
+    disk = config.disks[0]
+
+    block = library_away(config, disk.path / "films" / "Inception (2010)", lambda _volume: True)
+
+    assert block is not None
+    assert (block.reason, block.details["disk"], block.details["disk_state"]) == (
+        BlockReason.CONTENT_MISSING,
+        disk.id,
+        "read_only",
+    )

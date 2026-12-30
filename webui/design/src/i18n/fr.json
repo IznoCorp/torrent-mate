@@ -1800,6 +1800,7 @@
       },
       "orphanPrefix": {
         ".tmp_dispatch_": "reste d'un rangement interrompu",
+        ".tmp_merge_": "nouveaux épisodes d'un ajout interrompu",
         ".tmp_replace_new_": "nouvelle copie d'un remplacement interrompu",
         ".tmp_replace_old_": "ancienne version mise de côté par un remplacement interrompu",
         ".ingest_tmp_": "reste d'une arrivée interrompue",
@@ -6648,7 +6649,7 @@
         "orphans_cleaned_other": "{{count}} restes temporaires retirés",
         "would_clean_orphans_one": "{{count}} reste temporaire serait retiré",
         "would_clean_orphans_other": "{{count}} restes temporaires seraient retirés",
-        "merge_backup_left": "Sauvegarde de fusion laissée en place, à vérifier puis nettoyer à la main : {{path}}"
+        "merge_backup_left": "Les anciens fichiers d'un rangement interrompu sont gardés dans {{path}} : rien ne prouve qu'ils sont en double. Comparez-les à ceux de la médiathèque, remettez en place ceux qui manquent, supprimez ce dossier, puis relancez."
       }
     },
     "identityCause": {

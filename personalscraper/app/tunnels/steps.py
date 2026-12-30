@@ -1156,9 +1156,13 @@ def run_tunnel(
             log.info("tunnel.nothing_to_run", tunnel_id=tunnel_id, state=None if tunnel is None else tunnel.state)
             return TunnelRunOutcome.IDLE
         _pass_filed_dispatch(tunnel, ctx)
-        if _filed_by_sibling(tunnel, ctx):
+        # Its own dispatch, cut before its folder was saved, reads as a sibling's: the dispatch has it to say, once.
+        from personalscraper.dispatch.commit_record import is_to_take_up  # noqa: PLC0415 — the engine is reached lazily
+
+        own = not tunnel.filed and is_to_take_up(ctx.data_dir, tunnel.id)
+        if not own and _filed_by_sibling(tunnel, ctx):
             return _done(tunnel, ctx)
-        winner = _held_by_sibling_filing(tunnel, ctx)
+        winner = None if own else _held_by_sibling_filing(tunnel, ctx)
         if winner is not None:
             return _end(tunnel, tunnel.rung, RungSuperseded(winner), ctx)
         start = _start_rung(tunnel, action)

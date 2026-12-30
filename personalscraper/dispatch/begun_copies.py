@@ -20,6 +20,7 @@ from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_
 from personalscraper.core.dispatch_marks import DISPATCH_TMP_PREFIX
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.dispatch._transfer import dir_size_gb, force_rmtree
+from personalscraper.dispatch.commit_record import held_by_commits, spelled
 from personalscraper.dispatch.copy_hold import files_copied, recorded_stage
 from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir
 from personalscraper.dispatch.disk_scanner import get_disk_status
@@ -95,6 +96,8 @@ def drop_filed_copies(
 ) -> int:
     """Remove the stages of the copies cut short whose medium is filed: every video recorded is one that was.
 
+    One that a commit not over places its files from stays, whatever is filed: it may hold the only copy left.
+
     Args:
         config: The configuration, which names the disks; one that is not mounted is left for a later filing.
         filed: Says whether every one of these videos, by what the disk knew them by in the staging, is filed.
@@ -116,7 +119,9 @@ def drop_filed_copies(
             # Held while it goes: nobody begins to write it meanwhile, and one being written is not judged.
             with recorded_stage(stage) as files:
                 videos = videos_of(files or {})
-                if not videos or not filed(videos):
+                # Read under its hold: a filing that began to place it since has written it down first.
+                held = spelled(str(stage)) in held_by_commits(config.paths.data_dir)
+                if held or not videos or not filed(videos):
                     log.info("dispatch.begun_copy_kept", path=str(stage), recorded=files is not None)
                     continue
                 assert destruction is not None

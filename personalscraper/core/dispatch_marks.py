@@ -29,6 +29,9 @@ LEGACY_DISPATCH_TMP_PREFIX: Final = "_tmp_dispatch_"
 #: may be the only copy of the original.
 REPLACE_NEW_PREFIX: Final = ".tmp_replace_new_"
 REPLACE_OLD_PREFIX: Final = ".tmp_replace_old_"
+#: Prefix of the copy a show's merge writes before a file of it takes its name in the library, beside the category
+#: folders as the others are: written in the show's folder, a cut left a truncated episode under its final name.
+MERGE_TMP_PREFIX: Final = ".tmp_merge_"
 #: Prefix of the record of a copy, a file beside the category folders as the stages are.
 COPY_RECORD_PREFIX: Final = ".tmp_copy_"
 #: Name of the merge-backup snapshot directory left inside a media folder.
@@ -45,6 +48,7 @@ DISPATCH_PREFIXES: Final = (
     LEGACY_DISPATCH_TMP_PREFIX,
     REPLACE_NEW_PREFIX,
     REPLACE_OLD_PREFIX,
+    MERGE_TMP_PREFIX,
     COPY_RECORD_PREFIX,
     PLEX_SCAN_MARK,
 )
@@ -81,6 +85,7 @@ __all__ = [
     "KEPT_DIR",
     "LEGACY_DISPATCH_TMP_PREFIX",
     "MERGE_BACKUP_NAME",
+    "MERGE_TMP_PREFIX",
     "PLEX_SCAN_MARK",
     "REPLACE_NEW_PREFIX",
     "REPLACE_OLD_PREFIX",

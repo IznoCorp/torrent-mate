@@ -215,7 +215,7 @@
       "orphans_cleaned_other": "{{count}} restes temporaires retirés",
       "would_clean_orphans_one": "{{count}} reste temporaire serait retiré",
       "would_clean_orphans_other": "{{count}} restes temporaires seraient retirés",
-      "merge_backup_left": "Sauvegarde de fusion laissée en place, à vérifier puis nettoyer à la main : {{path}}"
+      "merge_backup_left": "Les anciens fichiers d'un rangement interrompu sont gardés dans {{path}} : rien ne prouve qu'ils sont en double. Comparez-les à ceux de la médiathèque, remettez en place ceux qui manquent, supprimez ce dossier, puis relancez."
     },
     "stopped": "Arrêté volontairement. Rien n'a échoué : une relance le reprend où il en était.",
     "stoppedBy": "Arrêté volontairement par {{by}}. Rien n'a échoué : une relance le reprend où il en était."
