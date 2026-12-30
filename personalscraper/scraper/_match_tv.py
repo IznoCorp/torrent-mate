@@ -41,6 +41,7 @@ from personalscraper.scraper._match_score import (
     shown,
     without_qualifier,
 )
+from personalscraper.scraper._other_titles import by_each_title, with_every_title
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.text_utils import media_processor
 
@@ -175,6 +176,80 @@ def _search_tvdb(tvdb_client: TVDBClient, title: str, year: int | None) -> list[
     return results
 
 
+def _aired_then(
+    tvdb_client: TVDBClient, title: str, year: int | None, seasons: set[int] | None, results: list[SearchResult]
+) -> list[SearchResult]:
+    """Find the shows of the title whose season aired the year the release states, however long ago each began.
+
+    « Top.Chef.2025.S16E01 » states its season's year, and the show began in 2010, out of the years searched. Only the
+    provider's dates say so, and tell it from its namesake whose sixteenth season aired in 2019. The first season's
+    year is the show's own, and nothing is looked for beside a show of the stated year that has the season.
+
+    Args:
+        tvdb_client: TVDBClient instance.
+        title: Query title.
+        year: The year stated, ``None`` when none is.
+        seasons: The seasons of the folder.
+        results: What the search by that year found.
+
+    Returns:
+        Them, begun before that year; none when TVDB does not date the season.
+    """
+    numbered = (seasons or set()) - {0}
+    if year is None or not numbered or min(numbered) <= 1:
+        return []
+    begun_then = [one for one in _bearing(results, title) if one.year is not None and abs(one.year - year) <= 1]
+    if any(_candidate_has_any_season(tvdb_client, _tvdb_id(one), numbered) is not False for one in begun_then):
+        return []
+    found: list[SearchResult] = []
+    for one in _bearing(tvdb_client.search_series(title, None), title):
+        if one.year is None or one.year >= year - 1 or not _tvdb_id(one):
+            continue
+        if _candidate_has_any_season(tvdb_client, _tvdb_id(one), numbered) is not True:
+            continue
+        try:
+            dates = [
+                episode.air_date or ""
+                for season in sorted(numbered)
+                for episode in tvdb_client.get_series_episodes(_tvdb_id(one), season).episodes
+            ]
+        except Exception as exc:  # noqa: BLE001 — a show TVDB does not date is not proposed, and a person is asked
+            log.warning("show_tvdb_season_dates_failed", tvdb_id=one.provider_id, error=str(exc))
+            continue
+        if any(date[:4].isdigit() and abs(int(date[:4]) - year) <= 1 for date in dates):
+            found.append(one)
+    return found
+
+
+def _tvdb_id(show: SearchResult) -> int:
+    """Give a result's TVDB id.
+
+    Args:
+        show: The result.
+
+    Returns:
+        It, ``0`` when it is no number.
+    """
+    return int(show.provider_id) if show.provider_id.isdigit() else 0
+
+
+def _bearing(results: list[SearchResult], title: str) -> list[SearchResult]:
+    """Keep the results that bear a title (:func:`~personalscraper.scraper._match_score.is_same_title`).
+
+    Args:
+        results: What a provider answered.
+        title: The title.
+
+    Returns:
+        Them, in order.
+    """
+    return [
+        one
+        for one in results
+        if any(is_same_title(title, t) for t in (one.title, one.original_title, *one.aliases) if t)
+    ]
+
+
 def _candidate_has_any_season(
     tvdb_client: TVDBClient,
     tvdb_id: int,
@@ -217,7 +292,11 @@ def _candidate_has_any_season(
 
 
 def _told_apart_by_seasons(
-    tvdb_client: TVDBClient, scored: list[tuple[float, MatchResult]], local_seasons: set[int], year: int | None
+    tvdb_client: TVDBClient,
+    scored: list[tuple[float, MatchResult]],
+    local_seasons: set[int],
+    year: int | None,
+    aired_then: frozenset[int] = frozenset(),
 ) -> list[tuple[float, MatchResult]]:
     """Read the seasons of the likely shows, and set aside those that contradict the folder's.
 
@@ -228,13 +307,15 @@ def _told_apart_by_seasons(
     Of several shows of one title, those that have the season come first (« Bluey » S03 is the one of 2018, not the
     one-season one of 1976); the others stay in sight, for a follow may name one. A person is asked when the year
     points to one and the seasons to another, and when TVDB does not say the seasons of one of them, unless one
-    began the very year the name states and the folder holds its first season.
+    began the very year the name states and the folder holds its first season. Nobody is asked of a show whose season
+    aired that year when the one begun then has no such season: the year is the season's.
 
     Args:
         tvdb_client: TVDBClient instance.
         scored: ``(score, match)``, best first.
         local_seasons: The seasons of the folder.
         year: The local year, ``None`` when the folder states none.
+        aired_then: The shows whose season aired that year (:func:`_aired_then`).
 
     Returns:
         The candidates left, best first; ``scored`` itself when there is nothing to choose between.
@@ -255,7 +336,7 @@ def _told_apart_by_seasons(
     top, first = looked[0]
     # A first season is of the year its show began; a later one's year says nothing of it (« Vikings 2015 S03 »).
     begun_then = first.api_year == year and max(local_seasons, default=0) <= 1
-    agree = any(score == top and has[cand.api_id] for score, cand in looked)
+    agree = bool(aired_then) or any(score == top and has[cand.api_id] for score, cand in looked)
     left: list[tuple[float, MatchResult]] = []
     for score, cand in looked:
         kept = score
@@ -268,6 +349,8 @@ def _told_apart_by_seasons(
                     wanted_seasons=sorted(local_seasons),
                 )
                 continue
+        elif cand.api_id in aired_then:
+            kept = top
         elif told_apart and agree and not has[cand.api_id]:
             kept = max(HIGH_CONFIDENCE, round(score - _LACKS_THE_SEASON, 2))
         elif (told_apart and not agree and has[cand.api_id]) or (unread and not begun_then):
@@ -278,6 +361,26 @@ def _told_apart_by_seasons(
 
 
 def match_tvshow_tvdb_detailed(
+    tvdb_client: TVDBClient,
+    title: str,
+    year: int | None,
+    local_seasons: set[int] | None = None,
+) -> tuple[MatchResult | None, list[DecisionCandidate]]:
+    """Match a show at TVDB by its title; by each side of « X AKA Y » when the whole is no show's title.
+
+    Args:
+        tvdb_client: TVDBClient instance.
+        title: Show title from the local folder.
+        year: First air date year (None if not detected).
+        local_seasons: Season numbers observed in the folder's video files.
+
+    Returns:
+        ``(best match, candidates)``, as :func:`_match_tvdb_title` gives them.
+    """
+    return by_each_title(title, lambda one: _match_tvdb_title(tvdb_client, one, year, local_seasons))
+
+
+def _match_tvdb_title(
     tvdb_client: TVDBClient,
     title: str,
     year: int | None,
@@ -322,6 +425,8 @@ def match_tvshow_tvdb_detailed(
             if retried:
                 results = _merge_results(retried, results)
                 log.info("show_tvdb_elision_retry", title=title, query=restored, results=len(results))
+    aired_then = _aired_then(tvdb_client, restored or query, year, local_seasons, results)
+    results = _merge_results(results, aired_then)
     if not results:
         log.info("show_no_tvdb_results", title=title, year=year, elision_query=restored)
         return None, []
@@ -339,7 +444,9 @@ def match_tvshow_tvdb_detailed(
     ]
     scored.sort(key=lambda x: x[0], reverse=True)
     if local_seasons:
-        scored = _told_apart_by_seasons(tvdb_client, scored, local_seasons, year)
+        scored = _told_apart_by_seasons(
+            tvdb_client, scored, local_seasons, year, frozenset(_tvdb_id(one) for one in aired_then)
+        )
 
     # Build candidates from post-filter scored list.
     candidates: list[DecisionCandidate] = []
@@ -530,8 +637,39 @@ def match_tvshow_through_tmdb(
     Returns:
         ``(best match, candidates)``, from TVDB when it holds the show TMDB is certain of, else TMDB's own.
     """
+    return by_each_title(
+        title, lambda one: _match_title_through_tmdb(tvdb_client, tmdb_client, one, year, on_tvdb_error)
+    )
+
+
+def _match_title_through_tmdb(
+    tvdb_client: TVDBClient | None,
+    tmdb_client: TMDBClient,
+    title: str,
+    year: int | None,
+    on_tvdb_error: Callable[[Exception], None] | None = None,
+) -> tuple[MatchResult | None, list[DecisionCandidate]]:
+    """Match one title as :func:`match_tvshow_through_tmdb` does.
+
+    Args:
+        tvdb_client: TVDBClient instance, ``None`` when TVDB cannot be asked.
+        tmdb_client: TMDBClient instance.
+        title: The title.
+        year: First air date year (None if not detected).
+        on_tvdb_error: Told the failure when TVDB does not answer.
+
+    Returns:
+        ``(best match, candidates)``.
+    """
     results = _tv_tmdb_candidates(tmdb_client.search_tv, title, year)
     match, candidates = _match_tvshow_tmdb_detailed(tmdb_client, title, year, results)
+    if match is not None and not is_certain(match):
+        # A search shows two titles of a show: the likeliest one is asked for the others, once.
+        results = [
+            (query, with_every_title(tmdb_client, "tv", r) if r.provider_id == str(match.api_id) else r)
+            for query, r in results
+        ]
+        match, candidates = _match_tvshow_tmdb_detailed(tmdb_client, title, year, results)
     alone = len([c for c in candidates if c.score >= HIGH_CONFIDENCE]) == 1
     if tvdb_client is None or match is None or not is_certain(match) or not alone:
         return match, candidates

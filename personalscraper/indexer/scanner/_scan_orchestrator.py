@@ -347,7 +347,6 @@ class _DiskWalkContext:
     confirm_bulk_change: bool
     merkle_delta_freeze_threshold: float
     paranoia_window_seconds: int
-    quick_enrich: bool
     backfill_streams: bool
     no_enqueue: bool
     breaker: DiskCircuitBreaker

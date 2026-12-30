@@ -20,12 +20,8 @@ from __future__ import annotations
 
 import pytest
 
-from personalscraper.app.acquisition.states import (
-    SERIES_ENDED_STATUSES,
-    derive_follow_status,
-    season_ahead,
-    series_has_ended,
-)
+from personalscraper.acquire.domain import SERIES_ENDED_STATUSES, series_has_ended
+from personalscraper.app.acquisition.states import derive_follow_status, season_ahead
 
 
 def caught_up(**overrides: object) -> str:

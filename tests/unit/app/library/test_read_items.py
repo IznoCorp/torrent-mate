@@ -355,7 +355,7 @@ def test_the_lists_give_the_synopsis_of_the_metadata_language(world: World, test
 
 
 def test_the_index_marks_the_listing_asked_and_nothing_for_the_missing_order(world: World) -> None:
-    """The letters of the filtered listing; « missing » counts episodes, which no reader looks a title up by."""
+    """The letters of the listing; a search has none, and « missing » counts episodes, no landmark of a title."""
     for number, title in enumerate(("Le Kid", "Alien", "Zodiac"), start=1):
         _movie(world, title, str(number))
 
@@ -365,6 +365,6 @@ def test_the_index_marks_the_listing_asked_and_nothing_for_the_missing_order(wor
         return got and [(mark.value, mark.position) for mark in got.marks]
 
     assert read(LibrarySort.AZ) == [("A", 0), ("K", 1), ("Z", 2)]
-    assert read(LibrarySort.AZ, "i") == [("A", 0), ("K", 1), ("Z", 2)]
-    assert read(LibrarySort.AZ, "zod") == [("Z", 0)]
+    assert read(LibrarySort.AZ, " - ") == [("A", 0), ("K", 1), ("Z", 2)]
+    assert read(LibrarySort.AZ, "zod") is None, "the best answers come first: no letter runs through them"
     assert read(LibrarySort.MISSING) is None

@@ -271,12 +271,12 @@ def test_the_video_rename_refuses_a_taken_destination(
     """
     folder = test_config.paths.staging_dir / "001-MOVIES" / "Dune (2021)"
     _video(folder / "Dune.mkv", b"ROOT", 1_000_000)
-    _video(folder / "Extras" / "Dune.2021.2160p.mkv", b"EXTRA", 2_000_000)
+    _video(folder / "Remux" / "Dune.2021.2160p.mkv", b"EXTRA", 2_000_000)
 
     result = _forced(_scraper(mock_registry, test_config, RecordingJournal()), folder, "Dune", 2021)
 
     assert (folder / "Dune.mkv").read_bytes() == b"ROOT"
-    assert (folder / "Extras" / "Dune.2021.2160p.mkv").read_bytes() == b"EXTRA"
+    assert (folder / "Remux" / "Dune.2021.2160p.mkv").read_bytes() == b"EXTRA"
     assert StepReasonCode.SCRAPE_VIDEO_RENAME_FAILED in _codes(result)
 
 

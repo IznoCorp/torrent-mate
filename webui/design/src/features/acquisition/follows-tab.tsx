@@ -79,14 +79,14 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
   // THE ONE PILL (§ 1.9): the filter and the sort in force, ONE derivation for
   // the list, the pill's count and its panel's (`follow-order.ts`).
   const visible = orderFollows(followsInView(follows, String(state.filter ?? "")), followFilterInForce(state),
-    followSortInForce(state));
+    followSortInForce(state), term);
   // A PAUSED FOLLOW WAITS FOR HIM, folded at the end of the list and outside
   // its counts — the list and its pills are the follows being looked for. The
   // search, the filter and the sort in force are the fold's too.
   const paused = orderFollows(pausedInView(follows, String(state.filter ?? "")), followFilterInForce(state),
-    followSortInForce(state));
+    followSortInForce(state), term);
   // WHERE EACH LETTER OR MONTH STARTS in it, for the list and the gallery; grouped by status, no order runs through it.
-  const marks = followMarks(visible, followSortInForce(state));
+  const marks = followMarks(visible, followSortInForce(state), term);
 
   // THE HEADER PROMISES WHAT THE CARDS DO NOT DENY: the hours are the job's, served even where the schedules are
   // off, so the sentence follows the scheduler's next fire — none, and the search is stopped (row 615, finding 3).

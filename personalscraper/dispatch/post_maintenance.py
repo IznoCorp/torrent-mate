@@ -780,7 +780,7 @@ def read_filed_files(
         budget_seconds: The most wall-clock seconds spent, looked at between two files.
 
     Returns:
-        ``True`` once no file of them is left to read.
+        ``True`` once each file of them was tried.
     """
     try:
         scopes = _scopes_of(config, destinations)
@@ -824,7 +824,7 @@ class _FilesRead:
 
     Attributes:
         read: How many files were read.
-        left: How many are still unread.
+        left: How many no pass tried yet.
         stopped: The budget ended it.
     """
 
@@ -848,6 +848,7 @@ def _read_and_tell(config: Config, scopes: list[_Scope], event_bus: EventBus, bu
     from personalscraper.indexer.db import _apply_pragmas
     from personalscraper.indexer.repos import disk_repo
     from personalscraper.indexer.scanner._modes.enrich import _scan_disk_enrich
+    from personalscraper.indexer.unread_videos import ENRICH_DUE_SQL, TRIED_SQL
 
     db_path = config.indexer.db_path
     assert db_path is not None, "indexer.db_path must be resolved"
@@ -865,7 +866,7 @@ def _read_and_tell(config: Config, scopes: list[_Scope], event_bus: EventBus, bu
         unread = (
             "SELECT COUNT(*) FROM media_file mf JOIN path p ON p.id = mf.path_id "  # noqa: S608 — placeholders alone
             f"WHERE mf.deleted_at IS NULL AND ({clauses} OR p.disk_id IN ({marks})) "
-            "AND (mf.enriched_at IS NULL OR mf.enriched_at < (mf.mtime_ns / 1000000000))"
+            f"AND {ENRICH_DUE_SQL}"
         )
         waiting = int(conn.execute(unread, [*unread_params, *whole]).fetchone()[0])
         for disk_id in sorted({scope.disk_id for scope in scopes}) if waiting else ():
@@ -873,11 +874,13 @@ def _read_and_tell(config: Config, scopes: list[_Scope], event_bus: EventBus, bu
             if disk is not None and not exhausted[0]:
                 own = None if disk_id in whole else _scope_sql([scope for scope in within if scope.disk_id == disk_id])
                 # No scan run stands behind it: the budget's figures are written on no row.
-                _scan_disk_enrich(conn, disk, budget_seconds, started, exhausted, 0, quick_enrich=True, within=own)
-        left = int(conn.execute(unread, [*unread_params, *whole]).fetchone()[0])
+                _scan_disk_enrich(conn, disk, budget_seconds, started, exhausted, 0, within=own)
+        due = int(conn.execute(unread, [*unread_params, *whole]).fetchone()[0])
+        # A video that was tried and gave no track is not left: the daily and weekly passes try it again, up to a bound.
+        left = int(conn.execute(f"{unread} AND NOT {TRIED_SQL}", [*unread_params, *whole]).fetchone()[0])
     finally:
         conn.close()
-    read = waiting - left
+    read = waiting - due
     if waiting:
         seconds = round(time.monotonic() - started, 1)
         _log.info("post_maintenance_filed_read", files=read, left=left, seconds=seconds)

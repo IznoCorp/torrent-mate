@@ -11,7 +11,7 @@
 import { URGENCY } from "./follow-vocabulary";
 import { letterMarks, monthMarks, NO_MARKS, type ScrollMarks } from "../../lib/scroll-marks";
 import { compareTitles } from "../../lib/title-order";
-import { titleMatches } from "./title-search";
+import { saysSomething, searched } from "../../lib/title-search";
 import type { Follow } from "./types";
 
 /** The filter's choices, in the order its panel offers them. */
@@ -52,8 +52,8 @@ export function followCounts(follows: readonly Follow[]): Record<FollowFilter, n
 
 /**
  * The follows the list looks among: the active ones (a paused follow waits,
- * folded at the end, outside the list and its counts) whose title holds the
- * search typed in the filter zone, accents ignored.
+ * folded at the end, outside the list and its counts) the search typed in the
+ * filter zone finds, by the one rule of every list (`lib/title-search.ts`).
  *
  * ONE BASIS FOR THE PILL AND ITS PANEL (the orchestrator's ruling on the lot's
  * open point 4): the pill says what the list shows, the search applied
@@ -65,7 +65,7 @@ export function followCounts(follows: readonly Follow[]): Record<FollowFilter, n
  * @returns The follows looked among.
  */
 export function followsInView(follows: readonly Follow[], search: string): Follow[] {
-  return follows.filter((follow) => follow.status !== "disabled" && titleMatches(follow.title, search));
+  return searched(follows.filter((follow) => follow.status !== "disabled"), (follow) => [follow.title], search);
 }
 
 /**
@@ -77,7 +77,7 @@ export function followsInView(follows: readonly Follow[], search: string): Follo
  * @returns The paused follows looked among.
  */
 export function pausedInView(follows: readonly Follow[], search: string): Follow[] {
-  return follows.filter((follow) => follow.status === "disabled" && titleMatches(follow.title, search));
+  return searched(follows.filter((follow) => follow.status === "disabled"), (follow) => [follow.title], search);
 }
 
 /**
@@ -131,15 +131,18 @@ const COMPARE: Record<FollowSort, (left: Follow, right: Follow) => number> = {
 };
 
 /**
- * The follows a filter keeps, in the order a sort asks.
+ * The follows a filter and the search keep: the best answers to the search first, then in the order a sort asks.
  *
  * @param follows The follows.
  * @param filter The filter in force.
  * @param sort The sort in force.
+ * @param search The search typed, or empty.
  * @returns A new array: the follows kept, ordered.
  */
-export function orderFollows(follows: readonly Follow[], filter: FollowFilter, sort: FollowSort): Follow[] {
-  return follows.filter((follow) => followKept(follow, filter)).sort(COMPARE[sort]);
+export function orderFollows(follows: readonly Follow[], filter: FollowFilter, sort: FollowSort, search = ""): Follow[] {
+  return searched(
+    follows.filter((follow) => followKept(follow, filter)).sort(COMPARE[sort]), (follow) => [follow.title], search,
+  );
 }
 
 /**
@@ -147,9 +150,12 @@ export function orderFollows(follows: readonly Follow[], filter: FollowFilter, s
  *
  * @param ordered The follows, in the order drawn.
  * @param sort The sort in force.
- * @returns Letters for a title, months for a date; none for « Urgence », whose groups have no such landmark.
+ * @param search The search typed, or empty.
+ * @returns Letters for a title, months for a date; none for « Urgence », whose groups have no such landmark, nor
+ *     under a search, whose best answers come first.
  */
-export function followMarks(ordered: readonly Follow[], sort: FollowSort): ScrollMarks {
+export function followMarks(ordered: readonly Follow[], sort: FollowSort, search = ""): ScrollMarks {
+  if (saysSomething(search)) return NO_MARKS;
   if (sort === "az" || sort === "za") return letterMarks(ordered.map((follow) => follow.title));
   if (sort === "added") return monthMarks(ordered.map((follow) => follow.addedAt || null));
   if (sort === "nextRelease") return monthMarks(ordered.map((follow) => follow.nextAirDate));

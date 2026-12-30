@@ -66,6 +66,7 @@ from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.nfo_utils import extract_nfo_metadata
 from personalscraper.owed import note_unread_titles
 from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
+from personalscraper.scraper._other_works import left_for_another_show
 from personalscraper.scraper._pieces import episode_pieces, in_parts, piece_reason, whole_copies
 from personalscraper.scraper.episode_manager import (
     LEFT_BY_A_RENAME,
@@ -217,9 +218,13 @@ class ExistingValidatorMixin:
         way to nothing here, nor does a part take the place of a whole one: named after the part it replaced, a whole
         episode made a pair with the other part.
 
+        « The latest » is the latest of the same show: a root file whose name states another show's year
+        (:func:`~personalscraper.scraper._other_works.left_for_another_show`) replaces nothing.
+
         Args:
             show_dir: Path to the TV show directory.
-            reasons: When given, receives why each root copy that is no whole episode, or not known to be, stays.
+            reasons: When given, receives the files left for naming another show, and why each root copy that is
+                no whole episode, or not known to be, stays.
 
         Returns:
             Tuple of ``(organized_set, repaired_flag)``. The set contains the
@@ -262,6 +267,8 @@ class ExistingValidatorMixin:
                 key = (int(m.group(1)), int(m.group(2)))
                 if key in organized_files:
                     root_copies.setdefault(key, []).append(f)
+            foreign = left_for_another_show(show_dir, [f for one in root_copies.values() for f in one], None, reasons)
+            root_copies = {key: [f for f in one if f not in foreign] for key, one in root_copies.items()}
             for key, copies in root_copies.items():
                 for filed in organized_files[key] if key[0] == 0 else organized_files[key][-1:]:
                     # A special of other words is another one: it is filed beside, never in its place.
@@ -397,6 +404,12 @@ class ExistingValidatorMixin:
 
             # Not known to be missing at the provider: no name is made up for an episode it may list.
             root_new = {key: files for key, files in root_new.items() if key[0] not in failed}
+            foreign = left_for_another_show(
+                show_dir, [f for files in root_new.values() for f in files], root_api_episodes, reasons
+            )
+            root_new = {
+                key: kept for key, files in root_new.items() if (kept := [f for f in files if f not in foreign])
+            }
             _say_unread(failed, reasons)
 
             _cfg = getattr(self, "config", None)
@@ -564,6 +577,8 @@ class ExistingValidatorMixin:
 
             _say_unread(failed, reasons)
             unorganized = [f for f in unorganized if _extract_season_episode(f.name)[0] not in failed]
+            foreign = left_for_another_show(show_dir, unorganized, api_episodes, reasons)
+            unorganized = [f for f in unorganized if f not in foreign]
             if not api_episodes:
                 return False
 

@@ -9,6 +9,7 @@ Returns a list of SortResult for reporting and downstream pipeline steps.
 import os
 import shutil
 from collections.abc import Callable, Mapping
+from functools import partial
 from pathlib import Path
 from types import MappingProxyType
 
@@ -97,6 +98,7 @@ class Sorter:
         dry_run: bool = False,
         *,
         destruction: DestructionPort | None = None,
+        other_work: Callable[[Path, Path], str | None] | None = None,
     ) -> None:
         """Initialize the sorter.
 
@@ -106,11 +108,14 @@ class Sorter:
             dry_run: If True, simulate moves without actually moving.
             destruction: The destructive journal: a replace's removal of the old film is recorded intent
                 first, then closed. ``None`` records nothing.
+            other_work: Tells, for an item and a staged folder, whether they were grabbed for two works or for one
+                (:func:`~personalscraper.sorter.run.provenance_other_work`); ``None`` leaves the names to say it.
         """
         self.config = config
         self.cleaner = cleaner or NameCleaner()
         self.dry_run = dry_run
         self._destruction = destruction
+        self._other_work = other_work
 
     def process(
         self,
@@ -383,7 +388,8 @@ class Sorter:
         """
         # Get destination via strategy
         strategy = _get_strategy(file_type)
-        dest_dir = strategy.get_destination(item.name, dest_root, self.cleaner, self.config)
+        other_work = None if self._other_work is None else partial(self._other_work, item)
+        dest_dir = strategy.get_destination(item.name, dest_root, self.cleaner, self.config, other_work=other_work)
 
         # Extract metadata for the SortResult
         title = self.cleaner.clean(item.name)

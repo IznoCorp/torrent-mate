@@ -420,6 +420,30 @@ class _ProvenanceSubStore:
             return frozenset()
         return frozenset(r["kind"] for r in rows if _is_within(r["current_path"], folder))
 
+    def refs_under(self, folder: str) -> frozenset[MediaRef]:
+        """Return the works the OPEN rows at or under *folder* are known to be (:attr:`ProvenanceRow.folder_ref`).
+
+        Containment and openness exactly as :meth:`hashes_under`. Fail-soft: an empty set on any error.
+
+        Args:
+            folder: A staged item, or the staged folder of a medium.
+
+        Returns:
+            Their distinct ids; empty when none is known.
+        """
+        try:
+            self._conn.row_factory = sqlite3.Row
+            rows = self._conn.execute(
+                "SELECT * FROM staging_provenance WHERE current_path IS NOT NULL "
+                "AND (status IS NULL OR status NOT IN (?, ?))",
+                _TERMINAL_STATUSES,
+            ).fetchall()
+            held = [_row_to_provenance(row) for row in rows if _is_within(row["current_path"], folder)]
+        except Exception as exc:  # noqa: BLE001 — fail-soft: a read error yields no id
+            log.warning("acquire.provenance.refs_failed", error=str(exc))
+            return frozenset()
+        return frozenset(ref for one in held if (ref := one.folder_ref) is not None)
+
     def _write_by_hashes(self, set_clause: str, params: tuple[object, ...], hashes: list[str]) -> None:
         """Run one hash-keyed UPDATE over *hashes* (a no-op on an empty list).
 

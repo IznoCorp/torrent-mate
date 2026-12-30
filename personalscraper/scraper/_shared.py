@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.core.clips import films_among
-from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_clips_folder, is_archive_filename
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_clips_folder, is_archive_filename, is_extras_path
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper.confidence import MatchResult
@@ -168,7 +168,9 @@ def _find_video_file(directory: Path) -> Path | None:
     never win on mtime and be mistaken for the canonical feature video.
     Scene-release sample clips (``Sample/`` subdirs and ``*-sample.*`` files)
     are likewise excluded so a 30-50 MB preview clip is never picked as the
-    feature (DEV #1). A video so named that is alone, and of a film's size, is the film
+    feature (DEV #1). So is what lies in a bonus folder (``Extras/``,
+    ``Featurettes/``…): an interview newer than the film would be named as
+    it. A video so named that is alone, and of a film's size, is the film
     (:func:`~personalscraper.core.clips.films_among`).
 
     Args:
@@ -187,6 +189,7 @@ def _find_video_file(directory: Path) -> Path | None:
             if f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
             and ".actors" not in f.relative_to(directory).parts
             and not in_clips_folder(directory, f)
+            and not is_extras_path(directory, f)
         ],
         film_beside=any(is_archive_filename(f.name) for f in files),
     )
