@@ -214,7 +214,7 @@ class StepReasonCode(StrEnum):
     DISPATCH_MERGE_IDENTITY_CONFLICT = "step.dispatch.merge_identity_conflict"  # name, provider, sourceId, targetId
     DISPATCH_IDENTITY_UNVERIFIED = "step.dispatch.identity_unverified"  # name, cause: an UnverifiedCause or none
     # The one of the two copies that could not be read to its end. Both files stay.
-    DISPATCH_LENGTH_UNREAD = "step.dispatch.length_unread"  # name, file
+    DISPATCH_LENGTH_UNREAD = "step.dispatch.length_unread"  # name, file, cause: which copy, and why
     # The lengths in minutes. Both files stay.
     DISPATCH_SHORTER_KEPT = "step.dispatch.shorter_kept"  # name, file: the library's, minutes, expected: its length
     DISPATCH_MERGE_LANDING_KEPT = "step.dispatch.merge_landing_kept"  # name, path: the folder holding a landing

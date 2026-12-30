@@ -123,9 +123,14 @@ describe("a file that is not the whole work", () => {
     expect(shortReasonInWords(reason)).toBe("arrivée bien plus courte que la copie déjà en place"); // french-ok: the words of the catalogue
   });
 
-  it("never calls short a file nothing could read", () => {
-    const reason = { code: "step.dispatch.length_unread" as const, params: { name: "Luther (2010)", file: "S01E01.mkv" } };
-    expect(plain(reasonInWords(reason))).toContain("S01E01.mkv n'a pas pu être lu jusqu'au bout"); // french-ok: the words of the catalogue
-    expect(reasonInWords(reason)).not.toContain("courte");
+  it.each([
+    ["arrival", "la copie qui arrive (S01E01.mkv) s'arrête avant la fin", "Cherchez une autre version."], // french-ok: the words of the catalogue
+    ["arrival_unmeasured", "la copie qui arrive (S01E01.mkv) n'a pas pu être mesurée", "Relancez quand son disque répond."], // french-ok: the words of the catalogue
+    ["held", "la copie de la médiathèque (S01E01.mkv) n'a pas pu être lue", "Relancez quand son disque répond."], // french-ok: the words of the catalogue
+  ])("says which copy nothing could read, and what to do: %s", (cause, which, next) => {
+    const reason = { code: "step.dispatch.length_unread" as const, params: { name: "Luther (2010)", file: "S01E01.mkv", cause } };
+    expect(plain(reasonInWords(reason))).toContain(which);
+    expect(plain(reasonInWords(reason))).toContain(next);
+    expect(shortReasonInWords(reason)).not.toBe(shortReasonInWords({ ...reason, params: {} }));
   });
 });
