@@ -417,6 +417,19 @@ def test_an_image_always_refused_is_tried_less_and_less_then_said_until_it_chang
     assert world.library.reads().overdue() == 0
 
 
+def test_each_episode_waits_its_own_time(world: _World) -> None:
+    """Another one of its show, tried again earlier, does not have it sent again."""
+    world.episode("7")
+    world.plex.accepts = False
+    world.run()
+    world.episode("8", "S01E02 - \u00c9t\u00e9")
+    for _hour in range(2):
+        world.library.now += HOUR
+        world.run()
+
+    assert [key for act, key in world.plex.asked if act == "send"] == ["7", "8", "7", "8"]
+
+
 def test_a_failure_no_longer_needed_is_said_no_more(world: _World) -> None:
     """Its agent found an image since."""
     world.episode("7")

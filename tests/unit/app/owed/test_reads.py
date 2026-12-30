@@ -13,6 +13,7 @@ from personalscraper.app.acquisition.follow_poster_asks import FOLLOW_POSTER
 from personalscraper.app.jobs.health_check import check_media_owed, found_in_facts
 from personalscraper.app.library.identity import Provider
 from personalscraper.app.owed.kinds import KINDS
+from personalscraper.app.owed.model import Cause
 from personalscraper.app.owed.reads import DeletedMedium, OwedReads, OwedThing
 from personalscraper.app.store.owed_repository import ClosedLane, OwedRow
 from personalscraper.app.store.plex_gone_repository import PlexGoneRow

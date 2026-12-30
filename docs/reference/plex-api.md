@@ -210,13 +210,14 @@ given to it: sent as a body when the name has an accent, chosen in Plex's own li
   agent has none, stays when the video is replaced, and gives way to an image the agent finds. The lock is taken off at
   once, so that a better image wins later.
 - **A locked image is a person's and is never touched**, nor is any image that is not a frame. The one lock taken off
-  is that of an image just given, written down before it was asked and recognised by its SHA-1: one left on by a stop
-  or a refusal is taken off by the next pass.
+  is that of an image just given, whatever Plex then shows: there was none just before, and what is asked is written
+  down first. One left on by a stop or a refusal is taken off by a later pass, unless a third image is shown by then:
+  a person chose it.
 - **One try an image.** One that went back to a frame, or that Plex accepted and does not show, is logged
   (`owed.episode_image_not_kept`), counted by the run (`episode_images_not_kept`) and given again only when the folder's
   image changes.
 - **An episode that becomes another keeps the image sent to it** when its show is corrected: the folder's new image
-  replaces it. One renumbered, or moved to another show, is a new item in Plex.
+  replaces it, and the former is known as ours until Plex shows the new one. One renumbered, or moved to another show, is a new item in Plex.
 - **An image sent belongs to the server, not to a section.** Plex keeps it in the matched show's bundle and lists it,
   not selected, for every item of that show, whatever its section. So production alone sends: `PlexImages.send_image`
   refuses in a sandbox, and the run counts there what production would send (`episode_images_production_only`).
@@ -228,9 +229,14 @@ given to it: sent as a body when the name has an accent, chosen in Plex's own li
   the field, and the image stays listed ([Plex's API](https://developer.plex.tv/pms/)).
 - **What a person chose outlives the application's notice** (`changed`: scan, then refresh of the medium): poster,
   background, title and summary, on a film, a show, a season and an episode, with new images put beside them.
-- Twenty images a pass, each show looked at once a day, a thousand episodes a pass. A Plex
-  away is asked at the next pass and nothing is counted; an unlock refused, or an episode Plex fails on, is reported by the health check after a day.
-- What was given is one row of `app.db` (`owed`, « episode_images_given », under the medium « plex »).
+- Twenty images a pass, given or failed, each show looked at once a day, a thousand episodes a pass.
+- **What fails is tried again after an hour, three, twelve, then a day**; an image refused each time is not sent again
+  until the folder's changes. It holds nothing else: the pass goes past it, and a show is left after three episodes in a
+  row Plex says nothing of. Only a Plex that no longer answers `GET /identity` ends the pass, and that is no failure of
+  a medium.
+- A show something fails for has its row in `owed` (`episode_images_untold`), as a film whose poster Plex could not be
+  told of has (`poster_untold`): Maintenance lists it once a try failed, and the health check says it past a day.
+- What was given, asked and what fails is one row of `app.db` (`owed`, `episode_images_given`, under the medium `plex`).
 
 ### What a write to Plex reaches
 
