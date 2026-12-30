@@ -2676,7 +2676,7 @@ class FollowService:
                 0,
                 None,
             )
-        episodes, _, _ = episode_states(store, ownership, row, today, coming=coming)
+        episodes, _ = episode_states(store, ownership, row, today, coming=coming)
         states = [one.state for one in episodes if one.state != "announced"]
         # AN EPISODE SET ASIDE BY HAND IS NOT AWAITED: it keeps the show neither « à récupérer » nor « non
         # vérifié ». One still in motion (its download in flight) counts until it lands.
@@ -2698,7 +2698,8 @@ class FollowService:
             series_status=card.series_status if card is not None else None,
             new_season=row.id is not None
             and season_ahead(
-                store.aired.undated_seasons(row.id), (one.season for one in episodes if one.state != "announced")
+                store.catalogue.followed(row.id, borrow=True).undated_seasons,
+                (one.season for one in episodes if one.state != "announced"),
             ),
         )
         return (

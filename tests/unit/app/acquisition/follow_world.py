@@ -40,6 +40,7 @@ from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.ownership import LiveTitles
+from tests._aired import seed_aired
 
 NO_CEILING = InstanceCeiling(forbidden=frozenset(), read_only=False)
 READ_ONLY = InstanceCeiling(forbidden=WRITE_RIGHTS, read_only=True)
@@ -611,8 +612,8 @@ class FollowWorld:
             followed_id: The follow.
             pairs: ``(season, episode, ISO air date)`` each.
         """
-        self.store.aired.replace_for_followed(
-            followed_id, [(season, number, None, day) for season, number, day in pairs], now=NOW - 100
+        seed_aired(
+            self.store, followed_id, [(season, number, None, day) for season, number, day in pairs], now=NOW - 100
         )
 
 

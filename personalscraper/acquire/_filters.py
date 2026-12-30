@@ -74,7 +74,7 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
-    from personalscraper.acquire.domain import AiredEpisodeRow
+    from personalscraper.acquire.catalogue import CatalogueEpisode
     from personalscraper.core.identity import MediaRef
 
 log = get_logger("acquire.filters")
@@ -2240,7 +2240,7 @@ def title_words(title: str) -> list[str]:
     return _title_words(title)
 
 
-def season_year_window(aired: Iterable[AiredEpisodeRow], season: int) -> tuple[int, int] | None:
+def season_year_window(aired: Iterable[CatalogueEpisode], season: int) -> tuple[int, int] | None:
     """Return the years a release of *season* may carry, from the aired catalog.
 
     The low bound is the show's FIRST air year, not the season's: release names
@@ -2259,12 +2259,11 @@ def season_year_window(aired: Iterable[AiredEpisodeRow], season: int) -> tuple[i
     show_years: list[int] = []
     season_years: list[int] = []
     for row in aired:
-        year_text = (row.air_date or "")[:4]
-        if not year_text.isdigit():
+        if row.air_date is None:
             continue
-        show_years.append(int(year_text))
+        show_years.append(row.air_date.year)
         if row.season == season:
-            season_years.append(int(year_text))
+            season_years.append(row.air_date.year)
     if not season_years:
         return None
     return min(show_years), max(season_years)

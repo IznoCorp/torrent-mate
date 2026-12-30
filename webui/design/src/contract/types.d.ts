@@ -4639,10 +4639,10 @@ export interface components {
             kind: string;
             seasons: components["schemas"]["SeasonCompleteness"][];
             /**
-             * @description which table answered: `cache` the follow's aired cache, `catalogue` the library catalogue while that cache is empty; `unknown` when neither holds the show: the seasons are then empty, never a fabricated all-missing grid
+             * @description `catalogue` when the aired catalogue holds the show's episodes; `unknown` when it does not: the seasons are then empty, never a fabricated all-missing grid
              * @enum {string}
              */
-            source: "cache" | "catalogue" | "unknown";
+            source: "catalogue" | "unknown";
             providerCatalogEmpty: boolean;
             /** @description epoch seconds */
             catalogRefreshedAt?: number | null;

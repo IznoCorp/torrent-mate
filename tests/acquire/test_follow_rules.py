@@ -25,6 +25,7 @@ from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite import apply_migrations
 from personalscraper.core.sqlite._migrate import _migration_version
+from tests._aired import seed_aired
 
 TODAY = date(2026, 12, 28)
 
@@ -344,7 +345,7 @@ class TestStore:
         ref = MediaRef(tvdb_id=9)
         followed = store.follow.add(FollowedSeries(media_ref=ref, title="S", added_at=1, kind="show"))
         store.rules.record_request(RuleRequest(store.rules.add(rule()), "show", 9, True, 40), followed)
-        store.aired.replace_for_followed(followed, [(1, 1, None, "2026-06-01"), (1, 2, None, "")], now=1)
+        seed_aired(store, followed, [(1, 1, None, "2026-06-01"), (1, 2, None, "")], now=1)
         store.wanted.add(
             WantedItem(media_ref=ref, kind="season", status="pending", enqueued_at=1, followed_id=followed, season=1)
         )

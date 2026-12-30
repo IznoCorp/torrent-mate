@@ -160,7 +160,7 @@ def build_orchestrator_resolvers(
     def _episode_count_resolver(item: WantedItem) -> int | None:
         if item.season is None:
             return None
-        aired = store.aired.list_for_followed(item.followed_id)
+        aired = store.catalogue.followed(item.followed_id).episodes
         # Aired by today (row 706): the cache holds the announced episodes too.
         return len(aired_of_season(aired, item.season)) or None
 
@@ -171,7 +171,7 @@ def build_orchestrator_resolvers(
     def _season_years_resolver(item: WantedItem) -> tuple[int, int] | None:
         if item.season is None:
             return None
-        return season_year_window(store.aired.list_for_followed(item.followed_id), item.season)
+        return season_year_window(store.catalogue.followed(item.followed_id).episodes, item.season)
 
     # Ratio standing of a tracker (K3): the ``ratio_state`` row read against the tracker's
     # economy. Built per call so ``store.ratio`` is not opened at boot. The ``grab --dry-run``

@@ -341,7 +341,7 @@ def _run_dry(
         # preview must not show a release of another season the run would drop.
         year_window: tuple[int, int] | None = None
         if item.season is not None and item.kind in ("episode", "season"):
-            year_window = season_year_window(store.aired.list_for_followed(item.followed_id), item.season)
+            year_window = season_year_window(store.catalogue.followed(item.followed_id).episodes, item.season)
         # Resolve the SAME effective profile the real grab uses (series
         # quality_profile_json overlaid with item criteria) and pass the
         # media_ref for TMDB-identity parity — otherwise the preview's Top can
@@ -418,7 +418,7 @@ def _run_dry(
                 from personalscraper.acquire.domain import aired_of_season  # noqa: PLC0415
                 from personalscraper.acquire.orchestrator import filter_to_season  # noqa: PLC0415
 
-                aired = store.aired.list_for_followed(item.followed_id)
+                aired = store.catalogue.followed(item.followed_id).episodes
                 expected_count = len(aired_of_season(aired, item.season)) or None
                 narrowed = filter_to_season(
                     narrowed,
@@ -532,7 +532,9 @@ def _run_dry(
             if item.kind == "season" and item.season is not None:
                 from personalscraper.acquire.domain import aired_of_season  # noqa: PLC0415
 
-                aired_count = len(aired_of_season(store.aired.list_for_followed(item.followed_id), item.season)) or None
+                aired_count = (
+                    len(aired_of_season(store.catalogue.followed(item.followed_id).episodes, item.season)) or None
+                )
             light = light_ones(ranked, item.kind, partial(ask_length, row.media_ref, *season), aired_count)
             if light is None or len(light) == len(ranked):
                 unknown = light is None

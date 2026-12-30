@@ -19,13 +19,15 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import date
 from types import SimpleNamespace
 
 import pytest
 
 from personalscraper.acquire._dedup import SearchOutcome
+from personalscraper.acquire.catalogue import CatalogueEpisode
 from personalscraper.acquire.desired import QualityProfile
-from personalscraper.acquire.domain import AiredEpisodeRow, WantedItem
+from personalscraper.acquire.domain import WantedItem
 from personalscraper.acquire.orchestrator import (
     GrabOrchestrator,
     build_glued_search_query,
@@ -82,9 +84,9 @@ def _item(kind: str, season: int | None = None, episode: int | None = None) -> W
     )
 
 
-def _aired(season: int, episode: int, air_date: str) -> AiredEpisodeRow:
+def _aired(season: int, episode: int, air_date: str) -> CatalogueEpisode:
     """One aired-catalog row of follow 37."""
-    return AiredEpisodeRow(followed_id=37, season=season, episode=episode, title=None, air_date=air_date, updated_at=0)
+    return CatalogueEpisode(season, episode, date.fromisoformat(air_date) if air_date else None, None)
 
 
 def _titles(results: list[TrackerResult]) -> list[str]:
@@ -119,8 +121,8 @@ class TestSeasonYearWindow:
         assert season_year_window([], 1) is None
 
     def test_undated_rows_are_ignored(self) -> None:
-        """Rows with an empty or malformed air date never set the window."""
-        rows = [_aired(1, 1, ""), _aired(1, 2, "TBA")]
+        """Episodes with no air date never set the window."""
+        rows = [_aired(1, 1, ""), _aired(1, 2, "")]
         assert season_year_window(rows, 1) is None
 
 

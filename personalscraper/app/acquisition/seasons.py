@@ -59,7 +59,6 @@ from personalscraper.app.acquisition.refusals import (
     refuse_season_unknown,
 )
 from personalscraper.app.errors import AppBadRequest, RefusalCode
-from personalscraper.app.library.catalogue import aired_pairs
 from personalscraper.app.library.listing import held_of, open_reader
 from personalscraper.logger import get_logger
 
@@ -103,14 +102,12 @@ class HeldShow:
         title: Its title.
         year: Its year, ``None`` when unknown.
         ref: Every provider id the library knows it by.
-        aired: The ``(season, episode)`` pairs its aired catalogue lists, ``None`` when never catalogued.
         owned: The pairs the library holds live files of.
     """
 
     title: str
     year: int | None
     ref: MediaRef
-    aired: frozenset[tuple[int, int]] | None
     owned: frozenset[tuple[int, int]]
 
 
@@ -130,19 +127,17 @@ class HeldShows(Protocol):
 
 
 class IndexedShows:
-    """The library's shows, read through the indexer (``library.db``, never by SQL) and the aired catalogue."""
+    """The library's shows, read through the indexer (``library.db``, never by SQL) and its ownership."""
 
-    def __init__(self, *, index: LibraryIndex, view: CatalogueView, today: Callable[[], date] = date.today) -> None:
+    def __init__(self, *, index: LibraryIndex, view: CatalogueView) -> None:
         """Hold the index and the catalogue view; nothing is opened yet.
 
         Args:
             index: The library index.
             view: The aired catalogue crossed with the library (shared, closed by its owner).
-            today: Today's date.
         """
         self._index = index
         self._view = view
-        self._today = today
 
     def held_show(self, ref: MediaRef) -> HeldShow | None:
         """The show the library holds live files of under the reference, if any.
@@ -166,7 +161,6 @@ class IndexedShows:
         held_ref = held.media_ref()
         if held_ref is None:
             return None
-        episodes = self._view.catalogue_of(held)
         owned: set[tuple[int, int]] = set()
         for row in shows:
             owned |= self._view.owned_pairs(row)
@@ -174,7 +168,6 @@ class IndexedShows:
             title=held.title,
             year=held.year,
             ref=held_ref,
-            aired=frozenset(aired_pairs(episodes, self._today())) if episodes is not None else None,
             owned=frozenset(owned),
         )
 
@@ -554,9 +547,8 @@ class SeasonAsk:
     ) -> tuple[frozenset[int], frozenset[int]] | None:
         """The season's aired episodes, and those of them the library does not hold (B-380).
 
-        A follow reads its aired cache; a request reads the library's aired catalogue, and its own
-        cache when the library has none. A request with neither does not know; a follow whose cache
-        is empty lists none until its first poll fills it.
+        Read in the one catalogue: a follow in its own numbering (none listed until the show is read), a
+        request in its other id's too while its own was never read.
 
         Args:
             store: The open store.
@@ -565,24 +557,22 @@ class SeasonAsk:
             season: The season.
 
         Returns:
-            Both, by number; ``None`` for a request whose show nothing lists the episodes of.
+            Both, by number; ``None`` for a request whose show was never read.
         """
-        held = subject.held
-        if subject.follow.scope is Scope.REQUEST and held is not None and held.aired is not None:
-            listed = {pair for pair in held.aired if pair[0] == season}
-            return _numbers(listed), _numbers(listed - held.owned)
-        today = self._today().isoformat()
-        cached = store.aired.list_for_followed(subject.follow.id)
-        if subject.follow.scope is Scope.REQUEST and not cached:
+        today = self._today()
+        request = subject.follow.scope is Scope.REQUEST
+        # A request shows a title the library holds, whose catalogue may be under its other id until detected.
+        known = store.catalogue.followed(subject.follow.id, borrow=request, today=today)
+        if request and known.fetched_at is None:
             return None
-        aired = {
-            (one.season, one.episode)
-            for one in cached
-            if one.season == season and (not one.air_date or one.air_date <= today)
-        }
+        aired = {(one.season, one.episode) for one in known.episodes if one.season == season and one.aired(today)}
         if not aired:
             return frozenset(), frozenset()
-        return _numbers(aired), _numbers(aired - ownership.owned_pairs(subject.row.media_ref))
+        owned = ownership.owned_pairs(subject.row.media_ref)
+        if request and subject.held is not None:
+            # A show the library holds under two rows: what either holds is held.
+            owned |= subject.held.owned
+        return _numbers(aired), _numbers(aired - owned)
 
     def _ask_prime(self, actor: Actor, follow_id: FollowId) -> str | None:
         """Ask the supervisor for a prime of the subject; a refusal or a failure is logged.

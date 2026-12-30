@@ -28,6 +28,7 @@ from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
+from tests._aired import listed, seed_aired
 from tests.fixtures.acquire_rows import remove_follow_row
 
 _TODAY = date(2024, 6, 15)
@@ -244,17 +245,9 @@ class TestDetect:
         assert result.status is DetectStatus.OK
         assert result.actions == []
         assert result.summary.enqueued == 0
-        assert [(r.season, r.episode) for r in store.aired.list_for_followed(request_id)] == [
-            (1, n) for n in range(1, 5)
-        ]
-        row = (
-            store._ensure_open()
-            .execute(  # noqa: SLF001
-                "SELECT series_status FROM followed_series WHERE id = ?", (request_id,)
-            )
-            .fetchone()
-        )
-        assert row[0] == "Ended"
+        assert [(r.season, r.episode) for r in listed(store, request_id)] == [(1, n) for n in range(1, 5)]
+        card = store.follow.card(request_id)
+        assert card is not None and card.series_status == "Ended"
         assert store.wanted.list_pending() == []
 
     def test_a_follow_beside_a_request_is_still_detected(self, store: ConcreteAcquireStore) -> None:
@@ -275,7 +268,7 @@ class TestDetect:
             _detect(store).run(series=None, dry_run=False, today=_TODAY, now=_NOW)
 
         assert {w.followed_id for w in store.wanted.list_pending()} == {follow_id}
-        assert len(store.aired.list_for_followed(request_id)) == 3
+        assert len(listed(store, request_id)) == 3
 
     def test_a_request_of_a_followed_medium_never_takes_the_follows_episodes(self, store: ConcreteAcquireStore) -> None:
         """One medium held by a follow AND a request row (forced by raw SQL) is the follow's alone.
@@ -342,7 +335,7 @@ class TestDetect:
         with patch("personalscraper.acquire.detect.poll_catalog", return_value=[catalog]):
             _detect(store).run(series=None, dry_run=True, today=_TODAY, now=_NOW)
 
-        assert store.aired.list_for_followed(request_id) == []
+        assert listed(store, request_id) == []
 
     def test_the_series_title_filter_reaches_a_request(self, store: ConcreteAcquireStore) -> None:
         """A non-numeric ``--series`` is a title substring, matched on a request as on a follow."""
@@ -485,9 +478,7 @@ class TestSeasonOfARequest:
     def test_the_aired_count_comes_from_the_request_row(self, store: ConcreteAcquireStore) -> None:
         """The conversion's read of the aired episodes keys on the request row like a follow's."""
         request_id = _request(store, 100, "Owned Show")
-        store.aired.replace_for_followed(
-            request_id, [(1, n, f"E{n}", f"2023-01-{n:02d}") for n in range(1, 4)], now=_ENQUEUED_AT
-        )
+        seed_aired(store, request_id, [(1, n, f"E{n}", f"2023-01-{n:02d}") for n in range(1, 4)], now=_ENQUEUED_AT)
         orch = MagicMock(spec=GrabOrchestrator)
         service = _service(store, orch)
 
@@ -754,9 +745,7 @@ class TestRequestEnds:
         request_id = _request(store, 100)
         wanted_id = _season_row(store, request_id, 100)
         store.wanted.mark_grabbed(wanted_id, "abc123")
-        store.aired.replace_for_followed(
-            request_id, [(1, 1, "E1", "2023-01-01"), (1, 2, "E2", "2023-01-08")], now=_ENQUEUED_AT
-        )
+        seed_aired(store, request_id, [(1, 1, "E1", "2023-01-01"), (1, 2, "E2", "2023-01-08")], now=_ENQUEUED_AT)
 
         _reconcile(store, owned={(1, 1), (1, 2)})
 

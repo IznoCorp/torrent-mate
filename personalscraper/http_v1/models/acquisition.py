@@ -787,17 +787,16 @@ class FollowCompletenessModel(ContractModel):
         title: Its title.
         kind: ``show`` or ``movie`` (a film has no seasons).
         seasons: Its seasons, newest first; empty for a film or with no cached catalogue.
-        source: ``cache``, ``catalogue`` when the library catalogue answered for an empty cache, or
-            ``unknown`` when neither holds the show.
+        source: ``catalogue`` when the aired catalogue holds the show's episodes, else ``unknown``.
         provider_catalog_empty: Reserved for a detect-confirmed empty catalogue: never set today.
-        catalog_refreshed_at: Epoch seconds of the detect pass that wrote the cache, ``None`` without one.
+        catalog_refreshed_at: Epoch seconds the show was last read at its provider, ``None`` without a reading.
     """
 
     followed_id: Annotated[str, Field(pattern="^(tvdb|tmdb|imdb):.+$")]
     title: str
     kind: str
     seasons: list[SeasonCompletenessModel]
-    source: Literal["cache", "catalogue", "unknown"]
+    source: Literal["catalogue", "unknown"]
     provider_catalog_empty: bool
     catalog_refreshed_at: float | None = None
 
@@ -816,7 +815,7 @@ class FollowCompletenessModel(ContractModel):
             title=fact.title,
             kind=fact.kind,
             seasons=[SeasonCompletenessModel.from_fact(one) for one in fact.seasons],
-            source=fact.source,
+            source="catalogue" if fact.seasons else "unknown",
             provider_catalog_empty=False,
             catalog_refreshed_at=fact.catalog_refreshed_at,
         )

@@ -79,7 +79,7 @@ async function drawn(surface: "sheet" | "panel", stage: Stage | null): Promise<s
   const coming = stage?.coming ? 10 : undefined;
   const state = (number: number) => ({ episode: number, state: stage?.coming ? "acquiring" : "to_grab" });
   const completeness = {
-    followedId: "tvdb:9001", title: TITLE, kind: "show", source: "cache", providerCatalogEmpty: false,
+    followedId: "tvdb:9001", title: TITLE, kind: "show", source: "catalogue", providerCatalogEmpty: false,
     seasons: [
       { season: 3, total: 10, owned: 0, queued: 0, announced: 0, episodes: NUMBERS.map(state), ...(coming ? { onItsWay: coming } : {}) },
       { season: 2, total: 10, owned: 0, queued: 0, announced: 0, episodes: NUMBERS.map((episode) => ({ episode, state: "to_grab" })) },

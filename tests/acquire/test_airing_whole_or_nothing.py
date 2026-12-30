@@ -24,6 +24,7 @@ from personalscraper.api.metadata._contracts import EpisodeFetcher, TvDetailsPro
 from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from tests._aired import listed, seed_aired
 from tests.conftest import LoggedEvents
 
 TODAY = date(2026, 12, 1)
@@ -74,7 +75,7 @@ def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
 def _follow_seeded(store: ConcreteAcquireStore, ref: MediaRef) -> int:
     """Follow a show and seed its aired cache with :data:`SEEDED`."""
     fid = store.follow.add(FollowedSeries(media_ref=ref, title="Show", added_at=1))
-    store.aired.replace_for_followed(fid, SEEDED, now=1)
+    seed_aired(store, fid, SEEDED, now=1)
     return fid
 
 
@@ -88,7 +89,7 @@ def _detect(store: ConcreteAcquireStore, registry: MagicMock) -> DetectResult:
 
 
 def _cache(store: ConcreteAcquireStore, fid: int) -> list[tuple[int, int, str | None, str]]:
-    return [(r.season, r.episode, r.title, r.air_date) for r in store.aired.list_for_followed(fid)]
+    return [(r.season, r.episode, r.title, r.air_date.isoformat() if r.air_date else "") for r in listed(store, fid)]
 
 
 def test_tvdb_circuit_open_leaves_the_cache_of_a_tvdb_followed_show_alone(store: ConcreteAcquireStore) -> None:
@@ -229,15 +230,15 @@ def test_a_reading_shorter_than_the_cache_replaces_nothing(
 ) -> None:
     """Every season answered, with fewer episodes than the cache holds: the cache stays, and it is said."""
     fid = _follow_seeded(store, MediaRef(tvdb_id=468000))
-    store.aired.replace_for_followed(fid, SEEDED, now=int(time.time()) - 3_600)
+    seed_aired(store, fid, SEEDED, now=int(time.time()) - 3_600)
     tvdb = _Provider("tvdb", {1: [(1, "2026-01-01")]})
 
     with logged_events() as logs:
         _detect(store, _registry(tvdb))
 
     assert _cache(store, fid) == [(s, e, t, d) for s, e, t, d in SEEDED]
-    kept = [entry for entry in logs if entry["event"] == "acquire.detect.aired_cache_shorter_reading_kept"]
-    assert [(entry["followed_id"], entry["cached"], entry["read"]) for entry in kept] == [(fid, 2, 1)]
+    kept = [entry for entry in logs if entry["event"] == "acquire.catalogue.shorter_reading_kept"]
+    assert [(entry["provider_id"], entry["cached"], entry["read"]) for entry in kept] == [("468000", 2, 1)]
 
 
 def test_an_announced_episode_the_provider_withdraws_is_no_shorter_reading(store: ConcreteAcquireStore) -> None:
@@ -245,9 +246,7 @@ def test_an_announced_episode_the_provider_withdraws_is_no_shorter_reading(store
     fid = store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=468000), title="Show", added_at=1))
     to_come = (TODAY + timedelta(days=30)).isoformat()
     aired = (TODAY - timedelta(days=30)).isoformat()
-    store.aired.replace_for_followed(
-        fid, [(1, 1, "Aired", aired), (1, 2, "Announced", to_come)], now=int(time.time()) - 3_600
-    )
+    seed_aired(store, fid, [(1, 1, "Aired", aired), (1, 2, "Announced", to_come)], now=int(time.time()) - 3_600)
     tvdb = _Provider("tvdb", {1: [(1, aired)]})
 
     _detect(store, _registry(tvdb))
@@ -258,7 +257,7 @@ def test_an_announced_episode_the_provider_withdraws_is_no_shorter_reading(store
 def test_a_shorter_reading_replaces_a_cache_no_reading_has_matched_for_a_week(store: ConcreteAcquireStore) -> None:
     """A provider correction is believed in the end: a cache a week without a reading as long gives way."""
     fid = _follow_seeded(store, MediaRef(tvdb_id=468000))
-    store.aired.replace_for_followed(fid, SEEDED, now=int(time.time()) - 8 * 86_400)
+    seed_aired(store, fid, SEEDED, now=int(time.time()) - 8 * 86_400)
     tvdb = _Provider("tvdb", {1: [(1, "2026-01-01")]})
 
     _detect(store, _registry(tvdb))

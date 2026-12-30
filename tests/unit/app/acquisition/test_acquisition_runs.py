@@ -27,6 +27,7 @@ from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, Lane, 
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.schedules import SchedulesConfig
 from personalscraper.core.identity import MediaRef
+from tests._aired import seed_show
 from tests.unit.app.acquisition.follow_world import ALICE, BOB, CAROL, OWNER, SYSTEM, FollowWorld, actor
 
 SHOW = AcquisitionKey.parse("tvdb:81189")
@@ -415,9 +416,8 @@ def test_pilot_any_acts_on_another_accounts_acquisition(world: FollowWorld, act:
 def test_a_one_off_request_is_searched_by_its_requester(world: FollowWorld) -> None:
     """A season asked of an unfollowed show is its asker's to pilot too."""
     owned = AcquisitionKey.parse("tvdb:4242")
-    world.shows.shows["tvdb:4242"] = HeldShow(
-        title="Owned", year=2020, ref=MediaRef(tvdb_id=4242), aired=frozenset({(1, 1)}), owned=frozenset()
-    )
+    seed_show(world.acquire_db, 4242, [(1, 1)])
+    world.shows.shows["tvdb:4242"] = HeldShow(title="Owned", year=2020, ref=MediaRef(tvdb_id=4242), owned=frozenset())
     world.seasons.ask(actor(ALICE), owned, 1)
     world.settle_all()
 

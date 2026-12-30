@@ -27,6 +27,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from tests._aired import listed, seed_status
 
 
 def _catalogs(episodes: list[AiredEpisode], *, series_status: str | None = None) -> list[SeriesCatalog]:
@@ -440,7 +441,7 @@ def test_future_episode_goes_to_cache_but_never_to_wanted(store: ConcreteAcquire
     assert result.summary.enqueued == 1
 
     # The cache holds BOTH the aired and the announced episode.
-    cached = {(r.season, r.episode): r.air_date for r in store.aired.list_for_followed(fid)}
+    cached = {(r.season, r.episode): str(r.air_date) for r in listed(store, fid)}
     assert cached == {(2, 1): "2024-06-01", (2, 2): "2025-01-01"}, "the cache must learn the future"
 
     # The wanted queue holds the aired episode ONLY — the future is never enqueued.
@@ -1023,7 +1024,7 @@ class TestSeriesStatusPersistence:
         """
         ref = MediaRef(tvdb_id=371572)
         fid = store.follow.add(FollowedSeries(media_ref=ref, title="Silo", added_at=1))
-        store.follow.set_series_status(fid, "Ended")
+        seed_status(store, fid, "Ended")
         silent = SeriesCatalog(followed_id=fid, media_ref=ref, series_status=None, episodes=[])
 
         with patch("personalscraper.acquire.detect.poll_catalog", return_value=[silent]):
@@ -1054,7 +1055,7 @@ class TestSeriesStatusPersistence:
         """
         ref = MediaRef(tvdb_id=371572)
         fid = store.follow.add(FollowedSeries(media_ref=ref, title="Silo", added_at=1))
-        store.follow.set_series_status(fid, "Continuing")
+        seed_status(store, fid, "Continuing")
         ended = SeriesCatalog(followed_id=fid, media_ref=ref, series_status="Ended", episodes=[])
 
         with patch("personalscraper.acquire.detect.poll_catalog", return_value=[ended]):
@@ -1073,11 +1074,10 @@ def _series_status_of(store: ConcreteAcquireStore, followed_id: int) -> str | No
         followed_id: Rowid of the follow.
 
     Returns:
-        The stored ``series_status``, or ``None``.
+        The status the follow's card reads, or ``None``.
     """
-    # the column has no reader yet
-    row = store._conn.execute("SELECT series_status FROM followed_series WHERE id = ?", (followed_id,)).fetchone()
-    return None if row is None else row[0]
+    card = store.follow.card(followed_id)
+    return None if card is None else card.series_status
 
 
 # ---------------------------------------------------------------------------
