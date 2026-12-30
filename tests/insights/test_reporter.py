@@ -617,7 +617,7 @@ class TestFormatReportTextSections:
         assert "50.5 GB" in text
 
     def test_rescrape_section_full_lines(self) -> None:
-        """metadata section emits every optional line when corresponding count > 0."""
+        """Metadata section emits every optional line when corresponding count > 0."""
         report = LibraryReport(
             generated_at="2026-04-17T12:00:00",
             rescrape_fixed=10,
