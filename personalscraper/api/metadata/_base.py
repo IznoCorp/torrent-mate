@@ -386,6 +386,7 @@ class EpisodeInfo:
             title.
         title_unread: ``True`` when *title* is a fallback only because the list in the client's language
             did not answer: that language may name the episode, and is to be asked again.
+        original_title: Its name in the provider's default language; empty when it gives one list only (TMDB).
     """
 
     episode_number: int
@@ -398,6 +399,7 @@ class EpisodeInfo:
     external_ids: dict[str, str] = field(default_factory=dict)
     title_fallback: bool = False
     title_unread: bool = False
+    original_title: str = ""
 
 
 @dataclass(frozen=True)

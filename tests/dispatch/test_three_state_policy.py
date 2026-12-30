@@ -923,12 +923,12 @@ class TestTvMergeBreachScope:
         """A length read at the second try only: one reading for the whole filing, and E01 stays."""
         read: list[str] = []
 
-        def seconds_of(video: Path) -> float:
+        def ask(video: Path, *_question: str) -> str | None:
             """Fail the first read, then say the double is long enough."""
             read.append(video.name)
-            return 0.0 if len(read) == 1 else 60.0 * (50 if "E02" in video.name else 25)
+            return None if len(read) == 1 else str(60 * (50 if "E02" in video.name else 25))
 
-        monkeypatch.setattr("personalscraper.dispatch.doubles.seconds_of", seconds_of)
+        monkeypatch.setattr("personalscraper.core.video_length._ask", ask)
         action, _ = self._merge(
             test_config, tmp_path, monkeypatch, acquire_store, {"Season 01/Fallout S01E01-E02.mkv": "new"}
         )

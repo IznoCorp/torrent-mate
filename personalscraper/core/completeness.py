@@ -43,6 +43,7 @@ from personalscraper.core.media_types import (
     find_trailer,
     is_trailer_path,
 )
+from personalscraper.core.whole_work import part_suffix, same_parts
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.nfo_utils import is_nfo_complete, parse_title_year
 
@@ -269,7 +270,11 @@ def _renamed_video_present(directory: Path, media_type: MediaType) -> bool | Non
         return False
     title = parse_title_year(directory.name)[0]
     expected = PATTERNS.format("movie_video", Title=title)
-    return video.stem == expected
+    if video.stem == expected:
+        return True
+    # A film in several files is named when its parts are all there, each under its title.
+    videos = [one for one in directory.iterdir() if one.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS]
+    return same_parts([one.stem for one in videos if part_suffix(one.stem)]) == expected
 
 
 def trailer_present(directory: Path, media_type: MediaType) -> bool:

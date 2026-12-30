@@ -85,6 +85,7 @@ from typer.testing import CliRunner as _RawCliRunner
 import personalscraper.logger as _logger_mod
 from personalscraper.config import Settings
 from personalscraper.logger import configure_logging
+from tests._fake_lengths import fake_ffprobe
 from tests._stay_home import stay_home_guard
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
@@ -230,6 +231,22 @@ def _tmp_dirs_count_as_mounted(request: pytest.FixtureRequest, monkeypatch: pyte
     if request.node.get_closest_marker("real_mount_check"):
         return
     monkeypatch.setattr("personalscraper.core.sqlite._fs_probe._is_mount_root", lambda path: True)
+
+
+@pytest.fixture(autouse=True)
+def _videos_say_their_length(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let a few bytes stand for a whole video, unless the test says otherwise.
+
+    A file that replaces another is measured first, and one nothing can measure replaces nothing. A test's fake
+    video says its length (``tests/_fake_lengths.py``), or is as long as every other. A test about the
+    reading itself carries ``@pytest.mark.real_lengths``.
+
+    Args:
+        request: The pytest request, read for the ``real_lengths`` marker.
+        monkeypatch: The test's own monkeypatch, so that a test patching the same seam is undone in reverse order.
+    """
+    if not request.node.get_closest_marker("real_lengths"):
+        monkeypatch.setattr("personalscraper.core.video_length._ask", fake_ffprobe)
 
 
 @pytest.fixture(autouse=True)
