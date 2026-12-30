@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Literal
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -24,6 +25,7 @@ from personalscraper.acquire.domain import (
     SeasonReason,
     WantedItem,
 )
+from personalscraper.acquire.download_readings import DownloadReading, DownloadStanding
 from personalscraper.acquire.ratio_cost import GrabCost, RatioCost
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.acquire.store import ConcreteAcquireStore, _FollowSubStore, build_acquire_store
@@ -37,6 +39,7 @@ from personalscraper.app.tunnels.facts import (
     NeverTaken,
     ProvenanceGrabDates,
     SharedTorrentClient,
+    WatchedDownloads,
     queued_follow_passes,
     searches_under_way,
 )
@@ -1574,3 +1577,67 @@ def test_a_card_draws_the_poster_its_folder_holds(test_config: Config) -> None:
     [after] = _facts(test_config, titles=SimpleNamespace(book=lambda: book)).open_acquisitions()
 
     assert (before.poster, after.poster) == ("https://img.test/kept.jpg", "/folder.jpg")
+
+
+class TestWatchedDownloads:
+    """``WatchedDownloads``: the client's answer beside what the watcher last read."""
+
+    def _held(self, config: Config, **reading: object) -> None:
+        """Hold a reading of the torrent.
+
+        Args:
+            config: The configuration.
+            reading: What it holds.
+        """
+        with _store(config) as store:
+            store.download_readings.settle([DownloadReading(_HASH, **reading)])  # type: ignore[arg-type]
+
+    def _read(self, config: Config, answer: Download | None, *, silent: bool = False) -> Download | None:
+        """Read the torrent, the client answering as told.
+
+        Args:
+            config: The configuration.
+            answer: What the client says of it; ``None`` when it lacks it.
+            silent: Whether the client does not answer.
+
+        Returns:
+            What the card reads.
+        """
+        client = MagicMock()
+        client.read_downloads.side_effect = (
+            ApiError(provider="torrent", http_status=0, message="silent") if silent else None
+        )
+        client.read_downloads.return_value = {} if answer is None else {_HASH.lower(): answer}
+        return WatchedDownloads(client, lambda: build_acquire_store(config.acquire)).download(_HASH)
+
+    def test_what_the_client_says_now_is_what_is_read(self, test_config: Config) -> None:
+        """The figure is the client's own, never the reading of a minute ago."""
+        self._held(test_config, state="running", progress=0.2, answered_at=100)
+        assert self._read(test_config, Download(0.4)) == Download(0.4)
+
+    def test_a_standstill_is_dated_by_the_watcher_and_not_said_before_it_read_it(self, test_config: Config) -> None:
+        """A download just taken reads still for a moment: alone, that says nothing."""
+        still = Download(0.4, standing=DownloadStanding.STILL)
+        assert self._read(test_config, still) == Download(0.4)
+
+        self._held(test_config, state="still", progress=0.4, answered_at=200, still_since=100)
+        assert self._read(test_config, still) == replace(still, since=100)
+
+    def test_a_silent_client_leaves_the_last_state_dated(self, test_config: Config) -> None:
+        """It proves nothing: neither removed nor under way now."""
+        self._held(test_config, state="paused", progress=0.4, answered_at=200)
+        assert self._read(test_config, None, silent=True) == Download(
+            0.4, standing=DownloadStanding.PAUSED, known_at=200
+        )
+
+    def test_one_answer_without_it_is_not_a_removal_and_the_watcher_s_second_is(self, test_config: Config) -> None:
+        """« Removed » is the watcher's alone."""
+        self._held(test_config, state="running", progress=0.4, answered_at=200, missed_at=260)
+        assert self._read(test_config, None) == Download(0.4, known_at=200)
+
+        self._held(test_config, state="running", progress=0.4, answered_at=200, missed_at=260, removed_at=320)
+        assert self._read(test_config, None) == Download(0.4, standing=DownloadStanding.REMOVED, since=260)
+
+    def test_a_torrent_neither_knows_reads_as_none(self, test_config: Config) -> None:
+        """Nothing is invented."""
+        assert self._read(test_config, None) is None

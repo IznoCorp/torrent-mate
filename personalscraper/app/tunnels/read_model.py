@@ -48,6 +48,7 @@ from pathlib import Path, PurePath, PurePosixPath
 from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.acquire.domain import held_pick_of, was_searched
+from personalscraper.acquire.download_readings import DownloadStanding
 from personalscraper.acquire.refusals import SearchRefusals
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
@@ -175,6 +176,9 @@ class StageWait(StrEnum):
     ALREADY_TAKEN = "already_taken"
     SUPERSEDED = "superseded"
 
+
+#: How a download that nothing brings on by itself stands: its rung waits, it does not run.
+_HALTED: Final = frozenset({DownloadStanding.PAUSED, DownloadStanding.BROKEN, DownloadStanding.REMOVED})
 
 #: Why the arrival watch passes a complete download by for another cause than the triage (``Download.kept``).
 _ALREADY_TAKEN: Final = "already_taken"
@@ -353,11 +357,23 @@ class Download:
             ``superseded``, :meth:`CardReads._held_download`).
         completed_at: When its download completed, as the client dates it; ``None`` while it downloads, or
             when the client gives no date.
+        standing: How it stands in the client; ``REMOVED`` once two answers of the client in a row lacked it.
+        since: Since when it stands still, is broken or was removed, as the watcher read it.
+        known_at: While the client does not answer, or the first time it answers without the torrent, when it last
+            said this state; ``None`` for a state it says now.
     """
 
     progress: float
     kept: str | None = None
     completed_at: int | None = None
+    standing: DownloadStanding = DownloadStanding.RUNNING
+    since: int | None = None
+    known_at: int | None = None
+
+    @property
+    def removed(self) -> bool:
+        """Whether the client holds it no more, read twice in a row."""
+        return self.standing is DownloadStanding.REMOVED
 
     @property
     def left_alone(self) -> StageWait | None:
@@ -366,7 +382,7 @@ class Download:
         Returns:
             What « arrivé » waits on; ``None`` while it downloads, or when the arrival watch takes it.
         """
-        if self.progress < 1.0 or self.kept is None:
+        if self.removed or self.progress < 1.0 or self.kept is None:
             return None
         return _WAIT_OF_KEPT.get(self.kept, StageWait.KEPT_FOR_SEEDING)
 
@@ -580,6 +596,7 @@ class Stage:
         filing: On « rangé » while the dispatch runs: where the copy stands; ``None`` otherwise.
         unanswered_trackers: On « cherché », or on « attrapé » once the release is taken, the trackers that did not
             answer the search that chose it (:func:`_choice_stages`).
+        download: On « téléchargement » while it is not done: the torrent as the client holds it.
     """
 
     rung: LadderRung
@@ -595,6 +612,7 @@ class Stage:
     replacement_withheld: ReplacementWithheld | None = None
     filing: FilingProgress | None = None
     unanswered_trackers: tuple[str, ...] = ()
+    download: Download | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1959,7 +1977,7 @@ class CardReads:
         if acquisition.status not in (_GRABBED, _FALLBACK) or acquisition.grabbed_hash is None:
             return None
         download = self._downloads.download(acquisition.grabbed_hash)
-        if download is None or download.progress < 1.0 or download.kept is not None:
+        if download is None or download.removed or download.progress < 1.0 or download.kept is not None:
             return download
         refused = watch_refusal(
             self._tunnels.by_hash(acquisition.grabbed_hash),
@@ -1994,6 +2012,7 @@ class CardReads:
             and acquisition.grabbed_hash is not None
             and acquisition.grabbed_hash.lower() not in tunneled
             and download is not None
+            and not download.removed
         )
 
     @requires("readJourney")
@@ -2894,7 +2913,7 @@ class CardReads:
             if download is None:
                 download = self._downloads.download(acquisition.grabbed_hash)
             if download is not None:
-                complete = download.progress >= 1.0
+                complete = download.progress >= 1.0 and not download.removed
                 # Said only while it stands still: a record left for a download that finished or moved again is
                 # never served (row 954).
                 held = acquisition.replacement_withheld
@@ -2902,9 +2921,14 @@ class CardReads:
                     held = None
                 downloading = Stage(
                     LadderRung.DOWNLOADING,
-                    StageState.DONE if complete else StageState.NOW,
+                    StageState.DONE
+                    if complete
+                    else StageState.WAITING
+                    if download.standing in _HALTED
+                    else StageState.NOW,
                     at=download.completed_at if complete else None,
-                    replacement_withheld=held,
+                    replacement_withheld=None if download.removed else held,
+                    download=None if complete else download,
                 )
                 waits_on = download.left_alone
                 if waits_on is not None:

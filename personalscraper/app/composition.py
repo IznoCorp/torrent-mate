@@ -1086,6 +1086,7 @@ def _build_tunnel_services(
         AcquireTrackers,
         ProvenanceGrabDates,
         SharedTorrentClient,
+        WatchedDownloads,
         queued_follow_passes,
         searches_under_way,
     )
@@ -1165,7 +1166,9 @@ def _build_tunnel_services(
                 searches=lambda: searches_under_way(app_store.runs),
                 titles=titles,
             ),
-            client if client is not None else _NoDownloads(),
+            WatchedDownloads(client, lambda: build_acquire_store(config.acquire))
+            if client is not None
+            else _NoDownloads(),
             StagingTree(config),
             owner=CardRequester(owner_id, name_of(owner_id)[0], RequesterVia.QBITTORRENT),
             staging_root=config.paths.staging_dir,

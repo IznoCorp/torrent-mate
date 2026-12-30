@@ -30,6 +30,7 @@ import { richTextMarkup } from "./rich-text";
 import { originRow, footRow } from "./variants";
 import { currentRung, rungName } from "../../lib/current-rung";
 import { sizeOf } from "../../lib/byte-size";
+import { downloadSentences, downloadShare, downloadStep } from "../../lib/download-standing";
 import { filingLine, filingShare } from "../../lib/filing-progress";
 import { notAskedSaid } from "../../lib/not-asked";
 import { wholeSeasonSaid } from "../../lib/whole-season";
@@ -69,6 +70,8 @@ type Rung = {
   replacementWithheld?: Schemas["ReplacementWithheld"] | null;
   /** On « rangé » while its copy onto a disk runs: where that copy stands. */
   filing?: Schemas["FilingProgress"];
+  /** On « téléchargement » while it is not done: where the download stands. */
+  download?: Schemas["DownloadStanding"];
 };
 /** A medium as an acquisition list holds one, in the engine's field names. */
 export type MediumCard = {
@@ -470,13 +473,28 @@ function withheldLine(rung: Rung): string | undefined {
 }
 
 /**
- * What a card says of the rung that runs: the copy it makes, or the replacement of its dead download held back.
+ * What a card says of the rung that runs: the copy it makes, its download and why it does not move, or the replacement
+ * of its dead download held back.
  *
  * @param rung The rung the card stands on.
  * @returns The sentence, or undefined where the rung says nothing more.
  */
 function runningLine(rung: Rung): string | undefined {
-  return rung.filing === undefined ? withheldLine(rung) : filingLine(rung.filing);
+  if (rung.filing !== undefined) return filingLine(rung.filing);
+  const withheld = withheldLine(rung);
+  const said = rung.download == null ? [] : downloadSentences(rung.download, withheld !== undefined);
+  return [...said, ...(withheld === undefined ? [] : [withheld])].join(" ") || undefined;
+}
+
+/**
+ * The share of the rung's own work that is done, for its bar: the copy's, or the download's.
+ *
+ * @param rung The rung the card stands on.
+ * @returns The share, or undefined where the rung has none to say.
+ */
+function runningShare(rung: Rung) {
+  if (rung.filing !== undefined) return filingShare(rung.filing);
+  return rung.download == null ? undefined : downloadShare(rung.download);
 }
 
 /**
@@ -508,12 +526,13 @@ function ladderMarkup(ladder: Rung[], match: MediumCard["plexMatch"], searchNoth
     // A TRACKER WITH NO THRESHOLD OF ITS OWN is said to have none — never an
     // invented « 0 ».
     reason: reason === undefined ? runningLine(ladder[current]) : causeSentence(ladder[current]),
-    progress: ladder[current].filing === undefined ? undefined : filingShare(ladder[current].filing),
+    progress: runningShare(ladder[current]),
     fraction: i18next.t("surfaces.ladder.figure", { position: current + 1, count: ladder.length }),
     chip: {
       tone: reason === TO_CONFIRM ? AWAITING_ANSWER_TONE : searchNothing !== null ? RUNG_TONE.pending : RUNG_TONE[ladder[current].state],
       // A SEARCH THAT FOUND NOTHING says so, not the rung it has not reached (row 585, I-01).
-      label: searchNothing ?? chipLabel(name, reason, match),
+      label: searchNothing ?? (ladder[current].download == null
+        ? chipLabel(name, reason, match) : downloadStep(ladder[current].download, name)),
     },
   };
 }

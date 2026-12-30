@@ -3746,6 +3746,8 @@ export interface components {
             replacementWithheld?: components["schemas"]["ReplacementWithheld"];
             /** @description on « rangé » while its dispatch runs: where the copy stands. Absent on every other rung, and before the destination is known */
             filing?: components["schemas"]["FilingProgress"];
+            /** @description on « downloading » while it is not done: where the download stands. Absent on every other rung */
+            download?: components["schemas"]["DownloadStanding"];
         };
         /**
          * @description WHY THE RELEASE A PERSON PICKED WAS NOT TAKEN, while the row is held for that pick (no automatic grab takes another in its place until a new pick or the hold's term): `over_size` (above the size ceiling of what is asked: `acquire.max_episode_size_gb`, `acquire.max_film_size_gb` or `acquire.max_season_size_gb`, or of a size its tracker does not state), `not_freeleech` (its tracker is listed freeleech-only and does not state it freeleech), `not_better` (it would replace a held copy and is no better: scored no higher, or the very release that copy was filed from), `off_profile` (still offered, and the acquisition's quality profile refuses it now: its floor, its audio or its own override changed since it was listed), `gone` (the trackers no longer offer it), `failed` (its grab ended another way: the fetch, the client).
@@ -5502,6 +5504,20 @@ export interface components {
             folders: components["schemas"]["SameIdFolder"][];
             /** @description the state of the folders and of their videos, given back by an act on them */
             seen: string;
+        };
+        /** @description WHERE A DOWNLOAD UNDER WAY STANDS in the torrent client, read at each cycle of the watcher and served again after each `DownloadsMoved`. Facts: the interface words them and draws the bar */
+        DownloadStanding: {
+            /**
+             * @description `paused`, by somebody in the client; `queued`, the client holds it back or checks it; `still`, nobody to download from; `broken`, the client reports an error; `removed`, the client answered twice in a row without it
+             * @enum {string}
+             */
+            state: "running" | "paused" | "queued" | "still" | "broken" | "removed";
+            /** @description the share downloaded, 0 to 1 */
+            progress: number;
+            /** @description for `still`, `broken` and `removed`, since when, epoch seconds; null when no reading dated it */
+            since?: number | null;
+            /** @description when the client last said this state, epoch seconds, while it does not answer; null for a state it says now */
+            knownAt?: number | null;
         };
         /** @description WHERE A COPY ONTO A DISK STANDS, read from the copy itself while it runs (« Le pipeline en cours ne finit jamais. »). Facts: the interface words them and draws the bar. Served again after each `FilingProgressed`, at most every ten seconds for a copy that only moves on */
         FilingProgress: {

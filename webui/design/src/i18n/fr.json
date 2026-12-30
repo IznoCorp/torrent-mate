@@ -4143,6 +4143,31 @@
       "turn": "« {{item}} », média {{position}} sur {{queue}} de ce passage",
       "destination": "Destination : {{disk}}, dossier {{folder}}"
     },
+    "download": {
+      "chip": {
+        "paused": "en pause dans qBittorrent",
+        "removed": "retiré de qBittorrent"
+      },
+      "said": {
+        "paused": "En pause dans qBittorrent.",
+        "queued": "En attente dans qBittorrent.",
+        "still": "À l'arrêt : personne ne partage ce torrent en ce moment.",
+        "broken": "En erreur dans qBittorrent.",
+        "removed": "Retiré de qBittorrent."
+      },
+      "since": {
+        "still": "À l'arrêt depuis {{moment}} : personne ne partage ce torrent en ce moment.",
+        "broken": "En erreur dans qBittorrent depuis {{moment}}.",
+        "removed": "Retiré de qBittorrent (constaté : {{moment}})."
+      },
+      "next": {
+        "paused": "Il continue une fois relancé là-bas.",
+        "still": "Après au moins 2 h sans rien recevoir, une autre release peut être cherchée.",
+        "broken": "Après au moins 2 h sans rien recevoir, une autre release peut être cherchée.",
+        "removed": "La demande est cherchée de nouveau seule, une fois ce retrait confirmé."
+      },
+      "knownAt": "Dernier état donné par qBittorrent : {{moment}}."
+    },
     "withheld": {
       "chip": "Remplacement suspendu",
       "since": "Remplacement suspendu depuis le {{since}}",

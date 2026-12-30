@@ -801,6 +801,15 @@ class DownloadRates(Event):
     entries: tuple[DownloadRate, ...]
 
 
+@dataclass(frozen=True, kw_only=True)
+class DownloadsMoved(Event):
+    """What the queue says of the downloads under way changed at one watch cycle, batched.
+
+    A whole percent gained, a pause, a download that stands still or moves again, one removed from the client, the
+    client falling silent or answering again. It names no torrent: the reads it refreshes say what their reader may see.
+    """
+
+
 __all__ = [
     "CrossSeedDraftChanged",
     "CrossSeedExclusionChanged",
@@ -812,6 +821,7 @@ __all__ = [
     "DownloadRate",
     "DownloadRates",
     "DownloadStarted",
+    "DownloadsMoved",
     "FilmAcquired",
     "GrabFailed",
     "GrabSucceeded",

@@ -172,6 +172,13 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
       + "from « À traiter » to « En cours » with no gesture",
   },
   {
+    types: ["DownloadsMoved"],
+    keys: [QUEUE_KEY, JOURNEY_KEY],
+    because:
+      "a download gained a percent, was paused, stands still or was removed from the torrent client: the card and "
+      + "the journey say it on « téléchargement ». The watcher sends it at most once per poll, a minute",
+  },
+  {
     types: ["FilingProgressed"],
     keys: [QUEUE_KEY, STAGING_KEY, JOURNEY_KEY],
     because:

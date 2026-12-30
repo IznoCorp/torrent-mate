@@ -478,6 +478,7 @@ class Supervisor:
         self._lifts = lifts
         self._lift_probes = lift_probes
         self._connection_watch: Callable[[float], None] | None = None
+        self._download_reader: Callable[[float], None] | None = None
         self._to_handle_watch: Callable[[float], None] | None = None
         self._end_left_asks: Callable[[], object] | None = None
         self._tell_index: Callable[[], object] | None = None
@@ -584,6 +585,25 @@ class Supervisor:
         if self._holding and read is not None:
             read(self._clock())
 
+    def attach_download_reader(self, read: Callable[[float], None]) -> None:
+        """Hand over the read of the downloads under way, made on the watch cadence, that the queue says.
+
+        Args:
+            read: Reads them once and records what it read, given the cycle's epoch; it never raises.
+        """
+        self._download_reader = read
+
+    def tick_downloads(self) -> None:
+        """Read the downloads under way once, under the lease alone, the lease kept: the client can be slow."""
+        read = self._download_reader
+        if not self._holding or read is None:
+            return
+        keeper = _LeaseKeeper(
+            lambda: self._store.lease.renew(self._pid, self._host, self._clock(), LEASE_TTL_S), LEASE_KEEP_INTERVAL_S
+        )
+        with keeper.running():
+            read(self._clock())
+
     def attach_to_handle_watch(self, tick: Callable[[float], None]) -> None:
         """Hand over the watch that pushes what enters « À traiter », ticked on the watch cadence.
 
@@ -678,6 +698,7 @@ class Supervisor:
                     self._guarded(self.tick_watcher, failures)
                     self._guarded(self.tick_lifts, failures)
                     self._guarded(self.tick_connection, failures)
+                    self._guarded(self.tick_downloads, failures)
                     # Before « À traiter » is read, so that what ends here is never pushed.
                     self._guarded(self.tick_left_asks, failures)
                     self._guarded(self.tick_owed_index, failures)

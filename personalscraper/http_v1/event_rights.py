@@ -248,6 +248,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "SeasonFellBackToEpisodes": ("readAcquisitionQueue",),
         "GrabSucceeded": ("readJourney", "readAcquisitionQueue", "readRatioCosts"),
         "GrabFailed": ("readAcquisitionQueue",),
+        "DownloadsMoved": ("readAcquisitionQueue", "readJourney"),
         "GrabReswitched": ("readAcquisitionQueue",),
         "DownloadStarted": ("readAcquisitionQueue", "readDownloads"),
         "DownloadProgressed": ("readAcquisitionQueue", "readDownloads"),

@@ -111,6 +111,7 @@ from personalscraper.acquire.domain import (
     SeedObligation,
     SeedRuleName,
 )
+from personalscraper.acquire.download_readings import _DownloadReadingsSubStore
 from personalscraper.acquire.errors import (
     AcquireCorruptError,
     AcquireLockError,
@@ -2148,6 +2149,7 @@ class ConcreteAcquireStore:
         publications: ``cross_seed_publication`` sub-store (what was asked to be published, lazy).
         watch: ``watch_state`` KV sub-store (watcher daemon state, lazy).
         stall_watch: ``stall_watch`` sub-store (the reswitch's stall marks, lazy).
+        download_readings: ``download_reading`` sub-store (the watcher's readings, lazy).
         download_marks: ``download_marks`` advisory sub-store (O4/D7, lazy).
         requesters: ``acquisition_requester`` sub-store (who asked for a follow, lazy).
         candidates: ``wanted_candidate`` sub-store (a wanted row's ranked candidates, lazy).
@@ -2182,6 +2184,7 @@ class ConcreteAcquireStore:
         self._publications: _PublicationSubStore | None = None
         self._watch: _WatchSubStore | None = None
         self._stall_watch: _StallWatchSubStore | None = None
+        self._download_readings: _DownloadReadingsSubStore | None = None
         self._provenance: _ProvenanceSubStore | None = None
         self._download_marks: DownloadMarksStore | None = None
         self._requesters: _RequesterSubStore | None = None
@@ -2314,6 +2317,13 @@ class ConcreteAcquireStore:
         if self._stall_watch is None:
             self._stall_watch = _StallWatchSubStore(self._ensure_open(), _write_tx)
         return self._stall_watch
+
+    @property
+    def download_readings(self) -> _DownloadReadingsSubStore:
+        """``download_reading`` sub-store: what the watcher last read of the downloads (ensures open)."""
+        if self._download_readings is None:
+            self._download_readings = _DownloadReadingsSubStore(self._ensure_open(), _write_tx)
+        return self._download_readings
 
     @property
     def provenance(self) -> _ProvenanceSubStore:

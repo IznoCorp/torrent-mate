@@ -18,6 +18,7 @@ import pytest
 
 from personalscraper.acquire._stall_watch import ReplacementWithheld
 from personalscraper.acquire.domain import SeasonReason
+from personalscraper.acquire.download_readings import DownloadStanding
 from personalscraper.acquire.ratio_cost import RatioCost
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.app.accounts.actor import Actor, RoleKind
@@ -4372,3 +4373,56 @@ def test_two_providers_are_compared_by_every_id_the_folder_and_the_request_hold(
 
     assert _only(reads.queue(_actor(ALICE)).arrivals).title == title
     assert set(read) <= {Path("/staging/001-MOVIES/Harbour Lights (2020)")}
+
+
+@pytest.mark.parametrize(
+    ("standing", "state"),
+    [
+        (DownloadStanding.RUNNING, StageState.NOW),
+        (DownloadStanding.STILL, StageState.NOW),
+        (DownloadStanding.PAUSED, StageState.WAITING),
+        (DownloadStanding.BROKEN, StageState.WAITING),
+        (DownloadStanding.REMOVED, StageState.WAITING),
+    ],
+)
+def test_a_download_under_way_is_carried_by_its_rung(
+    reads: CardReads,
+    acquisitions: FakeAcquisitions,
+    downloads: FakeDownloads,
+    standing: DownloadStanding,
+    state: StageState,
+) -> None:
+    """« Téléchargement » says how far it is and how it stands; its card stays in « En cours », the engine's to end."""
+    acquisitions.add(_acquisition(1, ALICE, grabbed_hash="d" * 40))
+    held = downloads.torrents["d" * 40] = Download(0.4, standing=standing, since=100)
+
+    rung = _rung(_only(reads.queue(_actor(ALICE)).in_flight).ladder, LadderRung.DOWNLOADING)
+
+    assert (rung.state, rung.download) == (state, held)
+
+
+def test_a_complete_download_removed_before_its_filing_is_not_said_downloaded(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """Its files are gone with it: « téléchargé » would promise a filing that cannot come."""
+    acquisitions.add(_acquisition(1, ALICE, grabbed_hash="d" * 40))
+    downloads.torrents["d" * 40] = Download(1.0, standing=DownloadStanding.REMOVED, since=100)
+
+    ladder = _only(reads.queue(_actor(ALICE)).in_flight).ladder
+
+    assert _rung(ladder, LadderRung.DOWNLOADING).state is StageState.WAITING
+    assert _rung(ladder, LadderRung.ARRIVED).state is StageState.PENDING
+
+
+def test_a_fallen_back_season_whose_pack_was_removed_keeps_no_card(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """Its row is at its end and nothing brings the pack any more."""
+    acquisitions.add(
+        _acquisition(1, ALICE, kind=TunnelKind.SEASON, status="fallback_episodes", episode=None, grabbed_hash="e" * 40)
+    )
+    downloads.torrents["e" * 40] = Download(0.4, standing=DownloadStanding.REMOVED, since=100)
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert (queue.in_flight, queue.blocked) == ((), ())
