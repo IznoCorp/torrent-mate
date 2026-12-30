@@ -80,6 +80,30 @@ export function sizeOf(bytes: number): string {
 }
 
 /**
+ * How much of a size is done, both in the total's unit: « 0,9 » and « 39 Gio ».
+ *
+ * THE UNIT CHANGES AT 1000, not 1024: a line of one card has no room for « 1 021 Mio ».
+ *
+ * @param doneBytes What is done, in bytes.
+ * @param totalBytes The size, in bytes.
+ * @returns The two figures, the total alone with its unit.
+ */
+export function doneOf(doneBytes: number, totalBytes: number): { done: string; total: string } {
+  let unit = 0;
+  while (totalBytes / STEP ** unit >= 1000 && unit < BYTE_UNITS.length - 1) unit += 1;
+  const figure = (bytes: number) => {
+    const value = bytes / STEP ** unit;
+    return written(value, unit === 0 || value >= 10 ? 0 : 1);
+  };
+  return {
+    done: figure(doneBytes),
+    total: i18next.t("screens.torrents.size", {
+      value: figure(totalBytes), unit: i18next.t(`screens.torrents.units.${BYTE_UNITS[unit]}`),
+    }),
+  };
+}
+
+/**
  * A rate, as the interface writes it: « 2,4 Mio/s ».
  *
  * @param bytesPerSecond The rate.

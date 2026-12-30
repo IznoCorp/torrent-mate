@@ -33,7 +33,7 @@ vi.mock("./media-cast", () => ({ MediaCast: () => null }));
 vi.mock("../acquisition/decision-block", () => ({ DecisionBlock: () => null }));
 vi.mock("./asked-seasons", () => ({ useAskedSeasons: () => new Map() }));
 vi.mock("./season-unknown", () => ({ SeasonUnknown: () => null }));
-vi.mock("./season-grab", () => ({ useAskedInFlight: () => new Set(), askForSeason: vi.fn() }));
+vi.mock("./season-grab", () => ({ askForSeason: vi.fn() }));
 vi.mock("./queries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./queries")>()),
   useMediaSheet: () => landed(held.sheet),

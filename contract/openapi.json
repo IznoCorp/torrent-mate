@@ -1828,7 +1828,7 @@
                           "type": "integer"
                         }
                       },
-                      "description": "of `missing`, the numbers a release taken or a journey not ended brings, keyed by season number: on their way, never said missing. A season with none is absent."
+                      "description": "of `missing`, the numbers a release taken or a journey not ended brings, or of a season asked whole whose card stands in the queue, keyed by season number: on their way, never said missing. A season with none is absent."
                     }
                   },
                   "required": [
@@ -4590,6 +4590,18 @@
               "type": "string"
             },
             "description": "the staged item"
+          },
+          {
+            "name": "journeyId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": "the journey whose card asks: while other journeys use the folder, the answer is its own files alone, those its removal takes"
           }
         ],
         "responses": {
@@ -4620,18 +4632,40 @@
                       "items": {
                         "$ref": "#/components/schemas/StagedVideo"
                       },
-                      "description": "every video of the folder; null when it cannot be read whole"
+                      "description": "every video that goes: the folder's, or the journey's own alone where others use the folder; null when it cannot be read whole"
                     },
                     "holdsOthers": {
                       "type": "boolean",
                       "description": "the folder also holds files other accounts asked for, which the reader does not see (`acquisition.see.others`): nothing of it is named (`videos` is null, `case` is `unknown`), and removing it is refused `right.missing`"
+                    },
+                    "staying": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "where the removal takes one journey's own files alone: the files it leaves because nobody can say whose they are, by path below the folder, named only to who sees every account's; null when the whole folder goes"
+                    },
+                    "journeys": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "the journeys that end with the removal: every one that uses the folder, or the one asked for where its own files go alone; null when nothing of the folder is named"
                     }
                   },
                   "required": [
                     "case",
                     "label",
                     "videos",
-                    "holdsOthers"
+                    "holdsOthers",
+                    "staying",
+                    "journeys"
                   ]
                 }
               }
@@ -4797,8 +4831,11 @@
                       "description": "whether the move was written to the deletion journal"
                     },
                     "quarantine_path": {
-                      "type": "string",
-                      "description": "where the folder was put"
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "where the folder, or the journey's own files, were put; null when no file was surely the journey's: it ended and nothing moved"
                     }
                   },
                   "required": [
@@ -7599,8 +7636,8 @@
       "post": {
         "operationId": "dismissClosure",
         "x-rights": null,
-        "summary": "Mark one closed tunnel seen, for the caller — the seen mark stored per account (BK5); the engine closes the tunnel itself, its medium vanished (BK3) or a later choice in place (BK4)",
-        "description": "« Marquer comme vu » in a closure card's panel (Q8, Q9; maquette-blocked § 1.5, § 1.6, DECIDED 2): the account has read why the tunnel closed — its medium vanished, or a later-chosen release is in place. The queue stops answering `closure` on that acquisition for THAT account, everywhere and for good: a reload does not bring it back. Idempotent: a closure already seen answers the same. A session write (K4b-G11): any signed-in account marks its own seen, no right asked; the read-only instance refuses it by its own server. A DEMAND (BK5): the engine stores the seen mark per account; it closes the tunnel itself (BK3, BK4).",
+        "summary": "Mark one closed tunnel seen, for everybody — one mark on the closure, with who set it and when",
+        "description": "« Marquer comme vu » in a closure card's panel (Q8, Q9; maquette-blocked § 1.5, § 1.6, DECIDED 2): somebody has read why the tunnel closed — its medium vanished, or a later-chosen release is in place. ONE MARK FOR EVERYBODY (operator, 2026-12-30: « Si moi je les marque comme vu, ça doit être marqué vu pour tout le monde »): the closure leaves « À traiter » for every account at once, and its card is one of the queue's `closed`, saying who marked it. Whoever asked for the medium may mark it, and whoever pilots every acquisition (`acquisition.pilot.any`); an account that only reads it is refused, 403 `right.missing`. Idempotent: two people at once, the second answers the same and the first stays who marked it. A session write (K4b-G11): the read-only instance refuses it by its own server.",
         "tags": [
           "acquisition"
         ],
@@ -12161,6 +12198,10 @@
             ],
             "description": "the STAGED MEDIUM this card stands for — the staging's id of its folder, the key `continueStagedMedia`, `discardStagedMedia`, `deleteStagedMedia`, `readStagedMediaCopies`, `reclassifyStagedMedia` and `enqueueForResolution` are addressed by. Null where no staging folder backs the card. Opaque: the interface reads it off the card and never composes it (row 106)"
           },
+          "removalMediaId": {
+            "type": "string",
+            "description": "the staged medium « Abandonner » and « Supprimer » name from this card when its folder is a later journey's, so that `mediaId` is null here: with this card's `journeyId` beside it, the removal takes the files of this journey alone. Left out on any other card"
+          },
           "title": {
             "type": "string"
           },
@@ -12331,7 +12372,7 @@
                 "type": "null"
               }
             ],
-            "description": "the tunnel's closure, until the account has seen it — the card then sits in « À traiter » (Q8, Q9)"
+            "description": "the tunnel's closure: to read, the card then sits in « À traiter » (Q8, Q9); seen, the card is one of `closed`"
           },
           "foundNothing": {
             "type": "boolean",
@@ -12838,7 +12879,7 @@
           },
           "onItsWay": {
             "type": "integer",
-            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings: neither held nor missing. The figure the follow's own row prints for the same show"
+            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose card stands in the queue: neither held nor missing. The figure the follow's own row prints for the same show"
           }
         },
         "required": [
@@ -13094,9 +13135,16 @@
             "minimum": 1,
             "description": "how many of its requests its profile stands in the way of (refused by one of its demands, or held because it refused the release a person picked): a change of the profile searches them again, and downloads a release that then suits. The screen says so before the save. Left out when none, or while it is paused"
           },
+          "keptGoingBy": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountRef"
+            },
+            "description": "who else follows it, holds `acquisition.pause.own` and has not paused it: while there is one, THE CALLER's own pause stops nothing (operator, 2026-12-30: « Tant que tout le monde l'a pas mis […] en pause »). Left out when nobody"
+          },
           "onItsWay": {
             "type": "integer",
-            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings: neither held nor missing. Shows only; left out when none"
+            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose card stands in the queue: neither held nor missing. Shows only; left out when none"
           }
         },
         "required": [
@@ -13197,7 +13245,8 @@
             "type": "boolean"
           },
           "followed": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "whether THE CALLER follows it: a title only others follow is offered to be followed too (operator, 2026-12-30)"
           },
           "ids": {
             "oneOf": [
@@ -16286,10 +16335,18 @@
             "items": {
               "$ref": "#/components/schemas/TrackerOutage"
             }
+          },
+          "closed": {
+            "type": "array",
+            "description": "THE CLOSED JOURNEYS SOMEBODY ALREADY MARKED SEEN (`dismissClosure`), the latest closed first, at most a hundred: nobody has anything left to do about them, so no card of « À traiter » or « En cours » draws them; their journey stays to be read, from the show, the film or a link. Filtered as every other list. Absent reads as none",
+            "items": {
+              "$ref": "#/components/schemas/QueueCard"
+            }
           }
         },
         "required": [
           "arrivals",
+          "closed",
           "blocked",
           "inFlight",
           "lostSeeds",
@@ -18105,7 +18162,7 @@
           },
           "onItsWay": {
             "type": "integer",
-            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings: neither held nor missing. Left out when none"
+            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose card stands in the queue: neither held nor missing. Left out when none"
           }
         },
         "required": [
@@ -19223,7 +19280,7 @@
       },
       "Closure": {
         "type": "object",
-        "description": "A TUNNEL CLOSED, said once (Q8, Q9; maquette-blocked § 1.5, § 1.6): present on the card until the account has seen it (`dismissClosure`). A DEMAND (BK3, BK4, BK5)",
+        "description": "A TUNNEL CLOSED, said until somebody it concerns marks it seen (Q8, Q9; maquette-blocked § 1.5, § 1.6): ONE MARK FOR EVERYBODY (operator, 2026-12-30: « des choses qui ont été traitées par quelqu'un doivent plus être traitables par d'autres »; `dismissClosure`)",
         "properties": {
           "reason": {
             "type": "string",
@@ -19254,6 +19311,14 @@
           "libraryFolder": {
             "type": "boolean",
             "description": "with `folderGone`, served when true: the folder that left was the library's, where the medium was filed, never the staging's. A DELETION of the library closes the identification that waits on the folder it deletes"
+          },
+          "seenBy": {
+            "$ref": "#/components/schemas/CardAccount",
+            "description": "who marked it seen, for everybody; absent while it is still to read"
+          },
+          "seenAt": {
+            "type": "number",
+            "description": "when it was marked seen, epoch seconds; absent alike"
           }
         },
         "required": [
@@ -21810,6 +21875,23 @@
               "$ref": "#/components/schemas/StagedVideo"
             },
             "description": "every video listed; null for a folder shown as one that cannot be read, which may be quarantined and never deleted"
+          },
+          "journeyId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the journey whose card asked: while other journeys use the folder, its own files go alone, and it ends alone. Left out or null, the whole folder goes; refused `library.folders_changed` while several journeys use the folder, or when the one named uses it no more"
+          },
+          "journeys": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "every journey of the folder, as `readStagedMediaCopies` named them, for a confirmation that showed the whole folder: it goes whole and all of them end; refused `library.folders_changed` when they are not exactly those that use it"
           }
         },
         "required": [

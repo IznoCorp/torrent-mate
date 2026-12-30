@@ -22,11 +22,19 @@ function holding(rights: Right[]) {
 const MARK_SEEN = [{ target: { "closure-seen": "Silo|S03E07" } }];
 
 describe("« Marquer comme vu »", () => {
-  it("is offered to an account that reads « À traiter », whether or not it may ask", () => {
-    expect(offeredActs(MARK_SEEN, {}, holding(["library.read", "acquisition.todo.view"]))).toHaveLength(1);
+  const HERS = { requesters: [{ id: "b" }] };
+
+  it("is offered to whoever asked for the medium, whatever right it holds", () => {
+    expect(offeredActs(MARK_SEEN, { requesters: [{ id: "a" }] }, holding(["library.read"]))).toHaveLength(1);
   });
 
-  it("is offered to a signed-in account holding no acquisition right at all", () => {
-    expect(offeredActs(MARK_SEEN, {}, holding(["library.read"]))).toHaveLength(1);
+  it("is offered to who pilots every acquisition, on anybody's and on a direct add", () => {
+    expect(offeredActs(MARK_SEEN, HERS, holding(["acquisition.pilot.any"]))).toHaveLength(1);
+    expect(offeredActs(MARK_SEEN, {}, holding(["acquisition.pilot.any"]))).toHaveLength(1);
+  });
+
+  // ONE MARK FOR EVERYBODY (operator, 2026-12-30): a reader who settled it would settle it for who asked.
+  it("is not offered to an account that only reads the others'", () => {
+    expect(offeredActs(MARK_SEEN, HERS, holding(["acquisition.todo.view", "acquisition.see.others"]))).toEqual([]);
   });
 });
