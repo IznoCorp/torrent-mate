@@ -60,7 +60,7 @@ def _taken(client: Any, title: str, year: int | None) -> int | None:
     return match.api_id if match is not None and classify_decision_trigger(match, candidates) is None else None
 
 
-_AMOUR_OUF = _film(959604, "L'Amour ouf", "L'Amour ouf", 2024, 1098)  # french-ok: the film's title
+_THE_FEATURE = _film(959604, "L'Amour ouf", "L'Amour ouf", 2024, 1098)  # french-ok: the film's title
 _SHORT = _film(1641813, "Beating Hearts", "Beating Hearts", 2023, 0)
 _CHIHIRO = _film(129, "Le Voyage de Chihiro", "千と千尋の神隠し", 2001, 19509)
 _THE_ART = _film(2, "The Art of 'Spirited Away'", "The Art of 'Spirited Away'", 2003, 12)
@@ -68,14 +68,14 @@ _THE_ART = _film(2, "The Art of 'Spirited Away'", "The Art of 'Spirited Away'", 
 
 def test_the_film_of_the_exact_year_under_another_title_wins_over_the_namesake_a_year_off() -> None:
     """« Beating Hearts » of 2024 is « L'Amour ouf », never the unknown short film of 2023."""
-    client = _Tmdb({"Beating Hearts": [_SHORT, _AMOUR_OUF]}, {959604: ("Beating Hearts", "L'Amour ouf")})
+    client = _Tmdb({"Beating Hearts": [_SHORT, _THE_FEATURE]}, {959604: ("Beating Hearts", "L'Amour ouf")})
     assert _taken(client, "Beating Hearts", 2024) == 959604
 
 
 @pytest.mark.parametrize("titles", [{959604: ("L'Amour ouf",)}, {}], ids=["not its title", "unread"])
 def test_a_namesake_a_year_off_is_asked_when_the_other_title_is_not_proven(titles: dict[int, tuple[str, ...]]) -> None:
     """Nothing proves the film of the exact year, and the one a year off is doubtful: a person says."""
-    assert _taken(_Tmdb({"Beating Hearts": [_SHORT, _AMOUR_OUF]}, titles), "Beating Hearts", 2024) is None
+    assert _taken(_Tmdb({"Beating Hearts": [_SHORT, _THE_FEATURE]}, titles), "Beating Hearts", 2024) is None
 
 
 @pytest.mark.parametrize(
