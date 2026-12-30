@@ -334,8 +334,7 @@ def clean_item(
     """Clean one medium folder: the clean step's kernel for a tunnel.
 
     Extracts the release's archives, strips its sample clips, leaves out what else it carried and brings its bonus
-    videos up under the medium (all act on the
-    folder they are given, nothing beside it), then re-cleans its name — the
+    videos up under the medium (all act on the folder they are given, nothing beside it), then re-cleans its name — the
     polluted-name check is the folder's own, where the batch checks the whole
     staging once. The dedup stays the batch's: it compares folders with each other.
 

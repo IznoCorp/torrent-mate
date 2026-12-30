@@ -400,12 +400,11 @@ def _merge_impact(
     """
     # Lazy-import mirrors purge_episode_conflicts (avoids a package-init cycle
     # between dispatcher and scraper).
+    from personalscraper.dispatch.doubles import singles_met  # noqa: PLC0415 — it reads this module
     from personalscraper.scraper.episode_manager import (  # noqa: PLC0415
         _extract_season_episode,
         may_be_another_special,
     )
-
-    from personalscraper.dispatch.doubles import singles_met  # noqa: PLC0415 — it reads this module
 
     if not dest.is_dir():
         return [], frozenset()

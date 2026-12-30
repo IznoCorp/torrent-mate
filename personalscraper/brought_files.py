@@ -1,9 +1,9 @@
 """What a release brought beside its video, and what of it may be left out of the medium.
 
-WHAT MAY BE LEFT OUT IS A SHORT CLOSED LIST (:data:`LEFT_OUT_EXTENSIONS`): a release's texts, links, images and fonts, and its
-NFO when it names no provider. Every other kind is kept, one nobody thought of first of all: listed the other way round,
-the kinds to keep left out a DVD's menus and an archive's last volumes. Of the list itself, a file stays when it is in a
-disc's structure, empty, big, or named by a file that stays.
+WHAT MAY BE LEFT OUT IS A SHORT CLOSED LIST (:data:`LEFT_OUT_EXTENSIONS`): a release's texts, links, images and fonts,
+and its NFO when it names no provider. Every other kind is kept, one nobody thought of first of all: listed the other
+way round, the kinds to keep left out a DVD's menus and an archive's last volumes. Of the list itself, a file stays
+when it is in a disc's structure, empty, big, or named by a file that stays.
 
 A file of the list goes only on the proof that it is the release's own. The ingest records each as it lands (``app.db``,
 ``brought_file``): its release, its place in it, its content and its identity on the disk. A person's file has none, a

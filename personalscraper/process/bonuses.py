@@ -29,8 +29,8 @@ _SEASON: Final = re.compile(r"(?<![a-z0-9])s(\d{1,2})(?!\d)", re.IGNORECASE)
 def bring_bonuses_up(folder: Path, *, journal: DestructionPort, dry_run: bool = False) -> int:
     """Move the bonus folders of a staged medium's releases directly under it.
 
-    « Dark (2017)/Dark.S01.MULTi-SEiGHT/Featurettes/Making.of.mkv » becomes « Dark (2017)/Featurettes/S01 - Making.of.mkv »:
-    without its season, the same name of the next season's release would take its place in the library.
+    « Dark.S01.MULTi-SEiGHT/Featurettes/Making.of.mkv » becomes « Featurettes/S01 - Making.of.mkv »: without its season,
+    the same name of the next season's release would take its place in the library.
 
     A file that cannot be moved, or whose place is taken, stays, and the log says it.
 
