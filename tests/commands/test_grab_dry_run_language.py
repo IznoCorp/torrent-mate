@@ -21,7 +21,7 @@ from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._ranking import RankingConfig
 from personalscraper.commands.grab import _run_dry
-from personalscraper.conf.models.acquire import BandwidthConfig
+from personalscraper.conf.models.acquire import BandwidthConfig, CadenceConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
@@ -53,6 +53,7 @@ def _preview(tmp_path: Path, original_language: str) -> str:
     config = MagicMock()
     config.acquire.db_path = tmp_path / "acquire.db"
     config.acquire.bandwidth = BandwidthConfig()
+    config.acquire.cadence = CadenceConfig()
     config.acquire.accepted_audio = ["VF"]
     config.acquire.max_release_size_gb = None
     config.acquire.freeleech_only_trackers = []

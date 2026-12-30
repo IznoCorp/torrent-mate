@@ -206,7 +206,6 @@ def test_every_dry_run_opens_its_process_as_a_trial(loaded: Config, args: list[s
         "personalscraper.cli_helpers.per_step_boundary",
         "personalscraper.cli_helpers.boundary.per_step_boundary",
         *(f"personalscraper.commands.{one}.per_step_boundary" for one in ("grab", "search", "follow")),
-        "personalscraper.commands.library.maintenance.per_step_boundary",
         "personalscraper.trailers.cli._trailers_boundary",
     ]
     with ExitStack() as stack:

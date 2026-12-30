@@ -21,6 +21,7 @@ from personalscraper.app.errors import AppBadRequest, AppConflict, AppForbidden,
 from personalscraper.app.library.deletion import KeptReason
 from personalscraper.app.library.same_id import FolderBlock, SameIdFolders, SameIdMedium
 from personalscraper.app.tunnels.decisions import Reopened
+from personalscraper.conf.models.categories import CategoryConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.http_v1.models.library import LibraryDeletion as LibraryDeletionBody
 from personalscraper.indexer.library_view import LibraryIndex
@@ -249,7 +250,8 @@ def test_the_medium_bears_the_name_of_the_folder_kept(
         )
     config = make_test_config_with_db(test_config, shelf.index.path)
     disk = config.disks[0].model_copy(update={"path": shelf.root})
-    monkeypatch.setattr(shelf.deletion, "_config", config.model_copy(update={"disks": [disk]}))
+    shows = {**config.categories, "tv_shows": CategoryConfig(folder_name="series")}
+    monkeypatch.setattr(shelf.deletion, "_config", config.model_copy(update={"disks": [disk], "categories": shows}))
 
     assert _keep(same_id, shelf, _PLAIN, _the_one(same_id, shelf).seen) is None
 
