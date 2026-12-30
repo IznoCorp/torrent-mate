@@ -65,6 +65,7 @@ from personalscraper.app.tunnels.model import (
     ReleasePrecedence,
     Rung,
     Tunnel,
+    TunnelId,
     TunnelKind,
     TunnelState,
     UnjudgedRelease,
@@ -202,6 +203,22 @@ class FolderTunnels(Protocol):
 
         Returns:
             The tunnels, newest first.
+        """
+        ...
+
+
+@runtime_checkable
+class TunnelsById(Protocol):
+    """Where a tunnel is read by its id (``TunnelRepository``)."""
+
+    def get(self, tunnel_id: TunnelId) -> Tunnel | None:
+        """Read a tunnel.
+
+        Args:
+            tunnel_id: Its id.
+
+        Returns:
+            The tunnel, ``None`` when there is none.
         """
         ...
 
@@ -2441,8 +2458,17 @@ def open_engine_kernels(
     """
     from personalscraper.app.notifications.wiring import attach_push_relay  # noqa: PLC0415 — loads only for a tunnel
     from personalscraper.cli_helpers import per_step_boundary  # noqa: PLC0415 — the command layer loads only here
+    from personalscraper.dispatch._item import tell_untold_filings  # noqa: PLC0415 — idem
+    from personalscraper.dispatch.commit_record import keeping_until_told  # noqa: PLC0415 — idem
+
+    def filed_in(tunnel_id: str) -> str | None:
+        """The folder a tunnel's medium was filed into, as saved on it."""
+        tunnel = filings.get(TunnelId(tunnel_id)) if isinstance(filings, TunnelsById) else None
+        return None if tunnel is None else tunnel.filed_path
 
     with (
+        # The outermost: a filing's record goes once Plex was asked and the pushes were sent, by the two below.
+        keeping_until_told(),
         per_step_boundary(config, settings, build_torrent_client=True, stream_events=True) as app,
         # The dispatch rung's breaches are pushed to the accounts that receive them (K5).
         closing(attach_push_relay(config, settings, app.event_bus, torrent_client=app.torrent_client)),
@@ -2460,4 +2486,6 @@ def open_engine_kernels(
             ask_search=ask_search,
         )
         log.info("tunnel.kernels_opened", torrent_client=app.torrent_client is not None)
+        if isinstance(config.paths.data_dir, Path):
+            tell_untold_filings(config.paths.data_dir, app.event_bus, filed_in)
         yield kernels.by_rung()

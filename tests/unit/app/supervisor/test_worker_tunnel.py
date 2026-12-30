@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import json
 import os
+import pickle
 import shutil
 import signal
 import sqlite3
+import subprocess
+import sys
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -1268,7 +1271,37 @@ def test_a_worker_killed_outright_once_the_film_is_in_the_library_is_taken_up_as
     if shutil.which("rsync") is None:
         pytest.skip("rsync not available on this system")
     config = _filing_disk(test_config, tmp_path / "Disk1")
+    medium = _staged_medium(config)
+    where = {
+        "staged folder removed": "personalscraper.dispatch._transfer.force_rmtree",
+        "index written": "personalscraper.dispatch.media_index.MediaIndex.add",
+        "journey saved": "personalscraper.dispatch._item.announce_filing_complete",
+    }[before]
+    (tmp_path / "config").write_bytes(pickle.dumps(config))
+    order = {
+        "config": str(tmp_path / "config"),
+        "source": str(medium),
+        "category": CID.MOVIES,
+        "journey": "tunnel-1",
+        "at": 0,
+        "said": str(tmp_path / "said.jsonl"),
+        "under": [str(tmp_path / "Disk1")],
+        "die_in": where,
+    }
+    ended = subprocess.run(
+        [sys.executable, "-m", "tests.dispatch._cut_worker"],
+        input=json.dumps(order) + "\n",
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert json.loads(ended.stdout) == -signal.SIGKILL
+    assert medium.exists() is (before == "staged folder removed"), "the kill fell elsewhere"
+
     request = _running_tunnel(store)
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None
+    tunnel.rung, tunnel.staging_path = Rung.DISPATCH, str(medium)
+    store.tunnels.save(tunnel)
     verified = _verifying_what_is_staged(monkeypatch)
     told: list[ItemDispatched] = []
     bus = EventBus()
@@ -1277,22 +1310,6 @@ def test_a_worker_killed_outright_once_the_film_is_in_the_library_is_taken_up_as
     checked: list[str | None] = []
     kernels[Rung.PLEX] = lambda tunnel, medium: checked.append(tunnel.filed_path)
     body = worker.tunnel_body(_opener(kernels))
-    medium = config.paths.staging_dir / "001-MOVIES" / "Inception (2010)"
-
-    if (killed := os.fork()) == 0:
-        try:
-            where = {
-                "staged folder removed": "personalscraper.dispatch._transfer.force_rmtree",
-                "index written": "personalscraper.dispatch.media_index.MediaIndex.add",
-                "journey saved": "personalscraper.dispatch._item.announce_filing_complete",
-            }[before]
-            monkeypatch.setattr(where, lambda *a, **k: os.kill(os.getpid(), signal.SIGKILL))
-            body(config, None, request, store)  # type: ignore[arg-type]
-        finally:
-            os._exit(1)
-    assert os.WTERMSIG(os.waitpid(killed, 0)[1]) == signal.SIGKILL
-    assert medium.exists() is (before == "staged folder removed"), "the kill fell elsewhere"
-    _a_minute_later(store)
 
     assert body(config, None, request, store) == 0  # type: ignore[arg-type]
 

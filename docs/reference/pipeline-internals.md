@@ -164,7 +164,8 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
 - **A commit is written down (`commit_record.py`).** Before its first rename, each of the three moves writes its record in
   `<data_dir>/filings/`: what the stage held, which library files give their place, from which staged files it was
   copied (size, modification time, inode), for which journey, and what the dispatch has still to tell. The worker locks
-  the file as long as it lives, and removes it once the journey has saved its filed folder. A record whose worker is dead
+  the file as long as it lives, and removes it once the journey has saved its filed folder and what tells of it (the
+  person's notice, Plex's refresh) is over (`keeping_until_told`). A record whose worker is dead
   is settled by the next dispatch, whatever its medium, and by the sweep (`settle_cut_filings`), under the library
   folder's lock:
 
@@ -174,6 +175,7 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   | record written, nothing renamed | the whole stage, the former files in place | the record goes; filed again from the stage |
   | within the renames | files in the stage, or former files in the backup | the renames go on to the last |
   | after them, before the journey knows | every video in place, of its size | the backup or the parked film goes, its images and trailer kept |
+  | after the journey's save, before the notice is sent | the record, ended | the next tunnel's worker, whichever it is, says the filing again (`tell_untold_filings`) |
   | a video found nowhere whole | | nothing is removed: the backup stays and is said |
   | the disk is not mounted | | the record waits; the journey blocks `content_missing` and is resumed when the disk is back |
 

@@ -13,6 +13,7 @@ import signal
 import sys
 import traceback
 from pathlib import Path
+from pkgutil import resolve_name
 from typing import Any
 
 #: The changes counted: every one a dispatch makes itself, the start of its rsync among them.
@@ -55,7 +56,7 @@ def _file(order: dict[str, Any]) -> None:
     """File the medium as its journey's worker does.
 
     Args:
-        order: The order.
+        order: The order; ``die_in`` names a function at whose call the worker is killed.
     """
     from uuid import uuid4
 
@@ -63,9 +64,9 @@ def _file(order: dict[str, Any]) -> None:
     from personalscraper.core.event_bus import EventBus, current_correlation_id
     from personalscraper.core.sqlite import _fs_probe
     from personalscraper.dispatch import commit_record
+    from personalscraper.dispatch._item import tell_untold_filings
     from personalscraper.dispatch.dispatcher import Dispatcher
     from personalscraper.dispatch.events import ItemDispatched
-    from personalscraper.dispatch.filing_signal import listening_for_complete_filing
     from personalscraper.dispatch.media_index import MediaIndex
 
     config = pickle.loads(Path(order["config"]).read_bytes())
@@ -75,25 +76,55 @@ def _file(order: dict[str, Any]) -> None:
     _fs_probe._is_mount_root = lambda path: path == disk or real(path)
     current_correlation_id.set(str(uuid4()))
 
-    def dispatched(event: ItemDispatched) -> None:
-        _say(
-            order, notice=event.correlation_id, action=event.action, adds=event.adds_media, path=str(event.target_path)
-        )
-
-    bus.subscribe(ItemDispatched, dispatched)
-    # What the kernel of a tunnel asks before it reads the staged folder.
-    cut = commit_record.cut_filing_of(config.paths.data_dir, source, order["journey"])
-    if cut is None and not source.is_dir():
-        _say(order, result="files_absent")
-        return
+    notices: list[ItemDispatched] = []
+    bus.subscribe(ItemDispatched, notices.append)
     index = MediaIndex(config.indexer.db_path, event_bus=bus)
     dispatcher = Dispatcher(config, Settings(_env_file=None), index, event_bus=bus)
     _die_at(order)
+    if "die_in" in order:
+        owner, _, name = order["die_in"].rpartition(".")
+        setattr(resolve_name(owner), name, lambda *args, **kwargs: os.kill(os.getpid(), signal.SIGKILL))
+    # As ``open_engine_kernels`` does: the notices are sent beside the dispatch, and over before the records go.
+    with commit_record.keeping_until_told(), commit_record.filing_for_journey(order["journey"]):
+        tell_untold_filings(config.paths.data_dir, bus, _saved(order).get)
+        if order["journey"] not in _saved(order):
+            _dispatch(
+                order, dispatcher, source, commit_record.cut_filing_of(config.paths.data_dir, source, order["journey"])
+            )
+        for event in notices:
+            _say(order, notice=event.correlation_id, action=event.action, adds=event.adds_media)
+
+
+def _saved(order: dict[str, Any]) -> dict[str, str]:
+    """The folder each journey saved, as the store of the tunnels would answer.
+
+    Args:
+        order: The order.
+
+    Returns:
+        The folders, by journey.
+    """
+    said = Path(order["said"])
+    lines = said.read_text(encoding="utf-8").splitlines() if said.exists() else []
+    return {one["journey"]: one["saved"] for one in map(json.loads, lines) if "saved" in one}
+
+
+def _dispatch(order: dict[str, Any], dispatcher: Any, source: Path, cut: object) -> None:
+    """Dispatch the medium as the kernel of a tunnel does.
+
+    Args:
+        order: The order.
+        dispatcher: The dispatcher.
+        source: The staged medium.
+        cut: What an earlier worker filed of it already.
+    """
+    from personalscraper.dispatch.filing_signal import listening_for_complete_filing
+
+    if cut is None and not source.is_dir():
+        _say(order, result="files_absent")
+        return
     dispatch = dispatcher.dispatch_movie if order["category"] == "movies" else dispatcher.dispatch_tvshow
-    with (
-        commit_record.filing_for_journey(order["journey"]),
-        listening_for_complete_filing(lambda folder: _say(order, saved=str(folder))),
-    ):
+    with listening_for_complete_filing(lambda folder: _say(order, saved=str(folder), journey=order["journey"])):
         result = dispatch(source, order["category"], disk_lock=True)
     reason = result.step_reason
     _say(order, result=result.action, why=None if reason is None else [reason.code.value, dict(reason.params)])

@@ -69,6 +69,7 @@ from personalscraper.dispatch.commit_record import (
     held_by_commits,
     is_video,
     remove_origin,
+    untold_filings,
 )
 from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir, give_back_parked, merge_tmp_dir, replace_tmp_dirs
 from personalscraper.dispatch.disk_scanner import get_disk_status
@@ -100,7 +101,7 @@ from personalscraper.verify.unplaced import is_unplaced, releases_left, unplaced
 
 if TYPE_CHECKING:
     from personalscraper.core.destruction_port import DestructionPort
-    from personalscraper.core.event_bus import Event
+    from personalscraper.core.event_bus import Event, EventBus
     from personalscraper.dispatch.dispatcher import Dispatcher
 
 log = get_logger("dispatcher.item")
@@ -1261,12 +1262,13 @@ def _dispatch_item(
                 # waiting on it asks the precedence once this filing's record is in place.
                 precedence.filed(result)
             # Moved and recorded: from here the medium is never filed again from the staging.
+            filing.ending()
             try:
                 if result.destination is not None:
                     announce_filing_complete(result.destination)
             finally:
                 # A stop held since the commit is raised here, the folder being saved.
-                filing.forget()
+                filing.known()
         return result
 
 
@@ -1874,4 +1876,35 @@ def _tell_filed(
                 media_ref=media_ref_from_nfo(spec.media_type, result.destination, src),
                 adds_media=adds_media,
             ),
+        )
+
+
+def tell_untold_filings(data_dir: Path, event_bus: EventBus, filed_in: Callable[[str], str | None]) -> None:
+    """Say again the filings whose worker died between their journey's save and the end of what tells of them.
+
+    The index and the acquisitions are owed by a record of their own; the person's notice and Plex's refresh are not.
+    Said under the correlation id of the dispatch that was cut: a notice that was sent is not sent again.
+
+    Args:
+        data_dir: The environment's data directory.
+        event_bus: The bus the notices and Plex listen to.
+        filed_in: The library folder a journey saved, by its id; ``None`` when it saved none.
+    """
+    for commit in untold_filings(data_dir, filed_in):
+        facts = commit.facts
+        media_type = "tvshow" if facts["is_show"] else "movie"
+        again: Literal["merged", "replaced"] = "merged" if facts["is_show"] else "replaced"
+        log.warning("dispatch.filing_told_again", item=commit.source.name, destination=str(commit.dest))
+        event_bus.emit(
+            ItemDispatched(
+                source="dispatch.tv" if facts["is_show"] else "dispatch.movie",
+                correlation_id=commit.correlation_id,
+                item=commit.source.name,
+                target_disk=commit.dest.parent.parent,
+                category_id=facts["category"],
+                action="moved" if facts["action"] == "moved" else again,
+                target_path=commit.dest,
+                media_ref=media_ref_from_nfo(media_type, commit.dest),
+                adds_media=facts["adds_media"],
+            )
         )

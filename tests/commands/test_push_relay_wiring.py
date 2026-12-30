@@ -237,6 +237,35 @@ def test_the_tunnel_kernels_push_once(test_config: Config, push: _Push) -> None:
     assert push.codes == ["system.service_down"]
 
 
+def test_a_filing_cut_before_its_notice_was_sent_is_said_by_the_next_worker(
+    test_config: Config, push: _Push, tmp_path: Any
+) -> None:
+    """The journey had saved its filed folder: its dispatch never runs again, and nobody was told. Once, no more."""
+    from personalscraper.dispatch.commit_record import Commit, Filing
+
+    dest = tmp_path / "disk" / "shows" / "Silo (2023)"
+    dest.mkdir(parents=True)
+    cut = Filing(test_config.paths.data_dir, "tunnel-1")
+    cut.say(is_show=True, action="merged", adds_media=True, category="tv_shows")
+    cut.write(Commit("merge", tmp_path / "staging" / dest.name, dest, tmp_path / "disk" / ".stage", None, {}))
+    cut.ending()
+    cut.close()  # as its worker's death does
+    saved: dict[str, str] = {}
+    tunnels: Any = SimpleNamespace(get=lambda one: SimpleNamespace(filed_path=saved.get(one)))
+    told: list[list[str]] = []
+    for _ in range(3):
+        with (
+            patch(_BUILD, return_value=_context()),
+            patch("personalscraper.dispatch.commit_record.is_mounted", return_value=True),
+            open_engine_kernels(test_config, Settings(), filings=tunnels),
+        ):
+            pass
+        told.append(list(push.codes))
+        saved["tunnel-1"] = str(dest)  # left to its own dispatch until then
+
+    assert told == [[], ["acquisition.arrived"], ["acquisition.arrived"]]
+
+
 def test_the_seed_sweep_pushes_once(tmp_path: Any, test_config: Config, push: _Push) -> None:
     """``seed sweep`` attaches its own relay over the boundary's: one listens, not two."""
     from personalscraper.acquire.store import build_acquire_store

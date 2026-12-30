@@ -259,7 +259,7 @@ class World:
             "journey": journey,
             "at": at,
             "said": str(self.said),
-            "under": [str(self.disk), str(self.root / "staging")],
+            "under": [str(self.disk), str(self.root / "staging"), str(self.config.paths.data_dir / "filings")],
         }
         assert self._workers.stdin is not None and self._workers.stdout is not None
         self._workers.stdin.write(json.dumps(order) + "\n")
@@ -394,18 +394,13 @@ def _filed_once(world: World, case: Case, source: Path, filed: Path, where: str)
 
 @pytest.mark.parametrize("name", CASES)
 def test_a_filing_cut_anywhere_is_taken_up_and_said_once(world: World, name: str) -> None:
-    """Killed before each of its changes, then taken up by its journey."""
+    """Killed before each of its changes, up to the end of what tells of it, then taken up by its journey."""
     case = CASES[name]
 
     def taken_up(source: Path, filed: Path, where: str) -> None:
         _whole(case, filed, where)
-        if not world.told("saved"):  # the journey does not know yet: it dispatches again
-            assert world.file(source, case.category) == 0, where
-        elif source.exists():
-            pytest.fail(f"{where}: said filed with its staged files still there")
-        if world.records():
-            # Killed between the save and the removal: the next filing drops what nobody waits for, in time.
-            assert "killed_before" in world.said.read_text()
+        assert not (world.told("saved") and source.exists()), f"{where}: saved as filed, its staged files still there"
+        assert world.file(source, case.category) == 0, where
         _filed_once(world, case, source, filed, where)
 
     assert _at_each_cut(world, case, taken_up) >= 5

@@ -14,6 +14,10 @@ The next dispatch, whatever its medium, or the crash-recovery sweep, reads the r
 its end, one that had not is forgotten, and the medium is filed again from its stage. The journey's own dispatch is
 handed its record (:meth:`Filing.taken_up`), which is all it needs to say the medium filed, once.
 
+What tells of a filing (the person's notice, Plex's refresh) ends after its journey knew it: the record stays until
+then (:func:`keeping_until_told`), and the next worker says again the filing of one that died in between
+(:func:`untold_filings`).
+
 A disk that is not mounted keeps its records waiting. Nothing is deleted on a doubt: a backup that holds a file the
 record does not name stays, and so does one whose new video is not found.
 """
@@ -57,18 +61,23 @@ __all__ = [
     "held_by_commits",
     "following_commit",
     "is_video",
+    "keeping_until_told",
     "remove_origin",
     "settle_cut_filings",
     "size_of",
     "spelled",
     "files_below",
     "sync_files",
+    "untold_filings",
 ]
 
 _SUBDIR: Final = "filings"
 
 #: The line that ends the record of a commit whose library side is over: what is left is its journey's to say.
 _SETTLED: Final = b'"settled"\n'
+
+#: The line that ends the record of a dispatch about to have its journey save the filed folder: all else is done.
+_ENDED: Final = b'"ended"\n'
 
 #: How long a settled record waits for its journey, in seconds.
 _KEPT_S: Final = 30 * 86400.0
@@ -123,6 +132,7 @@ class Commit:
         correlation_id: The run's, so that what is told twice is known to be one.
         at: When it was written (epoch seconds).
         settled: Whether its library side is over.
+        ended: Whether nothing was left of it but its journey's save, and what tells of it.
     """
 
     kind: str
@@ -140,6 +150,7 @@ class Commit:
     correlation_id: str | None = None
     at: float = 0.0
     settled: bool = False
+    ended: bool = False
 
     def as_line(self) -> bytes:
         """Spell it as the record's first line.
@@ -148,7 +159,7 @@ class Commit:
             The JSON text, ended.
         """
         said = asdict(self)
-        said.pop("settled")
+        del said["settled"], said["ended"]
         said["leave"] = sorted(map(str, self.leave))
         said["brought"] = sorted(digest.hex() for digest in self.brought)
         return json.dumps(said, default=str).encode() + b"\n"
@@ -171,7 +182,8 @@ class Commit:
             said["parked"] = None if said["parked"] is None else Path(said["parked"])
             said["leave"] = frozenset(map(Path, said["leave"]))
             said["brought"] = frozenset(map(bytes.fromhex, said["brought"]))
-            return cls(**said, settled=rest == _SETTLED) if ended else None
+            over = rest.endswith(_ENDED)
+            return cls(**said, settled=over or rest == _SETTLED, ended=over) if ended else None
         except (ValueError, TypeError, KeyError):
             return None
 
@@ -362,8 +374,27 @@ class Filing:
                 fcntl.fcntl(fd, fcntl.F_FULLFSYNC)
         sync_folder(folder)
 
+    def ending(self) -> None:
+        """Write that the journey is about to save its filed folder, everything else of the dispatch being done."""
+        if self._held is not None:
+            fd, record = self._held
+            try:
+                os.pwrite(fd, _ENDED, os.fstat(fd).st_size)
+                os.fsync(fd)
+            except OSError:  # the medium is filed: a cut from here to the save would be told by the first line
+                log.warning("filing_record_left", record=str(record), exc_info=True)
+
+    def known(self) -> None:
+        """Let go of the record, the journey knowing its medium filed: at once, or once what tells of it is over."""
+        kept = _KEPT.get()
+        if kept is None or self._held is None:
+            self.forget()
+        else:
+            kept.append(self._held)
+            self._held = None
+
     def forget(self) -> None:
-        """Remove the record: the journey knows, or nothing was renamed."""
+        """Remove the record: nothing was renamed, or nothing is left to tell."""
         if self._held is not None:
             fd, record = self._held
             self._held = None
@@ -403,6 +434,48 @@ class Filing:
 
 _FILING: ContextVar[Filing | None] = ContextVar("commit_filing", default=None)
 _JOURNEY: ContextVar[str | None] = ContextVar("commit_journey", default=None)
+#: The records of the filings known to their journeys, while what tells of them runs.
+_KEPT: ContextVar[list[tuple[int, Path]] | None] = ContextVar("commit_kept", default=None)
+
+
+@contextmanager
+def keeping_until_told() -> Iterator[None]:
+    """Keep the record of each filing of the block until its end, which comes once the notices are sent.
+
+    Yields:
+        Once.
+    """
+    kept: list[tuple[int, Path]] = []
+    token = _KEPT.set(kept)
+    try:
+        yield
+    finally:
+        _KEPT.reset(token)
+        for fd, record in kept:
+            _drop(fd, record)
+
+
+def untold_filings(data_dir: Path, filed_in: Callable[[str], str | None]) -> Iterator[Commit]:
+    """Take up the filings their journeys know, whose worker died before what tells of them was over.
+
+    Asked within :func:`keeping_until_told`, whose end removes their records.
+
+    Args:
+        data_dir: The environment's data directory.
+        filed_in: The library folder a journey saved, by its id; ``None`` when it saved none.
+
+    Yields:
+        Each commit, its disk mounted.
+    """
+    kept = _KEPT.get()
+    if kept is None:
+        return
+    for record, commit in _records(data_dir):
+        if commit.ended and commit.journey is not None and filed_in(commit.journey) == str(commit.dest):
+            fd = _take(record, create=False) if _disk_there(commit) else None
+            if fd is not None:
+                kept.append((fd, record))
+                yield commit
 
 
 @contextmanager
