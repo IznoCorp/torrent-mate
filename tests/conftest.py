@@ -396,6 +396,19 @@ def _restore_logging_state() -> Iterator[None]:
         restored.disabled = disabled
 
 
+@pytest.fixture(autouse=True)
+def _process_state_given_back() -> Iterator[None]:
+    """Fail the test that leaves a signal handler or a correlation id to the next one, and put both back.
+
+    Yields:
+        None, inside :func:`tests._process_state.process_state_given_back`.
+    """
+    from tests._process_state import process_state_given_back
+
+    with process_state_given_back():
+        yield
+
+
 #: The keys the configured processor chain adds to every event, which ``capture_logs`` never shows.
 _STRUCTLOG_FRAME = frozenset({"level", "logger", "timestamp"})
 

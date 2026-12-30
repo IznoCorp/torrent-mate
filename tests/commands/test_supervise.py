@@ -156,6 +156,7 @@ class TestEnvironment:
             patch(_PATCH_LOAD_CONFIG, return_value=config),
             patch("personalscraper.cli.configure_logging"),
             patch("personalscraper.commands.supervise.build_app_context", side_effect=_context),
+            patch("personalscraper.commands.supervise.signal.signal"),
         ):
             cli_runner.invoke(cli_app, ["supervise"])
 
