@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { Schemas } from "../../lib/contract-schemas";
-import { downloadSentences } from "../../lib/download-standing";
+import { downloadSentences, rungStanding } from "../../lib/download-standing";
 import type { PanelCache } from "../../ui/panel/contract";
 import { mediumCardMarkup, type MediumCard } from "./card-markup";
 
@@ -19,6 +19,7 @@ vi.mock("../../lib/store-access", () => ({
 
 const { producerFor } = await import("../../ui/panel/contract");
 await import("./panel-journey");
+const { askedSeasons } = await import("../media/asked-seasons");
 
 type Download = Schemas["DownloadStanding"];
 
@@ -66,6 +67,7 @@ beforeEach(async () => {
 describe("the card of a download under way", () => {
   it("gives its percentage and its bar, and says nothing more while it runs", () => {
     expect(text(card({}))).toMatch(/42 %/);
+    expect(text(card({ progress: 0.57 }))).toMatch(/57 %/);
     expect(card({})).toMatch(/<progress[^>]*data-part="card\/progress"[^>]*value="0.426"/);
     expect(card({})).not.toContain("card/reason");
   });
@@ -105,6 +107,7 @@ describe("the journey sheet over a download under way", () => {
   it("says the percentage, the pause or the removal on the download's own line", () => {
     const line = (download: Partial<Download>) => linesOver(ladder(download))[3].v;
     expect(line({})).toMatch(/^42/);
+    expect(line({ state: "still" })).toBe("à l'arrêt"); // french-ok: the rendered words
     expect(line({ state: "paused" })).toBe("en pause dans qBittorrent");
     expect(line({ state: "removed" })).toBe("retiré de qBittorrent");
   });
@@ -112,5 +115,18 @@ describe("the journey sheet over a download under way", () => {
   it("says under it why it does not move", () => {
     const download = { state: "still", progress: 0.426, since: SINCE } as Download;
     expect(linesOver(ladder(download)).slice(4, 6).map((line) => line.c)).toEqual(downloadSentences(download));
+  });
+});
+
+describe("the season's row on the sheet, over the same card", () => {
+  it("says the card's own words, in every state", () => {
+    for (const state of ["running", "paused", "removed"] as const) {
+      const stages = ladder({ state });
+      const queue = { arrivals: [], inFlight: [{ title: "An Invented Title", season: 1, ladder: stages }], blocked: [], takeable: [] };
+      const recovery = askedSeasons(queue as never, "An Invented Title").get(1)!;
+      const words = rungStanding({ rung: recovery.rung!, state: recovery.state, download: recovery.download });
+      expect(text(card({ state }))).toContain(words.replace(/\s+/g, " "));
+      expect(words).toMatch(state === "running" ? /42/ : /qBittorrent/);
+    }
   });
 });

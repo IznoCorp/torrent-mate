@@ -26,8 +26,8 @@ _RUNGS: Final = ["requested", "searched", "grabbed", "downloading", "arrived", "
 
 #: Each state the download goes through, and what the card then says.
 _STATES: Final = [
-    ("running", {"state": "running", "progress": 0.42}, "42 %"),
-    ("moved", {"state": "running", "progress": 0.57}, "57 %"),
+    ("running", {"state": "running", "progress": 0.42}, "· 42"),
+    ("moved", {"state": "running", "progress": 0.57}, "· 57"),
     ("paused", {"state": "paused", "progress": 0.57}, "paused in qBittorrent"),
     ("still", {"state": "still", "progress": 0.57, "since": time.time() - 900}, "Standing still since"),
     ("silent", {"state": "running", "progress": 0.57, "knownAt": time.time() - 300}, "Last state qBittorrent gave"),

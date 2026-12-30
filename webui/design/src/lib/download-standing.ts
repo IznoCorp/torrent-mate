@@ -9,13 +9,17 @@ import i18next from "i18next";
 import { written } from "./byte-size";
 import { momentOf } from "./clock";
 import type { Schemas } from "./contract-schemas";
+import { rungName } from "./current-rung";
 import type { FilingShare } from "./filing-progress";
 
 /** What the server serves of a download under way. */
 export type DownloadStanding = Schemas["DownloadStanding"];
 
 /** The states a card names in its chip, in place of the step. */
-const NAMED: ReadonlySet<DownloadStanding["state"]> = new Set(["paused", "removed"]);
+const NAMED: ReadonlySet<DownloadStanding["state"]> = new Set(["paused", "still", "broken", "removed"]);
+
+/** What a float loses: 0.57 times 100 is 56.99…, and « 56 % » would contradict the client by one. */
+const ROUNDING = 1e-6;
 
 /**
  * The share downloaded, for its bar.
@@ -27,7 +31,7 @@ const NAMED: ReadonlySet<DownloadStanding["state"]> = new Set(["paused", "remove
  */
 export function downloadShare(download: DownloadStanding): FilingShare | undefined {
   if (download.state === "removed") return undefined;
-  const percent = written(Math.floor(download.progress * 100), 0);
+  const percent = written(Math.floor(download.progress * 100 + ROUNDING), 0);
   return { value: download.progress, label: i18next.t("surfaces.filing.share", { percent }) };
 }
 
@@ -52,6 +56,17 @@ export function downloadStep(download: DownloadStanding, step: string): string {
   const name = downloadChip(download) ?? step;
   const share = downloadShare(download);
   return share === undefined ? name : [name, share.label].join(" · ");
+}
+
+/**
+ * Where a rung stands, in the words its card's chip takes: the sheet's season and the follow's panel say the same.
+ *
+ * @param rung The rung, its download with it where it carries one.
+ * @returns The words.
+ */
+export function rungStanding(rung: { rung: string; state: string; download?: DownloadStanding | null }): string {
+  const name = rungName(rung.rung, rung.state);
+  return rung.download == null ? name : downloadStep(rung.download, name);
 }
 
 /**

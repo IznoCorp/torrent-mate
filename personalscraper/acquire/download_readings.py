@@ -84,7 +84,7 @@ class DownloadReading:
         Returns:
             Its state, its whole percent, since when it stands still and whether it was removed.
         """
-        percent = None if self.progress is None else int(self.progress * 100)
+        percent = None if self.progress is None else int(self.progress * 100 + 1e-6)
         return self.state, percent, self.still_since, self.removed_at is not None
 
 

@@ -4149,6 +4149,8 @@
     "download": {
       "chip": {
         "paused": "paused in qBittorrent",
+        "still": "standing still",
+        "broken": "in error in qBittorrent",
         "removed": "removed from qBittorrent"
       },
       "said": {

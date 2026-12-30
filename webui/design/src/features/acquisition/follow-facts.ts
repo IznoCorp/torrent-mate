@@ -21,7 +21,8 @@ import { apartOf, completenessHeld, completenessQuery, heldOverTotal, seasonTall
 import { seasonStanding } from "../../lib/season-standing";
 import { currentStagingQuery, everyCard, queueKey, queueNow, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import { store } from "../../lib/store-access";
-import { currentRung, rungName } from "../../lib/current-rung";
+import { currentRung } from "../../lib/current-rung";
+import { rungStanding } from "../../lib/download-standing";
 import i18next from "i18next";
 import type { PanelCache } from "../../ui/panel/contract";
 import type { QueueCard } from "../../lib/engine-queue";
@@ -463,7 +464,7 @@ function standingOf(card: Pick<QueueCard, "ladder"> & Partial<QueueCard>): strin
   // THE CARD'S OWN WORDS: releases that all failed the profile read « hors profil », not « rien trouvé ».
   if (card.foundNothing) return nothingToTakeWord(card, i18next.t);
   const rung = ladder[currentRung(ladder)];
-  return rungName(rung.rung, rung.state);
+  return rungStanding(rung);
 }
 
 /** Whether a card's ladder has not passed its last rung. */
