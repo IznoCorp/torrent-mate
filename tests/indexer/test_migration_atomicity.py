@@ -158,7 +158,7 @@ def test_the_retry_after_a_crash_in_the_baseline_builds_the_store(tmp_path: Path
     conn = open_db(db_path, event_bus=EventBus())
     apply_migrations(conn, MIGRATIONS_DIR)
 
-    assert _user_version(conn) == 19
+    assert _user_version(conn) == max(int(one.name.split("_")[0]) for one in MIGRATIONS_DIR.glob("*.sql"))
     assert "media_item" in {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     conn.close()
     assert list(tmp_path.glob("*.bak")) == []

@@ -41,6 +41,7 @@ class StepReasonCode(StrEnum):
     SKIPPED = "step.skipped"  # the step was not run, having nothing to work on
     STOPPED = "step.stopped"  # by: who stopped it, left out when it is not known. Nothing failed.
     FOLDER_LOST = "step.folder_lost"  # name: gone from its name since a step was cut short, not found
+    NOT_A_MEDIUM = "step.not_a_medium"  # name, directory, movies, shows: neither a film nor a show, left where it is
 
     INGEST_COPIED = "step.ingest.copied"  # name
     INGEST_MOVED = "step.ingest.moved"  # name
@@ -224,6 +225,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
     {
         StepReasonCode.CRASHED,
         StepReasonCode.FOLDER_LOST,
+        StepReasonCode.NOT_A_MEDIUM,
         StepReasonCode.INGEST_ORPHAN_ENTRY,
         StepReasonCode.INGEST_CONTENT_MISSING,
         StepReasonCode.INGEST_ALL_CONTENT_MISSING,

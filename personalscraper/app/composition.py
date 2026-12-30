@@ -671,6 +671,7 @@ def build_app_services(
         read at boot and the account services over the environment's ``app.db``.
     """
     from personalscraper.app.acts.service import HandActs  # noqa: PLC0415 — the library and tunnel trees load here
+    from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
 
     owned: LazyProviders | None = None
     if providers is None:
@@ -688,6 +689,8 @@ def build_app_services(
     app_store = build_app_store(config)
     acquire_db = config.acquire.db_path
     assert acquire_db is not None  # resolved by the config loader
+    index_db = config.indexer.db_path
+    assert index_db is not None  # idem
     runs = RunService(
         store=app_store,
         data_dir=config.paths.data_dir,
@@ -759,6 +762,7 @@ def build_app_services(
             staged=tunnels.staged,
             quarantine=tunnels.quarantine,
             sessions=sessions,
+            index=LibraryIndex(index_db),
             data_dir=config.paths.data_dir,
             bus=event_bus,
         ),
@@ -1057,6 +1061,7 @@ def _build_tunnel_services(
     from personalscraper.app.tunnels.decisions import DecisionService  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
         AcquireFacts,
+        AcquireRequests,
         AcquireTrackers,
         ProvenanceGrabDates,
         SharedTorrentClient,
@@ -1085,7 +1090,13 @@ def _build_tunnel_services(
     acquire_db = config.acquire.db_path
     index_db = config.indexer.db_path
     assert acquire_db is not None and index_db is not None  # resolved by the config loader
-    tunnels = TunnelService(store=app_store, event_bus=event_bus, requesters=AcquireRequesters(acquire_db), plex=plex)
+    tunnels = TunnelService(
+        store=app_store,
+        event_bus=event_bus,
+        requesters=AcquireRequesters(acquire_db),
+        plex=plex,
+        requests=AcquireRequests(lambda: build_acquire_store(config.acquire)),
+    )
     # A match the operator confirms ends its journey here: its follow ends with it (2026-09-15, 2026-12-29).
     FollowEnding(
         app_store.tunnels,
@@ -1906,6 +1917,7 @@ def _build_library_services(
             sheets=sheets,
             language_posters=language_posters,
             language_synopses=language_synopses,
+            disks={disk.id: disk.path for disk in config.disks},
         ),
         sheets,
         LibraryRescrape(index=index, runs=runs, config=config),

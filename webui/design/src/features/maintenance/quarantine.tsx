@@ -110,7 +110,7 @@ export function QuarantineSection(): ReactElement {
           {t("screens.maintenance.quarantine.away", { count: disksAway.length, disks: disksAway.join(", ") })}
         </p>
       )}
-      <QueuedActs verbs={VERBS} />
+      <QueuedActs verbs={VERBS} entries={entries.map((entry) => entry.id)} />
       {entries.length === 0 ? null : (
         <div className={`${optionList()} quarantine`} data-part="quarantine">
           {entries.map((entry) => (

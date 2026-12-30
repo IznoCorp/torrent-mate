@@ -25,7 +25,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.indexer.db import ensure_library_schema, open_db
 from personalscraper.indexer.own_folder import own_folder_keys
-from personalscraper.indexer.repos import item_repo
+from personalscraper.indexer.repos import item_repo, unidentified_repo
 from personalscraper.indexer.repos.item_repo import (
     _ATTR_DISPATCH_DISK,
     _ATTR_DISPATCH_NORM_TITLE,
@@ -35,6 +35,8 @@ from personalscraper.indexer.scanner._modes._item_stage import (
     _nfo_metadata_for_dir,
     build_item_row,
     idless_reason,
+    media_dirs_in,
+    note_unidentified,
     scan_and_stage_dir,
     valid_nfo_identity,
 )
@@ -647,10 +649,9 @@ class MediaIndex:
                     self._conn, MediaItemRow(**row), existing_id=owner_id, dispatch_path=entry.path
                 )
             except item_repo.MissingProviderIdError:
-                log.warning(
-                    "indexer.item.skipped_no_provider_id", media_dir=entry.path, reason=idless_reason(nfo_status)
-                )
+                note_unidentified(self._conn, media_dir, entry.disk, kind, idless_reason(nfo_status), now_ts)
                 return
+        unidentified_repo.forget(self._conn, entry.path)
 
         # Write dispatch-specific attributes (upsert replaces on conflict).
         for key, value in (
@@ -776,11 +777,7 @@ class MediaIndex:
 
                 kind: MediaItemKind = "show" if resolved_id in _SERIES_CATEGORY_IDS else "movie"
 
-                found.extend(
-                    (config, resolved_id, kind, media_dir)
-                    for media_dir in category_dir.iterdir()
-                    if media_dir.is_dir() and not media_dir.name.startswith(".")
-                )
+                found.extend((config, resolved_id, kind, media_dir) for media_dir in media_dirs_in(category_dir))
 
         # A medium's own folder is staged before any other folder naming its id: the rows went with the rebuild, and
         # the folder they recorded must come back as theirs.

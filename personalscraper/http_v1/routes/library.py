@@ -483,7 +483,7 @@ def correct_folder_identity(
         app_services: The application services.
 
     Returns:
-        How many folders are being corrected.
+        How many folders are being corrected, and whether they wait their turn.
     """
     ref = body.ref
     target = _identity_target(
@@ -493,10 +493,14 @@ def correct_folder_identity(
         body.folder,
         body.decision_id,
     )
-    corrected, folders = app_services.identities.correct(
+    done = app_services.identities.correct(
         signed_in, target, body.provider, body.provider_id, via=body.via, title=body.title, seen=body.seen
     )
-    return FolderIdentityCorrected(corrected=corrected, folders=folders)
+    return FolderIdentityCorrected(
+        corrected=done.corrected,
+        folders=done.folders,
+        queued=any(app_services.runs.tunnel_held_back(one) for one in done.asked),
+    )
 
 
 def _identity_target(

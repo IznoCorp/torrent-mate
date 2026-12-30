@@ -35,7 +35,7 @@ import { QueuedActs } from "../../ui/queued-acts";
 import { body, countLine, sectionCount, statusDot } from "../../ui/variants";
 
 /** The acts this page asks, which it shows while they wait and says the end of. */
-const LIBRARY_ACTS = ["delete_library", "keep_folder"] as const;
+const LIBRARY_ACTS = ["delete_library", "keep_folder", "correct_identity"] as const;
 
 export function LibraryPage(): ReactElement | null {
   const state = useUiState();

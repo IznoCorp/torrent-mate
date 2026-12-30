@@ -16,7 +16,7 @@ import { StepRow } from "./run-screen";
 /** Every counter a step records, by what records it. */
 const RECORDED = {
   detect: ["detected", "enqueued", "skipped_owned", "skipped_dup", "skipped_covered", "resurrected", "closed_owned",
-    "ownership_unknown", "skipped_partial"],
+    "ownership_unknown", "skipped_partial", "skipped_set_aside", "follows_ended"],
   search: ["available", "waiting", "unverified", "abandoned", "skipped", "absorbed", "closed_owned", "fell_back_to_episodes"],
   grab: ["grabbed", "retried", "abandoned", "skipped", "absorbed", "closed_owned", "requeued_missing", "confirmed_grabbed",
     "fell_back_to_episodes"],

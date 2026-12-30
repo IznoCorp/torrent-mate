@@ -1,5 +1,5 @@
 {
-  "total": 66,
+  "total": 68,
   "rows": [
     {
       "at": 1786339500,
@@ -50,6 +50,24 @@
       "actor": "web",
       "runUid": null,
       "removed": "index"
+    },
+    {
+      "at": 1786002520,
+      "op": "move",
+      "path": "/medias/.torrentmate-kept/6de553287a85-Friends (1994)/poster.jpg",
+      "title": "Friends (1994)",
+      "actor": "web",
+      "runUid": null,
+      "kept": "given-back"
+    },
+    {
+      "at": 1786002020,
+      "op": "move",
+      "path": "/medias/series/Friends (1994)/tvshow.nfo",
+      "title": "Friends (1994)",
+      "actor": "scrape",
+      "runUid": null,
+      "kept": "kept-apart"
     },
     {
       "at": 1786001520,

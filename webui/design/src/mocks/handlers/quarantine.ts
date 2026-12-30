@@ -85,7 +85,7 @@ export function quarantineRoutes(): MockRoute[] {
       const running = () => mockState().pipelineSince !== null;
       if (running()) {
         const act = queueAct({
-          verb: "return_quarantined", title: found.title, subject: id, waitReason: "behind_run", held: running,
+          verb: "return_quarantined", title: found.title, subject: id, entry: id, waitReason: "behind_run", held: running,
           run: () => {
             giveBack(found);
             return { outcome: "kept", reason: "names_another" };
@@ -108,7 +108,7 @@ export function quarantineRoutes(): MockRoute[] {
           const found = entries().find((entry) => entry.id === one.id);
           if (!running() || found === undefined || found.kept !== null) return deleteOne(one);
           const act = queueAct({
-            verb: "delete_quarantined", title: found.title, subject: one.id, waitReason: "behind_run", held: running,
+            verb: "delete_quarantined", title: found.title, subject: one.id, entry: one.id, waitReason: "behind_run", held: running,
             // JUDGED AGAIN AT ITS TURN: what a torrent took meanwhile stays.
             run: () => {
               const { outcome, reason } = deleteOne(one);

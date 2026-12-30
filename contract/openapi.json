@@ -5297,10 +5297,15 @@
                   "properties": {
                     "state": {
                       "$ref": "#/components/schemas/DecisionState"
+                    },
+                    "queued": {
+                      "type": "boolean",
+                      "description": "whether something keeps the scrape the choice asks from starting now: it runs in its turn"
                     }
                   },
                   "required": [
-                    "state"
+                    "state",
+                    "queued"
                   ]
                 }
               }
@@ -7482,8 +7487,8 @@
       "post": {
         "operationId": "abandonJourney",
         "x-rights": "pipeline.control",
-        "summary": "Abandon one journey whose medium is filed, or whose folder is not found: its tunnel ends, nothing on disk moves",
-        "description": "« Abandonner » on a card Plex shows no item for (the operator, 2026-11-30; DOIT-7): « Corriger » is refused while Plex shows nothing and `requeueJourney` blocks again when nothing changed. The journey's tunnel ends, an ask still queued for it given up, and its card leaves « À traiter ». NOTHING ON DISK MOVES: the medium stays filed where it is, nothing is quarantined nor deleted, no other release is asked for and the follow is left as it is. Asked too of a journey stopped on `step.folder_lost`: its folder is not found since a step was cut short, so there is none to set aside; it ends with the others that lost the same folder, and a folder still in the staging stays there. Any other journey, ended or with its medium in the staging, is refused 409 — a medium still in the staging is abandoned by `discardStagedMedia`, which quarantines its folder. While its Plex check runs, 202: the act waits its turn. The interface asks it after a confirmation that names the medium.",
+        "summary": "Abandon one journey whose medium is filed, is not found, or is no medium: its tunnel ends, nothing on disk moves",
+        "description": "« Abandonner » on a card Plex shows no item for (the operator, 2026-11-30; DOIT-7): « Corriger » is refused while Plex shows nothing and `requeueJourney` blocks again when nothing changed. The journey's tunnel ends, an ask still queued for it given up, and its card leaves « À traiter ». NOTHING ON DISK MOVES: the medium stays filed where it is, nothing is quarantined nor deleted, and of a medium filed no other release is asked for and the follow is left as it is. Asked too of a journey stopped on `step.folder_lost`: its folder is not found since a step was cut short, so there is none to set aside; it ends with the others that lost the same folder, and a folder still in the staging stays there. Asked too of a journey stopped on `step.not_a_medium`: what it carries is neither a film nor a show, and stays where it is. In both cases the acquisition the release answered goes back to the search with that release excluded; the replacement of a film the library holds ends instead. Any other journey, ended or with its medium in the staging, is refused 409 — a medium still in the staging is abandoned by `discardStagedMedia`, which quarantines its folder. While its Plex check runs, 202: the act waits its turn. The interface asks it after a confirmation that names the medium.",
         "tags": [
           "acquisition"
         ],
@@ -10686,11 +10691,16 @@
                     "folders": {
                       "type": "integer",
                       "description": "of how many shown: fewer, and something began to work on one meanwhile, which is as it was"
+                    },
+                    "queued": {
+                      "type": "boolean",
+                      "description": "whether something keeps one of them from being written in now: it is in its turn, and `readQueuedActs` lists it meanwhile"
                     }
                   },
                   "required": [
                     "corrected",
-                    "folders"
+                    "folders",
+                    "queued"
                   ]
                 }
               }
@@ -12425,7 +12435,7 @@
       },
       "UnidentifiedFolder": {
         "type": "object",
-        "description": "a library folder the index holds with no provider id: it has no sheet, the library lists it apart with its path, and `correctFolderIdentity` says what it is",
+        "description": "a library folder no provider id names, whether the index holds a row for it or a scan saw it and could not index it: it has no sheet, the library lists it apart with its path, and `correctFolderIdentity` says what it is",
         "properties": {
           "title": {
             "type": "string"
@@ -12443,9 +12453,22 @@
               "null"
             ],
             "description": "its media folder as the index holds it, or null when none is recorded"
+          },
+          "disk": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the disk it is on, as the settings name it, or null when none is recorded"
+          },
+          "diskAway": {
+            "type": "boolean",
+            "description": "whether that disk is not there: the folder is said as the last scan that read it saw it, and nothing is asked of it until the disk is back"
           }
         },
         "required": [
+          "disk",
+          "diskAway",
           "kind",
           "path",
           "title"
@@ -13811,6 +13834,21 @@
               "null"
             ],
             "description": "the name a `move` gave; null for another operation, or when the row does not say"
+          },
+          "kept": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "kept-apart",
+              "put-back",
+              "given-back",
+              "exchanged",
+              "discarded",
+              null
+            ],
+            "description": "what a correction did to a file of the folder it corrected: kept apart as the folder became another medium's, put back as the correction did not end, given back by a person, exchanged for one given back (a `delete` where the application had written it, a `move` where it is kept apart in its turn), or deleted for good; null for another act. The row's title is then the medium the file was of"
           }
         },
         "required": [
@@ -15272,6 +15310,7 @@
           "library_folder_taken",
           "question_unwritten",
           "folder_lost",
+          "not_a_medium",
           "enforce_failed",
           "verify_blocked",
           "verify_blocked_at_dispatch",
@@ -15290,7 +15329,7 @@
           "torrent_client_unread",
           "library_unread"
         ],
-        "description": "WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`); `nfo_no_id`, the Plex check of a filed folder found no provider id in its NFO (`folder`); the tunnel's other refusals: `no_filed_folder`, `no_torrent_client` and `no_medium` (no fact), `torrent_not_completed` (`hash`), `ingest_refused` (`kind`, `reason`), `sort_refused` (`status`, `detail`), `clean_failed` and `enforce_failed` (`problems`), `scrape_failed` (`error`), `library_folder_taken` (`folder`: a medium of the library scraped in place would take the name of another library folder; the two are never merged and nothing moved), `question_unwritten` (no fact: the identity needs a person's choice and the question could not be written, so nobody would be asked; a relaunch asks it), `folder_lost` (`folder`: a step was cut short and the staged folder is no longer at its name, nothing proving where it is), `verify_blocked` and `verify_blocked_at_dispatch` (`status`, `checks`), `dispatch_refused` (`action`, `reason`, and `refusal`: `outside_sandbox` when a sandbox's guard refused the destination). A job the worker runs in its own process: `job_failed`, its body answered a failing exit code (`code`); `config_invalid`, the providers' configuration refused to load; `engine_error`, any other exception (`kind`, its class); `health_anomalies`, the health check found something (`count`, and whichever it found of `services`, those that do not answer, `disks`, those not mounted, `log_errors`, the error lines of the log, `log_unreadable`). For these four the technical text (the exception's, the anomaly lines) stays in `error`, which the interface shows as a detail under the code's words. A maintenance command's output is not a code: it stays in `error`, verbatim. An acquisition pass that ends its job with no exception names why, with no fact: `search_inconclusive`, the search could verify no item (the trackers did not answer; an outage is no absence); `follow_not_active`, the follow the job names does not exist or is not active; `release_gone`, the release a person picked is no longer offered; `release_not_taken`, it was not taken for another reason; a pass that grabs with no torrent client is `no_torrent_client`. A pass refused before it ran names its obstacle: `torrent_category_missing`, the torrent client has no category for this instance (`category`); `torrent_category_misplaced`, that category files outside the instance's download folder (`category`); `torrent_client_unread`, the client did not answer when asked for its categories; `library_unread`, the library could not be read, so what it owns already is not known. A FAILURE STORED WITH ITS ENGLISH LINE ALONE (recorded before the codes, or by a command that stores none) is served under the code its line names (`the job exited 1` is `job_failed`, or `health_anomalies` with `count` and `unrecorded` for the health check, whose row kept how many findings and not which; `RegistryConfigError — …` is `config_invalid`; a tunnel's line is its refusal's code with the facts read from it)."
+        "description": "WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`); `nfo_no_id`, the Plex check of a filed folder found no provider id in its NFO (`folder`); the tunnel's other refusals: `no_filed_folder`, `no_torrent_client` and `no_medium` (no fact), `torrent_not_completed` (`hash`), `ingest_refused` (`kind`, `reason`), `sort_refused` (`status`, `detail`), `clean_failed` and `enforce_failed` (`problems`), `scrape_failed` (`error`), `library_folder_taken` (`folder`: a medium of the library scraped in place would take the name of another library folder; the two are never merged and nothing moved), `question_unwritten` (no fact: the identity needs a person's choice and the question could not be written, so nobody would be asked; a relaunch asks it), `folder_lost` (`folder`: a step was cut short and the staged folder is no longer at its name, nothing proving where it is), `not_a_medium` (`name`, `directory`, `movies`, `shows`: neither a film nor a show, left where it is), `verify_blocked` and `verify_blocked_at_dispatch` (`status`, `checks`), `dispatch_refused` (`action`, `reason`, and `refusal`: `outside_sandbox` when a sandbox's guard refused the destination). A job the worker runs in its own process: `job_failed`, its body answered a failing exit code (`code`); `config_invalid`, the providers' configuration refused to load; `engine_error`, any other exception (`kind`, its class); `health_anomalies`, the health check found something (`count`, and whichever it found of `services`, those that do not answer, `disks`, those not mounted, `log_errors`, the error lines of the log, `log_unreadable`). For these four the technical text (the exception's, the anomaly lines) stays in `error`, which the interface shows as a detail under the code's words. A maintenance command's output is not a code: it stays in `error`, verbatim. An acquisition pass that ends its job with no exception names why, with no fact: `search_inconclusive`, the search could verify no item (the trackers did not answer; an outage is no absence); `follow_not_active`, the follow the job names does not exist or is not active; `release_gone`, the release a person picked is no longer offered; `release_not_taken`, it was not taken for another reason; a pass that grabs with no torrent client is `no_torrent_client`. A pass refused before it ran names its obstacle: `torrent_category_missing`, the torrent client has no category for this instance (`category`); `torrent_category_misplaced`, that category files outside the instance's download folder (`category`); `torrent_client_unread`, the client did not answer when asked for its categories; `library_unread`, the library could not be read, so what it owns already is not known. A FAILURE STORED WITH ITS ENGLISH LINE ALONE (recorded before the codes, or by a command that stores none) is served under the code its line names (`the job exited 1` is `job_failed`, or `health_anomalies` with `count` and `unrecorded` for the health check, whose row kept how many findings and not which; `RegistryConfigError — …` is `config_invalid`; a tunnel's line is its refusal's code with the facts read from it)."
       },
       "StepCounts": {
         "type": "object",
@@ -19037,7 +19076,7 @@
           "system.supervisor_down",
           "account.sign_in"
         ],
-        "description": "ONE FCM NOTIFICATION TYPE — the unit a reader switches on or off (the operator, 2026-10-03: « des canaux de notification, de façon à pouvoir couper les notifications FCM de certains types tout en gardant les autres »). Each type: the right an account must hold to receive it, the event that raises it, where its tap lands.\n\n- `obligation.met` — right `trackers.view`; raised by `SeedObligationSatisfied` (K0 P8, written by the obligation sweep), carrying `satisfied_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.released` — right `trackers.view`; raised by `SeedObligationReleased` — a new event: the sweep's confirmed absence (`goneFromClient`) or `removeDownload` (`removedHere`), carrying `released_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.breached` — right `trackers.view`; raised by `SeedObligationBreached`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `tracker.ratio_low` — right `trackers.view`; raised by `RatioMeasured` under the tracker's `economy.alert_threshold` (§ 18, Q10; the trigger and its hysteresis are K5's); lands on `/trackers?list=trackers`\n- `tracker.disabled` — right `trackers.view`; raised by `TrackerDisabled` (E7) — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), once, at the switch; never `TrackerAuthFailed`, which fires on every grab that is refused and never says « switched off »; never the operator's own switch; lands on `/trackers?list=trackers`\n- `crossseed.failed` — right `trackers.view`; raised by `CrossSeedSearched`, when a pair enters a failure of the two FAILURE families only (OPEN 8 = A), not again while it stays there — never a mismatch, never « sans correspondance »; and by `CrossSeedRejected` with `creation_failed` or `publish_failed`, once per publication; lands on `/trackers?panel=torrent:<infoHash>:<tracker> (the origin entry)`\n- `acquisition.arrived` — right `acquisition.follow`; raised by `ItemDispatched` of a filing that added media to the library — a film or a show filed new, or a show merged with an episode it did not hold — once per medium and run, named by its filed folder; never a film replacing its own filed copy, a merge of episodes already there, a re-scrape or a scan; lands on `/media/<provider>/<providerId>?kind=<kind>`, or `/media` when the medium's NFO names no id\n- `acquisition.to_handle` — right `acquisition.todo.view`; raised by the supervisor's reading of « À traiter »: an acquisition stopped until a person answers it (a medium to identify, a match of Plex to judge, a failed step) and still there after five minutes; never what the engine resumes itself, nor a closure; once for an item and an account, to the accounts the list shows the item to; several arriving together make one push, `acquisition.to_handle.several`; lands on `/acquisition?tab=todo&panel=journey:<journeyId>`, or on `/acquisition?tab=todo` for several or for a folder no journey carries\n- `system.run_failed` — right `system.view`; raised by `StepErrored` — a pipeline step failed; lands on `/system`\n- `system.disk_full` — right `system.view`; raised by `DiskFullWarning` — a disk under its free-space threshold; lands on `/system`\n- `system.service_down` — right `system.view`; raised by `CircuitBreakerOpened` — a provider or a service stopped answering — and by the health check's anomalies — a daemon or the pipeline not answering, errors in the log, a log it cannot read; lands on `/system`\n- `system.supervisor_down` — right `system.view`; raised by the web's watch of the supervisor when it stops answering, and by the supervisor's refused boot (its library store or its acquisition store refused for good, PM2 leaves it stopped), which the supervisor pushes itself just before it exits; lands on `/system`\n- `account.sign_in` — no right: every account receives it; raised by `PlexSessionOpened` — a Plex sign-in opened a new session of the account (the operator's ruling Q4 A, 2026-10-06: a PIN confirmed by the wrong person signs THEM in); lands on `/account`, where the session can be ended",
+        "description": "ONE FCM NOTIFICATION TYPE — the unit a reader switches on or off (the operator, 2026-10-03: « des canaux de notification, de façon à pouvoir couper les notifications FCM de certains types tout en gardant les autres »). Each type: the right an account must hold to receive it, the event that raises it, where its tap lands.\n\n- `obligation.met` — right `trackers.view`; raised by `SeedObligationSatisfied` (K0 P8, written by the obligation sweep), carrying `satisfied_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.released` — right `trackers.view`; raised by `SeedObligationReleased` — a new event: the sweep's confirmed absence (`goneFromClient`) or `removeDownload` (`removedHere`), carrying `released_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.breached` — right `trackers.view`; raised by `SeedObligationBreached`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `tracker.ratio_low` — right `trackers.view`; raised by `RatioMeasured` under the tracker's `economy.alert_threshold` (§ 18, Q10; the trigger and its hysteresis are K5's); lands on `/trackers?list=trackers`\n- `tracker.disabled` — right `trackers.view`; raised by `TrackerDisabled` (E7) — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), once, at the switch; never `TrackerAuthFailed`, which fires on every grab that is refused and never says « switched off »; never the operator's own switch; lands on `/trackers?list=trackers`\n- `crossseed.failed` — right `trackers.view`; raised by `CrossSeedSearched`, when a pair enters a failure of the two FAILURE families only (OPEN 8 = A), not again while it stays there — never a mismatch, never « sans correspondance »; and by `CrossSeedRejected` with `creation_failed` or `publish_failed`, once per publication; lands on `/trackers?panel=torrent:<infoHash>:<tracker> (the origin entry)`\n- `acquisition.arrived` — right `acquisition.follow`; raised by `ItemDispatched` of a filing that added media to the library — a film or a show filed new, or a show merged with an episode it did not hold — once per medium and run, named by its filed folder; never a film replacing its own filed copy, a merge of episodes already there, a re-scrape or a scan; lands on `/media/<provider>/<providerId>?kind=<kind>`, or `/media` when the medium's NFO names no id; and by a detection that ended follows, as `acquisition.arrived.follows_ended`, one push an account for all of them, to the accounts that asked for them and to those that see every acquisition; lands on `/run/<runUid>`, or on `/acquisition?tab=follows` for an account without `system.view`\n- `acquisition.to_handle` — right `acquisition.todo.view`; raised by the supervisor's reading of « À traiter »: an acquisition stopped until a person answers it (a medium to identify, a match of Plex to judge, a failed step) and still there after five minutes; never what the engine resumes itself, nor a closure; once for an item and an account, to the accounts the list shows the item to; several arriving together make one push, `acquisition.to_handle.several`; lands on `/acquisition?tab=todo&panel=journey:<journeyId>`, or on `/acquisition?tab=todo` for several or for a folder no journey carries\n- `system.run_failed` — right `system.view`; raised by `StepErrored` — a pipeline step failed; lands on `/system`\n- `system.disk_full` — right `system.view`; raised by `DiskFullWarning` — a disk under its free-space threshold; lands on `/system`\n- `system.service_down` — right `system.view`; raised by `CircuitBreakerOpened` — a provider or a service stopped answering — and by the health check's anomalies — a daemon or the pipeline not answering, errors in the log, a log it cannot read; lands on `/system`\n- `system.supervisor_down` — right `system.view`; raised by the web's watch of the supervisor when it stops answering, and by the supervisor's refused boot (its library store or its acquisition store refused for good, PM2 leaves it stopped), which the supervisor pushes itself just before it exits; lands on `/system`\n- `account.sign_in` — no right: every account receives it; raised by `PlexSessionOpened` — a Plex sign-in opened a new session of the account (the operator's ruling Q4 A, 2026-10-06: a PIN confirmed by the wrong person signs THEM in); lands on `/account`, where the session can be ended",
         "x-rights": {
           "obligation.met": "trackers.view",
           "obligation.released": "trackers.view",
@@ -19290,6 +19329,7 @@
           "crossseed.failed.creation_failed",
           "crossseed.failed.publish_failed",
           "acquisition.arrived",
+          "acquisition.arrived.follows_ended",
           "acquisition.to_handle",
           "acquisition.to_handle.several",
           "system.run_failed",
@@ -19309,7 +19349,7 @@
           "account.sign_in.device",
           "account.sign_in.unknown_device"
         ],
-        "description": "THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. `obligation.breached.<cause>` names why the seeding stopped while it was owed: the torrent was removed through the application (`removed_here`), it left the client outside it (`gone_from_client`), or its files left the disk (`files_gone`); the bare `obligation.breached` is the line of a cause a device does not know, and no deadline that passes raises one. Parameters, all strings or numbers, never words: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.arrived` and `acquisition.to_handle` (with its season and episode there), `count` for `acquisition.to_handle.several`; `disk` for `system.disk_full`; `disk` and `item` (the followed download that waits for room, as the engine names it: the follow's title with its season and episode, else the release) for `system.disk_full.followed` (the free space read under the floor that download needs) and `system.disk_full.unreadable` (the free space could not be read: no figure is said, the disk is not known to be full); `service` for `system.service_down`; `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); none for `system.service_down.media_owed` (something the filed media miss, a trailer most often, has been failing to come for more than a day; what exists nowhere is never told so); `step` for `system.run_failed`; `job` for `system.run_failed.job` (a scheduled job failed: its id as the schedulers name it, `search`, `health-check`, which the device words from the catalogue's `push.jobs`; pushed once until a pass of the job succeeds again; the health check that FOUND anomalies pushes its findings as `system.service_down` and is not such a failure); none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`."
+        "description": "THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. `obligation.breached.<cause>` names why the seeding stopped while it was owed: the torrent was removed through the application (`removed_here`), it left the client outside it (`gone_from_client`), or its files left the disk (`files_gone`); the bare `obligation.breached` is the line of a cause a device does not know, and no deadline that passes raises one. Parameters, all strings or numbers, never words: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.arrived` and `acquisition.to_handle` (with its season and episode there), `count` for `acquisition.to_handle.several` and for `acquisition.arrived.follows_ended` (how many follows a detection ended, the library holding their film or their finished show whole: one push for all of them); `disk` for `system.disk_full`; `disk` and `item` (the followed download that waits for room, as the engine names it: the follow's title with its season and episode, else the release) for `system.disk_full.followed` (the free space read under the floor that download needs) and `system.disk_full.unreadable` (the free space could not be read: no figure is said, the disk is not known to be full); `service` for `system.service_down`; `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); none for `system.service_down.media_owed` (something the filed media miss, a trailer most often, has been failing to come for more than a day; what exists nowhere is never told so); `step` for `system.run_failed`; `job` for `system.run_failed.job` (a scheduled job failed: its id as the schedulers name it, `search`, `health-check`, which the device words from the catalogue's `push.jobs`; pushed once until a pass of the job succeeds again; the health check that FOUND anomalies pushes its findings as `system.service_down` and is not such a failure); none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`."
       },
       "RefusalCode": {
         "type": "string",
@@ -19698,9 +19738,10 @@
               "undo_correction",
               "close_correction",
               "delete_quarantined",
-              "return_quarantined"
+              "return_quarantined",
+              "correct_identity"
             ],
-            "description": "what was asked: `deleteLibraryItems` for one medium, `keepLibraryFolder`, `discardStagedMedia`, `deleteStagedMedia`, `enqueueForResolution`, `abandonJourney`, `correctEpisode`, `undoEpisodeCorrection`, `dismissEpisodeCorrection`, `deleteQuarantined` for one entry, `returnQuarantined`"
+            "description": "what was asked: `deleteLibraryItems` for one medium, `keepLibraryFolder`, `discardStagedMedia`, `deleteStagedMedia`, `enqueueForResolution`, `abandonJourney`, `correctEpisode`, `undoEpisodeCorrection`, `dismissEpisodeCorrection`, `deleteQuarantined` for one entry, `returnQuarantined`. `correct_identity` is `correctFolderIdentity` on one folder, while it waits or runs: it leaves the list once done, its journey saying how it ended"
           },
           "title": {
             "type": "string",
@@ -19802,6 +19843,20 @@
             ],
             "description": "the library medium it acts on; null for any other act"
           },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the library folder a `correct_identity` writes in; null for any other act"
+          },
+          "entry": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the entry of the quarantine the act deletes or gives back; null for any other act"
+          },
           "mediaId": {
             "type": [
               "string",
@@ -19876,6 +19931,8 @@
           "foldersPartlyDeleted",
           "plexFollows",
           "ref",
+          "folder",
+          "entry",
           "mediaId",
           "journeyId",
           "decisionId",
@@ -20516,6 +20573,7 @@
           "step.skipped",
           "step.stopped",
           "step.folder_lost",
+          "step.not_a_medium",
           "step.ingest.copied",
           "step.ingest.moved",
           "step.ingest.copied_obligation_unknown",

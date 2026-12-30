@@ -7,6 +7,7 @@ journeys after it):
 
 - :class:`AcquireFacts` — K3's acquisitions (``AcquisitionFacts``): a wanted row of ``acquire.db``,
   its follow's title and key, its requesters named from ``app.db``;
+- :class:`AcquireRequests` — the request of a release given up, put back to the search (``ReleasesAgain``);
 - :class:`AcquireTrackers` — the configured trackers ``tracker_health`` holds unanswered
   (``TrackerFacts``): one outage card each in « À traiter » (ruling A, 2026-12-10);
 - :class:`SharedTorrentClient` — the download client (``DownloadFacts`` and the verbs'
@@ -67,7 +68,14 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.api_config import TorrentConfig
     from personalscraper.core.identity import MediaRef
 
-__all__ = ["AcquireFacts", "AcquireTrackers", "NeverTaken", "ProvenanceGrabDates", "SharedTorrentClient"]
+__all__ = [
+    "AcquireFacts",
+    "AcquireRequests",
+    "AcquireTrackers",
+    "NeverTaken",
+    "ProvenanceGrabDates",
+    "SharedTorrentClient",
+]
 
 log = get_logger("app.tunnels.facts")
 
@@ -548,6 +556,40 @@ class AcquireTrackers:
             rows = [store.tracker_health.get(name) for name in self._names()]
         down = [row for row in rows if row is not None and not row.reachable]
         return [TrackerDown(row.tracker, row.unreachable_since, row.last_ok_at) for row in down]
+
+
+class AcquireRequests:
+    """The requests of ``acquire.db`` a release given up leaves waiting (a ``ReleasesAgain``)."""
+
+    def __init__(self, open_store: Callable[[], AcquireStore]) -> None:
+        """Hold how ``acquire.db`` is opened.
+
+        Args:
+            open_store: Opens ``acquire.db`` for one call; the store is closed after it.
+        """
+        self._open_store = open_store
+
+    def seek_another(self, wanted_id: int, info_hash: str) -> bool:
+        """Put a request back to the search, the release it holds excluded.
+
+        Left as it is: a request closed, one that took another release since, and the replacement of a film the
+        library holds, which ends with the release given up (row 1012).
+
+        Args:
+            wanted_id: The request.
+            info_hash: The release given up, any letter case.
+
+        Returns:
+            Whether it is searched again.
+        """
+        with closing(self._open_store()) as store, store.transaction():
+            wanted = store.wanted.get(wanted_id)
+            if wanted is None or (wanted.grabbed_hash or "").lower() != info_hash.lower():
+                return False
+            follow = store.follow.get(wanted.followed_id)
+            if follow is not None and follow.replace_owned:
+                return False
+            return store.wanted.requeue_for_reswitch(wanted_id, info_hash, int(time.time()))
 
 
 class ProvenanceGrabDates:

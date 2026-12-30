@@ -36,7 +36,7 @@ import { toast } from "./shell-doors";
 import type { QueueCard } from "./engine-queue";
 import type { Schemas } from "./contract-schemas";
 import { store } from "./store-access";
-import { IDENTITY_ADDRESS, partlyCorrected } from "./library-identity";
+import { IDENTITY_ADDRESS, partlyCorrected, waitsItsTurn } from "./library-identity";
 import { aimOf, DECISIONS_KEY, decisionHeldWaits, NotAssociable, subjectName, type Aim, type Delivered, type Identity, type Subject } from "./decision-resolution";
 import { isSetAside, setAsideInQueue } from "./set-aside";
 import { acquisitionKey } from "./arrival-slots";
@@ -546,8 +546,8 @@ export type TakeTarget = { followKey: string; acquisitionId: string | null };
 
 export type { Identity, Subject };
 
-/** What a resolve act came to: identified, only continued (no decision waited), kept, or refused — with its reason when one was given. */
-export type ResolveOutcome = "identified" | "unread" | "continued" | "held" | "refused" | { refused: string };
+/** What a resolve act came to: identified, identified with its scrape waiting its turn, only continued (no decision waited), kept, or refused — with its reason when one was given. */
+export type ResolveOutcome = "identified" | "queued" | "unread" | "continued" | "held" | "refused" | { refused: string };
 
 /** What « Laisser tel quel » came to: the server set the folder aside, the outbox keeps the act, or it was refused. */
 export type LeaveOutcome = "left" | "held" | "refused";
@@ -720,6 +720,7 @@ export function installQueueActions(queryClient: QueryClient): void {
       const partly = partlyCorrected(answer);
       if (partly !== null) return { partly };
     }
+    if (aim.applied === "resolved" && waitsItsTurn(answer)) return "queued";
     return aim.applied;
   };
 

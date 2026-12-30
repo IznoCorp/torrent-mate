@@ -17,7 +17,7 @@
 // subject, which the layer still holds as a title; the backend wants an info
 // hash for the latter, and the demand register carries that.
 import { filmYearOf } from "../../lib/film-year";
-import { asksAudio, asksYear, folderLost, mayLookAgain } from "../../lib/reasons";
+import { asksAudio, asksYear, abandonedInPlace, mayLookAgain } from "../../lib/reasons";
 import { answerQueued } from "./queued-acts";
 import SEASONS from "../seeds/seasons.json";
 import INCOMPLETE_SHOWS from "../seeds/incomplete-shows.json";
@@ -264,7 +264,7 @@ function searchAnother(key: string): void {
  */
 function abandonRefusal(key: string): "journey.ended" | "journey.running" | "journey.not_filed" | null {
   if (closedAcquisition(key) !== null || abandoned.get(mockState())?.has(key) === true) return "journey.ended";
-  if (mockState().blocked.some((card) => acquisitionKey(card) === key && folderLost(card.failedReason))) return null;
+  if (mockState().blocked.some((card) => acquisitionKey(card) === key && abandonedInPlace(card))) return null;
   if (!waitsOnPlex(key)) return "journey.not_filed";
   return stagesOf(key).some((stage) => stage.state === RUNNING_NOW) ? "journey.running" : null;
 }

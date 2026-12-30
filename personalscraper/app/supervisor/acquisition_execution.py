@@ -20,7 +20,7 @@ from dataclasses import asdict, dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Final, Protocol
 
-from personalscraper.acquire.detect import DetectOutcome, DetectResult, DetectStatus, DetectSummary
+from personalscraper.acquire.detect import DetectAction, DetectOutcome, DetectResult, DetectStatus, DetectSummary
 from personalscraper.acquire.reconcile import ReconcileSummary
 from personalscraper.acquire.service import RunSummary, SearchRunSummary
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind
@@ -122,20 +122,31 @@ def ended_follows(result: DetectResult) -> tuple[StepReason, ...]:
     Returns:
         One reason each.
     """
-    return tuple(
-        StepReason(_ENDED[one.outcome], {"name": one.title}) for one in result.actions if one.outcome in _ENDED
-    )
+    return tuple(StepReason(_ENDED[one.outcome], {"name": one.title}) for one in follows_left(result))
 
 
-def detect_counts(summary: DetectSummary) -> dict[str, int]:
+def follows_left(result: DetectResult) -> tuple[DetectAction, ...]:
+    """The decisions of a detection that ended a follow: the film or the show the library holds whole.
+
+    Args:
+        result: What the detect did.
+
+    Returns:
+        Them.
+    """
+    return tuple(one for one in result.actions if one.outcome in _ENDED)
+
+
+def detect_counts(result: DetectResult) -> dict[str, int]:
     """The numbers a detect records on its row.
 
     Args:
-        summary: What the detect did.
+        result: What the detect did.
 
     Returns:
         The counts.
     """
+    summary = result.summary
     return {
         "detected": summary.detected,
         "enqueued": summary.enqueued,
@@ -147,6 +158,7 @@ def detect_counts(summary: DetectSummary) -> dict[str, int]:
         "ownership_unknown": summary.ownership_unknown,
         "skipped_partial": summary.skipped_partial,
         "skipped_set_aside": summary.skipped_set_aside,
+        "follows_ended": len(follows_left(result)),
     }
 
 
@@ -392,6 +404,15 @@ def _never_left(followed_id: int) -> bool:
     return False
 
 
+def _tell_nobody_of_follows(run_uid: RunUid, follows: tuple[DetectAction, ...]) -> None:
+    """The default of an engine nobody listens to.
+
+    Args:
+        run_uid: The detection's run.
+        follows: The follows it ended.
+    """
+
+
 @dataclass(frozen=True)
 class AcquisitionEngine:
     """The engine services a job needs, and what runs around them; a service is ``None`` when the job needs none.
@@ -406,6 +427,7 @@ class AcquisitionEngine:
         progressed: Told, during a check, that its figures moved: a pass was recorded, or an item is behind.
         follow_left: Whether a follow exists and is no longer at work, paused or removed: a request naming it waited
             and has no object left, where one naming a follow that never existed is an error.
+        follows_ended: Told the follows a detection ended, once a pass and only when it ended some.
     """
 
     detect: DetectPass | None = None
@@ -416,6 +438,7 @@ class AcquisitionEngine:
     follows_of: Callable[[str], frozenset[int]] = _no_follow
     progressed: Callable[[RunUid], None] = _told_nobody
     follow_left: Callable[[int], bool] = _never_left
+    follows_ended: Callable[[RunUid, tuple[DetectAction, ...]], None] = _tell_nobody_of_follows
 
 
 #: Opens the engine for one job, and closes it after: the worker's boundary (the CLI's ``per_step_boundary``).
@@ -753,10 +776,12 @@ def _detect(
     if result.status is DetectStatus.OK:
         record(
             PASS_COMMANDS[JobKind.DETECT],
-            detect_counts(result.summary),
+            detect_counts(result),
             wanted_ids=result.summary.opened,
             reasons=ended_follows(result),
         )
+        if left := follows_left(result):
+            engine.follows_ended(run_uid, left)
     if missed:
         log.error("worker.acquisition_follow_not_found", uid=run_uid, followed_id=job.followed_id, status=result.status)
         return None

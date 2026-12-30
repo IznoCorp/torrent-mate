@@ -18,6 +18,12 @@ const notFound = {
   title: FOLDER, journeyId: "tunnel-1", plexMatch: { title: "Star Trek: Strange New Worlds", found: false, ids: null },
 } as unknown as QueueCard;
 
+/** The card tapped, stopped on what is neither a film nor a show. */
+const stray = (fields: Record<string, unknown>) => ({
+  title: FOLDER, journeyId: "tunnel-1", mediaId: "aaaaaaaaaaaaaaaa", acquisitionId: null,
+  failedReason: { code: "step.not_a_medium", params: { name: FOLDER, directory: "098-AUTRES" } }, ...fields,
+}) as unknown as QueueCard;
+
 const verbs = new Map<string, (value: string, element?: HTMLElement) => void>();
 const opened: DialogDescriptor[] = [];
 const said: string[] = [];
@@ -36,7 +42,7 @@ vi.mock("../../lib/query-client", () => ({
     return answer;
   },
   isRequestFailure: (failure: unknown) => typeof failure === "object" && failure !== null && "status" in failure,
-  sharedQueryClient: null,
+  sharedQueryClient: { getQueriesData: () => [[[], { blocked: served }]] },
 }));
 vi.mock("../../lib/shell-doors", () => ({
   dialog: { open: (descriptor: DialogDescriptor) => opened.push(descriptor) },
@@ -69,6 +75,13 @@ const foot = { dataset: { journeyId: "tunnel-1" } } as unknown as HTMLElement;
 /** Taps the verb, then runs the action that confirms it, as the dialog's button does. */
 async function confirm(): Promise<void> {
   verbs.get("plex-abandon")?.(FOLDER, foot);
+  opened[0]?.actions.find((action) => action.tone === "danger")?.run?.();
+  await settle();
+}
+
+/** Taps « Abandonner » on a card whose folder stays where it is, then confirms it. */
+async function confirmInPlace(): Promise<void> {
+  verbs.get("lost-abandon")?.(FOLDER, foot);
   opened[0]?.actions.find((action) => action.tone === "danger")?.run?.();
   await settle();
 }
@@ -127,6 +140,30 @@ describe("abandoning a folder Plex shows no item for", () => {
     const { REPLAY_REFRESHES } = await import("../../lib/queue");
     expect(REPLAY_REFRESHES.filter((entry) => entry.write.test(written)).flatMap((entry) => entry.lists))
       .toEqual(["/api/v1/acquisition/to-handle", "/api/v1/staging/media"]);
+  });
+
+  it("ends the journey of what is neither a film nor a show, and says so", async () => {
+    served = [closed, stray({})];
+    await confirmInPlace();
+    expect(sent).toEqual(["POST /api/v1/acquisition/journeys/tunnel-1/abandon"]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.lostAbandon.done", { title: FOLDER })]);
+  });
+
+  it("ends no journey whose release a request brought in a folder: that one is set aside", async () => {
+    served = [stray({ acquisitionId: "wanted-7" })];
+    await confirmInPlace();
+    expect(sent).toEqual([]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.lostAbandon.gone", { title: FOLDER })]);
+  });
+
+  it("says another release is searched when a follow asked for the one given up, and only then", async () => {
+    const further = i18next.t("verbs.acquisition.abandon.bodyFollow");
+    served = [stray({ mediaId: null, acquisitionId: "wanted-7", requester: { via: "follow" } })];
+    verbs.get("lost-abandon")?.(FOLDER, foot);
+    expect(JSON.stringify(opened[0].body)).toContain(further);
+    served = [stray({})];
+    verbs.get("lost-abandon")?.(FOLDER, foot);
+    expect(JSON.stringify(opened[1].body)).not.toContain(further);
   });
 
   it("leaves the medium's own resolution screen once the journey is abandoned", async () => {
