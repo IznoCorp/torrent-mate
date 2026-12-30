@@ -51,10 +51,12 @@ from personalscraper.app.tunnels.blocks import (
     volume_of,
 )
 from personalscraper.app.tunnels.corrected_index import owe_corrected, refresh_corrected
+from personalscraper.app.tunnels.disk_waits import library_wait
 from personalscraper.app.tunnels.events import StagingChanged
 from personalscraper.app.tunnels.filed_torrents import FiledTorrentsRecorder
 from personalscraper.app.tunnels.folder_mark import bears, find_marked, interrupted_marks
 from personalscraper.app.tunnels.model import (
+    BlockDetails,
     BlockReason,
     ClosureReason,
     EpisodeOwner,
@@ -515,7 +517,7 @@ class EngineKernels:
             SandboxGuardError: In a sandbox, the ingest directory is outside its marked, mounted
                 roots; nothing is created. A no-op in prod.
         """
-        from personalscraper.api.torrent import TorrentUnreachableError, scoped  # noqa: PLC0415
+        from personalscraper.api.torrent import TorrentClientError, scoped  # noqa: PLC0415
         from personalscraper.conf.sandbox_guard import assert_within_sandbox  # noqa: PLC0415
         from personalscraper.conf.staging import find_ingest_dir, staging_path  # noqa: PLC0415
         from personalscraper.ingest.ingest import IngestContext, filed_reader, ingest_one  # noqa: PLC0415
@@ -528,7 +530,7 @@ class EngineKernels:
         scope = self.config.torrent.active_scope()
         try:
             completed = self.torrent_client.get_completed()
-        except TorrentUnreachableError as exc:
+        except TorrentClientError as exc:
             raise self._client_unreachable(exc) from exc
         torrent = next((t for t in scoped(completed, scope) if t.hash == tunnel.info_hash), None)
         if torrent is None:
@@ -556,7 +558,7 @@ class EngineKernels:
         )
         try:
             outcome = ingest_one(torrent, context)
-        except TorrentUnreachableError as exc:
+        except TorrentClientError as exc:
             raise self._client_unreachable(exc) from exc
         triaged = _TRIAGE_CLOSURES.get(str(outcome.reason)) if outcome.kind is OutcomeKind.SKIPPED else None
         if triaged is not None:
@@ -577,7 +579,7 @@ class EngineKernels:
         )
 
     def _client_unreachable(self, error: Exception) -> RungBlocked:
-        """The block of a torrent client that did not answer.
+        """The block of a torrent client that did not answer, or refused the sign-in.
 
         Args:
             error: What the client raised.
@@ -585,9 +587,13 @@ class EngineKernels:
         Returns:
             The ``client_unreachable`` block, naming the active client.
         """
-        return RungBlocked(
-            BlockReason.CLIENT_UNREACHABLE, {"client": self.config.torrent.active}, f"client unreachable: {error}"
-        )
+        from personalscraper.api.torrent import TorrentAuthError  # noqa: PLC0415
+
+        details: BlockDetails = {"client": self.config.torrent.active}
+        if isinstance(error, TorrentAuthError):
+            # It answers, and refuses the sign-in: said so, or the person looks for a client that is not down.
+            details["login_refused"] = 1
+        return RungBlocked(BlockReason.CLIENT_UNREACHABLE, details, f"client unreachable: {error}")
 
     def _raise_removed(self, client: QBitClient | TransmissionClient, tunnel: Tunnel) -> None:
         """Close on a torrent the client holds nowhere, whatever its category: it was removed.
@@ -606,12 +612,12 @@ class EngineKernels:
             RungWaiting: The torrent is gone and the library could not say whether it owns the medium
                 (``ownership_unknown``): the tunnel stays as it is.
         """
-        from personalscraper.api.torrent import TorrentUnreachableError  # noqa: PLC0415
+        from personalscraper.api.torrent import TorrentClientError  # noqa: PLC0415
 
         info_hash = tunnel.info_hash
         try:
             held = client.get_by_hashes({info_hash} if info_hash is not None else set())
-        except TorrentUnreachableError as exc:
+        except TorrentClientError as exc:
             raise self._client_unreachable(exc) from exc
         if any(item.hash == info_hash for item in held):
             return
@@ -1788,6 +1794,10 @@ class EngineKernels:
                 if result.action == _SUPERSEDED and result.winner is not None:
                     raise RungSuperseded(result.winner)
                 if result.action not in _FILED:
+                    self._raise_client_unread(result)
+                    waits = library_wait(self.config, tunnel, staged, result, verified.category)
+                    if waits is not None:
+                        raise waits
                     _raise_lack_of_room(result, verified.category)
                     params = {"action": result.action, "reason": result.reason or _NO_REASON}
                     # A SANDBOX'S GUARD REFUSED THE DESTINATION (row 718): marked beside the raw reason, so the
@@ -1831,6 +1841,26 @@ class EngineKernels:
             if reconcile is not None:
                 reconcile.close()
         return None
+
+    def _raise_client_unread(self, result: DispatchResult) -> None:
+        """Block on the torrent client for a filing that waits to know what it seeds, while it does not answer.
+
+        Args:
+            result: The dispatch's result, not filed.
+
+        Raises:
+            RungBlocked: ``client_unreachable``. A client that answers, and does not know the torrent, is a
+                person's to look at.
+        """
+        from personalscraper.api.torrent import TorrentClientError  # noqa: PLC0415
+
+        said = result.step_reason.code if result.step_reason is not None else None
+        if said is not StepReasonCode.DISPATCH_SEED_CLIENT_UNREAD or self.torrent_client is None:
+            return
+        try:
+            self.torrent_client.get_all_hashes()
+        except TorrentClientError as exc:
+            raise self._client_unreachable(exc) from exc
 
     def _dispatch_authority(self, tunnel: Tunnel, verified: VerifyResult) -> DispatchAuthorityKW:
         """The deletion permit and the recorder of a filing, the recorder told the torrents the journeys file.
@@ -2136,6 +2166,7 @@ def _raise_lack_of_room(result: DispatchResult, category: str | None) -> None:
         BlockReason.LIBRARY_FULL,
         {
             "size_gb": result.item_size_gb,
+            "size_bytes": None if result.item_size_gb is None else round(result.item_size_gb * 1024**3),
             "needed_gb": result.needed_gb,
             "disk": result.needed_disk,
             "category": category,
@@ -2362,7 +2393,10 @@ def open_engine_kernels(
     from personalscraper.cli_helpers import per_step_boundary  # noqa: PLC0415 — the command layer loads only here
 
     with (
-        per_step_boundary(config, settings, build_torrent_client=True, stream_events=True) as app,
+        # Only the ingest needs the torrent client: a journey past it is filed while the client is down.
+        per_step_boundary(
+            config, settings, build_torrent_client=True, torrent_client_awaited=True, stream_events=True
+        ) as app,
         # The dispatch rung's breaches are pushed to the accounts that receive them (K5).
         closing(attach_push_relay(config, settings, app.event_bus, torrent_client=app.torrent_client)),
     ):

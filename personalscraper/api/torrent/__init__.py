@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent._contracts import TorrentAdder as TorrentAdder
     from personalscraper.api.torrent._contracts import TorrentInjector as TorrentInjector
     from personalscraper.api.torrent._errors import TORRENT_LISTING_ERRORS as TORRENT_LISTING_ERRORS
+    from personalscraper.api.torrent._errors import TorrentAuthError as TorrentAuthError
     from personalscraper.api.torrent._errors import TorrentClientError as TorrentClientError
     from personalscraper.api.torrent._errors import TorrentUnreachableError as TorrentUnreachableError
     from personalscraper.api.torrent._factory import build_active_torrent_client as build_active_torrent_client
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
 _LAZY: dict[str, str] = {
     "TORRENT_LISTING_ERRORS": "personalscraper.api.torrent._errors",
     "TorrentAdder": "personalscraper.api.torrent._contracts",
+    "TorrentAuthError": "personalscraper.api.torrent._errors",
     "TorrentClientError": "personalscraper.api.torrent._errors",
     "TorrentErrorCode": "personalscraper.api.torrent._base",
     "TorrentInjector": "personalscraper.api.torrent._contracts",
@@ -42,6 +44,8 @@ _LAZY: dict[str, str] = {
 __all__ = [
     "TORRENT_LISTING_ERRORS",
     "TorrentAdder",
+    "TorrentAuthError",
+    "TorrentAuthError",
     "TorrentClientError",
     "TorrentErrorCode",
     "TorrentInjector",

@@ -195,6 +195,7 @@
       "merge_landing_kept": "{{name}}: not filed, {{path}} holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
       "folder_unlisted": "{{name}}: not filed, {{path}} could not be read whole: what it holds is unknown",
       "existing_copy_unknown": "{{name}}: not filed, disk {{disk}} could not be read and an existing copy may live there",
+      "disk_failing": "{{name}}: not filed, {{count}} copies in a row failed on disk {{disk}}; check that disk, then relaunch",
       "seed_obligations_unknown": "{{name}}: not filed, the sharing obligation of the folder in place could not be read",
       "seed_owed": "{{name}}: not filed yet, the folder in place still seeds a torrent whose sharing is owed; it is filed once that sharing is done",
       "seed_rules_unwritten": "{{name}}: not filed, the folder in place seeds a torrent whose tracker's sharing rules are not written; write them in Settings or remove the torrent",

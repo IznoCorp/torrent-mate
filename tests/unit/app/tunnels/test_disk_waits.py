@@ -1,0 +1,317 @@
+"""A filing stopped by the state of a disk waits for that disk, and starts again a bounded number of times.
+
+The dispatch itself is the real one where its judgement is what is proved (the disk absent while the medium may
+be there, the medium held elsewhere); its result is given where only what follows is.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+
+from personalscraper.api.torrent._errors import TorrentAuthError, TorrentUnreachableError
+from personalscraper.app.tunnels import disk_waits
+from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused
+from personalscraper.app.tunnels.disk_waits import MAX_FAILED_COPIES, library_wait, staging_wait
+from personalscraper.app.tunnels.kernels import EngineKernels
+from personalscraper.app.tunnels.model import BlockDetails, BlockReason, LiftedBlock, Rung, Tunnel, TunnelId
+from personalscraper.app.tunnels.probes import EngineLiftProbes
+from personalscraper.conf.models.config import Config
+from personalscraper.config import Settings
+from personalscraper.core.event_bus import EventBus
+from personalscraper.dispatch import disk_scanner
+from personalscraper.dispatch._types import DispatchResult
+from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.verify.verifier import VerifyResult
+from tests.fixtures.config import CANONICAL_STAGING_DIRS
+
+_NAME = "An Invented Film (2021)"
+
+
+@pytest.fixture
+def config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Config:
+    """Two library disks, a floor of 0 GB, and a mount table the test holds: a disk is mounted when its folder is.
+
+    Args:
+        tmp_path: The test's directory.
+        monkeypatch: The test's monkeypatch.
+
+    Returns:
+        The config.
+    """
+    for name in ("disk_a", "disk_b", ".data", "staging"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "disk_a" / "movies").mkdir()
+    monkeypatch.setattr(disk_scanner, "_volume_is_mounted", lambda path: Path(path).exists())
+    monkeypatch.setattr("personalscraper.dispatch.dispatcher.is_mounted", lambda path: Path(path).exists())
+    return Config.model_validate(
+        {
+            "paths": {
+                "torrent_complete_dir": str(tmp_path / "torrents"),
+                "staging_dir": str(tmp_path / "staging"),
+                "data_dir": str(tmp_path / ".data"),
+            },
+            "disks": [
+                {"id": disk, "path": str(tmp_path / disk), "categories": ["movies"]} for disk in ("disk_a", "disk_b")
+            ],
+            "staging_dirs": [s.model_dump() for s in CANONICAL_STAGING_DIRS],
+            "thresholds": {"min_free_space_disk_gb": 0},
+        }
+    )
+
+
+@pytest.fixture
+def staged(config: Config) -> Path:
+    """A film in the staging.
+
+    Args:
+        config: The test's config.
+
+    Returns:
+        Its folder.
+    """
+    folder = config.paths.staging_dir / "001-MOVIES" / _NAME
+    folder.mkdir(parents=True)
+    (folder / f"{_NAME}.mkv").write_bytes(b"video" * 100)
+    return folder
+
+
+def _tunnel(*lifted: tuple[Rung, BlockReason, BlockDetails]) -> Tunnel:
+    """A tunnel resumed from some blocks, oldest first.
+
+    Args:
+        *lifted: Each block's rung, cause and details.
+
+    Returns:
+        The tunnel.
+    """
+    blocks = [
+        LiftedBlock(rung, reason, details, 1000 + n, 1001 + n) for n, (rung, reason, details) in enumerate(lifted)
+    ]
+    return Tunnel(id=TunnelId("tunnel-1"), created_at=900, updated_at=900, blocks=blocks)
+
+
+def _failed(staged: Path, disk: str = "disk_a") -> DispatchResult:
+    """A copy begun on a disk, and failed.
+
+    Args:
+        staged: The staged folder.
+        disk: The disk's id.
+
+    Returns:
+        The dispatch's result.
+    """
+    root = staged.parents[2] / disk
+    return DispatchResult(source=staged, destination=root / "movies" / _NAME, disk=disk, action="error")
+
+
+def _dispatch(
+    config: Config,
+    staged: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    result: DispatchResult | None = None,
+    client: object = None,
+) -> None:
+    """Run the filing's kernel: the real dispatch, or one answering *result*.
+
+    Args:
+        config: The test's config.
+        staged: The staged folder.
+        monkeypatch: The test's monkeypatch.
+        result: What the dispatch answers; ``None`` runs the real one.
+        client: The torrent client.
+    """
+    monkeypatch.setattr(
+        "personalscraper.verify.run.verify_one",
+        lambda path, *a, **k: VerifyResult(media_path=path, media_type="movie", category="movies", status="valid"),
+    )
+    if result is not None:
+        monkeypatch.setattr("personalscraper.dispatch.run.dispatch_one", lambda *a, **k: result)
+    EngineKernels(
+        config=config,
+        settings=Settings(),
+        event_bus=EventBus(),
+        registry=MagicMock(),
+        torrent_client=client,  # type: ignore[arg-type]  # a fake
+        acquire=None,
+    ).dispatch(_tunnel(), staged)
+
+
+def test_a_medium_that_may_be_on_an_absent_disk_waits_for_that_disk(
+    config: Config, staged: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The other disk has the room: filed there, the film could be held twice. It waits, the disk named."""
+    config.disks[1].path.rmdir()
+
+    with pytest.raises(RungBlocked) as raised:
+        _dispatch(config, staged, monkeypatch)
+
+    assert raised.value.reason is BlockReason.CONTENT_MISSING
+    assert (raised.value.details["disk"], raised.value.details["disk_state"]) == ("disk_b", "absent")
+    assert staged.exists() and list((config.disks[0].path / "movies").iterdir()) == []
+
+
+def test_both_disks_absent_are_both_named(config: Config, staged: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One sentence names the two disks waited on."""
+    (config.disks[0].path / "movies").rmdir()
+    for disk in config.disks:
+        disk.path.rmdir()
+
+    with pytest.raises(RungBlocked) as raised:
+        _dispatch(config, staged, monkeypatch)
+
+    assert raised.value.details["disk"] == "disk_a, disk_b"
+
+
+def test_a_medium_refused_by_a_judgement_waits_for_no_disk(config: Config, staged: Path) -> None:
+    """Refused for its identity while a disk is away: the disk explains nothing, a person looks at it."""
+    config.disks[1].path.rmdir()
+    refused = DispatchResult(
+        source=staged,
+        disk="disk_b",
+        action="skipped",
+        step_reason=StepReason(StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, {"name": _NAME}),
+    )
+
+    assert library_wait(config, _tunnel(), staged, refused, "movies") is None
+
+
+def test_a_copy_failed_with_nothing_wrong_on_the_disk_is_a_person_s(config: Config, staged: Path) -> None:
+    """The disk is there, writable and roomy: the failure is not explained by it."""
+    assert library_wait(config, _tunnel(), staged, _failed(staged), "movies") is None
+
+
+@pytest.mark.parametrize("fault", [disk_scanner.DiskFault.READ_ONLY, disk_scanner.DiskFault.UNREADABLE])
+def test_a_copy_failed_on_a_faulty_disk_waits_for_it_and_is_counted(
+    config: Config, staged: Path, monkeypatch: pytest.MonkeyPatch, fault: disk_scanner.DiskFault
+) -> None:
+    """The disk the copy went to is read-only, or unreadable: the block says so and counts the copy."""
+    monkeypatch.setattr(disk_scanner, "disk_fault", lambda disk: fault if disk.id == "disk_a" else None)
+
+    wait = library_wait(config, _tunnel(), staged, _failed(staged), "movies")
+
+    assert isinstance(wait, RungBlocked)
+    assert wait.details == {"disk": "disk_a", "disk_state": fault.value, "failed_copies": 1}
+
+
+def test_a_copy_failed_for_want_of_room_waits_for_the_room(config: Config, staged: Path) -> None:
+    """The disk filled in mid-copy: the wait is the one a full library already has, the room any disk may give."""
+    config.thresholds.min_free_space_disk_gb = 10**9
+
+    wait = library_wait(config, _tunnel(), staged, _failed(staged), "movies")
+
+    assert isinstance(wait, RungBlocked)
+    assert wait.reason is BlockReason.LIBRARY_FULL
+    assert (wait.details["disk"], wait.details["category"], wait.details["size_bytes"]) == (None, "movies", 500)
+
+
+def test_the_copies_of_a_disk_that_fails_again_and_again_stop(config: Config, staged: Path) -> None:
+    """The third failure still waits; the fourth is a person's, the disk and the count said."""
+    config.disks[1].path.rmdir()
+    waited: tuple[tuple[Rung, BlockReason, BlockDetails], ...] = ()
+    for count in range(1, MAX_FAILED_COPIES + 1):
+        wait = library_wait(config, _tunnel(*waited), staged, _failed(staged, "disk_b"), "movies")
+        assert isinstance(wait, RungBlocked)
+        assert wait.details["failed_copies"] == count
+        waited = (*waited, (Rung.DISPATCH, wait.reason, wait.details))
+
+    last = library_wait(config, _tunnel(*waited), staged, _failed(staged, "disk_b"), "movies")
+
+    assert isinstance(last, RungRefused) and not isinstance(last, RungBlocked)
+    assert last.step_reason == StepReason(
+        StepReasonCode.DISPATCH_DISK_FAILING, {"name": _NAME, "disk": "disk_b", "count": MAX_FAILED_COPIES + 1}
+    )
+
+
+def test_a_wait_with_no_copy_keeps_the_count_and_a_person_s_relaunch_starts_it_again(
+    config: Config, staged: Path
+) -> None:
+    """An absent disk waited on for months costs no copy; a relaunch by hand gives the journey its tries back."""
+    config.disks[1].path.rmdir()
+    unknown = DispatchResult(
+        source=staged,
+        action="skipped",
+        step_reason=StepReason(StepReasonCode.DISPATCH_EXISTING_COPY_UNKNOWN, {"name": _NAME, "disk": "disk_b"}),
+    )
+    before: BlockDetails = {"disk": "disk_b", "disk_state": "absent", "failed_copies": MAX_FAILED_COPIES}
+
+    waits = library_wait(
+        config, _tunnel((Rung.DISPATCH, BlockReason.CONTENT_MISSING, before)), staged, unknown, "movies"
+    )
+    relaunched = library_wait(
+        config, _tunnel((Rung.DISPATCH, BlockReason.STEP_ERROR, {})), staged, _failed(staged, "disk_b"), "movies"
+    )
+
+    assert isinstance(waits, RungBlocked) and waits.details["failed_copies"] == MAX_FAILED_COPIES
+    assert isinstance(relaunched, RungBlocked) and relaunched.details["failed_copies"] == 1
+
+
+def test_a_step_failed_while_the_staging_s_disk_is_gone_waits_for_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its disk back, or its steps failed too often on it: the failure is a person's."""
+    monkeypatch.setattr(disk_waits, "is_mounted", lambda volume: False)
+    tunnel = _tunnel()
+    tunnel.staging_path = "/Volumes/Invented/staging/001-MOVIES/A Film (2021)"
+
+    gone = staging_wait(tunnel, Rung.DISPATCH, OSError("gone"))
+
+    assert gone is not None and gone.reason is BlockReason.CONTENT_MISSING
+    assert gone.details["volume"] == "/Volumes/Invented"
+    too_many: BlockDetails = {"volume": "/Volumes/Invented", "failed_copies": MAX_FAILED_COPIES}
+    tunnel.blocks = [LiftedBlock(Rung.DISPATCH, BlockReason.CONTENT_MISSING, too_many, 1, 2)]
+    assert staging_wait(tunnel, Rung.DISPATCH, OSError("gone")) is None
+    tunnel.blocks = []
+    monkeypatch.setattr(disk_waits, "is_mounted", lambda volume: True)
+    assert staging_wait(tunnel, Rung.DISPATCH, OSError("broken")) is None
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_a_filing_that_cannot_ask_what_seeds_waits_for_the_client(
+    config: Config, staged: Path, monkeypatch: pytest.MonkeyPatch, refused: bool
+) -> None:
+    """The client does not answer, or refuses the sign-in: the journey waits for it, the refusal said as one."""
+    error = TorrentAuthError if refused else TorrentUnreachableError
+    client = MagicMock()
+    client.get_all_hashes.side_effect = error(provider="qbittorrent", http_status=0, message="no")
+    unread = DispatchResult(
+        source=staged,
+        action="skipped",
+        step_reason=StepReason(StepReasonCode.DISPATCH_SEED_CLIENT_UNREAD, {"name": _NAME}),
+    )
+
+    with pytest.raises(RungBlocked) as raised:
+        _dispatch(config, staged, monkeypatch, unread, client)
+
+    assert raised.value.reason is BlockReason.CLIENT_UNREACHABLE
+    assert bool(raised.value.details.get("login_refused")) is refused
+
+    # It answers: what it does not know is a person's to look at.
+    client.get_all_hashes.side_effect = None
+    with pytest.raises(RungRefused) as judged:
+        _dispatch(config, staged, monkeypatch, unread, client)
+    assert not isinstance(judged.value, RungBlocked)
+
+
+def test_a_disk_s_fault_is_what_the_probe_waits_out(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Writable: received. Read-only, unlistable, absent: each its own fault. Unconfigured: nothing waits for it."""
+    disk = config.disks[0]
+    probes = EngineLiftProbes(config, torrent_client=None, registry=None)
+    assert disk_scanner.disk_fault(disk) is None
+    assert probes.receives("disk_a") and probes.receives("disk_gone")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(
+            os,
+            "statvfs",
+            lambda path: SimpleNamespace(f_flag=os.ST_RDONLY, f_bavail=1, f_blocks=2, f_bfree=1, f_frsize=1),
+        )
+        assert disk_scanner.disk_fault(disk) is disk_scanner.DiskFault.READ_ONLY
+        assert not probes.receives("disk_a")
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "listdir", MagicMock(side_effect=PermissionError("no")))
+        assert disk_scanner.disk_fault(disk) is disk_scanner.DiskFault.UNREADABLE
+    config.disks[1].path.rmdir()
+    assert disk_scanner.disk_fault(config.disks[1]) is disk_scanner.DiskFault.ABSENT

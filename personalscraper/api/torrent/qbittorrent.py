@@ -18,7 +18,7 @@ import time
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import ClassVar, NoReturn
+from typing import Any, ClassVar, NoReturn
 
 import qbittorrentapi
 import requests
@@ -182,6 +182,10 @@ class QBitClient(
             REQUESTS_ARGS={"timeout": 30},
             VERIFY_WEBUI_CERTIFICATE=False,
         )
+        # The library signs in by itself on any call whose session is not open (a client taken up late, a session
+        # that expired): those logins keep to the lockout as :meth:`login` does, or a refused password would be
+        # tried again at every look and have this machine's address banned.
+        _SignInGuard(self._client)
 
     # -- Protocol: queries ---------------------------------------------------
 
@@ -994,9 +998,10 @@ class QBitClient(
     def login(self) -> None:
         """Log in to qBittorrent API.
 
-        Checks for a lockout file before attempting auth. On login failure,
-        writes a lockout file to prevent cron/launchd from accumulating
-        failed attempts that trigger qBittorrent's IP ban.
+        Checks for a lockout file before attempting auth. A login that fails
+        writes a lockout file (:class:`_SignInGuard`) to prevent
+        cron/launchd from accumulating failed attempts that trigger
+        qBittorrent's IP ban.
 
         Raises:
             QBitAuthLockoutError: Recent auth failure lockout is active.
@@ -1007,7 +1012,6 @@ class QBitClient(
         try:
             self._client.auth_log_in()
         except qbittorrentapi.LoginFailed as exc:
-            _set_lockout("login_failed")
             raise ApiError(
                 provider=ProviderName.QBITTORRENT,
                 http_status=401,
@@ -1036,16 +1040,18 @@ class QBitClient(
 # -- Factory entry point -----------------------------------------------------
 
 
-def build_client(name: str, entry: TorrentClientEntry, env: Mapping[str, str]) -> QBitClient:
-    """Construct and authenticate a QBitClient.
+def build_client(name: str, entry: TorrentClientEntry, env: Mapping[str, str], *, connect: bool = True) -> QBitClient:
+    """Construct a QBitClient, and authenticate it.
 
     Args:
         name: Provider name (must be ``"qbittorrent"``).
         entry: Client configuration from torrent.json5.
         env: Credential source.
+        connect: Reach qBittorrent and sign in now. ``False`` contacts nothing: the first call that needs the
+            client signs in, within the lockout, and raises what the listings raise while it cannot.
 
     Returns:
-        An authenticated QBitClient instance.
+        A QBitClient instance, authenticated when *connect*.
 
     Raises:
         ApiError: Provider-uniform error per DESIGN §1.1. http_status=0 for missing creds
@@ -1061,22 +1067,24 @@ def build_client(name: str, entry: TorrentClientEntry, env: Mapping[str, str]) -
             message="Missing QBIT_USERNAME or QBIT_PASSWORD",
         )
 
-    try:
-        resp = requests.get(f"http://{entry.host}:{entry.port}/", timeout=5)
-        log.debug("qbit_pre_check_ok", status=resp.status_code)
-    except (requests.ConnectionError, requests.Timeout) as exc:
-        raise ApiError(
-            provider=ProviderName.QBITTORRENT,
-            http_status=0,
-            message=f"qBittorrent unreachable at {entry.host}:{entry.port}: {exc}",
-        ) from exc
+    if connect:
+        try:
+            resp = requests.get(f"http://{entry.host}:{entry.port}/", timeout=5)
+            log.debug("qbit_pre_check_ok", status=resp.status_code)
+        except (requests.ConnectionError, requests.Timeout) as exc:
+            raise ApiError(
+                provider=ProviderName.QBITTORRENT,
+                http_status=0,
+                message=f"qBittorrent unreachable at {entry.host}:{entry.port}: {exc}",
+            ) from exc
 
     # A sandbox lists only its own category through its scope; an instance without one (prod)
     # leaves the sandboxes out at the source, configured or not.
     configured = entry.production_scope.sandbox_categories if entry.production_scope else entry.sandbox_categories
     hidden = () if entry.scope is not None else tuple(dict.fromkeys((*_SANDBOX_CATEGORIES, *configured)))
     client = QBitClient(entry.host, entry.port, username, password, hidden_categories=hidden, scope=entry.scope)
-    client.login()
+    if connect:
+        client.login()
     return client
 
 
@@ -1294,6 +1302,82 @@ def _non_negative_int(raw: object) -> int | None:
     if isinstance(raw, bool) or not isinstance(raw, (int, float)) or raw < 0:
         return None
     return int(raw)
+
+
+class _SignInGuard:
+    """Keeps every sign-in of a library client, its automatic ones included, within the lockout of a refused one."""
+
+    def __init__(self, client: qbittorrentapi.Client) -> None:
+        """Stand between the client's calls and qBittorrent.
+
+        Args:
+            client: The library's client, its session not open yet.
+        """
+        self._log_in = client.auth_log_in
+        self._ask = client._auth_request
+        self._open = False
+        client.auth_log_in = self.log_in  # type: ignore[method-assign]
+        client._auth_request = self.ask  # type: ignore[method-assign]
+
+    def log_in(self, *args: Any, **kwargs: Any) -> None:
+        """Sign in, unless a refused login locks it out; a refusal writes the lockout.
+
+        Args:
+            *args: The library's arguments.
+            **kwargs: Its keyword arguments.
+
+        Raises:
+            LoginFailed: The login was refused, now or less than the lockout ago: qBittorrent was then asked nothing.
+        """
+        self._open = False
+        self._refuse_locked_out()
+        # The sign-in is itself a request of the library: it goes through ``ask``, the lockout just read.
+        try:
+            self._log_in(*args, **kwargs)
+        except qbittorrentapi.LoginFailed:
+            _set_lockout("login_failed")
+            raise
+        self._open = True
+
+    def ask(self, *args: Any, **kwargs: Any) -> Any:
+        """Send one request, unless it would need a sign-in the lockout forbids: it is not sent to be refused.
+
+        Args:
+            *args: The library's arguments.
+            **kwargs: Its keyword arguments.
+
+        Returns:
+            The library's answer.
+
+        Raises:
+            LoginFailed: The last login was refused less than the lockout ago.
+        """
+        if not self._open:
+            self._refuse_locked_out()
+        return self._ask(*args, **kwargs)
+
+    def _refuse_locked_out(self) -> None:
+        """Raise while the lockout of a refused login stands.
+
+        Raises:
+            LoginFailed: It stands.
+        """
+        remaining = _lockout_left()
+        if remaining is not None:
+            raise qbittorrentapi.LoginFailed(f"not tried again for {remaining} s, the last login was refused")
+
+
+def _lockout_left() -> int | None:
+    """How long the lockout of a refused login still lasts.
+
+    Returns:
+        The seconds left; ``None`` when none stands, or its file cannot be read.
+    """
+    try:
+        age = time.time() - lockout_path().stat().st_mtime
+    except OSError:
+        return None
+    return int(_LOCKOUT_DURATION_SECONDS - age) if age < _LOCKOUT_DURATION_SECONDS else None
 
 
 def _check_lockout() -> None:

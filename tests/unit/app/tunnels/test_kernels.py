@@ -1591,7 +1591,7 @@ def test_the_kernels_open_over_the_step_boundary_and_close_with_it(
         assert set(kernels) == set(Rung) - {Rung.PLEX}
         assert closed == []
 
-    assert opened == [{"build_torrent_client": True, "stream_events": True}]
+    assert opened == [{"build_torrent_client": True, "torrent_client_awaited": True, "stream_events": True}]
     assert closed == [True]
 
 

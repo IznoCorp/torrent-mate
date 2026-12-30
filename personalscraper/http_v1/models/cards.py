@@ -73,6 +73,12 @@ _BlockReason = Literal[
     "superseded",
 ]
 
+#: ``JourneyStage.diskState``, with the ``null`` the contract lists among its members.
+_DiskState = Annotated[
+    Literal["absent", "unreadable", "read_only"] | None,
+    WithJsonSchema({"type": ["string", "null"], "enum": ["absent", "unreadable", "read_only", None]}),
+]
+
 #: ``JourneyStage.resumes``, with the ``null`` the contract lists among its members.
 _Resumes = Annotated[
     Literal["auto", "hand"] | None,
@@ -105,6 +111,7 @@ _DETAIL_NAMES = {
     "ratio": "ratio",
     "provider": "provider",
     "size_bytes": "size",
+    "disk_state": "disk_state",
 }
 
 #: The details served as numbers.
@@ -226,6 +233,9 @@ class JourneyStageModel(ContractModel):
         ratio: For a ratio block, the torrent's ratio as the deferral read it (row 849).
         provider: For ``provider_unreachable``, the provider that does not answer.
         size: For ``library_full``, the bytes the medium needs.
+        disk: For ``content_missing``, the disk waited on, by its name; several are separated by a comma.
+        disk_state: For ``content_missing``, what is wrong with it.
+        login_refused: For ``client_unreachable``, whether the client answered and refused the sign-in.
         resumes: Who lifts the block; ``None`` on a rung not stopped.
         blocked_since: When it stopped.
         blocks: The blocks the engine lifted on it, oldest first.
@@ -261,6 +271,9 @@ class JourneyStageModel(ContractModel):
     ratio: float | None = None
     provider: str | None = None
     size: float | None = None
+    disk: str | None = None
+    disk_state: _DiskState = None
+    login_refused: bool | None = None
     resumes: _Resumes = None
     blocked_since: float | None = None
     blocks: list[LiftedBlockModel] | None = None
@@ -754,6 +767,15 @@ def _details(details: BlockDetails) -> dict[str, Any]:
                 named[wire] = float(value)
         elif isinstance(value, str):
             named[wire] = value
+    volume = details.get("volume")
+    if isinstance(volume, str):
+        # A block on a volume waits for its mount: the disk is known by its mount point's name.
+        named["disk"] = volume.rsplit("/", 1)[-1]
+        named["disk_state"] = "absent"
+    elif "disk_state" in named and isinstance(details.get("disk"), str):
+        named["disk"] = details["disk"]
+    if details.get("login_refused"):
+        named["login_refused"] = True
     return named
 
 

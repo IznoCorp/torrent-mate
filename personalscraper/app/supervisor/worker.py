@@ -114,6 +114,7 @@ if TYPE_CHECKING:
 
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.reconcile import ReconcileSummary
+    from personalscraper.api.torrent._contracts import TorrentLister
     from personalscraper.app.acts.service import HandActs
     from personalscraper.app.tunnels.audio_check import AskSearch
     from personalscraper.app.tunnels.kernels import FilingRecords
@@ -465,15 +466,35 @@ def _announce_progress(bus: EventBus, uid: RunUid) -> None:
     bus.emit(RunProgressed(uid=uid, kind=RunKind.ACQUISITION))
 
 
+def _client_answers(client: TorrentLister | None) -> None:
+    """Refuse a pass that grabs while its torrent client does not answer.
+
+    Args:
+        client: The client; ``None`` when there is none, which the pass says itself.
+
+    Raises:
+        PassRefused: It cannot be reached, or refuses its sign-in.
+    """
+    from personalscraper.api.torrent import TorrentClientError  # noqa: PLC0415 — the engine loads only when a pass runs
+
+    if client is None:
+        return
+    try:
+        client.get_all_hashes()
+    except TorrentClientError as exc:
+        raise PassRefused(f"the torrent client does not answer: {exc}", RunErrorCode.TORRENT_CLIENT_UNREAD) from exc
+
+
 @contextmanager
 def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iterator[AcquisitionEngine]:
     """Open the engine services *job* needs over the CLI's per-invocation boundary, and close them after.
 
-    A grab, a prime or a check connects the torrent client, which the grab adds torrents through; a detect or a
-    search never does, as their commands never did. The search service is built as the ``search`` command builds it
-    (no client), the grab's from the boundary's grab core. Around the passes runs what the commands ran
-    (:mod:`personalscraper.commands.acquisition_surroundings`): the Redis publisher for the whole job, the
-    ownership reconcile before a search, and for a grab the reconcile and the reswitch.
+    A grab, a prime or a check is given the torrent client, which the grab adds torrents through; a detect or a
+    search never is, as their commands never were. The client is not reached before the grab: while it does not
+    answer, a prime or a check still detects and searches, and what it found waits for a later grab. The search
+    service is built as the ``search`` command builds it (no client), the grab's from the boundary's grab core. Around
+    the passes runs what the commands ran (:mod:`personalscraper.commands.acquisition_surroundings`): the Redis
+    publisher for the whole job, the ownership reconcile before a search, and for a grab the reconcile and the reswitch.
 
     Args:
         config: Loaded configuration.
@@ -496,7 +517,9 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
     from personalscraper.commands import acquisition_surroundings as surroundings  # noqa: PLC0415
 
     with (
-        per_step_boundary(config, settings, build_torrent_client=job.kind in NEEDS_TORRENT_CLIENT) as context,
+        per_step_boundary(
+            config, settings, build_torrent_client=job.kind in NEEDS_TORRENT_CLIENT, torrent_client_awaited=True
+        ) as context,
         # A tracker switched off during the pass is pushed to the accounts that receive it (K5).
         closing(
             attach_push_relay(
@@ -523,7 +546,8 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
         core = acquire.grab if job.kind in NEEDS_TORRENT_CLIENT else None
         if job.kind is JobKind.GRAB and core is None:
             raise PassRefused("no torrent client: the grab service is not wired", RunErrorCode.NO_TORRENT_CLIENT)
-        # A prime or a check with no client still detects and searches: only its grab needs the client.
+        # A prime or a check whose client is off, or does not answer, still detects and searches: only its grab
+        # needs the client.
         search = core.service if core is not None else None
         if search is None and job.kind in (JobKind.SEARCH, JobKind.PRIME, JobKind.CHECK):
             search = build_search_service(acquire, config, context.event_bus)
@@ -542,7 +566,12 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
 
             Returns:
                 The reconcile's numbers (a blind one is returned before the reswitch).
+
+            Raises:
+                PassRefused: The torrent client does not answer: what was found stays to grab, and no release of it
+                    is tried.
             """
+            _client_answers(getattr(context, "torrent_client", None))
             scope = config.torrent.active_scope()
             # With the tunnels on, a vanished torrent closes its tunnel before its row is requeued (K4b P10);
             # off, the sweep is called as before.
