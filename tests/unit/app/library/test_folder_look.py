@@ -169,6 +169,29 @@ def test_a_folder_never_read_in_time_is_said_after_a_few_tries(
     assert _told(ask) == _UNREAD
 
 
+def test_the_sheet_asked_again_waits_for_the_reading_that_only_lists(
+    disk: _Disk, show: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The images were judged, the listing alone outlasts the first wait: one question more is enough, by one judge."""
+    judges: list[int] = []
+
+    def judging() -> _Disk:
+        """Count the judges: a second one would judge every image anew where none can be remembered."""
+        judges.append(1)
+        return disk
+
+    ask = _asker(FolderLook(judging, wait_s=0.01), tmp_path)
+    monkeypatch.setattr(disk, "state", lambda _path: time.sleep(0.05) or ImageState.REAL)
+    ended = threading.Event()
+    monkeypatch.setattr(disk, "keep", ended.set)
+    assert ask() is None
+    assert ended.wait(10)
+    time.sleep(0.1)
+
+    assert ask() is not None
+    assert judges == [1]
+
+
 def test_what_the_reading_raised_is_raised_to_the_sheet(disk: _Disk, show: Path, tmp_path: Path) -> None:
     """A defect is not a folder being read for ever."""
     disk.raises = ValueError("a defect")
