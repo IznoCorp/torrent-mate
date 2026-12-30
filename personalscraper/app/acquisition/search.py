@@ -34,6 +34,7 @@ from personalscraper.acquire.metadata_enrich import PosterChoice, first_poster_u
 from personalscraper.api.metadata.title_mode import TitleMode, title_mode
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.acquisition.completeness import is_held
 from personalscraper.app.acquisition.search_cache import SEARCH_CACHE, SearchResultCache
 from personalscraper.app.errors import AppBadRequest, AppUnavailable, RefusalCode, provider_refusal, refuses_key
 from personalscraper.app.library.facts import refuse_not_found
@@ -599,7 +600,7 @@ class ProviderSearch:
         if self._indexer_db is not None:
             checker = self._ownership(Path(self._indexer_db))
             try:
-                flagged = [replace(medium, owned=_is_owned(checker, medium)) for medium in flagged]
+                flagged = [replace(medium, owned=is_held(checker, _ref_of(medium), medium.kind)) for medium in flagged]
                 if lot is not None:
                     flagged = _owned_by_name(checker, flagged, lot)
             finally:
@@ -813,20 +814,6 @@ def _ref_of(medium: SearchedMedium) -> MediaRef:
     known = medium.external_ids.get(other, "")
     ids = {medium.provider: medium.provider_id, other: int(known) if known.isdigit() else None}
     return MediaRef(tmdb_id=ids["tmdb"], tvdb_id=ids["tvdb"])
-
-
-def _is_owned(checker: _OwnershipProbe, medium: SearchedMedium) -> bool:
-    """Whether the library holds the medium, by its provider id, live files only.
-
-    Args:
-        checker: The ownership probe.
-        medium: The medium.
-
-    Returns:
-        ``True`` for a film a live file holds, or a show with a folder in the library, as its sheet says it.
-    """
-    ref = _ref_of(medium)
-    return checker.owns(ref, kind="movie") if medium.kind == "movie" else checker.holds_show(ref)
 
 
 def _owned_by_name(

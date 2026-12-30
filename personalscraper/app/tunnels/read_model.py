@@ -53,6 +53,7 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
+from personalscraper.app.acquisition.model import may_read
 from personalscraper.app.acquisition.states import derive_episode_state
 from personalscraper.app.notifications.to_handle import WaitingItem
 from personalscraper.app.tunnels.blocks import step_reason_kept
@@ -2152,10 +2153,7 @@ class CardReads:
             True when the actor holds ``see.others`` or is among the card's requesters — the
             owner's, for a card nobody asked for.
         """
-        if actor.holds(Right.ACQUISITION_SEE_OTHERS):
-            return True
-        askers = card.requesters or (self._owner,)
-        return any(one.account_id == actor.account_id for one in askers)
+        return may_read(actor, (one.account_id for one in card.requesters or (self._owner,)))
 
     def _media_id(self, staging_path: str | None) -> str | None:
         """The ``mediaId`` of a staging folder.

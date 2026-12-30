@@ -30,13 +30,14 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from personalscraper.app.tunnels.model import TunnelKind, TunnelState
+from personalscraper.core.identity import keys_of
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.core.identity import MediaRef
 
-__all__ = ["NOTHING_COMING", "Carrier", "Coming", "OnItsWay", "Unit", "brought", "show_keys"]
+__all__ = ["NOTHING_COMING", "Carrier", "Coming", "OnItsWay", "Unit", "brought"]
 
 log = get_logger("app.tunnels.on_its_way")
 
@@ -45,22 +46,6 @@ _OPEN = frozenset({TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED}
 
 #: One show's unit on its way: a season, and its episode or ``None`` for the season whole.
 Unit = tuple[int, int | None]
-
-
-def show_keys(ids: Mapping[str, object]) -> frozenset[str]:
-    """Name a show by each id it is known by, as a journey names its medium.
-
-    Args:
-        ids: Its ids by provider, or a stored reference's (``tvdb_id``…).
-
-    Returns:
-        ``"<provider>:<id>"`` for each id held.
-    """
-    return frozenset(
-        f"{provider}:{value}"
-        for provider in ("tvdb", "tmdb", "imdb")
-        if (value := ids.get(provider, ids.get(f"{provider}_id"))) is not None
-    )
 
 
 @dataclass(frozen=True)
@@ -143,7 +128,7 @@ class Coming:
             Whether one does.
         """
         if season is None:
-            return bool(self.films & _keys_of(ref))
+            return bool(self.films & keys_of(ref))
         units = self.taken(ref)
         return (season, None) in units or (season, episode) in units
 
@@ -182,20 +167,7 @@ def _units_of(units: Mapping[str, frozenset[Unit]], ids: Mapping[str, object] | 
     """
     if ids is None:
         return frozenset()
-    return frozenset().union(*(units.get(key, frozenset()) for key in _keys_of(ids)))
-
-
-def _keys_of(ids: Mapping[str, object] | MediaRef) -> frozenset[str]:
-    """Name a medium by each id it is known by, from its ids or its reference.
-
-    Args:
-        ids: Either.
-
-    Returns:
-        Its keys.
-    """
-    named = ids if isinstance(ids, Mapping) else {"tvdb": ids.tvdb_id, "tmdb": ids.tmdb_id, "imdb": ids.imdb_id}
-    return show_keys(named)
+    return frozenset().union(*(units.get(key, frozenset()) for key in keys_of(ids)))
 
 
 #: Nothing on its way, or no reader wired.
@@ -294,7 +266,7 @@ class OnItsWay:
                 "SELECT lower(grabbed_hash), media_ref_json, season, episode FROM wanted WHERE status = 'grabbed'"
             ).fetchall()
             follows = {
-                row_id: (kind == "movie", show_keys(json.loads(ref)))
+                row_id: (kind == "movie", keys_of(json.loads(ref)))
                 for row_id, kind, ref in conn.execute("SELECT id, kind, media_ref_json FROM followed_series")
             }
         carriers: list[Carrier] = []

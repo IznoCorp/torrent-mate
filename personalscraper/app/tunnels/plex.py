@@ -60,7 +60,6 @@ from typing import TYPE_CHECKING, Final
 from personalscraper.app.library.facts import https_url
 from personalscraper.app.staging.nfo import NfoMetadata, nfo_path_for, read_nfo_metadata
 from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, RungVanished, volume_of
-from personalscraper.app.tunnels.facts import keys_of
 from personalscraper.app.tunnels.model import (
     BlockDetails,
     BlockReason,
@@ -83,6 +82,7 @@ from personalscraper.app.tunnels.read_model import SheetMedium, identified_other
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.app.tunnels.steps import RungWaiting
 from personalscraper.conf.sandbox_guard import under_own_root
+from personalscraper.core.identity import keys_of
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import connect_read_only, is_mounted

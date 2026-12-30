@@ -118,6 +118,34 @@ class HeldReader(OwnershipReader, Protocol):
         ...
 
 
+class _Holds(Protocol):
+    """What :func:`is_held` asks of the ownership checker."""
+
+    def owns(self, media_ref: MediaRef, *, kind: Literal["movie", "episode"]) -> bool:
+        """Whether a live file holds a film."""
+        ...
+
+    def holds_show(self, media_ref: MediaRef) -> bool:
+        """Whether the library holds a show's folder."""
+        ...
+
+
+def is_held(ownership: _Holds, ref: MediaRef | None, kind: str) -> bool:
+    """Whether the library holds a medium nobody follows: what a card of the search or of the discovery says.
+
+    Args:
+        ownership: The library's ownership reader.
+        ref: The medium; ``None`` when no id the library knows names it.
+        kind: ``"movie"``, else a show.
+
+    Returns:
+        ``True`` for a film a live file holds, or a show with a folder in the library, as its sheet says it.
+    """
+    if ref is None:
+        return False
+    return ownership.owns(ref, kind="movie") if kind == "movie" else ownership.holds_show(ref)
+
+
 @dataclass(frozen=True)
 class EpisodeCompleteness:
     """One episode of the aired catalogue, and its state.
