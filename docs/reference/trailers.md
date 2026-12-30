@@ -18,7 +18,9 @@ It is off by default (`trailers.enabled = false`).
    IMDb alone has its TMDB id asked first. TMDB says neither what a video is called nor how long it is, and files under
    « trailer » reviews, prize speeches and whole films: each is judged once read, before anything of it is downloaded
    (`TrailerFinder.refusal`). It is refused outside 20 seconds to 5 minutes, on a word that says it is something else, or
-   when it neither calls itself a trailer nor bears the medium's title; another language or another year refuses nothing.
+   when it neither calls itself a trailer nor bears the medium's title; another language, another script or another year refuses nothing.
+   A word of the medium's own title, in any language TMDB knows it by, is not held against it. TMDB not answering that is
+   an outage: the medium is asked for again, never recorded without a trailer.
    Of 96 media TMDB lists a video for (2026-12-30), 13 had such an entry first: 11 now get their real trailer, 2 go on
    to the search.
 2. The uploads a YouTube search answers, with the medium's title, then its original one. The search goes through the
