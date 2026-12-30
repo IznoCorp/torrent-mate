@@ -15,7 +15,7 @@ import pytest
 from personalscraper.api.notify.fcm import PushMessage
 from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID
 from personalscraper.app.accounts.model import Account
-from personalscraper.app.notifications import wiring
+from personalscraper.app.notifications import push_events, wiring
 from personalscraper.app.store.store import build_app_store
 from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.conf.models.config import Config
@@ -104,6 +104,9 @@ def _opened(breaker: str = "tmdb") -> CircuitBreakerOpened:
 def _process(config: Config, *events: Event) -> None:
     """Live one short process: a bus, its relay, the events, the close.
 
+    Each event finds the push of the one before settled, as a breaker's second trip does a cooldown later: a trip
+    that lands while the first push is still leaving is the same outage, and asks nothing.
+
     Args:
         config: The environment's configuration.
         *events: What the process's bus carries.
@@ -112,6 +115,9 @@ def _process(config: Config, *events: Event) -> None:
     relay = wiring.attach_push_relay(config, SimpleNamespace(fcm_service_account_file=""), bus)  # type: ignore[arg-type]
     for event in events:
         bus.emit(event)
+        listening = push_events._LISTENING[bus]()
+        assert listening is not None
+        listening._executor.submit(lambda: None).result(timeout=10)
     relay.close()
 
 
