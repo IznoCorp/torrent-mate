@@ -1255,10 +1255,18 @@ def _specials_unparted(
     """
     if spec.media_type == "movie" or dispatcher.dry_run:
         return False
-    from personalscraper.dispatch.specials import part_doubtful_specials  # noqa: PLC0415 — it imports this module
+    from personalscraper.dispatch.specials import SpecialNotRenamed, part_doubtful_specials  # noqa: PLC0415 — it imports this module
 
     try:
         part_doubtful_specials(src, dest, leave, PATTERNS)
+    except SpecialNotRenamed as exc:
+        log.warning("dispatch.special_not_renamed", item=src.name, error=str(exc))
+        result.action = "skipped"
+        result.reason = f"Not filed: {exc.file} could not take a name of its own ({exc.cause})"
+        result.step_reason = StepReason(
+            StepReasonCode.DISPATCH_SPECIAL_NOT_RENAMED, {"name": src.name, "file": exc.file}
+        )
+        return True
     except OSError as exc:
         log.warning("dispatch.specials_not_parted", item=src.name, error=str(exc))
         result.action = "skipped"

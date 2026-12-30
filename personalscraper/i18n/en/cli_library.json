@@ -344,13 +344,17 @@
   "name_subtitles": {
     "command_help": "Give the library's subtitles the names Plex reads: beside their video, with their language.\n\nA subtitle left in its Subs/ folder is attached to nothing, and a name with no language shows as « Unknown ». No video is touched, nothing is replaced. Dry run unless ``--apply``.",
     "apply_help": "Give the names (default: dry run).",
+    "silent_line": "{{file}} → {{name}} (its language could not be read)",
     "kept_line": "{{file}} keeps its name: {{reason}}",
     "kept": {
       "seeded": "a torrent still to be shared uses it",
       "seeding_unknown": "whether a torrent still uses it cannot be told",
       "busy": "another operation is under way on this title, run it again afterwards",
-      "refused": "the name could not be changed"
+      "refused": "the name could not be changed",
+      "owner_unknown": "which video it goes with is unknown",
+      "language_unknown": "it is beside its video, but its language could not be read"
     },
+    "plex_untold": "{{name}}: Plex could not be told, it will show these names at its next scan",
     "summary_dry_run": "Dry run: {{subtitles}} subtitle(s) to name, {{media}} titles read. Add --apply to name them.",
     "summary_applied": "{{subtitles}} subtitle(s) named, {{media}} titles read."
   },

@@ -15,9 +15,9 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from personalscraper.core.media_types import (
     EXTRAS_DIR_NAMES,
@@ -55,6 +55,7 @@ from personalscraper.scraper._film_subtitles import (
     say_subtitles,
     with_language,
 )
+from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper._subtitle_episodes import (
     after_episode,
     episodes_of_name,
@@ -63,10 +64,13 @@ from personalscraper.scraper._subtitle_episodes import (
     seasons_allowed,
 )
 
-if TYPE_CHECKING:
-    from personalscraper.scraper._shared import ScrapeResult
-
-__all__ = ["PlannedSubtitle", "attach_episode_subtitles", "attach_film_subtitles", "plan_filed_subtitles"]
+__all__ = [
+    "PlannedSubtitle",
+    "SubtitlePlan",
+    "attach_episode_subtitles",
+    "attach_film_subtitles",
+    "plan_filed_subtitles",
+]
 
 log = get_logger("scraper")
 
@@ -298,23 +302,42 @@ class PlannedSubtitle:
         files: Its files, where they are: one, or an index and its images.
         folder: The folder it would be in: its video's.
         stem: The name it would bear, without its extension.
+        silent: Its language could not be told: the name says none.
     """
 
     files: tuple[Path, ...]
     folder: Path
     stem: str
+    silent: bool = False
+
+
+@dataclass
+class SubtitlePlan:
+    """What is read of a filed medium's subtitles, none of them touched.
+
+    Attributes:
+        planned: Those with a name to take.
+        left: Those whose video is not known for sure, by path below the medium's folder.
+        silent: Those beside their video whose language could not be told, likewise: their name stays.
+        unread: The folders that could not be listed, likewise.
+    """
+
+    planned: list[PlannedSubtitle] = field(default_factory=list)
+    left: list[str] = field(default_factory=list)
+    silent: list[str] = field(default_factory=list)
+    unread: list[str] = field(default_factory=list)
 
 
 class _Attaching:
     """Brings subtitles beside their videos, and gathers what is to be said of them."""
 
-    def __init__(self, root: Path, result: ScrapeResult, *, plan: list[PlannedSubtitle] | None = None) -> None:
+    def __init__(self, root: Path, result: ScrapeResult, *, plan: SubtitlePlan | None = None) -> None:
         """Start with nothing moved.
 
         Args:
             root: The medium's folder.
             result: The scrape's result, given the reasons.
-            plan: Receives what would be moved: nothing is, then.
+            plan: Receives all that is found, in place of *result*: nothing is moved, then.
         """
         self._root = root
         self._result = result
@@ -323,6 +346,14 @@ class _Attaching:
         self._unknown: list[str] = []
         self._taken: dict[Path, set[str]] = {}
         self.moved = False
+
+    def leave_unread(self, folder: str) -> None:
+        """Say a folder that could not be listed: what it holds stays.
+
+        Args:
+            folder: Its path below the medium's folder.
+        """
+        (self._left if self._plan is None else self._plan.unread).append(folder)
 
     def leave(self, said: str) -> None:
         """Keep a subtitle where it is, and say so.
@@ -358,11 +389,14 @@ class _Attaching:
             name = marks.stem(video.stem, number)
             if self._plan is not None:
                 taken.add(_key(name))
-                self._plan.append(PlannedSubtitle(tuple(group.files), video.parent, name))
+                self._plan.planned.append(PlannedSubtitle(tuple(group.files), video.parent, name, silent=not known))
                 return
             moved = _move_together(group.files, video.parent, name)
         except OSError as exc:
             log.warning("subtitle_not_attached", source=group.said, dest=name, error=str(exc))
+            if self._plan is not None:
+                self.leave_unread(os.path.relpath(exc.filename or video.parent, self._root))
+                return
             say_not_renamed(self._result, group.files[0].name, exc)
             return
         taken.add(_key(name))
@@ -372,7 +406,10 @@ class _Attaching:
         remove_emptied(self._root, group.folder)
 
     def say(self) -> None:
-        """Give the result what was left, and what has no language."""
+        """Give the result, or the plan, what was left, and what has no language."""
+        if self._plan is not None:
+            self._plan.left, self._plan.silent = sorted(self._left), sorted(self._unknown)
+            return
         say_subtitles(self._result, left=self._left, unknown=self._unknown)
 
     def _names_of(self, folder: Path) -> set[str]:
@@ -639,7 +676,7 @@ def _episode_of(group: _Group, episodes: _Episodes, formers: dict[tuple[int, int
 
 
 def attach_episode_subtitles(
-    show_dir: Path, result: ScrapeResult, *, found: Iterable[Path], plan: list[PlannedSubtitle] | None = None
+    show_dir: Path, result: ScrapeResult, *, found: Iterable[Path], plan: SubtitlePlan | None = None
 ) -> bool:
     """Bring each subtitle of a staged show beside its episode, under the name Plex reads.
 
@@ -651,7 +688,7 @@ def attach_episode_subtitles(
         show_dir: The show's folder.
         result: The scrape's result, given what is to be said.
         found: The videos as this scrape found them.
-        plan: Receives what would be moved: nothing is, then.
+        plan: Receives all that is found, in place of *result*: nothing is moved, then.
 
     Returns:
         Whether a subtitle was moved.
@@ -663,7 +700,7 @@ def attach_episode_subtitles(
     formers = {one: video.stem for video in found for one in covered_episodes(video.name) or ()}
     attaching = _Attaching(show_dir, result, plan=plan)
     for folder in tree.unread:
-        attaching.leave(folder)
+        attaching.leave_unread(folder)
     # Those beside their video first: they keep the first names.
     for group in sorted(tree.groups, key=lambda one: episodes.beside(one) is None):
         if (video := episodes.beside(group)) is not None:
@@ -672,6 +709,9 @@ def attach_episode_subtitles(
                 attaching.attach(group, video, _plain_marks(suffix))
             continue
         if episodes.beside_unplaced(group):
+            # In the staging it waits with its video; in the library, nothing will come to place either.
+            if plan is not None and not _says_its_language(group, tree.videos):
+                attaching.leave(group.said)
             continue
         if (told := _episode_of(group, episodes, formers)) is None:
             attaching.leave(group.said)
@@ -681,7 +721,24 @@ def attach_episode_subtitles(
     return attaching.moved
 
 
-def plan_filed_subtitles(media_dir: Path, result: ScrapeResult, *, is_show: bool) -> list[PlannedSubtitle]:
+def _says_its_language(group: _Group, videos: Iterable[Path]) -> bool:
+    """Whether a subtitle is named after a video beside it, with its language: Plex reads it as it is.
+
+    Args:
+        group: The subtitle.
+        videos: The medium's videos, by path below its folder.
+
+    Returns:
+        Whether it is.
+    """
+    return any(
+        _is_named(group.stem, video.stem) and _read_marks(_words(group.stem[len(video.stem) :]))[1].languages
+        for video in videos
+        if video.parent.parts == group.parts
+    )
+
+
+def plan_filed_subtitles(media_dir: Path, *, is_show: bool) -> SubtitlePlan:
     """The names a filed medium's subtitles would take for Plex to attach each, with its language. NOTHING IS TOUCHED.
 
     One filed before its release's folders were read is still in its ``Subs/``, or beside its video under a name that
@@ -690,36 +747,36 @@ def plan_filed_subtitles(media_dir: Path, result: ScrapeResult, *, is_show: bool
 
     Args:
         media_dir: The medium's folder in the library.
-        result: Given what is left as it is, and why.
         is_show: Whether it is a show.
 
     Returns:
-        The names proposed; none when the medium has nothing to gain.
+        The names proposed, and what is left as it is or could not be read; empty when the medium has nothing to gain.
     """
-    plan: list[PlannedSubtitle] = []
+    plan = SubtitlePlan()
+    nothing = ScrapeResult(media_path=media_dir, media_type="tvshow" if is_show else "movie")
     if is_show:
-        attach_episode_subtitles(media_dir, result, found=(), plan=plan)
+        attach_episode_subtitles(media_dir, nothing, found=(), plan=plan)
         return plan
     tree = _read_tree(media_dir)
-    if not tree.groups:
-        return plan
-    attaching = _Attaching(media_dir, result, plan=plan)
+    attaching = _Attaching(media_dir, nothing, plan=plan)
+    for folder in tree.unread:
+        attaching.leave_unread(folder)
     # Two videos: whose each subtitle is would be a guess.
     video = media_dir / tree.videos[0] if len(tree.videos) == 1 and not tree.unread else None
     title, year = parse_title_year(media_dir.name)
     film = None if video is None else _film_of(video, (video.stem, title), (year,))
     for group in tree.groups:
+        if _says_its_language(group, tree.videos):
+            continue
         if video is None or film is None:
             attaching.leave(group.said)
         elif group.folder == video.parent and _begins_by(group.stem, video.stem):
-            suffix = group.stem[len(video.stem) :]
-            if _is_named(group.stem, video.stem) and _read_marks(_words(suffix))[1].languages:
-                continue
-            if any(_YEAR.fullmatch(word) or _TECHNICAL.fullmatch(_fold(word)) for word in _words(suffix)):
+            suffix = _words(group.stem[len(video.stem) :])
+            if any(_YEAR.fullmatch(word) or _TECHNICAL.fullmatch(_fold(word)) for word in suffix):
                 # A release's name beside it: « Alien.Resurrection.1997.1080p » begins by « Alien » and is another film.
                 attaching.leave(group.said)
             else:
-                attaching.attach(group, video, _plain_marks(suffix))
+                attaching.attach(group, video, _plain_marks(group.stem[len(video.stem) :]))
         elif group.parts and _is_subtitles_folder(group.parts) and (marks := _film_marks(group, film)) is not None:
             attaching.attach(group, video, marks)
         else:

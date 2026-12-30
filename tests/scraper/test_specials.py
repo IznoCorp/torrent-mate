@@ -204,6 +204,21 @@ def test_a_special_s_sheet_keeps_the_name_it_was_released_under(scraper: Scraper
     assert released_as(again.media_path / "Saison 00" / "S00E01 - Unaired Pilot.mkv") == released
 
 
+def test_a_sheet_nobody_can_read_leaves_a_doubt_in_the_one_written_anew(scraper: Scraper, tmp_path: Path) -> None:
+    """Written anew without a word of it, the sheet read as one from before: the filing would have replaced on it."""
+    folder = tmp_path / "Sherlock (2010)"
+    folder.mkdir()
+    (folder / "Sherlock.S00E01.1080p.BluRay.x264-GRP.mkv").write_bytes(b"video")
+    (folder / "Sherlock.S01E01.mkv").write_bytes(b"video")
+    first, _ = _scrape(scraper, folder, by_hand=True)
+    special = first.media_path / "Saison 00" / "S00E01 - Unaired Pilot.mkv"
+    special.with_suffix(".nfo").write_text("<episodedetails><title>Unai")
+
+    again, _ = _scrape(scraper, first.media_path, by_hand=True)
+
+    assert released_as(again.media_path / "Saison 00" / special.name) == "S00E01.mkv"
+
+
 @pytest.mark.parametrize(
     ("released", "words"),
     [

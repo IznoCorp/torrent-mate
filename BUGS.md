@@ -50,6 +50,9 @@ Nothing is lost by it: it comes late, or shows nowhere.
   event sent by the retry after each try, with the medium's id and the kind, its line in `http_v1/event_rights.py` and one
   rule in `features/media/live.ts`.
 
+- A staged special scraped before its release's name was kept in its sheet still replaces the special of that title in
+  place, as it always did: nothing says what it was released as. A new scrape does not find the name again; only those
+  waiting in the staging at the update are concerned (2026-12-30).
 - A film a provider lists twice with another first day and another text is shown twice in the title search (« Les
   Misérables », 1992): nothing says for sure that the two are one (2026-12-30).
 - A fake of 450 to 600 MB of a film of an hour and a half in 1080p whose name states no codec passes when it is alone:

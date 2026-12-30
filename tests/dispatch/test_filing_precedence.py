@@ -1405,10 +1405,102 @@ def test_a_doubtful_special_that_cannot_be_renamed_is_not_filed(
 
     assert (result.action, result.step_reason and result.step_reason.code) == (
         "skipped",
-        StepReasonCode.DISPATCH_FOLDER_UNLISTED,
+        StepReasonCode.DISPATCH_SPECIAL_NOT_RENAMED,
     )
     assert _specials_in(in_place) == {f"{_BRIDE}.mkv": b"bride"}
     assert {str(one.relative_to(source)) for one in (source / _SPECIALS).iterdir()} == set(files)
+
+
+def _met(config: Config, disk: Path, tmp_path: Path, held: dict[str, bytes], staged: dict[str, bytes]) -> Path:
+    """File specials over a show that holds some.
+
+    Args:
+        config: The config.
+        disk: The disk.
+        tmp_path: The test's directory.
+        held: The files of the library's specials, by name.
+        staged: Those of the staging's.
+
+    Returns:
+        The show's library folder.
+    """
+    place = {f"{_SPECIALS}/{name}": content for name, content in held.items()}
+    in_place = _on_disk(config, disk, CID.TV_SHOWS, "Silo (2023)", {"tvshow.nfo": b"<tvshow/>", **place})
+    files = {f"{_SPECIALS}/{name}": content for name, content in staged.items()}
+    result = _dispatch(config, _folder(tmp_path / "staging", "Silo (2023)", files), CID.TV_SHOWS, None)
+    assert result.action == "merged", result.reason
+    return in_place
+
+
+@pytest.mark.parametrize("sheet", [b"<episodedetails><title>The Bri", b"", b"\x00\x01"], ids=["cut", "empty", "binary"])
+def test_a_special_whose_sheet_cannot_be_read_replaces_nothing(
+    config: Config, disk: Path, tmp_path: Path, sheet: bytes
+) -> None:
+    """Read as one that says nothing, the sheet let the merge write over the special in place."""
+    held = {f"{_BRIDE}.mkv": b"bride", f"{_BRIDE}.nfo": b"<episodedetails/>"}
+
+    in_place = _met(config, disk, tmp_path, held, {f"{_BRIDE}.mkv": b"staged", f"{_BRIDE}.nfo": sheet})
+
+    assert _specials_in(in_place) == {f"{_BRIDE}.mkv": b"bride", f"{_BRIDE} (2).mkv": b"staged"}
+
+
+@pytest.mark.parametrize(
+    "sheet",
+    [b"<episodedetails><tit", _released("Silo.S00E02.The.Making.Of.1080p.mkv"), _released("Silo.S00E02.1080p.mkv")],
+    ids=["unreadable", "another-title", "a-number-alone"],
+)
+def test_the_special_in_place_must_be_known_too(config: Config, disk: Path, tmp_path: Path, sheet: bytes) -> None:
+    """The staged release says the title both bear; what the one in place was released as does not."""
+    held = {f"{_BRIDE}.mkv": b"bride", f"{_BRIDE}.nfo": sheet}
+    staged = {f"{_BRIDE}.mkv": b"staged", f"{_BRIDE}.nfo": _released("Silo.S00E02.The.Bride.1080p.mkv")}
+
+    in_place = _met(config, disk, tmp_path, held, staged)
+
+    assert _specials_in(in_place) == {f"{_BRIDE}.mkv": b"bride", f"{_BRIDE} (2).mkv": b"staged"}
+
+
+def test_a_new_version_of_the_same_special_replaces_it(config: Config, disk: Path, tmp_path: Path) -> None:
+    """Two releases, one title in the same words: the last arrival replaces, whatever the provider's title is."""
+    coulisses = "S00E02 - Les coulisses"
+    held = {f"{coulisses}.mkv": b"old", f"{coulisses}.nfo": _released("Silo.S00E02.The.Making.Of.1080p.WEB-GRP.mkv")}
+    again = _released("Silo.S00E02.the.making.of.MULTi.2160p.WEB.H265-OTHER.mkv")
+
+    in_place = _met(config, disk, tmp_path, held, {f"{coulisses}.mkv": b"arrived", f"{coulisses}.nfo": again})
+
+    assert _specials_in(in_place) == {f"{coulisses}.mkv": b"arrived"}
+
+
+@pytest.mark.parametrize("released", ["Silo.S00E02.2160p.WEB-OTHER.mkv", "S00E02.mkv"], ids=["release", "number"])
+def test_two_releases_that_give_no_title_stay_a_doubt(
+    config: Config, disk: Path, tmp_path: Path, released: str
+) -> None:
+    """Neither says which special it is, even under one bare name « S00E02 »: both are kept."""
+    theirs = "S00E02.mkv" if released == "S00E02.mkv" else "Silo.S00E02.1080p.WEB-GRP.mkv"
+    held = {f"{_BRIDE}.mkv": b"bride", f"{_BRIDE}.nfo": _released(theirs)}
+
+    in_place = _met(config, disk, tmp_path, held, {f"{_BRIDE}.mkv": b"staged", f"{_BRIDE}.nfo": _released(released)})
+
+    assert _specials_in(in_place) == {f"{_BRIDE}.mkv": b"bride", f"{_BRIDE} (2).mkv": b"staged"}
+
+
+@pytest.mark.parametrize(
+    ("released", "taken", "filed_as"),
+    [
+        ("Silo.S00E02.The.Making.Of.1080p.mkv", "S00E02 - The Making Of.fr.srt", "S00E02 - The Bride (2)"),
+        ("Silo.S00E02.1080p.mkv", "S00E02 - The Bride (2).fr.srt", "S00E02 - The Bride (3)"),
+    ],
+)
+def test_a_name_taken_in_the_staging_does_not_hold_the_show(
+    config: Config, disk: Path, tmp_path: Path, released: str, taken: str, filed_as: str
+) -> None:
+    """A file left there held it at every pass, under the reason of a folder nobody could read: the next name serves."""
+    staged = {f"{_BRIDE}.mkv": b"staged", f"{_BRIDE}.fr.srt": b"text", f"{_BRIDE}.nfo": _released(released)}
+
+    in_place = _met(config, disk, tmp_path, {f"{_BRIDE}.mkv": b"bride"}, {**staged, taken: b"left there"})
+
+    assert _specials_in(in_place) == {f"{_BRIDE}.mkv": b"bride", f"{filed_as}.mkv": b"staged"}
+    assert (in_place / _SPECIALS / f"{filed_as}.fr.srt").read_bytes() == b"text"
+    assert (in_place / _SPECIALS / taken).read_bytes() == b"left there"
 
 
 def test_a_special_is_filed_where_its_show_s_folder_is_gone(config: Config, disk: Path, tmp_path: Path) -> None:

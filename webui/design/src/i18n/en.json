@@ -4470,6 +4470,7 @@
           "subtitles_named": "Subtitles named",
           "subtitles_to_name": "Subtitles to name",
           "subtitles_kept": "Subtitles that keep their name",
+          "plex_untold": "Titles Plex could not be told of",
           "subtitle_groups": "Titles concerned",
           "files_not_found": "Files not found, still counted as owned",
           "reprojected": "Follows recomputed",
@@ -6565,6 +6566,7 @@
       "dispatch": {
         "moved": "{{name}} → filed on {{disk}}",
         "special_kept": "{{name}}: {{file}} is kept beside {{filesSaid}} — the same special number, but nothing says they are the same one",
+        "special_not_renamed": "{{name}}: not filed, the special {{file}} could not be renamed; under that name it might replace another one",
         "merged": "{{name}} → merged on {{disk}}",
         "replaced": "{{name}} → replaced on {{disk}}",
         "no_category": "{{name}}: no category, nothing filed",

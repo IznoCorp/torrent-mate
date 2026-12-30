@@ -84,10 +84,14 @@ Show Name (Year)/
 - **The title must be its own.** The provider's title of a number, given to a release that names its show first, may be
   another special's. The sheet of such a special keeps the name it was released under (`<original_filename>`, season 0
   alone). At the filing (`part_doubtful_specials`, `dispatch/specials.py`), where the library holds the special of that
-  title, the staged one takes its place only when its release says that title too, or when both came from the same release.
-  Otherwise it is renamed first, with its sheet, its image and its subtitles, after its release's own words
-  (`S00E03 - The Making Of`) or, without any, after the title and a number (`S00E03 - The Bride (2)`): both stay, and
-  `special_kept` says so. One scraped before that name was kept is filed as before.
+  title, the staged one takes its place only when both are known to be the same: one release, two releases that give the same
+  words (a new version: the last arrival replaces), or, for one in place whose sheet does not keep its release, the
+  title said by the staged one's. A sheet that is there and cannot be read says nothing, so it is a doubt.
+  Otherwise the staged one is renamed first, with its sheet, its image and its subtitles, after its release's own words
+  (`S00E03 - The Making Of`) or, without any or with that name taken, after the title and the next free number
+  (`S00E03 - The Bride (2)`): both stay, and `special_kept` says so. A rename the disk refuses holds the show, and
+  `special_not_renamed` names the file. A staged special whose readable sheet does not keep that name (scraped before it
+  was written) is filed as before.
 - After a correction, a special takes the right show's title only when the sheet beside it proves that the application
   had given it the wrong show's (an id and that very title); otherwise it keeps its words.
 - Episode files follow the pattern: `S{nn}E{nn} - {Episode Title}.{ext}`.

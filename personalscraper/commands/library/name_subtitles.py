@@ -59,6 +59,8 @@ def library_name_subtitles(
     server = library_settings(config, settings)
     plex = PlexClient(server.plex_url, server.plex_token) if apply and server.plex_token else None
 
+    untold: list[str] = []
+
     def follow(folder: Path) -> None:
         """Have the index and Plex read a folder again: both know its subtitles by their former names.
 
@@ -67,7 +69,9 @@ def library_name_subtitles(
         """
         owe_written(config, [folder])
         if plex is not None:
-            log.info("library_name_subtitles_plex", path=str(folder), accepted=plex.changed(folder))
+            accepted = plex.changed(folder)
+            log.info("library_name_subtitles_plex", path=str(folder), accepted=accepted)
+            untold.extend([] if accepted else [folder.name])
 
     if apply:
         # As the application does at boot: a journal whose store cannot be brought up refuses each name below.
@@ -102,13 +106,17 @@ def library_name_subtitles(
         "media": [
             {
                 "folder": str(medium.folder),
-                "subtitles": [{"file": one.former, "name": one.name, "kept": one.kept} for one in medium.names],
+                "subtitles": [
+                    {"file": one.former, "name": one.name, "kept": one.kept, "silent": one.silent}
+                    for one in medium.names
+                ],
             }
             for medium in found.media
         ],
+        "plex_untold": untold,
         "unread": [{"entry": one.entry, "reason": one.reason} for one in found.unread],
     }
-    emit(payload, rich_renderer=lambda: _print(found, apply=apply, named=named))
+    emit(payload, rich_renderer=lambda: _print(found, apply=apply, named=named, untold=untold))
 
 
 def _lines(medium: MediumNames) -> list[str]:
@@ -121,7 +129,11 @@ def _lines(medium: MediumNames) -> list[str]:
         The sentences.
     """
     return [
-        f"{one.former} → {one.name}"
+        (
+            t("cli_library.name_subtitles.silent_line", file=one.former, name=one.name)
+            if one.silent
+            else f"{one.former} → {one.name}"
+        )
         if one.kept is None
         else t(
             "cli_library.name_subtitles.kept_line",
@@ -132,13 +144,14 @@ def _lines(medium: MediumNames) -> list[str]:
     ]
 
 
-def _print(found: SubtitleNames, *, apply: bool, named: int) -> None:
+def _print(found: SubtitleNames, *, apply: bool, named: int, untold: list[str]) -> None:
     """Print the names: as facts the interface words, or as a terminal's lines.
 
     Args:
         found: What the pass found.
         apply: Whether the names were given.
         named: How many were, or would be.
+        untold: The media Plex did not take the word of: it shows the former names until it looks again.
     """
     if for_interface():
         print_payload(
@@ -147,6 +160,7 @@ def _print(found: SubtitleNames, *, apply: bool, named: int) -> None:
                 "subtitles_named" if apply else "subtitles_to_name": named,
                 "subtitles_kept": found.count(kept=True),
                 "subtitle_groups": [{"title": one.folder.name, "notes": _lines(one)} for one in found.media],
+                **({"plex_untold": untold} if untold else {}),
             }
         )
     else:
@@ -159,4 +173,6 @@ def _print(found: SubtitleNames, *, apply: bool, named: int) -> None:
             if apply
             else t("cli_library.name_subtitles.summary_dry_run", subtitles=named, media=found.looked_at)
         )
+        for one in untold:
+            typer.echo(t("cli_library.name_subtitles.plex_untold", name=one))
     echo_unread(found.unread)

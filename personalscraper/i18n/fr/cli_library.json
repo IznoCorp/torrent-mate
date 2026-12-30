@@ -344,13 +344,17 @@
   "name_subtitles": {
     "command_help": "Donne aux sous-titres de la médiathèque le nom que Plex lit : à côté de leur vidéo, avec leur langue.\n\nUn sous-titre resté dans son dossier Subs/ n'est rattaché à rien, et un nom sans langue s'affiche « Inconnu ». Aucune vidéo n'est touchée, rien n'est remplacé. Essai à blanc sauf avec ``--apply``.",
     "apply_help": "Donner les noms (par défaut : essai à blanc).",
+    "silent_line": "{{file}} → {{name}} (sa langue n'a pas pu être lue)",
     "kept_line": "{{file}} garde son nom : {{reason}}",
     "kept": {
       "seeded": "un torrent encore à partager l'utilise",
       "seeding_unknown": "impossible de savoir si un torrent l'utilise encore",
       "busy": "une autre opération est en cours sur ce média, à relancer ensuite",
-      "refused": "le changement de nom n'a pas pu se faire"
+      "refused": "le changement de nom n'a pas pu se faire",
+      "owner_unknown": "on ne sait pas à quelle vidéo il va",
+      "language_unknown": "il est à côté de sa vidéo, mais sa langue n'a pas pu être lue"
     },
+    "plex_untold": "{{name}} : Plex n'a pas pu être prévenu, il montrera ces noms à sa prochaine analyse",
     "summary_dry_run": "Essai à blanc : {{subtitles}} sous-titre(s) à nommer, {{media}} médias lus. Ajoutez --apply pour les nommer.",
     "summary_applied": "{{subtitles}} sous-titre(s) nommé(s), {{media}} médias lus."
   },

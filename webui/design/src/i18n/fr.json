@@ -4470,6 +4470,7 @@
           "subtitles_named": "Sous-titres nommés",
           "subtitles_to_name": "Sous-titres à nommer",
           "subtitles_kept": "Sous-titres qui gardent leur nom",
+          "plex_untold": "Médias dont Plex n'a pas pu être prévenu",
           "subtitle_groups": "Médias concernés",
           "files_not_found": "Fichiers introuvables, encore comptés comme possédés",
           "reprojected": "Suivis recalculés",
@@ -6565,6 +6566,7 @@
       "dispatch": {
         "moved": "{{name}} → rangé sur {{disk}}",
         "special_kept": "{{name}} : {{file}} est gardé à côté de {{filesSaid}} — le même numéro d'épisode spécial, mais rien ne dit que c'est le même",
+        "special_not_renamed": "{{name}} : pas rangé, l'épisode spécial {{file}} n'a pas pu être renommé ; sous ce nom, il en remplacerait peut-être un autre",
         "merged": "{{name}} → fusionné sur {{disk}}",
         "replaced": "{{name}} → remplacé sur {{disk}}",
         "no_category": "{{name}} : aucune catégorie, rien rangé",
