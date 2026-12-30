@@ -304,7 +304,7 @@ class FollowEnding:
             return
         self._say(tunnel, StepReasonCode.FOLLOW_FILM_ENDED, film)
         log.info("tunnel.film_follow_ended", tunnel_id=event.tunnel_id, followed_id=film.id)
-        bus.emit(FilmAcquired(media_ref=film.media_ref, title=film.title, followed_id=film.id))
+        bus.emit(FilmAcquired(media_ref=film.media_ref, title=film.shown_title, followed_id=film.id))
 
     def _say(self, tunnel: Tunnel, code: StepReasonCode, followed: FollowedSeries) -> None:
         """Keep, for the journey's line in the history, that it ended a follow.

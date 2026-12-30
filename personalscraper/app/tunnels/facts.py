@@ -377,8 +377,7 @@ class AcquireFacts:
             searches: The follows a search under way names, with the instant their rows are searched since.
 
         Returns:
-            The acquisition; a row whose follow holds no title (a follow settled by migration 038) or cannot be read
-            is titled by its key and asked by the owner.
+            The acquisition; a row whose follow cannot be read is titled by its key and asked by the owner.
         """
         assert item.id is not None  # read from the store
         follow = store.follow.get(item.followed_id)
@@ -387,7 +386,7 @@ class AcquireFacts:
         provenance = store.provenance.by_hash(item.grabbed_hash) if item.grabbed_hash is not None else None
         card = store.follow.card(item.followed_id)
         awaited = followed_film_awaited(follow, card, self._today()) if item.kind == "movie" else None
-        title = (follow.title if follow is not None else "") or key
+        title = follow.shown_title if follow is not None else key
         poster = card.poster_url if card is not None else None
         if self._titles is not None:
             book = self._titles.book()

@@ -79,17 +79,20 @@ class _World:
         self.pairs = PairsRead(self.tunnels, lambda: (), corrected=self.corrected)
         self.obligation = 0
 
-    def grab(self, *, kind: str = "movie", filed_as: str = "tmdb:603", journey: bool = True) -> None:
+    def grab(
+        self, *, kind: str = "movie", filed_as: str = "tmdb:603", journey: bool = True, title: str = "Autumn Quarry"
+    ) -> None:
         """Grab the torrent for a follow with a poster, and file it.
 
         Args:
             kind: ``"movie"``, or a show's ``"season"``.
             filed_as: What its journey identified.
             journey: Whether it has one.
+            title: The title its follow holds.
         """
         film = kind == "movie"
         followed = self.stores.follow(
-            "Autumn Quarry", ref=_ASKED, kind="movie" if film else "show", poster="https://image/asked.jpg"
+            title, ref=_ASKED, kind="movie" if film else "show", poster="https://image/asked.jpg"
         )
         season = None if film else 2
         self.stores.grabbed(HASH_A, followed, kind=kind, season=season, episode=None, ref=_ASKED)
@@ -275,6 +278,14 @@ def test_the_card_draws_the_poster_its_folder_holds(world: _World, kind: str, me
     say_library_titles(OneTitle(_Index(603, poster=True), kept_s=0))  # type: ignore[arg-type]
 
     assert world.card().poster == f"/api/v1/media/tmdb/603/poster?kind={medium}"
+
+
+def test_what_a_follow_with_no_title_asked_for_is_named_by_its_id(world: _World) -> None:
+    """The card said nothing of the film first asked for, as if the one held had been."""
+    world.grab(title="")
+    world.correct()
+
+    assert (world.card().title, world.card().asked_for) == ("Winter Harbour", _ASKED.name)
 
 
 def test_a_correction_into_the_medium_asked_for_says_nothing_else_was(world: _World) -> None:

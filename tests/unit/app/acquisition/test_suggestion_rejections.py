@@ -339,6 +339,17 @@ class TestTheReasonsTitles:
 
         assert card.reason_titles == ("Silo",)
 
+    def test_a_followed_seed_with_no_title_is_named_by_its_id(
+        self, app_store: AppStore, acquire: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """An old follow holds no title: the reason still says which one it is."""
+        _follow(acquire, "", MediaRef(tvdb_id=81189), asked_by=_MINE)
+        acquire.suggestions.replace_deck([_row("1", "similar_to_followed", "tvdb:81189")])
+
+        (card,) = _service(tmp_path, app_store).read(_actor(), None).items
+
+        assert card.reason_titles == ("tvdb:81189",)
+
     def test_an_owned_seed_is_named_by_the_librarys_title_read_once(
         self, app_store: AppStore, acquire: ConcreteAcquireStore, tmp_path: Path
     ) -> None:

@@ -305,6 +305,15 @@ def test_detect_movie_follow_owned_closes_and_unfollows() -> None:
     assert emitted.followed_id == 7
 
 
+def test_a_film_with_no_title_leaves_the_follows_named_by_its_id() -> None:
+    """The notice « acquired » named nothing for an old follow; ``--series`` finds it by the name shown."""
+    app_context, _store, bus = _make_ctx([replace(_movie_fs(), title="")], owned=True)
+
+    _run_detect(app_context, [], series_filter="tmdb:1184918")
+
+    assert bus.emit.call_args[0][0].title == "tmdb:1184918"
+
+
 def test_detect_movie_follow_skipped_on_duplicate() -> None:
     """A movie follow with a live wanted row is not re-enqueued (skipped-dup)."""
     existing = WantedItem(

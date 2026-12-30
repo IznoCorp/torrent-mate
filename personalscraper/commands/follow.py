@@ -114,10 +114,10 @@ def follow_add(
                 # Reactivate (refollow after remove, or a request / removed row made a follow).
                 assert existing.id is not None
                 store.follow.refollow(existing.id)
-                app_context.event_bus.emit(SeriesFollowed(media_ref=media_ref, title=existing.title))
+                app_context.event_bus.emit(SeriesFollowed(media_ref=media_ref, title=existing.shown_title))
                 line = t("cli_acquisition.follow.series_line", title=existing.shown_title, id=str(existing.id))
                 console.print("[green]" + t("cli_acquisition.follow.add.refollowing") + "[/green] " + line)
-                log.info("cli.follow.refollowed", tvdb_id=tvdb_id, title=existing.title)
+                log.info("cli.follow.refollowed", tvdb_id=tvdb_id, title=existing.shown_title)
                 return
 
             # New follow.
@@ -243,7 +243,7 @@ def follow_remove(
             app_context.event_bus.emit(SeriesUnfollowed(media_ref=series.media_ref))
             line = t("cli_acquisition.follow.series_line", title=series.shown_title, id=str(series.id))
             console.print("[green]" + t("cli_acquisition.follow.remove.unfollowed") + "[/green] " + line)
-            log.info("cli.follow.removed", series_id=series.id, title=series.title)
+            log.info("cli.follow.removed", series_id=series.id, title=series.shown_title)
         finally:
             if redis_publisher is not None:
                 redis_publisher.close()

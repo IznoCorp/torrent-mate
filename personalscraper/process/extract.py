@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from personalscraper.brought_files import BroughtFiles
+from personalscraper.brought_files import LEFT_OUT_EXTENSIONS, NOTABLE_BYTES, BroughtFiles
 from personalscraper.core.clips import films_among, read_videos
 from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.media_types import (
@@ -54,6 +54,7 @@ from personalscraper.models import StepReport
 from personalscraper.naming_patterns import is_merge_landing, merge_landings_in
 from personalscraper.process._journal import JournalUnreachable, journaled
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode, staging_relative
+from personalscraper.text_utils import JUNK_FILE_NAMES
 
 log = get_logger("process.extract")
 
@@ -460,14 +461,15 @@ def _medium_of(path: Path, category_dir: Path, holds_media: bool) -> Path:
     return category_dir / path.relative_to(category_dir).parts[0] if holds_media else category_dir
 
 
-def _find_rar_entrypoints(category_dir: Path, *, holds_media: bool = True) -> list[Path]:
+def _find_rar_entrypoints(category_dir: Path, *, holds_media: bool = True, medium: Path | None = None) -> list[Path]:
     """Find first-volume ``.rar`` files under a category directory (recursive).
 
-    One named as a sample is a sample's, but for the one a medium holds alone (:func:`_holds_nothing_else`).
+    One named as a sample is a sample's, but for the one that is the release (:func:`_is_the_release`).
 
     Args:
         category_dir: Movies or TV-shows staging directory.
         holds_media: ``category_dir`` is a category; False for one medium's folder, or one inside it.
+        medium: The medium's folder, when ``category_dir`` is one inside it.
 
     Returns:
         Sorted list of entry-volume ``.rar`` paths (deterministic order).
@@ -476,47 +478,117 @@ def _find_rar_entrypoints(category_dir: Path, *, holds_media: bool = True) -> li
     for f in category_dir.rglob("*.rar"):
         if not f.is_file() or not _is_first_volume(f.name):
             continue
-        medium = _medium_of(f, category_dir, holds_media)
-        if not is_sample_path(medium, f) or _holds_nothing_else(medium, f):
+        searched = _medium_of(f, category_dir, holds_media)
+        if not is_sample_path(searched, f) or _is_the_release(medium or searched, f):
             found.append(f)
     return sorted(found)
 
 
-def _holds_nothing_else(medium: Path, archive: Path) -> bool:
-    """Say whether an archive named as a sample is all its medium holds: it is then the release itself.
+def _is_the_release(medium: Path, archive: Path) -> bool:
+    """Say whether an archive named as a sample is the release itself, which nothing else in its medium can be.
 
-    BESIDE A VIDEO OR ANOTHER ARCHIVE it is the sample its name says, and stays packed; so does one in a ``Sample/``
-    folder.
+    BESIDE ANYTHING THAT MAY BE THE FILM, OR THAT NOBODY KNOWS, it is the sample its name says, and stays packed: its
+    video would otherwise be filed over the library's own. So does one in a ``Sample/`` folder.
 
     Args:
         medium: The medium's folder.
         archive: The archive's first volume.
 
     Returns:
-        True when no video, and no archive but its own volumes, is anywhere in the folder; False when the folder
-        cannot be read whole.
+        True when every other file of the folder is one of its volumes, of a kind known to be no film
+        (:func:`_is_no_film`), or proven to have come out of it by a run cut short (:func:`_came_out_of`); False when
+        the folder cannot be read whole.
     """
     if any(part.casefold() in SAMPLE_DIR_NAMES for part in archive.relative_to(medium).parts[:-1]):
         return False
-    base = _archive_set_base(archive.name)
     others: list[Path] = []
 
     def _unread(error: OSError) -> None:
         raise error
 
     try:
-        for folder, _folders, names in os.walk(medium, onerror=_unread):
-            others += [Path(folder) / name for name in names]
+        for root, folders, names in os.walk(medium, onerror=_unread):
+            # What a linked folder holds is not walked, and is unknown.
+            if any(Path(root, name).is_symlink() for name in folders):
+                return False
+            others += [Path(root, name) for name in names]
+        unexplained = [one for one in others if not _is_a_volume_of(archive, one) and not _is_no_film(one)]
     except OSError:
         return False
-    return not any(
-        other.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
-        or (
-            is_archive_filename(other.name)
-            and not (other.parent == archive.parent and _archive_set_base(other.name) == base)
+    return not unexplained or _came_out_of(archive, unexplained)
+
+
+#: The kinds that stand beside a film and are never one. Closed: a kind not listed may be the film.
+_NO_FILM: Final = LEFT_OUT_EXTENSIONS | SUBTITLE_EXTENSIONS
+
+
+def _is_no_film(path: Path) -> bool:
+    """Whether a file is known to be no film: a small plain one, of a listed kind or left by the system.
+
+    Args:
+        path: The file.
+
+    Returns:
+        Whether it is; False for any other kind, a big file, or a link.
+
+    Raises:
+        OSError: Its size cannot be read.
+    """
+    listed = path.suffix.lstrip(".").lower() in _NO_FILM or path.name in JUNK_FILE_NAMES or path.name.startswith("._")
+    return listed and not path.is_symlink() and path.is_file() and path.stat().st_size < NOTABLE_BYTES
+
+
+def _is_a_volume_of(archive: Path, path: Path) -> bool:
+    """Whether a file is, by its name and its place, a volume of a set: « sample.zip » is none of « sample.rar ».
+
+    Args:
+        archive: The set's first volume.
+        path: The file.
+
+    Returns:
+        Whether it is.
+    """
+    numbered = r"\.part\d+\.rar" if _PART_RAR_RE.search(archive.name) else r"\.(?:rar|[r-z]\d{2,3})"
+    name = re.compile(re.escape(_archive_set_base(archive.name)) + numbered, re.IGNORECASE)
+    return path.parent == archive.parent and name.fullmatch(path.name) is not None
+
+
+def _came_out_of(archive: Path, files: Collection[Path]) -> bool:
+    """Say whether files are what an earlier run brought out of an archive, by the archive's own list.
+
+    A file put down is proven by its size and its checksum. One of a set that gives no CRC32 is only supposed here, at
+    its place and with its size: the extraction then compares it byte for byte, and refuses the set when it differs.
+    One in the hidden landing of this very set may be half-written: it stands where the archive lists it, no longer.
+
+    Args:
+        archive: The archive's first volume.
+        files: The files to account for.
+
+    Returns:
+        True when each is. An archive that cannot be read accounts for its landing alone: the extraction refuses it
+        in turn, touching nothing, and says why.
+    """
+    release_dir = archive.parent
+    try:
+        landings = _landings(release_dir, _archive_set_base(archive.name))
+        landed = {one: landing for one in files for landing in landings if landing in one.parents}
+        try:
+            listed = _opened(archive)[1]
+        except Exception as exc:  # noqa: BLE001 — rarfile raises of every kind; what is not proven stays packed
+            log.info("process_sample_archive_unread", archive=archive.name, error=f"{type(exc).__name__}: {exc}")
+            return len(landed) == len(files)
+        return all(
+            any(
+                (landed[one] / member.path == one and not one.is_symlink() and one.stat().st_size <= member.size)
+                if one in landed
+                else _is_the_member(one, member)
+                or (member.crc is None and release_dir / member.path == one and _has_its_size(one, member))
+                for member in listed
+            )
+            for one in files
         )
-        for other in others
-    )
+    except OSError:
+        return False
 
 
 def _archive_set_base(name: str) -> str:
@@ -773,8 +845,9 @@ def extract_release_archives(
             report.reasons.append(StepReason(StepReasonCode.CLEAN_WOULD_EXTRACT, {"name": entry.name}))
             continue
 
+        medium = _medium_of(entry, category_dir, holds_media)
         try:
-            done = _bring_out(entry, _medium_of(entry, category_dir, holds_media), journal, brought)
+            done = _bring_out(entry, medium, journal, brought)
         except Exception as exc:  # rarfile.Error subclasses + OSError + symlink + a taken name (fail-soft)
             log.warning(
                 "process_extract_failed",
@@ -815,7 +888,8 @@ def extract_release_archives(
             continue
 
         _remove_extracted_set(done.volumes, _archive_set_base(entry.name), release_dir, journal)
-        entries += [one for one in _find_rar_entrypoints(release_dir, holds_media=False) if one not in entries]
+        found = _find_rar_entrypoints(release_dir, holds_media=False, medium=medium)
+        entries += [one for one in found if one not in entries]
         log.info("process_extract_done", archive=entry.name, directory=release_dir.name)
         report.success_count += 1
         report.reasons.append(StepReason(StepReasonCode.CLEAN_EXTRACTED, {"name": entry.name}))

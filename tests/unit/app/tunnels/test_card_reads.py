@@ -1343,6 +1343,25 @@ def test_a_tunnel_ended_standing_on_clean_was_left_before_its_identification(
     assert (found[LadderRung.SORTED].state, found[LadderRung.SORTED].at) == (StageState.DONE, 120)
 
 
+@pytest.mark.parametrize("stopped", [Rung.CLEANUP, Rung.ENFORCE])
+def test_a_tunnel_ended_standing_on_a_later_step_of_the_sort_does_not_read_sorted_done(
+    reads: CardReads, repository: TunnelRepository, stopped: Rung
+) -> None:
+    """« trié » spans several steps: the sort passing is not enough when the journey ended on a later one (row 603)."""
+    tunnel = _tunnel("t-tidying", rungs=[])
+    order = list(Rung)
+    for at, step in enumerate(order[: order.index(stopped) + 1]):
+        tunnel.advance(step, 100 + at)
+    tunnel.block(BlockReason.STEP_ERROR, {}, 130)
+    tunnel.done(150)
+    repository.save(tunnel)
+
+    found = _ended_journey(reads, tunnel)
+
+    assert found[LadderRung.IDENTIFIED].state is StageState.DONE
+    assert (found[LadderRung.SORTED].state, found[LadderRung.SORTED].at) == (StageState.ASIDE, 150)
+
+
 def test_a_filed_tunnel_ended_on_its_scrape_keeps_its_filing_done(
     reads: CardReads, repository: TunnelRepository
 ) -> None:

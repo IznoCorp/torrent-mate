@@ -257,9 +257,30 @@ class TestFindRarEntrypoints:
         rel = tmp_path / "Movie (2026)"
         _write(rel / "sample.rar", b"x")
         _write(rel / "sample.r00", b"x")
-        _write(rel / "movie.nfo", b"x")
+        for nothing in (
+            "movie.nfo",
+            "sample.sfv",
+            "read.txt",
+            "cover.jpg",
+            "Subs/movie.srt",
+            ".DS_Store",
+            "._movie.nfo",
+        ):
+            _write(rel / nothing, b"x")
 
         assert [entry.name for entry in _find_rar_entrypoints(tmp_path)] == ["sample.rar"]
+
+    def test_a_big_or_a_linked_file_beside_it_may_be_the_film(self, tmp_path: Path) -> None:
+        """A kind that is never a film says it of a small file alone; what a linked folder holds is unknown."""
+        big = tmp_path / "Big (2026)"
+        _write(big / "sample.rar", b"x")
+        with (big / "movie.txt").open("wb") as file:
+            file.truncate(33 * 1024 * 1024)
+        linked = tmp_path / "Linked (2026)"
+        _write(linked / "sample.rar", b"x")
+        (linked / "disc").symlink_to(tmp_path)
+
+        assert _find_rar_entrypoints(tmp_path) == []
 
     @pytest.mark.parametrize(
         ("archive", "beside"),
@@ -268,16 +289,23 @@ class TestFindRarEntrypoints:
             ("sample.rar", "CD1/movie.avi"),
             ("sample.rar", "release.rar"),
             ("sample.rar", "movie.zip"),
+            ("sample.rar", "sample.zip"),
+            ("film-sample.rar", "film.iso"),
+            ("film-sample.rar", "film.img"),
+            ("film-sample.rar", "film.mkv.001"),
+            ("film-sample.rar", "VIDEO_TS/VIDEO_TS.IFO"),
+            ("film-sample.rar", "film.bin"),
+            ("film-sample.rar", "film"),
             ("sample.rar", "Sample/clip.mkv"),
             ("Sample/x.rar", "movie.nfo"),
             ("Proof/x-sample.rar", "movie.nfo"),
         ],
     )
     def test_a_real_sample_stays_packed(self, tmp_path: Path, archive: str, beside: str) -> None:
-        """Beside a video or another archive, or in a sample's folder, the archive is the sample its name says.
+        """Beside anything that may be the film, or in a sample's folder, the archive is the sample its name says.
 
         Design: docs/reference/pipeline-internals.md#an-archive-named-as-a-sample
-        Contract: A sample beside a video or in its own folder is never extracted.
+        Contract: A sample beside any file not known to be no film, or in its own folder, is never extracted.
         """
         rel = tmp_path / "Movie (2026)"
         _write(rel / archive, b"x")
