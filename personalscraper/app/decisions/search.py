@@ -25,7 +25,6 @@ from typing import TYPE_CHECKING, cast
 from personalscraper.logger import get_logger
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.search_ranking import TvProvidersFailed, gather_tv_candidates, rank_search_results
-from personalscraper.text_utils import media_processor
 
 if TYPE_CHECKING:
     from personalscraper.acquire.catalogue import ProviderLookup
@@ -142,30 +141,15 @@ def _process_clients(providers: ProviderLookup) -> tuple[TMDBClient, TVDBClient]
     return cast("TMDBClient", tmdb_client), cast("TVDBClient", tvdb_client)
 
 
-def _named_of_year(row: SearchResult, title: str, year: int) -> bool:
-    """Whether a result is called as asked, and is of the year asked or of the one beside it.
-
-    Args:
-        row: The result.
-        title: The title asked.
-        year: The year asked.
-
-    Returns:
-        Whether it is.
-    """
-    asked = media_processor(title)
-    names = (row.title, row.original_title, *row.aliases)
-    return row.year is not None and abs(row.year - year) <= 1 and any(media_processor(n) == asked for n in names if n)
-
-
 def _with_other_years(
     title: str, year: int | None, ask: Callable[[int | None], list[SearchResult]]
 ) -> list[SearchResult]:
-    """Search a title of a year, then of any year when none of that year is called so.
+    """Search a title of a year, and of any year too.
 
     THE YEAR COMES FROM A FOLDER'S NAME, which may be wrong, and the providers keep to it: « City Hunter (1985) », a
-    show of 1987, was offered nothing. Its year is shown on each candidate, the others' ranked below, and a person
-    chooses.
+    show of 1987, was offered nothing. A medium called as asked, of that very year, says no more: a folder filed as the
+    wrong « Aftersun » bears the year of the wrong one, and that of 2024 was not offered. Its year is shown on each
+    candidate, the others' ranked below, and a person chooses.
 
     Args:
         title: The title.
@@ -179,7 +163,7 @@ def _with_other_years(
         ProviderSearchError: The providers did not answer, and nothing was found before.
     """
     rows = ask(year)
-    if year is None or any(_named_of_year(row, title, year) for row in rows):
+    if year is None:
         return rows
     try:
         every = ask(None)
@@ -216,8 +200,7 @@ def search_candidates(
         media_kind: ``'movie'`` or ``'tvshow'``.
         title: Search title (the operator-editable guess, not necessarily the
             folder-derived one).
-        year: Optional release/first-air year to disambiguate: when nothing of that year bears the
-            title, the other years' are offered too, ranked below.
+        year: Optional release/first-air year to disambiguate: the other years' are offered too, ranked below.
         raise_when_all_fail: When ``True``, a show search that finds nothing while a TV provider did
             not answer is a :class:`ProviderSearchError` instead of an empty list (v1's binding,
             :func:`v1_candidate_search`); ``False`` keeps v0's degrade-to-empty.
