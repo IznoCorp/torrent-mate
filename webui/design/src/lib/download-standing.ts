@@ -1,6 +1,6 @@
 // Where a download under way stands: the words, said once.
 //
-// THE SERVER SERVES FACTS (`DownloadStanding` in the contract), read at each cycle of the watcher; the card in « En
+// THE SERVER SERVES FACTS (`DownloadStanding` in the contract), read every ten seconds while one is under way; the card in « En
 // cours » and the journey sheet read their words from here.
 //
 // WHAT IS SAID IS WHAT WAS READ: « retiré » only once the server says so, and while the torrent client is silent, the

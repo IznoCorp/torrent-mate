@@ -5511,7 +5511,7 @@ export interface components {
             /** @description the state of the folders and of their videos, given back by an act on them */
             seen: string;
         };
-        /** @description WHERE A DOWNLOAD UNDER WAY STANDS in the torrent client, read at each cycle of the watcher and served again after each `DownloadsMoved`. Facts: the interface words them and draws the bar */
+        /** @description WHERE A DOWNLOAD UNDER WAY STANDS in the torrent client, read every ten seconds while one is under way and served again after each `DownloadsMoved`. Facts: the interface words them and draws the bar */
         DownloadStanding: {
             /**
              * @description `paused`, by somebody in the client; `queued`, the client holds it back or checks it; `still`, nobody to download from; `broken`, the client reports an error; `removed`, the client answered twice in a row without it

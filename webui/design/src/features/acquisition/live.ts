@@ -203,7 +203,7 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
     keys: [QUEUE_KEY, JOURNEY_KEY],
     because:
       "a download gained a percent, was paused, stands still or was removed from the torrent client: the card and "
-      + "the journey say it on « téléchargement ». The watcher sends it at most once per poll, a minute",
+      + "the journey say it on « téléchargement ». The supervisor sends it at most every ten seconds",
   },
   {
     types: ["FilingProgressed"],

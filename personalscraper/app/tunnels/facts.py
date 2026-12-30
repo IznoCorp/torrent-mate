@@ -936,7 +936,7 @@ class WatchedDownloads:
         return Download(
             held.progress,
             standing=DownloadStanding(held.state),
-            since=held.still_since,
+            since=held.still_since if held.state in _DATED else None,
             known_at=held.answered_at if silent else None,
         )
 

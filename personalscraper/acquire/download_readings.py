@@ -1,12 +1,12 @@
 """What the watcher last read of the downloads under way, over the ``download_reading`` table (migration 061).
 
-The supervisor asks the client, once per watch cycle, for the torrents the wanted rows hold
-(:class:`DownloadReader`) and keeps what it answered. The queue reads that beside the client's own answer, for the
-three things one answer cannot say:
+The supervisor asks the client for the torrents the wanted rows hold (:class:`DownloadReader`), every
+:data:`READ_EVERY_S` while one of them downloads and every :data:`PROOF_APART_S` else, and keeps what it answered. The
+queue reads that beside the client's own answer, for the three things one answer cannot say:
 
-- since when a download stands still: the first cycle that read it with no transfer and no progress gained since;
-- that it was REMOVED from the client: two answers in a row without it. One is no proof, a torrent just added or a
-  client that starts not listing it yet;
+- since when a download stands still: the first answer that read it with no transfer and no progress gained since;
+- that it was REMOVED from the client: answers in a row without it, :data:`PROOF_APART_S` from the first to the last. One
+  is no proof, a torrent just added or a client that starts not listing it yet;
 - how it stood when the client last answered, while it does not: a silent client proves nothing.
 
 It reads and says. No torrent is paused, resumed, removed or searched again from here: the engine's own readings
@@ -35,6 +35,12 @@ if TYPE_CHECKING:
 __all__ = ["DownloadReader", "DownloadReading", "DownloadStanding", "read_again", "standing_of"]
 
 log = get_logger("acquire.download_readings")
+
+#: How often the client is asked while a download is under way: the figure on a screen follows it.
+READ_EVERY_S: Final = 10
+
+#: How far apart two answers must be to prove a removal or a standstill: closer, they prove no more than one.
+PROOF_APART_S: Final = 60
 
 #: How long a torrent the watcher NEVER read in the client is given before its absence is one: as long as the
 #: reconciliation waits, a torrent just added being listed late.
@@ -67,7 +73,7 @@ class DownloadReading:
         answered_at: When that answer came, Unix epoch seconds.
         still_since: Since when it stands still with no progress gained; ``None`` while it moves.
         missed_at: The first of the answers in a row without it; ``None`` while the client lists it.
-        removed_at: When a second answer in a row lacked it too; ``None`` before.
+        removed_at: When an answer :data:`PROOF_APART_S` later lacked it too; ``None`` before.
     """
 
     info_hash: str
@@ -85,7 +91,25 @@ class DownloadReading:
             Its state, its whole percent, since when it stands still and whether it was removed.
         """
         percent = None if self.progress is None else int(self.progress * 100 + 1e-6)
-        return self.state, percent, self.still_since, self.removed_at is not None
+        return self.state, percent, self.said().still_since, self.removed_at is not None
+
+    def said(self) -> DownloadReading:
+        """The reading as it is written: a standstill too short to be said has no beginning yet.
+
+        Returns:
+            It.
+        """
+        return replace(self, still_since=None) if self.state == DownloadStanding.RUNNING else self
+
+    def under_way(self) -> bool:
+        """Whether its figure may move, or a torrent just added is still to be listed.
+
+        Returns:
+            ``True`` for one worth asking again at once.
+        """
+        if self.progress is None:
+            return self.removed_at is None
+        return self.progress < 1.0 and self.missed_at is None
 
 
 _COLUMNS: Final = tuple(one.name for one in fields(DownloadReading))
@@ -127,14 +151,17 @@ def read_again(info_hash: str, held: DownloadReading | None, item: object | None
     if item is None:
         if before.missed_at is None:
             return replace(before, missed_at=now)
-        listed = before.answered_at is not None or now - before.missed_at >= NEVER_LISTED_AFTER_S
-        return before if before.removed_at is not None or not listed else replace(before, removed_at=now)
+        proof = PROOF_APART_S if before.answered_at is not None else NEVER_LISTED_AFTER_S
+        early = now - before.missed_at < proof
+        return before if before.removed_at is not None or early else replace(before, removed_at=now)
     progress = float(getattr(item, "progress", 0.0) or 0.0)
     state = standing_of(item)
     since: int | None = None
     if state in (DownloadStanding.STILL, DownloadStanding.BROKEN):
         gained = before.progress is None or progress > before.progress
         since = now if before.still_since is None or gained else before.still_since
+        if state is DownloadStanding.STILL and now - since < PROOF_APART_S:
+            state = DownloadStanding.RUNNING
     return DownloadReading(info_hash, state.value, progress, now, since)
 
 
@@ -200,7 +227,11 @@ class _DownloadReadingsSubStore:
 
 
 class DownloadReader:
-    """Reads the downloads under way once per watch cycle, and says when what a screen shows of them moved."""
+    """Reads the downloads under way, and says when what a screen shows of them moved.
+
+    What it read is held here, and written only when what is said of it changed: a restart loses less than a percent,
+    and begins again to count an absence or a standstill not said yet.
+    """
 
     def __init__(
         self,
@@ -220,12 +251,14 @@ class DownloadReader:
         self._listed = listed
         self._bus = bus
         self._silent = False
+        self._held: dict[str, DownloadReading] | None = None
+        self._asked_at = 0
 
     def tick(self, now: float) -> None:
-        """Read them once. It never raises: the next cycle reads again.
+        """Read them if it is time to. It never raises: the next tick reads again.
 
         Args:
-            now: The cycle's instant, Unix epoch seconds.
+            now: The tick's instant, Unix epoch seconds.
         """
         try:
             moved = self._read(int(now))
@@ -250,7 +283,12 @@ class DownloadReader:
                 for item in [*store.wanted.list_grabbed(), *store.wanted.list_fallback_episodes()]
                 if item.grabbed_hash
             }
-            held = store.download_readings.every()
+            held = store.download_readings.every() if self._held is None else self._held
+        # A TORRENT NEW HERE, OR ONE STILL COMING, is asked at each tick; the others, and a silent client, at leisure.
+        at_once = not self._silent and any(one not in held or held[one].under_way() for one in hashes)
+        if hashes and not at_once and now - self._asked_at < PROOF_APART_S:
+            return False
+        self._asked_at = now
         answer: Mapping[str, object] = {}
         if hashes:
             try:
@@ -258,11 +296,18 @@ class DownloadReader:
                 answer = self._listed(hashes)
             except Exception as exc:  # noqa: BLE001 — a client that does not answer proves nothing of any torrent
                 log.info("acquire.download_readings.client_silent", error=type(exc).__name__)
-                first, self._silent = not self._silent, True
-                return first
+                if self._silent:
+                    return False
+                with self._open_store() as store:  # when each was last heard of, which no write followed
+                    store.download_readings.settle([one.said() for key, one in held.items() if key in hashes])
+                self._silent = True
+                return True
         spoke, self._silent = self._silent, False
         readings = {one: read_again(one, held.get(one), answer.get(one), now) for one in hashes}
         dropped = held.keys() - hashes
-        with self._open_store() as store:
-            store.download_readings.settle([one for key, one in readings.items() if one != held.get(key)], dropped)
-        return spoke or any(key not in held or one.says() != held[key].says() for key, one in readings.items())
+        moved = [one for key, one in readings.items() if key not in held or one.says() != held[key].says()]
+        if moved or dropped:
+            with self._open_store() as store:
+                store.download_readings.settle([one.said() for one in moved], dropped)
+        self._held = readings
+        return spoke or bool(moved)

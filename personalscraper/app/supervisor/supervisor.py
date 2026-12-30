@@ -79,6 +79,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
+from personalscraper.acquire.download_readings import READ_EVERY_S
 from personalscraper.acquire.events import DownloadRates
 from personalscraper.acquire.watcher import WatcherDecision, WatcherInput, WatcherOutput, WatcherService, WatcherState
 from personalscraper.app.errors import AppForbidden
@@ -586,15 +587,15 @@ class Supervisor:
             read(self._clock())
 
     def attach_download_reader(self, read: Callable[[float], None]) -> None:
-        """Hand over the read of the downloads under way, made on the watch cadence, that the queue says.
+        """Hand over the read of the downloads under way, made on its own cadence, that the queue says.
 
         Args:
-            read: Reads them once and records what it read, given the cycle's epoch; it never raises.
+            read: Reads them if it is time to, given the tick's epoch; it never raises.
         """
         self._download_reader = read
 
     def tick_downloads(self) -> None:
-        """Read the downloads under way once, under the lease alone, the lease kept: the client can be slow."""
+        """Read the downloads under way, under the lease alone, renewed only while a slow client holds the loop."""
         read = self._download_reader
         if not self._holding or read is None:
             return
@@ -687,18 +688,20 @@ class Supervisor:
         Raises:
             SupervisorWedged: When one kind of tick failed that many times in a row.
         """
-        next_watch = 0.0
+        next_watch = next_downloads = 0.0
         failures: dict[str, int] = {}
         try:
             while not should_stop():
                 self._guarded(self.tick_admission, failures)
                 self._guarded(self.tick_schedules, failures)
                 self._guarded(self.tick_components, failures)
+                if self._clock() >= next_downloads:
+                    self._guarded(self.tick_downloads, failures)
+                    next_downloads = self._clock() + READ_EVERY_S
                 if self._clock() >= next_watch:
                     self._guarded(self.tick_watcher, failures)
                     self._guarded(self.tick_lifts, failures)
                     self._guarded(self.tick_connection, failures)
-                    self._guarded(self.tick_downloads, failures)
                     # Before « À traiter » is read, so that what ends here is never pushed.
                     self._guarded(self.tick_left_asks, failures)
                     self._guarded(self.tick_owed_index, failures)

@@ -146,11 +146,58 @@ def test_a_download_that_gains_a_percent_is_said_and_one_that_gains_less_is_not(
 
     world.client.items[_HASH] = _item(0.405)
     reading = world.at(1)
-    assert (world.said, reading and reading.progress) == (0, 0.405)
+    assert (world.said, reading and reading.progress) == (0, 0.401), "nothing said, nothing written"
 
     world.client.items[_HASH] = _item(0.412)
     world.at(2)
     assert world.said == 1
+
+
+def test_a_download_is_read_every_ten_seconds_and_a_client_with_nothing_to_send_at_leisure(world: _World) -> None:
+    """One call each ten seconds while it comes; one a minute once it is whole."""
+    for tenth in range(7):
+        world.client.items[_HASH] = _item(0.1 * tenth)
+        world.at(tenth / 6)
+        assert (world.client.asked, world.said) == (tenth + 1, 1)
+
+    world.client.items[_HASH] = _item(1.0)
+    world.at(8 / 6)
+    asked = world.client.asked
+    for tenth in range(9, 14):
+        world.at(tenth / 6)
+    assert world.client.asked == asked
+    world.at(14 / 6)
+    assert world.client.asked == asked + 1
+
+
+def test_answers_closer_than_a_minute_prove_no_more_than_one(world: _World) -> None:
+    """Another download keeps the client asked every ten seconds: neither « removed » nor « still » comes sooner."""
+    other = "b" * 40
+    ref = MediaRef(tvdb_id=98)
+    follow = world.store.follow.add(FollowedSeries(media_ref=ref, title="Another", added_at=1))
+    row = WantedItem(media_ref=ref, kind="season", status="pending", enqueued_at=1, followed_id=follow, season=1)
+    world.store.wanted.mark_grabbed(world.store.wanted.add(row), other)
+    world.client.items |= {_HASH: _item(0.4), other: _item(0.4, "stalledDL")}
+    world.at(0)
+    del world.client.items[_HASH]
+    for tenth in range(1, 7):
+        gone = world.at(tenth / 6)
+        still = world.store.download_readings.get(other)
+        assert gone is not None and gone.removed_at is None
+        assert still is not None and still.state == ("still" if tenth == 6 else "running")
+    gone = world.at(7 / 6)
+    assert gone is not None and (gone.missed_at, gone.removed_at) == (_NOW + 10, _NOW + 70)
+    assert world.client.asked == 8
+
+
+def test_a_silence_is_dated_from_the_last_answer_even_one_that_wrote_nothing(world: _World) -> None:
+    """The last answer wrote nothing, the figure being the same: the silence still begins there."""
+    world.client.items[_HASH] = _item(0.4)
+    world.at(0)
+    world.at(3)
+    world.client.silent = True
+    reading = world.at(4)
+    assert reading is not None and reading.answered_at == _NOW + 180
 
 
 def test_a_removal_is_said_at_the_second_answer_without_the_torrent_never_at_the_first(world: _World) -> None:
@@ -227,10 +274,12 @@ def test_a_standstill_keeps_its_beginning_until_something_arrives(world: _World)
 
     world.client.items[_HASH] = _item(0.5, "stalledDL")
     reading = world.at(6)
-    assert reading is not None and reading.still_since == _NOW + 360
+    assert reading is not None and (reading.state, reading.still_since) == ("running", None)
+    reading = world.at(7)
+    assert reading is not None and (reading.state, reading.still_since) == ("still", _NOW + 360)
 
     world.client.items[_HASH] = _item(0.5)
-    reading = world.at(7)
+    reading = world.at(8)
     assert reading is not None and reading.still_since is None
 
 

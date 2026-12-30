@@ -21259,7 +21259,7 @@
       },
       "DownloadStanding": {
         "type": "object",
-        "description": "WHERE A DOWNLOAD UNDER WAY STANDS in the torrent client, read at each cycle of the watcher and served again after each `DownloadsMoved`. Facts: the interface words them and draws the bar",
+        "description": "WHERE A DOWNLOAD UNDER WAY STANDS in the torrent client, read every ten seconds while one is under way and served again after each `DownloadsMoved`. Facts: the interface words them and draws the bar",
         "properties": {
           "state": {
             "type": "string",

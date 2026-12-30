@@ -803,7 +803,7 @@ class DownloadRates(Event):
 
 @dataclass(frozen=True, kw_only=True)
 class DownloadsMoved(Event):
-    """What the queue says of the downloads under way changed at one watch cycle, batched.
+    """What the queue says of the downloads under way changed at one reading, batched.
 
     A whole percent gained, a pause, a download that stands still or moves again, one removed from the client, the
     client falling silent or answering again. It names no torrent: the reads it refreshes say what their reader may see.
