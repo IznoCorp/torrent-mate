@@ -324,6 +324,12 @@ local title (« Rome » in « Les Secrets de Rome ») is not certain for that.
   apart by the seasons of the folder, then by TMDB's votes (`settle_namesakes`); failing both, a person is asked.
   The votes never name a show of another year than the stated one, nor one that lacks the season. A person is asked
   too when the year points to one show and the seasons to another.
+- **The other titles** (`_other_titles.py`): a search shows two titles of a film. When none found bears the local one, the
+  best known film of the stated year is read once for every title TMDB gives it (« Spirited Away », « The Intouchables »);
+  without a year nothing is read. The same read is made when the film that bears the title came out a year off and a better
+  known one of the exact year was found beside it: it is taken if it bears the title, else a person is asked. A show TVDB
+  does not know gets one such read of TMDB's likeliest. « X AKA Y » is matched whole, then by each side, and two sides
+  that name two media are asked; two titles of one medium side by side are that medium.
 - **What the library holds** (`LiveTitles`, read once a run) is never outvoted: when TMDB's votes would set aside a show
   or a film that is held, or a show that is followed, a person is asked, and every candidate held says so
   (`DecisionCandidate.held`). A show held does not settle the tie by itself either. A library that cannot be read
