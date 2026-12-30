@@ -190,6 +190,7 @@
     "no_store": "Aucun magasin d'acquisition — impossible de lancer la recherche.",
     "complete_label": "Recherche terminée :",
     "already_tried": "{{number}} recherche(s) n'ont trouvé que des releases déjà essayées : elles ne sont pas reprises automatiquement.",
+    "only_removed": "{{number}} recherche(s) n'ont trouvé que des releases dont le téléchargement avait été retiré : elles ne sont pas reprises automatiquement.",
     "complete_counts": "{{available}} disponible(s), {{waiting}} en attente, {{unverified}} non vérifié(s), {{abandoned}} abandonné(s), {{absorbed}} absorbé(s) par une saison, {{skipped}} ignoré(s).",
     "reconcile_label": "Réconciliation :",
     "reconcile_closed": "{{closed}} clos (déjà en médiathèque).",

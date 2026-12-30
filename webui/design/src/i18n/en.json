@@ -1918,6 +1918,7 @@
         "unverified": "searches not concluded",
         "unverified_no_seeders": "searches with no source for the releases found",
         "waiting_tried": "searches that found only releases already tried",
+        "waiting_removed": "searches that found only releases whose download was removed",
         "unverified_key_refused": "searches refused, tracker key to replace",
         "unverified_not_asked": "searches with no tracker to ask",
         "unverified_silent": "searches the trackers did not answer",
@@ -2263,6 +2264,10 @@
           "only_one": "{{count}} found, already tried: it is not taken again automatically",
           "only_other": "{{count}} found, all already tried: they are not taken again automatically"
         },
+        "removed": {
+          "only_one": "{{count}} found, the one whose download was removed: it is not taken again automatically, another is awaited",
+          "only_other": "{{count}} found, whose download was removed: they are not taken again automatically, another is awaited"
+        },
         "not_video": {
           "only_one": "{{count}} found, which is not a video",
           "only_other": "{{count}} found, none is a video"
@@ -2358,6 +2363,8 @@
           "seeders_other": "{{count}} without enough sources",
           "tried_one": "{{count}} already tried",
           "tried_other": "{{count}} already tried",
+          "removed_one": "{{count}} whose download was removed",
+          "removed_other": "{{count}} whose download was removed",
           "not_video_one": "{{count}} that is not a video",
           "not_video_other": "{{count}} that are not videos",
           "disc_one": "{{count}} disc copy that Plex does not play",
@@ -3967,6 +3974,7 @@
       "nothingBetter": "nothing better",
       "tooFewSources": "not enough seeders",
       "alreadyTried": "already tried",
+      "downloadRemoved": "download removed",
       "filteredAndLimit": "off profile and {{limit}}",
       "searchAwaited": "waiting for a search",
       "rungsInProgress": {
@@ -5048,6 +5056,8 @@
       "searchDone_other": "“{{title}}”: {{count}} searches made, {{found}} with a release to take.",
       "searchOnlyTried_one": "“{{title}}”: {{count}} search found only releases already tried, which are not taken again automatically.",
       "searchOnlyTried_other": "“{{title}}”: {{count}} searches found only releases already tried, which are not taken again automatically.",
+      "searchOnlyRemoved_one": "“{{title}}”: {{count}} search found only releases whose download was removed, which are not taken again automatically.",
+      "searchOnlyRemoved_other": "“{{title}}”: {{count}} searches found only releases whose download was removed, which are not taken again automatically.",
       "searchNoSeeders_one": "“{{title}}”: {{count}} search found only releases nobody shares any more.",
       "searchNoSeeders_other": "“{{title}}”: {{count}} searches found only releases nobody shares any more.",
       "searchKeyRefused_one": "“{{title}}”: {{count}} search did not conclude, the trackers refused their key.",

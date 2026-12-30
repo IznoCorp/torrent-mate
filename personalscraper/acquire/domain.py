@@ -659,6 +659,8 @@ class WantedItem:
             dead release. Empty tuple = none tried (the default for pre-existing
             rows and the ordinary first grab). Populated only by SELECTs that
             fetch ``tried_hashes_json``; other reads leave it empty.
+        removed_hashes: Those of :attr:`tried_hashes` whose torrent, or files, were removed rather than failed; read
+            from the same column.
         last_search_refusals: What the last concluded search found and which profile
             demand refused it (row 857), or ``None``: never searched, a search that did
             not conclude, or a row read by a SELECT that does not fetch the column.
@@ -694,6 +696,7 @@ class WantedItem:
     last_search_outcome: str | None = None
     last_search_found: int | None = None
     tried_hashes: tuple[str, ...] = ()
+    removed_hashes: tuple[str, ...] = ()
     absorbed_by: int | None = None
     trigger: WantedTrigger | None = None
     last_search_refusals: SearchRefusals | None = None

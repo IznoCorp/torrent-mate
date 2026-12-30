@@ -103,7 +103,7 @@ from personalscraper.acquire.film_year import FilmYearUnresolved
 from personalscraper.acquire.held_copy import above_held, is_held_release, serving_trackers
 from personalscraper.acquire.namesake_shows import ShowJudge
 from personalscraper.acquire.profile_override import language_scored, ranking_for
-from personalscraper.acquire.refusals import RefusalCause
+from personalscraper.acquire.refusals import TAKEN_CAUSES, RefusalCause
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.torrent._base import TorrentLimits, category_refusal, in_sandbox, lookup_scoped, whole_hashes
 from personalscraper.api.torrent._contracts import GlobalRateLimiter, HeldCategoryReader, TorrentLimiter, TorrentLister
@@ -869,6 +869,25 @@ def _scope_refusal(client: TorrentAdder, source: TorrentSource, scope: TorrentSc
         log.info("acquire.grab.shared_hash", info_hash=info_hash, category=scope.category)
         return "shared_hash"
     return None
+
+
+def _taken_before(
+    item: WantedItem, releases: Sequence[TrackerResult], exclude_hashes: frozenset[str]
+) -> dict[RefusalCause, int]:
+    """Count the releases a former grab of the item took, those somebody removed apart from those that failed.
+
+    Args:
+        item: The item, which knows what was removed.
+        releases: What every filter kept.
+        exclude_hashes: What its grabs took.
+
+    Returns:
+        How many each of :data:`TAKEN_CAUSES` counts; a cause that counts none is absent.
+    """
+    taken = [one for one in releases if was_tried(one, exclude_hashes)]
+    removed = sum(one.info_hash is not None and one.info_hash.lower() in item.removed_hashes for one in taken)
+    counts = {RefusalCause.TRIED: len(taken) - removed, RefusalCause.REMOVED: removed}
+    return {cause: count for cause, count in counts.items() if count}
 
 
 def _payload_tried(source: TorrentSource, exclude_hashes: frozenset[str]) -> bool:
@@ -1782,8 +1801,7 @@ class GrabOrchestrator:
             screened = self._screened(item, profile, results, original_language, exclude_hashes)
             refusals = dict(screened.refusals)
             # What the hard filters kept, with nothing left to rank, was tried already and publishes no hash.
-            if unhashed := sum(was_tried(survivor, exclude_hashes) for survivor in screened.survivors):
-                refusals[RefusalCause.TRIED] = unhashed
+            refusals |= _taken_before(item, screened.survivors, exclude_hashes)
             if chosen.identity_dropped:
                 refusals = {RefusalCause.TITLE: chosen.identity_dropped, **refusals}
             return _SearchChainResult(
@@ -1807,12 +1825,11 @@ class GrabOrchestrator:
             others = [survivor for survivor in screened.survivors if survivor not in in_place]
             dead_swarms = [survivor for survivor in others if survivor.seeders < self._ranking.min_seeders]
             # Nor is one a former grab took: removed by hand and shared by fifty, it was said shared by nobody.
-            taken = sum(was_tried(survivor, exclude_hashes) for survivor in others if survivor not in dead_swarms)
+            taken = _taken_before(item, [one for one in others if one not in dead_swarms], exclude_hashes)
             refusals = dict(screened.refusals)
             if dead_swarms:
                 refusals[RefusalCause.SEEDERS] = len(dead_swarms)
-            if taken:
-                refusals[RefusalCause.TRIED] = taken
+            refusals |= taken
             if in_place:
                 refusals[RefusalCause.HELD_COPY] = len(in_place)
             if chosen.identity_dropped:
@@ -2358,7 +2375,7 @@ class GrabOrchestrator:
                     return self._retryable(media_ref, refused_by)
                 if picked and not self._above_held(item, [(one, 0) for one in picked])[0]:
                     return self._retryable(media_ref, CHOSEN_RELEASE_NOT_BETTER)
-                if RefusalCause.TRIED in result.refusals:
+                if TAKEN_CAUSES & result.refusals.keys():
                     return self._retryable(media_ref, "all_filtered")  # still offered: the pick failed, it is not gone
             return self._not_found(media_ref, "all_filtered", self._verdict_of(item, result))
         if result.exit_path == "no_seeders":

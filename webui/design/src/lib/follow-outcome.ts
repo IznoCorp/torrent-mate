@@ -37,8 +37,11 @@ const PICK_CAUSES: readonly string[] = [YEAR_CAUSE, UNDERSIZED_CAUSE];
 /** The cause a search names for a release too few people share. */
 const SEEDERS_CAUSE = "seeders";
 
-/** The cause a search names for a release a former grab of the request took already: it is not taken again. */
+/** The cause a search names for a release a former grab of the request took already and that failed. */
 const TRIED_CAUSE = "tried";
+
+/** The cause it names for one that did not fail: somebody removed its download. */
+const REMOVED_CAUSE = "removed";
 
 /**
  * The sentence of each cause that says one thing whatever the profile accepts, by its cause as the server names it.
@@ -52,6 +55,7 @@ const CAUSE_SENTENCES: Readonly<Record<string, string>> = {
   stereo_3d: "screens.acquisition.refused.stereo_3d.only",
   seeders: "screens.acquisition.refused.seeders.tooFew",
   tried: "screens.acquisition.refused.tried.only",
+  removed: "screens.acquisition.refused.removed.only",
   not_video: "screens.acquisition.refused.not_video.only",
   disc: "screens.acquisition.refused.disc.only",
   extras: "screens.acquisition.refused.extras.only",
@@ -266,7 +270,7 @@ export function costDoor(
 
 /** Why a search that found releases took none, with the cost limit it names, if any. */
 type Reason = {
-  is: "betterSetAside" | "noneBetter" | "yearUnsaid" | "undersized" | "copyInPlace" | "limit" | "limitAndProfile" | "profile" | "sources" | "tried" | "others";
+  is: "betterSetAside" | "noneBetter" | "yearUnsaid" | "undersized" | "copyInPlace" | "limit" | "limitAndProfile" | "profile" | "sources" | "tried" | "removed" | "others";
   limit?: string;
 };
 
@@ -299,7 +303,10 @@ function reasonOf(refusals: SearchRefusals): Reason {
   const known = beside.causes.length > 0 && beside.causes.every(({ cause }) => KNOWN_CAUSES.has(cause));
   if (!known || offProfile(beside) > 0) return { is: "profile" };
   const sole = soleCause(beside);
-  return { is: sole === SEEDERS_CAUSE ? "sources" : sole === TRIED_CAUSE ? "tried" : "others" };
+  if (sole === SEEDERS_CAUSE) return { is: "sources" };
+  if (sole === REMOVED_CAUSE) return { is: "removed" };
+  const taken = beside.causes.every(({ cause }) => [TRIED_CAUSE, REMOVED_CAUSE, TITLE_CAUSE].includes(cause));
+  return { is: taken ? "tried" : "others" };
 }
 
 /** The short word of each reason that names no cost limit. */
@@ -312,6 +319,7 @@ const REASON_WORDS: Readonly<Record<Exclude<Reason["is"], "limit" | "limitAndPro
   profile: "surfaces.ladder.allFiltered",
   sources: "surfaces.ladder.tooFewSources",
   tried: "surfaces.ladder.alreadyTried",
+  removed: "surfaces.ladder.downloadRemoved",
   others: "surfaces.ladder.foundOthers",
 };
 

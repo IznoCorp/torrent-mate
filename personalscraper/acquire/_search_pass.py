@@ -39,7 +39,7 @@ from personalscraper.acquire.events import (
 )
 from personalscraper.acquire.orchestrator import CAUSE_OF_OUTCOME, INCONCLUSIVE_OUTCOMES
 from personalscraper.acquire.reconcile import season_ownership
-from personalscraper.acquire.refusals import RefusalCause
+from personalscraper.acquire.refusals import TAKEN_CAUSES
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.core.ownership import OwnershipUnknown, reason_of
 from personalscraper.logger import get_logger
@@ -128,6 +128,7 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
     _unread_causes: Counter[UnreadCause]
     #: Per-pass count of the searches that found nothing but releases a former grab took.
     _only_tried: int
+    _only_removed: int
 
     def _search_item(
         self,
@@ -288,7 +289,9 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
             return False
         if verdict.outcome not in _STARVATION_OUTCOMES:
             return False
-        if RefusalCause.TRIED in verdict.refusals and (item.id is None or self._store.wanted.tried_a_removed(item.id)):
+        if TAKEN_CAUSES & verdict.refusals.keys() and (
+            item.id is None or self._store.wanted.tried_a_removed(item.id)
+        ):
             return False
         if item.attempts < _STARVATION_THRESHOLD:
             return False
@@ -560,6 +563,7 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         if verdict.disposition == "not_found":
             refusals = refusals_of(verdict)
             self._only_tried += refusals is not None and refusals.only_tried
+            self._only_removed += refusals is not None and refusals.only_removed
             return "waiting"
         self._unread_causes[verdict.unread_cause or CAUSE_OF_OUTCOME.get(verdict.outcome, "failed")] += 1
         return "unverified"
