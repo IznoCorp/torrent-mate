@@ -394,8 +394,6 @@ are still open.
 
 ### After the switchover — his earlier rulings and the rest
 
-- **The Transmission client removed** — his ruling A of 2026-12-23: « Le retirer de la v1 […] une
-  petite PR de suppression après la bascule ».
 - **An analysis of the disk I/O load, prod and preprod** (noted by him for later, 2026-10). A report
   of 2026-10-02 exists outside the repository, measured on an unusual day and before the preprod
   existed; missing: a measurement on a normal day, and of the preprod.

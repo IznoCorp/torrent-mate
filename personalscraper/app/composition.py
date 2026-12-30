@@ -79,7 +79,6 @@ if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.api.torrent import TorrentItem
     from personalscraper.api.torrent.qbittorrent import QBitClient
-    from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
     from personalscraper.app.history.run_reader import RunRow
@@ -1343,7 +1342,7 @@ def _build_tracker_services(
 
     active = config.torrent.active and not config.torrent.active_client_disabled()
 
-    def session() -> AbstractContextManager[QBitClient | TransmissionClient | None]:
+    def session() -> AbstractContextManager[QBitClient | None]:
         """Borrow the process's download client.
 
         Returns:

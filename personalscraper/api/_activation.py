@@ -30,7 +30,6 @@ PROVIDER_CREDS: dict[str, list[str]] = {
     # DESIGN S1.2): OAuth user endpoints are deliberately not supported here.
     "trakt": ["TRAKT_CLIENT_ID"],
     "qbittorrent": ["QBIT_USERNAME", "QBIT_PASSWORD"],
-    "transmission": ["TRANSMISSION_USERNAME", "TRANSMISSION_PASSWORD"],
     "c411": ["C411_API_KEY"],
     # Draupnirr has ONE secret: the API key IS the personal announce key (the
     # site's profile page shows a single value), sent as the Torznab ``apikey=``

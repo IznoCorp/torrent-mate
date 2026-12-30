@@ -108,5 +108,5 @@ torrent-mate/
 Python 3.12+ with Typer (CLI) and Pydantic; FastAPI and Uvicorn (the HTTP API); SQLite (three stores per environment);
 Redis Streams (the live events); TypeScript, React and Vite (the interface, a PWA); `guessit` and `rapidfuzz` (names);
 `rsync` (transfers); `structlog` and `rich` (logs and console); `pymediainfo` and `ffprobe` (stream analysis); `yt-dlp`
-(trailers); `qbittorrent-api` and `transmission-rpc` (torrent clients); `tenacity` (retries); `json5` (commented
+(trailers); `qbittorrent-api` (the torrent client); `tenacity` (retries); `json5` (commented
 configuration).

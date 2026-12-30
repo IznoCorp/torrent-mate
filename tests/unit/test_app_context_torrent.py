@@ -13,7 +13,7 @@ def test_torrent_client_field_exists() -> None:
 
     Design: docs/reference/architecture.md#appcontext-field-table
     Contract: AppContext exposes a torrent_client field (typed
-    QBitClient | TransmissionClient | None) alongside config, settings,
+    QBitClient | None) alongside config, settings,
     event_bus and provider_registry, per the documented field table.
     """
     fields = {f.name for f in dataclasses.fields(AppContext)}

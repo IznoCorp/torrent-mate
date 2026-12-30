@@ -928,24 +928,6 @@
         "raw": 8081
       },
       {
-        "file": "torrent",
-        "key": "torrent.clients.transmission.enabled",
-        "type": "boolean",
-        "raw": false
-      },
-      {
-        "file": "torrent",
-        "key": "torrent.clients.transmission.host",
-        "type": "text",
-        "raw": "localhost"
-      },
-      {
-        "file": "torrent",
-        "key": "torrent.clients.transmission.port",
-        "type": "number",
-        "raw": 9091
-      },
-      {
         "file": "watch_seed",
         "key": "cross_seed.enabled",
         "type": "boolean",

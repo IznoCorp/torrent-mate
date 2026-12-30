@@ -24,7 +24,6 @@ if TYPE_CHECKING:
     from personalscraper.acquire.service import GrabCore
     from personalscraper.acquire.show_length import SeasonLength
     from personalscraper.api.torrent.qbittorrent import QBitClient
-    from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.api.tracker._registry import TrackerRegistry
     from personalscraper.core.identity import MediaRef
     from personalscraper.core.ownership import OwnershipChecker
@@ -72,7 +71,7 @@ class AcquireContext:
             ``_factory.build_acquire_context`` only when the ``torrent_client``
             satisfies all four required capabilities (:class:`TorrentLister`,
             :class:`TorrentInjector`, :class:`TorrentController`,
-            :class:`TorrentTagger`).  Transmission clients lack
+            :class:`TorrentTagger`).  A client may lack
             ``TorrentInjector`` and leave this ``None``.  Holds no closeable
             resources of its own — ``close()`` does NOT touch it.
         ownership: ``OwnershipChecker`` port implementation (RP6). Typed on the
@@ -115,7 +114,7 @@ class AcquireContext:
     tracker_registry: TrackerRegistry
     store: AcquireStore | None = None
     delete_authority: DeleteAuthority | None = None
-    torrent_client: QBitClient | TransmissionClient | None = None
+    torrent_client: QBitClient | None = None
     grab: GrabCore | None = None
     cross_seed: CrossSeedService | None = None
     ownership: OwnershipChecker = field(default_factory=NullOwnershipChecker)

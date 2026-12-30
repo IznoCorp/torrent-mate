@@ -16,7 +16,7 @@ Concurrency model (CORRECTED — see DESIGN §6.3):
     The core ``db_lock`` (flock) is taken **only briefly** around
     open + migrate (idempotent ``apply_migrations`` — a no-op once the schema is
     current), then released immediately.  It is a **strict leaf**: never held
-    across an FS operation or a qBit/Transmission HTTP call, never acquired with
+    across an FS operation or a qBit HTTP call, never acquired with
     ``timeout=0``, never held for the store's lifetime.  The total lock order is
     ``indexer_lock > acquire.db.lock > app.db.lock`` (``app.db.lock`` is a
     leaf, see ``app/store/store.py``); the ``acquire.db.lock`` is now only the

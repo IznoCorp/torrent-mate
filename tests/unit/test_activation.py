@@ -103,7 +103,6 @@ class TestProviderCreds:
             "rotten_tomatoes",
             "trakt",
             "qbittorrent",
-            "transmission",
             "c411",
             "draupnirr",
             "v3x",

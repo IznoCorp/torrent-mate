@@ -168,8 +168,7 @@ def _poll_completed(torrent_client: TorrentLister, scope: ClientScope | None = N
 #: (product-intent §14.3 quiescence gate): a torrent paused by the operator, or broken
 #: because its data vanished, would otherwise hold the pipeline until the 24 h safety
 #: net — a wait with no cause the operator could see. Matched on a lowercase substring
-#: so both clients' vocabularies are covered (qBittorrent ``pausedDL`` / ``stoppedDL`` /
-#: ``missingFiles``, Transmission ``stopped``).
+#: so every variant is covered (qBittorrent ``pausedDL`` / ``stoppedDL`` / ``missingFiles``).
 _INERT_STATE_MARKERS: tuple[str, ...] = ("paused", "stopped", "error", "missingfiles", "moving")
 
 
@@ -188,7 +187,7 @@ def _is_actively_downloading(item: TorrentItem) -> bool:
 
     A queued or checking torrent (``queuedDL``, ``checkingDL``, often ``metaDL``) reports a
     speed of 0 and so does not count either: it is not advancing. A speed of ``None``
-    means the client did not report one (Transmission does not). That case keeps the
+    means the client did not report one. That case keeps the
     old count: anything unfinished and not inert counts, since it may still complete,
     and the operator asked to wait for the batch to be over.
 

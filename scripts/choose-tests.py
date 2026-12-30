@@ -141,7 +141,6 @@ DESTROYING = (
     "personalscraper/http_v1/routes/maintenance.py",
     # A torrent deleted with its data, and what decides it.
     "personalscraper/api/torrent/qbittorrent.py",
-    "personalscraper/api/torrent/transmission.py",
     "personalscraper/api/torrent/_contracts.py",
     "personalscraper/acquire/delete_authority.py",
     "personalscraper/acquire/obligations.py",

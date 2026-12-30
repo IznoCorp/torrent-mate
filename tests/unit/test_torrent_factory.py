@@ -2,7 +2,7 @@
 
 Regression test for DEV #38: factory return type narrowed from the monolithic
 ``TorrentClientFull`` composite Protocol to the union of concrete implementations
-(``QBitClient | TransmissionClient``). Each mock now uses the atomic capability
+(``QBitClient``). Each mock now uses the atomic capability
 Protocol that the tested scenario exercises, rather than the composite.
 """
 
@@ -65,27 +65,6 @@ class TestBuildActiveTorrentClient:
         with pytest.raises(ValueError, match="Unknown torrent client"):
             build_active_torrent_client(cfg, env=_make_env())
 
-    def test_transmission_returns_client(self) -> None:
-        """cfg.active="transmission" + creds → returns a TorrentLister instance.
-
-        The mock uses TorrentLister as spec — the narrowest capability
-        the factory guarantees for all implementations (DEV #38).
-        """
-        cfg = TorrentConfig(
-            active="transmission",
-            clients={"transmission": TorrentClientEntry(enabled=True)},
-        )
-        env = {"TRANSMISSION_USERNAME": "u", "TRANSMISSION_PASSWORD": "p"}
-        # Spec narrowed to TorrentLister: shared read capability present on
-        # both TransmissionClient and QBitClient (DEV #38 migration).
-        mock_client = MagicMock(spec=TorrentLister)
-        mock_mod = MagicMock()
-        mock_mod.build_client.return_value = mock_client
-
-        with patch("importlib.import_module", return_value=mock_mod):
-            result = build_active_torrent_client(cfg, env=env)
-        assert result is mock_client
-
     def test_qbittorrent_returns_client(self) -> None:
         """cfg.active="qbittorrent" + creds → returns a TorrentLister instance.
 
@@ -109,8 +88,8 @@ class TestBuildActiveTorrentClient:
         """Factory mock result satisfies TorrentLister — narrowest shared capability.
 
         Regression: before DEV #38, tests asserted isinstance(result, TorrentClientFull).
-        Post-migration the factory returns QBitClient | TransmissionClient; both
-        implement TorrentLister so isinstance(result, TorrentLister) is the correct
+        Post-migration the factory returns QBitClient, which
+        implements TorrentLister so isinstance(result, TorrentLister) is the correct
         structural assertion for the shared read surface.
         """
         from personalscraper.api.torrent.qbittorrent import QBitClient

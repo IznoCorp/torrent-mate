@@ -92,7 +92,7 @@ def test_noop_when_client_none_or_unsupported() -> None:
     # Client absent (search-only deployment) — must not crash.
     _orchestrator(None, bw).apply_global_caps()
 
-    # Client present but NOT a GlobalRateLimiter (e.g. Transmission): the bare
+    # Client present but NOT a GlobalRateLimiter (a client without global limits): the bare
     # stub has no apply_global_limits, so the runtime protocol gate fails.
     unsupported = _StubClient()
     _orchestrator(unsupported, bw).apply_global_caps()
