@@ -91,9 +91,10 @@ def _file(order: dict[str, Any]) -> None:
     with commit_record.keeping_until_told(), commit_record.filing_for_journey(order["journey"]):
         commit_record.tell_untold_filings(config.paths.data_dir, bus, _saved(order).get)
         if order["journey"] not in _saved(order):
-            _dispatch(
-                order, dispatcher, source, commit_record.cut_filing_of(config.paths.data_dir, source, order["journey"])
-            )
+            try:
+                _dispatch(order, dispatcher, source, config.paths.data_dir)
+            except (commit_record.DiskAway, getattr(commit_record, "CutFilingWaits", commit_record.DiskAway)):
+                _say(order, result="waits")
         for event in notices:
             _say(order, notice=event.correlation_id, action=event.action, adds=event.adds_media)
 
@@ -112,23 +113,60 @@ def _saved(order: dict[str, Any]) -> dict[str, str]:
     return {one["journey"]: one["saved"] for one in map(json.loads, lines) if "saved" in one}
 
 
-def _dispatch(order: dict[str, Any], dispatcher: Any, source: Path, cut: object) -> None:
+class _Chosen:
+    """The last chosen wins, over the units a later choice holds."""
+
+    def __init__(self, order: dict[str, Any]) -> None:
+        """Read which are held.
+
+        Args:
+            order: The order: ``later`` names the release in place of each, by ``season x episode``, or by ``film``.
+        """
+        self.brought_by: dict[str, Any] = {}
+        self._order = order
+
+    def held_by(self, season: int | None, episode: int | None) -> str | None:
+        """Name the later choice that holds a unit.
+
+        Args:
+            season: The season.
+            episode: The episode.
+
+        Returns:
+            Its release; ``None`` for a unit none holds.
+        """
+        name = self._order["later"].get("film" if season is None else f"{season}x{episode}")
+        return None if name is None else str(name)
+
+    def filed(self, result: Any) -> None:
+        """Say what is recorded as in place.
+
+        Args:
+            result: The filed dispatch's result.
+        """
+        _say(self._order, recorded=[list(one) for one in result.episodes_filed])
+
+
+def _dispatch(order: dict[str, Any], dispatcher: Any, source: Path, data_dir: Path) -> None:
     """Dispatch the medium as the kernel of a tunnel does.
 
     Args:
         order: The order.
         dispatcher: The dispatcher.
         source: The staged medium.
-        cut: What an earlier worker filed of it already.
+        data_dir: The environment's data directory.
     """
+    from personalscraper.dispatch.commit_record import cut_filing_of
     from personalscraper.dispatch.filing_signal import listening_for_complete_filing
 
-    if cut is None and not source.is_dir():
+    chosen = _Chosen(order) if order.get("later") else None
+    judged = () if chosen is None else (lambda _media_type: chosen,)
+    if cut_filing_of(data_dir, source, order["journey"], *judged) is None and not source.is_dir():
         _say(order, result="files_absent")
         return
     dispatch = dispatcher.dispatch_movie if order["category"] == "movies" else dispatcher.dispatch_tvshow
     with listening_for_complete_filing(lambda folder: _say(order, saved=str(folder), journey=order["journey"])):
-        result = dispatch(source, order["category"], disk_lock=True)
+        result = dispatch(source, order["category"], disk_lock=True, precedence=chosen)
     reason = result.step_reason
     _say(order, result=result.action, why=None if reason is None else [reason.code.value, dict(reason.params)])
 

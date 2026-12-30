@@ -64,9 +64,11 @@ from personalscraper.dispatch._types import (
 from personalscraper.dispatch.commit_record import (
     NOT_MERGED_MARK,
     Commit,
+    CutFilingWaits,
     current_filing,
     following_commit,
     held_by_commits,
+    is_filed,
     is_video,
     remove_origin,
 )
@@ -1284,9 +1286,16 @@ def _dispatch_item(
         # The commit's record outlives a cut, and goes once the journey knows its medium filed: a preview writes none.
         filing = held.enter_context(following_commit(None if dispatcher.dry_run else dispatcher.config.paths.data_dir))
         with following_item(src.name, dispatcher._event_bus) as keep_report:
-            cut = filing.taken_up(src)
+            try:
+                cut = filing.taken_up(src, precedence)
+            except CutFilingWaits as waits:
+                if filing.journey is not None:
+                    raise  # its kernel has it wait
+                return _cut_filing_waits(dispatcher, src, waits)
             if cut is not None:
-                result = _finish_cut_filing(dispatcher, src, spec, cut, hold_disk, hold_folder)
+                result = _finish_cut_filing(dispatcher, src, spec, cut, hold_disk, hold_folder, precedence)
+                if result.action not in _FILED_ACTIONS:
+                    filing.forget()
             else:
                 result = _dispatch_item_holding(dispatcher, src, category_id, spec, hold_disk, precedence, hold_folder)
             if result.action in _FILED_ACTIONS:
@@ -1314,6 +1323,7 @@ def _finish_cut_filing(
     cut: Commit,
     hold_disk: Callable[[str, Callable[[], None]], None] | None,
     hold_folder: Callable[[Path], None] | None,
+    precedence: FilingPrecedencePort | None,
 ) -> DispatchResult:
     """Say filed, once, a medium whose dispatch was cut after its commit: nothing is copied again.
 
@@ -1328,9 +1338,13 @@ def _finish_cut_filing(
         cut: Its commit, settled.
         hold_disk: Takes the disk's lock, or ``None``.
         hold_folder: Takes the folder's lock, or ``None``.
+        precedence: The last chosen wins, bound to the release being filed; ``None`` for the batch.
 
     Returns:
-        The result the dispatch would have given.
+        The result the dispatch would have given; ``superseded`` when a later choice has taken its whole place since.
+
+    Raises:
+        CutFilingWaits: The library's folder changed while its lock was waited for: nothing was said nor removed.
     """
     facts = cut.facts
     result = DispatchResult(
@@ -1342,8 +1356,17 @@ def _finish_cut_filing(
         kept_newer=tuple((season, episode) for season, episode in facts["kept_newer"]),
         specials_kept=tuple((file, tuple(others)) for file, others in facts["specials_kept"]),
     )
-    log.warning("dispatch.cut_filing_taken_up", item=src.name, destination=str(cut.dest), action=result.action)
     _hold_destination(dispatcher, facts["disk"], cut.dest, 0.0, hold_disk, hold_folder)
+    # Read again now that nobody else may touch it: what follows removes the staged copy.
+    try:
+        if not is_filed(cut, precedence):
+            raise CutFilingWaits(cut.dest)
+    except OSError as exc:
+        raise CutFilingWaits(cut.dest) from exc
+    if precedence is not None and _left_to_later_choices(result, src, spec, precedence):
+        log.info("dispatch.superseded", item=src.name, winner=result.winner, destination=str(cut.dest))
+        return result
+    log.warning("dispatch.cut_filing_taken_up", item=src.name, destination=str(cut.dest), action=result.action)
     announce_filing_begins(facts["disk"], cut.dest)
     announce_filed()
     remove_origin(cut)
@@ -1362,6 +1385,56 @@ def _finish_cut_filing(
         dispatcher, spec, result, src, facts["category"], facts["adds_media"], correlation_id=cut.correlation_id
     )
     return result
+
+
+def _left_to_later_choices(
+    result: DispatchResult, src: Path, spec: DispatchSpec, precedence: FilingPrecedencePort
+) -> bool:
+    """Take out of a cut filing's result what a release chosen later has filed since: its record stays the one in place.
+
+    Args:
+        result: The result, as the dispatch that was cut would have given it.
+        src: The staged medium.
+        spec: Its family.
+        precedence: The last chosen wins, bound to its release.
+
+    Returns:
+        Whether nothing is left of it: the result is then ``superseded``.
+    """
+    if spec.media_type == "movie":
+        winner = precedence.held_by(None, None)
+    else:
+        holders = {one: name for one in result.episodes_filed if (name := precedence.held_by(*one)) is not None}
+        result.kept_newer = tuple(sorted({*result.kept_newer, *holders}))
+        result.episodes_filed = tuple(one for one in result.episodes_filed if one not in holders)
+        winner = None if result.episodes_filed else next(iter(holders.values()), None)
+    if winner is None:
+        return False
+    result.action, result.winner, result.reason = "superseded", winner, f"Superseded by {winner}"
+    result.step_reason = _superseded_reason(src, winner)
+    return True
+
+
+def _cut_filing_waits(dispatcher: Dispatcher, src: Path, waits: CutFilingWaits) -> DispatchResult:
+    """The result of the batch for a medium whose cut filing cannot be read yet: skipped, tried again by the next run.
+
+    Args:
+        dispatcher: The dispatcher.
+        src: The staged medium.
+        waits: What it waits for.
+
+    Returns:
+        It.
+    """
+    disk = next((one.id for one in dispatcher._disk_configs if waits.folder.is_relative_to(one.path)), "?")
+    log.warning("dispatch.cut_filing_waits", item=src.name, error=str(waits))
+    return DispatchResult(
+        source=src,
+        destination=waits.folder,
+        action="skipped",
+        reason=str(waits),
+        step_reason=StepReason(StepReasonCode.DISPATCH_EXISTING_COPY_UNKNOWN, {"name": src.name, "disk": disk}),
+    )
 
 
 def _journal_outcome(

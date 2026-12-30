@@ -27,6 +27,7 @@ from personalscraper.dispatch.commit_record import (
     facts_of,
     files_below,
     is_video,
+    same_name,
     size_of,
     spelled,
     sync_files,
@@ -340,10 +341,10 @@ def _commit_of(
     giving_way: list[Path] = []
     purge_episode_conflicts(source, dest, dest / MERGE_BACKUP_NAME, leave, stay, singles, giving_way)
     olds = {str(old.relative_to(dest)): old.lstat().st_size for old in giving_way}
-    known = {spelled(rel).casefold() for rel in olds}  # the disk may take two spellings for one file
+    known = set(map(same_name, olds))  # the disk may take two spellings for one file
     for rel in files:
         there = size_of(dest / rel)
-        if there is None or spelled(rel).casefold() in known:
+        if there is None or same_name(rel) in known:
             continue
         if (dest / rel).is_dir() and not (dest / rel).is_symlink():
             raise OSError(errno.EISDIR, "a folder of the library has the name of a staged file", str(dest / rel))
@@ -406,7 +407,10 @@ def _place(commit: Commit) -> None:
     """
     dest, backup = commit.dest, commit.dest / MERGE_BACKUP_NAME
     staged = files_below(commit.stage)
-    kept = files_below(backup)
+    kept = set(map(same_name, files_below(backup)))
+    # A disk that leaves the case out finds the new file under the former one's name.
+    arriving = set(map(same_name, commit.files))
+    waiting = set(map(same_name, staged))
 
     def put_aside(rel: str) -> None:
         """Move one file of the library to the backup."""
@@ -415,9 +419,10 @@ def _place(commit: Commit) -> None:
 
     for rel, size in commit.olds.items():
         there = size_of(dest / rel)
-        if spelled(rel) in kept or there is None or (rel in commit.files and spelled(rel) not in staged):
+        name = same_name(rel)
+        if name in kept or there is None or (name in arriving and name not in waiting):
             continue
-        if rel not in commit.files and there != size:
+        if name not in arriving and there != size:
             continue  # written since by someone else: no more the file this merge replaces
         put_aside(rel)
     for rel, size in commit.files.items():
@@ -477,7 +482,8 @@ def finish_merge(commit: Commit) -> None:
         raise NotBegun
     _place(commit)
     _drop_stage(commit.stage)
-    strangers = files_below(backup).keys() - set(map(spelled, commit.olds)) if backup.exists() else set()
+    ours = set(map(same_name, commit.olds))
+    strangers = [rel for rel in files_below(backup) if same_name(rel) not in ours]
     if any(is_video(rel) for rel in strangers):
         # Not this merge's: kept, and said to the next one.
         log.error("dispatch.merge_backup_not_proven", backup=str(backup), files=sorted(strangers))

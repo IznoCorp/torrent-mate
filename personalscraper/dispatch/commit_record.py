@@ -47,12 +47,14 @@ from personalscraper.verify.unplaced import is_unplaced
 
 if TYPE_CHECKING:
     from personalscraper.core.event_bus import EventBus
+    from personalscraper.dispatch._types import FilingPrecedencePort
 
 log = get_logger("dispatcher.commit")
 
 __all__ = [
     "NOT_MERGED_MARK",
     "Commit",
+    "CutFilingWaits",
     "DiskAway",
     "Filing",
     "NotBegun",
@@ -64,9 +66,11 @@ __all__ = [
     "held_by_commits",
     "following_commit",
     "is_video",
+    "is_filed",
     "is_to_take_up",
     "keeping_until_told",
     "remove_origin",
+    "same_name",
     "settle_cut_filings",
     "size_of",
     "spelled",
@@ -83,7 +87,7 @@ _SETTLED: Final = b'"settled"\n'
 #: The line that ends the record of a dispatch about to have its journey save the filed folder: all else is done.
 _ENDED: Final = b'"ended"\n'
 
-#: How long a settled record waits for its journey, in seconds.
+#: How long a settled record of the batch waits for its staged folder to come back, in seconds.
 _KEPT_S: Final = 30 * 86400.0
 
 #: What an aside folder of a show carries until the show is filed (:mod:`~personalscraper.dispatch._item`).
@@ -102,7 +106,21 @@ class NotProven(Exception):
     """A video the commit placed is not found where it was put: nothing is removed."""
 
 
-class DiskAway(Exception):
+class CutFilingWaits(Exception):
+    """A cut filing is not at its end yet: another worker has it, or its disk answers errors. To be tried again."""
+
+    def __init__(self, folder: Path, why: str = "a cut filing is not at its end yet") -> None:
+        """Name the folder.
+
+        Args:
+            folder: The library folder filed into.
+            why: What it waits for.
+        """
+        super().__init__(f"{why}: {folder}")
+        self.folder = folder
+
+
+class DiskAway(CutFilingWaits):
     """The disk a cut filing was committed on is not mounted: what became of the medium cannot be read."""
 
     def __init__(self, folder: Path) -> None:
@@ -111,8 +129,7 @@ class DiskAway(Exception):
         Args:
             folder: The library folder filed into.
         """
-        super().__init__(f"the disk of a cut filing is not mounted: {folder}")
-        self.folder = folder
+        super().__init__(folder, "the disk of a cut filing is not mounted")
 
 
 @dataclass
@@ -155,6 +172,11 @@ class Commit:
     at: float = 0.0
     settled: bool = False
     ended: bool = False
+
+    @property
+    def media_type(self) -> str:
+        """The medium's type, as the dispatch names it."""
+        return "tvshow" if self.facts.get("is_show") else "movie"
 
     def as_line(self) -> bytes:
         """Spell it as the record's first line.
@@ -202,6 +224,18 @@ def spelled(rel: str) -> str:
         It, composed.
     """
     return unicodedata.normalize("NFC", rel)
+
+
+def same_name(rel: str) -> str:
+    """What two names have in common when a disk may take them for one: their accents composed, their case left out.
+
+    Args:
+        rel: A relative path.
+
+    Returns:
+        It.
+    """
+    return spelled(rel).casefold()
 
 
 def _is_junk(name: str) -> bool:
@@ -404,29 +438,32 @@ class Filing:
             self._held = None
             _drop(fd, record)
 
-    def taken_up(self, source: Path) -> Commit | None:
+    @property
+    def journey(self) -> str | None:
+        """The journey that files; ``None`` for the batch."""
+        return self._journey
+
+    def taken_up(self, source: Path, precedence: FilingPrecedencePort | None) -> Commit | None:
         """Settle every cut filing, then take up the one of this very medium by this very journey.
 
         Args:
             source: The staged medium about to be dispatched.
+            precedence: The last chosen wins, bound to its release; ``None`` for the batch.
 
         Returns:
             Its commit when the medium is in the library already; ``None`` when it is still to file.
+
+        Raises:
+            CutFilingWaits: Its record is there, and cannot be brought to its end yet.
         """
         if self._data_dir is None:
             return None
-        settle_cut_filings(self._data_dir, waiting_for=(source, self._journey))
-        for record, commit in _records(self._data_dir):
-            if commit.settled and _is_of(commit, source, self._journey):
-                fd = _take(record, create=False)
-                if fd is None:
-                    continue
-                if _still_of(commit):
-                    self._held = (fd, record)
-                    return commit
-                # Other files stand in the staging under these names: another release, to file.
-                _drop(fd, record)
-        return None
+        found = _own_filing(self._data_dir, source, self._journey, lambda _media_type: precedence)
+        if found is None:
+            return None
+        fd, record, commit = found
+        self._held = (fd, record)
+        return commit
 
     def close(self) -> None:
         """Let go of a record that was not forgotten: whoever comes next settles it."""
@@ -477,9 +514,17 @@ def _untold_filings(data_dir: Path, filed_in: Callable[[str], str | None]) -> It
     for record, commit in _records(data_dir):
         if commit.ended and commit.journey is not None and filed_in(commit.journey) == str(commit.dest):
             fd = _take(record, create=False) if _disk_there(commit) else None
-            if fd is not None:
-                kept.append((fd, record))
+            if fd is None:
+                continue
+            kept.append((fd, record))
+            try:
+                there = is_filed(commit, None)
+            except OSError:
+                there = False
+            if there:
                 yield commit
+            else:  # deleted or replaced since: nothing arrived that the person would find
+                log.warning("cut_filing_not_told", folder=str(commit.dest))
 
 
 def tell_untold_filings(data_dir: Path, event_bus: EventBus, filed_in: Callable[[str], str | None]) -> None:
@@ -498,7 +543,6 @@ def tell_untold_filings(data_dir: Path, event_bus: EventBus, filed_in: Callable[
 
     for commit in _untold_filings(data_dir, filed_in):
         facts = commit.facts
-        media_type = "tvshow" if facts["is_show"] else "movie"
         again: Literal["merged", "replaced"] = "merged" if facts["is_show"] else "replaced"
         log.warning("dispatch.filing_told_again", item=commit.source.name, destination=str(commit.dest))
         event_bus.emit(
@@ -510,7 +554,7 @@ def tell_untold_filings(data_dir: Path, event_bus: EventBus, filed_in: Callable[
                 category_id=facts["category"],
                 action="moved" if facts["action"] == "moved" else again,
                 target_path=commit.dest,
-                media_ref=media_ref_from_nfo(media_type, commit.dest),
+                media_ref=media_ref_from_nfo(commit.media_type, commit.dest),
                 adds_media=facts["adds_media"],
             )
         )
@@ -657,7 +701,12 @@ def _still_of(commit: Commit) -> bool:
     return True
 
 
-def cut_filing_of(data_dir: Path, source: Path, journey: str) -> Commit | None:
+def cut_filing_of(
+    data_dir: Path,
+    source: Path,
+    journey: str,
+    precedence_of: Callable[[str], FilingPrecedencePort | None] = lambda _media_type: None,
+) -> Commit | None:
     """The commit a cut left of a journey's medium, settled: the medium is in the library.
 
     Asked before the staged folder is read: the cut may have come while it was being removed.
@@ -666,25 +715,104 @@ def cut_filing_of(data_dir: Path, source: Path, journey: str) -> Commit | None:
         data_dir: The environment's data directory.
         source: The staged medium.
         journey: The journey.
+        precedence_of: Gives the last chosen wins, bound to the journey's release, by media type.
 
     Returns:
         The commit; ``None`` when the medium is still to file.
 
     Raises:
-        DiskAway: Its disk is not mounted, and the staging does not hold the medium whole any more.
+        DiskAway: Its disk is not mounted.
+        CutFilingWaits: Another worker has it, or its disk answers errors: nothing may be said of the medium.
+    """
+    found = _own_filing(data_dir, source, journey, precedence_of)
+    if found is None:
+        return None
+    fd, _record, commit = found
+    os.close(fd)
+    return commit
+
+
+def _own_filing(
+    data_dir: Path,
+    source: Path,
+    journey: str | None,
+    precedence_of: Callable[[str], FilingPrecedencePort | None],
+) -> tuple[int, Path, Commit] | None:
+    """Settle every cut filing, then hold the record of the one of this very medium by this very journey.
+
+    A record that does not say the medium filed goes: other files stand in the staging under its names (another
+    release), or the library holds its videos no more. The staged copy, if there is one, is then filed again.
+
+    Args:
+        data_dir: The environment's data directory.
+        source: The staged medium.
+        journey: The journey that files; ``None`` for the batch.
+        precedence_of: Gives the last chosen wins, by media type.
+
+    Returns:
+        The record's descriptor, its file and the commit; ``None`` when the medium is still to file.
+
+    Raises:
+        DiskAway: Its disk is not mounted.
+        CutFilingWaits: It cannot be brought to its end, or read, yet.
     """
     settle_cut_filings(data_dir, waiting_for=(source, journey))
-    for _record, commit in _records(data_dir):
+    for record, commit in _records(data_dir):
         if not _is_of(commit, source, journey):
             continue
-        if commit.settled:
-            return commit if _still_of(commit) else None
-        there = facts_of(source)
-        if not _disk_there(commit) and any(
-            there.get(rel) != facts for rel, facts in commit.origin.items() if not is_unplaced(Path(rel), commit.leave)
-        ):
+        if not _disk_there(commit):
             raise DiskAway(commit.dest)
+        fd = _take(record, create=False) if commit.settled else None
+        if fd is None:
+            if not record.exists():
+                continue  # brought to its end meanwhile: nothing had begun
+            raise CutFilingWaits(commit.dest)
+        try:
+            filed = _still_of(commit) and is_filed(commit, precedence_of(commit.media_type))
+            if not filed and not _disk_there(commit):
+                raise DiskAway(commit.dest)
+        except OSError as exc:
+            os.close(fd)
+            raise CutFilingWaits(commit.dest, f"its disk answers errors ({exc})") from exc
+        except BaseException:
+            os.close(fd)
+            raise
+        if filed:
+            return fd, record, commit
+        log.warning("cut_filing_to_file_again", item=source.name, folder=str(commit.dest))
+        _drop(fd, record)
     return None
+
+
+def is_filed(commit: Commit, precedence: FilingPrecedencePort | None) -> bool:
+    """Whether the library holds, whole, every video a settled commit put in it.
+
+    One that a release chosen later replaced since is not missing: that release has its place.
+
+    Args:
+        commit: The commit, its disk mounted.
+        precedence: The last chosen wins, bound to its release; ``None`` when nothing is known of the others.
+
+    Returns:
+        Whether it does.
+
+    Raises:
+        OSError: The disk cannot say.
+    """
+    from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — only a cut one is read again
+
+    def replaced(rel: str) -> bool:
+        """Whether a later choice holds the place of a video, or of every episode of it."""
+        if precedence is None:
+            return False
+        if commit.media_type == "movie":
+            return precedence.held_by(None, None) is not None
+        episodes = covered_episodes(Path(rel).name)
+        return bool(episodes) and all(precedence.held_by(*one) is not None for one in episodes or ())
+
+    return all(
+        size_of(commit.dest / rel) == size or replaced(rel) for rel, size in commit.files.items() if is_video(rel)
+    )
 
 
 def is_to_take_up(data_dir: Path, journey: str) -> bool:
@@ -750,9 +878,16 @@ def settle_cut_filings(data_dir: Path, *, waiting_for: tuple[Path, str | None] |
             continue  # its worker lives
         try:
             commit = Commit.read(os.pread(fd, os.fstat(fd).st_size, 0))
-            if commit is None or (commit.settled and commit.at < time.time() - _KEPT_S):
+            if commit is None:
+                # Cut while it was written: nothing was renamed.
+                log.info("filing_record_unfinished", record=str(record))
                 record.unlink(missing_ok=True)
-            elif not commit.settled and _disk_there(commit):
+            elif commit.settled:
+                # A journey's stays until it comes, however late. The batch has nobody to tell once its folder is gone.
+                if commit.journey is None and commit.at < time.time() - _KEPT_S and not commit.source.exists():
+                    log.warning("cut_filing_never_told", item=commit.source.name, folder=str(commit.dest))
+                    record.unlink(missing_ok=True)
+            elif _disk_there(commit):
                 wait = float("inf") if waiting_for is not None and _is_of(commit, *waiting_for) else 0.0
                 with library_folder_lock(commit.dest, data_dir, timeout=wait):
                     _settle(commit, fd, record)

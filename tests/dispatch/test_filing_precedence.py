@@ -849,12 +849,14 @@ class _Stop(BaseException):
     """A stop raised as an exception (SystemExit, KeyboardInterrupt, a cancellation)."""
 
 
-def test_a_stop_after_the_merge_filed_is_taken_up_and_its_aside_goes(
-    config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("dropped", [False, True], ids=["relaunched", "a folder dropped later"])
+def test_a_stop_after_the_merge_filed_is_taken_up_and_its_aside_never_goes_back(
+    config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dropped: bool
 ) -> None:
     """A's merge files, a stop is raised while its staged copy is removed: the next pass says it filed, once.
 
     The record of the merge proves it: the superseded episode set aside goes with the staged show, never back in it.
+    A folder of the show dropped there later is no part of that filing: it waits, and the episode stays out of it.
     """
     in_place = _show_in_place(config, disk)
     source = _pack(tmp_path)
@@ -872,6 +874,14 @@ def test_a_stop_after_the_merge_filed_is_taken_up_and_its_aside_goes(
     monkeypatch.setattr("personalscraper.dispatch._transfer.force_rmtree", real_rmtree)
     assert (aside / _SEASON / "Silo S01E02.mkv").read_bytes() == b"pack-e2"
     assert any(str(aside) in note for note in getattr(raised.value, "__notes__", []))
+    if dropped:
+        episode = f"{_SEASON}/Silo S01E04.mkv"
+        later = _folder(tmp_path / "staging", "Silo (2023)", {"tvshow.nfo": b"<tvshow/>", episode: b"e4"})
+        _assert_waits_on(_dispatch(config, later, CID.TV_SHOWS, None), aside)
+        assert (aside / _SEASON / "Silo S01E02.mkv").read_bytes() == b"pack-e2"
+        assert [one.name for one in (later / _SEASON).iterdir()] == ["Silo S01E04.mkv"]
+        assert not (in_place / _SEASON / "Silo S01E02.mkv").exists()
+        return
 
     result = _dispatch(config, source, CID.TV_SHOWS, None)
 

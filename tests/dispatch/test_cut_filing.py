@@ -13,6 +13,7 @@ The workers are real processes, killed by SIGKILL just before their Nth change (
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import pickle
@@ -95,6 +96,15 @@ CASES = {
         {**_FILED, **{f"Saison 02/S02E0{n} - T{n}.mkv": _video(f"s2 {n}") for n in (1, 2, 3)}},
         "merged",
         True,
+    ),
+    "an episode whose title changes its case alone": Case(
+        CID.TV_SHOWS,
+        _SHOW,
+        {**_FILED, "Saison 01/S01E02 - DEUX.mkv": _video("old two")},
+        {"Saison 01/S01E02 - Deux.mkv": _video("two")},
+        {**_FILED, "Saison 01/S01E02 - Deux.mkv": _video("two")},
+        "merged",
+        False,
     ),
     # What a double replaces is read once, before the copy: a cut one goes on with what was written down.
     "a double for two singles": Case(
@@ -251,7 +261,14 @@ class World:
         return folder
 
     def file(
-        self, source: Path, category: str, *, at: int = 0, journey: str = "journey-1", rsync: Path | None = None
+        self,
+        source: Path,
+        category: str,
+        *,
+        at: int = 0,
+        journey: str = "journey-1",
+        rsync: Path | None = None,
+        later: dict[str, str] | None = None,
     ) -> int:
         """Have a worker file a staged medium.
 
@@ -261,6 +278,7 @@ class World:
             at: The change before which it is killed; ``0`` for none.
             journey: The journey it files for.
             rsync: The folder of the ``rsync`` it runs; ``None`` for the machine's.
+            later: The units a later choice holds (``film``, ``1x2``), each with its release.
 
         Returns:
             How it ended: its exit code, or minus the signal.
@@ -273,6 +291,7 @@ class World:
             "at": at,
             "said": str(self.said),
             "rsync": None if rsync is None else str(rsync),
+            "later": later,
             "under": [str(self.disk), str(self.root / "staging"), str(self.config.paths.data_dir / "filings")],
         }
         assert self._workers.stdin is not None and self._workers.stdout is not None
@@ -493,6 +512,124 @@ def test_another_release_staged_under_the_same_name_is_filed(world: World) -> No
     assert world.file(source, case.category) == 0
 
     assert _digests(filed) == _expected({**case.library, **better})
+
+
+def _cut_when(world: World, case: Case, *, staged: bool) -> tuple[Path, Path]:
+    """Cut a filing once its medium is in the library, its journey not told yet.
+
+    Args:
+        world: The world.
+        case: The case.
+        staged: Whether the staged folder is still there.
+
+    Returns:
+        The staged folder and the library's.
+    """
+    for at in range(1, 60):
+        source, filed = world.lay(case)
+        assert world.file(source, case.category, at=at) == -signal.SIGKILL
+        if world.records() and _digests(filed) == _expected(case.after) and source.exists() is staged:
+            assert world.told("saved") == [] and world.told("result") == []
+            return source, filed
+    raise AssertionError("no cut fell there")
+
+
+@pytest.mark.parametrize("name", ["a new film", "the next episode"])
+@pytest.mark.parametrize("why", ["another worker has the record", "the disk answers errors"])
+def test_a_filing_whose_record_cannot_be_read_yet_waits_and_is_never_said_absent(
+    world: World, name: str, why: str
+) -> None:
+    """Its staged folder is gone: closed on that, its journey said « files absent » of a medium in the library."""
+    case = CASES[name]
+    source, filed = _cut_when(world, case, staged=False)
+    (record,) = world.records()
+    with record.open("rb") as held:
+        if why == "the disk answers errors":
+            filed.chmod(0)
+        else:
+            fcntl.flock(held, fcntl.LOCK_EX)
+        try:
+            assert world.file(source, case.category) == 0
+        finally:
+            filed.chmod(0o755)
+
+    assert world.told("result") == ["waits"]
+    assert world.records() == [record]
+    assert world.file(source, case.category) == 0
+    _filed_once(world, case, source, filed, why)
+
+
+@pytest.mark.parametrize("name", ["a new film", "a film replaced", "the next episode", "a season pack"])
+def test_a_medium_deleted_from_the_library_before_the_relaunch_is_filed_again(world: World, name: str) -> None:
+    """The staged copy is then the last one: it is never removed on the word of a record."""
+    case = CASES[name]
+    source, filed = _cut_when(world, case, staged=True)
+    for rel in case.staged:
+        (filed / rel).unlink()
+
+    assert world.file(source, case.category) == 0
+
+    shown = _digests(filed)
+    assert {rel: shown.get(rel) for rel in case.staged} == _expected(case.staged)
+    assert not source.exists() and world.records() == []
+    assert len(set(world.told("notice"))) == 1
+
+
+def test_a_medium_deleted_from_the_library_with_no_staged_copy_left_is_never_said_filed(world: World) -> None:
+    """Nothing is left of it anywhere: the journey says so."""
+    case = CASES["a new film"]
+    source, filed = _cut_when(world, case, staged=False)
+    shutil.rmtree(filed)
+
+    assert world.file(source, case.category) == 0
+
+    assert world.told("result") == ["files_absent"]
+    assert world.told("notice") == [] and world.records() == []
+
+
+def test_a_journey_that_comes_back_months_later_is_still_said_filed(world: World) -> None:
+    """Its record was erased after thirty days, without a trace, and the medium then said not filed."""
+    case = CASES["the next episode"]
+    source, filed = _cut_when(world, case, staged=False)
+    (record,) = world.records()
+    first, end, rest = record.read_text(encoding="utf-8").partition("\n")
+    record.write_text(json.dumps({**json.loads(first), "at": 1.0}) + end + rest, encoding="utf-8")
+    other = world.stage(case.category, case.name, {"Saison 01/S01E03 - Trois.mkv": _video("three")}, where="two")
+    assert world.file(other, case.category, journey="journey-2") == 0  # another dispatch reads the records first
+    world.said.unlink()
+
+    assert world.file(source, case.category) == 0
+
+    assert world.told("result") == ["merged"] and len(world.told("notice")) == 1
+    assert world.told("saved") == [str(filed)] and world.records() == []
+
+
+@pytest.mark.parametrize("staged", [True, False], ids=["still staged", "no more staged"])
+def test_a_film_a_later_choice_replaced_since_is_not_put_back_in_its_place(world: World, staged: bool) -> None:
+    """Taken up late, the cut filing leaves the later release its place, its files and its record."""
+    case = CASES["a new film"]
+    source, filed = _cut_when(world, case, staged=staged)
+    (filed / "film.mkv").write_bytes(_video("the later choice"))
+
+    assert world.file(source, case.category, later={"film": "Later.Release"}) == 0
+
+    assert world.told("result") == ["superseded"]
+    assert world.told("recorded") == [] and world.told("notice") == []
+    assert _digests(filed) == _expected({"film.mkv": _video("the later choice")})
+    assert world.records() == []
+
+
+def test_an_episode_a_later_choice_replaced_since_keeps_its_record(world: World) -> None:
+    """The rest of the pack is recorded as filed by it, that episode is not."""
+    case = CASES["a season pack"]
+    source, filed = _cut_when(world, case, staged=False)
+    (filed / "Saison 02/S02E02 - T2.mkv").write_bytes(_video("the later choice"))
+
+    assert world.file(source, case.category, later={"2x2": "Later.Release"}) == 0
+
+    assert world.told("result") == ["merged"] and world.told("recorded") == [[[2, 1], [2, 3]]]
+    assert (filed / "Saison 02/S02E02 - T2.mkv").read_bytes() == _video("the later choice")
+    assert world.records() == []
 
 
 #: An ``rsync`` that runs the machine's own on a real copy, and has it stop in the middle of the video.

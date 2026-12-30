@@ -1762,7 +1762,7 @@ class EngineKernels:
         """
         from personalscraper.app.tunnels.filed_index import owing_filings, settle_filing  # noqa: PLC0415
         from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415
-        from personalscraper.dispatch.commit_record import filing_for_journey  # noqa: PLC0415
+        from personalscraper.dispatch.commit_record import CutFilingWaits, filing_for_journey  # noqa: PLC0415
         from personalscraper.dispatch.filing_signal import announce_filed, announce_filing_complete  # noqa: PLC0415
         from personalscraper.dispatch.run import dispatch_one  # noqa: PLC0415
         from personalscraper.subscribers.dispatch_reconcile import (  # noqa: PLC0415
@@ -1836,6 +1836,8 @@ class EngineKernels:
                     registry=self.registry,
                     reconcile=reconcile.settle if reconcile is not None else None,
                 )
+        except CutFilingWaits as exc:
+            raise self._cut_filing_waits(exc.folder) from exc
         finally:
             if reconcile is not None:
                 reconcile.close()
@@ -1856,27 +1858,44 @@ class EngineKernels:
 
         Raises:
             RungBlocked: The disk it was filed onto is not mounted (``content_missing``).
+            PlacementChanged: Another worker has it, or its disk answers errors: nothing moved, and the journey waits.
         """
-        from personalscraper.dispatch.commit_record import DiskAway, cut_filing_of  # noqa: PLC0415 — idem
+        from personalscraper.dispatch.commit_record import CutFilingWaits, cut_filing_of  # noqa: PLC0415 — idem
         from personalscraper.verify.verifier import VerifyResult as Verified  # noqa: PLC0415 — idem
 
         data_dir = self.config.paths.data_dir
         if medium is None or not isinstance(data_dir, Path):
             return None
         try:
-            cut = cut_filing_of(data_dir, medium, tunnel.id)
-        except DiskAway as exc:
-            self._refuse_disk_away(exc.folder)
-            raise
+            cut = cut_filing_of(data_dir, medium, tunnel.id, partial(self._precedence_for, tunnel))
+        except CutFilingWaits as exc:
+            raise self._cut_filing_waits(exc.folder) from exc
         if cut is None:
             return None
         log.warning("tunnel.cut_filing_found", tunnel_id=tunnel.id, folder=str(cut.dest))
         return Verified(
             media_path=medium,
-            media_type="tvshow" if cut.facts["is_show"] else "movie",
+            media_type=cut.media_type,
             category=cut.facts["category"],
             status="valid",
         )
+
+    def _cut_filing_waits(self, folder: Path) -> Exception:
+        """What a tunnel stops on when its cut filing cannot be brought to its end yet.
+
+        Args:
+            folder: The library folder it was filed into.
+
+        Returns:
+            The execution's end, the tunnel queued again: it is never closed while the record of its filing is there.
+
+        Raises:
+            RungBlocked: Its disk is not mounted (``content_missing``).
+        """
+        from personalscraper.app.tunnels.steps import PlacementChanged  # noqa: PLC0415
+
+        self._refuse_disk_away(folder)
+        return PlacementChanged(folder)
 
     def _refuse_disk_away(self, folder: Path) -> None:
         """Have the tunnel wait for the disk of a library folder, when it is not mounted.
