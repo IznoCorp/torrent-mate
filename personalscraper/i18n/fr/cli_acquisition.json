@@ -268,6 +268,7 @@
     "all_filtered": "Tout a été filtré.",
     "no_seeders": "Aucun candidat n'atteint le seuil minimal de seeders.",
     "already_tried": "Chaque candidat a déjà été essayé : aucun n'est repris automatiquement.",
+    "only_removed": "Le téléchargement de chaque candidat a été retiré : aucun n'est repris automatiquement.",
     "undersized": "Aucune prise seule : trop légère pour la durée du film à la qualité annoncée. À choisir à la main.",
     "length_unread": "Une release est petite, et TMDB n'a pas répondu : rien n'est pris sans connaître la durée du film.",
     "film_unread": "Le titre de la release est plus long que celui du film, et TMDB n'a pas répondu : rien n'est pris sans savoir si c'est un autre film.",

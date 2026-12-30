@@ -56,6 +56,10 @@ keep, no reading to owe, no rule to add.
 6. **The interface is checked on the real application**, by the journeys. In CI: vitest, the guards,
    and `tests/app_e2e`, the built application against a real v1 server (every main screen at 390 px).
    What a finger or an eye judges is read on tm-design.
+   **A result is judged against his real use** (the operator, 2026-12-30). What it should be is
+   written before looking, from another source than the application. Every result is explained, an
+   empty one and a found one alike: neither is good news by itself. A small correction goes ahead; a
+   large one is measured, then discussed with him before it is made.
 7. **Agents.** The session doing the work decides alone how many agents it starts and for what;
    there is no orchestrator, auditor or coordinator round to wait for, nor a review but the one of
    point 5. A delegated

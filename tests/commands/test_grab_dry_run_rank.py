@@ -20,6 +20,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import pytest
 from typer.testing import CliRunner
 
 from personalscraper.acquire._dedup import SearchOutcome, dedup
@@ -780,8 +781,11 @@ def test_grab_dry_run_asks_on_past_the_copy_in_place(tmp_path: Path, monkeypatch
     test_store.close()
 
 
-def test_grab_dry_run_says_of_a_release_already_tried_that_it_was(tmp_path: Path, monkeypatch) -> None:
-    """A hundred people share it, and the preview said that no candidate had enough seeders."""
+@pytest.mark.parametrize(("removed", "said"), [(False, "already tried"), (True, "every candidate was removed")])
+def test_grab_dry_run_says_what_became_of_a_release_taken_before(
+    tmp_path: Path, monkeypatch, removed: bool, said: str
+) -> None:
+    """A hundred people share it: it failed, or somebody removed its download, and the preview says which."""
     name = "Havre.Calme.2026.MULTi.1080p.WEB.H264-ONE"
     db_path = tmp_path / "acquire.db"
     cfg = AcquireConfig(db_path=db_path)
@@ -807,7 +811,7 @@ def test_grab_dry_run_says_of_a_release_already_tried_that_it_was(tmp_path: Path
             followed_id=follow_id,
         )
     )
-    seed_store.wanted.append_tried_hash(wanted_id, "d00d0005")
+    seed_store.wanted.append_tried_hash(wanted_id, "d00d0005", removed=removed)
     seed_store.close()
 
     shared = TrackerResult(
@@ -841,7 +845,7 @@ def test_grab_dry_run_says_of_a_release_already_tried_that_it_was(tmp_path: Path
 
     result = runner.invoke(app, ["grab", "--dry-run"])
     assert result.exit_code == 0, f"expected exit 0; got {result.exit_code}:\n{result.output}"
-    assert "already tried" in result.output, result.output
+    assert said in " ".join(result.output.split()), result.output
     assert "seeders threshold" not in result.output, result.output
 
     test_store.close()
