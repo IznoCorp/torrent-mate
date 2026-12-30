@@ -273,7 +273,8 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         3. the season is fully aired (:meth:`_season_fully_aired`): a pack seen while the season runs is
            a pack in progress;
         4. the row is not HELD for a person's choice: the engine's season want never replaces it;
-        5. no release of the episode was tried already: one removed by hand never brings its whole season.
+        5. what the search met is no release tried before of which one was REMOVED: an episode removed by hand
+           never brings its whole season. One whose releases all failed by themselves may.
 
         Args:
             item: The claimed item, as re-read after the claim.
@@ -285,7 +286,9 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         """
         if item.kind != "episode" or item.season is None:  # the second clause only narrows the type
             return False
-        if verdict.outcome not in _STARVATION_OUTCOMES or RefusalCause.TRIED in verdict.refusals:
+        if verdict.outcome not in _STARVATION_OUTCOMES:
+            return False
+        if RefusalCause.TRIED in verdict.refusals and (item.id is None or self._store.wanted.tried_a_removed(item.id)):
             return False
         if item.attempts < _STARVATION_THRESHOLD:
             return False

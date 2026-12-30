@@ -139,7 +139,7 @@
     "ingest": "ingest",
     "sort": "sort",
     "clean": "clean",
-    "scrape": "identify",
+    "scrape": "scrape",
     "cleanup": "cleanup",
     "enforce": "enforce",
     "verify": "verify",

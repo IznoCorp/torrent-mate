@@ -19,7 +19,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from personalscraper.acquire.domain import FollowedSeries, WantedItem
+from personalscraper.acquire.domain import DOWNLOAD_SWITCHED, TORRENT_GONE, FollowedSeries, WantedItem
 from personalscraper.acquire.events import SeasonEscalatedAfterEpisodeFailures
 from personalscraper.acquire.orchestrator import GrabOrchestrator, SearchVerdict
 from personalscraper.acquire.refusals import RefusalCause
@@ -186,17 +186,32 @@ class TestEscalatesOnConcludedFailures:
         assert store.wanted.find(followed_id=_FOLLOWED_ID, kind="season", season=3, episode=None) is None
         assert orch.search.call_count == 1, "no season probe may run below the threshold"
 
-    def test_a_release_already_tried_never_brings_the_whole_season(self, store: ConcreteAcquireStore) -> None:
-        """An episode removed by hand: its only release is refused as tried, and no pack is asked for."""
+    @pytest.mark.parametrize(
+        ("lost", "asks"),
+        [("removed", False), ("failed", True), ("removed-then-failed", False), ("removed-before-the-mark", False)],
+    )
+    def test_a_release_tried_brings_the_season_only_when_it_failed_by_itself(
+        self, store: ConcreteAcquireStore, lost: str, asks: bool
+    ) -> None:
+        """One removed by hand never does, even after another failed; one that stalled or died leaves it possible."""
         _seed_follow_and_catalog(store)
-        store.wanted.add(_starved_episode())
+        episode = store.wanted.add(_starved_episode())
+        if lost.startswith("removed-before"):
+            store.wanted.append_tried_hash(episode, "aa")
+            store.wanted.record_grab_failure(episode, TORRENT_GONE, 1_700_000_000)
+        elif lost.startswith("removed"):
+            store.wanted.append_tried_hash(episode, "aa", removed=True)
+        if lost.endswith("failed"):
+            store.wanted.append_tried_hash(episode, "bb")
+            store.wanted.record_grab_failure(episode, DOWNLOAD_SWITCHED, 1_700_000_000)
         tried = SearchVerdict(
             disposition="not_found", outcome="all_filtered", found=0, raw_count=1, refusals={RefusalCause.TRIED: 1}
         )
 
-        orch, _ = _run(store, [tried, _PACK_AVAILABLE])
+        _run(store, [tried, _PACK_AVAILABLE, _PACK_AVAILABLE])
 
-        assert orch.search.call_count == 1
+        season = store.wanted.find(followed_id=_FOLLOWED_ID, kind="season", season=3, episode=None)
+        assert (season is not None) is asks
 
     def test_season_not_fully_aired_does_not_escalate(self, store: ConcreteAcquireStore) -> None:
         """A future episode means no pack can cover it — do not probe, do not escalate."""
