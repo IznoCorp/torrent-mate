@@ -120,6 +120,7 @@ def test_a_sample_that_cannot_be_removed_is_counted_and_named(config: Config, mo
     folder = movies / _CLEAN
     (folder / "Sample").mkdir(parents=True)
     (folder / "movie-sample.mkv").write_bytes(b"\x00")
+    (folder / "movie.mkv").write_bytes(b"\x00")
 
     refusal = PermissionError("secret")
     with patch("shutil.rmtree", side_effect=refusal), patch.object(Path, "unlink", side_effect=refusal):
@@ -172,6 +173,7 @@ def test_a_sample_is_named_inside_the_staging(
     """A sample directory and a loose sample clip, each by its path under the staging root."""
     (movies / _CLEAN / "Sample").mkdir(parents=True)
     (movies / _CLEAN / "movie-sample.mkv").write_bytes(b"\x00")
+    (movies / _CLEAN / "movie.mkv").write_bytes(b"\x00")
 
     report = strip_sample_artifacts(
         movies, dry_run=dry_run, staging_dir=config.paths.staging_dir, journal=RecordingJournal()

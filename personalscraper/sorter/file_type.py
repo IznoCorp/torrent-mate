@@ -9,9 +9,8 @@ Ported from FileMate's file_type.py and file_type_extensions.py, simplified
 to the 6 types relevant to the PersonalScraper staging directories.
 """
 
-import os
 import re
-from pathlib import Path
+from pathlib import Path, PurePath
 
 # Shared constants and the FileType enum are canonical in core.media_types.
 # Imported here as a plain (non-re-exported) dependency so the sorter-internal
@@ -19,16 +18,14 @@ from pathlib import Path
 # transitional re-export for legacy `from personalscraper.sorter.file_type import …`
 # call sites was dropped at the end of arch-cleanup-2 Phase 3 — every external
 # caller now imports these symbols from core.media_types directly.
+from personalscraper.core.clips import Kind, judge_videos, named_as_clip, read_videos
 from personalscraper.core.media_types import (
     AUDIO_EXTENSIONS,
     EBOOK_EXTENSIONS,
-    SAMPLE_MAX_BYTES,
     VIDEO_EXTENSIONS,
     FileType,
     is_archive_filename,
     is_extras_path,
-    is_sample_path,
-    is_trailer_filename,
 )
 
 APP_EXTENSIONS: frozenset[str] = frozenset(
@@ -204,22 +201,9 @@ def detect_file_type(path: Path) -> FileType:
     return FileType.OTHER
 
 
-def _is_clip(path: Path, below: Path) -> bool:
-    """Whether a video is a trailer, a sample or an extra: named so, and of a clip's size.
-
-    Args:
-        path: The video.
-        below: Its path below the release.
-
-    Returns:
-        False for a full-size one whatever its name, and for one whose size cannot be read.
-    """
-    if not (is_trailer_filename(path.name) or is_sample_path(below) or is_extras_path(below)):
-        return False
-    try:
-        return path.stat().st_size < SAMPLE_MAX_BYTES
-    except OSError:
-        return False
+def _named_as_clip(below: PurePath) -> bool:
+    """Whether a video of a release is named as a trailer, a sample or an extra."""
+    return named_as_clip(below) or is_extras_path(Path(below))
 
 
 def may_hold_a_film(path: Path) -> bool:
@@ -232,24 +216,40 @@ def may_hold_a_film(path: Path) -> bool:
         True for such a video, for an archive in a folder named as a video release, and for a folder that cannot be
         read whole.
     """
-
-    def unread(error: OSError) -> None:
-        """Stop at what cannot be read."""
-        raise error
-
     if not path.is_dir():
         return _extension_of(path) in VIDEO_EXTENSIONS
     try:
-        for folder, _, names in os.walk(path, onerror=unread):
-            for name in names:
-                file = Path(folder) / name
-                if _extension_of(file) in VIDEO_EXTENSIONS and not _is_clip(file, file.relative_to(path)):
-                    return True
-                if is_archive_filename(name) and _looks_like_video_release(path.name):
-                    return True
+        # The release was read as something else than a film: its clips are beside that, not beside a film.
+        videos = read_videos(path, film_beside=True, named=_named_as_clip)
+        if videos.medium or videos.doubtful:
+            return True
+        return _looks_like_video_release(path.name) and any(is_archive_filename(one.name) for one in path.rglob("*"))
     except OSError:
         return True
-    return False
+
+
+def _without_clips(release: Path, videos: list[Path]) -> list[Path]:
+    """The videos at a release's root that are no clip of what it carries.
+
+    Args:
+        release: The release's folder.
+        videos: Them.
+
+    Returns:
+        Those that are, or may be, its film; one whose size cannot be read is among them.
+    """
+
+    def size_of(video: Path) -> int | None:
+        """Its size, ``None`` when it cannot be read."""
+        try:
+            return video.stat().st_size
+        except OSError:
+            return None
+
+    kinds = judge_videos(
+        release.name, {PurePath(one.name): size_of(one) for one in videos}, film_beside=True, named=_named_as_clip
+    )
+    return [one for one in videos if kinds[PurePath(one.name)] is not Kind.CLIP]
 
 
 def _outweighs(videos: list[Path], beside: list[Path]) -> bool:
@@ -321,7 +321,7 @@ def detect_dir_type(path: Path) -> FileType:
                 type_counts[ft] = type_counts.get(ft, 0) + 1
             if ft in (FileType.EBOOK, FileType.AUDIO):
                 beside.append(child)
-            elif ft in (FileType.MOVIE, FileType.TVSHOW) and not _is_clip(child, Path(child.name)):
+            elif ft in (FileType.MOVIE, FileType.TVSHOW):
                 videos.append(child)
 
     if not type_counts:
@@ -352,7 +352,7 @@ def detect_dir_type(path: Path) -> FileType:
             return FileType.TVSHOW if media_type == "episode" else FileType.MOVIE
         return FileType.OTHER
 
-    if _outweighs(videos, beside):
+    if _outweighs(_without_clips(path, videos), beside):
         type_counts.pop(FileType.EBOOK, None)
         type_counts.pop(FileType.AUDIO, None)
     return max(type_counts, key=type_counts.get)  # type: ignore[arg-type]

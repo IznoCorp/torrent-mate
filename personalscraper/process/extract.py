@@ -32,6 +32,7 @@ import shutil
 from pathlib import Path
 
 from personalscraper.brought_files import BroughtFiles
+from personalscraper.core.clips import read_videos
 from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.media_types import (
     SAMPLE_DIR_NAMES,
@@ -545,6 +546,17 @@ def strip_sample_artifacts(
         if not f.exists():
             continue
         rel = f.relative_to(category_dir)
+        # Its medium's folder says whether it is a sample: alone there, it may be the film. A lone file is a medium.
+        medium = category_dir / rel.parts[0] if holds_media else category_dir
+        try:
+            known = medium != f and f in read_videos(medium).clips
+        except OSError as exc:
+            log.warning("process_sample_folder_unread", path=str(rel), error=str(exc))
+            known = False
+        if not known:
+            log.warning("process_sample_kept", path=str(rel))
+            report.reasons.append(StepReason(StepReasonCode.CLEAN_SAMPLE_KEPT, {"path": staging_relative(f, root)}))
+            continue
         params = {"path": staging_relative(f, root)}
         if dry_run:
             log.info("process_sample_would_strip", path=str(rel))

@@ -409,11 +409,11 @@ def test_the_purge_of_orphan_trailers_looks_at_the_media_alone(config: Config, m
     left.write_bytes(b"\x01" * 200_000)
     monkeypatch.setattr("personalscraper.trailers.cli._live_item_dirs", lambda *args, **kwargs: set())
 
-    orphans, _ = _discover_fs_orphan_trailers(
+    found = _discover_fs_orphan_trailers(
         config, SimpleNamespace(event_bus=EventBus()), disk=None, seasons_enabled=True, min_size=1
     )
 
-    assert orphans == [left]
+    assert found.orphans == [left]
 
 
 # ---------------------------------------------------------------------------

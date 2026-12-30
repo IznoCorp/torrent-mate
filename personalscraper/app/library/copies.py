@@ -25,6 +25,7 @@ from typing import Final
 
 from personalscraper.api.tracker import RankingConfig, TrackerResult, rank
 from personalscraper.app.library.deletion import PlexOutcome
+from personalscraper.core.clips import Kind, judge_videos
 from personalscraper.core.languages import LANGUAGE_ALIASES, language_code
 from personalscraper.core.media_types import (
     TV_TRAILER_SUBFOLDER,
@@ -403,6 +404,17 @@ def read_folder(directory: Path) -> FolderContent | None:
                 others.append(relative)
     except OSError:
         return None
+    # A video named as a clip that may be the film is no copy's leftover: said, it keeps the copy whole.
+    kinds = judge_videos(
+        directory.name,
+        {
+            PurePosixPath(name): size
+            for name, (size, _) in files.items()
+            if PurePosixPath(name).suffix.lstrip(".").casefold() in VIDEO_EXTENSIONS
+        },
+        film_beside=bool(others),
+    )
+    others += [str(one) for one, kind in kinds.items() if kind is not Kind.CLIP and str(one) not in {*videos, *others}]
     return FolderContent(
         videos=videos,
         subtitles=tuple(sorted(subtitles)),

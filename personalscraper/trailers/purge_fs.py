@@ -1,9 +1,9 @@
 """Filesystem-truth helpers for ``trailers purge`` (P6.4 single-truth).
 
 Leaf primitives extracted from :mod:`personalscraper.trailers.cli` so the CLI
-module stays within the module-size budget: the orphan/keep decision is driven
-by what is physically on disk, and a present-but-unindexed media dir is healed
-back into the index rather than treated as an orphan.
+module stays within the module-size budget: a present-but-unindexed media dir is
+healed back into the index rather than treated as an orphan. What a folder holds
+is said by :func:`personalscraper.core.clips.read_videos`.
 """
 
 from __future__ import annotations
@@ -11,12 +11,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from personalscraper.core.media_types import (
-    TV_TRAILER_SUBFOLDER,
-    VIDEO_EXTENSIONS,
-    is_sample_path,
-    is_trailer_filename,
-)
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -39,54 +33,6 @@ class _HealTarget(NamedTuple):
     category_id: str
     kind: MediaItemKind
     media_dir: Path
-
-
-def _media_dir_has_content(media_dir: Path) -> bool:
-    """Return True iff a real media video is present under *media_dir*.
-
-    A "real media video" is a :data:`VIDEO_EXTENSIONS` file that is not a
-    trailer (:func:`is_trailer_filename`), not a sample (:func:`is_sample_path`),
-    and not inside a trailer subfolder of either spelling. Bounded to two levels — the flat
-    movie layout (video beside the trailer) and the TV ``Saison NN/`` layout
-    (episodes one level down) — so a media dir that is present on disk is never
-    mistaken for an orphan merely because the index does not know it.
-
-    Args:
-        media_dir: The media directory to probe.
-
-    Returns:
-        True if the dir still holds its media video, False otherwise.
-    """
-
-    def _is_media_video(p: Path) -> bool:
-        return (
-            p.is_file()
-            and p.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
-            and not is_trailer_filename(p.name)
-            and not is_sample_path(p)
-        )
-
-    try:
-        for entry in media_dir.iterdir():
-            if _is_media_video(entry):
-                return True
-            # One level down for TV episodes (Saison NN/), skipping the trailer
-            # folder. Matched case-insensitively because an earlier release
-            # wrote that folder in lowercase and the STORAGE mounts are
-            # case-sensitive, so it is a directory of its own; naming one
-            # spelling here descends into the other and lets a trailer answer
-            # for the media. (The staging volume is APFS and case-INsensitive,
-            # so the two spellings are one directory there — which is why the
-            # matching must not depend on the filesystem either way.)
-            if entry.is_dir() and entry.name.casefold() != TV_TRAILER_SUBFOLDER.casefold():
-                try:
-                    if any(_is_media_video(sub) for sub in entry.iterdir()):
-                        return True
-                except OSError:
-                    continue
-    except OSError:
-        return False
-    return False
 
 
 def _staging_root(config: Any) -> Path | None:
