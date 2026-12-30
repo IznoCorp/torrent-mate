@@ -23,6 +23,8 @@ const producers = new Map<string, { produce: (subject?: string) => Choice | null
 let queued: unknown[] = [];
 // The journeys that share the folder, as the choice read them.
 let parts: FolderPart[] = [];
+// Whether the folder holds files of accounts this one does not see.
+let others = false;
 /** What each write carried. */
 const bodies: unknown[] = [];
 const verbs = new Map<string, (value: string, element?: HTMLElement) => void>();
@@ -46,7 +48,7 @@ vi.mock("../../lib/query-client", () => ({
   isRequestFailure: (failure: unknown) => typeof failure === "object" && failure !== null && "status" in failure,
   sharedQueryClient: {
     invalidateQueries: async (filters: unknown) => void invalidated.push(filters),
-    getQueryData: (key: string[]) => (key[2] === "shared" ? { label: "Owl", journeys: parts.map((one) => one.journeyId), parts } : [{ name: "Docs" }]),
+    getQueryData: (key: string[]) => (key[2] === "shared" ? { label: "Owl", journeys: others ? [] : parts.map((one) => one.journeyId), parts, others } : [{ name: "Docs" }]),
     getQueriesData: () => [[[], { arrivals: queued }]],
   },
 }));
@@ -107,6 +109,7 @@ describe("« ce n'est pas un média »", () => {
     addressed.length = 0;
     bodies.length = 0;
     parts = [];
+    others = false;
     waiting.length = 0;
   });
 
@@ -222,6 +225,19 @@ describe("« ce n'est pas un média »", () => {
     expect(words).toEqual(["Owl · S04E01", expect.stringContaining("Bonus.srt"), "j4", "Owl · S05E01", "j5",
       i18next.t("panels.notMedia.whole", { label: "Owl" }), ""]);
   });
+
+  it.each([[1, "metaOthers"], [0, "metaOthersOnly"]] as const)(
+    "offers %i season of this account's, never the whole, of a folder that holds files of others",
+    (mine, meta) => {
+      others = true;
+      parts = [{ journeyId: "j4", label: "Owl · S04E01", staying: [] }].slice(0, mine);
+      const choice = producers.get("not-media")?.produce(`${STAGED}|Folder`);
+
+      expect(choice?.meta).toBe(i18next.t(`panels.notMedia.${meta}`, { folder: "Folder" }));
+      const carried = choice?.blocs?.flatMap((one) => one.actions ?? []).map((act) => act.target["journey-id"]);
+      expect(carried).toEqual(["j4"].slice(0, mine));
+    },
+  );
 
   it("files the season chosen, named, and says it by what it is", async () => {
     parts = [{ journeyId: "j4", label: "Owl · S04E01", staying: [] }];

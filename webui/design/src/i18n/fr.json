@@ -4920,6 +4920,8 @@
       "title": "Ce n'est pas un média",
       "meta": "Où ranger « {{folder}} » ? Il quitte les acquisitions.",
       "whole": "Tout le dossier : {{label}}",
+      "metaOthers": "« {{folder}} » contient aussi des fichiers demandés par d'autres comptes : seuls les vôtres peuvent être rangés ailleurs. Choisissez où.",
+      "metaOthersOnly": "« {{folder}} » contient des fichiers demandés par d'autres comptes : il ne peut pas être rangé ailleurs depuis votre compte.",
       "metaShared": "Plusieurs saisons ou épisodes partagent « {{folder}} » : choisissez où ranger ce qui n'est pas un média. Choisir une seule saison laisse le reste en place."
     },
     "standby": {

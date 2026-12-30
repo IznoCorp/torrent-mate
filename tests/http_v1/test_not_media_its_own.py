@@ -6,6 +6,7 @@ import os
 import time
 from collections.abc import Callable
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -15,14 +16,16 @@ from fastapi.testclient import TestClient
 from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.accounts.rights import Right
 from personalscraper.app.tunnels.decisions import DecisionRecords
-from personalscraper.app.tunnels.model import BlockReason, Rung, TunnelState
-from personalscraper.app.tunnels.read_model import media_id_for
+from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelState
+from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia, media_id_for
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import folder_name
 from personalscraper.core.identity import MediaRef
 from personalscraper.scraper.decision_writer import DecisionWriter
 from tests.http_v1.test_abandon_its_own import _CONTROL, _OWN, _Killed, _Show
+from tests.http_v1.test_acts_routes import _with_rights
 
 _VIDEO = "Saison 04/S04E01 - Name.mkv"
 
@@ -265,12 +268,152 @@ def test_the_whole_folder_leaves_when_every_season_is_named(show: _Shared, named
         assert show.files() == held
 
 
+def _filed(show: _Shared) -> None:
+    """The season is said no medium."""
+    answer = show.say()
+    assert answer.status_code == 200, answer.text
+
+
+def _undone(show: _Shared) -> None:
+    """It is taken back."""
+    assert show.undo().status_code == 200
+
+
+def _another_came(show: _Shared) -> None:
+    """A video comes where one of the season's was."""
+    (show.folder / _VIDEO).parent.mkdir(exist_ok=True)
+    (show.folder / _VIDEO).write_bytes(b"came since")
+
+
+def _twins_came(show: _Shared) -> None:
+    """What was filed is linked into the folder once more, by its torrent say: the season's own files again."""
+    for one in show.files(show.away):
+        os.link(show.away / one, show.folder / one)
+
+
+def _twins_left(show: _Shared) -> None:
+    """Those links leave."""
+    for one in show.files(show.away):
+        (show.folder / one).unlink()
+
+
+def _the_other_left(show: _Shared) -> None:
+    """That video leaves."""
+    (show.folder / _VIDEO).unlink()
+
+
+def _killed(at: int) -> Callable[[_Shared], None]:
+    """The process ends on the way of the act.
+
+    Args:
+        at: As :func:`_cut`.
+
+    Returns:
+        The step.
+    """
+
+    def step(show: _Shared) -> None:
+        """Run it."""
+        actor = show.services.sessions.asker(AccountId("account-1"))
+        assert actor is not None
+        with pytest.MonkeyPatch.context() as patch, pytest.raises(_Killed):
+            _cut(patch, at, _Killed)
+            show.services.acts.reclassify_staged(actor, show.media_id, show.destination, "season-4")
+
+    return step
+
+
+def _place_taken(show: _Shared) -> None:
+    """Filed again, a file would come on one that is there: refused with that reason, nothing moves."""
+    stood = (show.files(), show.files(show.away), show.journey(4))
+    answer = show.say()
+    assert (answer.status_code, answer.json()["code"]) == (409, "staging.place_taken")
+    assert (show.files(), show.files(show.away), show.journey(4)) == stood
+
+
+def _held_by_the_disk(show: _Shared) -> None:
+    """Filed again, the disk refuses: what an undo had left there is still to put back."""
+    with pytest.MonkeyPatch.context() as patch:
+        _cut(patch, 1, PermissionError)
+        assert show.say().status_code >= 400
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        (_filed, _another_came, _undone, _the_other_left, _filed),
+        (_filed, _another_came, _undone, _the_other_left, _killed(1), _filed),
+        (_filed, _another_came, _undone, _the_other_left, _killed(-4), _filed),
+        (_filed, _another_came, _undone, _the_other_left, _killed(-4)),
+        (_filed, _another_came, _undone, _the_other_left, _held_by_the_disk),
+        (_filed, _another_came, _undone, _filed, _the_other_left),
+        (_filed, _another_came, _undone, _the_other_left, _twins_came, _place_taken, _twins_left),
+        (_killed(3), _twins_came, _place_taken, _twins_left, _filed),
+        (_killed(-8),),
+        (_killed(-8), _filed),
+    ],
+    ids=[
+        "again after a part came back",
+        "again, killed on the way, again",
+        "again, killed after the last, again",
+        "again, killed after the last",
+        "again, refused by the disk",
+        "again beside another's video",
+        "again on a file that is there",
+        "killed, then on a file that is there",
+        "killed after the last",
+        "killed after the last, again",
+    ],
+)
+def test_whatever_came_between_the_undo_puts_everything_back(
+    show: _Shared, steps: tuple[Callable[[_Shared], None], ...]
+) -> None:
+    """Every file, the journey, its request and its place are as before the first act, and nothing is left to undo."""
+    held, asked, stood = show.files(), show.requests(), show.journey(4)
+
+    for step in steps:
+        step(show)
+
+    assert show.undo().json() == {"ok": True, "left": []}
+    assert show.files() == held
+    assert not show.away.exists()
+    back = show.journey(4)
+    assert (back.state, back.block_reason, back.staging_path) == (stood.state, stood.block_reason, stood.staging_path)
+    assert show.requests() == asked
+    assert show.services.app_store.tunnels.reclassifications() == []
+
+
+def test_an_account_that_does_not_see_the_neighbour_is_told_so(
+    show: _Shared, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its own season it may file; the whole folder is refused for that right, never as a folder that changed."""
+    client = _with_rights(v1_client, frozenset({Right.PIPELINE_CONTROL, Right.ACQUISITION_REQUEST}))
+    me, build = client.get("/auth/me").json()["id"], CardReads._tunnel_card
+
+    def card(self: CardReads, tunnel: Tunnel, *args: Any, **kwargs: Any) -> Any:
+        """The card, season 4 asked for by this account."""
+        one = build(self, tunnel, *args, **kwargs)
+        asker = CardRequester(AccountId(me), "Me", RequesterVia.REQUEST)
+        return replace(one, requesters=(asker,)) if tunnel.id == "season-4" else one
+
+    monkeypatch.setattr(CardReads, "_tunnel_card", card)
+    held, address = show.files(), f"/staging/media/{show.media_id}/reclassify"
+
+    refused = client.post(address, json={"destination": show.destination})
+
+    assert (refused.status_code, refused.json()["code"]) == (403, "right.missing")
+    assert show.files() == held
+    filed = client.post(address, json={"destination": show.destination, "journeyId": "season-4"})
+    assert filed.status_code == 200, filed.text
+    assert show.files() == held - _OWN
+
+
 def _cut(monkeypatch: pytest.MonkeyPatch, at: int, how: type[BaseException]) -> None:
     """Have one rename of season 4's files fail, or the process end there; those that put back are let through.
 
     Args:
         monkeypatch: The patcher.
-        at: Which, from zero.
+        at: Which, from zero; ``-n`` for once the n-th is done.
         how: What is raised.
     """
     real, count = os.rename, [0]
@@ -281,6 +424,8 @@ def _cut(monkeypatch: pytest.MonkeyPatch, at: int, how: type[BaseException]) -> 
             if count[0] == at + 1:
                 raise how("held")
         real(old, new)
+        if count[0] == -at:
+            raise how("held after it")
 
     monkeypatch.setattr(os, "rename", cut)
 
@@ -305,7 +450,7 @@ def test_refused_by_the_disk_on_the_way_nothing_has_moved(
     assert (show.undo() if undo else show.say()).status_code == 200
 
 
-@pytest.mark.parametrize("at", [0, 3, 7])
+@pytest.mark.parametrize("at", [0, 3, 7, -8])
 @pytest.mark.parametrize("undo", [False, True], ids=["the act", "its undo"])
 def test_killed_on_the_way_the_same_act_goes_to_its_end(
     show: _Shared, monkeypatch: pytest.MonkeyPatch, at: int, undo: bool

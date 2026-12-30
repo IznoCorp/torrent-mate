@@ -4920,6 +4920,8 @@
       "title": "This is not a title",
       "meta": "Where should “{{folder}}” be shelved? It leaves the acquisitions.",
       "whole": "The whole folder: {{label}}",
+      "metaOthers": "“{{folder}}” also holds files other accounts asked for: only yours can be filed elsewhere. Choose where.",
+      "metaOthersOnly": "“{{folder}}” holds files other accounts asked for: it cannot be filed elsewhere from your account.",
       "metaShared": "Several seasons or episodes share “{{folder}}”: choose where to file what is not a medium. Choosing one season leaves the rest in place."
     },
     "standby": {

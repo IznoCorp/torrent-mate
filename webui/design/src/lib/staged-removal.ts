@@ -7,9 +7,9 @@
 import i18next from "i18next";
 import type { Schemas } from "./contract-schemas";
 import { sizeOf } from "./byte-size";
-import { isRequestFailure, read, type RequestFailure } from "./query-client";
+import { isRequestFailure, read, sharedQueryClient, type RequestFailure } from "./query-client";
 import { JOURNEY_ID, carriedId } from "./act-ids";
-import { STAGED_MEDIUM, carriedMedium, stagedMediaAddress } from "./queue";
+import { STAGED_MEDIUM, carriedMedium, currentQueueQuery, currentStagingQuery, everyCard, stagedMediaAddress, type AcquisitionQueue, type Staging } from "./queue";
 import { refusalCode } from "./refusal";
 import type { DialogBlock, DialogEntry } from "../ui/dialog/contract";
 
@@ -87,8 +87,26 @@ export function absentWords(failure: RequestFailure, title: string): string | un
 /** One journey of a staged folder others use: what its own files are, as a person names them. */
 export type FolderPart = { journeyId: string; label: string; staying: string[] };
 
-/** A staged folder several journeys share: what it is said to be, all of them, and those with files of their own. */
-export type SharedFolder = { label: string; journeys: string[]; parts: FolderPart[] };
+/**
+ * A staged folder several journeys share: what it is said to be, all of them, and those with files of their own.
+ *
+ * `others`: it holds files of accounts this one does not see. It cannot go whole, and its journeys are not said.
+ */
+export type SharedFolder = { label: string; journeys: string[]; parts: FolderPart[]; others: boolean };
+
+/**
+ * The journeys whose cards this account holds on a staged folder.
+ *
+ * @param mediaId The staged medium.
+ * @returns Their ids, each once.
+ */
+function journeysHeld(mediaId: string): string[] {
+  const cards = everyCard(
+    sharedQueryClient?.getQueryData<AcquisitionQueue>(currentQueueQuery().queryKey),
+    sharedQueryClient?.getQueryData<Staging>(currentStagingQuery().queryKey),
+  );
+  return [...new Set(cards.flatMap((card) => (removalMedium(card) === mediaId && card.journeyId ? [card.journeyId] : [])))];
+}
 
 /**
  * The read of a staged folder shared by several journeys: each with its own files.
@@ -105,14 +123,17 @@ export function sharedFolderQuery(mediaId: string | null) {
     queryFn: async (): Promise<SharedFolder> => {
       const whole = mediaId === null ? { failed: true as const } : await readStagedFolder(mediaId);
       const journeys = "folder" in whole ? whole.folder.journeys ?? [] : [];
-      if (mediaId === null || !("folder" in whole) || journeys.length < 2) return { label: "", journeys: [], parts: [] };
-      const parts = await Promise.all(journeys.map(async (journeyId): Promise<FolderPart[]> => {
+      const others = "folder" in whole && whole.folder.holdsOthers;
+      if (mediaId === null || !("folder" in whole) || (journeys.length < 2 && !others)) {
+        return { label: "", journeys: [], parts: [], others: false };
+      }
+      const parts = await Promise.all((others ? journeysHeld(mediaId) : journeys).map(async (journeyId): Promise<FolderPart[]> => {
         const own = await readStagedFolder(mediaId, journeyId);
         // ONE WITH NO FILE SURELY ITS OWN has nothing to file: it is not offered.
         return "folder" in own && own.folder.videos?.length
           ? [{ journeyId, label: own.folder.label, staying: own.folder.staying ?? [] }] : [];
       }));
-      return { label: whole.folder.label, journeys, parts: parts.flat() };
+      return { label: whole.folder.label, journeys: others ? [] : journeys, parts: parts.flat(), others };
     },
   };
 }

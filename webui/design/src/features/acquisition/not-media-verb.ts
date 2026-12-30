@@ -63,7 +63,7 @@ async function readAgain(): Promise<void> {
  */
 function sharedOf(mediaId: string): SharedFolder | undefined {
   const read = sharedQueryClient?.getQueryData<SharedFolder>(sharedFolderQuery(mediaId).queryKey);
-  return read?.journeys?.length ? read : undefined;
+  return read?.others || read?.journeys?.length ? read : undefined;
 }
 
 /**
@@ -83,7 +83,21 @@ function choices(shared: SharedFolder | undefined, destinations: (part: FolderPa
     }]),
     destinations(part),
   ]);
+  // HOLDING FILES OF ACCOUNTS NOT SEEN HERE, it cannot go whole: the server refuses it.
+  if (shared.others) return each;
   return [...each, { type: "note", text: i18next.t("panels.notMedia.whole", { label: shared.label }) }, destinations(null)];
+}
+
+/**
+ * Which sentence opens the choice.
+ *
+ * @param shared The folder several journeys share; undefined for a folder of one.
+ * @returns Its key.
+ */
+function metaOf(shared: SharedFolder | undefined): "meta" | "metaShared" | "metaOthers" | "metaOthersOnly" {
+  if (shared === undefined) return "meta";
+  if (!shared.others) return "metaShared";
+  return shared.parts.length === 0 ? "metaOthersOnly" : "metaOthers";
 }
 
 /**
@@ -102,7 +116,7 @@ function choicePanel(subject?: string): PanelDescriptor | null {
   const shared = sharedOf(mediaId);
   return {
     title: i18next.t("panels.notMedia.title"),
-    meta: i18next.t(`panels.notMedia.${shared === undefined ? "meta" : "metaShared"}`, { folder: folderTitle(folder) })
+    meta: i18next.t(`panels.notMedia.${metaOf(shared)}`, { folder: folderTitle(folder) })
       + (goesOn ? i18next.t("verbs.acquisition.abandon.bodyFollow") : ""),
     blocs: choices(shared, (part) => ({
       type: "actions",
