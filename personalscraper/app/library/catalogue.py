@@ -121,19 +121,18 @@ def aired_of_season(episodes: Sequence[CatalogueEpisode], today: date) -> int | 
         The aired count, or ``None`` when nothing says of any episode of the season when it airs
         (a total with no dates of a show not known to be over, or the specials, which never count).
     """
-    told = [ep for ep in episodes if ep.season >= 1 and (ep.air_date is not None or ep.aired_by is not None)]
+    told = [ep for ep in episodes if ep.season >= 1 and (ep.air_date is not None or ep.aired(today))]
     return sum(ep.aired(today) for ep in told) if told else None
 
 
 def off_catalogue(held: Sequence[int], catalogued: Sequence[int]) -> tuple[int, ...]:
-    """The held episode numbers of a season above the last one the catalogue lists.
+    """The held episode numbers of a season the catalogue does not list, wherever they fall.
 
     Args:
         held: The season's held episode numbers.
         catalogued: The season's catalogued episode numbers (empty when it lists none).
 
     Returns:
-        Those above ``max(catalogued)`` (every held one when the catalogue lists none), ascending.
+        Those it lacks (every held one when it lists none), ascending.
     """
-    last = max(catalogued, default=0)
-    return tuple(sorted(number for number in set(held) if number > last))
+    return tuple(sorted(set(held) - set(catalogued)))

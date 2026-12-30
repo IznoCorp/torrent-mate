@@ -157,3 +157,15 @@ def test_the_undated_episodes_of_a_show_that_is_over_have_aired(
     assert dict(facts.missing)[1] == ((3,) if over else ())
     assert facts.aired[0] is None
     assert next(one for one in facts.seasons if one.number == 1).off_catalogue == (9,)
+
+
+def test_a_held_number_the_catalogue_skips_is_off_catalogue(world: World) -> None:
+    """« Père Castor » lists some numbers of a season and not others: each held one it lacks is said."""
+    show = world.index.item("Little Owl", kind="show", tvdb="5108")
+    world.index.episodes(show, 1, [1, 2, 3, 9])
+    _catalogue(world, "5108", [(1, 1, _AIRED), (1, 3, None), (1, 5, None)], "Ended")
+
+    facts = world.library.read_seasons(world.actor, MediaRef(tvdb_id=5108))
+
+    assert facts.tally == Completeness(aired=3, owned=2)
+    assert facts.seasons[0].off_catalogue == (2, 9)
