@@ -1474,7 +1474,8 @@
         "index": "La santé de l'index n'a pas pu être lue.",
         "dependencies": "Redis et les fournisseurs n'ont pas pu être interrogés.",
         "errors": "Les erreurs n'ont pas pu être lues.",
-        "schedulers": "Les planificateurs n'ont pas pu être lus."
+        "schedulers": "Les planificateurs n'ont pas pu être lus.",
+        "locks": "Le verrou du pipeline et les entrées temporaires n'ont pas pu être lus."
       },
       "codeErrors": "Passages en échec",
       "errorsRaised": "Des exécutions ont",
@@ -2242,6 +2243,16 @@
           "only_one": "{{count}} trouvée, bien trop petite pour la qualité annoncée",
           "only_other": "{{count}} trouvées, toutes bien trop petites pour la qualité annoncée"
         },
+        "not_the_season": {
+          "none_one": "{{count}} trouvée, ce n'est pas la saison entière demandée",
+          "none_other": "{{count}} trouvées, aucune n'est la saison entière demandée"
+        },
+        "not_the_episode": {
+          "none_one": "{{count}} trouvée, ce n'est pas l'épisode demandé",
+          "none_other": "{{count}} trouvées, aucune n'est l'épisode demandé"
+        },
+        "noneKept_one": "{{count}} trouvée, non retenue",
+        "noneKept_other": "{{count}} trouvées, aucune retenue",
         "noMedium": {
           "several": "{{total}} trouvées : {{kinds}}",
           "disc_one": "{{count}} copie de disque que Plex ne lit pas",
@@ -3858,6 +3869,7 @@
         "verified": "vérifié dans Plex"
       },
       "foundNothing": "rien trouvé",
+      "foundOthers": "rien qui corresponde",
       "overSize": "au-dessus de {{size}} Gio",
       "notFreeleech": "hors freeleech",
       "notReleased": "pas encore sorti",

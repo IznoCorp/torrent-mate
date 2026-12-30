@@ -13,7 +13,8 @@ Every filter that can refuse every release of a search names its cause: the hard
 resolution cannot have (``too_small``), the resolution floor, the 3D
 exclusion, the language, what the acquisition's own override keeps to (``source``, ``codec``, ``track``:
 ``acquire/profile_override.py``), the two cost limits of ``acquire/cost_limits.py``), the film-identity filter
-(``title``, row 970), the ranking's seeders minimum (``seeders``) and a replacement's floor (``not_better``,
+(``title``, row 970), the season and episode filters (``not_the_season``, ``not_the_episode``: they count when nothing
+else came back), the ranking's seeders minimum (``seeders``) and a replacement's floor (``not_better``,
 row 1012: no release the ranking scores strictly above the copy in place), the copy in place itself
 (``held_copy``), and a film whose title another film
 bears, when no release states a year (``year``). Every cause has its words in the
@@ -44,6 +45,12 @@ class RefusalCause(StrEnum):
     #: The release names ANOTHER film: its parsed title is not a known title of the wanted film, or its
     #: year is more than one off (the film-identity filter, ``filter_to_movie``). Counted for films alone.
     TITLE = "title"
+
+    #: Not the whole season asked: another season, single episodes, a pack of several seasons, or another show.
+    NOT_THE_SEASON = "not_the_season"
+
+    #: Not the episode asked: another episode, a whole season, or another show.
+    NOT_THE_EPISODE = "not_the_episode"
 
     #: Below the profile's resolution floor, or of a resolution the name does not tell while the profile
     #: requires a known one.

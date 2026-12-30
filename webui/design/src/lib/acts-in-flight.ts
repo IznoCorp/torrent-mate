@@ -39,6 +39,11 @@ export function flightOf(act: string): string | undefined {
   return flights.get(act);
 }
 
+/** Whether any act is in flight. */
+export function anyFlight(): boolean {
+  return flights.size > 0;
+}
+
 /**
  * Follows the flights from outside a component.
  *

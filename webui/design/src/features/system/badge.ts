@@ -63,10 +63,15 @@ export function systemAttention(): Attention[] {
   // — a marker written over a read still pending — which a page that draws the
   // answer never meets, because it waits for the read first.
   const held = sharedQueryClient?.getQueryData<Partial<Locks>>(LOCKS_KEY);
-  const locks = held?.pipelineLock && held.sweep ? (held as Locks) : undefined;
+  const locksUnread = sharedQueryClient?.getQueryState(LOCKS_KEY)?.status === "error";
+  const locks = !locksUnread && held?.pipelineLock && held.sweep ? (held as Locks) : undefined;
   const said: Attention[] = [];
+  // UNREADABLE IS ONE FAULT here too, as for the sections below; not answered yet is none.
+  if (locksUnread) said.push({ section: null, row: () => ({ ...unavailableRow("locks"), label: i18next.t("navigation.pages.maint") }) });
   if (locks?.pipelineLock.stale) said.push({ section: null, row: () => staleLockRow() });
-  if (locks !== undefined && (locks.sweep.status === SWEEP_PENDING || locks.sweep.orphans.length > 0))
+  // A COUNT STILL RUNNING IS NOTHING TO HANDLE: for the minute after a restart nobody knows whether a crash left
+  // anything, and a « 1 » led to a page with nothing to do. The locks block says there that it is being counted.
+  if (locks !== undefined && locks.sweep.status !== SWEEP_PENDING && locks.sweep.orphans.length > 0)
     said.push({ section: null, row: () => leftoversRow(locks.sweep) });
   /* A SECTION THAT CANNOT BE READ IS ONE FAULT, as the page draws it — one row,
    * « indisponible », in the alert tone — and never « nothing to report »: the

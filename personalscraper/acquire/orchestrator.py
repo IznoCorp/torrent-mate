@@ -303,7 +303,7 @@ class _SearchChainResult:
             looked for.
         raw_count: How many releases of the item the trackers returned for the query that stood, before any
             filter; ``None`` on a path where the search did not conclude.
-        refusals: How many results each profile demand refused; set on ``"all_filtered"`` alone.
+        refusals: How many results each cause refused; empty on ``"no_candidates"`` when the trackers returned none.
         accepted_audio: The audio the hard filters accepted (the profile's, else the overlay's).
         max_release_size_gb: The size ceiling, when it refused a release; ``None`` otherwise.
         not_freeleech_on: The trackers the freeleech-only limit refused a release of, sorted.
@@ -325,6 +325,25 @@ class _SearchChainResult:
     sure: int = 0
     unread_cause: UnreadCause | None = None
     unanswered_on: tuple[str, ...] = ()
+
+
+#: How many of the releases a search set aside whole are named in the log.
+_NAMED_IN_THE_LOG: Final = 40
+
+
+def _of_other_films(first: _QueryAttempt, later: _QueryAttempt) -> _SearchChainResult | None:
+    """State the first spelling's verdict over the releases of other films a later spelling returned.
+
+    Args:
+        first: The attempt that returned no release.
+        later: The attempt that returned releases, none of the wanted film.
+
+    Returns:
+        The first attempt's verdict with their count; ``None`` when it stated none.
+    """
+    if first.empty_verdict is None or not later.identity_dropped:
+        return first.empty_verdict
+    return replace(first.empty_verdict, refusals={RefusalCause.TITLE: later.identity_dropped})
 
 
 def _release_key(release: TrackerResult) -> tuple[str, str, str]:
@@ -1325,6 +1344,7 @@ class GrabOrchestrator:
                         ranked=[],
                         top=None,
                         raw_before_filter=raw_before_filter,
+                        refusals={RefusalCause.NOT_THE_EPISODE: raw_hits},
                     ),
                     raw_hits=raw_hits,
                     partly_unread=partly_unread,
@@ -1349,7 +1369,12 @@ class GrabOrchestrator:
                 # 'no_matching_episode' on a season row would surface a lie in
                 # the row's last_search_outcome (review F12).
                 return _QueryAttempt(
-                    empty_verdict=_SearchChainResult(exit_path="no_matching_season", ranked=[], top=None),
+                    empty_verdict=_SearchChainResult(
+                        exit_path="no_matching_season",
+                        ranked=[],
+                        top=None,
+                        refusals={RefusalCause.NOT_THE_SEASON: raw_hits},
+                    ),
                     raw_hits=raw_hits,
                     partly_unread=partly_unread,
                     unanswered=unanswered,
@@ -1651,10 +1676,25 @@ class GrabOrchestrator:
             if retried.results:
                 chosen = chosen.joined(retried) if chosen.results else retried
                 served |= _served(retried)
+            elif retried.raw_hits and not chosen.raw_hits:
+                # The spellings before returned no release at all, this one did: what it found is counted, and
+                # « nothing found » would be false. A film goes on waiting as one nothing was found of.
+                chosen = replace(retried, empty_verdict=retried.empty_verdict or _of_other_films(chosen, retried))
         chosen_rank = _rank(chosen) if chosen.results else None
 
         if chosen_rank is None:
             if chosen.empty_verdict is not None:
+                if chosen.raw_hits:
+                    # What came back is named: a release wrongly set aside is then seen in the log.
+                    log.info(
+                        "acquire.search.none_of_the_wanted",
+                        kind=item.kind,
+                        season=item.season,
+                        episode=item.episode,
+                        title=title,
+                        raw_hits=chosen.raw_hits,
+                        releases=[one.title for one in chosen.raw[:_NAMED_IN_THE_LOG]],
+                    )
                 return replace(chosen.empty_verdict, raw_count=chosen.raw_hits, accepted_audio=accepted_audio)
             # The movie identity filter dropped everything: the empty list
             # flows to the hard-filter stage → all_filtered (#28).

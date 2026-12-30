@@ -46,6 +46,8 @@ const CAUSE_SENTENCES: Readonly<Record<string, string>> = {
   too_small: "screens.acquisition.refused.too_small.only",
   adult: "screens.acquisition.refused.adult.only",
   identity: "screens.acquisition.refused.identity.anotherMedium",
+  not_the_season: "screens.acquisition.refused.not_the_season.none",
+  not_the_episode: "screens.acquisition.refused.not_the_episode.none",
 };
 
 /** The causes of a release that holds no video file of the medium: said together, each with its count, where they share. */
@@ -273,6 +275,24 @@ export function filteredWord(refusals: SearchRefusals | null | undefined, t: TFu
   return t(noBetter ? "surfaces.ladder.nothingBetter" : "surfaces.ladder.allFiltered");
 }
 
+/**
+ * The short word of a search that ended with nothing to take, for the queue's chip, the panel, the season's row and the
+ * film's button.
+ *
+ * « RIEN TROUVÉ » IS SAID WHEN ZERO RELEASES CAME BACK, and then alone: releases of another season, another episode or
+ * another film are releases found, none of which is the one asked.
+ *
+ * @param held What the card says of its last search.
+ * @param t The translation function.
+ * @returns The word.
+ */
+export function nothingToTakeWord(
+  held: { allFiltered?: boolean; searchRefusals?: SearchRefusals }, t: TFunction,
+): string {
+  if (held.allFiltered === true) return filteredWord(held.searchRefusals, t);
+  return t((held.searchRefusals?.rawCount ?? 0) > 0 ? "surfaces.ladder.foundOthers" : "surfaces.ladder.foundNothing");
+}
+
 /** The word of a cost limit; null without one, or where the ceiling it names is not served. */
 function limitWord(cause: string | null, refusals: SearchRefusals | null | undefined, t: TFunction): string | null {
   if (cause === OVER_SIZE_CAUSE && refusals?.maxReleaseSizeGigabytes !== undefined)
@@ -407,6 +427,8 @@ function rowCode(season: number, episode: number | undefined): string {
  */
 export function refusalVerdict(refusals: SearchRefusals, t: TFunction): string | null {
   if (refusals.rawCount === 0) return t("screens.acquisition.noReleaseOnTrackers");
+  // COUNTED WITH NO CAUSE, by a search of before the causes: how many came back is known, and « rien trouvé » is false.
+  if (refusals.causes.length === 0) return t("screens.acquisition.refused.noneKept", { count: refusals.rawCount });
   // A BETTER ONE THE TITLE'S PROFILE SET ASIDE SPEAKS FIRST: « none better » beside it is false, and hides the way out.
   const setAside = countOf(refusals, BETTER_OFF_PROFILE_CAUSE);
   if (setAside > 0) return t("screens.acquisition.refused.better_off_profile.setAside", { count: setAside });
@@ -473,6 +495,8 @@ export function refusalSentence(
   if (served === undefined) return null;
   const refusals = follow.searchInconclusive === true
     ? { ...served, causes: served.causes.filter((one) => one.cause !== YEAR_CAUSE) } : served;
+  // THE DOUBT ON THE YEAR WAS ALL IT HELD: what that search met is not known.
+  if (served.causes.length > 0 && refusals.causes.length === 0) return null;
   const verdict = refusalVerdict(refusals, t);
   if (verdict === null || refusals.season === undefined) return verdict;
   const row = rowCode(refusals.season, refusals.episode);
@@ -524,7 +548,7 @@ export function nothingOnTrackers(follow: Pick<Follow, "askCounts" | "searchRefu
   const { askCounts: asks, searchRefusals: refusals } = follow;
   if (follow.searchInconclusive === true || (refusals !== undefined && refusals.rawCount > 0)) return false;
   if (asks === undefined) return refusals !== undefined;
-  return asks.foundNothing > 0 && asks.allFiltered + asks.inconclusive + asks.notSearched === 0;
+  return asks.foundNothing > 0 && (asks.foundOthers ?? 0) === 0 && asks.allFiltered + asks.inconclusive + asks.notSearched === 0;
 }
 
 /**
@@ -585,7 +609,12 @@ export function outcomeSentence(follow: Follow, t: TFunction): string {
   if (follow.allFiltered === true) return refused ?? t("screens.acquisition.noConformRelease");
   const unconcluded = unconcludedSentence(follow, t);
   if (unconcluded !== null) return unconcluded;
-  if (follow.searchInconclusive === true || follow.searches > 0) return refused ?? t("surfaces.card.searchVerdictBare");
+  if (follow.searchInconclusive === true || follow.searches > 0) {
+    // A SEARCH WHOSE REFUSALS WERE NOT KEPT may still have met releases: the asks say so.
+    const met = (follow.askCounts?.foundOthers ?? 0) > 0;
+    return refused ?? (met ? t("surfaces.card.searchRefusedBare", { verdict: t("surfaces.ladder.foundOthers") })
+      : t("surfaces.card.searchVerdictBare"));
+  }
   return t("screens.acquisition.notSearchedYet");
 }
 

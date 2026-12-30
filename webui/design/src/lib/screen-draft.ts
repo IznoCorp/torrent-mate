@@ -158,6 +158,11 @@ export function draftsHeld(drawn: string): DraftsLeft | null {
   return lastDrawn === drawn ? leftAt([...held.keys()]) : null;
 }
 
+/** Whether any screen, drawn or left under another, holds a change that is not saved. */
+export function anyDraft(): boolean {
+  return [...held.values()].some((screen) => screen.waiting > 0);
+}
+
 /** Drops every draft: a session's end, or a measured state's start. */
 export function forgetDrafts(): void {
   values.clear();
