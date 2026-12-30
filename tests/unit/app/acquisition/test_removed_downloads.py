@@ -13,7 +13,7 @@ from personalscraper.acquire.events import AcquisitionChanged, TorrentRemoved
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.acquisition.seasons import HeldShow
 from personalscraper.app.acquisition.triggers import AcquisitionRuns
-from personalscraper.app.errors import AppConflict, AppForbidden, AppUnavailable, RefusalCode
+from personalscraper.app.errors import AppConflict, AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.supervisor.model import Lane
 from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId, TunnelState
 from tests.unit.app.acquisition.follow_world import ALICE, BOB, NOW, OWNER, FollowWorld, actor
@@ -257,11 +257,11 @@ def test_a_torrent_whose_journey_opened_is_the_journey_s(world: FollowWorld) -> 
 
 
 def test_the_client_is_asked_nothing_for_somebody_else(world: FollowWorld) -> None:
-    """Refused before anything is read of its torrent."""
+    """Refused, as an unknown one is to who may not see it, before anything is read of its torrent."""
     row = _taken(world)
     asked = len(world.asked_of_client)
 
-    with pytest.raises(AppForbidden):
+    with pytest.raises(AppNotFound):
         world.seasons.ask(actor(BOB), SHOW, SEASON)
 
     assert len(world.asked_of_client) == asked
