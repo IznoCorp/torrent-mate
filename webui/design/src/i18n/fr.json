@@ -4213,7 +4213,8 @@
       "still": "À l'arrêt depuis {{moment}}",
       "broken": "En erreur depuis {{moment}}",
       "removed": "Cherché de nouveau dès que confirmé",
-      "silent": "qBittorrent muet depuis {{moment}}"
+      "silent": "qBittorrent muet depuis {{moment}}",
+      "silentDay": "qBittorrent muet depuis le {{day}}"
     },
     "withheld": {
       "chip": "Remplacement suspendu",

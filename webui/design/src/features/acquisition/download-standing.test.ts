@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { Schemas } from "../../lib/contract-schemas";
-import { downloadSentences, rungStanding } from "../../lib/download-standing";
+import { downloadCardLine, downloadSentences, rungStanding } from "../../lib/download-standing";
 import type { PanelCache } from "../../ui/panel/contract";
 import { mediumCardMarkup, type MediumCard } from "./card-markup";
 
@@ -128,5 +128,19 @@ describe("the season's row on the sheet, over the same card", () => {
       expect(text(card({ state }))).toContain(words.replace(/\s+/g, " "));
       expect(words).toMatch(state === "running" ? /42/ : /qBittorrent/);
     }
+  });
+});
+
+describe("the one line of a card whose list is read while it moves", () => {
+  const line = (download: Partial<Download>) => downloadCardLine({ state: "running", progress: 0.4, ...download } as Download, SINCE * 1000);
+
+  it("says each state in its own words, and a silent client before any of them", () => {
+    expect(line({})).toBeUndefined();
+    expect(line({ state: "paused" })).toBe("Relancez-le dans qBittorrent");
+    expect(line({ state: "still", since: SINCE })).toMatch(/^À l'arrêt depuis \d/);
+    expect(line({ state: "broken", since: SINCE })).toMatch(/^En erreur depuis \d/);
+    expect(line({ state: "removed", since: SINCE })).toBe("Cherché de nouveau dès que confirmé");
+    expect(line({ state: "paused", knownAt: SINCE })).toMatch(/^qBittorrent muet depuis \d/);
+    expect(line({ state: "paused", knownAt: SINCE - 3 * 86_400 })).toMatch(/^qBittorrent muet depuis le \d/);
   });
 });

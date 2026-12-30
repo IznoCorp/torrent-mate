@@ -187,7 +187,7 @@ def test_event_registry_has_all_v1_events() -> None:
     import personalscraper.events  # noqa: F401 — eager-import side effect
 
     assert len(_EVENT_CLASS_REGISTRY) == 90, (
-        f"Expected 89 events (56 existing + the seven tunnel events + PipelineStateChanged + the two E7 events "
+        f"Expected 90 events (56 existing + the seven tunnel events + PipelineStateChanged + the two E7 events "
         f"+ DownloadRates + TorrentRemoved + RatioAlertRaised + ServiceStateChanged + ConfigurationChanged "
         f"+ CrossSeedSearched + the six writes made by hand + CrossSeedExclusionChanged + CrossSeedDraftChanged "
         f"+ RunProgressed + FilingProgressed + OffCatalogueAnswered "
