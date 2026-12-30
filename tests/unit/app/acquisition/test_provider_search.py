@@ -620,13 +620,13 @@ class TestFollowedAndOwned:
 
         assert {r.provider_id: r.followed for r in page.results} == {1: True, 2: False}
 
-    def test_a_follow_the_reader_does_not_read_is_not_told(self, follows: ConcreteAcquireStore, tmp_path: Path) -> None:
-        """The flag says « the reader follows it »: another account's follow is not named to it, in either read."""
+    def test_a_follow_of_another_account_is_not_told(self, follows: ConcreteAcquireStore, tmp_path: Path) -> None:
+        """The flag says « the reader follows it »: another account's follow is not told by it, in either read."""
         _follow(follows, MediaRef(tvdb_id=255968), "Kaamelott")
         asked: list[str] = []
 
-        def reads(actor: Actor, row: FollowedSeries) -> bool:
-            """Read no follow, and note who asked."""
+        def asks(actor: Actor, row: FollowedSeries) -> bool:
+            """Hold no follow, and note who is asked about."""
             asked.append(actor.account_id)
             return False
 
@@ -637,7 +637,7 @@ class TestFollowedAndOwned:
             indexer_db=None,
             cache=SearchResultCache(),
             follows=follows.follow,
-            reads=reads,
+            asks=asks,
         )
 
         assert service.by_id(_ACTOR, "tvdb", 255968, "tv").followed is False

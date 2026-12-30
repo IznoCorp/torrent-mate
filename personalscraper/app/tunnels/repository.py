@@ -1,4 +1,4 @@
-"""The tunnel rows of ``app.db`` (K4b, DESIGN § 2.2; migrations 014 to 041).
+"""The tunnel rows of ``app.db`` (K4b, DESIGN § 2.2; migrations 014 to 052).
 
 Rows ↔ :class:`~personalscraper.app.tunnels.model.Tunnel`,
 :class:`~personalscraper.app.tunnels.model.FiledRelease`,
@@ -17,10 +17,11 @@ import sqlite3
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.tunnels.model import (
     AudioVerdict,
     BlockReason,
@@ -44,7 +45,21 @@ from personalscraper.app.tunnels.model import (
 from personalscraper.core.sqlite import connect_read_only, safe_rollback, serialised
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
-__all__ = ["TunnelRepository", "media_filed_at"]
+__all__ = ["ClosureSight", "TunnelRepository", "media_filed_at"]
+
+
+@dataclass(frozen=True, slots=True)
+class ClosureSight:
+    """Who marked a closure seen, for everybody.
+
+    Attributes:
+        account_id: The account.
+        at: When.
+    """
+
+    account_id: AccountId
+    at: int
+
 
 _COLUMNS = (
     "id, info_hash, wanted_id, followed_id, media_key, kind, season, episode, release_name, chosen_at,"
@@ -606,38 +621,53 @@ class TunnelRepository:
             )
 
     @serialised
-    def mark_seen(self, tunnel_id: TunnelId, account_id: str, *, now: int) -> None:
-        """Record that an account saw a tunnel's closure; a sight already recorded is kept.
+    def mark_seen(self, tunnel_id: TunnelId, account_id: str, *, now: int) -> bool:
+        """Record who saw a tunnel's closure, for everybody; the sight of this closure already recorded is kept.
 
         Args:
             tunnel_id: The closed tunnel.
             account_id: The account.
             now: When it saw it.
 
-        Raises:
-            sqlite3.IntegrityError: The tunnel or the account does not exist.
+        Returns:
+            Whether this one recorded it; ``False`` for a closure already seen, or a tunnel not closed.
         """
-        self._conn.execute(
-            "INSERT INTO closure_seen (tunnel_id, account_id, seen_at) VALUES (?, ?, ?)"
-            " ON CONFLICT (tunnel_id, account_id) DO NOTHING",
-            (tunnel_id, account_id, now),
+        done = self._conn.execute(
+            "UPDATE tunnel SET closure_seen_at = ?, closure_seen_by = ? WHERE id = ? AND closed_at IS NOT NULL"
+            " AND (closure_seen_at IS NULL OR closure_seen_at < closed_at)",
+            (now, account_id, tunnel_id),
         )
+        return done.rowcount > 0
 
     @serialised
-    def has_seen(self, tunnel_id: TunnelId, account_id: str) -> bool:
-        """Say whether an account saw a tunnel's closure.
+    def closure_seen(self, tunnel_id: TunnelId) -> ClosureSight | None:
+        """Read who saw one tunnel's closure; a sight from before it closed again says nothing of this one.
 
         Args:
             tunnel_id: The tunnel.
-            account_id: The account.
 
         Returns:
-            Whether its sight is recorded.
+            Who and when; ``None`` for a closure still to read, or a tunnel not closed.
         """
         row = self._conn.execute(
-            "SELECT 1 FROM closure_seen WHERE tunnel_id = ? AND account_id = ?", (tunnel_id, account_id)
+            "SELECT closure_seen_by, closure_seen_at FROM tunnel"
+            " WHERE id = ? AND state = ? AND closure_seen_at >= closed_at",
+            (tunnel_id, TunnelState.CLOSED),
         ).fetchone()
-        return row is not None
+        return None if row is None else ClosureSight(AccountId(row[0]), row[1])
+
+    @serialised
+    def closures_seen(self) -> frozenset[TunnelId]:
+        """Read the tunnels whose closure somebody saw (:meth:`closure_seen`).
+
+        Returns:
+            Them.
+        """
+        rows = self._conn.execute(
+            "SELECT id FROM tunnel WHERE state = ? AND closure_seen_at >= closed_at",
+            (TunnelState.CLOSED,),
+        ).fetchall()
+        return frozenset(TunnelId(tunnel_id) for (tunnel_id,) in rows)
 
     @serialised
     def filed(self, unit: FilingUnit) -> FiledRelease | None:

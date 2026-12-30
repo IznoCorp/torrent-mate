@@ -31,7 +31,7 @@ import i18next from "i18next";
 import { registerProducer, type Action, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
 import { askFor, read } from "../../lib/query-client";
 import { asksSomebody, isBlock, ladderIdOf, heldUp, leftByTheTriage, plexCheckOwed, seasonCode, tabHolding, triageWait } from "../../lib/arrival-slots";
-import { STAGED_MEDIUM, carriedMedium, currentQueueQuery, currentStagingQuery, everyCard, heldCardWhere, heldRead, journeyAddress, liveFirst, servedCardWhere, type AcquisitionQueue, type Staging } from "../../lib/queue";
+import { STAGED_MEDIUM, carriedMedium, currentQueueQuery, currentStagingQuery, heldCardWhere, heldRead, journeyAddress, liveFirst, readableCards, servedCardWhere, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { QueueCard } from "../../lib/engine-queue";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
@@ -39,6 +39,7 @@ import { identityTarget } from "../../lib/held-identity";
 import { filingDetails, filingLine } from "../../lib/filing-progress";
 import { withheldSentences } from "../../lib/replacement-withheld";
 import { causeSentence, plexCheckSaid } from "./card-markup";
+import { requesterName } from "../../lib/co-followers";
 import { closureWords } from "./closure-markup";
 import { failureInWords, isStop, asksAudio, asksYear, abandonedInPlace, mayKeep, mayLeaveBroken, mayLookAgain, reasonInWords, videoBroken } from "../../lib/reasons";
 import { isOpenAct, lineWords, queuedActsQuery, type QueuedAct } from "../../lib/queued-acts";
@@ -323,7 +324,7 @@ function journeyQuery(ladderId: string): PanelNeed {
  * @returns Its own card, the tab holding its cover now, and the cards it covers.
  */
 function coverOf(ladderId: string, queue: AcquisitionQueue | undefined, staging: Staging | undefined) {
-  const cards = everyCard(queue, staging);
+  const cards = readableCards(queue, staging);
   const own = ladderCardOf(cards, ladderId);
   // THE POINTER NAMES THE COVERING ACQUISITION (K4b-G4), not its journey: a season pack still
   // downloading has none yet. The id a landing is dialled to is that acquisition's.
@@ -366,6 +367,18 @@ function running(stages: Stage[]): boolean {
 
 /** The acts that take a staged medium: one that waits is said in place of « Abandonner ». */
 const TAKES_THE_MEDIUM: readonly string[] = ["discard_staged", "delete_staged", "enqueue_staged", "reclassify_staged"];
+
+/**
+ * Who marked a closure seen, and when: one mark for every account.
+ *
+ * @param closure The closure, as served.
+ * @returns The sentence; without a name where the server gives none.
+ */
+function closureSeenWords(closure: { seenAt?: number; seenBy?: { name: string; removed?: boolean } }): string {
+  const day = stampOf(closure.seenAt ?? 0);
+  return closure.seenBy === undefined ? i18next.t("surfaces.card.closure.seen", { day })
+    : i18next.t("surfaces.card.closure.seenBy", { day, name: requesterName(closure.seenBy) });
+}
 
 /**
  * The act asked by hand that this journey's medium waits for, if any.
@@ -491,6 +504,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
     blocs: [
       // THE FIRST LINE OF A CLOSED JOURNEY IS ITS CLOSURE'S SENTENCE (row 866 (c)): why it ended, what follows.
       ...(own?.closure == null ? [] : [{ type: "note" as const, text: closureWords(own.closure) }]),
+      // AND WHO SETTLED IT, FOR EVERYBODY: it left « À traiter » by one person's act, which nobody else has to guess.
+      ...(own?.closure?.seenAt === undefined ? [] : [{ type: "note" as const, text: closureSeenWords(own.closure) }]),
       // THE RELEASE NAMED ABOVE IS ANOTHER FILM'S: said before any rung reads as this one's.
       ...(own?.takenInstead === undefined ? [] : [{
         type: "note" as const, text: translate("surfaces.card.takenInstead", { taken: own.takenInstead }),
@@ -625,7 +640,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           // put back in the queue while it goes on.
           // A FILM WHOSE YEAR IS ASKED IS NOT PUT BACK AS IT IS: it would be refused again.
           // NOR A PLEX CHECK, WAITING BETWEEN TWO LOOKS: it is under way, and asked already.
-          ...(running(stages) || !tunnelled || own?.plexCheck !== undefined ? [] : asksAudio(own?.failedReason) ? [
+          ...(running(stages) || !tunnelled || closed || own?.plexCheck !== undefined ? [] : asksAudio(own?.failedReason) ? [
             // KEPT AS IT IS, OR SET ASIDE FOR ANOTHER RELEASE: put back as it is, it would ask the same again.
             // THE WHOLE EPISODES OF A PACK FIRST, where nothing else files them without its broken one.
             ...(mayLeaveBroken(own?.failedReason) ? [{ text: translate("panels.journey.audioLeave"), icone: icons.check, ton: "primary" as const,
@@ -657,7 +672,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
             target: { "journey-requeue": title, [JOURNEY_ID]: carriedId(own?.journeyId) },
           }]),
           // NOR ON A STOP THAT ASKS ABOUT ITS AUDIO: scraped again, the same files ask the same.
-          ...(tunnelled && !asksAudio(own?.failedReason) ? [{
+          ...(tunnelled && !closed && !asksAudio(own?.failedReason) ? [{
             text: translate("panels.journey.rescrape"),
             icone: icons.search,
             target: { "journey-rescrape": title, [JOURNEY_ID]: carriedId(own?.journeyId) },

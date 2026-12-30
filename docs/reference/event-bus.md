@@ -49,8 +49,8 @@ emits or subscribes takes it by injection. There is no module-level singleton: e
 
 ## Event catalogue
 
-The catalogue defines exactly 88 production event classes. The count is pinned by
-`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 88`), together with a factory for each class in
+The catalogue defines exactly 89 production event classes. The count is pinned by
+`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 89`), together with a factory for each class in
 `tests/fixtures/event_samples.py`.
 
 `personalscraper.events` imports every producer module of the engine, so that the classes register before any
@@ -59,7 +59,7 @@ modules. The catalogue sits below the application layer and imports nothing from
 the `personalscraper.app` packages register when `personalscraper.app.services` (or the package that defines them) is
 imported, which every process that can emit them does.
 
-`VerifyItemDone` used to be the one class outside the eager list. Unlike the other 87 classes it registered only when
+`VerifyItemDone` used to be the one class outside the eager list. Unlike the other 88 classes it registered only when
 `personalscraper.verify.run` was loaded. It is in the list now, and `tests/event_bus/test_verify_item_done_catalog.py`
 proves it resolves without the verify step loaded.
 
@@ -177,6 +177,7 @@ The payload fields of every class, generated from the code:
 | `TunnelBlocked` | `personalscraper.app.tunnels.events` | `tunnel_id: TunnelId`, `media_key: str \| None`, `season: int \| None`, `episode: int \| None`, `reason: BlockReason`, `resumes: Resumes` |
 | `TunnelResumed` | `personalscraper.app.tunnels.events` | `tunnel_id: TunnelId`, `media_key: str \| None`, `season: int \| None`, `episode: int \| None`, `reason: BlockReason` |
 | `TunnelClosed` | `personalscraper.app.tunnels.events` | `tunnel_id: TunnelId`, `media_key: str \| None`, `season: int \| None`, `episode: int \| None`, `reason: ClosureReason` |
+| `TunnelClosureSeen` | `personalscraper.app.tunnels.events` | `tunnel_id: TunnelId`, `media_key: str \| None`, `season: int \| None`, `episode: int \| None` |
 | `TunnelDone` | `personalscraper.app.tunnels.events` | `tunnel_id: TunnelId`, `media_key: str \| None`, `season: int \| None`, `episode: int \| None` |
 | `DecisionsChanged` | `personalscraper.app.tunnels.events` | `decision_id: str` |
 | `StagingChanged` | `personalscraper.app.tunnels.events` | `media_id: str` |

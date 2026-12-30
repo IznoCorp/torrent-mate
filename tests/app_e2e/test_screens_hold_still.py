@@ -237,8 +237,11 @@ def test_the_sheet_opens_without_moving_what_it_drew(app_server: AppServer, sign
     assert page.evaluate("window.shift") < 0.02
 
 
-def test_a_follow_keeps_its_height_from_its_ask_to_its_downloads(app_server: AppServer, signed_in_page: Page) -> None:
-    """Its line of asks and its chip change: the follow under it stays where it was."""
+@pytest.mark.parametrize("requesters", [[], [{"id": "a", "name": "Camille", "via": "follow"}]], ids=["alone", "theirs"])
+def test_a_follow_keeps_its_height_from_its_ask_to_its_downloads(
+    app_server: AppServer, signed_in_page: Page, requesters: list[dict[str, str]]
+) -> None:
+    """Its line of asks and its chip change: the follow under it stays where it was, « Suivre aussi » on it or not."""
     from playwright.sync_api import expect  # noqa: PLC0415 — absent from the jobs that run no browser
 
     page, follows = signed_in_page, [{}, {}]
@@ -250,7 +253,7 @@ def test_a_follow_keeps_its_height_from_its_ask_to_its_downloads(app_server: App
             "nextAirDate": None,
             "owned": 10,
             "aired": 46,
-            "requesters": [{"id": "a", "name": "Camille", "via": "follow"}],
+            "requesters": requesters,
         },
     }
     states: dict[str, dict[str, Any]] = {
