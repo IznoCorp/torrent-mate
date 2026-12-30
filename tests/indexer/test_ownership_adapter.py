@@ -325,6 +325,7 @@ class TestHoldsShow:
             assert checker.owned_pairs(MediaRef(tvdb_id=9001)) == set()
             assert checker.holds_show(MediaRef(tvdb_id=9001)) is True
             assert checker.shows_of(2020) == [HeldShow(("Test",), frozenset({"tvdb"}))]
+            assert checker.live_titles().ids == {("show", "tvdb", "9001")}
 
     def test_neither_a_gone_show_nor_another_id_nor_a_film_is_held(self, tmp_path: Path) -> None:
         """A film may carry the show's number: it is not the show."""
@@ -333,6 +334,7 @@ class TestHoldsShow:
         _seed_library_db(film)
         with closing(IndexerOwnershipChecker(gone)) as checker:
             assert checker.holds_show(MediaRef(tvdb_id=9001)) is False
+            assert checker.live_titles().ids == frozenset()
         with closing(IndexerOwnershipChecker(film)) as checker:
             assert checker.holds_show(MediaRef(tvdb_id=9001)) is False
             assert checker.holds_show(MediaRef(tvdb_id=1)) is False
