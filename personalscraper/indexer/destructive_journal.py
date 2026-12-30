@@ -631,8 +631,8 @@ def intent_is_open(db_path: Path, *, op: str, path: Path, actor: str) -> bool:
     return row is not None and str(row[0] or "").startswith(INTENT_PREFIX)
 
 
-def named_since(db_path: Path, *, path: Path, actor: str, since: float) -> bool:
-    """Whether the journal holds a deletion of a path by somebody since a moment, however it ended.
+def last_deletion_since(db_path: Path, *, path: Path, actor: str, since: float) -> str | None:
+    """What the journal's last line says of a path's deletion by somebody since a moment.
 
     Args:
         db_path: Path of ``app.db``.
@@ -641,22 +641,21 @@ def named_since(db_path: Path, *, path: Path, actor: str, since: float) -> bool:
         since: The moment, epoch seconds.
 
     Returns:
-        Whether it does.
+        The line's detail; ``None`` without one.
 
     Raises:
         sqlite3.Error: The journal could not be read.
     """
     conn = connect_read_only(db_path, isolation_level=None)
     try:
-        return (
-            conn.execute(
-                "SELECT 1 FROM destructive_op WHERE op = ? AND path = ? AND actor = ? AND ts >= ? LIMIT 1",
-                (OP_DELETE, str(path), actor, since),
-            ).fetchone()
-            is not None
-        )
+        row = conn.execute(
+            "SELECT detail FROM destructive_op WHERE op = ? AND path = ? AND actor = ? AND ts >= ?"
+            " ORDER BY id DESC LIMIT 1",
+            (OP_DELETE, str(path), actor, since),
+        ).fetchone()
     finally:
         conn.close()
+    return None if row is None else str(row[0] or "")
 
 
 #: How the detail of a medium's deletion names it (``app/library/deleting``).
