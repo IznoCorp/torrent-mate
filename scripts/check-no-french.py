@@ -111,6 +111,7 @@ from _repo_paths import DESIGN_SRC
 SELF = {Path(__file__).name, "nofrench_lexicon.py"}
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import nofrench_lexicon  # noqa: E402
 from nofrench_lexicon import *  # noqa: E402, F403
 from nofrench_scan import (  # noqa: E402
     TS_DECLARATION,
@@ -433,6 +434,27 @@ ARMS: tuple[tuple[object, str], ...] = (
 )
 
 
+def narrowed(changed: set[str]) -> set[str] | None:
+    """Returns the paths the walks may be narrowed to, or None when everything must be read.
+
+    A change to the guard itself (its words, its baselines) judges every file again.
+    """
+    if any(path.startswith(("scripts/nofrench", "scripts/check-no-french", "scripts/french-")) for path in changed):
+        return None
+    return changed
+
+
+def changed_since(base: str) -> set[str]:
+    """Returns the paths changed since the fork from `base`, the uncommitted ones included."""
+
+    def git(*command: str) -> str:
+        return subprocess.run(["git", *command], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+
+    fork = git("merge-base", base, "HEAD").strip()
+    listed = git("diff", "--name-only", "-z", fork) + git("ls-files", "-z", "--others", "--exclude-standard")
+    return {path for path in listed.split("\0") if path}
+
+
 def main(argv: list[str] | None = None) -> int:
     """Runs every arm in `ARMS` and reports every violation.
 
@@ -441,15 +463,27 @@ def main(argv: list[str] | None = None) -> int:
             the examined ledger is printed one line per counter instead of the
             success line — ACC-12 greps that output for the naming-value
             count, because a gate proves what it READS, not what it exits.
+            With `--base REF`, only what changed since REF is read (the whole
+            package still, for the backend's counts, when a module of it changed):
+            the machine's quick reading; CI reads everything.
 
     Returns:
         1 when anything was found, 0 otherwise.
     """
-    counts_only = "--counts" in (sys.argv[1:] if argv is None else argv)
+    arguments = sys.argv[1:] if argv is None else argv
+    counts_only = "--counts" in arguments
+    only = narrowed(changed_since(arguments[arguments.index("--base") + 1])) if "--base" in arguments else None
+    package = only is not None and any(path.startswith("personalscraper/") for path in only)
     violations: list[str] = []
     for arm, _ in ARMS:
+        counted = arm in (check_backend_french, check_backend_sinks, check_backend_structured)
+        if only is not None and counted and not package:
+            continue
+        # A count is held to its baseline over the whole package, never over a part.
+        nofrench_lexicon.ONLY = None if only is None or counted else frozenset(only)
         arm(violations)
-    for what, count in examined.items():
+    nofrench_lexicon.ONLY = None
+    for what, count in examined.items() if only is None else ():
         if count == 0:
             violations.append(
                 f"the arm reading {what} examined NOTHING — its scope is empty, so its « no violation » means nothing"

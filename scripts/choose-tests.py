@@ -42,6 +42,7 @@ Only a diff of docs alone may run nothing.
 The CLI:
 
     choose-tests.py plan --out <dir> [--event E] [--base-ref R] [--labels a,b] [--base SHA --head SHA]
+    choose-tests.py near [--base origin/develop] [--run]
     choose-tests.py durations --out scripts/test-durations.json <junit.xml>...
 
 A label event plans like any other: one of the labels that change what the CI must do replaces
@@ -70,6 +71,8 @@ ROOT = Path(__file__).resolve().parents[1]
 DURATIONS = Path(__file__).with_name("test-durations.json")
 # The develop split (the auditor, 2026-12-23): the whole suite in four parallel shards.
 WHOLE_SHARDS = 4
+# `near`: a changed module imported by more test files than this keeps only its namesakes.
+NEAR_CAP = 6
 # A related run longer than this many measured seconds is split too, up to WHOLE_SHARDS.
 SHARD_SECONDS = 240.0
 FULL_SUITE_LABEL = "full-suite"
@@ -451,6 +454,112 @@ def choose(
     shown = [change.path for change in changes[:3]]
     more = f" (+{len(changes) - 3} more)" if len(changes) > 3 else ""
     return Plan("related", ", ".join(shown) + more, sorted(selected))
+
+
+# ── Near: the few tests of a diff, for a machine that runs no more ────────────
+
+
+def imports_of(tree: ast.Module) -> set[str]:
+    """The `personalscraper` dotted names a module imports or patches.
+
+    Args:
+        tree: The parsed module.
+
+    Returns:
+        Each imported module and `module.name`, and each string shaped like one.
+    """
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            found |= {node.module} | {f"{node.module}.{alias.name}" for alias in node.names}
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and " " not in node.value:
+            found.add(node.value)
+    return {name for name in found if name.startswith(f"{PACKAGE}.")}
+
+
+def near(changes: Sequence[Change], imports: dict[str, set[str]]) -> tuple[list[str], dict[str, int]]:
+    """The tests truly related to a diff: those it changes, and the direct importers of its modules.
+
+    Narrower than `choose`, and no gate: what it leaves out is the CI's to run.
+
+    Args:
+        changes: The diff.
+        imports: Test file to the dotted names it imports.
+
+    Returns:
+        The test files, sorted, and per module imported too widely the number of importers left out.
+    """
+    found: set[str] = set()
+    left: dict[str, int] = {}
+    for change in changes:
+        path = PurePosixPath(change.path)
+        if change.path in imports:
+            found.add(change.path)
+        if path.parts[0] == "scripts":
+            # A tool is loaded by its path, which no import shows: its test is its namesake.
+            namesake = f"test_{path.stem.replace('-', '_')}.py"
+            found |= {test for test in imports if PurePosixPath(test).name == namesake}
+        if path.parts[0] != PACKAGE or path.suffix != ".py":
+            continue
+        package = path.name == "__init__.py"
+        module = ".".join(path.parent.parts if package else path.with_suffix("").parts)
+        importers = {
+            test
+            for test, names in imports.items()
+            if module in names or (not package and any(name.startswith(f"{module}.") for name in names))
+        }
+        if len(importers) > NEAR_CAP:
+            namesakes = {test for test in importers if path.stem.strip("_") in PurePosixPath(test).stem}
+            left[module] = len(importers - namesakes)
+            importers = namesakes
+        found |= importers
+    return sorted(found), left
+
+
+def near_command(args: argparse.Namespace) -> int:
+    """List the tests near the diff of this checkout since a base, and run them when asked.
+
+    Args:
+        args: The parsed command line.
+
+    Returns:
+        0, or the run's exit code.
+    """
+
+    def git(*command: str) -> bytes:
+        return subprocess.run(["git", *command], cwd=ROOT, check=True, capture_output=True, timeout=120).stdout
+
+    fork = git("merge-base", args.base, "HEAD").decode().strip()
+    changes = parse_name_status(git("diff", "--name-status", "-z", "--no-renames", fork))
+    untracked = git("ls-files", "-z", "--others", "--exclude-standard").decode()
+    changes += [Change("A", path) for path in untracked.split("\0") if path]
+    imports: dict[str, set[str]] = {}
+    for path in _walk(ROOT / "tests"):
+        if _is_test_file(path):
+            tree = _parse(path)
+            imports[path.relative_to(ROOT).as_posix()] = imports_of(tree) if tree else set()
+    found, left = near(changes, imports)
+    durations = load_durations()
+    # The browser lane needs the built client: it is the CI's, or heavy.sh's by hand.
+    runnable = [path for path in found if not path.startswith("tests/app_e2e/")]
+    seconds = sum(_weights(runnable, durations).values())
+    for path in found:
+        print(path)
+    for module, count in left.items():
+        print(f"# {module}: {count} more test files import it, left to the CI")
+    web = [change.path for change in changes if change.path.startswith("webui/") and ".test." in change.path]
+    for path in web:
+        print(path)
+    print(f"# {len(found)} Python test files (about {seconds:.0f} s of measured time), {len(web)} interface")
+    if not (args.run and runnable):
+        return 0
+    command = [sys.executable, "-m", "pytest", "-q", *runnable]
+    # One short named file may run beside the queue; anything else waits its turn.
+    if len(runnable) > 1 or seconds >= 30:
+        command = ["sh", "scripts/heavy.sh", "--class", "test", "near", *command, "-n", "2"]
+    return subprocess.run(command, cwd=ROOT, check=False).returncode
 
 
 # ── The test index ────────────────────────────────────────────────────────────
@@ -841,6 +950,13 @@ def plan_command(args: argparse.Namespace) -> int:
             shards = [["tests/"]]
     outputs = write_plan(out, plan, shards)
     print(outputs["line"])
+    measured = load_durations()
+    unmeasured = len(set(index) - set(measured))
+    if unmeasured * 10 > len(index):
+        print(
+            f"::warning::{unmeasured} of {len(index)} test files have no measured time, so the shards are "
+            f"unbalanced: rewrite {DURATIONS.name} from a whole run's junit reports (choose-tests.py durations)."
+        )
     for number, paths in enumerate(shards, start=1):
         print(f"shard {number}: {len(paths)} paths")
     target = os.environ.get("GITHUB_OUTPUT")
@@ -920,6 +1036,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     durations.add_argument("--source", default="")
     durations.add_argument("reports", nargs="+")
     durations.set_defaults(handler=durations_command)
+    closest = commands.add_parser("near", help="the few tests of this checkout's diff")
+    closest.add_argument("--base", default="origin/develop")
+    closest.add_argument("--run", action="store_true")
+    closest.set_defaults(handler=near_command)
     args = parser.parse_args(argv)
     return int(args.handler(args))
 
