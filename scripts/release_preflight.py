@@ -10,7 +10,7 @@ It reads and writes nothing. One line per check:
 - the two PM2 apps name their environment, overlay and secrets file;
 - the secrets file holds each name production needs, and none that was not to be copied;
 - production's overlay loads in ``prod`` and holds the four settings v1's production needs;
-- each enabled tracker has its key in the secrets file;
+- each enabled tracker, and each metadata provider the settings name, has its key in the secrets file;
 - its torrent client carries production's scope, and its data folder is not v0's and is marked
   ``prod``;
 - every disk is mounted, and the data folder, the staging folder and a disk keep their room;
@@ -18,10 +18,12 @@ It reads and writes nothing. One line per check:
 - v0's overlay has not moved since production's was copied from it (production's is a git clone
   of it: v0's head is part of its history);
 - v1's clone is built on the commit ``staging`` serves, the rehearsed one;
-- with ``--live``, Plex lists its libraries and Firebase accepts the service account.
+- with ``--live``, Plex lists its libraries, Firebase accepts the service account, and each provider key the
+  secrets file holds (TMDB, TheTVDB, OMDb, Trakt, YouTube) is taken by its provider: one light read each. A
+  refused key names what the person loses. No tracker is ever asked.
 
 NO VALUE of the secrets file is ever printed: names are judged by presence, and a refusal from
-Plex or Firebase is said by its kind, never by the error's text.
+Plex, Firebase or a provider is said by its kind, never by the error's text.
 
 Exit status 0 when every line is green, 1 otherwise.
 """
@@ -35,11 +37,13 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, Final
 
+import requests
 from dotenv import dotenv_values
 from structlog.testing import capture_logs
 
@@ -76,7 +80,82 @@ _FCM_WEB_FIELDS = ("api_key", "project_id", "messaging_sender_id", "app_id", "va
 _PLACEHOLDER_TOKEN = "release-preflight-placeholder-token"
 _GOOD_REFUSAL = "INVALID_ARGUMENT"
 
+#: How long a provider has to answer, in seconds.
+_PROVIDER_TIMEOUT_S = 15
+
 _GIB = 1024**3
+
+
+@dataclass(frozen=True)
+class ProviderKey:
+    """One provider's key, and the lightest read that proves it.
+
+    Attributes:
+        name: Its name in the secrets file.
+        provider: The provider, as it is said.
+        lost: What the person loses when it is refused.
+        ask: The request of ``requests.request`` made with the key.
+    """
+
+    name: str
+    provider: str
+    lost: str
+    ask: Callable[[str], dict[str, Any]]
+
+
+_PROVIDER_KEYS: Final = (
+    ProviderKey(
+        "TMDB_API_KEY",
+        "TMDB",
+        "no film is identified, and the pages lose their film posters",
+        lambda key: {
+            "method": "GET",
+            "url": "https://api.themoviedb.org/3/configuration",
+            "headers": {"Authorization": f"Bearer {key}"},
+        },
+    ),
+    ProviderKey(
+        "TVDB_API_KEY",
+        "TheTVDB",
+        "no show is identified, and no new episode of a followed show is seen",
+        lambda key: {"method": "POST", "url": "https://api4.thetvdb.com/v4/login", "json": {"apikey": key}},
+    ),
+    ProviderKey(
+        "OMDB_API_KEY",
+        "OMDb",
+        "the IMDb and Rotten Tomatoes ratings are not read",
+        lambda key: {
+            "method": "GET",
+            "url": "https://www.omdbapi.com/",
+            "params": {"i": "tt0111161", "apikey": key},
+        },
+    ),
+    ProviderKey(
+        "TRAKT_CLIENT_ID",
+        "Trakt",
+        "« Découvrir » has no suggestion of Trakt's, and says its key is refused",
+        lambda key: {
+            "method": "GET",
+            "url": "https://api.trakt.tv/movies/trending",
+            "params": {"limit": "1"},
+            "headers": {"trakt-api-key": key, "trakt-api-version": "2", "User-Agent": "torrentmate-preflight"},
+        },
+    ),
+    ProviderKey(
+        "YOUTUBE_API_KEY",
+        "YouTube",
+        "the trailers are looked for without the search of Google's, slower and less sure",
+        lambda key: {
+            "method": "GET",
+            "url": "https://www.googleapis.com/youtube/v3/i18nLanguages",
+            "params": {"part": "id", "key": key},
+        },
+    ),
+)
+
+#: What a provider says of a good key whose allowance of the day is spent, on the status of a refusal.
+_SPENT: Final = ("Request limit reached", "quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded")
+_REFUSED: Final = (400, 401, 403)
 
 
 @dataclass(frozen=True)
@@ -184,6 +263,23 @@ def tracker_lines(config: Config, env_file: Path) -> list[Line]:
         if key not in held
     ]
     return lines or [Line(True, f"the {len(enabled)} enabled trackers have their key")]
+
+
+def provider_lines(config: Config, env_file: Path) -> list[Line]:
+    """Judge that each metadata provider the settings name has its key.
+
+    Args:
+        config: Production's overlay, loaded.
+        env_file: The secrets file.
+
+    Returns:
+        One line per missing name, or one green line.
+    """
+    held = {name for name, value in dotenv_values(env_file).items() if value} if env_file.is_file() else set()
+    named = {name for chain in config.providers.model_dump().values() if isinstance(chain, dict) for name in chain}
+    needed = sorted({key for name in named for key in PROVIDER_CREDS.get(name, [])})
+    lines = [Line(False, f"{env_file} holds no {key}, which the settings need") for key in needed if key not in held]
+    return lines or [Line(True, f"the {len(named)} metadata providers of the settings have their key")]
 
 
 def scope_lines(config: Config) -> list[Line]:
@@ -381,6 +477,41 @@ def live_lines(env_file: Path) -> list[Line]:
     return lines
 
 
+def key_lines(env_file: Path) -> list[Line]:
+    """Ask each provider, once and for next to nothing, whether it takes the key of the secrets file.
+
+    Args:
+        env_file: The secrets file.
+
+    Returns:
+        One line per key it holds.
+    """
+    values = dotenv_values(env_file) if env_file.is_file() else {}
+    lines: list[Line] = []
+    for one in _PROVIDER_KEYS:
+        key = values.get(one.name)
+        if not key:
+            continue
+        try:
+            answer = requests.request(timeout=_PROVIDER_TIMEOUT_S, **one.ask(key))
+        except requests.RequestException as exc:  # the kind alone: its text carries the address, and the key in it
+            lines.append(Line(False, f"{one.provider} did not answer ({type(exc).__name__}): {one.name} is not proved"))
+            continue
+        if answer.ok:
+            lines.append(Line(True, f"{one.provider} takes {one.name}"))
+        elif answer.status_code == 429 or (
+            answer.status_code in _REFUSED and any(word in answer.text for word in _SPENT)
+        ):
+            lines.append(Line(True, f"{one.provider} knows {one.name}: its allowance is spent for now"))
+        elif answer.status_code in _REFUSED:
+            lines.append(
+                Line(False, f"{one.provider} refuses {one.name} (HTTP {answer.status_code}): on the day, {one.lost}")
+            )
+        else:
+            lines.append(Line(False, f"{one.provider} answered HTTP {answer.status_code}: {one.name} is not proved"))
+    return lines
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run every check and print one line each.
 
@@ -397,7 +528,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--env-file", type=Path, default=home / ".torrentmate" / ".env-prod")
     parser.add_argument("--v0-config", type=Path, default=home / ".torrentmate" / "config")
     parser.add_argument("--v0-data", type=Path, default=home / "dev" / "PersonalScraper" / ".data")
-    parser.add_argument("--live", action="store_true", help="also ask Plex and Firebase")
+    parser.add_argument("--live", action="store_true", help="also ask Plex, Firebase and the metadata providers")
     args = parser.parse_args(argv)
 
     # The overlay is loaded, and judged, as production's processes would.
@@ -410,14 +541,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         lines.append(Line(False, f"the overlay {args.config} does not load in 'prod': {' '.join(str(exc).split())}"))
     else:
         lines.append(Line(True, f"the overlay {args.config} loads in 'prod'"))
-        lines += overlay_lines(config) + tracker_lines(config, args.env_file) + scope_lines(config)
+        lines += overlay_lines(config) + tracker_lines(config, args.env_file)
+        lines += provider_lines(config, args.env_file) + scope_lines(config)
         lines += data_folder_lines(config, args.v0_data) + disk_lines(config)
     lines += v0_run_lines(args.v0_data)
     lines += config_copy_lines(args.v0_config, args.config)
     lines += build_lines(args.clone)
     if args.live:
         with _silenced():
-            lines += live_lines(args.env_file)
+            lines += live_lines(args.env_file) + key_lines(args.env_file)
 
     for line in lines:
         print(f"{'✓' if line.ok else '✗'} {line.text}")

@@ -127,7 +127,8 @@ class DetectOutcome(str, Enum):
     """Per-item detect outcome — the CLI maps it to a table-cell label."""
 
     FILM_ACQUIRED = "film_acquired"
-    #: A show its provider announces ended, held whole and shown by Plex: its follow ended.
+    #: A show its provider announces ended, held whole and shown by Plex: its follow ended (in a preview, would end;
+    #: so for a film).
     SHOW_ENDED = "show_ended"
     SKIPPED_OWNED = "skipped_owned"
     SKIPPED_DUP = "skipped_dup"
@@ -301,6 +302,20 @@ class EndsShows(Protocol):
 
         Returns:
             Whether the follow ended.
+        """
+        ...
+
+    def would_end(self, store: AcquireStore, show: FollowedSeries, *, today: date, polled: SeriesCatalog) -> bool:
+        """Say whether a detection would end a show's follow, writing nothing; it never raises.
+
+        Args:
+            store: The open acquire store.
+            show: The show's follow.
+            today: The reference date.
+            polled: What the provider answered in this pass.
+
+        Returns:
+            Whether the follow would end.
         """
         ...
 
@@ -519,12 +534,16 @@ class DetectService:
             by_show.setdefault(ep.media_ref, []).append(ep)
         for episodes in by_show.values():
             self._detect_show(episodes, by_ref, actions, counts, dry_run=dry_run, now=now, today=today, undated=undated)
-        if self._ended_shows is not None and not dry_run:
+        if self._ended_shows is not None:
             # AFTER THE SHOWS WERE DETECTED: an episode this pass has just asked for keeps its show.
             for catalog in catalogs:
                 show = by_ref.get(catalog.media_ref)
-                if show is not None and self._ended_shows.end(
-                    self._store, show, self._event_bus, today=today, now=now, polled=catalog
+                if show is None:
+                    continue
+                if (
+                    self._ended_shows.would_end(self._store, show, today=today, polled=catalog)
+                    if dry_run
+                    else self._ended_shows.end(self._store, show, self._event_bus, today=today, now=now, polled=catalog)
                 ):
                     ended = DetectAction("show", show.title, None, None, None, None, DetectOutcome.SHOW_ENDED)
                     actions.append(replace(ended, media_ref=show.media_ref))
@@ -1257,7 +1276,9 @@ class DetectService:
                     return
                 except Exception as exc:  # noqa: BLE001 — fail-soft; retried next run
                     log.warning("acquire.detect.film_unfollow_failed", error=str(exc))
-            actions.append(DetectAction("movie", mf.title, None, None, None, None, DetectOutcome.SKIPPED_OWNED))
+            # A preview says the follow would end; a real pass that comes here failed to end it.
+            outcome = DetectOutcome.FILM_ACQUIRED if dry_run else DetectOutcome.SKIPPED_OWNED
+            actions.append(DetectAction("movie", mf.title, None, None, None, None, outcome))
             counts.skipped_owned += 1
             return
 

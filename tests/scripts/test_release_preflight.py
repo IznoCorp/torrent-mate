@@ -20,6 +20,7 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+import requests
 
 from personalscraper.conf import ids as CID
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
@@ -34,6 +35,8 @@ _SECRETS = {
     "PLEX_URL": "http://planted-plex-host:32400",
     "PLEX_TOKEN": "planted-plex-token-value",
     "C411_API_KEY": "planted-c411-value",
+    "TMDB_API_KEY": "planted-tmdb-value",
+    "TVDB_API_KEY": "planted-tvdb-value",
 }
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node reads ecosystem.config.js")
@@ -121,6 +124,7 @@ class Production:
             },
             "pipeline": {"tunnels": {"enabled": True}},
             "schedules": {"enabled": True},
+            "providers": {"Searchable": {"tvdb": 1, "tmdb": 2}},
             "torrent": {
                 "active": "qbittorrent",
                 "clients": {"qbittorrent": {"production_scope": {"sandbox_categories": ["tm-preprod"]}}},
@@ -194,7 +198,45 @@ def preflight(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     """
     module = _load()
     monkeypatch.setattr(module, "is_mounted", lambda path: Path(path).is_dir())
+    monkeypatch.setattr(module.requests, "request", _Providers())
     return module
+
+
+class _Providers:
+    """The metadata providers: each request is kept, and answered by the host it goes to."""
+
+    def __init__(self, **answers: tuple[int, str] | Exception) -> None:
+        """Answer 200 everywhere but where the test says.
+
+        Args:
+            **answers: By a word of the host, the status and the body, or the error raised.
+        """
+        self.answers = answers
+        self.asked: list[str] = []
+
+    def __call__(self, *, method: str, url: str, timeout: float, **kwargs: object) -> requests.Response:
+        """Answer one request.
+
+        Args:
+            method: Its method.
+            url: Its address.
+            timeout: How long it may take.
+            **kwargs: What carries the key.
+
+        Returns:
+            The answer.
+
+        Raises:
+            Exception: The one the test set.
+        """
+        assert timeout and "planted" in str(kwargs), "the key goes with the request"
+        self.asked.append(url)
+        said = next((answer for word, answer in self.answers.items() if word in url), (200, "{}"))
+        if isinstance(said, Exception):
+            raise said
+        answer = requests.Response()
+        answer.status_code, answer._content = said[0], said[1].encode()
+        return answer
 
 
 def _run(preflight: ModuleType, argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, list[str], str]:
@@ -555,6 +597,7 @@ def test_without_live_nothing_is_asked_of_plex_or_firebase(
 
     monkeypatch.setattr(preflight, "PlexClient", never)
     monkeypatch.setattr(preflight.FcmSender, "from_service_account_file", never)
+    monkeypatch.setattr(preflight.requests, "request", never)
     status, _, printed = _run(preflight, production.argv(), capsys)
     assert status == 0, printed
 
@@ -565,6 +608,7 @@ def test_the_real_clients_log_no_value_either(production: Production, dead_host:
     The Plex client logs the address it could not reach, and that address is the secrets file's.
     """
     values = {**_SECRETS, "PLEX_URL": f"{dead_host}/planted-plex-path"}
+    del values["TMDB_API_KEY"], values["TVDB_API_KEY"]  # their providers are not to be reached from a test
     production.env_file.write_text("".join(f"{k}={v}\n" for k, v in values.items()), encoding="utf-8")
     done = subprocess.run(
         [sys.executable, str(SCRIPT), *production.argv("--live")],
@@ -576,3 +620,106 @@ def test_the_real_clients_log_no_value_either(production: Production, dead_host:
     assert done.returncode == 1
     assert "✗ Plex" in done.stdout, done.stdout + done.stderr
     assert "planted" not in done.stdout + done.stderr
+
+
+#: Every provider key, with the word of its host and what a refusal costs.
+_KEYS = {
+    "TMDB_API_KEY": ("themoviedb", "no film is identified"),
+    "TVDB_API_KEY": ("thetvdb", "no show is identified"),
+    "OMDB_API_KEY": ("omdbapi", "ratings"),
+    "TRAKT_CLIENT_ID": ("trakt", "suggestion of Trakt's"),
+    "YOUTUBE_API_KEY": ("googleapis", "trailers"),
+}
+
+
+def _live(production: Production, preflight: ModuleType, monkeypatch: pytest.MonkeyPatch, asked: _Providers) -> None:
+    """Hold every provider key, with a Plex and a Firebase that answer.
+
+    Args:
+        production: The production.
+        preflight: The module.
+        monkeypatch: Pytest monkeypatch fixture.
+        asked: The providers.
+    """
+    env = {**_SECRETS, **{name: f"planted-{name}" for name in _KEYS}}
+    production.env_file.write_text("".join(f"{k}={v}\n" for k, v in env.items()), encoding="utf-8")
+    monkeypatch.setattr(preflight, "PlexClient", _Plex)
+    _Plex.answers = ["a section"]
+    _fcm(preflight, monkeypatch, "INVALID_ARGUMENT")
+    monkeypatch.setattr(preflight.requests, "request", asked)
+
+
+def test_each_provider_key_is_proved_by_one_read_and_no_tracker_is_asked(
+    production: Production,
+    preflight: ModuleType,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Five keys, five requests, each to its own provider."""
+    asked = _Providers()
+    _live(production, preflight, monkeypatch, asked)
+    status, red, printed = _run(preflight, production.argv("--live"), capsys)
+    assert (status, red) == (0, []), printed
+    assert len(asked.asked) == len(_KEYS)
+    for name, (host, _) in _KEYS.items():
+        assert sum(host in url for url in asked.asked) == 1
+        assert f"takes {name}" in printed
+    _no_value(printed)
+
+
+@pytest.mark.parametrize("name", sorted(_KEYS))
+@pytest.mark.parametrize("status_code", [400, 401, 403])
+def test_a_refused_provider_key_says_what_is_lost(
+    production: Production,
+    preflight: ModuleType,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    status_code: int,
+) -> None:
+    """The key's name and its cost, on one red line; the provider's own text is not repeated."""
+    host, lost = _KEYS[name]
+    _live(production, preflight, monkeypatch, _Providers(**{host: (status_code, "Forbidden planted-key")}))
+    status, red, printed = _run(preflight, production.argv("--live"), capsys)
+    assert status == 1
+    assert len(red) == 1 and name in red[0] and lost in red[0] and str(status_code) in red[0], printed
+    _no_value(printed)
+
+
+@pytest.mark.parametrize(
+    ("host", "said"),
+    [
+        ("omdbapi", (401, '{"Response":"False","Error":"Request limit reached!"}')),
+        ("googleapis", (403, '{"error":{"errors":[{"reason":"quotaExceeded"}]}}')),
+        ("trakt", (429, "")),
+    ],
+)
+def test_a_spent_allowance_is_no_refused_key(
+    production: Production,
+    preflight: ModuleType,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    host: str,
+    said: tuple[int, str],
+) -> None:
+    """The provider knew the key: the day is not stopped, and the line says it."""
+    _live(production, preflight, monkeypatch, _Providers(**{host: said}))
+    status, red, printed = _run(preflight, production.argv("--live"), capsys)
+    assert (status, red) == (0, []), printed
+    assert "its allowance is spent" in printed
+
+
+@pytest.mark.parametrize("said", [(503, ""), requests.ConnectionError("https://host/?apikey=planted-key")])
+def test_a_provider_that_does_not_answer_proves_nothing(
+    production: Production,
+    preflight: ModuleType,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    said: tuple[int, str] | Exception,
+) -> None:
+    """Red, and told apart from a refusal; the error's text, which carries the key, stays unsaid."""
+    _live(production, preflight, monkeypatch, _Providers(omdbapi=said))
+    status, red, printed = _run(preflight, production.argv("--live"), capsys)
+    assert status == 1
+    assert len(red) == 1 and "OMDB_API_KEY is not proved" in red[0], printed
+    _no_value(printed)

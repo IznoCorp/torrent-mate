@@ -685,6 +685,29 @@ def test_the_table_says_a_show_that_is_over_left_the_follows() -> None:
     assert t("cli_acquisition.follow.detect.cell_show_ended") in _detect_action_cell(action, dry_run=False)
 
 
+def test_a_preview_names_the_follows_that_would_end(monkeypatch) -> None:  # noqa: ANN001
+    """The dry run of the switchover day says how many leave and which, and neither closes nor removes anything."""
+    import io
+
+    from rich.console import Console
+
+    from personalscraper.cli_state import state
+    from personalscraper.i18n import t
+
+    out = io.StringIO()
+    monkeypatch.setitem(state, "console", Console(file=out, width=200))
+    app_context, store, bus = _make_ctx([_movie_fs()], owned=True, existing=None)
+
+    _run_detect(app_context, [], dry_run=True)
+
+    said = out.getvalue()
+    assert t("cli_acquisition.follow.detect.would_leave", total=1, names="Le Robot sauvage") in said
+    assert t("cli_acquisition.follow.detect.cell_would_leave") in said
+    store.follow.delete.assert_not_called()
+    store.wanted.set_status.assert_not_called()
+    bus.emit.assert_not_called()
+
+
 def test_detect_says_ownership_unknown_in_its_table_and_its_summary(monkeypatch) -> None:  # noqa: ANN001
     """A medium the library could not read is reported « ownership unknown », never read as « enqueued ».
 
