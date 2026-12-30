@@ -5078,6 +5078,30 @@
         "title": "IndexState",
         "type": "string"
       },
+      "JoinedProfileModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``JoinedProfile``: what an add with a profile would join.\n\nAttributes:\n    joins: Whether others' standing follow or request is joined: the add then sets its own floor alone.\n    subtitles_accepted: The VOSTFR exception in force for the medium.\n    override: What the medium's acquisition changes in the quality profile.",
+        "properties": {
+          "joins": {
+            "title": "Joins",
+            "type": "boolean"
+          },
+          "override": {
+            "$ref": "#/components/schemas/ProfileOverrideModel"
+          },
+          "subtitlesAccepted": {
+            "title": "Subtitlesaccepted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "joins",
+          "subtitlesAccepted",
+          "override"
+        ],
+        "title": "JoinedProfileModel",
+        "type": "object"
+      },
       "JournalRow": {
         "additionalProperties": false,
         "description": "One entry of the journal of deletions (the contract's ``JournalRow``).\n\nAttributes:\n    at: When, epoch seconds.\n    op: What was done, as a code.\n    path: To what.\n    title: The medium's title, when the index knows it.\n    kind: ``movie`` or ``show`` when the index knows the medium; the interface words a film's row and a\n        show's differently.\n    actor: What did it, as a code.\n    run_uid: The run it belongs to.\n    rewritten: What a ``metadata-refresh`` wrote over its previous copy, as codes; ``None`` when the row does\n        not say, and for another operation.\n    removed: What a ``delete`` removed, as a code; ``None`` for another operation.\n    partial: Whether the act stopped part-way: some of it was done, the rest stayed.\n    unconfirmed: Whether how the act ended is not known: it was begun and nothing says it done (it still runs,\n        or its process stopped in the middle of it), or its call raised after it was made.\n    renamed_to: The name a ``move`` gave; ``None`` for another operation, or when the row does not say.\n    kept: What a correction did to a file of the folder it corrected, as a code; ``None`` for another act.\n    act: What the lines of one act on one medium share, opaque; ``None`` for a line that stands alone.",
@@ -17482,7 +17506,7 @@
     },
     "/acquisition/followed": {
       "get": {
-        "description": "Everything the signed-in account may read of what is followed.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    scenario: The maquette's data dial; ignored.\n\nReturns:\n    The standing follows the account asked for, or every one with ``acquisition.see.others``.",
+        "description": "Everything the signed-in account may read of what is followed.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    scenario: The maquette's data dial; ignored.\n    request_of: The show whose one-off request is read in place of the follows.\n\nReturns:\n    The standing follows the account asked for, or every one with ``acquisition.see.others``; with\n    ``requestOf``, that show's standing one-off request alone.\n\nRaises:\n    AppBadRequest: ``request.invalid`` for a malformed ``requestOf`` key.",
         "operationId": "readFollows",
         "parameters": [
           {
@@ -17505,6 +17529,24 @@
               ],
               "description": "THE MAQUETTE'S DATA DIAL, not a parameter of the operation: v1 ignores it and answers the one body of data it holds.",
               "title": "Scenario"
+            }
+          },
+          {
+            "description": "a show's key: answers its standing one-off request (a season asked once) in place of the follows, for its quality page; empty when none stands",
+            "in": "query",
+            "name": "requestOf",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "a show's key: answers its standing one-off request (a season asked once) in place of the follows, for its quality page; empty when none stands",
+              "title": "Requestof"
             }
           }
         ],
@@ -18346,6 +18388,121 @@
       }
     },
     "/acquisition/followed/{followedId}/profile": {
+      "get": {
+        "description": "What an add with a profile would join: the choices in force for the medium, and nothing of who asked.\n\nArgs:\n    followed_id: The medium's key.\n    kind: Its kind.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether the add joins a standing follow or request, and then its VOSTFR exception and override.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.",
+        "operationId": "readJoinedProfile",
+        "parameters": [
+          {
+            "description": "the medium's key, `<provider>:<providerId>` \u2014 TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title",
+            "in": "path",
+            "name": "followedId",
+            "required": true,
+            "schema": {
+              "description": "the medium's key, `<provider>:<providerId>` \u2014 TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title",
+              "title": "Followedid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the medium's kind",
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "description": "the medium's kind",
+              "enum": [
+                "show",
+                "movie"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinedProfileModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Joined Profile"
+      },
       "put": {
         "description": "Write what one acquisition changes in the quality profile, never the profile itself, in one write.\n\nArgs:\n    followed_id: The medium's key.\n    body: The parts written: the caller's floor, the VOSTFR exception, the whole override. One left out\n        is left as it is.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow the caller may see holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller neither asked for it nor pilots every one,\n        or sends a floor for an acquisition it did not ask for.",
         "operationId": "setAcquisitionProfile",

@@ -71,28 +71,77 @@ export type FollowAt = {
   follow: Schemas["Follow"] | undefined;
   /** True when the address is a title several follows carry: none is picked. */
   ambiguous: boolean;
+  /** True when what stands there is a season asked once, not a follow: its quality is set on the same page. */
+  request?: boolean;
   /** True once the follows were read. */
   read: boolean;
   /** Why they were not, once their read was refused. */
   failure?: unknown;
 };
 
+/** A medium's key, as a follow's operations take it: `<provider>:<providerId>`. */
+export const FOLLOW_KEY_ADDRESS = /^[a-z]+:[^:\s]+$/;
+
 /**
- * The follow a quality screen's address names.
+ * The one-off request of a show, as the server serves it to its quality page: a season asked once is never among the
+ * follows. Read under the follows' key, so what moves a follow (an event, a save) reads it again.
+ *
+ * @param key The show's key, or null where none is asked about.
+ * @returns The read; its data is the request alone, or nothing.
+ */
+export function useRequestOf(key: string | null) {
+  const world = useUiState().scen;
+  return useQuery({
+    queryKey: [...FOLLOWS_KEY, "request", key, world],
+    queryFn: async () =>
+      read<Schemas["Follow"][]>(
+        "/api/v1/acquisition/followed",
+        new URLSearchParams(world ? { requestOf: key!, scenario: String(world) } : { requestOf: key! }),
+      ),
+    enabled: key !== null,
+  });
+}
+
+/**
+ * What an add with a profile would join: the server says it to whoever may add, without saying who asked.
+ *
+ * @param key The medium's key.
+ * @param kind Its kind.
+ * @returns The read.
+ */
+export function useJoinedProfile(key: string, kind: "movie" | "show") {
+  return useQuery({
+    queryKey: [...FOLLOWS_KEY, "joined", key, kind],
+    queryFn: async () => read<Schemas["JoinedProfile"]>(profileAddress(key), new URLSearchParams({ kind })),
+  });
+}
+
+/**
+ * The follow, or the one-off request, a quality screen's address names.
  *
  * THE ADDRESS IS THE MEDIUM'S KEY (`<provider>:<providerId>`), as every operation on a follow takes it. An
  * address that is a title — a card no identity names, a link written before — finds its follow only when ONE
  * follow carries that title: two media may share one, and the first of them is not the one asked for.
  *
  * @param subject The address: a follow's key, or a title.
- * @returns The follow, and whether the address was ambiguous.
+ * @param kind The medium's kind, where the address says it: no season of a film is asked once.
+ * @returns The follow or the request, and whether the address was ambiguous.
  */
-export function useFollowAt(subject: string): FollowAt {
+export function useFollowAt(subject: string, kind?: "movie" | "show"): FollowAt {
   const { data: follows, error, isError } = useFollowsQuery();
+  const keyed = follows?.find((one) => followKeyOf(one) === subject);
+  // NO FOLLOW CARRIES THE KEY: a season asked once may.
+  const asked = useRequestOf(
+    follows !== undefined && keyed === undefined && kind !== "movie" && FOLLOW_KEY_ADDRESS.test(subject) ? subject : null,
+  );
   if (follows === undefined) return { follow: undefined, ambiguous: false, read: false, ...(isError ? { failure: error } : {}) };
-  const keyed = follows.find((one) => followKeyOf(one) === subject);
   if (keyed !== undefined) return { follow: keyed, ambiguous: false, read: true };
   const titled = follows.filter((one) => one.title === subject);
+  if (titled.length === 0 && asked.fetchStatus !== "idle" && asked.data === undefined)
+    return { follow: undefined, ambiguous: false, read: false };
+  if (titled.length === 0 && asked.data?.[0] !== undefined)
+    return { follow: asked.data[0], ambiguous: false, request: true, read: true };
+  if (titled.length === 0 && asked.isError) return { follow: undefined, ambiguous: false, read: false, failure: asked.error };
   return { follow: titled.length === 1 ? titled[0] : undefined, ambiguous: titled.length > 1, read: true };
 }
 

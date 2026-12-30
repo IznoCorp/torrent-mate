@@ -150,6 +150,7 @@ __all__ = [
     "AccountRef",
     "AskCounts",
     "ChosenProfile",
+    "JoinedProfile",
     "FollowGuard",
     "FollowService",
     "FollowView",
@@ -237,6 +238,21 @@ class AccountRef:
     id: AccountId
     name: str
     removed: bool = False
+
+
+@dataclass(frozen=True)
+class JoinedProfile:
+    """The choices an add would join (:meth:`FollowService.read_joined_profile`).
+
+    Attributes:
+        joins: Whether others' standing follow or request is joined.
+        subtitles_accepted: Its VOSTFR exception.
+        override: What it changes in the quality profile.
+    """
+
+    joins: bool
+    subtitles_accepted: bool = False
+    override: ProfileOverride = field(default_factory=ProfileOverride)
 
 
 @dataclass(frozen=True)
@@ -649,16 +665,18 @@ class FollowService:
     # ── reads ────────────────────────────────────────────────────────────
 
     @requires("readFollows")
-    def read_follows(self, actor: Actor) -> list[FollowView]:
-        """The standing follows the actor may read, oldest first.
+    def read_follows(self, actor: Actor, request_of: AcquisitionKey | None = None) -> list[FollowView]:
+        """The standing follows the actor may read, oldest first, or the one-off request of one medium.
 
-        A one-off request and a removed follow are not follows: neither is listed.
+        A one-off request and a removed follow are not follows: neither is listed. A request is read by its key
+        alone (*request_of*), for its quality page, which a follow and a request share.
 
         Args:
             actor: Who reads; every follow with ``acquisition.see.others``, else those it asked for.
+            request_of: The show whose standing one-off request is read in place of the follows.
 
         Returns:
-            The follows, each as the actor reads it.
+            The follows, or the request, each as the actor reads it; empty when nothing the actor reads answers.
         """
         owner = self._owner()
         holds = account_rights(self._app_store)
@@ -668,8 +686,14 @@ class FollowService:
         with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
             repository = FollowRepository(store)
             views: list[FollowView] = []
+            scope = Scope.FOLLOW if request_of is None else Scope.REQUEST
+            # A SEASON IS ASKED OF A SHOW: the key's film of the same number is no request. Two rows under one key
+            # are a damaged store: nothing is picked for the reader, and every write refuses it (`follow.ambiguous`).
+            named = None if request_of is None else store.follow.find_all_by_ref(request_of.ref(), kind="show")
             for row in store.follow.list_all():
-                if row.id is None or row.scope != Scope.FOLLOW.value or row.removed_at is not None:
+                if row.id is None or row.scope != scope.value or row.removed_at is not None:
+                    continue
+                if named is not None and [one.id for one in named] != [row.id]:
                     continue
                 follow = repository.get_by_id(FollowId(row.id))
                 whole = repository.row(FollowId(row.id))  # every column: the listing's read omits the year
@@ -744,7 +768,7 @@ class FollowService:
             # A request's row already takes work, but only its own season was ever looked at: becoming a
             # follow starts the show's first look, as a new follow does.
             only_asked = found is not None and found.removed_at is None and found.scope is Scope.REQUEST
-            joins = found is not None and found.removed_at is None and not self._requests(found, actor, owner)
+            joins = self._joins(found, actor, owner)
             if found is None:
                 row_id = store.follow.add(
                     FollowedSeries(media_ref=ref, title=title, added_at=now, active=False, kind=kind, year=year)
@@ -1674,6 +1698,49 @@ class FollowService:
             ``True`` when it asked for it.
         """
         return any(one.account_id == actor.account_id for one in follow.requesters_or_owner(owner))
+
+    def _joins(self, found: Follow | None, actor: Actor, owner: AccountId) -> bool:
+        """Whether an ask of this account would join an acquisition others made, its shared choices in force.
+
+        Args:
+            found: The follow or request standing under the medium, if any.
+            actor: The account.
+            owner: The account a requester-less follow is the ask of.
+
+        Returns:
+            ``True`` when one stands that the account did not ask for.
+        """
+        return found is not None and found.removed_at is None and not self._requests(found, actor, owner)
+
+    @requires("readJoinedProfile")
+    def read_joined_profile(self, actor: Actor, key: AcquisitionKey, kind: FollowKind) -> JoinedProfile:
+        """What an add with a profile would join: the choices already in force for the medium, and nothing of who asked.
+
+        WHOEVER ADDS IS TOLD THEM, whether or not they see the others' acquisitions: an actor who joins sets its own
+        floor alone (:meth:`create`), so its form offers nothing else and shows the rest as it is.
+
+        Args:
+            actor: Who would add it; needs ``acquisition.request``.
+            key: The medium's key.
+            kind: ``"show"`` or ``"movie"``.
+
+        Returns:
+            Whether the add joins what stands, and then its VOSTFR exception and override.
+        """
+        owner = self._owner()
+        with closing(self._open_store()) as store:
+            try:
+                found = FollowRepository(store).get(key, kind)
+            except FollowAmbiguous:
+                return JoinedProfile(joins=False)  # the add itself is refused `follow.ambiguous`
+            row = store.follow.get(int(found.id)) if found is not None and self._joins(found, actor, owner) else None
+        if row is None:
+            return JoinedProfile(joins=False)
+        return JoinedProfile(
+            joins=True,
+            subtitles_accepted=accepts_subtitles(row.quality_profile_json),
+            override=override_of(row.quality_profile_json),
+        )
 
     def _own_picks(self, store: AcquireStore, actor: Actor, follow: Follow, owner: AccountId) -> set[int]:
         """The rows held because the profile refuses a release THIS account picked: a change of its lets them go.

@@ -24,7 +24,7 @@ import { newFollow } from "./new-follow";
 import { claimRequest, releaseRequest, requestersOf, signedInId, signedInRights } from "../identity";
 import { followForKey, mediumOfKey, removedIndexForKey } from "../follow-key";
 import { refused, type MockRequest, type MockRoute } from "../router";
-import { dropOneOffRequest } from "./one-off-drop";
+import { dropOneOffRequest, oneOffRequest } from "./one-off-drop";
 
 // How many suggestions one batch of the deck carries. The engine's own batch
 // size is `SUG_BATCH`, classified `interface` — the interface owns it.
@@ -248,6 +248,11 @@ export function acquisitionRoutes(): MockRoute[] {
     // is: a recovery the dense world holds runs nowhere in the real one.
     route("readFollows", GET, "/acquisition/followed", (request) => {
       const dense = request.query.get("scenario") === LOADED;
+      const requestOf = request.query.get("requestOf");
+      if (requestOf !== null) {
+        const once = oneOffRequest(requestOf);
+        return withAcquisitionFacts(once === undefined ? [] : [once]);
+      }
       return withAcquisitionFacts(mockState().follows
         .filter((follow) => follow.kind !== FILM_KIND || !isVerifiedInPlex(follow.title))
         .map((follow) => (WAITING_ON_A_GRAB.has(follow.status) && recoveringSeason(follow.title, dense)

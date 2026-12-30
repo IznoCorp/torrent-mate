@@ -166,15 +166,14 @@ moves to v1 on his word, once these are delivered:
 ### What is left before the switchover
 
 What the session still finishes before it proposes the switchover to him. His own
-conditions are the four above; items 1 to 5 are of the groups he ordered after the switchover (below),
+conditions are the four above; items 1 to 4 are of the groups he ordered after the switchover (below),
 built ahead of it.
 
 1. The correction of an episode file that belongs to another show.
-2. The profile page of a season asked once, of a show nobody follows.
-3. The Système index page.
-4. The Plex watchlist.
-5. The 22 duplicate groups of production's library.
-6. The rehearsal of the switchover on a copy of production's data, replayed on the commit that will be
+2. The Système index page.
+3. The Plex watchlist.
+4. The 22 duplicate groups of production's library.
+5. The rehearsal of the switchover on a copy of production's data, replayed on the commit that will be
    deployed. It checks that each of production's open seeding obligations reaches v1 with its library
    folder: v0's own rows hold no path, the take-over fills it from the provenance
    (`app/reprise/plan.py::_with_folders`), and that was tested, not yet run on those rows
@@ -199,9 +198,7 @@ He ticked the four groups; none is dropped (detail in § 5):
 
 - **A** — never « busy », and the dispatch readable during the copy: delivered, save the acts § 5 names.
 - **B** — follow rules by criterion and the quality profile per acquisition: delivered
-  (torrent-mate#1594, torrent-mate#1593). Owed: a season asked once, of a show nobody follows, has no
-  profile page, so no floor, exception nor override of its own; its card offers the request's own act
-  instead (`todo-tab.tsx`).
+  (torrent-mate#1594, torrent-mate#1593), for a season asked once included.
 - **C** — cross-seed on a second tracker and the publication on c411 played for real, then the
   download-to-seed class once measured.
 - **D** — finishing: the scroll index and the queue of off-catalogue episodes are delivered
@@ -263,7 +260,6 @@ of his replaced, is not here.
   Missing: the journey played with an account that is not Admin.
 - **French-only releases** (ruling of 2026-12-23): the filter is built, and a VOSTFR exception is asked
   for one acquisition on its quality screen, French releases still ranked first; its card says it.
-  Missing: a one-off season request of a show nobody follows has no profile page, so no exception (§ 4, B).
 - **The switchover's own needs:**
   - *Settings carried to production* — his word of 2026-12-23, as recorded: the dev configuration
     follows on staging, and on to prod at the switchover. Built: `scripts/switchover_settings.py` shows

@@ -44,6 +44,7 @@ import {
 } from "../../lib/arrival-slots";
 import { originLine, plexChip, plexFoundNothing, plexNoSection, plexTitleSuspect } from "./card-markup";
 import { followOffered } from "./follow-offer";
+import { askedOnce } from "./request-drop";
 import { opensProfile } from "./todo-order";
 import { journeyItem, journeysOf, type JourneysHeld } from "./journeys";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
@@ -94,6 +95,8 @@ export type FollowFacts = {
   incomplete: boolean;
   /** Watched: something is looking for it. */
   isFollowed: boolean;
+  /** A season asked once stands for it, no follow: it has a follow's quality page. */
+  askedOnce?: boolean;
   inLibrary: boolean;
   /**
    * The rung a medium nobody follows stands on while its acquisition is in
@@ -682,6 +685,8 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     kindKnown: known,
     incomplete,
     isFollowed,
+    // SEVERAL SEASONS ASKED ONCE are one request: any card of it says so.
+    askedOnce: !isFollowed && (several ? journeys.cards : acquisition === undefined ? [] : [acquisition]).some(askedOnce),
     inLibrary,
     // A CLOSED TUNNEL SAYS « CLOS », as its card does — never the rung it
     // stopped on, which reads as one still running.

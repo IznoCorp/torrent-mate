@@ -2101,7 +2101,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** What an add with a profile would join: the choices in force for the medium, nothing of who asked */
+        get: operations["readJoinedProfile"];
         /** Write what one acquisition changes in the quality profile, never the profile itself, in one write */
         put: operations["setAcquisitionProfile"];
         post?: never;
@@ -4719,6 +4720,12 @@ export interface components {
              */
             language?: "MULTI" | "VFF" | "VFQ" | "VF";
         };
+        JoinedProfile: {
+            /** @description others' standing follow or request is joined: the add sets its own floor alone */
+            joins: boolean;
+            subtitlesAccepted: boolean;
+            override: components["schemas"]["ProfileOverride"];
+        };
         /** @description what a person chose of ONE acquisition's quality profile, while adding it (so that its first search reads it) or afterwards. A PART LEFT OUT CHANGES NOTHING, and is not one emptied on purpose: a null floor, `subtitlesAccepted` false, an empty `override` each take a choice back. It asks the right `acquisition.quality.own`. The floor is the caller's own; the two others are the acquisition's: AN ACCOUNT THAT JOINS a follow others asked for does not replace them, and the follow answered says which apply. Afterwards, the waiting requests the profile refused are searched again, once, in one pass that takes no other */
         ChosenProfile: {
             /**
@@ -7101,6 +7108,8 @@ export interface operations {
             query?: {
                 /** @description THE MAQUETTE'S DATA DIAL, not a parameter of the operation: v1 ignores it and answers the one body of data it holds. In the maquette it picks the body of data to answer with — the same dial `readAcquisitionQueue` takes. A follow's status reads what is on its way IN THAT WORLD: a whole season's recovery seeded in the dense one serves its follow `acquiring` there, never in the real one, where nothing of it runs. */
                 scenario?: "real" | "loaded";
+                /** @description A show's key (`<provider>:<providerId>`): answers its standing one-off request (a season asked once, never listed among the follows) in place of the follows, for its quality page; empty when none stands or the reader may not read it. */
+                requestOf?: string;
             };
             header?: never;
             path?: never;
@@ -10410,6 +10419,37 @@ export interface operations {
                 };
             };
             409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readJoinedProfile: {
+        parameters: {
+            query: {
+                /** @description the medium's kind */
+                kind: "show" | "movie";
+            };
+            header?: never;
+            path: {
+                /** @description the medium's key, `<provider>:<providerId>` */
+                followedId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description whether the add joins a standing follow or request, and its shared choices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JoinedProfile"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };

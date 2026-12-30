@@ -588,6 +588,20 @@ class ChosenProfileModel(ContractModel):
         )
 
 
+class JoinedProfileModel(ContractModel):
+    """The contract's ``JoinedProfile``: what an add with a profile would join.
+
+    Attributes:
+        joins: Whether others' standing follow or request is joined: the add then sets its own floor alone.
+        subtitles_accepted: The VOSTFR exception in force for the medium.
+        override: What the medium's acquisition changes in the quality profile.
+    """
+
+    joins: bool
+    subtitles_accepted: bool
+    override: ProfileOverrideModel
+
+
 class CreateFollowBody(ContractModel):
     """The contract's ``createFollow`` body: the medium to follow, identified by one provider pair.
 

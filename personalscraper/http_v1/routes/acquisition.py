@@ -36,6 +36,8 @@ from personalscraper.http_v1.models.acquisition import (
     CreateFollowBody,
     FollowCompletenessModel,
     FollowModel,
+    JoinedProfileModel,
+    ProfileOverrideModel,
     ReassignBody,
     Requesters,
     SetEpisodeAsideBody,
@@ -129,6 +131,16 @@ def read_follows(
             )
         ),
     ] = None,
+    request_of: Annotated[
+        str | None,
+        Query(
+            alias="requestOf",
+            description=(
+                "a show's key: answers its standing one-off request (a season asked once) in place of the follows, "
+                "for its quality page; empty when none stands"
+            ),
+        ),
+    ] = None,
 ) -> list[FollowModel]:
     """Everything the signed-in account may read of what is followed.
 
@@ -136,13 +148,20 @@ def read_follows(
         signed_in: The signed-in actor.
         app_services: The application services.
         scenario: The maquette's data dial; ignored.
+        request_of: The show whose one-off request is read in place of the follows.
 
     Returns:
-        The standing follows the account asked for, or every one with ``acquisition.see.others``.
+        The standing follows the account asked for, or every one with ``acquisition.see.others``; with
+        ``requestOf``, that show's standing one-off request alone.
+
+    Raises:
+        AppBadRequest: ``request.invalid`` for a malformed ``requestOf`` key.
     """
     del scenario  # the maquette's dial: v1 has one world
     now = _now()
-    return [FollowModel.from_view(view, now) for view in app_services.acquisition.follows.read_follows(signed_in)]
+    asked = None if request_of is None else AcquisitionKey.parse(request_of)
+    views = app_services.acquisition.follows.read_follows(signed_in, request_of=asked)
+    return [FollowModel.from_view(view, now) for view in views]
 
 
 @router.post(
@@ -403,6 +422,41 @@ def resume_season(
     """
     view = app_services.acquisition.follows.resume_season(signed_in, AcquisitionKey.parse(followed_id), season)
     return FollowModel.from_view(view, _now())
+
+
+@router.get(
+    "/acquisition/followed/{followedId}/profile",
+    operation_id="readJoinedProfile",
+    response_model=JoinedProfileModel,
+    status_code=200,
+    responses=_FOLLOW_RESPONSES,
+)
+def read_joined_profile(
+    followed_id: FollowedIdParam,
+    kind: Annotated[Literal["show", "movie"], Query(description="the medium's kind")],
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> JoinedProfileModel:
+    """What an add with a profile would join: the choices in force for the medium, and nothing of who asked.
+
+    Args:
+        followed_id: The medium's key.
+        kind: Its kind.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        Whether the add joins a standing follow or request, and then its VOSTFR exception and override.
+
+    Raises:
+        AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.
+    """
+    joined = app_services.acquisition.follows.read_joined_profile(signed_in, AcquisitionKey.parse(followed_id), kind)
+    return JoinedProfileModel(
+        joins=joined.joins,
+        subtitles_accepted=joined.subtitles_accepted,
+        override=ProfileOverrideModel(**joined.override.to_dict()),
+    )
 
 
 @router.put(
