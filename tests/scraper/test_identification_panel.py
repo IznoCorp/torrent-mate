@@ -190,7 +190,7 @@ def test_the_scrape_step_reaches_the_same_answer(name: str, asked: bool, provide
 
     if asked:
         assert result.action == "queued_for_decision"
-        assert result.candidates[0].provider_id == provider_id
+        assert (result.decision_candidates or [])[0].provider_id == provider_id
     else:
         assert result.match is not None
         assert result.match.api_id == provider_id
