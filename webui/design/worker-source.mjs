@@ -6,7 +6,8 @@
 export const PLACEHOLDERS = ["__BUILD__", "__SHELL__", "__EXTRAS__", "__PUSH_TEXTS__"];
 
 // THE PARAMETERS THAT ARE AN ID, each with the catalogue nodes whose names the screens
-// show for it, the first that knows it wins. A push reads « Moteur » where Système does.
+// show for it, the first that knows it wins. A push and the
+// System page then give one thing one name.
 // `features/account/notice-words.ts` reads this same table, for the notice kept of a push.
 export const PUSH_NAMES = {
   job: ["screens.system.job"],
