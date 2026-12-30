@@ -16,6 +16,7 @@ from personalscraper.dispatch._item import (
     merge_transfer,
 )
 from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort, GuardVeto
+from personalscraper.dispatch._whole import shorter_merge
 from personalscraper.dispatch.copy_hold import holding_copy
 from personalscraper.dispatch.doubles import Singles, singles_met
 from personalscraper.dispatch.filing_signal import announce_filed
@@ -107,7 +108,7 @@ def _staged_tree_refusal(source: Path) -> str | None:
 
 
 def _merge_guard(staging_dir: Path, target_dir: Path) -> str | None:
-    """Skip a merge of a staged show holding a landing or unlisted, then apply the §7 identity guard.
+    """Skip a merge of a staged show holding a landing or unlisted, then apply the §7 identity and whole-work guards.
 
     Args:
         staging_dir: The staged show folder.
@@ -116,7 +117,11 @@ def _merge_guard(staging_dir: Path, target_dir: Path) -> str | None:
     Returns:
         The reason the merge is skipped, or ``None`` when it may proceed.
     """
-    return _staged_tree_refusal(staging_dir) or merge_identity_conflict(staging_dir, target_dir)
+    return (
+        _staged_tree_refusal(staging_dir)
+        or merge_identity_conflict(staging_dir, target_dir)
+        or shorter_merge(staging_dir, target_dir)
+    )
 
 
 #: TV specialisation of the shared dispatch template: merge into an existing

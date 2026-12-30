@@ -27,6 +27,8 @@ Health checks implemented (SH-8 / BD-Y / CL-M):
   (:mod:`personalscraper.indexer.unread_videos`).
 - **phantom_paths** — zero phantom paths (``path`` rows whose resolved absolute path
   is gone from the filesystem, for mounted disks only).
+- **short_works** — no video far shorter than its work: a film against its sheet's runtime, an episode
+  against its season (:mod:`personalscraper.indexer.short_works`).
 """
 
 from __future__ import annotations
@@ -756,6 +758,35 @@ def _check_phantom_paths(conn: sqlite3.Connection) -> CheckResult:
     )
 
 
+def _check_short_works(conn: sqlite3.Connection) -> CheckResult:
+    """Check for videos far shorter than the work they are filed as (a bonus, one disc of two, a cut-off copy).
+
+    Args:
+        conn: Open :class:`sqlite3.Connection` on the indexer DB.
+
+    Returns:
+        :class:`CheckResult` with status ``ok`` when there is none, ``warn`` naming the first ones otherwise,
+        ``skip`` on a database without the tables.
+    """
+    from personalscraper.indexer.short_works import short_works  # noqa: PLC0415 — keeps --help light
+
+    try:
+        found = short_works(conn)
+    except sqlite3.OperationalError:
+        return CheckResult(
+            name="short_works", status=CheckStatus.SKIP, message=t("cli_library.doctor.short_works.table_missing")
+        )
+    if not found:
+        return CheckResult(name="short_works", status=CheckStatus.OK, message=t("cli_library.doctor.short_works.none"))
+    return CheckResult(
+        name="short_works",
+        status=CheckStatus.WARN,
+        message=t("cli_library.doctor.short_works.found", number=len(found)),
+        count=len(found),
+        detail=", ".join(str(one) for one in found[:10]),
+    )
+
+
 def _check_acquire_quarantine(acquire_db: Path | None) -> CheckResult:
     """Check for quarantined copies of ``acquire.db`` lying beside it (row 696).
 
@@ -853,6 +884,7 @@ def run_doctor(
         _check_videos_without_tracks(conn),
         _check_phantom_paths(conn),
         _check_nfo_missing(conn),
+        _check_short_works(conn),
         _check_acquire_quarantine(acquire_db_path),
     ]
     elapsed = time.monotonic() - start

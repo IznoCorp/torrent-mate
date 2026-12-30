@@ -6,7 +6,9 @@ added up: long enough to hold them it replaces them all, else it replaces none, 
 
 ONE READING, ONE DECISION. The lengths are read once for a filing (:func:`singles_met`) and what they say is handed to
 each step that acts on it: read again at the removal, a disk that answered late would have a single destroyed that
-neither the seeding nor the journal had been asked about.
+neither the seeding nor the journal had been asked about. The whole-work guard (:mod:`personalscraper.dispatch._whole`)
+judges first, and by the same readings (:func:`~personalscraper.core.video_length.each_length_read_once`): a double too
+short for its singles, or cut before its end, is filed beside them.
 """
 
 from __future__ import annotations
@@ -15,15 +17,28 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from personalscraper.core.video_length import played_minutes, video_minutes
 from personalscraper.dispatch._item import _covered_episodes
 from personalscraper.dispatch.specials import goes_with, videos_of
 from personalscraper.logger import get_logger
-from personalscraper.scraper.video_frame import seconds_of
 from personalscraper.verify.unplaced import is_unplaced
 
 __all__ = ["Singles", "singles_met"]
 
 log = get_logger("dispatch.doubles")
+
+
+def seconds_of(video: Path, *, arriving: bool = False) -> float:
+    """How long a video lasts.
+
+    Args:
+        video: The video.
+        arriving: Whether it is about to take another's place: it is then read to its end too.
+
+    Returns:
+        Seconds; ``0`` when nothing could tell, or when the arriving one stops before its end.
+    """
+    return ((played_minutes if arriving else video_minutes)(video) or 0.0) * 60
 
 
 @dataclass(frozen=True)
@@ -137,7 +152,7 @@ def _holds(double: Path, episodes: int, singles: Mapping[Path, set[tuple[int, in
         if not singles[single] <= counted:
             counted |= singles[single]
             lengths.append(seconds)
-    whole = seconds_of(double)
+    whole = seconds_of(double, arriving=True)
     if whole <= 0:
         log.warning("dispatch.double_length_unread", double=double.name, unread=double.name)
         return False

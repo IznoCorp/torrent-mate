@@ -983,6 +983,7 @@ class TVDBClient(
                 ):
                     ep["overview"] = translation["overview"]
                 continue
+            ep["originalName"] = ep.get("name")
             ep["name"] = translation["name"]
             if translation.get("overview"):
                 ep["overview"] = translation["overview"]
