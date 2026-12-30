@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from personalscraper.acquire.domain import WantedCandidate, WantedItem
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.releases import release_handle
+from personalscraper.app.acquisition.seasons import IndexedShows
 from personalscraper.app.supervisor.model import Lane, RunRequest, Settlement
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.conf.models.config import Config
@@ -272,9 +273,10 @@ def _reassign(client: TestClient, key: str) -> Any:
 @pytest.mark.parametrize("medium", [SILO, FILM], ids=["show", "film"])
 @pytest.mark.parametrize("act", [*_ACTS, "reassignRequester"])
 def test_an_act_on_what_the_account_may_not_see_answers_as_on_nothing(
-    v1_client: ClientFactory, act: str, medium: dict[str, Any]
+    v1_client: ClientFactory, monkeypatch: pytest.MonkeyPatch, act: str, medium: dict[str, Any]
 ) -> None:
     """The same status, code and words as for a key nothing stands under: that somebody asked for it is not told."""
+    monkeypatch.setattr(IndexedShows, "held_show", lambda *_: None)
     owner, stranger = v1_client(), v1_client(rights=MEMBER)
 
     def answer() -> tuple[int, Any]:
