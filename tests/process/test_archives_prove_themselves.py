@@ -9,10 +9,12 @@ from unittest.mock import patch
 import pytest
 
 from personalscraper.models import StepReport
-from personalscraper.process.extract import extract_release_archives
+from personalscraper.process import extract
+from personalscraper.process.extract import extract_release_archives, strip_sample_artifacts
 from personalscraper.reports.reasons import StepReasonCode
 from tests._archives import rar_reader
 from tests._destruction_journal import RecordingJournal
+from tests._real_archives import BLAKE2, CRC32, E02, E03, LOCKED, PART_1, PART_2, VERSIONS, damaged_at, rar3
 
 _EPISODE = b"the second episode" * 40
 _SET = {"e02.rar": {"Show.S01E02.mkv": _EPISODE}}
@@ -162,3 +164,151 @@ def test_an_archive_whose_list_cannot_be_read_stays(tmp_path: Path) -> None:
 
     report = _extract(tmp_path, rar_reader({"other.rar": {}}))
     assert (_held(folder), report.reasons[0].code) == (before, StepReasonCode.CLEAN_EXTRACT_NO_VIDEO)
+
+
+def _clean(category: Path) -> list[StepReasonCode]:
+    """Extract the archives of a category with the real reader, and say how each ended."""
+    return [one.code for one in extract_release_archives(category, journal=RecordingJournal()).reasons]
+
+
+@pytest.mark.parametrize(
+    "archive",
+    [
+        damaged_at(CRC32, "Show.S01E03.mkv"),
+        CRC32[: CRC32.index(b"Show.S01E03.mkv")],
+        damaged_at(rar3([("Show.S01E02.mkv", E02), ("Show.S01E03.mkv", E03)]), "Show.S01E03.mkv"),
+        rar3([("Show.S01E02.mkv", E02), ("Show.S01E03.mkv", E03)], end=False)[:-700],
+    ],
+    ids=["header-damaged", "cut-short", "rar3-header-damaged", "rar3-cut-short"],
+)
+def test_a_list_read_in_part_proves_nothing(tmp_path: Path, archive: bytes) -> None:
+    """E03's header cannot be read, and the reader lists E02 alone: nothing comes out, the archive stays."""
+    folder = _files(tmp_path / "Show (2020)", {"pack.rar": archive})
+
+    assert _clean(tmp_path) == [StepReasonCode.CLEAN_EXTRACT_FAILED]
+    assert _held(folder) == {"pack.rar": archive}
+
+
+@pytest.mark.parametrize(
+    "second",
+    [None, PART_2[:40], damaged_at(PART_2, "Show.S01E03.mkv"), PART_1],
+    ids=["missing", "cut-short", "header-damaged", "another-volume"],
+)
+def test_a_volume_not_read_to_its_end_keeps_the_set(tmp_path: Path, second: bytes | None) -> None:
+    """The second volume is missing, cut, damaged or another: E02, whole in the first, does not take E03 away."""
+    before = {"set.part1.rar": PART_1, **({} if second is None else {"set.part2.rar": second})}
+    folder = _files(tmp_path / "Show (2020)", before)
+
+    assert _clean(tmp_path) == [StepReasonCode.CLEAN_EXTRACT_FAILED]
+    assert _held(folder) == before
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"pack.rar": CRC32},
+        {"pack.rar": BLAKE2},
+        {"set.part1.rar": PART_1, "set.part2.rar": PART_2},
+        {"pack.rar": rar3([("Show.S01E02.mkv", E02), ("Show.S01E03.mkv", E03)])},
+        {"pack.rar": rar3([("Show.S01E02.mkv", E02), ("Show.S01E03.mkv", E03)], end=False)},
+    ],
+    ids=["crc32", "blake2", "volumes", "rar3", "without-an-end-block"],
+)
+@pytest.mark.parametrize("there", [{}, {"Show.S01E02.mkv": E02}], ids=["fresh", "half-out-already"])
+def test_a_set_read_whole_is_consumed(tmp_path: Path, files: dict[str, bytes], there: dict[str, bytes]) -> None:
+    """Every kind of archive a release comes in still leaves its episodes alone in the folder."""
+    folder = _files(tmp_path / "Show (2020)", files | there)
+
+    assert _clean(tmp_path) == [StepReasonCode.CLEAN_EXTRACTED]
+    assert _held(folder) == {"Show.S01E02.mkv": E02, "Show.S01E03.mkv": E03}
+
+
+def test_the_size_alone_never_proves_a_file(tmp_path: Path) -> None:
+    """A set with no CRC32, and a file of the same name and size with other content: both stay."""
+    before = {"pack.rar": BLAKE2, "Show.S01E02.mkv": b"x" * len(E02), "Show.S01E03.mkv": E03}
+    folder = _files(tmp_path / "Show (2020)", before)
+
+    assert _clean(tmp_path) == [StepReasonCode.CLEAN_EXTRACT_FAILED]
+    assert _held(folder) == before
+
+
+@pytest.mark.parametrize("archive", [CRC32, BLAKE2], ids=["crc32", "blake2"])
+def test_a_video_renamed_does_not_hold_the_others_back(tmp_path: Path, archive: bytes) -> None:
+    """E02 bears its new name: E03 comes out, E02 not a second time; the next clean finds both, and says it."""
+    before = {"pack.rar": archive, "Saison 01/S01E02 - The Second.mkv": E02}
+    folder = _files(tmp_path / "Show (2020)", before)
+
+    report = extract_release_archives(tmp_path, journal=RecordingJournal())
+
+    assert _held(folder) == {**before, "Show.S01E03.mkv": E03}
+    named = {"name": "pack.rar", "out": "Show.S01E03.mkv", "file": "S01E02 - The Second.mkv"}
+    assert [(one.code, one.params) for one in report.reasons] == [(StepReasonCode.CLEAN_EXTRACT_PARTLY, named)]
+
+    (folder / "Show.S01E03.mkv").rename(folder / "Saison 01/S01E03 - The Third.mkv")
+    after = _held(folder)
+    assert _clean(tmp_path) == [StepReasonCode.CLEAN_EXTRACT_RENAMED]
+    assert _held(folder) == after
+
+
+@pytest.mark.parametrize(
+    "archive",
+    [VERSIONS, LOCKED, rar3([("Show.S01E02.mkv", E02), ("Show.S01E02.mkv", E03)])],
+    ids=["an-older-version", "under-a-password", "one-name-twice"],
+)
+def test_what_the_list_passes_over_keeps_the_archive(tmp_path: Path, archive: bytes) -> None:
+    """A file the reader does not list, or that another would take the place of, is in the archive alone."""
+    folder = _files(tmp_path / "Show (2020)", {"pack.rar": archive})
+
+    extract_release_archives(tmp_path, journal=RecordingJournal())
+
+    assert _held(folder) == {"pack.rar": archive}
+
+
+def test_what_an_earlier_run_brought_out_stays_while_the_archive_cannot_be_read(tmp_path: Path) -> None:
+    """A run cut short left E02 whole in its landing, and the archive was damaged since: E02 is nowhere else."""
+    before = {"pack.rar": CRC32[:200], ".extracting-pack/Show.S01E02.mkv": E02}
+    folder = _files(tmp_path / "Show (2020)", before)
+
+    assert _clean(tmp_path) == [StepReasonCode.CLEAN_EXTRACT_FAILED]
+    assert _held(folder) == before
+
+
+def test_a_landing_left_goes_once_its_set_is_out(tmp_path: Path) -> None:
+    """The set reads whole: what earlier runs left half-written goes with it."""
+    left = {".extracting-pack/Show.S01E02.mkv": b"half", ".extracting-pack~2/Show.S01E03.mkv": b"half"}
+    folder = _files(tmp_path / "Show (2020)", {"pack.rar": CRC32, **left})
+
+    assert _clean(tmp_path) == [StepReasonCode.CLEAN_EXTRACTED]
+    assert _held(folder) == {"Show.S01E02.mkv": E02, "Show.S01E03.mkv": E03}
+
+
+def test_files_the_disk_did_not_take_keep_the_archive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The writes ended without an error, and the disk says its failure when asked: the archive stays."""
+
+    def failing(_descriptor: int) -> None:
+        """Fail as a disk taken away does."""
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(extract.os, "fsync", failing)
+    folder = _files(tmp_path / "Show (2020)", {"pack.rar": CRC32})
+
+    assert _clean(tmp_path) == [StepReasonCode.CLEAN_EXTRACT_FAILED]
+    assert _held(folder)["pack.rar"] == CRC32
+
+
+@pytest.mark.parametrize(
+    "files",
+    [{"film.rar": b"r" * 60, "film.r00": b"r" * 60}, {"film.iso": b"i" * 120}],
+    ids=["archives", "a-disc-image"],
+)
+def test_a_sample_folder_holding_what_nothing_read_stays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: dict[str, bytes]
+) -> None:
+    """« Sample/ » holds archives of a film's size together, or a disc image: its name is no proof of a preview."""
+    monkeypatch.setattr(extract, "_SAMPLE_MAX_BYTES", 100)
+    folder = _files(tmp_path / "Film (2020)" / "Sample", files)
+
+    report = strip_sample_artifacts(tmp_path, journal=RecordingJournal())
+
+    assert _held(folder) == files
+    assert [one.code for one in report.reasons] == [StepReasonCode.CLEAN_SAMPLE_DIR_KEPT]

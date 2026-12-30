@@ -6334,6 +6334,7 @@
         "extract_no_video": "{{name}} : l'archive ne contient aucune vidéo",
         "extract_incomplete": "{{name}} : extraction incomplète ({{files}}), archive conservée",
         "extract_renamed": "{{name}} : déjà extraite sous le nom {{file}}, archive conservée",
+        "extract_partly": "{{name}} : {{out}} extrait, {{file}} y était déjà sous un autre nom, archive conservée",
         "sample_stripped": "Échantillon retiré : {{path}}",
         "would_strip_sample": "Échantillon qui serait retiré : {{path}}",
         "sample_strip_failed": "L'échantillon {{path}} n'a pas pu être retiré ({{errorClass}})",

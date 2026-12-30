@@ -31,7 +31,7 @@ from personalscraper.process.extract import (
     strip_sample_artifacts,
 )
 from personalscraper.reports.reasons import StepReasonCode
-from tests._archives import rar_reader
+from tests._archives import OneVolume, rar_reader
 from tests._destruction_journal import RecordingJournal
 
 _RAR = shutil.which("rar")
@@ -306,23 +306,11 @@ class TestExtractSymlinkRejection:
             def is_symlink(self) -> bool:
                 return True
 
-        class _FakeRar:
-            def __init__(self, *a: object, **k: object) -> None:
-                pass
-
-            def __enter__(self) -> _FakeRar:
-                return self
-
-            def __exit__(self, *a: object) -> bool:
-                return False
-
+        class _FakeRar(OneVolume):
             def infolist(self) -> list[_Info]:
                 return [_Info()]
 
-            def volumelist(self) -> list[str]:
-                return ["release.rar"]
-
-            def extractall(self, path: str | None = None) -> None:
+            def extractall(self, path: str, members: object = None) -> None:
                 # Must never run for a symlink-bearing archive.
                 (Path(path) / "evil.mkv").write_bytes(b"escaped")
 
