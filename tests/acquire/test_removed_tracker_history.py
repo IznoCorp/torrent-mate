@@ -34,7 +34,7 @@ for an unknown tracker name:
   instead of crashing when a live torrent still carries the removed tracker's
   tag;
 - the grab-time writer records an ``unknown`` row when the tracker has no config entry (row 1015);
-- ``ratio_state``, ``cross_seed_history``, ``tracker_observation`` and
+- ``cross_seed_history``, ``tracker_observation`` and
   ``tracker_health`` rows keyed on the removed tracker remain readable and inert;
 - an overlay and an ``.env`` still naming the removed tracker load, and the
   registry builds the live trackers only;
@@ -49,10 +49,9 @@ than an assumed one):
   only table holding real torr9 data, and it was the one table these tests
   originally missed.
 - ``seed_obligation`` — 14 rows, **all c411, zero torr9**.
-- ``ratio_state`` — empty.
 
-The obligation and ratio tests therefore pin the contract *prospectively*: no
-removed-tracker row exists in those tables today, but the guarantee they
+The obligation tests therefore pin the contract *prospectively*: no
+removed-tracker row exists in that table today, but the guarantee they
 encode (a promise made to a tracker outlives that tracker's code) is what must
 hold every time a tracker is decommissioned while holding live obligations.
 """
@@ -70,7 +69,7 @@ import pytest
 from dotenv import dotenv_values
 
 from personalscraper.acquire.delete_authority import DeleteAuthority, build_delete_authority
-from personalscraper.acquire.domain import RatioState, SeedObligation, TrackerObservation
+from personalscraper.acquire.domain import SeedObligation, TrackerObservation
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api._activation import PROVIDER_CREDS, resolve_optional_secret
@@ -351,25 +350,6 @@ def test_historical_cross_seed_row_stays_readable_and_inert(store: ConcreteAcqui
     # Inert for everyone else: the historical row must not make a live tracker
     # look "already searched" and suppress a legitimate cross-seed search.
     assert store.cross_seed.was_searched_recently(source_hash, "c411", days=30) is False
-
-
-def test_historical_ratio_state_row_stays_readable(store: ConcreteAcquireStore, removed: str) -> None:
-    """``ratio_state`` is keyed by a plain tracker name — a removed one still reads back."""
-    store.ratio.upsert(
-        RatioState(
-            tracker_name=removed,
-            observed_ratio=1.8,
-            accumulated_seed_time_s=500_000,
-            hnr_count=0,
-            updated_at=int(time.time()),
-        )
-    )
-
-    row = store.ratio.get(removed)
-
-    assert row is not None
-    assert row.tracker_name == removed
-    assert row.observed_ratio == 1.8
 
 
 def test_historical_tracker_rows_stay_readable(store: ConcreteAcquireStore, removed: str) -> None:

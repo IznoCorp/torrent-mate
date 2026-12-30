@@ -1,7 +1,7 @@
 """Concrete ``AcquireStore`` over ``core/sqlite``: 6 sub-stores, lock-free reads.
 
 One ``acquire.db`` file shared by six sub-store method namespaces
-(``store.follow.*``, ``store.wanted.*``, ``store.seed.*``, ``store.ratio.*``,
+(``store.follow.*``, ``store.wanted.*``, ``store.seed.*``,
 ``store.cross_seed.*``, ``store.watch.*``) over a single connection — matching
 the indexer pattern where one DB file backs many logical writers (no
 3-file/3-lock split).
@@ -81,7 +81,6 @@ from personalscraper.acquire._store_rows import (
     _media_ref_to_json,
     _row_to_followed,
     _row_to_obligation_record,
-    _row_to_ratio,
     _row_to_seed,
     decode_tried_hashes,
 )
@@ -105,7 +104,6 @@ from personalscraper.acquire.domain import (
     FollowedSeries,
     FollowKind,
     ObligationRecord,
-    RatioState,
     ReleasedBy,
     SatisfiedBy,
     SeedObligation,
@@ -2052,75 +2050,6 @@ class _SeedSubStore:
             )
 
 
-class _RatioSubStore:
-    """Reader + writer for the ``ratio_state`` table."""
-
-    def __init__(self, conn: sqlite3.Connection) -> None:
-        """Initialise with the shared connection.
-
-        Args:
-            conn: Shared :class:`sqlite3.Connection` to ``acquire.db``.
-        """
-        self._conn = conn
-
-    def get(self, tracker_name: str) -> RatioState | None:
-        """Return the :class:`RatioState` for *tracker_name*, or ``None``.
-
-        Args:
-            tracker_name: The tracker primary key.
-
-        Returns:
-            The :class:`RatioState` if present, else ``None``.
-        """
-        self._conn.row_factory = sqlite3.Row
-        row = self._conn.execute(
-            """
-            SELECT tracker_name, observed_ratio, accumulated_seed_time_s,
-                   hnr_count, updated_at
-            FROM ratio_state WHERE tracker_name = ?
-            """,
-            (tracker_name,),
-        ).fetchone()
-        return _row_to_ratio(row) if row is not None else None
-
-    def upsert(self, state: RatioState) -> None:
-        """Insert or replace the ``ratio_state`` row keyed on ``tracker_name``.
-
-        Args:
-            state: The :class:`RatioState` to persist.
-        """
-        with _write_tx(self._conn):
-            self._conn.execute(
-                """
-                INSERT INTO ratio_state
-                  (tracker_name, observed_ratio, accumulated_seed_time_s,
-                   hnr_count, updated_at)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(tracker_name) DO UPDATE SET
-                  observed_ratio = excluded.observed_ratio,
-                  accumulated_seed_time_s = excluded.accumulated_seed_time_s,
-                  hnr_count = excluded.hnr_count,
-                  updated_at = excluded.updated_at
-                """,
-                (
-                    state.tracker_name,
-                    state.observed_ratio,
-                    state.accumulated_seed_time_s,
-                    state.hnr_count,
-                    state.updated_at,
-                ),
-            )
-
-    def delete(self, tracker_name: str) -> None:
-        """Remove the tracker's ``ratio_state`` row; nothing happens when there is none.
-
-        Args:
-            tracker_name: The tracker primary key.
-        """
-        with _write_tx(self._conn):
-            self._conn.execute("DELETE FROM ratio_state WHERE tracker_name = ?", (tracker_name,))
-
-
 # ---------------------------------------------------------------------------
 # Concrete store
 # ---------------------------------------------------------------------------
@@ -2143,7 +2072,6 @@ class ConcreteAcquireStore:
         follow: ``followed_series`` sub-store (lazy).
         wanted: ``wanted`` sub-store (lazy).
         seed: ``seed_obligation`` sub-store (deletion authority, lazy).
-        ratio: ``ratio_state`` sub-store (data-carrier, lazy).
         cross_seed: ``cross_seed_history`` + ``cross_seed_quota`` sub-store (lazy).
         cross_seed_pairs: ``cross_seed_pair`` + ``cross_seed_exclusion`` sub-store (lazy).
         publications: ``cross_seed_publication`` sub-store (what was asked to be published, lazy).
@@ -2180,7 +2108,6 @@ class ConcreteAcquireStore:
         self._wanted: _WantedSubStore | None = None
         self._aired: _AiredSubStore | None = None
         self._seed: _SeedSubStore | None = None
-        self._ratio: _RatioSubStore | None = None
         self._cross_seed: _CrossSeedSubStore | None = None
         self._cross_seed_pairs: _CrossSeedPairSubStore | None = None
         self._publications: _PublicationSubStore | None = None
@@ -2293,14 +2220,6 @@ class ConcreteAcquireStore:
         if self._seed is None:
             self._seed = _SeedSubStore(conn)
         return self._seed
-
-    @property
-    def ratio(self) -> _RatioSubStore:
-        """``ratio_state`` sub-store (data-carrier; ensures open)."""
-        conn = self._ensure_open()
-        if self._ratio is None:
-            self._ratio = _RatioSubStore(conn)
-        return self._ratio
 
     @property
     def cross_seed(self) -> _CrossSeedSubStore:

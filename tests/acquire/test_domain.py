@@ -9,7 +9,6 @@ import pytest
 
 from personalscraper.acquire.domain import (
     FollowedSeries,
-    RatioState,
     SeedObligation,
     WantedItem,
     aired_cache_admits,
@@ -102,18 +101,6 @@ def test_seed_obligation_accepts_zero_floors() -> None:
     )
     assert so.min_seed_time_s == 0
     assert so.min_ratio == 0.0
-
-
-def test_ratio_state_fields() -> None:
-    """RatioState stores per-tracker ratio state."""
-    rs = RatioState(
-        tracker_name="c411",
-        observed_ratio=1.2,
-        accumulated_seed_time_s=100000,
-        hnr_count=0,
-        updated_at=int(time.time()),
-    )
-    assert rs.hnr_count == 0
 
 
 # ── Season-grab domain widening ────────────────────────────────────────────────

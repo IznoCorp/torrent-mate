@@ -174,13 +174,13 @@ def build_orchestrator_resolvers(
             return None
         return season_year_window(store.aired.list_for_followed(item.followed_id), item.season)
 
-    # Ratio standing of a tracker (K3): the ``ratio_state`` row read against the tracker's
-    # economy. Built per call so ``store.ratio`` is not opened at boot. The ``grab --dry-run``
+    # Ratio standing of a tracker (K3): its newest reading's ratio against the tracker's
+    # economy. Built per call so the store is not opened at boot. The ``grab --dry-run``
     # preview builds the same ``RatioStanding`` over the same ``tracker_economies`` (F4: its Top
     # is the real run's); a call is made only when a ranking criterion names
-    # ``tracker_ratio_state``, and a tracker with no ``ratio_state`` row reads None.
+    # ``tracker_ratio_state``, and a tracker with no reading reads None.
     def _tracker_ratio_state(tracker: str) -> str | None:
-        return RatioStanding(store.ratio, economy).of(tracker)
+        return RatioStanding(store.tracker_observations, economy).of(tracker)
 
     # Other-series resolver (row 798): a release that adds words to the followed show's title is
     # refused when the provider's catalogue knows a series of exactly that title under another id.

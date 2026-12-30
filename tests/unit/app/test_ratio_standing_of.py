@@ -1,7 +1,7 @@
-"""``ratio_standing_of``: the preview's standing resolver, reading ``ratio_state`` on every call.
+"""``ratio_standing_of``: the preview's standing resolver, reading its newest reading on every call.
 
 The grab fills ``TrackerResult.tracker_ratio_state`` from ``RatioStanding``; the preview must read the
-same derivation, never off a ranked result. Dormant until K5 writes ``ratio_state`` (O-8 A).
+same derivation, never off a ranked result.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.acquire.domain import RatioState
+from personalscraper.acquire.domain import TrackerObservation
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app.composition import ratio_standing_of
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -68,7 +68,7 @@ def test_a_tracker_without_an_economy_has_no_standing_and_opens_nothing(
 def test_a_tracker_with_an_economy_and_no_recorded_ratio_has_no_standing(
     tmp_path: Path, opened: list[ConcreteAcquireStore]
 ) -> None:
-    """Until K5 writes ``ratio_state`` every standing reads ``None``."""
+    """Before its account's first reading a tracker's standing is ``None``."""
     assert ratio_standing_of(_opener(tmp_path, opened), {"draupnirr": _ECONOMY})("draupnirr") is None
 
 
@@ -80,9 +80,11 @@ def test_a_recorded_ratio_is_read_against_the_trackers_own_economy(
     writer = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
     opened.append(writer)
 
-    writer.ratio.upsert(RatioState("draupnirr", 0.4, 0, 0, 1))
+    writer.tracker_observations.append(TrackerObservation("draupnirr", 1, 0, 0, ratio=0.4))
     assert standing_of("draupnirr") == "under_floor"
-    writer.ratio.upsert(RatioState("draupnirr", 1.5, 0, 0, 2))
+    writer.tracker_observations.append(TrackerObservation("draupnirr", 2, 0, 0, ratio=1.5))
     assert standing_of("draupnirr") == "under_target"
-    writer.ratio.upsert(RatioState("draupnirr", 3.0, 0, 0, 3))
+    writer.tracker_observations.append(TrackerObservation("draupnirr", 3, 0, 0, ratio=3.0))
     assert standing_of("draupnirr") == "comfortable"
+    writer.tracker_observations.append(TrackerObservation("draupnirr", 4, 0, 0, ratio_infinite=True))
+    assert standing_of("draupnirr") is None  # the last finite one is no longer the account's

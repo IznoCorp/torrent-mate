@@ -21,7 +21,7 @@ from personalscraper.acquire._dedup import SearchOutcome
 from personalscraper.acquire._factory import build_acquire_context
 from personalscraper.acquire.context import AcquireContext
 from personalscraper.acquire.desired import QualityProfile
-from personalscraper.acquire.domain import RatioState, WantedItem
+from personalscraper.acquire.domain import TrackerObservation, WantedItem
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._ranking import RankingConfig, RankingCriterion
 from personalscraper.commands.grab import _run_dry
@@ -109,14 +109,8 @@ def _acquire(tmp_path: Path) -> tuple[AcquireContext, dict[str, SimpleNamespace]
             config, MagicMock(), event_bus=EventBus(), cb_policy=MagicMock(), torrent_client=MagicMock()
         )
     for tracker, ratio in (("c411", 0.3), ("draupnirr", 5.0)):
-        ctx.store.ratio.upsert(  # type: ignore[union-attr]
-            RatioState(
-                tracker_name=tracker,
-                observed_ratio=ratio,
-                accumulated_seed_time_s=0,
-                hnr_count=0,
-                updated_at=int(time.time()),
-            )
+        ctx.store.tracker_observations.append(  # type: ignore[union-attr]
+            TrackerObservation(tracker, 1_700_000_000, 0, 0, ratio=ratio)
         )
     return ctx, providers
 

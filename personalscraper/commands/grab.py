@@ -277,7 +277,7 @@ def _run_dry(
         cost_limits = NO_COST_LIMITS
 
     economies = tracker_economies(tracker_providers or {})
-    standing = RatioStanding(store.ratio, economies)
+    standing = RatioStanding(store.tracker_observations, economies)
     accepted = DEFAULT_ACCEPTED_AUDIO if accepted_audio is None else accepted_audio
     registry = acquire.tracker_registry
     for item in preview.asked:

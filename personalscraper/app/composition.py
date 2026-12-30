@@ -1746,11 +1746,11 @@ def _build_acquisition_services(
 def ratio_standing_of(
     open_store: Callable[[], AcquireStore], economies: Mapping[str, TrackerEconomyConfig]
 ) -> Callable[[str], str | None]:
-    """Build the resolver of a tracker's ratio standing, reading ``ratio_state`` on each call.
+    """Build the resolver of a tracker's ratio standing, reading its newest reading on each call.
 
     The ONE derivation :class:`~personalscraper.acquire.standing.RatioStanding` is, over a store
     opened for the call, so a ratio written after boot is seen by the next one; a tracker that
-    declares no economy opens nothing. A tracker with no ``ratio_state`` row (its client publishes
+    declares no economy opens nothing. A tracker with no ratio read (its client publishes
     no account statistics, or its ratio is infinite or absent) reads ``None``.
 
     Args:
@@ -1774,7 +1774,7 @@ def ratio_standing_of(
         if tracker not in economies:
             return None
         with closing(open_store()) as store:
-            return RatioStanding(store.ratio, economies).of(tracker)
+            return RatioStanding(store.tracker_observations, economies).of(tracker)
 
     return standing_of
 

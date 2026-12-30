@@ -2,11 +2,12 @@
 
 One derivation, read by the grab orchestrator (it fills ``TrackerResult.tracker_ratio_state``
 before ``dedup()`` and ``rank()``) and by the ranking preview, so the preview can never show a state
-the engine would not score. The standing is derived from facts the engine already holds — the observed
-ratio in ``ratio_state`` and the tracker's ``economy`` block — never fetched and never computed here.
+the engine would not score. The standing is derived from facts the engine already holds — the ratio
+of its newest reading (``tracker_observation``) and the tracker's ``economy`` block — never fetched and never
+computed here.
 
-``ratio_state`` is written by the account-statistics poll (``app/trackers/stats_poll.py``), for the
-trackers whose client publishes a finite ratio; every other tracker's standing reads ``None``. A
+The readings are written by the account-statistics poll (``app/trackers/stats_poll.py``); a tracker whose
+newest one holds no finite ratio, or that has none, has a standing of ``None``. A
 score moves only when the operator names ``tracker_ratio_state`` in a ranking criterion; no default
 criterion ships.
 
@@ -20,7 +21,7 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
-    from personalscraper.acquire._ports import RatioSubStore
+    from personalscraper.acquire._ports import TrackerObservationSubStore
     from personalscraper.conf.models.api_config import TrackerEconomyConfig, TrackerProviderConfig
 
 __all__ = ["RatioStanding", "TrackerRatioState", "seed_time_resolver", "tracker_economies"]
@@ -61,19 +62,19 @@ def seed_time_resolver(economies: Mapping[str, TrackerEconomyConfig]) -> Callabl
 class RatioStanding:
     """A tracker's ratio read against that tracker's own economy.
 
-    Holds the ``ratio_state`` reader and the economy map and answers per tracker; the pure
+    Holds the reader of the account's readings and the economy map and answers per tracker; the pure
     rule itself is :meth:`classify`.
     """
 
-    def __init__(self, ratio: RatioSubStore, economy: Mapping[str, TrackerEconomyConfig]) -> None:
+    def __init__(self, readings: TrackerObservationSubStore, economy: Mapping[str, TrackerEconomyConfig]) -> None:
         """Hold the two sources of a standing.
 
         Args:
-            ratio: The ``ratio_state`` reader (``store.ratio``); read on every :meth:`of`, so a
-                ratio written after construction is seen by the next call.
+            readings: The trackers' readings (``store.tracker_observations``), read on every :meth:`of`, so one
+                written after construction is seen by the next call.
             economy: Tracker name → its ``economy`` block, for the trackers that declare one.
         """
-        self._ratio = ratio
+        self._readings = readings
         self._economy = economy
 
     @staticmethod
@@ -106,14 +107,14 @@ class RatioStanding:
         """Say where a tracker's ratio stands now.
 
         Args:
-            tracker: The tracker's name, as ``ratio_state`` and the economy map key it.
+            tracker: The tracker's name, as its readings and the economy map key it.
 
         Returns:
-            The standing, or ``None`` when the tracker declares no economy or has no recorded ratio.
+            The standing, or ``None`` when the tracker declares no economy or its newest reading holds no ratio.
         """
         economy = self._economy.get(tracker)
         if economy is None:
             # No policy: skip the store read, a ratio alone says nothing without a floor.
             return None
-        state = self._ratio.get(tracker)
-        return self.classify(state.observed_ratio if state is not None else None, economy)
+        latest = self._readings.latest(tracker)
+        return self.classify(latest.ratio if latest is not None else None, economy)

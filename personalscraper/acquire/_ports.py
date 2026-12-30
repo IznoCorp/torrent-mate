@@ -7,7 +7,6 @@ exposed as attribute namespaces:
   * ``store.follow``     — ``followed_series`` writer + reader
   * ``store.wanted``     — ``wanted`` writer + reader (status transitions)
   * ``store.seed``       — ``seed_obligation`` writer + reader (deletion authority)
-  * ``store.ratio``      — ``ratio_state`` reader + upsert (data-carrier)
   * ``store.cross_seed`` — ``cross_seed_history`` + ``cross_seed_quota`` (watch-seed)
   * ``store.watch``      — ``watch_state`` KV store (watcher daemon state)
   * ``store.requesters`` — ``acquisition_requester`` writer + reader (who asked for a follow)
@@ -63,7 +62,6 @@ from personalscraper.acquire.domain import (
     FollowRequester,
     FollowScope,
     ObligationRecord,
-    RatioState,
     ReleasedBy,
     SatisfiedBy,
     SearchClaim,
@@ -674,23 +672,6 @@ class SeedSubStore(Protocol):
 
     def pathless_filed_under(self, path: Path) -> list[SeedObligation]:
         """Return the unreleased rows with no path whose torrent the provenance files at *path* or below it."""
-        ...
-
-
-@runtime_checkable
-class RatioSubStore(Protocol):
-    """Reader + writer for the ``ratio_state`` table."""
-
-    def get(self, tracker_name: str) -> RatioState | None:
-        """Return the :class:`RatioState` for *tracker_name*, or ``None``."""
-        ...
-
-    def upsert(self, state: RatioState) -> None:
-        """Insert or replace the ``ratio_state`` row keyed on ``tracker_name``."""
-        ...
-
-    def delete(self, tracker_name: str) -> None:
-        """Remove the tracker's ``ratio_state`` row; nothing happens when there is none."""
         ...
 
 
@@ -1313,11 +1294,6 @@ class AcquireStore(Protocol):
         ...
 
     @property
-    def ratio(self) -> RatioSubStore:
-        """``ratio_state`` sub-store / data-carrier (opens on access)."""
-        ...
-
-    @property
     def cross_seed(self) -> CrossSeedSubStore:
         """``cross_seed_history`` + ``cross_seed_quota`` sub-store (opens on access)."""
         ...
@@ -1635,7 +1611,6 @@ __all__ = [
     "DownloadMarksSubStore",
     "FollowSubStore",
     "PublicationSubStore",
-    "RatioSubStore",
     "SeedSubStore",
     "SetAsideSubStore",
     "DownloadReadingsSubStore",

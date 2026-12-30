@@ -289,7 +289,7 @@ the ratio is never computed locally or scraped from the site's pages unless the 
 
 This is why digitalcore has **no account observation row**: the statistics poll (`app/trackers/stats_poll.py`) reads
 only the clients that claim `AccountStatsReadable`, counts every other as unknown and writes nothing for it — no
-`tracker_observation`, no `ratio_state`. It is the tracker's limit, not a fault of the client.
+`tracker_observation`. It is the tracker's limit, not a fault of the client.
 
 ---
 
