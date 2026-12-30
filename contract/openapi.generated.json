@@ -28453,7 +28453,7 @@
     },
     "/media/{provider}/{providerId}": {
       "get": {
-        "description": "One medium's sheet: the provider's facts crossed with the library's.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    kind: ``movie`` or ``show`` when the caller knows what it asks.\n\nReturns:\n    The sheet; a film's carries no episodes, seasons or TMDB television id.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "description": "One medium's sheet: the provider's facts crossed with the library's.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    kind: ``movie`` or ``show`` when the caller knows what it asks.\n    ahead: Whether the sheet is read before anyone opens it.\n\nReturns:\n    The sheet; a film's carries no episodes, seasons or TMDB television id.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
         "operationId": "readMediaSheet",
         "parameters": [
           {
@@ -28497,6 +28497,18 @@
               ],
               "description": "what the medium is. A film and a show can share one provider number, so a caller that knows which it means names it: it is then the only kind asked, and a held medium of the other kind answers 404 `media.not_found`. Absent: the show first, then the film.",
               "title": "Kind"
+            }
+          },
+          {
+            "description": "whether the sheet is read before anyone opens it. The library folder of a held medium is then not looked at, so that a list read ahead opens no disk: the sheet says `folderBeingRead`, and is asked again without this when it is opened.",
+            "in": "query",
+            "name": "ahead",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "whether the sheet is read before anyone opens it. The library folder of a held medium is then not looked at, so that a list read ahead opens no disk: the sheet says `folderBeingRead`, and is asked again without this when it is opened.",
+              "title": "Ahead",
+              "type": "boolean"
             }
           }
         ],

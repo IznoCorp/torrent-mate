@@ -3,16 +3,16 @@
 // WHAT MAKES THIS NON-VACUOUS. The hero painted the poster as a CSS `background-image`, a
 // picture that has no error event: a poster that failed left the muted ground and no
 // fallback, where the tile of the same medium drew its initials. The poster is now the
-// tile's `PosterArtwork`, so a failure draws the same fallback; the wide backdrop, which is
-// another picture with another role, stays a background.
+// tile's `PosterArtwork`, so a failure draws the same fallback; the wide backdrop is laid over it once it is here.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { posterArtwork } from "../../lib/engine-drawing";
 import { PosterArtwork } from "../../ui/poster";
-import { MediaHero, wideVisual } from "./media-hero";
+import { MediaHero } from "./media-hero";
 import { heroImage } from "./variants";
 import { icons } from "../../lib/shell-doors";
+import { wideArrival } from "../../lib/wide-picture";
 
 const POSTER = "/api/v1/media/tvdb/333801/poster?kind=show";
 const BACKDROP = "/api/v1/media/tvdb/333801/hero";
@@ -27,6 +27,8 @@ function hero(backdrop: string | null, poster: string | null): string {
 }
 
 describe("MediaHero's poster", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
   it("draws the tile's own poster component when the sheet has no wide backdrop", () => {
     const tile = renderToStaticMarkup(createElement(PosterArtwork, { artwork: posterArtwork(icons, POSTER, "Godless", "show") }));
     const markup = hero(null, POSTER);
@@ -34,20 +36,20 @@ describe("MediaHero's poster", () => {
     expect(markup).not.toContain("background-image");
   });
 
-  it("keeps the wide backdrop as the background it is", () => {
+  it("keeps the poster for as long as the wide picture is not here, in a band of its final size", () => {
     const markup = hero(BACKDROP, POSTER);
-    expect(markup).toContain(`url(&#x27;${BACKDROP}&#x27;)`);
-    expect(markup).not.toContain("data-poster-owner");
+    expect(markup).toContain(`src="${POSTER}"`);
+    expect(markup).not.toContain("hero/wide");
+    expect(markup).not.toContain("data-no-poster");
   });
 
-  // The rehearsal's screen reading (finding 15): a backdrop the server lists and cannot serve left a tall
-  // empty ground. The probe's verdict takes the backdrop away, and the banner falls back as it does without one.
-  it("is no backdrop once its picture failed, and the same backdrop otherwise", () => {
-    expect(wideVisual(BACKDROP, BACKDROP)).toBeNull();
-    expect(wideVisual(BACKDROP, null)).toBe(BACKDROP);
-    // A failure seen on another sheet's picture says nothing of this one.
-    expect(wideVisual(BACKDROP, "/api/v1/media/tvdb/1/hero")).toBe(BACKDROP);
-    expect(wideVisual(null, null)).toBeNull();
+  it("draws the wide picture alone, from the first frame, once it was read ahead", async () => {
+    vi.stubGlobal("Image", class { src = ""; decode = () => Promise.resolve(); });
+    await wideArrival(BACKDROP, true);
+    const markup = hero(BACKDROP, POSTER);
+    expect(markup).toContain("hero/wide");
+    expect(markup).not.toContain(POSTER);
+    expect(markup).not.toContain("animate-artwork-fade");
   });
 
   it("centres the fallback's icon in the banner instead of bleeding it out of a corner", () => {

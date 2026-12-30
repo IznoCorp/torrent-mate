@@ -197,6 +197,8 @@
   --duration-2: 0.2s;
   --duration-3: 0.3s;
   --duration-4: 0.45s;
+  /* One picture taking another's place, on a surface that stands still (the operator, 2026-12-30: 0.6 s). */
+  --duration-artwork: 0.6s;
   --duration-loop-1: 0.7s;
   --duration-loop-2: 1.4s;
   --duration-loop-3: 5s;
@@ -212,6 +214,7 @@
   --animate-connection-pulse: pulse var(--duration-loop-2) var(--ease-standard) infinite;
   /* A skeleton's shimmer while a read is in flight, used only through
      `motion-safe:` for the same reason as the pulse above. */
+  --animate-artwork-fade: artwork-fade var(--duration-artwork) var(--ease-standard) both;
   --animate-shimmer: shimmer var(--duration-loop-2) linear infinite;
   /* scale:end */ /* login:scale:end */
 

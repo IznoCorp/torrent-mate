@@ -182,7 +182,9 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, MediaRef]]:
                 params={"provider": "tmdb"},
             )
 
-    def read_sheet(self: MediaSheets, actor: object, ref: MediaRef, kind: str | None = None) -> MediaSheetFacts:
+    def read_sheet(
+        self: MediaSheets, actor: object, ref: MediaRef, kind: str | None = None, *, ahead: bool = False
+    ) -> MediaSheetFacts:
         """The film for a TMDB id, the show for a TVDB id."""
         calls.append(("read_sheet", ref))
         refuse(ref)
@@ -306,7 +308,7 @@ class TestReadMediaSheet:
     ) -> None:
         """A key and a name without a language cannot fill the contract's ``Trailer``: null, the title stays."""
         unlanguaged = dataclasses.replace(_FILM, trailer_language=None)
-        monkeypatch.setattr(MediaSheets, "read_sheet", lambda self, actor, ref, kind=None: unlanguaged)
+        monkeypatch.setattr(MediaSheets, "read_sheet", lambda self, actor, ref, kind=None, *, ahead=False: unlanguaged)
 
         body = v1_client(rights=_READ).get("/media/tmdb/949").json()
 
@@ -373,7 +375,7 @@ class TestReadMediaSheet:
     ) -> None:
         """No provider poster, one in the library folder: ``poster`` is the v1 poster route of that identity."""
         local = dataclasses.replace(_SHOW, owned=True, local_poster=True)
-        monkeypatch.setattr(MediaSheets, "read_sheet", lambda self, actor, ref, kind=None: local)
+        monkeypatch.setattr(MediaSheets, "read_sheet", lambda self, actor, ref, kind=None, *, ahead=False: local)
 
         body = v1_client(rights=_READ).get("/media/tvdb/79168").json()
 

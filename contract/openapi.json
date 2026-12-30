@@ -1725,6 +1725,15 @@
               ]
             },
             "description": "what the medium is. A film and a show can share one provider number (`tmdb/53565` names a film AND a TV show), so a caller that knows which it means names it: it is then the only kind asked, and a held medium of the other kind answers 404 `media.not_found`. Absent: the show first, then the film (an address that carries none). Every card the interface draws carries the kind (`kind` beside `ids`), and the interface passes it."
+          },
+          {
+            "name": "ahead",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "whether the sheet is read before anyone opens it. The library folder of a held medium is then not looked at, so that a list read ahead opens no disk: the sheet says `folderBeingRead`, and is asked again without this when it is opened. Absent: false."
           }
         ],
         "x-seeded-from": [

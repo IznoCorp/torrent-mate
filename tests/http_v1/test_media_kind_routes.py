@@ -71,7 +71,9 @@ def kinds(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, MediaRef, str | No
     """
     calls: list[tuple[str, MediaRef, str | None]] = []
 
-    def read_sheet(self: MediaSheets, actor: object, ref: MediaRef, kind: str | None = None) -> MediaSheetFacts:
+    def read_sheet(
+        self: MediaSheets, actor: object, ref: MediaRef, kind: str | None = None, *, ahead: bool = False
+    ) -> MediaSheetFacts:
         """Record, answer the film."""
         calls.append(("read_sheet", ref, kind))
         return _FILM
@@ -178,7 +180,7 @@ def test_the_sheet_names_the_kind_in_its_folder_poster_address(
 ) -> None:
     """A film and a show can share a number: the poster address the sheet hands out carries the sheet's own kind."""
     local = dataclasses.replace(_FILM, kind=kind, local_poster=True)  # type: ignore[arg-type]
-    monkeypatch.setattr(MediaSheets, "read_sheet", lambda self, actor, ref, kind=None: local)
+    monkeypatch.setattr(MediaSheets, "read_sheet", lambda self, actor, ref, kind=None, *, ahead=False: local)
 
     body = v1_client(rights=_READ).get("/media/tmdb/53565", params={"kind": kind}).json()
 
