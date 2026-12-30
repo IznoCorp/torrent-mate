@@ -14633,17 +14633,19 @@
               "null"
             ]
           },
-          "director": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "directors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "every director of the medium, in alphabetical order whatever the provider's; empty when none is known"
           },
-          "creator": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "creators": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "every creator of a show, in alphabetical order whatever the provider's; empty when none is known, and for a film"
           },
           "cast": {
             "type": "array",
@@ -14781,8 +14783,8 @@
         },
         "required": [
           "cast",
-          "creator",
-          "director",
+          "creators",
+          "directors",
           "genres",
           "ids",
           "kind",

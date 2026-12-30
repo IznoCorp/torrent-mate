@@ -3559,8 +3559,10 @@ export interface components {
             /** @description minutes, on the 202 sheets that carry one */
             runtime: number | null;
             overview: string | null;
-            director: string | null;
-            creator: string | null;
+            /** @description every director of the medium, in alphabetical order whatever the provider's; empty when none is known */
+            directors: string[];
+            /** @description every creator of a show, in alphabetical order whatever the provider's; empty when none is known, and for a film */
+            creators: string[];
             cast: components["schemas"]["CastMember"][];
             /** @description The trailer's TITLE, and nothing else. It is NOT the other half of `trailerIds`, and that was written here before the two were compared: of the 288 titles both carry, 178 name a DIFFERENT trailer — one the dubbed cut, the other the subtitled one — and 110 of the sheets carrying null have a key and a name in `trailerIds` all the same. So null does not mean « no trailer » either. The demand stands and is the same: one trailer object, its key beside its name, decided once. */
             trailer: string | null;

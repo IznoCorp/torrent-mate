@@ -36,14 +36,10 @@ class TestTVDBMovieMediaSheet:
     """TVDB movie extended — all media-sheet fields should be None."""
 
     def test_movie_fields_from_tvdb(self) -> None:
-        """TVDB movie: series_status/episode_count/trailer_url are None; director optional."""
+        """TVDB movie: series_status/episode_count/trailer_url are None; its director is read."""
         data = _load_unwrapped("movie_extended.json")
         md = parse_media_details(data, "tvdb")
-        # Director may come from characters (if the fixture has a Director personType).
-        # The fixture "Askeladden" (id 290) does have one.
-        if md.director is not None:
-            assert isinstance(md.director, str)
-            assert md.director != ""
+        assert len(md.directors) == 1
         assert md.series_status is None, f"Expected None, got {md.series_status!r}"
         assert md.episode_count is None, f"Expected None, got {md.episode_count!r}"
         assert md.trailer_url is None, f"Expected None, got {md.trailer_url!r}"
@@ -189,7 +185,7 @@ class TestAbsentFieldsNeverEmptyString:
             },
             "tvdb",
         )
-        assert md.director is None
+        assert md.directors == []
 
 
 class TestTVDBCast:

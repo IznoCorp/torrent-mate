@@ -115,9 +115,11 @@ false only in a local development checkout. Nothing in the repository configures
 The scheduled jobs are the supervisor's. The scheduler fires a job at its cron (five fields, in the machine's local time)
 while `schedules.enabled` is true in the environment's `schedules.json5`; it is **false by default**, and a job the
 scheduler meets for the first time is only remembered, so switching it on fires nothing at once. One job is asked
-outside its cron: `suggestions-refresh`, once per start of the supervisor and a minute after it, when a medium of the
-library was never asked for its synopsis in the metadata language (the lists read English until then), or when a card of
-« Découvrir » waits for its title to be read (migration 056 leaves the shows stored before it so). A heavy job never overlaps
+outside its cron: `suggestions-refresh`, a minute after the start of the supervisor, when a medium of the library was
+never asked for its synopsis in the metadata language (the lists read English until then), or when a card of
+« Découvrir » waits for its title to be read (migration 056 leaves the shows stored before it so). One run is bounded to
+1,000 provider calls, so it is asked again every ten minutes while some remain, six times at most a start: about 1,000 media
+take two runs, a quarter of an hour. A heavy job never overlaps
 another heavy one. A cadence is changed per job under `schedules.jobs`, either key alone: `{ enabled, cron }`.
 
 | Job | prod | other environments | Heavy |
@@ -302,7 +304,7 @@ italics are estimates; the others were measured by the rehearsal of 2026-12-16.
 | D9 | The tags of the torrents v0 left: `personalscraper torrents adopt`, read, then with `--apply`. It adds tags and nothing else: no torrent is paused, moved or removed | run again, it says 0 to mark; the client shows the torrents, categories and states of D3's list | *2 min* | none needed: v0 reads the `seed-pure` tag alone |
 | D10 | The first sweep of the obligations: `personalscraper seed sweep --silent`; again **at least 30 minutes later** | no obligation « breached »; each one closed is explained; the second report's `released` is read | 30 min, of waiting | as D8 |
 | D11 | `personalscraper library-catalogue-refresh`: the shows v0 filed since its own refresh have no catalogue yet, and would say no aired count until 6 h (four on the data of 2026-12-30, all read by one run). Then `personalscraper follow detect --dry-run`: what v1 would ask for at that hour (an episode aired since is asked too). The real one is `personalscraper follow detect`, which the supervisor runs at its hour (`follow-detect`, 3 h): it ends the follow of each finished show and film the library holds whole, names them on its run and sends one notice for all of them. The search that follows (3 h 10) takes every request carried from v0 once, whatever v0's last search date, a film not out yet excepted | nothing that v0's last detection did not ask, save what aired since; its last line says how many follows the real one would end and names them, **and the operator reads that list** | 1 min, 37 s | as D8. **The last step after which going back loses nothing** |
-| D12 | The supervisor, with the tunnels and the schedules: `pm2 start ecosystem.config.js --only torrentmate-supervisor`, then `pm2 save` | it holds its lease; Système is green; its first tick opens a tunnel for what v0 left in flight and nothing else | *5 min* | [The way back](#the-way-back): from here it loses what v1 did |
+| D12 | The supervisor, with the tunnels and the schedules: `pm2 start ecosystem.config.js --only torrentmate-supervisor`, then `pm2 save` | it holds its lease; Système is green; its first tick opens a tunnel for what v0 left in flight and nothing else; within the hour the library's cards read French ([Scheduling](#scheduling): `suggestions-refresh` asks for their synopses by itself, twice for about 1,000 media) | *5 min* | [The way back](#the-way-back): from here it loses what v1 did |
 | D13 | Nothing to switch on: cross-seed and publication stay off in production on the day (his ruling of 2026-12-26). The cross-seed engine is tried on the preprod with one small torrent right after the switchover, then proposed to him | c411's page shows both off | *1 min* | — |
 | D14 | The operator's phone: the application opened, sign-in, notifications allowed, a test one received | on his phone | *5 min* | — |
 | D15 | v1's poller: `pm2 start ecosystem.config.js --only torrentmate-autodeploy`, then `pm2 save` | its next pass logs both clones « up to date » | *2 min* | `pm2 delete torrentmate-autodeploy`: a deploy is then made by hand |

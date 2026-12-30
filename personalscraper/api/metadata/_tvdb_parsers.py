@@ -24,6 +24,7 @@ from personalscraper.api.metadata._base import (
     SeasonDetails,
     SeasonInfo,
     Video,
+    names_in_order,
 )
 from personalscraper.api.metadata._base import original_language_of as _original_language
 
@@ -598,10 +599,10 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
                 series_status = status_name
 
     # Director: TVDB series extended response may include a ``characters``
-    # array. Attempt to extract the first person with a director-type role.
+    # array: every person with a director-type role is kept.
     # TVDB v4 character records vary in shape across API revisions — the
     # ``personType`` / ``peopleType`` field naming has changed. We try both
-    # known keys and fall back to ``None`` rather than guessing (D4/D9).
+    # known keys and name nobody rather than guess (D4/D9).
     directors: list[str] = []
     characters = raw.get("characters") or []
     if isinstance(characters, list):
@@ -611,8 +612,7 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
             person_type = char.get("peopleType") or char.get("personType") or ""
             if isinstance(person_type, str) and person_type.lower() == "director":
                 person_name = char.get("personName") or char.get("name") or ""
-                if person_name and person_name not in directors:
-                    directors.append(person_name)
+                directors.append(person_name)
 
     # Episode count: derived from the episodes array (not a single top-level
     # field — TVDB extended does not carry ``number_of_episodes``).  When the
@@ -643,12 +643,11 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
         origin_countries=origin_countries,
         production_countries=[],
         primary_backdrop_url=primary_backdrop_url,
-        director=directors[0] if directors else None,
-        directors=directors,
+        directors=names_in_order(directors),
         series_status=series_status,
         episode_count=episode_count,
         trailer_url=trailer_url,
-        creator=None,  # TVDB has no created_by — the sheet endpoint crosses TMDB
+        creators=[],  # TVDB has no created_by — the sheet endpoint crosses TMDB
         cast=parse_cast(characters),
         overview_localized=raw.get("overviewLocalized") is True,
     )

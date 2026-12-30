@@ -180,8 +180,8 @@ class MediaSheet(ContractModel):
         genres: The genre tokens, in the provider's order.
         runtime: Minutes, or ``None``.
         overview: The synopsis, or ``None``.
-        director: The director, or ``None``.
-        creator: A show's creator, or ``None``.
+        directors: Every director, in alphabetical order; empty when unknown.
+        creators: Every creator of a show, likewise.
         cast: The cast, in the provider's order.
         cast_portraits: The cast's portrait URLs, keyed by name.
         trailer: The trailer's title (the provider's first trailer), or ``None``.
@@ -212,8 +212,8 @@ class MediaSheet(ContractModel):
     genres: list[GenreId]
     runtime: int | None
     overview: str | None
-    director: str | None
-    creator: str | None
+    directors: list[str]
+    creators: list[str]
     cast: list[CastMemberModel]
     cast_portraits: dict[str, str] = Field(default_factory=dict)
     trailer: str | None
@@ -285,8 +285,8 @@ class MediaSheet(ContractModel):
             genres=list(facts.genres),
             runtime=facts.runtime,
             overview=facts.overview,
-            director=facts.director,
-            creator=facts.creator,
+            directors=list(facts.directors),
+            creators=list(facts.creators),
             cast=[CastMemberModel.from_fact(member) for member in facts.cast],
             cast_portraits=dict(facts.cast_portraits),
             trailer=facts.trailer_name,

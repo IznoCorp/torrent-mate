@@ -447,7 +447,7 @@ def test_a_tick_held_up_for_a_few_minutes_still_fires(world: _World) -> None:
     assert world.jobs(_at(2026, 11, 27, 4, 30)) == [JobId.HEALTH_CHECK]
 
 
-def test_a_job_whose_data_is_missing_is_asked_once_soon_after_the_start(world: _World) -> None:
+def test_a_job_whose_data_is_missing_is_asked_soon_after_the_start(world: _World) -> None:
     """A first deployment at 10:00 does not wait for 06:00 the next day, nor delays the start; its boundary stands."""
     looked: list[float] = []
 
@@ -463,6 +463,32 @@ def test_a_job_whose_data_is_missing_is_asked_once_soon_after_the_start(world: _
     assert world.jobs(_at(2026, 11, 27, 10, 2)) == []
     assert len(looked) == 1
     assert JobId.SUGGESTIONS_REFRESH in world.jobs(_at(2026, 11, 28, 6, 0))
+
+
+def test_what_a_first_fill_left_is_asked_again_within_the_hour(world: _World) -> None:
+    """The job's calls are bounded: 806 synopses waited for the next day after the first run (2026-12-30)."""
+    left = [True, True, False]
+    world.restarted(first_fills={JobId.SUGGESTIONS_REFRESH: lambda: left.pop(0)})
+    asked = [
+        minute
+        for minute in range(60)
+        if JobId.SUGGESTIONS_REFRESH in world.jobs(_at(2026, 11, 27, 10, 0) + 60 * minute)
+    ]
+
+    assert asked == [1, 11]
+    assert left == []
+
+
+def test_a_first_fill_no_run_ends_is_left_to_its_boundary(world: _World) -> None:
+    """A provider that refuses is not asked all day long."""
+    world.restarted(first_fills={JobId.SUGGESTIONS_REFRESH: lambda: True})
+    asked = [
+        minute
+        for minute in range(180)
+        if JobId.SUGGESTIONS_REFRESH in world.jobs(_at(2026, 11, 27, 10, 0) + 60 * minute)
+    ]
+
+    assert asked == [1, 11, 21, 31, 41, 51]
 
 
 def _unreadable() -> bool:

@@ -10,11 +10,13 @@ Protocols in ``personalscraper.api.metadata._contracts`` instead.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ClassVar, Literal
 
 from personalscraper.api._contracts import MediaType
 from personalscraper.core.languages import language_code
+from personalscraper.core.title_search import folded
 
 if TYPE_CHECKING:
     from personalscraper.api.transport._http import HttpTransport
@@ -180,10 +182,6 @@ class MediaDetails:
         primary_backdrop_url: Provider's top-level backdrop URL, used as
             a last-resort fallback when ``images`` contains no
             ``backdrop`` entries.
-        director: Director name (movies: first crew member with
-            ``job == "Director"``; TV: ``created_by[0]["name"]``).
-            ``None`` when the provider does not supply it — never an
-            empty string (DESIGN D4/D9).
         series_status: For TV shows, the production status string
             (e.g. ``"Ended"``, ``"Returning Series"``, ``"Canceled"``).
             ``None`` for movies or when unknown.
@@ -192,10 +190,9 @@ class MediaDetails:
         trailer_url: YouTube URL of the first official trailer
             (``"https://www.youtube.com/watch?v=<key>"``).
             ``None`` when no trailer is available.
-        creator: Series creator name (from TMDB ``created_by[0]["name"]``).
-            ``None`` for movies, when the provider does not supply it, or
-            when the cross-provider lookup fails — never an empty string
-            (operator arbitration 2026-08-04: cross TMDB for TVDB series).
+        creators: Everyone the provider names as the show's creator (TMDB ``created_by``), in
+            :func:`names_in_order`'s order. Empty for a movie, and when the provider names none (TVDB
+            never does: the sheet crosses TMDB, operator arbitration 2026-08-04).
         cast: The cast in the provider's order (TMDB ``order``, TVDB ``sort``).
             Empty when the provider lists none. The sheet written beside the medium holds the first ones.
         trailer_name: The title of the trailer ``trailer_url`` points to, or
@@ -216,8 +213,8 @@ class MediaDetails:
             configured-language translation replaces ``title`` (TVDB ``name``); empty when the
             provider has no such distinction. A show's sheet says it as its original title, and the
             acquisition heal reads it to keep the name releases may carry.
-        directors: Everyone the provider names as its director, in its order; empty for a show TMDB answers,
-            which names its creator only (``creator``).
+        directors: Everyone the provider names as its director, in :func:`names_in_order`'s order; empty for a
+            show TMDB answers, which names its creators only (``creators``).
         production_country_names: The names of ``production_countries``, one each, as the provider spells them (TMDB:
             in English whatever the language asked); empty when it gives none.
         overview_localized: Whether ``overview`` is in the configured language: TMDB answers that
@@ -241,11 +238,9 @@ class MediaDetails:
     origin_countries: list[str] = field(default_factory=list)
     production_countries: list[str] = field(default_factory=list)
     primary_backdrop_url: str = ""
-    director: str | None = None
     series_status: str | None = None
     episode_count: int | None = None
     trailer_url: str | None = None
-    creator: str | None = None
     cast: list[CastMember] = field(default_factory=list)
     trailer_name: str | None = None
     trailer_language: str | None = None
@@ -255,7 +250,20 @@ class MediaDetails:
     release_status: str | None = None
     overview_localized: bool = False
     directors: list[str] = field(default_factory=list)
+    creators: list[str] = field(default_factory=list)
     production_country_names: list[str] = field(default_factory=list)
+
+
+def names_in_order(names: Iterable[object]) -> list[str]:
+    """Put the people a provider names in an order of ours: it returns the same ones in another from day to day.
+
+    Args:
+        names: Their names, as the provider gives them; what is no name is left out.
+
+    Returns:
+        Each name once, in alphabetical order, case and accents ignored.
+    """
+    return sorted({name for name in names if isinstance(name, str) and name}, key=lambda name: (folded(name), name))
 
 
 def original_language_of(value: object) -> str | None:

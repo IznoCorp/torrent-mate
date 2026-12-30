@@ -1,0 +1,40 @@
+// Who made a medium: everyone the sheet names, on one line, under a label that agrees with their number.
+//
+// WHAT MAKES THIS NON-VACUOUS. The sheet carried one creator of the four « Ted Lasso » has.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it } from "vitest";
+import i18next from "../../i18n";
+import fr from "../../i18n/fr.json";
+import { MediaCast } from "./media-cast";
+
+const said = fr.screens.media;
+
+/**
+ * The credits of a sheet, as text.
+ *
+ * @param isFilm Its kind.
+ * @param people Who made it.
+ * @returns The drawn text, its parts set apart.
+ */
+function drawn(isFilm: boolean, people: { directors: string[]; creators: string[] }): string {
+  const sheet = { ...people, cast: [] } as never;
+  return renderToStaticMarkup(createElement(MediaCast, { sheet, isFilm, inFlight: false, failed: false })).replace(/<[^>]*>/g, "|");
+}
+
+beforeEach(async () => { await i18next.changeLanguage("fr"); });
+
+describe("who made a medium", () => {
+  it("names every creator of a show, in the plural", () => {
+    const text = drawn(false, { directors: [], creators: ["Ann One", "Bea Two", "Cid Three"] });
+    expect(text).toContain(`|${said.creators_other}|`);
+    expect(text).toContain("|Ann One, Bea Two, Cid Three|");
+  });
+
+  it("names a film's director in the singular, and says one nobody knows the same way", () => {
+    expect(drawn(true, { directors: ["Ann One"], creators: [] })).toContain(`|${said.directors_one}|`);
+    const unknown = drawn(true, { directors: [], creators: [] });
+    expect(unknown).toContain(`|${said.directors_one}|`);
+    expect(unknown).toContain(`|${said.unknown}|`);
+  });
+});
