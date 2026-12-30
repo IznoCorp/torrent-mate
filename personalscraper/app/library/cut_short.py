@@ -32,14 +32,14 @@ import os
 import sqlite3
 import time
 import unicodedata
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from personalscraper.app.accounts.ids import AccountId
-from personalscraper.app.errors import AppConflict, AppRefusal
+from personalscraper.app.errors import AppConflict, AppForbidden, AppRefusal
 from personalscraper.app.library.copies import holds_video, is_disposable, is_video, listed
 from personalscraper.app.library.deleting import LibraryDeletion, _DeletionPlan
 from personalscraper.app.library.deletion import TOMBSTONE_REASON
@@ -76,9 +76,10 @@ from personalscraper.lock import is_index_held
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.store.store import AppStore
 
-__all__ = ["LEAVINGS_LOOKS", "LEAVINGS_WAIT_S", "settle_cut_short"]
+__all__ = ["LEAVINGS_LOOKS", "LEAVINGS_WAIT_S", "settle_cut_short", "settle_what_is_due"]
 
 log = get_logger("app.library.cut_short")
 
@@ -134,6 +135,26 @@ class _Later(Exception):
     """Nothing can be settled now; nothing was."""
 
 
+def settle_what_is_due(deletion: LibraryDeletion, store: AppStore, system: Callable[[], Actor]) -> None:
+    """Look at the deletions cut short, for a process that starts or a loop: it never raises.
+
+    THE ACTOR IS ASKED ONLY WHEN THERE IS SOMETHING TO SETTLE: an instance with no account says so with a warning, and
+    nearly every look finds nothing.
+
+    Args:
+        deletion: The library's deletion.
+        store: The environment's ``app.db``.
+        system: Gives the system's actor.
+    """
+    try:
+        if store.begun_deletions.due(time.time()):
+            deletion.settle_cut_short(system())
+    except AppForbidden:
+        return  # an instance that deletes nothing leaves them as they are
+    except Exception:  # the supervisor looks again at each of its cycles
+        log.warning("app.library.cut_short_unsettled", exc_info=True)
+
+
 def settle_cut_short(deletion: LibraryDeletion, store: AppStore, app_db: Path) -> int:
     """Settle every deletion begun that nobody is at any more.
 
@@ -146,9 +167,7 @@ def settle_cut_short(deletion: LibraryDeletion, store: AppStore, app_db: Path) -
         How many were settled; those whose folders are held, or whose disk does not answer, wait for the next look.
     """
     settled = 0
-    for begun in store.begun_deletions.rows():
-        if begun.look_from > time.time():
-            continue
+    for begun in store.begun_deletions.due(time.time()):
         named = {"title": begun.title, "provider": begun.provider, "provider_id": begun.provider_id}
         try:
             with ExitStack() as held:

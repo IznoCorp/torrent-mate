@@ -1347,17 +1347,32 @@ class TestLiftWatch:
         self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch, tunnels: bool
     ) -> None:
         """A deletion whose process died is looked at each watch cycle, the tunnels on or off."""
+        from personalscraper.app.accounts.credentials import CredentialService
         from personalscraper.app.library.deleting import LibraryDeletion
+        from personalscraper.app.store.begun_deletion_repository import BegunDeletionRepository
 
         looks: list[str] = []
-        with patch.object(LibraryDeletion, "settle_cut_short", lambda _self, actor: looks.append(actor.account_id)):
-            self._boot(
-                cli_runner,
-                self._config(test_config, monkeypatch, tunnels=tunnels),
-                during=lambda supervisor: supervisor.tick_left_asks(),
-            )
+        due: list[list[object]] = [[], [object()]]
+        with (
+            patch.object(LibraryDeletion, "settle_cut_short", lambda _self, actor: looks.append(actor.account_id)),
+            patch.object(BegunDeletionRepository, "due", lambda _self, _now: due.pop(0)),
+            patch.object(
+                CredentialService, "system_actor", autospec=True, side_effect=CredentialService.system_actor
+            ) as asked,
+        ):
 
-        assert len(looks) == 1
+            def two_cycles(supervisor: Supervisor) -> None:
+                before = asked.call_count
+                supervisor.tick_left_asks()
+                quiet.append(asked.call_count - before)
+                supervisor.tick_left_asks()
+
+            quiet: list[int] = []
+            self._boot(cli_runner, self._config(test_config, monkeypatch, tunnels=tunnels), during=two_cycles)
+
+        assert (len(looks), due) == (1, [])
+        if not tunnels:
+            assert quiet == [0], "nothing cut short: no actor is asked, whose absence would be a warning each cycle"
 
     def test_the_tunnels_on_tell_the_index_what_it_is_owed(
         self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch

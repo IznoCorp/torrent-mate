@@ -120,6 +120,17 @@ class BegunDeletionRepository:
             ).fetchall()
         ]
 
+    def due(self, now: float) -> list[BegunDeletion]:
+        """Read those that may be looked at now.
+
+        Args:
+            now: The moment, epoch seconds.
+
+        Returns:
+            Them, the oldest first.
+        """
+        return [one for one in self.rows() if one.look_from <= now]
+
     @serialised
     def insert(self, begun: BegunDeletion) -> int:
         """Write one down, before its first file goes.

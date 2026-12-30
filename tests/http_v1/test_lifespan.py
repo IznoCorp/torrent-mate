@@ -16,6 +16,7 @@ from fastapi import FastAPI
 from personalscraper.app.composition import build_app_services
 from personalscraper.app.library.deleting import LibraryDeletion
 from personalscraper.app.services import AppServices
+from personalscraper.app.store.begun_deletion_repository import BegunDeletion, BegunEntry
 from personalscraper.app.system.components import LeaseWatch
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
@@ -100,10 +101,33 @@ def test_the_start_settles_the_deletions_cut_short(test_config: Config, monkeypa
 
     monkeypatch.setattr(LibraryDeletion, "settle_cut_short", failing)
     v1_app = FastAPI()
-    v1_app.state.services = _recording(build_app_services(test_config, _settings(), event_bus=EventBus()), [])
+    services = build_app_services(test_config, _settings(), event_bus=EventBus())
+    entry = BegunEntry(1, {"tmdb": "11"})
+    services.app_store.begun_deletions.insert(
+        BegunDeletion(None, 1.0, "tmdb", "11", "movie", (entry,), "Movie", "account", "web:account", ())
+    )
+    v1_app.state.services = _recording(services, [])
 
     async def enter() -> None:
         async with v1_lifespan(v1_app):
             assert await asyncio.to_thread(looked.wait, 5)
 
     asyncio.run(enter())
+
+
+def test_a_start_with_nothing_cut_short_says_nothing(test_config: Config, caplog: pytest.LogCaptureFixture) -> None:
+    """An instance with no account starts without a word: its missing owner is no matter when nothing is to settle."""
+    v1_app = FastAPI()
+    services = build_app_services(test_config, _settings(), event_bus=EventBus())
+    v1_app.state.services = _recording(services, [])
+    caplog.set_level("WARNING")
+
+    async def enter() -> None:
+        async with v1_lifespan(v1_app):
+            for thread in threading.enumerate():
+                if thread.name == "cut-deletions":
+                    await asyncio.to_thread(thread.join, 5)
+
+    asyncio.run(enter())
+
+    assert [record.getMessage() for record in caplog.records if "system_actor" in record.getMessage()] == []

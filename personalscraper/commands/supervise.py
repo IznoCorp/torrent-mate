@@ -34,6 +34,7 @@ from personalscraper.app.composition import (
 )
 from personalscraper.app.configuration.restart import BootProcess
 from personalscraper.app.errors import AppForbidden
+from personalscraper.app.library.cut_short import settle_what_is_due
 from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches
 from personalscraper.app.notifications.push_memory import UNTIL_REARMED_S, component_entry, push_memory_of
 from personalscraper.app.notifications.to_handle import ToHandleWatch
@@ -561,8 +562,7 @@ def supervise(ctx: typer.Context) -> None:
 
     def settle_cut_deletions() -> None:
         """Settle what a deletion whose process died half way left."""
-        with suppress(AppForbidden):  # an instance that deletes nothing leaves it as it is
-            services.deletion.settle_cut_short(services.credentials.system_actor())
+        settle_what_is_due(services.deletion, services.app_store, services.credentials.system_actor)
 
     plex = library_plex_factory(config, settings)
     # The arrival watch (tunnels on) reads the same client the watcher half polls.
