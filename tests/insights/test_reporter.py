@@ -379,7 +379,7 @@ class TestRescrapeSection:
         assert report.rescrape_artwork_count == 2
 
     def test_rescrape_section_in_text(self) -> None:
-        """Formatted report should include RESCRAPE section."""
+        """Formatted report should include metadata section."""
         report = LibraryReport(
             generated_at="2026-04-17T12:00:00",
             rescrape_fixed=10,
@@ -389,15 +389,15 @@ class TestRescrapeSection:
             rescrape_artwork_count=4,
         )
         text = format_report_text(report)
-        assert "RESCRAPE" in text
+        assert "6. METADATA" in text
         assert "NFOs regenerated: 6" in text
         assert "Artwork downloaded: 4" in text
 
     def test_no_rescrape_data_no_section(self) -> None:
-        """Report without rescrape data should not show RESCRAPE section."""
+        """Report without rescrape data should not show metadata section."""
         report = LibraryReport(generated_at="2026-04-17T12:00:00")
         text = format_report_text(report)
-        assert "RESCRAPE" not in text
+        assert "6. METADATA" not in text
 
 
 # ---------------------------------------------------------------------------
@@ -617,7 +617,7 @@ class TestFormatReportTextSections:
         assert "50.5 GB" in text
 
     def test_rescrape_section_full_lines(self) -> None:
-        """RESCRAPE section emits every optional line when corresponding count > 0."""
+        """metadata section emits every optional line when corresponding count > 0."""
         report = LibraryReport(
             generated_at="2026-04-17T12:00:00",
             rescrape_fixed=10,

@@ -78,7 +78,8 @@ def scrape(
     def episodes(_scraper: Scraper, *_a: object, **_k: object) -> dict[tuple[int, int], dict[str, str]]:
         """Say the show's episodes; the folder joined is held while its files are put in place."""
         show = config.paths.staging_dir / "002-TVSHOWS" / "Drift (2020)"
-        assert acquire_tunnel_lock(show, lambda: False, tunnel_locks_dir_for(config.paths.data_dir)) is None
+        if (show / "Derive").is_dir():  # joined; a folder that only took the show's name is held under its own
+            assert acquire_tunnel_lock(show, lambda: False, tunnel_locks_dir_for(config.paths.data_dir)) is None
         return {
             (1, 1): {"title": "Pilot", "still_path": "", "tvdb_episode_id": "9001"},
             (1, 2): {"title": "Two", "still_path": "", "tvdb_episode_id": "9002"},
