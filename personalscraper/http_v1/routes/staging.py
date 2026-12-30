@@ -191,7 +191,7 @@ def discard_staged_media(
         AppForbidden: ``right.missing`` for a folder holding files of requesters the actor does not see.
         AppUnavailable: ``library.unavailable`` when the journal does not answer.
     """
-    discarded = app_services.acts.discard_staged(signed_in, media_id, ask.confirmed())
+    discarded = app_services.acts.discard_staged(signed_in, media_id, ask.confirmed(), ask.journey_id)
     if isinstance(discarded, QueuedAct):
         return _waits(discarded)
     return DiscardedModel.from_discarded(discarded).model_dump(by_alias=True)
@@ -267,7 +267,7 @@ def delete_staged_media(
         AppUnavailable: ``library.unavailable`` when the journal does not answer.
         AppForbidden: ``instance.forbidden_write`` on the staging clone, from the perimeter.
     """
-    deleted = app_services.acts.delete_staged(signed_in, media_id, ask.confirmed())
+    deleted = app_services.acts.delete_staged(signed_in, media_id, ask.confirmed(), ask.journey_id)
     if isinstance(deleted, QueuedAct):
         return _waits(deleted)
     return DeletedModel(ok=True, journaled=deleted.journaled)
@@ -486,6 +486,7 @@ def read_staged_media_copies(
     media_id: MediaIdParam,
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
+    journey_id: Annotated[str | None, Query(alias="journeyId")] = None,
 ) -> CopiesModel:
     """What a staged folder holds, and whether the staging holds the only copy of it.
 
@@ -493,6 +494,7 @@ def read_staged_media_copies(
         media_id: The staged medium.
         signed_in: The signed-in actor.
         app_services: The application services.
+        journey_id: The journey whose card asks: while others use the folder, its own files alone are answered.
 
     Returns:
         Its videos, and ``keeps_files``, ``only_copy`` or ``unknown``.
@@ -504,7 +506,8 @@ def read_staged_media_copies(
     with staged_answers():
         if not signed_in.holds(Right.ACQUISITION_SEE_OTHERS):
             staging = app_services.tunnels.cards().staging(signed_in)
-            if media_id not in {card.media_id for card in (*staging.stuck, *staging.moving, *staging.settled)}:
+            cards = (*staging.stuck, *staging.moving, *staging.settled)
+            if media_id not in {one for card in cards for one in (card.media_id, card.removal_media_id)}:
                 raise StagedMediumNotFound(media_id)
-        contents = app_services.tunnels.staged.contents(signed_in, media_id)
+        contents = app_services.tunnels.staged.contents(signed_in, media_id, journey_id)
     return CopiesModel.from_contents(contents)

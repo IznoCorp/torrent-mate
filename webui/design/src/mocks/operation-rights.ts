@@ -158,9 +158,8 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   requeueJourney: PILOT,
   setJourneyYear: PILOT,
   answerJourneyAudio: PILOT,
-  // THE ACCOUNT'S OWN SEEN MARK on a closed tunnel (BK5): a write on the
-  // account's own state, so a session act like the notification writes (the
-  // operator, 2026-10-03) — the read-only instance's server refuses it.
+  // NO RIGHT OPENS IT: the handler refuses whoever neither asked for the medium nor pilots every acquisition, as
+  // the server does — the mark settles it for everybody.
   dismissClosure: null,
   rescrapeJourney: PILOT,
   setAcquisitionProfile: "acquisition.quality.own",

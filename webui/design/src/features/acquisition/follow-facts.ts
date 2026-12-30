@@ -18,10 +18,12 @@ import { heldIdentity, identityTarget, providerAddress } from "../../lib/held-id
 import { mediaRefOf, membershipByRefQuery, membershipQuery, type Membership } from "../../lib/membership";
 import { knownCatalogue, mediaSheetQuery, type CatalogueSeason, type KnownCatalogue } from "../../lib/media-sheet";
 import { apartOf, completenessHeld, completenessQuery, heldOverTotal, seasonTally, seasonsQuery, seasonsHeld, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
+import { removalMedium } from "../../lib/staged-removal";
 import { seasonStanding } from "../../lib/season-standing";
 import { currentStagingQuery, everyCard, queueKey, queueNow, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import { store } from "../../lib/store-access";
-import { currentRung, rungName } from "../../lib/current-rung";
+import { currentRung } from "../../lib/current-rung";
+import { rungStanding } from "../../lib/download-standing";
 import i18next from "i18next";
 import type { PanelCache } from "../../ui/panel/contract";
 import type { QueueCard } from "../../lib/engine-queue";
@@ -154,6 +156,8 @@ export type FollowFacts = {
    */
   errorMedium: string | null;
   setAsideMedium: string | null;
+  /** The journey of the card set aside, whose own files « Supprimer » takes while others use the folder. */
+  setAsideJourneyId?: string | null;
   resolveMedium: string | null;
   /** The journey of the card to resolve: what names a filed medium in correction, which has no staged one. */
   resolveJourney: string | null;
@@ -338,6 +342,20 @@ function oneMediumOf(cards: readonly QueueCard[], subject: MediumTarget): string
 }
 
 /**
+ * The one staged medium a removal opened from a panel names: none where several journeys answer, each card its own.
+ *
+ * @param cards The cards of one section the act reads.
+ * @param subject What the panel is about.
+ * @returns The folder; null when none, several, or several journeys of one folder answer.
+ */
+function oneRemovalOf(cards: readonly QueueCard[], subject: MediumTarget): string | null {
+  const served = new Map(answeringCards(cards, subject)
+    .map((one) => [`${removalMedium(one) ?? ""}|${one.journeyId ?? ""}`, removalMedium(one)]));
+  const [only] = served.values();
+  return served.size === 1 ? only ?? null : null;
+}
+
+/**
  * The one id a field of the cards answering to a panel's subject serves.
  *
  * @param cards The cards of one section the act reads.
@@ -463,7 +481,7 @@ function standingOf(card: Pick<QueueCard, "ladder"> & Partial<QueueCard>): strin
   // THE CARD'S OWN WORDS: releases that all failed the profile read « hors profil », not « rien trouvé ».
   if (card.foundNothing) return nothingToTakeWord(card, i18next.t);
   const rung = ladder[currentRung(ladder)];
-  return rungName(rung.rung, rung.state);
+  return rungStanding(rung);
 }
 
 /** Whether a card's ladder has not passed its last rung. */
@@ -690,8 +708,9 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     failures: failuresOf(answer, subject, several),
     // OVER EVERY ANSWERING CARD, in error or not: beside a card of another folder, the panel names
     // none, so « Abandonner » opened from that other card moves no folder.
-    errorMedium: oneMediumOf(stops, subject),
-    setAsideMedium: answer ? oneMediumOf(setAsideCards(answer), subject) : null,
+    errorMedium: oneRemovalOf(stops, subject),
+    setAsideMedium: answer ? oneRemovalOf(setAsideCards(answer), subject) : null,
+    setAsideJourneyId: answer ? oneIdOf(setAsideCards(answer), subject, "journeyId") : null,
     resolveMedium: oneMediumOf(resolvable, subject),
     resolveJourney: oneIdOf(resolvable, subject, "journeyId"),
     closure: closed === undefined ? null : closed.title,

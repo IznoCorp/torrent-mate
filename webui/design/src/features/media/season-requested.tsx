@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { chip } from "../../ui/variants";
 import { seasonLeadMark, upcomingMark } from "./variants";
-import { rungName } from "../../lib/current-rung";
+import { rungStanding } from "../../lib/download-standing";
 import { nothingToTakeWord } from "../../lib/follow-outcome";
 import type { SeasonRecovery } from "./asked-seasons";
 
@@ -16,7 +16,7 @@ import type { SeasonRecovery } from "./asked-seasons";
  *
  * AND WHERE IT STANDS, beside the chip as text (row 409, D2): eight season packs
  * downloaded and seeding read « Demandée » alone while « En cours » named their
- * rung. THE RUNG IS NAMED AS ITS CARD NAMES IT (`rungName`): « téléchargement » while it runs, and « téléchargé » only
+ * rung. THE RUNG IS NAMED AS ITS CARD NAMES IT (`rungStanding`): « téléchargement » while it runs, and « téléchargé » only
  * once it is done — the finished name stood over every step under way (2026-12-30).
  *
  * STOPPED, IT SAYS SO, and at what: « Demandée · rangé dans la médiathèque » stood on a season nothing had filed.
@@ -45,7 +45,7 @@ export function SeasonRequested({ title, season, recovery }: {
       {recovery.rung === null ? null : (
         <>
           {" "}
-          <span className={upcomingMark()} data-part="season/standing">{recovery.foundNothing ? nothingToTakeWord(recovery, t) : rungName(recovery.rung, recovery.state)}</span>
+          <span className={upcomingMark()} data-part="season/standing">{recovery.foundNothing ? nothingToTakeWord(recovery, t) : rungStanding({ rung: recovery.rung, state: recovery.state, download: recovery.download })}</span>
         </>
       )}
     </span>

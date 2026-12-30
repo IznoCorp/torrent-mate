@@ -1,7 +1,7 @@
 """``TunnelService``: start, resume, requeue, rescrape, abandon and check a tunnel (K4b DESIGN § 2.1, § 2.3).
 
-A closure is said once per account (BK5): :meth:`TunnelService.dismiss_closure` records the actor's sight
-of it, which the queue's cards read; another account still sees it.
+A closure is said until somebody it concerns marks it seen (BK5; one mark for everybody since 2026-12-30):
+:meth:`TunnelService.dismiss_closure` records who and when, which the queue's cards read.
 
 Each act moves the tunnel by its own rules (:class:`~personalscraper.app.tunnels.model.Tunnel`) and
 asks its run in the supervisor's queue, in ONE ``BEGIN IMMEDIATE`` transaction: the tunnel and its
@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import time
 import unicodedata
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -49,6 +49,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest, AppConflict, AppForbidden, RefusalCode
@@ -67,6 +68,7 @@ from personalscraper.app.tunnels.closures import held_folder
 from personalscraper.app.tunnels.events import (
     TunnelBlocked,
     TunnelClosed,
+    TunnelClosureSeen,
     TunnelDone,
     TunnelQueued,
     TunnelResumed,
@@ -185,6 +187,19 @@ def runs(tunnel: Tunnel, requests: Sequence[RunRequest]) -> bool:
         Whether a worker is on it.
     """
     return tunnel.state is TunnelState.RUNNING or any(request.state is RequestState.RUNNING for request in requests)
+
+
+def _not_to_act_on() -> AppForbidden:
+    """The refusal of an act on a tunnel of a medium others asked for; it tells nothing of the tunnel.
+
+    Returns:
+        ``right.missing``, naming ``acquisition.pilot.any``.
+    """
+    return AppForbidden(
+        "The signed-in account may not act on this tunnel.",
+        code=RefusalCode.RIGHT_MISSING,
+        params={"rights": [Right.ACQUISITION_PILOT_ANY.value]},
+    )
 
 
 def climbs(tunnel: Tunnel, requests: Sequence[RunRequest]) -> bool:
@@ -954,27 +969,34 @@ class TunnelService:
             log.info("app.tunnels.request_after_undo", wanted_id=wanted_id, back=back)
 
     @requires("dismissClosure")
-    def dismiss_closure(self, actor: Actor, tunnel_id: TunnelId) -> None:
-        """Record that the actor saw a tunnel's closure: its card is no longer served to that account (BK5).
+    def dismiss_closure(self, actor: Actor, tunnel_id: TunnelId, asked_by: Collection[AccountId]) -> None:
+        """Mark a tunnel's closure seen, for everybody: its card is served to no account's list to handle any more.
 
-        A sight already recorded is kept; another account's is untouched. Nothing is announced: no
-        tunnel moved.
+        ONE MARK FOR ALL (operator, 2026-12-30): what one person settled is no longer another's to settle. Two people
+        at once: the second finds it done, and the first stays who did it.
 
         Args:
             actor: Who saw it.
             tunnel_id: The closed tunnel.
+            asked_by: Who its card says asked for the medium, the owner for one nobody asked.
 
         Raises:
             TunnelNotFound: No such tunnel.
+            AppForbidden: ``instance.read_only``; or ``right.missing`` (``acquisition.pilot.any``) for an account
+                that neither asked for the medium nor pilots every acquisition: it reads the card, and settles nothing.
             ClosureNotDue: The tunnel is not closed: there is no closure to see.
-            AppForbidden: ``instance.read_only``.
         """
         with self._store.immediate():
             tunnel = self._read(tunnel_id)
+            if not actor.is_requester(asked_by):
+                raise _not_to_act_on()
             if tunnel.state is not TunnelState.CLOSED:
                 raise ClosureNotDue(f"dismiss_closure of tunnel {tunnel_id} refused: it is {tunnel.state}")
-            self._store.tunnels.mark_seen(tunnel_id, actor.account_id, now=int(self._clock()))
+            marked = self._store.tunnels.mark_seen(tunnel_id, actor.account_id, now=int(self._clock()))
+        if not marked:
+            return
         log.info("app.tunnels.closure_seen", tunnel_id=tunnel_id, account_id=actor.account_id)
+        self._bus.emit(TunnelClosureSeen(**identity_of(tunnel)))
 
     @requires("runPipeline")
     def recheck(self, actor: Actor, seen: Tunnel) -> RunAsked | None:
@@ -1794,8 +1816,4 @@ class TunnelService:
         if followed_id is not None and self._requesters is not None:
             if actor.is_requester(self._requesters.requesters_of(followed_id)):
                 return
-        raise AppForbidden(
-            "The signed-in account may not act on this tunnel.",
-            code=RefusalCode.RIGHT_MISSING,
-            params={"rights": [Right.ACQUISITION_PILOT_ANY.value]},
-        )
+        raise _not_to_act_on()

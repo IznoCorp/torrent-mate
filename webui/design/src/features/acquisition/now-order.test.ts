@@ -46,6 +46,12 @@ describe("orderNow", () => {
     expect(titles(orderNow(ALL, "series", "queue", ""))).toEqual(["Silo", "Severance"]);
     expect(titles(orderNow(ALL, "movies", "queue", ""))).toEqual(["Dune", ACCENTED]);
   });
+  it("keeps a card at its place when its download arrives, one added by hand after those asked for", () => {
+    const [first, second] = [{ ...dune, acquisitionId: "9" }, { ...silo, acquisitionId: "10" }];
+    expect(titles(orderNow([first, second], "all", "queue", ""))).toEqual(["Dune", "Silo"]);
+    // THE ARRIVALS ARE SERVED AFTER THE QUEUE'S ROWS: the first one's card comes last in the answer.
+    expect(titles(orderNow([second, severance, first], "all", "queue", ""))).toEqual(["Dune", "Silo", "Severance"]);
+  });
   it("narrows by name, case and accents ignored, under the filter in force", () => {
     expect(titles(orderNow(ALL, "all", "queue", "  AMELIE "))).toEqual([ACCENTED]);
     expect(titles(orderNow(ALL, "series", "queue", "seve"))).toEqual(["Severance"]);

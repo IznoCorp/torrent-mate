@@ -38,10 +38,13 @@ export function withheldChip(): string {
  *
  * @param withheld The record the server served.
  * @param date How the card says a date (epoch seconds).
+ * @param onOneLine Whether it must hold on one line of a card.
  * @returns The sentence.
  */
-export function withheldSince(withheld: ReplacementWithheld, date: (epochSeconds: number) => string): string {
-  return i18next.t("surfaces.withheld.since", { since: unbroken(date(withheld.since)) });
+export function withheldSince(
+  withheld: ReplacementWithheld, date: (epochSeconds: number) => string, onOneLine = false,
+): string {
+  return i18next.t(onOneLine ? "surfaces.withheld.sinceCard" : "surfaces.withheld.since", { since: unbroken(date(withheld.since)) });
 }
 
 /**

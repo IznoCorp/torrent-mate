@@ -8,14 +8,50 @@ import i18next from "i18next";
 import type { Schemas } from "./contract-schemas";
 import { sizeOf } from "./byte-size";
 import { isRequestFailure, read, type RequestFailure } from "./query-client";
-import { stagedMediaAddress } from "./queue";
+import { JOURNEY_ID, carriedId } from "./act-ids";
+import { STAGED_MEDIUM, carriedMedium, stagedMediaAddress } from "./queue";
 import { refusalCode } from "./refusal";
 import type { DialogBlock, DialogEntry } from "../ui/dialog/contract";
 
 /** What a staged folder holds, as the server reads it. */
 export type StagedFolder = {
   label: string; case: string; videos: Schemas["StagedVideo"][] | null; holdsOthers: boolean;
+  /** Where one journey's own files go alone, the files left because nobody can say whose they are; else null. */
+  staying?: string[] | null;
+  /** The journeys that end with it: sent back when the whole folder is confirmed while several use it. */
+  journeys?: string[] | null;
 };
+
+/**
+ * The folder a card's removal names: its own, or the one a later journey uses too, whose own files alone go.
+ *
+ * @param card The card.
+ * @returns Its staged medium; null where no folder backs the card.
+ */
+export function removalMedium(card: Pick<Schemas["QueueCard"], "mediaId" | "removalMediaId">): string | null {
+  return card.mediaId ?? card.removalMediaId ?? null;
+}
+
+/**
+ * What a removal asked from a card carries: the folder, and the journey whose own files go while others use it.
+ *
+ * @param card The card.
+ * @returns The act's target, its keys without `data-`.
+ */
+export function removalTarget(card: Pick<Schemas["QueueCard"], "mediaId" | "removalMediaId" | "journeyId">): Record<string, string> {
+  return { [STAGED_MEDIUM]: carriedMedium(removalMedium(card)), [JOURNEY_ID]: carriedId(card.journeyId) };
+}
+
+/**
+ * What a removal sends: the videos shown, and the journey whose card asked it where one did.
+ *
+ * @param videos The videos listed.
+ * @param journeyId The journey the tapped act carried, if any.
+ * @returns The body.
+ */
+export function removalAsk(videos: StagedFolder["videos"], journeyId: string | null): Schemas["RemovalAsk"] {
+  return journeyId === null ? { videos } : { videos, journeyId };
+}
 
 /** The videos listed before the rest folds: one hidden alone would cost the line that hides it. */
 const LISTED = 5;
@@ -58,11 +94,13 @@ export type FolderRead = { folder: StagedFolder } | { refusal: RequestFailure } 
  * own words, never as something to try again.
  *
  * @param mediaId The staged medium.
+ * @param journeyId The journey whose card asks: while others use the folder, its own files alone are read.
  * @returns It, or why it was not read.
  */
-export async function readStagedFolder(mediaId: string): Promise<FolderRead> {
+export async function readStagedFolder(mediaId: string, journeyId: string | null = null): Promise<FolderRead> {
+  const asking = journeyId === null ? "" : `?journeyId=${encodeURIComponent(journeyId)}`;
   try {
-    return { folder: await read<StagedFolder>(stagedMediaAddress(mediaId, "copies")) };
+    return { folder: await read<StagedFolder>(`${stagedMediaAddress(mediaId, "copies")}${asking}`) };
   } catch (error) {
     return isRequestFailure(error) ? { refusal: error } : { failed: true };
   }
@@ -90,6 +128,18 @@ export function listed(videos: Schemas["StagedVideo"][]): DialogBlock[] {
       entries: hidden,
     },
   }];
+}
+
+/**
+ * What a confirmation says of the files a removal leaves because nobody can say whose they are.
+ *
+ * @param staying Their paths below the folder.
+ * @returns The list; nothing where none is in doubt.
+ */
+export function leftThere(staying: StagedFolder["staying"]): DialogBlock[] {
+  if (staying == null || staying.length === 0) return [];
+  const names = staying.map((one) => one.split("/").pop() ?? one);
+  return [{ type: "excerpt", label: i18next.t("verbs.acquisition.stagedRemoval.staying"), text: names.join("\n") }];
 }
 
 /**
