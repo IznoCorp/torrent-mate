@@ -137,6 +137,14 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
       + "screen of its own: the server delivers it to that account alone",
   },
   {
+    // A TITLE OF THE READER'S PLEX WATCHLIST STAYS AND SAYS WHAT STANDS OF IT: a film asked for, a medium filed or
+    // removed. `SuggestionsChanged` above says the watchlist itself was read anew.
+    types: ["AcquisitionChanged", "WantedEnqueued", "WantedAbandoned", "FilmAcquired", "LibraryScanCompleted",
+            "LibraryItemsDeleted"],
+    keys: [SUGGESTIONS_KEY],
+    because: "a card of the watchlist says « in the library » or « requested » as it becomes so",
+  },
+  {
     types: ["DecisionsChanged"],
     keys: [DECISIONS_KEY],
     because:

@@ -21,13 +21,19 @@ stands in for an id.
 A card is addressed by its suggestion id, ``<kind>:<provider>:<providerId>``: a title's identity,
 which a refresh of the deck keeps. The wire carries it opaque.
 
+The reader's own Plex watchlist (:mod:`personalscraper.app.acquisition.plex_watchlist`) is offered in
+the same page, ahead of the deck, and under the same rejections. A title of it the library holds or a
+follow asks for is not hidden: it is said so (``standing``) and served after the deck. A title of both
+is one card, the watchlist's.
+
 A card's reason names the title whose recommendation it is, read where that title lives: a follow's
 own title, or the library's through the index. A title neither holds any more is not named: only a
 standing follow names its seed, and only an index row a live file holds. A follow's title is told to a
 reader of that follow alone (a requester of it, or ``acquisition.see.others``; DESIGN § 2.3); to any
 other reader the reason names no title.
 
-A cursor is the key of the card a page continues past, sealed under a key the environment keeps
+A cursor is the key of the card a page continues past (the deck's row key, or ``w`` / ``t`` and the
+place in the watchlist, before or after the deck), sealed under a key the environment keeps
 (:func:`cursor_key_path`): only a cursor the server issued is read, and it stays readable across a
 restart (K3-G13).
 """
@@ -40,7 +46,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager, closing
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Protocol
+from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 from personalscraper.acquire.events import SuggestionsChanged
 from personalscraper.app.accounts.authorise import requires
@@ -58,7 +64,7 @@ if TYPE_CHECKING:
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
     from personalscraper.app.acquisition.completeness import HeldReader
-    from personalscraper.app.library.one_title import OneTitle
+    from personalscraper.app.library.one_title import OneTitle, TitleBook
     from personalscraper.core.event_bus import EventBus
     from personalscraper.indexer.library_view import IndexItem
 
@@ -93,7 +99,13 @@ _IMDB_ID = re.compile(r"tt\d+")
 #: A suggestion id: the title's kind, the provider that recommended it, and its id there.
 _SUGGESTION_ID = re.compile(r"(?P<kind>movie|show):(?P<provider>[^:]+):(?P<provider_id>.+)")
 #: A cursor: the key of the card it continues past, then the server's seal on that key.
-_CURSOR = re.compile(r"([0-9]{1,18})\.([0-9a-f]{32})")
+_CURSOR = re.compile(r"([wt]?[0-9]{1,18})\.([0-9a-f]{32})")
+
+#: What a library or a follow already says of a title of the reader's watchlist.
+type Standing = Literal["held", "followed", "requested"]
+
+#: A card to serve: its row, the key its cursor continues past, and what already stands of it.
+type _Served = tuple[SuggestionRow, str, Standing | None]
 
 #: What the seal covers ahead of the card's key.
 _SEALED: Final = b"suggestions-cursor:"
@@ -212,6 +224,8 @@ class SuggestedMedium:
         cursor: The ``after`` that continues the deck past this card.
         ids: The ids the library and the follows know the title by (:func:`media_ref_of`), or
             ``None`` when it has none.
+        standing: For a title of the reader's watchlist, that the library holds it, a follow of the
+            reader's own holds it, or its own request for the film is out; ``None`` when none.
     """
 
     provider: str
@@ -227,6 +241,7 @@ class SuggestedMedium:
     suggestion_id: str
     reason_titles: tuple[str, ...] = ()
     ids: MediaRef | None = None
+    standing: Standing | None = None
 
 
 @dataclass(frozen=True)
@@ -307,7 +322,7 @@ def _is_number(value: str) -> bool:
     return value.isascii() and value.isdigit()
 
 
-def _cursor_of(after: str | None, key: bytes) -> int | None:
+def _cursor_of(after: str | None, key: bytes) -> str | None:
     """Read the deck key a caller continues from.
 
     Args:
@@ -327,7 +342,7 @@ def _cursor_of(after: str | None, key: bytes) -> int | None:
         raise AppBadRequest(
             "The cursor is not one the deck gave.", code=RefusalCode.REQUEST_INVALID, params={"fields": ["cursor"]}
         )
-    return int(read[1])
+    return read[1]
 
 
 def _key_of(row: SuggestionRow) -> SuggestionKey:
@@ -420,6 +435,7 @@ class Suggestions:
         titles: OneTitle | None = None,
         refresh_cron: Callable[[], str | None] | None = None,
         held: Callable[[], Collection[object]] | None = None,
+        watchlist: Callable[[Actor], Sequence[SuggestionRow]] | None = None,
     ) -> None:
         """Hold the seams; nothing is opened yet.
 
@@ -440,7 +456,9 @@ class Suggestions:
                 rebuilds it by itself. ``None`` itself says nothing of it.
             held: The titles of the library that can bring suggestions; raises ``IndexUnavailable`` when it cannot
                 be read. ``None`` says nothing of it.
+            watchlist: Reads the actor's own account's Plex watchlist, as last read; ``None`` offers none.
         """
+        self._watchlist = watchlist
         self._held = held
         self._refresh_cron = refresh_cron
         self._titles = titles
@@ -475,32 +493,46 @@ class Suggestions:
         """
         key = self._cursor_key()
         cursor = _cursor_of(after, key)
-        kept: list[SuggestionRow] = []
         totals: dict[FollowKind, int] | None = None
         with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
-            if after is None:
+            watched = [] if self._watchlist is None else list(self._watchlist(actor))
+            offered, standing = self._watched(actor, store, ownership, watched)
+            on_watchlist = {one for row in watched for one in _every_key(row)}
+            if cursor is None or cursor.startswith("w"):
                 # THE FIRST PAGE READS THE DECK WHOLE, the reader's rejections asked ONCE for all of it: its cards
                 # and its totals are the same rows left, so the totals count exactly what paging to the end serves
                 # (row 939), and one answer never holds two readings of the rejections.
-                left = self._left(actor, store, ownership, _whole(store))
-                totals = {"movie": 0, "show": 0}
-                for row in left:
-                    totals[row.kind] += 1
-                kept = left[:limit]
+                left = self._left(actor, store, ownership, _whole(store), on_watchlist)
+                past = 0 if cursor is None else int(cursor[1:])
+                served = [one for one in offered if _place(one) > past]
+                served += [(row, str(row.id), None) for row in left]
+                served += standing
+                if cursor is None:
+                    totals = {"movie": 0, "show": 0}
+                    for row in [one[0] for one in offered] + left:
+                        totals[row.kind] += 1
+            elif cursor.startswith("t"):
+                served = [one for one in standing if _place(one) > int(cursor[1:])]
             else:
-                while len(kept) < limit:
-                    rows = store.suggestions.after(cursor, _BATCH)
+                served = []
+                key_past = int(cursor)
+                while len(served) < limit:
+                    rows = store.suggestions.after(key_past, _BATCH)
                     if not rows:
+                        served += standing
                         break
-                    for row in self._left(actor, store, ownership, rows):
-                        kept.append(row)
-                        if len(kept) == limit:
-                            break
-                    cursor = rows[-1].id
-            titles = self._seed_titles(actor, store, kept)
+                    left = self._left(actor, store, ownership, rows, on_watchlist)
+                    served += [(row, str(row.id), None) for row in left]
+                    key_past = rows[-1].id or key_past
+            served = served[:limit]
+            titles = self._seed_titles(actor, store, [row for row, _, _ in served])
             source = store.suggestions.source()
-            bare = after is None and source is None and self._nothing_to_resemble(store)
-        items = tuple(_medium_of(row, key, titles.get((row.reason, row.seed_key, row.kind))) for row in kept)
+            bare = cursor is None and source is None and not watched and self._nothing_to_resemble(store)
+        book = self._titles.book() if self._titles is not None and any(one[2] for one in served) else None
+        items = tuple(
+            _medium_of(row, key, card, titles.get((row.reason, row.seed_key, row.kind)), stands, book)
+            for row, card, stands in served
+        )
         # A page short of its limit read the deck to its end: nothing follows it.
         return SuggestionPage(
             items=items,
@@ -512,6 +544,68 @@ class Suggestions:
             refresh_cron=None if after is not None or self._refresh_cron is None else self._refresh_cron(),
             refresh_told=after is None and self._refresh_cron is not None,
         )
+
+    def _watched(
+        self,
+        actor: Actor,
+        store: AcquireStore,
+        ownership: HeldReader,
+        rows: Sequence[SuggestionRow],
+    ) -> tuple[list[_Served], list[_Served]]:
+        """Split the reader's watchlist, its rejections left out, into what can be taken and what already stands.
+
+        Args:
+            actor: The reader.
+            store: The acquire store, open.
+            ownership: The library's ownership, open.
+            rows: The reader's watchlist.
+
+        Returns:
+            The titles neither held nor asked for, then those the library holds or a follow asks for.
+        """
+        rejected = (
+            set(self._rejections.rejected(actor, [key for r in rows for key in _every_key(r)])) if rows else set()
+        )
+        offered: list[_Served] = []
+        standing: list[_Served] = []
+        for row in rows:
+            if not rejected.isdisjoint(_every_key(row)):
+                continue
+            stands = self._standing(actor, store, ownership, row)
+            if stands is None:
+                offered.append((row, f"w{row.id}", None))
+            else:
+                standing.append((row, f"t{row.id}", stands))
+        return offered, standing
+
+    def _standing(
+        self, actor: Actor, store: AcquireStore, ownership: HeldReader, row: SuggestionRow
+    ) -> Standing | None:
+        """Say what already stands of a title of the reader's watchlist.
+
+        A held film is held. A show the library holds is said followed when a follow holds it: a
+        follow is what brings its episodes. A film asked once is a request, no follow.
+
+        Args:
+            actor: The reader: another account's follow or request is not said, the title stays to be taken too.
+            store: The acquire store.
+            ownership: The library's ownership.
+            row: The title.
+
+        Returns:
+            ``"held"``, ``"followed"``, ``"requested"``, or ``None``.
+        """
+        owned = _is_owned(ownership, row)
+        if row.kind == "movie" and owned:
+            return "held"
+        if self._follows(actor, store, row):
+            return "followed"
+        ref = media_ref_of(row.provider, row.provider_id, row.external_ids)
+        if row.kind == "movie" and ref is not None:
+            asked = store.follow.find_all_by_ref(ref, kind=row.kind)
+            if any(f.removed_at is None and self._asks(actor, store, f) for f in asked):
+                return "requested"
+        return "held" if owned else None
 
     def _nothing_to_resemble(self, store: AcquireStore) -> bool:
         """Whether nothing is followed and the library holds no title: what suggestions are drawn from.
@@ -533,7 +627,12 @@ class Suggestions:
             return False
 
     def _left(
-        self, actor: Actor, store: AcquireStore, ownership: HeldReader, rows: Sequence[SuggestionRow]
+        self,
+        actor: Actor,
+        store: AcquireStore,
+        ownership: HeldReader,
+        rows: Sequence[SuggestionRow],
+        on_watchlist: Collection[SuggestionKey] = (),
     ) -> list[SuggestionRow]:
         """The rows the reader neither owns, follows nor rejected, in deck order: what a page may serve.
 
@@ -542,6 +641,7 @@ class Suggestions:
             store: The acquire store, open.
             ownership: The library's ownership, open.
             rows: Rows of the deck, in deck order.
+            on_watchlist: The keys of the reader's watchlist, whose card stands for the title.
 
         Returns:
             The rows left.
@@ -552,6 +652,7 @@ class Suggestions:
             row
             for row in rows
             if rejected.isdisjoint(_every_key(row))
+            and set(on_watchlist).isdisjoint(_every_key(row))
             and not self._follows(actor, store, row)
             and not _is_owned(ownership, row)
         ]
@@ -573,6 +674,8 @@ class Suggestions:
         title = _keyed_by(suggestion_id)
         with closing(self._open_store()) as store:
             card = store.suggestions.card(*title)
+        if card is None and self._watchlist is not None:
+            card = next((row for row in self._watchlist(actor) if _key_of(row) == title), None)
         if card is None:
             raise AppNotFound("No card of the deck bears this id.", code=RefusalCode.SUGGESTION_NOT_FOUND)
         if self._rejections.reject(actor, title, _every_key(card)[1:]):
@@ -749,29 +852,56 @@ def _is_owned(ownership: HeldReader, row: SuggestionRow) -> bool:
     return ownership.owns(ref, kind="movie") if row.kind == "movie" else ownership.holds_show(ref)
 
 
-def _medium_of(row: SuggestionRow, key: bytes, seed_title: str | None) -> SuggestedMedium:
+def _place(served: _Served) -> int:
+    """Return a watchlist card's place in the reader's list.
+
+    Args:
+        served: The card.
+
+    Returns:
+        The place.
+    """
+    return served[0].id or 0
+
+
+def _medium_of(
+    row: SuggestionRow,
+    key: bytes,
+    card: str,
+    seed_title: str | None,
+    standing: Standing | None,
+    book: TitleBook | None,
+) -> SuggestedMedium:
     """Map a deck row to a card.
 
     Args:
         row: The deck row, its key set.
         key: The environment's cursor key.
+        card: What the row's cursor names it by.
         seed_title: The title of the row's seed, ``None`` when nothing holds it.
+        standing: What already stands of the title.
+        book: The library's titles, for a title that stands: one title per medium (row 811).
 
     Returns:
         The card; its cursor continues the deck past the row.
     """
+    ref = media_ref_of(row.provider, row.provider_id, row.external_ids)
+    title = row.title
+    if standing is not None and book is not None and ref is not None:
+        title = book.of(ref, "movie" if row.kind == "movie" else "show", title)
     return SuggestedMedium(
+        standing=standing,
         provider=row.provider,
         provider_id=row.provider_id,
         kind=row.kind,
-        title=row.title,
+        title=title,
         year=row.year,
         rating=row.rating,
         poster=row.poster,
         reason=row.reason,
         seed_key=row.seed_key,
-        cursor=_cursor_to(str(row.id), key),
+        cursor=_cursor_to(card, key),
         suggestion_id=_suggestion_id(_key_of(row)),
         reason_titles=() if seed_title is None else (seed_title,),
-        ids=media_ref_of(row.provider, row.provider_id, row.external_ids),
+        ids=ref,
     )

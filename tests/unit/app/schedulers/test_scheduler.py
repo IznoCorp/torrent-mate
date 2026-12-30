@@ -230,6 +230,7 @@ def _expected(monday: date) -> dict[JobId, list[float]]:
         JobId.CATALOGUE_REFRESH: _daily(week, (6, 30)),
         JobId.CROSS_SEED_SWEEP: _daily(week, *[(hour, 55) for hour in hours]),
         JobId.OWED_RETRY: _daily(week, *[(hour, 55) for hour in hours]),
+        JobId.PLEX_WATCHLIST: _daily(week, *[(hour, 55) for hour in hours]),
     }
     return {job: sorted({moment.timestamp() for moment in moments}) for job, moments in local.items()}
 

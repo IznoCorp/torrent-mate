@@ -1,6 +1,7 @@
 """The kept Plex tokens, encrypted in ``app.db`` under keys that live outside it.
 
-A Plex sign-in may keep the user's plex.tv token for a later feature; nothing reads one yet.
+A Plex sign-in may keep the user's plex.tv token; the account's watchlist is read with it
+(``app.acquisition.plex_watchlist``).
 The token is sealed with :class:`cryptography.fernet.MultiFernet` over the keys of the
 ``PLEX_TOKEN_KEYS`` environment variable (comma-separated Fernet keys): the first encrypts,
 every one decrypts, so a key is rotated by putting a new one first, re-sealing every row

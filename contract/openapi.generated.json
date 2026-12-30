@@ -13059,7 +13059,8 @@
               "seed-purge",
               "library-catalogue-refresh",
               "cross-seed-sweep",
-              "owed-retry"
+              "owed-retry",
+              "plex-watchlist-refresh"
             ],
             "title": "Id",
             "type": "string"
@@ -14953,7 +14954,7 @@
       },
       "SuggestionModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Suggestion``: one card of the deck.\n\nAttributes:\n    id: The card's handle, which a rejection and its undo address it by.\n    title: The provider's title.\n    year: The release or first-air year, ``None`` when the provider gives none.\n    kind: ``movie`` or ``show``.\n    rating: The provider's rating, ``None`` when none came with the title (row 940).\n    why: The reason's code and parameters, which the interface words.\n    ids: Its provider identity, ``None`` when it has none the library knows.\n    poster: The poster's address, ``None`` when none is known.\n    poster_high_definition: The full-screen poster, ``None``: the deck keeps none.",
+        "description": "The contract's ``Suggestion``: one card of the deck.\n\nAttributes:\n    id: The card's handle, which a rejection and its undo address it by.\n    title: The provider's title.\n    year: The release or first-air year, ``None`` when the provider gives none.\n    kind: ``movie`` or ``show``.\n    rating: The provider's rating, ``None`` when none came with the title (row 940).\n    why: The reason's code and parameters, which the interface words.\n    ids: Its provider identity, ``None`` when it has none the library knows.\n    poster: The poster's address, ``None`` when none is known.\n    poster_high_definition: The full-screen poster, ``None``: the deck keeps none.\n    standing: What already stands of a title of the reader's watchlist: ``held`` by the library,\n        ``followed``, or ``requested`` (a film asked for); ``None`` when nothing does.",
         "properties": {
           "id": {
             "title": "Id",
@@ -15021,6 +15022,22 @@
             ],
             "title": "Rating"
           },
+          "standing": {
+            "anyOf": [
+              {
+                "enum": [
+                  "held",
+                  "followed",
+                  "requested"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standing"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -15049,7 +15066,8 @@
           "why",
           "ids",
           "poster",
-          "posterHighDefinition"
+          "posterHighDefinition",
+          "standing"
         ],
         "title": "SuggestionModel",
         "type": "object"
@@ -15133,7 +15151,8 @@
           "code": {
             "enum": [
               "similar_to_owned",
-              "similar_to_followed"
+              "similar_to_followed",
+              "on_plex_watchlist"
             ],
             "title": "Code",
             "type": "string"

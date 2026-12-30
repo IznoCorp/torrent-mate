@@ -28,9 +28,9 @@ _PROD_PM2_CRONS: dict[JobId, str] = {
 }
 
 
-def test_the_catalogue_holds_the_thirteen_jobs() -> None:
+def test_the_catalogue_holds_the_fourteen_jobs() -> None:
     """One entry per job id, under its own id."""
-    assert len(JOBS) == 13
+    assert len(JOBS) == 14
     assert set(JOBS) == set(JobId)
     assert [job for job, spec in JOBS.items() if spec.id is not job] == []
 
@@ -116,6 +116,7 @@ def test_the_heavy_and_the_quiet_jobs() -> None:
         JobId.HEALTH_CHECK,
         JobId.CROSS_SEED_SWEEP,
         JobId.OWED_RETRY,
+        JobId.PLEX_WATCHLIST,
     }
 
 

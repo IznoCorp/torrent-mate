@@ -3139,7 +3139,7 @@ export interface components {
              * @description `similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed
              * @enum {string}
              */
-            code: "similar_to_owned" | "similar_to_followed";
+            code: "similar_to_owned" | "similar_to_followed" | "on_plex_watchlist";
             /** @description the titles the reason rests on, which the words name; the first is the one emphasised when no `count` is given. Empty when the server can name none */
             titles: string[];
             /** @description how many titles recommend this one, which the words then emphasise; null when they were not counted */
@@ -3162,6 +3162,11 @@ export interface components {
             poster: string | null;
             /** @description the poster at full-screen definition, for the card that shows one poster over the whole screen, or null when none was taken */
             posterHighDefinition: string | null;
+            /**
+             * @description for a title of the reader's own Plex watchlist, what already stands of it: held by the library, followed, or requested (a film asked for); null, or absent, when nothing does
+             * @enum {string|null}
+             */
+            standing?: "held" | "followed" | "requested" | null;
         };
         /** @description how the suggestions deck is rebuilt */
         SuggestionsRefresh: {
@@ -5423,7 +5428,7 @@ export interface components {
              * @description the job; the interface names it
              * @enum {string}
              */
-            id: "index-full" | "index-enrich" | "backfill-ids" | "suggestions-refresh" | "follow-detect" | "search" | "grab" | "health-check" | "seed-sweep" | "seed-purge" | "library-catalogue-refresh" | "cross-seed-sweep" | "owed-retry";
+            id: "index-full" | "index-enrich" | "backfill-ids" | "suggestions-refresh" | "follow-detect" | "search" | "grab" | "health-check" | "seed-sweep" | "seed-purge" | "library-catalogue-refresh" | "cross-seed-sweep" | "owed-retry" | "plex-watchlist-refresh";
             enabled: boolean;
             /** @description its cadence, a 5-field cron expression; the interface words it */
             cron: string;

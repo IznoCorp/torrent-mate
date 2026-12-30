@@ -21,6 +21,7 @@
       // "seed-purge": { enabled: false, cron: "0 2 * * *" }, // refused outside the preprod
       // "cross-seed-sweep": { enabled: true, cron: "25 * * * *" }, // asks nothing while cross_seed is off
       // "owed-retry": { enabled: true, cron: "35 * * * *" }, // what the filed media miss, tried again
+      // "plex-watchlist-refresh": { enabled: true, cron: "5 * * * *" }, // each account's Plex watchlist, read only
     },
   },
 }

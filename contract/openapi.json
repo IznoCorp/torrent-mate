@@ -13463,7 +13463,8 @@
             "type": "string",
             "enum": [
               "similar_to_owned",
-              "similar_to_followed"
+              "similar_to_followed",
+              "on_plex_watchlist"
             ],
             "description": "`similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed"
           },
@@ -13546,6 +13547,19 @@
               "null"
             ],
             "description": "the poster at full-screen definition, for the card that shows one poster over the whole screen, or null when none was taken"
+          },
+          "standing": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "held",
+              "followed",
+              "requested",
+              null
+            ],
+            "description": "for a title of the reader's own Plex watchlist, what already stands of it: held by the library, followed, or requested (a film asked for); null, or absent, when nothing does"
           }
         },
         "required": [
@@ -20964,7 +20978,8 @@
               "seed-purge",
               "library-catalogue-refresh",
               "cross-seed-sweep",
-              "owed-retry"
+              "owed-retry",
+              "plex-watchlist-refresh"
             ],
             "description": "the job; the interface names it"
           },

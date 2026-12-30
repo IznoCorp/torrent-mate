@@ -166,13 +166,12 @@ moves to v1 on his word, once these are delivered:
 ### What is left before the switchover
 
 What the session still finishes before it proposes the switchover to him. His own
-conditions are the four above; items 1 to 3 are of the groups he ordered after the switchover (below),
+conditions are the four above; items 1 and 2 are of the groups he ordered after the switchover (below),
 built ahead of it.
 
 1. The play of the correction of an episode to another show, on tm-design (torrent-mate#1796).
-2. The Plex watchlist.
-3. The 22 duplicate groups of production's library.
-4. The rehearsal of the switchover on a copy of production's data, replayed on the commit that will be
+2. The 22 duplicate groups of production's library.
+3. The rehearsal of the switchover on a copy of production's data, replayed on the commit that will be
    deployed. It checks that each of production's open seeding obligations reaches v1 with its library
    folder: v0's own rows hold no path, the take-over fills it from the provenance
    (`app/reprise/plan.py::_with_folders`), and that was tested, not yet run on those rows
@@ -202,7 +201,7 @@ He ticked the four groups; none is dropped (detail in § 5):
   download-to-seed class once measured.
 - **D** — finishing: the scroll index and the queue of off-catalogue episodes are delivered
   (torrent-mate#1596, torrent-mate#1595, torrent-mate#1606). Owed: the 22 duplicate
-  groups, the Plex watchlist.
+  groups.
 
 ## 5. Asked by the operator, not yet delivered
 
@@ -381,8 +380,8 @@ are still open.
   dessus en supprimant ce qui respecte le moins les critères de récupération de TorrentMate (format,
   qualité, langue, piste audio, encodage, ...) » (2026-10-03). The tool is built
   (`library-keep-best-copy`, a Maintenance action); missing: the pass on production's library.
-- **The Plex watchlist** (and Plex sharing): the user's Plex token is kept, encrypted, for it.
-  Missing: the function; nothing reads a kept token.
+- **Plex sharing**: the user's Plex token is kept, encrypted, for it. The watchlist is read and offered in the
+  account's suggestions; following it by itself is not built.
 
 ### After the switchover — his earlier rulings and the rest
 

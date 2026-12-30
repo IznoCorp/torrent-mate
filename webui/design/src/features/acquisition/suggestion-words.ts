@@ -29,14 +29,16 @@ export function kindWord(kind: Suggestion["kind"]): string {
 }
 
 /**
- * A card's facts: its year and its kind, or its kind alone when no year is known.
+ * A card's facts: its year and its kind, or its kind alone when no year is known; then what already stands of a
+ * title of the reader's Plex watchlist (held, followed, requested).
  *
  * @param suggestion The card.
  * @returns The line.
  */
-export function factsLine(suggestion: Pick<Suggestion, "year" | "kind">): string {
+export function factsLine(suggestion: Pick<Suggestion, "year" | "kind" | "standing">): string {
   const kind = kindWord(suggestion.kind);
-  return suggestion.year === null ? kind : `${suggestion.year} · ${kind}`;
+  const facts = suggestion.year === null ? kind : `${suggestion.year} · ${kind}`;
+  return suggestion.standing ? `${facts} · ${i18next.t(`discover.standing.${suggestion.standing}`)}` : facts;
 }
 
 /**
