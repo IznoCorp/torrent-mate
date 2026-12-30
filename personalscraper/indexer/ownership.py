@@ -364,20 +364,6 @@ _IDS_SQL = (
     " json_extract(mi.external_ids_json, '$.imdb.series_id')"
 )
 
-#: What makes a title of the library held: a live video, under a film or under one of a show's episodes.
-_HELD_TITLE_SQL = (
-    "((mi.kind = 'movie' AND EXISTS (SELECT 1 FROM media_release mr JOIN media_file mf ON mf.release_id = mr.id"
-    " WHERE mr.item_id = mi.id AND mf.deleted_at IS NULL AND " + _HELD_VIDEO_SQL + "))"
-    " OR (mi.kind = 'show' AND EXISTS (SELECT 1 FROM season s JOIN episode e ON e.season_id = s.id"
-    " JOIN media_release mr ON mr.episode_id = e.id JOIN media_file mf ON mf.release_id = mr.id"
-    " WHERE s.item_id = mi.id AND mf.deleted_at IS NULL AND " + _HELD_VIDEO_SQL + ")))"
-)
-
-#: Every title of the library with a live video, and the ids it is known by.
-_LIVE_TITLES_SQL = (
-    f"SELECT mi.kind,{_IDS_SQL} FROM media_item mi WHERE mi.external_ids_json IS NOT NULL AND {_HELD_TITLE_SQL}"
-)
-
 #: Every live file of the items given, with the directory it lies in: what makes a folder of the library one of an
 #: item's (:func:`~personalscraper.indexer.library_view.live_folders`), a film's release and an episode's alike.
 LIVE_FILES_SQL = (
@@ -392,6 +378,18 @@ LIVE_FILES_SQL = (
 #: What makes a show held where a person is told so: its folder. The library lists it and its sheet says it is held
 #: even when none of its files is a readable episode, and no other screen may say otherwise.
 _SHOW_WITH_FOLDER_SQL = "mi.kind = 'show' AND EXISTS (" + LIVE_FILES_SQL.format(ids="mi.id") + ")"
+
+#: What makes a film held: a live video.
+_FILM_WITH_VIDEO_SQL = (
+    "mi.kind = 'movie' AND EXISTS (SELECT 1 FROM media_release mr JOIN media_file mf ON mf.release_id = mr.id"
+    " WHERE mr.item_id = mi.id AND mf.deleted_at IS NULL AND " + _HELD_VIDEO_SQL + ")"
+)
+
+#: Every title the library holds, and the ids it is known by.
+_LIVE_TITLES_SQL = (
+    f"SELECT mi.kind,{_IDS_SQL} FROM media_item mi WHERE mi.external_ids_json IS NOT NULL"
+    f" AND (({_FILM_WITH_VIDEO_SQL}) OR ({_SHOW_WITH_FOLDER_SQL}))"
+)
 
 #: The shows of one year held, by their names, for a show no id of the library tells.
 _SHOWS_OF_YEAR_SQL = (
@@ -707,7 +705,7 @@ class IndexerOwnershipChecker:
 
         For a reader of many titles, which one lookup each would hold up. Whatever the checker's mode, an index
         that is missing, unreadable or never scanned whole is SAID in the answer: what it does name is held, and
-        nothing tells of the rest.
+        nothing tells of the rest. A show is held by its folder, as :meth:`holds_show` says.
 
         Returns:
             The titles; never raises.

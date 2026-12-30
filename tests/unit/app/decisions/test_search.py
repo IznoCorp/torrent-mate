@@ -202,15 +202,17 @@ def _none() -> Any:
     return _Catalogue()
 
 
-def test_the_right_year_asks_once_and_offers_that_year_alone() -> None:
-    """A folder whose year is right is offered what it was: no other year is asked."""
-    listed = _Catalogue(_row("Dark", 2017, "1"), _row("Dark", 1999, "2"))
-    clients = ProviderClients(tvdb=listed, tmdb=_none())  # type: ignore[arg-type]
+@pytest.mark.parametrize("kind", ["tvshow", "movie"])
+def test_a_namesake_of_the_year_asked_hides_not_the_other_years(kind: str) -> None:
+    """A folder filed as the wrong « Aftersun » bears its year: the right one is offered, after those of that year."""
+    rows = _row("Aftersun", 2024, "3"), _row("Aftersun", 2022, "1"), _row("Aftersun", 2022, "2")
+    listed: Any = _Catalogue(*rows)
+    clients = ProviderClients(tvdb=listed, tmdb=listed if kind == "movie" else _none())
 
-    found = v1_candidate_search(_CONFIG, _SETTINGS, clients)("tvshow", "Dark", 2017)
+    found = v1_candidate_search(_CONFIG, _SETTINGS, clients)(kind, "Aftersun", 2022)
 
-    assert [one.provider_id for one in found] == [1]
-    assert listed.asked == [2017]
+    assert {one.provider_id for one in found[:2]} == {1, 2}
+    assert [(one.provider_id, one.year) for one in found[2:]] == [(3, 2024)]
 
 
 def test_nothing_found_while_a_provider_is_silent_is_no_answer() -> None:

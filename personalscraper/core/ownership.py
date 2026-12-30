@@ -68,7 +68,7 @@ class LiveTitles:
     """Every title the library holds, read at once.
 
     Attributes:
-        ids: ``(kind, provider, id)`` for each id of each title with a live file: ``"movie"`` or ``"show"``;
+        ids: ``(kind, provider, id)`` for each id of each title held, a show by its folder: ``"movie"`` or ``"show"``;
             ``"tvdb"``, ``"tmdb"`` or ``"imdb"``; the id as text.
         unknown: Why a title absent from ``ids`` may be held all the same (one of :class:`OwnershipUnknown`'s
             reasons), ``None`` when the library was read whole.
