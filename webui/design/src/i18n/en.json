@@ -3205,7 +3205,7 @@
           "show": "Show",
           "showSame": "The same show: {{title}}",
           "search": "Search another show",
-          "notHeld": "{{title}} (not in the library yet)",
+          "notHeld": "{{title}} · new",
           "searchNone": "No show bears that title."
         },
         "lately": "Recent corrections",
@@ -3260,7 +3260,7 @@
         "replacesNfo": "The sheet (NFO) “{{name}}”, left there by an earlier correction, is replaced.",
         "stoppedNext": "Undo it to put everything back, then correct the file again.",
         "newFolder": "The library does not hold that show: its folder “{{folder}}” is made on {{disk}}, with its sheet and images. It goes through the queue.",
-        "copies": "That show is on another disk ({{disk}}): the files are copied there, checked, then removed from here. It takes the time of the copy, in the queue.",
+        "copies": "That folder is on another disk ({{disk}}): the files are copied there, checked, then removed from here. It takes the time of the copy, in the queue.",
         "holds": "Already at that episode, and never replaced: {{names}}."
       },
       "owed": {

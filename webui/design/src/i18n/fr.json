@@ -3205,7 +3205,7 @@
           "show": "Série",
           "showSame": "La même série : {{title}}",
           "search": "Chercher une autre série",
-          "notHeld": "{{title}} (pas encore dans la médiathèque)",
+          "notHeld": "{{title}} · nouvelle",
           "searchNone": "Aucune série ne porte ce titre."
         },
         "lately": "Corrections récentes",
@@ -3260,7 +3260,7 @@
         "replacesNfo": "La fiche (NFO) « {{name}} », laissée là par une correction précédente, est remplacée.",
         "stoppedNext": "Annulez-la pour tout remettre en place, puis corrigez de nouveau le fichier.",
         "newFolder": "La médiathèque n'a pas cette série : son dossier « {{folder}} » est créé sur {{disk}}, avec sa fiche et ses images. Cela passe en file.",
-        "copies": "La série est sur un autre disque ({{disk}}) : les fichiers y sont copiés, vérifiés, puis retirés d'ici. Cela prend le temps de la copie, en file.",
+        "copies": "Ce dossier est sur un autre disque ({{disk}}) : les fichiers y sont copiés, vérifiés, puis retirés d'ici. Cela prend le temps de la copie, en file.",
         "holds": "Déjà à cet épisode, et jamais remplacé : {{names}}."
       },
       "owed": {
