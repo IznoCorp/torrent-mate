@@ -17,7 +17,7 @@ import pytest
 from personalscraper.core.artwork_naming import ARTWORK_KIND_RES, artwork_inventory
 from personalscraper.core.image_file import ImageState, image_state
 from personalscraper.lock import FolderBusy
-from personalscraper.maintenance.rescraper import _rescrape_item
+from personalscraper.maintenance.rescraper import _detect_needs, _rescrape_item
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.scraper.found_poster import give_found_poster, give_found_season_posters
 from personalscraper.written_files import WrittenFiles
@@ -329,3 +329,18 @@ def test_a_rescrape_of_a_show_keeps_the_season_s_poster_it_holds(tmp_path: Path)
     assert not [one for one in web.asked if one.endswith("s.jpg")]
     assert [(row.medium, row.kind) for row in store.owed.rows()] == [("tvshow:tvdb:7", "poster_untold")]
     store.close()
+
+
+@pytest.mark.parametrize("kind", ["movie", "tvshow"])
+def test_a_medium_that_lacks_only_a_name_plex_finds_is_rescraped(tmp_path: Path, kind: str) -> None:
+    """Every image is there: a rescrape answered « already in order », and the poster waited for the daily look."""
+    if kind == "movie":
+        folder = _film(tmp_path, poster=jpeg(40), landscape=jpeg(50, (160, 90)))
+    else:
+        folder = _show(tmp_path, "poster.jpg", "landscape.jpg", "Saison01-poster.jpg", "season00-poster.jpg")
+        (folder / "landscape.jpg").write_bytes(jpeg(50, (160, 90)))
+    assert _detect_needs(folder, kind, "artwork") == (False, True, False)
+
+    _ = give_found_poster(folder) if kind == "movie" else give_found_season_posters(folder)
+
+    assert _detect_needs(folder, kind, "artwork") == (False, False, False)

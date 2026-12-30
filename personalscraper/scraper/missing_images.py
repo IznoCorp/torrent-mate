@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any, cast
 from personalscraper.api.metadata.registry._errors import UnknownProviderError
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.core.image_file import ImageState
-from personalscraper.core.path_forms import fold_text
 from personalscraper.lock import FolderBusy
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import PATTERNS
@@ -24,9 +23,9 @@ from personalscraper.reports.reasons import MissingPart, ReasonParam, StepReason
 from personalscraper.scraper._shared import unwritten_cause
 from personalscraper.scraper._writeback import canonical_details
 from personalscraper.scraper.artwork import ArtworkDownloader
-from personalscraper.scraper.episode_manager import episode_file_stem
+from personalscraper.scraper.episode_manager import episode_name_span, own_special_title
 from personalscraper.scraper.existing_validator_repair import _fetch_season_episodes, _fetch_season_episodes_tvdb
-from personalscraper.scraper.held_images import episode_file, held_state
+from personalscraper.scraper.held_images import episode_file, held_state, without_part
 from personalscraper.written_files import WrittenFiles
 
 if TYPE_CHECKING:
@@ -257,8 +256,11 @@ def _repair_episode(
         return [_still_missing(MissingPart.EPISODE_IMAGE, season, episode, "gone")]
     listed, answered, unanswered = asked.once(("season", season), lambda: _listing(folder, season, registry))
     named = listed.get((season, episode), {})
-    if season == 0 and not _same_special(video, episode, named):
-        named = {}  # Another special under that number, or none: nobody has an image of this one.
+    if season == 0 and not _same_special(video, named):
+        # Another special under that number: nobody has an image of this one. One whose title was not read in the
+        # reader's language may be it: that is no answer, and it is asked for again.
+        unanswered = unanswered or bool(named.get("title_unread"))
+        named = {}
     address = named.get("still_path", "")
     dest = video.with_name(f"{video.stem}-thumb.jpg")
     return artwork.download_episode_image(
@@ -272,20 +274,26 @@ def _repair_episode(
     )[1]
 
 
-def _same_special(video: Path, episode: int, named: dict[str, Any]) -> bool:
+def _same_special(video: Path, named: dict[str, Any]) -> bool:
     """Whether the special a provider lists under a number is the one filed under it.
 
-    The specials of a library may be numbered as another provider numbers them: the title tells, a number does not.
+    The specials of a library may be numbered as another provider numbers them: the words tell, a number does not
+    (:func:`~personalscraper.scraper.episode_manager.own_special_title`).
 
     Args:
-        video: The special's file.
-        episode: Its number.
-        named: What the provider lists there; empty when it lists none.
+        video: The special's file; one of several covers its first, one cut in parts is each part's.
+        named: What the provider lists under its number; empty when it lists none.
 
     Returns:
-        Whether the file bears its title.
+        Whether the file says nothing else than its title.
     """
-    return bool(named) and fold_text(episode_file_stem(PATTERNS, 0, episode, named["title"])) == fold_text(video.stem)
+    span = episode_name_span(video.name)
+    if not named or span is None:
+        return False
+    return any(
+        own_special_title(f"{stem}{video.suffix}", span[1], named["title"]) is None
+        for stem in (video.stem, without_part(video.stem))
+    )
 
 
 def _listing(

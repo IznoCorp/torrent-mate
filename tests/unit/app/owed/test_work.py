@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from structlog.testing import capture_logs
 
 from personalscraper.app.owed import work
 from personalscraper.app.owed.model import Attempt, Outcome, OwedContext, OwedKind, OwedMedium
@@ -18,6 +19,7 @@ from personalscraper.core.identity import ItemId
 from personalscraper.indexer.deletion import remove_items
 from personalscraper.lock import acquire_tunnel_lock, library_folder_lock, tunnel_locks_dir_for
 from personalscraper.owed import OwedKindId, note_owed
+from personalscraper.scraper import found_poster
 from tests._images import jpeg
 
 from .conftest import DAY, HOUR, Library
@@ -372,6 +374,71 @@ def test_the_shows_whose_season_posters_are_named_in_french_are_given_ones_plex_
     assert "posters_for_plex" not in library.work().run()
 
 
+def _french_seasons(library: Library, *seasons: int, content: bytes | None = None) -> Path:
+    """File a show whose seasons' posters are named in French.
+
+    Args:
+        library: The library.
+        *seasons: Its seasons.
+        content: Their image, a real one unless told.
+
+    Returns:
+        Its folder.
+    """
+    item = library.index.item("Orbit", kind="show", tvdb="501", created=int(library.now - 30 * DAY))
+    library.index.episodes(item, 1, [1], folder="series/Orbit/Saison 01")
+    folder = library.root / "series" / "Orbit"
+    for season in seasons:
+        (folder / f"Saison {season:02d}").mkdir(parents=True)
+        (folder / f"Saison{season:02d}-poster.jpg").write_bytes(content or jpeg())
+    return folder
+
+
+def test_a_season_s_poster_that_shows_nothing_is_never_told_to_plex(library: Library) -> None:
+    """Told and counted on each of four days, no file being written (review of 2026-12-30)."""
+    folder = _french_seasons(library, 1, content=b"no image")
+
+    counts = []
+    for _ in range(4):
+        counts.append(library.work(library.kind(enabled=lambda _config: False)).run().get("posters_for_plex", 0))
+        library.now += DAY
+
+    assert (counts, library.plex) == ([0, 0, 0, 0], [])
+    assert library.store.owed.rows() == []
+    assert not list(folder.glob("season*"))
+
+
+def test_a_show_s_posters_a_disk_refuses_are_said_once_and_not_told(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Said again only once it was written and refused anew; one season's refusal stops no other."""
+    folder, place = _french_seasons(library, 1, 2), found_poster.place_image
+    taken: set[str] = set()
+
+    def refuse(at: Path, content: bytes, **how: Any) -> None:
+        """Take the names said alone."""
+        if at.name not in taken:
+            raise OSError(28, "No space left on device")
+        place(at, content, **how)
+
+    monkeypatch.setattr(found_poster, "place_image", refuse)
+    with capture_logs() as said:
+        for _ in range(3):
+            assert "posters_for_plex" not in library.work().run()
+            library.now += DAY
+    assert [row.kind for row in library.store.owed.rows()] == ["poster_refused"]
+    assert [one["event"] for one in said if one["log_level"] == "warning"] == ["owed.poster_not_named"]
+
+    taken.add("season02-poster.jpg")
+    assert library.work().run()["posters_for_plex"] == 1
+    assert [one.name for one in folder.glob("season*")] == ["season02-poster.jpg"]
+
+    library.now += DAY
+    taken.add("season01-poster.jpg")
+    assert library.work().run()["posters_for_plex"] == 1
+    assert library.store.owed.rows() == []
+
+
 def test_the_whole_library_s_posters_are_looked_at_once_a_day(library: Library) -> None:
     """The look costs a listing a film: a poster that comes back is seen the day after, one just filed at once."""
     library.work().run()
@@ -496,7 +563,8 @@ def test_a_film_plex_never_takes_is_asked_less_and_less_and_a_poster_refused_is_
 
     monkeypatch.setattr("personalscraper.scraper.found_poster.place_image", full)
     assert "posters_for_plex" not in library.work().run()
-    assert (library.plex, library.row("movie:tmdb:1")) == ([], None)
+    assert library.plex == []
+    assert [(row.kind, row.next_try) for row in library.store.owed.rows()] == [("poster_refused", None)]
 
 
 def test_what_a_deleted_medium_was_owed_goes_with_it(library: Library) -> None:

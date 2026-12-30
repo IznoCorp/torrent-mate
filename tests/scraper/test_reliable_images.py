@@ -645,8 +645,12 @@ def test_an_episode_s_image_is_repaired(
         ("S00E03 - Le jour des parents", "Le Jour des parents", None),
         ("S00E06 - Bonus 5 saison 4 - Final", "Le Visiteur du Futur, le Film", "none"),
         ("S00E03 - Le jour des parents", None, "none"),
+        ("S00E01-E02 - Le jour des parents", "Le Jour des parents", None),
+        ("S00E03 - Le jour des parents part1", "Le Jour des parents", None),
+        ("S00E03 - Le jour des parents - pt2", "Le Jour des parents", None),
+        ("S00E03 - Message - Part 2", "Message : Part 2", None),
     ],
-    ids=["its own", "another special's number", "not listed"],
+    ids=["its own", "another special's number", "not listed", "a double one", "a part", "another part", "a title so"],
 )
 def test_a_special_s_image_is_asked_of_the_provider_that_numbers_it(
     tmp_path: Path,
@@ -681,6 +685,34 @@ def test_a_special_s_image_is_asked_of_the_provider_that_numbers_it(
     assert (said and said.params["cause"]) == cause
     held = image_state(show / "Saison 00" / f"{filed}-thumb.jpg")
     assert held is (ImageState.REAL if cause is None else ImageState.STAND_IN)
+
+
+@pytest.mark.parametrize(("listed", "cause"), [("Parents' Day", "failed"), ("Le jour des parents", None)])
+def test_a_special_whose_title_was_not_read_is_asked_again(
+    tmp_path: Path, test_config: Config, repairs: _Web, frames: list[Path], listed: str, cause: str | None
+) -> None:
+    """The French list did not answer, and « nobody has one » put the next try eight days away."""
+    show = tmp_path / "Show (2020)"
+    (show / "Saison 00").mkdir(parents=True)
+    (show / "Saison 00" / "S00E03 - Le jour des parents.mkv").write_bytes(b"video")
+    (show / "tvshow.nfo").write_text(
+        '<tvshow><title>Show</title><uniqueid type="tvdb" default="true">5</uniqueid></tvshow>', encoding="utf-8"
+    )
+    registry = MagicMock()
+    unread = EpisodeInfo(
+        season_number=0,
+        episode_number=3,
+        title=listed,
+        title_fallback=True,
+        title_unread=True,
+        still_url="https://t.test/s.jpg",
+    )
+    registry.get.return_value.get_series_episodes.return_value = SeasonDetails("tvdb", "5", 0, [unread])
+    repairs.answers["s.jpg"] = jpeg(size=(160, 90))
+
+    said = _again(show, MissingPart.EPISODE_IMAGE, config=test_config, registry=registry, season=0, episode=3)
+
+    assert (said and said.params["cause"]) == cause
 
 
 def test_a_part_that_is_no_image_is_refused(film: Path, test_config: Config) -> None:

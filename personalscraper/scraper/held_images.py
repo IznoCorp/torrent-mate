@@ -30,11 +30,12 @@ __all__ = [
     "images_of_season",
     "season_folders",
     "season_posters",
+    "without_part",
 ]
 
 _THUMB: Final = "-thumb"
 #: The part of an episode cut in several files, at the end of a file's name.
-_PART: Final = re.compile(r"[\s._-]+(?:part|pt|cd)\s?\d{1,2}$")
+_PART: Final = re.compile(r"[\s._-]+(?:part|pt|cd)\s?\d{1,2}$", re.IGNORECASE)
 #: Which image counts when several stand side by side.
 _BEST_FIRST: Final = (ImageState.REAL, ImageState.UNREAD, ImageState.STAND_IN, ImageState.BROKEN)
 
@@ -150,6 +151,18 @@ def images_of_season(entries: Iterable[Path]) -> dict[tuple[int, int, int], list
     return found
 
 
+def without_part(stem: str) -> str:
+    """Take off a file's name the part of an episode cut in several files.
+
+    Args:
+        stem: The name, without its extension.
+
+    Returns:
+        The rest: the name whole when it says no part.
+    """
+    return _PART.sub("", stem)
+
+
 def _episode_named(stem: str) -> str:
     """What the files of one episode share of their names.
 
@@ -159,7 +172,7 @@ def _episode_named(stem: str) -> str:
     Returns:
         It in one spelling, without the part of an episode cut in several files.
     """
-    return _PART.sub("", fold_text(stem))
+    return without_part(fold_text(stem))
 
 
 def episode_sheets(entries: Iterable[Path], video: str) -> list[Path]:

@@ -18,13 +18,15 @@ from typing import Any, Final
 from personalscraper.core.app_store import connect_for_write
 from personalscraper.logger import get_logger
 
-__all__ = ["POSTER_UNTOLD", "OwedKindId", "is_owed", "note_owed", "note_unread_titles"]
+__all__ = ["POSTER_REFUSED", "POSTER_UNTOLD", "OwedKindId", "is_owed", "note_owed", "note_unread_titles"]
 
 log = get_logger("owed")
 
 #: What a film is owed when its poster was written under a name Plex finds: that Plex be told. The film lacks nothing,
 #: so it is no kind of :class:`OwedKindId`, and no screen lists it.
 POSTER_UNTOLD: Final = "poster_untold"
+#: A medium whose disk refused such a poster: said once, and tried again at each look, until it is written.
+POSTER_REFUSED: Final = "poster_refused"
 
 
 class OwedKindId(StrEnum):

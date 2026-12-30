@@ -21,14 +21,14 @@ from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from typing import Final
 
-from personalscraper.core.artwork_naming import posters_plex_misses, season_posters_plex_misses
-from personalscraper.core.image_file import ImageState, place_image
+from personalscraper.core.artwork_naming import posters_plex_misses, season_of_poster, season_posters_plex_misses
+from personalscraper.core.image_file import ImageState, PlaceKept, place_image
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import PATTERNS, SEASON_DIR_RE, season_number_from_dir
 from personalscraper.nfo_utils import parse_title_year
 from personalscraper.scraper.held_images import best_of
 
-__all__ = ["give_found_poster", "give_found_season_posters", "misses_poster"]
+__all__ = ["give_found_poster", "give_found_season_posters", "misses_poster", "gave_season_poster"]
 
 log = get_logger("scraper.found_poster")
 
@@ -77,18 +77,28 @@ def give_found_season_posters(
 
     Raises:
         FolderBusy: ``holding`` could not take the folder: nothing was written.
-        PlaceKept: An image came meanwhile: it stays.
-        OSError: The folder could not be read, or the disk refused an image: those written before it stay.
+        PlaceKept: Images came meanwhile, which stay, and nothing was written.
+        OSError: The folder could not be read, or the disk refused every image: nothing was written.
     """
     if not _missed_seasons(show):
         return []
+    again: list[Path] = []
+    refused: OSError | PlaceKept | None = None
     with holding():
         # Read again: another work may have had the folder until now.
-        again = [
-            _written_again(posters, show / PATTERNS.format("season_poster", Season=season))
-            for season, posters in _missed_seasons(show).items()
-        ]
-    return [one for one in again if one is not None]
+        for season, posters in _missed_seasons(show).items():
+            try:
+                found = _written_again(posters, show / PATTERNS.format("season_poster", Season=season))
+            except (OSError, PlaceKept) as exc:
+                # The matter of one season: the others are written, and it is tried again at the next look, whose
+                # caller says it once nothing else is left to write.
+                log.info("season_poster_not_named", folder=show.name, season=season, error=str(exc))
+                refused = exc
+                continue
+            again += [found] if found is not None else []
+        if refused is not None and not again:
+            raise refused
+    return again
 
 
 def _written_again(posters: list[Path], found: Path) -> Path | None:
@@ -120,7 +130,8 @@ def _missed_seasons(show: Path) -> dict[int, list[Path]]:
         show: The show's folder.
 
     Returns:
-        Them, by season; a season the show has no folder of is not one.
+        Them, by season; a season the show has no folder of is not one, nor one whose posters show nothing: such a
+        poster is said missing, and asked for.
 
     Raises:
         OSError: A folder could not be listed.
@@ -133,16 +144,17 @@ def _missed_seasons(show: Path) -> dict[int, list[Path]]:
             continue
         files = sorted([*held, *folder.iterdir()])
         names = season_posters_plex_misses([one.name for one in files], season)
-        if posters := [one for one in files if one.name in names and one.is_file()]:
+        posters = [one for one in files if one.name in names and one.is_file()]
+        if posters and best_of(posters)[1] in _SHOWN:
             missed[season] = posters
     return missed
 
 
-def misses_poster(folder: Path) -> bool:
-    """Whether a film holds posters, and Plex finds none of them.
+def gave_season_poster(show: Path) -> bool:
+    """Whether a season holds both a poster Plex does not read and the one written for it, or fetched since.
 
     Args:
-        folder: The film's folder.
+        show: The show's folder.
 
     Returns:
         It.
@@ -150,7 +162,29 @@ def misses_poster(folder: Path) -> bool:
     Raises:
         OSError: The folder could not be listed.
     """
-    return bool(_missed(folder))
+    names = [one.name for one in show.iterdir()]
+    for name in names:
+        season = season_of_poster(name)
+        if season is not None and season_posters_plex_misses([name], season):
+            if PATTERNS.format("season_poster", Season=season) in names:
+                return True
+    return False
+
+
+def misses_poster(folder: Path, *, show: bool = False) -> bool:
+    """Whether a film, or a season of a show, holds posters, and Plex finds none of them.
+
+    Args:
+        folder: The medium's folder.
+        show: Whether it is a show's.
+
+    Returns:
+        It.
+
+    Raises:
+        OSError: The folder could not be listed.
+    """
+    return bool(_missed_seasons(folder) if show else _missed(folder))
 
 
 def _missed(folder: Path) -> list[Path]:
