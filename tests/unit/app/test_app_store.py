@@ -224,3 +224,37 @@ def test_concurrent_queries_share_the_one_connection_safely(tmp_path: Path) -> N
     assert errors == []
     assert len(results) == threads_count * 20
     assert all(results)
+
+
+def test_the_store_closes_once_no_thread_reads_it_any_more(test_config: Config, tmp_path: Path) -> None:
+    """A read under way at a server's stop ends before its connection goes: closed under it, the process crashes."""
+    store = build_app_store(_config(test_config, tmp_path / "data"))
+    roles = store.roles
+    reading, go_on = threading.Event(), threading.Event()
+    failures: list[BaseException] = []
+
+    def read() -> None:
+        """Hold the connection, then use it once the store was asked to close."""
+        try:
+            with store.snapshot():
+                reading.set()
+                assert go_on.wait(10)
+                roles.role("nobody")
+                with pytest.raises(RuntimeError, match="closed"):
+                    _ = store.accounts
+        except BaseException as exc:  # noqa: BLE001 — told to the test's own thread
+            failures.append(exc)
+
+    reader, closer = threading.Thread(target=read, daemon=True), threading.Thread(target=store.close, daemon=True)
+    reader.start()
+    assert reading.wait(10)
+    closer.start()
+    closer.join(0.3)
+    waited = closer.is_alive()
+    go_on.set()
+    reader.join(10)
+    closer.join(10)
+
+    assert not reader.is_alive() and not closer.is_alive()
+    assert failures == []
+    assert waited
