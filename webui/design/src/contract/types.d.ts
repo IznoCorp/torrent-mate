@@ -3644,7 +3644,7 @@ export interface components {
         };
         /** @description one audio track of a video */
         AudioTrack: {
-            /** @description its language's ISO 639 code; null when the file names none */
+            /** @description its language's ISO 639 code, read from its title when its file leaves the language field out; null when neither names one */
             language: string | null;
             /** @description its codec (`DDP`, `DTS`…), the file's own id when it is unknown */
             codec: string | null;
@@ -3652,15 +3652,19 @@ export interface components {
             channels: number | null;
             /** @description whether it carries Dolby Atmos */
             atmos: boolean;
+            /** @description its file says it is the original version, and nothing says in which language: `language` is then null */
+            original: boolean;
         };
         /** @description one subtitle of a video */
         SubtitleTrack: {
-            /** @description its language's ISO 639 code; null when nothing names it */
+            /** @description its language's ISO 639 code, read from its title when its file leaves the language field out; null when nothing names it */
             language: string | null;
             /** @description whether it holds the forced lines only */
             forced: boolean;
             /** @description whether it is a file beside the video */
             external: boolean;
+            /** @description its file says it is in the original language, and nothing says which: `language` is then null */
+            original: boolean;
         };
         /** @description what a deletion of a held medium would remove, measured on its media folders (`readMediaFiles`) */
         MediaFiles: {

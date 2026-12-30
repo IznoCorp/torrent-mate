@@ -7,7 +7,7 @@ import { trackLines } from "./video-tracks";
 type Video = MediaFiles["videos"][number];
 type Tracks = NonNullable<Video["tracks"]>;
 
-const FRENCH = { language: "fr", codec: "DDP", channels: 6, atmos: true };
+const FRENCH = { language: "fr", codec: "DDP", channels: 6, atmos: true, original: false };
 const video = (tracks: Partial<Tracks> | null): Video => ({
   name: "x.mkv", sizeBytes: 1,
   tracks: tracks === null ? null : { resolution: "1080p", codec: "HEVC", audio: [FRENCH], subtitles: [], ...tracks },
@@ -21,10 +21,10 @@ beforeAll(() => i18next.changeLanguage("fr"));
 describe("what a medium's files hold", () => {
   it("says every track of a film, the subtitle beside it included", () => {
     expect(trackLines(files([video({
-      audio: [FRENCH, { language: "en", codec: "DTS", channels: 2, atmos: false }],
+      audio: [FRENCH, { language: "en", codec: "DTS", channels: 2, atmos: false, original: false }],
       subtitles: [
-        { language: "fr", forced: true, external: false }, { language: "en", forced: false, external: true },
-        { language: null, forced: false, external: false },
+        { language: "fr", forced: true, external: false, original: false }, { language: "en", forced: false, external: true, original: false },
+        { language: null, forced: false, external: false, original: false },
       ],
     })]), i18next.t)).toEqual({
       image: "1080p · HEVC",
@@ -33,9 +33,18 @@ describe("what a medium's files hold", () => {
     });
   });
 
+  it("says « version originale » of a track whose file says no more, never a language", () => {
+    const vo = { language: null, original: true };
+    expect(trackLines(files([video({
+      audio: [FRENCH, { ...FRENCH, ...vo }], subtitles: [{ ...vo, forced: true, external: false }],
+    })]), i18next.t)).toMatchObject({
+      audio: "français (DDP Atmos 5.1), version originale (DDP Atmos 5.1)", subtitles: "version originale (forcés)",
+    });
+  });
+
   it("says a show's facts once, and how many episodes hold those that are not all's", () => {
     const lines = trackLines(files([
-      video({ subtitles: [{ language: "fr", forced: false, external: true }] }), video({ resolution: "720p" }), video(null),
+      video({ subtitles: [{ language: "fr", forced: false, external: true, original: false }] }), video({ resolution: "720p" }), video(null),
     ]), i18next.t);
 
     expect(lines).toEqual({
@@ -62,7 +71,7 @@ describe("what a medium's files hold", () => {
   });
 
   it("says a subtitle file whose episode is not known, never that there is none", () => {
-    const stray = { language: "fr", forced: false, external: true };
+    const stray = { language: "fr", forced: false, external: true, original: false };
     expect(trackLines(files([video({}), video({})], { unplacedSubtitles: [stray, stray] }), i18next.t)?.subtitles)
       .toBe("français (fichier à part, épisode non reconnu)");
   });

@@ -485,7 +485,7 @@
       },
       "AudioTrackModel": {
         "additionalProperties": false,
-        "description": "The contract's ``AudioTrack``: one audio track of a video.\n\nAttributes:\n    language: Its language's code; ``None`` when the file names none.\n    codec: Its codec.\n    channels: How many channels it has.\n    atmos: Whether it carries Dolby Atmos.",
+        "description": "The contract's ``AudioTrack``: one audio track of a video.\n\nAttributes:\n    language: Its language's code; ``None`` when the file names none.\n    codec: Its codec.\n    channels: How many channels it has.\n    atmos: Whether it carries Dolby Atmos.\n    original: Whether its file says it is the original version without saying in which language.",
         "properties": {
           "atmos": {
             "title": "Atmos",
@@ -523,13 +523,18 @@
               }
             ],
             "title": "Language"
+          },
+          "original": {
+            "title": "Original",
+            "type": "boolean"
           }
         },
         "required": [
           "language",
           "codec",
           "channels",
-          "atmos"
+          "atmos",
+          "original"
         ],
         "title": "AudioTrackModel",
         "type": "object"
@@ -14420,7 +14425,7 @@
       },
       "SubtitleTrackModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SubtitleTrack``: one subtitle of a video.\n\nAttributes:\n    language: Its language's code; ``None`` when nothing names it.\n    forced: Whether it holds the forced lines only.\n    external: Whether it is a file beside the video.",
+        "description": "The contract's ``SubtitleTrack``: one subtitle of a video.\n\nAttributes:\n    language: Its language's code; ``None`` when nothing names it.\n    forced: Whether it holds the forced lines only.\n    external: Whether it is a file beside the video.\n    original: Whether its file says it is in the original language without saying which.",
         "properties": {
           "external": {
             "title": "External",
@@ -14440,12 +14445,17 @@
               }
             ],
             "title": "Language"
+          },
+          "original": {
+            "title": "Original",
+            "type": "boolean"
           }
         },
         "required": [
           "language",
           "forced",
-          "external"
+          "external",
+          "original"
         ],
         "title": "SubtitleTrackModel",
         "type": "object"

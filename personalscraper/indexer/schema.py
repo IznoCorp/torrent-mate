@@ -277,8 +277,10 @@ class MediaStreamRow:
             non-subtitle or pre-migration rows.
         format: Normalised subtitle format (``'srt'``, ``'pgs'``, ``'ass'``,
             ``'dvd_subtitle'``, ...); ``None`` for non-subtitle or unknown.
-        title: The track's title as its container names it (``'French (France) AD'``);
-            read from the file only, never stored: ``None`` on a row read from the table.
+        title: The track's title as its container names it (``'French (France) AD'``); ``None`` when it has none.
+            Stored as ``''`` then: a ``NULL`` in the table is a title nobody looked for.
+        lang_ietf: The BCP 47 tag of a Matroska track whose ``lang`` its file leaves out (``'en-US'``); ``None``
+            when it has none, or ``lang`` is written.
     """
 
     id: int
@@ -298,6 +300,7 @@ class MediaStreamRow:
     forced: bool | None = None
     format: str | None = None
     title: str | None = None
+    lang_ietf: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

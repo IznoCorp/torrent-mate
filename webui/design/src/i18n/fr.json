@@ -1078,6 +1078,7 @@
         "audio": "Audio",
         "subtitles": "Sous-titres",
         "noLanguage": "langue non précisée",
+        "originalVersion": "version originale",
         "forced": "forcés",
         "external": "fichier à part",
         "noAudio": "aucun",

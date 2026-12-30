@@ -129,6 +129,8 @@ class IndexStream:
         forced: Whether a subtitle is flagged forced.
         duration_ms: Its duration in milliseconds, or ``None``.
         channels: An audio track's channels, or ``None``.
+        title: Its title, or ``None``. Shown, never compared: what chooses between two copies reads ``lang`` alone.
+        lang_ietf: Its newer language field where ``lang`` is left out, or ``None``. Shown likewise.
     """
 
     kind: str
@@ -140,6 +142,8 @@ class IndexStream:
     forced: bool
     duration_ms: int | None
     channels: int | None = None
+    title: str | None = None
+    lang_ietf: str | None = None
 
 
 @dataclass(frozen=True)
@@ -218,9 +222,10 @@ def item_copies(conn: sqlite3.Connection, item_id: int) -> list[IndexCopy]:
         disks[key] = (label, mount, bool(mounted))
         spellings.setdefault(key, {})[spelling] = None
         streams = tuple(
-            IndexStream(kind, codec, lang, width, height, bool(atmos), bool(forced), duration, channels)
-            for kind, codec, lang, width, height, atmos, forced, duration, channels in conn.execute(
-                "SELECT kind, codec, lang, width, height, is_atmos, forced, duration_ms, channels FROM media_stream"
+            IndexStream(kind, codec, lang, width, height, bool(atmos), bool(forced), duration, channels, title, ietf)
+            for kind, codec, lang, width, height, atmos, forced, duration, channels, title, ietf in conn.execute(
+                "SELECT kind, codec, lang, width, height, is_atmos, forced, duration_ms, channels, title, lang_ietf"
+                " FROM media_stream"
                 " WHERE file_id = ? ORDER BY idx",
                 (file_id,),
             )

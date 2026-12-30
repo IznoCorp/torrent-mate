@@ -265,7 +265,7 @@ plus one utility mode. The mode is chosen with `--mode` on the CLI.
 | ------------- | ------------------------------------------------------------------- | ------------------------------------------------ |
 | `quick`       | Only directories whose `dir_mtime_ns` changed since last walk.      | Cheapest; O(changed dirs).                      |
 | `incremental` | All directories; stat every file; no content hash.                  | Weekly maintenance; catches slow drift.          |
-| `enrich`      | Files never read or changed since, and videos with no track or no known codec. | Back-fill mediainfo + NFO + artwork after add.   |
+| `enrich`      | Files never read or changed since, videos with no track or no known codec, and Matroska files whose unnamed track's title was never looked for. | Back-fill mediainfo + NFO + artwork after add.   |
 | `full`        | Every file on every disk, regardless of cached mtimes.              | Cold rebuild; after disk replacement.            |
 | `verify`      | Re-stat every file; enqueue a repair on mismatch; no soft-delete. | On-demand quality gate (wraps `library-verify`). |
 
@@ -278,6 +278,12 @@ records it in `unread_video` and tries it again at the next passes, five times f
 `ENRICH_DUE_SQL`). The readers are handed an open file and never a path: libmediainfo spells a path in the process's locale, and
 under the C locale refuses every one that holds an accent. A file pays the read ceiling
 (`indexer.scan.read_rate_mb_per_sec`) for the bytes read of it, not for its size. `library-doctor` counts the videos with no track.
+
+A track's language is `media_stream.lang`: the field its container writes, `NULL` when it is left out (`en` too, for a Matroska
+file: a reader's default). What the file says of it elsewhere is kept beside it, in `lang_ietf` (Matroska's newer field, which
+mkvmerge writes alone for English) and `title` (`''` when the track has none, `NULL` when nobody looked for it). **Those two are
+shown and decide nothing**: the sheet and the figure of the files without French read `library_view.shown_language`, and what
+deletes, keeps, refuses or searches a file reads `lang` alone, for which such a track names no language.
 
 `--disk LABEL` narrows any mode to a single disk and forces `max_workers=1` to
 prevent accidental parallel I/O on the USB hub.

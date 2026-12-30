@@ -9,7 +9,7 @@ faster.
 Currently supported:
 
 - **Matroska / WebM** (``.mkv`` / ``.webm``) via the :mod:`enzyme` library.
-  Reads codec, language, title, channels, dimensions, and the default / forced
+  Reads codec, language (its older field, or its newer one), title, channels, dimensions, and the default / forced
   flags from the EBML header.
 
 Deliberately not supported:
@@ -33,9 +33,11 @@ which covers the majority of a typical library.
 
 from __future__ import annotations
 
+from functools import cache
 from pathlib import Path
 from typing import Final
 
+from personalscraper.core.languages import language_code
 from personalscraper.core.video_codecs import written_codec
 from personalscraper.indexer._throttle import ThrottledReader
 from personalscraper.indexer.schema import MediaStreamRow
@@ -45,10 +47,12 @@ log = get_logger("indexer.fastpath")
 
 try:
     from enzyme import MKV
+    from enzyme.parsers import ebml
 
     _ENZYME_AVAILABLE = True
 except ImportError:  # pragma: no cover — runtime guard
     MKV = None
+    ebml = None
     _ENZYME_AVAILABLE = False
 
 
@@ -80,6 +84,10 @@ _ATMOS_CAPABLE_AUDIO_CODECS = frozenset(
 #: The name Matroska gives a video taken from an AVI: the wrapper's, the codec being the FourCC inside, which
 #: enzyme does not read. MediaInfo says both (« V_MS/VFW/FOURCC / XVID »).
 WRAPPED_VIDEO_CODEC: Final = "V_MS/VFW/FOURCC"
+
+#: Matroska's newer language field, a BCP 47 tag: enzyme's element list is older than it.
+_LANGUAGE_IETF: Final = "LanguageIETF"
+_LANGUAGE_IETF_ID: Final = 0x22B59D
 
 _HDR_RESOLUTION_THRESHOLD = 2160  # 4 K and above
 _ATMOS_CHANNEL_THRESHOLD = 8
@@ -144,6 +152,46 @@ def needs_pymediainfo_fallback(rows: list[MediaStreamRow]) -> bool:
     return False
 
 
+@cache
+def _specs_with_ietf() -> dict[int, tuple[int, str, int]]:
+    """Give enzyme's elements, and the one it does not know: ``LanguageIETF``.
+
+    Returns:
+        ``{element id: (its type, its name, its level)}``.
+    """
+    return {**ebml.get_matroska_specs(), _LANGUAGE_IETF_ID: (ebml.STRING, _LANGUAGE_IETF, 3)}
+
+
+def _ietf_languages(fh: ThrottledReader) -> dict[int, str]:
+    """Read the newer language field of a Matroska file's tracks.
+
+    mkvmerge leaves the former one out when it is English and writes this one alone: a track of such a file does name
+    its language, and enzyme does not see it.
+
+    Args:
+        fh: The file, open.
+
+    Returns:
+        ``{track number: BCP 47 tag}`` for the tracks that hold one.
+    """
+    specs, skipped = _specs_with_ietf(), ["Void", "CRC-32"]
+    fh.seek(0)
+    segment = ebml.parse(fh, specs, ignore_element_names=["EBML"], max_level=0)[0]
+    fh.seek(segment.position)
+    seek_head = ebml.parse_element(fh, specs)
+    seek_head.load(fh, specs, ignore_element_names=skipped)
+    found: dict[int, str] = {}
+    for seek in seek_head:
+        if specs[ebml.read_element_id(seek["SeekID"].data)][1] != "Tracks":
+            continue
+        fh.seek(seek["SeekPosition"].data + segment.position)
+        for track in ebml.parse_element(fh, specs, True, ignore_element_names=skipped):
+            tag = track.get(_LANGUAGE_IETF)
+            if tag:
+                found[track.get("TrackNumber")] = tag
+    return found
+
+
 def extract_via_enzyme(path: Path) -> list[MediaStreamRow] | None:
     """Extract per-stream metadata from a Matroska / WebM container.
 
@@ -180,6 +228,9 @@ def extract_via_enzyme(path: Path) -> list[MediaStreamRow] | None:
     try:
         with ThrottledReader(path) as fh:
             mkv = MKV(fh)
+            spoken = [*(mkv.audio_tracks or []), *(mkv.subtitle_tracks or [])]
+            unnamed = {track.number for track in spoken if language_code(track.language) is None}
+            ietf = {number: tag for number, tag in _ietf_languages(fh).items() if number in unnamed} if unnamed else {}
     except Exception as exc:  # noqa: BLE001 — enzyme raises a wide range of parse errors
         log.debug("indexer.fastpath.enzyme_failed", path=str(path), error=str(exc), error_type=type(exc).__name__)
         return None
@@ -235,6 +286,7 @@ def extract_via_enzyme(path: Path) -> list[MediaStreamRow] | None:
                 forced=None,
                 format=None,
                 title=getattr(track, "name", None) or None,
+                lang_ietf=ietf.get(track.number),
             )
         )
         audio_idx += 1
@@ -259,6 +311,7 @@ def extract_via_enzyme(path: Path) -> list[MediaStreamRow] | None:
                 forced=bool(getattr(track, "forced", False)),
                 format=_normalise_subtitle_codec(track.codec_id),
                 title=getattr(track, "name", None) or None,
+                lang_ietf=ietf.get(track.number),
             )
         )
         subtitle_idx += 1
@@ -311,6 +364,7 @@ def merge_hdr_atmos(
                 forced=row.forced if row.forced is not None else rich.forced,
                 format=row.format if row.format is not None else rich.format,
                 title=row.title or rich.title,
+                lang_ietf=row.lang_ietf,
             )
         )
     return merged

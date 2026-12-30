@@ -331,6 +331,10 @@ locale, and D1's preflight counts the videos without a track. Measured on a copy
 0.2 s a file, about 13 minutes for the whole; each file's tracks were those `ffprobe` reads. A video that still gives none is tried
 again by the next passes, five times in all; `library-doctor` names it with its cause.
 
+The same pass reads once more the Matroska files one of whose tracks names no language, for the title of that track (migration 022): on a
+copy of that index, 8,945 files on both disks in 354 s, 0.04 s a file, no other fact of them changed. Without the pass, the
+supervisor reads them by itself, 30 s an hour.
+
 It is needed once, on production, after v1 runs there: the previous version's index linked those shows at the show level, and a
 scan keeps a file's link. Its place in the day is step D7 ([The day](#the-day)).
 

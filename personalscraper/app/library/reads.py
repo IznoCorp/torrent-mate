@@ -21,7 +21,7 @@ from types import MappingProxyType
 from typing import Final, Literal
 
 from personalscraper.acquire.catalogue import CatalogueEpisode
-from personalscraper.acquire.follow_posters import FollowPosters, poster_for
+from personalscraper.acquire.follow_posters import FollowPosters, OriginalLanguages, original_language_for, poster_for
 from personalscraper.acquire.library_synopses import Synopses, SynopsesReader, no_synopses, synopsis_for
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
@@ -277,6 +277,7 @@ class LibraryReads:
         clock: Callable[[], float] = time.time,
         language_posters: Callable[[], FollowPosters] = dict,
         language_synopses: SynopsesReader = no_synopses,
+        original_languages: Callable[[], OriginalLanguages] = dict,
         disks: Mapping[str, Path] = MappingProxyType({}),
         mounted: Callable[[Path], bool] = is_mounted,
     ) -> None:
@@ -291,12 +292,15 @@ class LibraryReads:
                 listing; none by default.
             language_synopses: Reads the synopses held in the metadata language for a listing's rows; none by
                 default.
+            original_languages: Reads the original languages the follows hold, for the tracks that say « VO »; none
+                by default.
             disks: Where each configured disk is, by its id.
             mounted: Whether a disk is there.
         """
         self._disks = disks
         self._mounted = mounted
         self._language_synopses = language_synopses
+        self._original_languages = original_languages
         self._language_posters = language_posters
         self._index = index
         self._view = view
@@ -572,7 +576,7 @@ class LibraryReads:
                     params={"provider": provider.value, "providerId": provider_id},
                 )
             mounted = {row.item_id: reader.mounted_media_folders(row.item_id) for row in live}
-            copies = [(row.kind, copy) for row in live for copy in reader.item_copies(row.item_id)]
+            copies = [(row, copy) for row in live for copy in reader.item_copies(row.item_id)]
         # One directory once, whichever spelling reached it (NFC / NFD are one folder on APFS).
         found: dict[tuple[int, int], Path] = {}
         read_at: dict[tuple[str | None, str], Path] = {}
@@ -594,11 +598,15 @@ class LibraryReads:
         tracks: dict[Path, dict[str, VideoTracks]] = {}
         unplaced: dict[Path, tuple[SubtitleTrack, ...]] = {}
         no_episode: list[str] = []
-        for kind, copy in copies:
+        languages = self._original_languages()
+        for row, copy in copies:
+            kind = row.kind
             directory = next((read_at[at] for one in copy.spellings if (at := (copy.mount_path, one)) in read_at), None)
             content = read_folder(directory) if directory is not None else None
             if directory is not None and content is not None:
-                tracks.setdefault(directory, {}).update(tracks_of(copy, content, kind))
+                tracks.setdefault(directory, {}).update(
+                    tracks_of(copy, content, kind, original_language_for(languages, kind, row.ids))
+                )
                 unplaced[directory] = unplaced_subtitles(content, kind)
                 no_episode += [
                     PurePosixPath(one.name).name
