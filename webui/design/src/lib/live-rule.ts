@@ -52,6 +52,8 @@ export type LiveRule = {
    * the smallest payload the predicate accepts.
    */
   sample?: Record<string, string>;
+  /** The least time between two reads of each of these keys, the last event always read; none by default. */
+  everyMs?: number;
   /** Why these events refresh these keys, in one line, for the next reader. */
   because: string;
 };
