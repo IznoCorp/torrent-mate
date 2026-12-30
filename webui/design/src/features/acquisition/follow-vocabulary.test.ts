@@ -13,6 +13,8 @@ import {
   STATUS_TONE,
   URGENCY,
   cadenceSentence,
+  askSentence,
+  followFigures,
   followFraction,
   followGroups,
   followYear,
@@ -164,5 +166,18 @@ describe("the day of the next episode", () => {
     expect(nextEpisodeDay(series("up_to_date", { nextAirDate: null }))).toBeNull();
     expect(nextEpisodeDay(series("announced", { nextAirDate: "2027-01-03" }))).toBeNull();
     expect(nextEpisodeDay({ ...film("pending"), nextAirDate: "2027-01-03" })).toBeNull();
+  });
+});
+
+describe("what is on its way, beside what is held", () => {
+  it("stands beside the fraction, which stays what is held", () => {
+    expect(followFigures(series("acquiring", { owned: 36, aired: 46, onItsWay: 10 }))).toBe("36/46 · 10 en cours");
+    expect(followFigures(series("up_to_date", { owned: 46, aired: 46 }))).toBe("46/46");
+  });
+
+  it("says no search awaited while the follow's own pass searches", () => {
+    const asked = { ...series("verifying"), askCounts: { notSearched: 5 }, nextSearchAt: null } as never;
+
+    expect(askSentence(asked, "2026-12-31T02:40:00Z")).toBeNull();
   });
 });

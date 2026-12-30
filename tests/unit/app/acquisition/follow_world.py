@@ -35,6 +35,7 @@ from personalscraper.app.supervisor.model import JobKind, RunKind, Settlement
 from personalscraper.app.supervisor.requesters import AcquireRequesters
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.tunnels.film_ending import FilmJourneys
+from personalscraper.app.tunnels.on_its_way import OnItsWay
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
@@ -341,6 +342,7 @@ class FollowWorld:
             search_fire=lambda due: self.search_fire(due),
             held_films=self.held_films,
             journeys=FilmJourneys(tmp_path / "app.db"),
+            on_its_way=OnItsWay(app_db=tmp_path / "app.db", acquire_db=self.acquire_db).read,
             read_show=lambda ref, title, today: self.read_show(ref, title, today),
         )
         self.seasons = SeasonAsk(
@@ -355,7 +357,11 @@ class FollowWorld:
             today=lambda: TODAY,
         )
         self.completeness = FollowCompleteness(
-            open_store=self.open_store, open_ownership=lambda: self.ownership, owner=lambda: OWNER, today=lambda: TODAY
+            open_store=self.open_store,
+            open_ownership=lambda: self.ownership,
+            owner=lambda: OWNER,
+            today=lambda: TODAY,
+            on_its_way=OnItsWay(app_db=tmp_path / "app.db", acquire_db=self.acquire_db).read,
         )
 
     def delete_account(self, account: AccountId) -> None:

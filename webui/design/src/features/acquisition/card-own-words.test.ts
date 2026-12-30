@@ -29,7 +29,15 @@ function card(more: Partial<QueueCard>): MediumCard {
 }
 
 describe("the card of a folder several journeys share", () => {
-  it("names everything the folder holds, not this journey's episode", () => {
+  it("names its own season, never its neighbour's in the same folder", () => {
+    const said = words(mediumCardMarkup(card({
+      title: "Silo", season: 5, episode: null, folderHolds: ["S04E01", "S05E01"], secondaryLine: undefined })));
+
+    expect(said).toContain("S05");
+    expect(said).not.toContain("S04");
+  });
+
+  it("names everything the folder holds where the card has no season of its own", () => {
     const said = words(mediumCardMarkup(card({ title: "Silo", folderHolds: ["S01E01", "S01E02"], secondaryLine: undefined })));
 
     expect(said).toContain("S01E01, S01E02");

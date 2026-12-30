@@ -124,6 +124,7 @@ from personalscraper.app.acquisition.states import (
 from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.library.one_title import NO_LIBRARY_TITLES, OneTitle, TitleBook
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RequestState, RunTrigger
+from personalscraper.app.tunnels.on_its_way import NOTHING_COMING, Coming
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -215,7 +216,8 @@ _KEPT_OUTCOMES = frozenset({"available", "grabbed"})
 _RELEASE_KEPT = frozenset({"available", "grabbed", "fallback_episodes"})
 
 #: The episode states the card counts as « in motion » (an absorbed episode's season carries it).
-_ACQUIRING = frozenset({"acquiring", "absorbed"})
+_ACQUIRING_STATUS = "acquiring"
+_ACQUIRING = frozenset({_ACQUIRING_STATUS, "absorbed"})
 
 
 @dataclass(frozen=True)
@@ -350,6 +352,7 @@ class FollowView:
             (row 857); ``None`` when no waiting row's search concluded with a stored refusal.
         aired: Aired episodes known, shows only (``None`` for a film or with no cached catalogue).
         owned: Aired episodes the library holds, shows only (``None`` likewise).
+        on_its_way: Aired episodes not held that a release taken or a journey brings.
         ids: The medium's provider ids.
         poster: The poster's address, ``None`` when none is known.
         requesters: Who asked for it, the owner for a follow written before requesters existed.
@@ -418,6 +421,7 @@ class FollowView:
     rule: RuleAsk | None = None
     profile_override: ProfileOverride = field(default_factory=ProfileOverride)
     refused_by_profile: int = 0
+    on_its_way: int = 0
 
 
 def _film_want(row: FollowedSeries, films: list[WantedItem]) -> WantedItem:
@@ -525,6 +529,24 @@ class NeverTakenReader(Protocol):
         ...
 
 
+def _under_a_prime(status: str, on_its_way: int) -> str:
+    """Say a follow while the pass asked for it waits or runs.
+
+    A pass takes its seasons one after the other, and lasts until the last is searched: « verifying » over a show
+    whose first seasons were downloading said that nothing had been found yet (preprod, 2026-12-30).
+
+    Args:
+        status: Its derived status.
+        on_its_way: How many of its episodes are on their way.
+
+    Returns:
+        ``acquiring`` once something comes, the pause of a paused follow, else ``verifying``.
+    """
+    if status == PAUSED_STATUS:
+        return status
+    return _ACQUIRING_STATUS if on_its_way > 0 or status == _ACQUIRING_STATUS else VERIFYING
+
+
 class FollowService:
     """The follows' use cases, for a signed-in actor."""
 
@@ -547,6 +569,7 @@ class FollowService:
         never_taken: NeverTakenReader | None = None,
         titles: OneTitle | None = None,
         journeys: FilmJourneys | None = None,
+        on_its_way: Callable[[], Coming] = lambda: NOTHING_COMING,
         read_show: Callable[[MediaRef, str, date], SeriesCatalog | None] | None = None,
         poster_of: PosterChoice | None = None,
     ) -> None:
@@ -576,6 +599,7 @@ class FollowService:
             titles: The titles the library says (row 811): a follow whose medium the library holds reads the
                 library's title. Without it every follow reads its own.
             journeys: What the journeys say of a film; without it no film reads filed since it was asked.
+            on_its_way: Reads what is on its way to the library; nothing is without it.
             read_show: Reads a show at its provider now, for the ask of one that is over and held whole; without it
                 no ask is refused for that.
             poster_of: Chooses a follow's poster as the scrape files it; ``None`` takes its provider's first.
@@ -583,6 +607,7 @@ class FollowService:
         self._read_show = read_show
         self._titles = titles
         self._journeys = journeys
+        self._on_its_way = on_its_way
         self._never_taken = never_taken
         self._cadence = cadence
         self._search_fire = search_fire
@@ -628,6 +653,7 @@ class FollowService:
         holds = account_rights(self._app_store)
         priming = self._priming()
         book = self._book()
+        coming = self._on_its_way()
         with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
             repository = FollowRepository(store)
             views: list[FollowView] = []
@@ -638,7 +664,9 @@ class FollowService:
                 whole = repository.row(FollowId(row.id))  # every column: the listing's read omits the year
                 if follow is None or whole is None or not follow.readable_by(actor, owner):
                     continue
-                views.append(self._view(store, ownership, follow, whole, actor, owner, holds, priming, book))
+                views.append(
+                    self._view(store, ownership, follow, whole, actor, owner, holds, priming, book, coming=coming)
+                )
         return views
 
     # ── writes ───────────────────────────────────────────────────────────
@@ -2012,6 +2040,7 @@ class FollowService:
             AppNotFound: ``acquisition.not_found`` when its row went meanwhile.
         """
         owner = self._owner()
+        coming = self._on_its_way()
         with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
             repository = FollowRepository(store)
             follow = repository.get_by_id(follow_id)
@@ -2029,6 +2058,7 @@ class FollowService:
                 self._priming(),
                 self._book(),
                 until,
+                coming,
             )
 
     def _book(self) -> TitleBook:
@@ -2084,6 +2114,7 @@ class FollowService:
         priming: set[int],
         book: TitleBook = NO_LIBRARY_TITLES,
         until: float | None = None,
+        coming: Coming = NOTHING_COMING,
     ) -> FollowView:
         """Build a follow's answer from its row, its rows in the queue, the library and its requesters.
 
@@ -2098,6 +2129,7 @@ class FollowService:
             priming: The follows a prime is queued or running for.
             book: The titles the library says: a medium it holds is said with its title (row 811).
             until: How long the follow's creation waits for its poster, on the monotonic clock.
+            coming: What is on its way to the library.
 
         Returns:
             The answer.
@@ -2107,7 +2139,7 @@ class FollowService:
         in_force: InForce = follow.in_force(holds)
         card = self._card(store, row, until)
         awaited = self._awaited(row, card)
-        status, aired, owned, next_air = self._status(store, ownership, row, card, awaited)
+        status, aired, owned, on_its_way, next_air = self._status(store, ownership, row, card, awaited, coming)
         asks = self._ask_counts(store, row)
         # « À JOUR » IS NEVER SAID BESIDE AN ASK THAT WAITS (row 895): the catalogue's aired episodes are all held,
         # and a row of the follow still waits on a search (a season asked, an episode the catalogue does not
@@ -2132,7 +2164,7 @@ class FollowService:
             year=book.year(row.media_ref, row.kind, row.year),
             # A paused follow reads paused whatever is queued (row 894): no pass takes its rows, so a
             # prime still queued for it verifies nothing, and « Vérification en cours » would hide the pause.
-            status=VERIFYING if follow.id in priming and status != PAUSED_STATUS else status,
+            status=_under_a_prime(status, on_its_way) if follow.id in priming else status,
             show_status=card.series_status if card is not None and row.kind == "show" else None,
             added_at=added_at,
             next_air_date=next_air,
@@ -2146,6 +2178,7 @@ class FollowService:
             search_refusals=self._search_refusals(store, row),
             aired=aired,
             owned=owned,
+            on_its_way=on_its_way,
             ids=row.media_ref,
             poster=book.poster(row.media_ref, row.kind) or (card.poster_url if card is not None else None),
             requesters=tuple(self._ref(one.account_id) for one in requesters),
@@ -2608,7 +2641,8 @@ class FollowService:
         row: FollowedSeries,
         card: FollowCard | None,
         awaited: Awaited | None = None,
-    ) -> tuple[str, int | None, int | None, str | None]:
+        coming: Coming = NOTHING_COMING,
+    ) -> tuple[str, int | None, int | None, int, str | None]:
         """Derive a follow's card status from the single derivation, with its show counts.
 
         Args:
@@ -2617,9 +2651,10 @@ class FollowService:
             row: The follow's row.
             card: Its card facts (the show's production status).
             awaited: A film that is not out yet (row 813); ``None`` otherwise.
+            coming: What is on its way to the library.
 
         Returns:
-            ``(status, aired, owned, next air date)``; the counts and the date ``None`` for a film.
+            ``(status, aired, owned, on its way, next air date)``; aired, owned and the date ``None`` for a film.
         """
         today = self._today()
         if row.kind == "movie":
@@ -2638,9 +2673,10 @@ class FollowService:
                 ),
                 None,
                 None,
+                0,
                 None,
             )
-        episodes, _, _ = episode_states(store, ownership, row, today)
+        episodes, _, _ = episode_states(store, ownership, row, today, coming=coming)
         states = [one.state for one in episodes if one.state != "announced"]
         # AN EPISODE SET ASIDE BY HAND IS NOT AWAITED: it keeps the show neither « à récupérer » nor « non
         # vérifié ». One still in motion (its download in flight) counts until it lands.
@@ -2665,4 +2701,10 @@ class FollowService:
                 store.aired.undated_seasons(row.id), (one.season for one in episodes if one.state != "announced")
             ),
         )
-        return status, aired, states.count("in_library") if states else None, ahead[0] if ahead else None
+        return (
+            status,
+            aired,
+            states.count("in_library") if states else None,
+            sum(1 for one in episodes if one.on_its_way),
+            ahead[0] if ahead else None,
+        )

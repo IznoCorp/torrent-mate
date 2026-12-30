@@ -84,23 +84,32 @@ export function createQueryClient(): QueryClient {
 }
 
 /**
- * Reads again, once it lands, a first read that something invalidated on its way.
+ * Reads again, once it lands, a read that something invalidated on its way.
  *
  * THE CACHE JOINS AN INVALIDATION TO A FIRST READ ALREADY OUT, and then holds what the server answered BEFORE the
  * change as though it were after it: a show followed as the page loaded stayed « not followed » on its sheet until
- * the page was loaded again (dev, 2026-12-29). A read that already holds data is started again by the cache itself.
+ * the page was loaded again (dev, 2026-12-29). A read that already holds data is started again by the cache itself where
+ * a screen draws it; one nothing observes (a panel's) is joined too.
  *
  * @param client The client.
  */
 function readAgainWhatMovedMeanwhile(client: QueryClient): void {
   const outdated = new Set<string>();
+  // READ FROM THE ASK, not from the cache's event: a read already marked is not marked again, so an invalidation landing
+  // while a stale read is asked for says nothing there.
+  const invalidate = client.invalidateQueries.bind(client);
+  client.invalidateQueries = ((...[filters, options]: Parameters<typeof invalidate>) => {
+    for (const query of client.getQueryCache().findAll(filters)) {
+      if (query.state.fetchStatus !== "idle" && (query.state.data === undefined || !query.isActive()))
+        outdated.add(query.queryHash);
+    }
+    return invalidate(filters, options);
+  }) as typeof client.invalidateQueries;
   client.getQueryCache().subscribe((event) => {
     const { query } = event;
     if (event.type === "removed") return void outdated.delete(query.queryHash);
     if (event.type !== "updated") return;
-    if (event.action.type === "invalidate" && query.state.fetchStatus !== "idle" && query.state.data === undefined) {
-      outdated.add(query.queryHash);
-    } else if (event.action.type === "success" && !event.action.manual && outdated.delete(query.queryHash)) {
+    if (event.action.type === "success" && !event.action.manual && outdated.delete(query.queryHash)) {
       void client.invalidateQueries({ queryKey: query.queryKey, exact: true });
     } else if (event.action.type === "error") outdated.delete(query.queryHash);
   });
