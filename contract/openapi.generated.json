@@ -17651,7 +17651,7 @@
     },
     "/acquisition/followed/{followedId}": {
       "delete": {
-        "description": "Stop following: the caller leaves the follow, which ends with its last requester.\n\nArgs:\n    followed_id: The medium's key.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    request_only: Whether the caller drops a one-off request, which never ends a follow.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.\n    AppConflict: ``acquisition.now_followed`` when a request is dropped where a follow stands.",
+        "description": "Stop following: the caller leaves the follow, which ends with its last requester.\n\nArgs:\n    followed_id: The medium's key.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    request_only: Whether the caller drops a one-off request, which never ends a follow.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow the caller may see holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.\n    AppConflict: ``acquisition.now_followed`` when a request is dropped where a follow stands.",
         "operationId": "deleteFollow",
         "parameters": [
           {
@@ -17791,7 +17791,7 @@
         "summary": "Delete Follow"
       },
       "patch": {
-        "description": "Pause or resume a follow.\n\nArgs:\n    followed_id: The medium's key.\n    body: The status: ``disabled`` pauses, any other resumes.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow holds the key.\n    AppForbidden: ``acquisition.follow_shared`` on a follow others asked for too,\n        ``acquisition.not_requester`` on one the caller did not ask for.",
+        "description": "Pause or resume a follow.\n\nArgs:\n    followed_id: The medium's key.\n    body: The status: ``disabled`` pauses, any other resumes.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow the caller may see holds the key.\n    AppForbidden: ``acquisition.follow_shared`` on a follow others asked for too,\n        ``acquisition.not_requester`` on one the caller did not ask for.",
         "operationId": "updateFollow",
         "parameters": [
           {
@@ -18026,7 +18026,7 @@
     },
     "/acquisition/followed/{followedId}/grab": {
       "post": {
-        "description": "Ask a grab of one acquisition, of a chosen release or of what the last search marked takeable.\n\nArgs:\n    followed_id: The medium's key.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    body: The chosen release's handle, or nothing.\n\nReturns:\n    The queued request's uid.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` or ``releaseId``.\n    AppNotFound: ``acquisition.not_found`` when nothing stands under the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.\n    AppConflict: ``acquisition.release_unavailable`` when the picked release's row cannot take it.",
+        "description": "Ask a grab of one acquisition, of a chosen release or of what the last search marked takeable.\n\nArgs:\n    followed_id: The medium's key.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    body: The chosen release's handle, or nothing.\n\nReturns:\n    The queued request's uid.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` or ``releaseId``.\n    AppNotFound: ``acquisition.not_found`` when nothing the caller may see stands under the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.\n    AppConflict: ``acquisition.release_unavailable`` when the picked release's row cannot take it;\n        ``acquisition.release_chosen`` when a release was picked for it an instant before.",
         "operationId": "grabForFollow",
         "parameters": [
           {
@@ -18166,7 +18166,7 @@
     },
     "/acquisition/followed/{followedId}/pause": {
       "put": {
-        "description": "Set the caller's pause on one acquisition.\n\nArgs:\n    followed_id: The medium's key.\n    body: Whether the caller pauses its own ask.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow, its pause recomputed.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.",
+        "description": "Set the caller's pause on one acquisition.\n\nArgs:\n    followed_id: The medium's key.\n    body: Whether the caller pauses its own ask.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow, its pause recomputed.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow the caller may see holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.",
         "operationId": "setAcquisitionPause",
         "parameters": [
           {
@@ -18299,7 +18299,7 @@
     },
     "/acquisition/followed/{followedId}/profile": {
       "put": {
-        "description": "Write what one acquisition changes in the quality profile, never the profile itself, in one write.\n\nArgs:\n    followed_id: The medium's key.\n    body: The parts written: the caller's floor, the VOSTFR exception, the whole override. One left out\n        is left as it is.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller neither asked for it nor pilots every one,\n        or sends a floor for an acquisition it did not ask for.",
+        "description": "Write what one acquisition changes in the quality profile, never the profile itself, in one write.\n\nArgs:\n    followed_id: The medium's key.\n    body: The parts written: the caller's floor, the VOSTFR exception, the whole override. One left out\n        is left as it is.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow the caller may see holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller neither asked for it nor pilots every one,\n        or sends a floor for an acquisition it did not ask for.",
         "operationId": "setAcquisitionProfile",
         "parameters": [
           {
@@ -18555,7 +18555,7 @@
     },
     "/acquisition/followed/{followedId}/search": {
       "post": {
-        "description": "Ask a search of one acquisition, queued like a grab.\n\nArgs:\n    followed_id: The medium's key.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    \u00ab En file \u00bb, with the queued request's uid.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when nothing stands under the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.",
+        "description": "Ask a search of one acquisition, queued like a grab.\n\nArgs:\n    followed_id: The medium's key.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    \u00ab En file \u00bb, with the queued request's uid.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when nothing the caller may see stands under the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.",
         "operationId": "searchForFollow",
         "parameters": [
           {
@@ -18678,7 +18678,7 @@
     },
     "/acquisition/followed/{followedId}/seasons/{season}/set-aside": {
       "delete": {
-        "description": "Wait again for everything set aside in one season of a followed show.\n\nArgs:\n    followed_id: The show's key.\n    season: The season's number.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as the actor reads it.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key, ``kind`` for a film.\n    AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.",
+        "description": "Wait again for everything set aside in one season of a followed show.\n\nArgs:\n    followed_id: The show's key.\n    season: The season's number.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as the actor reads it.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key, ``kind`` for a film.\n    AppNotFound: ``acquisition.not_found`` when no standing follow the actor may see holds\n        the key.\n    AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.",
         "operationId": "resumeSeason",
         "parameters": [
           {
@@ -18811,7 +18811,7 @@
         "summary": "Resume Season"
       },
       "post": {
-        "description": "Stop waiting for one episode, or one whole season, of a followed show.\n\nArgs:\n    followed_id: The show's key.\n    season: The season's number.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    body: The episode; absent, or its ``episode`` ``null``, sets the whole season aside.\n\nReturns:\n    The follow as the actor reads it.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key, ``kind`` for a film.\n    AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.",
+        "description": "Stop waiting for one episode, or one whole season, of a followed show.\n\nArgs:\n    followed_id: The show's key.\n    season: The season's number.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    body: The episode; absent, or its ``episode`` ``null``, sets the whole season aside.\n\nReturns:\n    The follow as the actor reads it.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key, ``kind`` for a film.\n    AppNotFound: ``acquisition.not_found`` when no standing follow the actor may see holds\n        the key.\n    AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.",
         "operationId": "setEpisodeAside",
         "parameters": [
           {
@@ -18963,7 +18963,7 @@
     },
     "/acquisition/follows/{followedId}/seasons/{season}/grab": {
       "post": {
-        "description": "Take one season of a medium: of its follow, or as a one-off request when nobody follows it.\n\nArgs:\n    followed_id: The medium's key.\n    season: The season, from 1.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    response: The response, whose status says whether the season was already being recovered.\n\nReturns:\n    201 the season taken, or 200 ``reused``.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` or ``season``.\n    AppNotFound: ``acquisition.not_found`` when no follow, request or owned show answers the key.\n    AppForbidden: ``acquisition.not_requester`` on a follow that is not the caller's.\n    AppConflict: ``follow.ambiguous`` when two rows hold the key; ``acquisition.season_unknown``\n        on a one-off request of a show whose episode list is not known yet.",
+        "description": "Take one season of a medium: of its follow, or as a one-off request when nobody follows it.\n\nArgs:\n    followed_id: The medium's key.\n    season: The season, from 1.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    response: The response, whose status says whether the season was already being recovered.\n\nReturns:\n    201 the season taken, or 200 ``reused``.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` or ``season``.\n    AppNotFound: ``acquisition.not_found`` when no follow the caller may see, request or owned show answers\n        the key.\n    AppForbidden: ``acquisition.not_requester`` on a follow that is not the caller's.\n    AppConflict: ``follow.ambiguous`` when two rows hold the key; ``acquisition.season_unknown``\n        on a one-off request of a show whose episode list is not known yet.",
         "operationId": "grabSeasonForFollow",
         "parameters": [
           {
@@ -20600,7 +20600,7 @@
     },
     "/acquisition/requesters/reassign": {
       "post": {
-        "description": "Move one requester of an acquisition to another account.\n\nArgs:\n    body: What the key names, the key, the requester moved off and the account moved on.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acquisition's requesters after the move.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``acquisition`` for a malformed key.\n    AppNotFound: ``account.unknown`` when the target is no account of the roster,\n        ``acquisition.not_found`` when no such subject holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the source did not ask for it.",
+        "description": "Move one requester of an acquisition to another account.\n\nArgs:\n    body: What the key names, the key, the requester moved off and the account moved on.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acquisition's requesters after the move.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``acquisition`` for a malformed key.\n    AppNotFound: ``account.unknown`` when the target is no account of the roster,\n        ``acquisition.not_found`` when no such subject the caller may see holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the source did not ask for it.",
         "operationId": "reassignRequester",
         "parameters": [
           {
