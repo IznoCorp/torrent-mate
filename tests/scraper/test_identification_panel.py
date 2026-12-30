@@ -1,4 +1,4 @@
-"""What the pipeline makes of thirty-three public release names, from the raw name to the medium or the question.
+"""What the pipeline makes of thirty-five public release names, from the raw name to the medium or the question.
 
 ``tests/fixtures/scraper/identification_panel.json`` holds, for each name, whether it must be taken alone or asked,
 and the medium that stands first, with what TMDB and TVDB answered on 2026-12-30 (their first results, trimmed). A
@@ -147,6 +147,7 @@ _NAMESAKES = {
     "Breaking.Bad.S01E01",
     "House.of.Cards.S04E01",
     "Looney.Tunes.S01E01",
+    "Bluey.S03E50",
     "Brothers.S01E03",
     "Brothers.2026.S01E03",
     "Demain.a.la.Une.S01E01",
@@ -209,3 +210,24 @@ def test_the_scrape_step_reaches_the_same_answer(name: str, asked: bool, provide
 def test_the_folder_the_sorter_named_is_not_read_again(folder: str, expected: tuple[str, int | None]) -> None:
     """« Les 4400 », read a second time as a release name, became the season 44 of « Les »."""
     assert _parse_folder_name(folder) == expected
+
+
+def test_a_namesake_whose_catalogue_could_not_be_read_is_not_set_aside(monkeypatch: pytest.MonkeyPatch) -> None:
+    """« Bluey » S03 is the one of 2018, unless TVDB does not say what seasons the one of 1976 has."""
+    client = _Recorded()
+    read_series = client.get_series
+
+    def _broken(series_id: int) -> SimpleNamespace:
+        if series_id == 303603:
+            raise ConnectionError("no answer")
+        return read_series(series_id)
+
+    assert [c.provider_id for c in _certain(client)] == [353546]
+    monkeypatch.setattr(client, "get_series", _broken)
+    assert {c.provider_id for c in _certain(client)} == {303603, 353546}
+
+
+def _certain(client: Any) -> list[DecisionCandidate]:
+    """Give the shows TVDB leaves level for « Bluey » S03."""
+    _, candidates = _match_tv.match_tvshow_tvdb_detailed(client, "Bluey", None, local_seasons={3})
+    return [c for c in candidates if c.score >= 0.95]

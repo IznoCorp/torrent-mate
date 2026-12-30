@@ -273,7 +273,7 @@ def match_tvshow_tvdb_detailed(
 
     # Content-aware filter: when local_seasons known and multiple viable
     # candidates, reject those whose catalog doesn't cover the wanted seasons.
-    # Capped to the top 5 to avoid hammering TVDB on pathological searches.
+    # Capped to the top 5, beside the namesakes, to avoid hammering TVDB on pathological searches.
     # A candidate with a very high fuzzy score (>= SEASON_VETO_BYPASS) is
     # kept regardless — e.g. a parallel-numbering spin-off like "Top Chef:
     # Le Concours Parallèle" whose own catalog is S01..S04 but whose releases
@@ -282,9 +282,11 @@ def match_tvshow_tvdb_detailed(
     viable = [(s, m) for s, m in scored if s >= LOW_CONFIDENCE]
     if local_seasons and len(viable) >= 2:
         survivors: list[tuple[float, MatchResult]] = []
-        looked = viable[:5]
+        # Every namesake is looked at: one left out would be dropped without a word (« The Office » has fifteen).
+        looked = [one for i, one in enumerate(viable) if i < 5 or one[0] >= SEASON_VETO_BYPASS]
         # Namesakes: the bypass is for the only show of that title. Of several, those whose catalog has the
-        # season stand (« Archer » S10 is the one of 2009, not the one-season one of 1975).
+        # season stand (« Bluey » S03 is the one of 2018, not the one-season one of 1976). A catalogue that
+        # could not be read stands too, and a person is asked.
         certain = [cand.api_id for score, cand in looked if score >= SEASON_VETO_BYPASS]
         covering = {
             cand.api_id
@@ -528,7 +530,8 @@ def settle_namesakes(
         The show meant and no other candidate; ``match`` and ``candidates`` untouched when a person must say.
     """
     level = {c.provider_id: c for c in candidates if candidates[0].score - c.score < AMBIGUITY_DELTA}
-    if match.source != "tvdb" or not is_certain(match) or len(level) < 2:
+    if match.source != "tvdb" or not is_certain(match) or not 2 <= len(level) < 5:
+        # Five level: the list was cut there, and the namesakes left out of it cannot be judged.
         return match, candidates
     try:
         shows = [r for _, r in _tv_tmdb_candidates(tmdb_client.search_tv, without_qualifier(title), year)]
