@@ -249,7 +249,11 @@ class TestFindRarEntrypoints:
         assert names == ["release.rar"]
 
     def test_the_only_archive_of_a_release_is_taken_whatever_its_name(self, tmp_path: Path) -> None:
-        """A release packed in ``sample.rar`` alone, its volumes beside it, stopped its journey for ever."""
+        """A release packed in ``sample.rar`` alone, its volumes beside it, stopped its journey for ever.
+
+        Design: docs/reference/pipeline-internals.md#an-archive-named-as-a-sample
+        Contract: The only archive of a release is the release, whatever its name.
+        """
         rel = tmp_path / "Movie (2026)"
         _write(rel / "sample.rar", b"x")
         _write(rel / "sample.r00", b"x")
@@ -270,7 +274,11 @@ class TestFindRarEntrypoints:
         ],
     )
     def test_a_real_sample_stays_packed(self, tmp_path: Path, archive: str, beside: str) -> None:
-        """Beside a video or another archive, or in a sample's folder, the archive is the sample its name says."""
+        """Beside a video or another archive, or in a sample's folder, the archive is the sample its name says.
+
+        Design: docs/reference/pipeline-internals.md#an-archive-named-as-a-sample
+        Contract: A sample beside a video or in its own folder is never extracted.
+        """
         rel = tmp_path / "Movie (2026)"
         _write(rel / archive, b"x")
         _write(rel / beside, b"x")
