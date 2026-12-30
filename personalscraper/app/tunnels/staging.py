@@ -66,7 +66,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.read_model import ended_holds, media_id_for, staging_media_id
-from personalscraper.app.tunnels.real_audio import OwnVideos, drop_emptied, own_files, own_videos
+from personalscraper.app.tunnels.real_audio import drop_emptied, own_files
 from personalscraper.app.tunnels.service import JourneyRunning, MediumFiling, TunnelService, is_filing, runs
 from personalscraper.app.tunnels.staged_contents import (
     Confirmed,
@@ -81,6 +81,7 @@ from personalscraper.app.tunnels.staged_contents import (
     unclaimed,
     videos_in,
 )
+from personalscraper.app.tunnels.video_owners import surely_brought
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.staging import StagingDirConfig
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_within_sandbox
@@ -848,10 +849,11 @@ class StagedMedia:
         own = self._own(folder, mine)
         if own is None or confirmed.videos is None:
             raise StagedMediumChanged(f"{folder.name!r} cannot be read whole: whose its videos are is unknown")
-        self._refuse_changed(folder, self._sized(folder, own.sure), confirmed)
-        return own.sure
+        videos, _unsure = own
+        self._refuse_changed(folder, self._sized(folder, videos), confirmed)
+        return videos
 
-    def _own(self, folder: Path, mine: Tunnel) -> OwnVideos | None:
+    def _own(self, folder: Path, mine: Tunnel) -> tuple[tuple[Path, ...], tuple[Path, ...]] | None:
         """Tell a journey's videos in a folder others use.
 
         Args:
@@ -859,14 +861,19 @@ class StagedMedia:
             mine: The journey.
 
         Returns:
-            Them; ``None`` for a folder that is a link, or that cannot be read whole.
+            Those surely its own, then those nobody can say whose they are; ``None`` for a folder that is a link, or
+            that cannot be read whole.
         """
         if videos_in(folder) is None:
             return None
         try:
-            return own_videos(mine, folder, self._store.tunnels.on_staging_path(str(folder)))
+            found = surely_brought(folder, self._journeys_on(folder))
         except OSError:
             return None
+        return (
+            tuple(video for video, owner in found.items() if owner is not None and owner.id == mine.id),
+            tuple(sorted(video for video, owner in found.items() if owner is None)),
+        )
 
     @staticmethod
     def _sized(folder: Path, videos: Sequence[Path]) -> tuple[StagedVideo, ...]:
@@ -1720,14 +1727,14 @@ class StagedMedia:
             own = self._own(folder, mine)
             if own is None:
                 return Contents(title, Copies.UNKNOWN, None, staying=())
-            going = self._sized(folder, own.sure)
+            videos, unsure = own
+            going = self._sized(folder, videos)
             # NAMED TO WHO SEES THEM ALL: one of them may be another account's.
-            unsure = sorted((*own.doubtful, *own.orphans)) if self._sees_all(actor, folder) else []
             return Contents(
                 label_of(title, [one.name for one in going]),
                 self._copies_of(mine),
                 going,
-                staying=tuple(one.as_posix() for one in unsure),
+                staying=tuple(one.as_posix() for one in unsure) if self._sees_all(actor, folder) else (),
             )
         videos = videos_in(folder)
         names = [one.name for one in videos or ()]

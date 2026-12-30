@@ -19,7 +19,7 @@ from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_archive_filena
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import release_key
 
-__all__ = ["bringers", "placed_by", "videos_brought"]
+__all__ = ["bringers", "placed_by", "surely_brought", "videos_brought"]
 
 log = get_logger("app.tunnels.video_owners")
 
@@ -134,6 +134,56 @@ def _by_name(
 
     covering = tuple(one for one in asked if episodes & episodes_covered(one) and not left(one))
     return covering or tuple(one for one in asked if not episodes_covered(one) and not left(one))
+
+
+def surely_brought(folder: Path, journeys: Sequence[Tunnel]) -> dict[Path, Tunnel | None]:
+    """Name who surely brought each video of a staged folder: what may go when that journey's files are removed.
+
+    STRICTER THAN :func:`bringers`, which also gives a journey what no other can have brought: that is enough to read a
+    track, never to delete a file. Here the disk's identity says it, or the release's own folder, or, for a journey of
+    which no identity is kept, an episode that it alone covers.
+
+    Args:
+        folder: The medium's folder.
+        journeys: Those whose files may be in it.
+
+    Returns:
+        By video, its path below the folder: the journey, or ``None`` where there is any doubt.
+
+    Raises:
+        OSError: The folder cannot be listed whole.
+    """
+    from personalscraper.verify.unplaced import episodes_at  # noqa: PLC0415 — idem
+
+    covered = {one.id: episodes_covered(one) for one in journeys}
+
+    def surely(video: Path, maybe: tuple[Tunnel, ...]) -> bool:
+        """Whether the one journey that may have brought a video did.
+
+        Args:
+            video: The video, by path below the folder.
+            maybe: Those that may have.
+
+        Returns:
+            Whether it did.
+        """
+        if len(maybe) != 1:
+            return False
+        [mine] = maybe
+        if (_identity(folder / video) or "") in mine.brought_files:
+            return True
+        if release_key(mine.release_name or "") in {release_key(part) for part in video.parent.parts}:
+            return True
+        episodes = episodes_at(video)
+        others = [covered[one.id] for one in journeys if one.id != mine.id]
+        return (
+            not mine.brought_files
+            and bool(episodes)
+            and episodes <= covered[mine.id]
+            and all(theirs and not episodes & theirs for theirs in others)
+        )
+
+    return {video: maybe[0] if surely(video, maybe) else None for video, maybe in bringers(folder, journeys).items()}
 
 
 def placed_by(folder: Path, journeys: Sequence[Tunnel]) -> dict[tuple[int, int], Tunnel]:

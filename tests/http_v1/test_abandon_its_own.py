@@ -23,7 +23,9 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import folder_name
 from personalscraper.core.app_store import ensure_app_schema
 
-_CONTROL = frozenset({Right.PIPELINE_CONTROL, Right.ACQUISITION_SEE_OTHERS})
+_CONTROL = frozenset(
+    {Right.PIPELINE_CONTROL, Right.ACQUISITION_PILOT_ANY, Right.ACQUISITION_SEE_OTHERS, Right.SYSTEM_VIEW}
+)
 _ACTS = pytest.mark.parametrize(("method", "suffix"), [("POST", "/discard"), ("DELETE", "")], ids=["abandon", "delete"])
 
 
@@ -185,9 +187,9 @@ def test_an_act_on_one_season_takes_its_files_alone(show: _Show, method: str, su
     assert show.journey(season).state is TunnelState.DONE
     left = show.journey(other)
     assert (left.state, left.block_reason, left.rung) == (TunnelState.BLOCKED, BlockReason.STEP_ERROR, Rung.VERIFY)
-    [card] = show.client.get("/acquisition/to-handle").json()["blocked"]
+    [card] = show.client.get("/staging/media").json()["stuck"]
     assert (card["journeyId"], card["mediaId"]) == (f"season-{other}", show.media_id)
-    assert show.client.post(f"/acquisition/journeys/season-{other}/requeue").status_code == 200
+    assert show.client.post(f"/acquisition/journeys/season-{other}/requeue").status_code == 202
 
 
 @_ACTS
@@ -219,7 +221,8 @@ def test_a_video_two_journeys_may_have_brought_stays_and_is_named(show: _Show, m
     shown = show.shown(4)
 
     assert [one["name"] for one in shown["videos"]] == ["Saison 04/S04E01 - Name.mkv"]
-    assert "Saison 04/S04E02 - Name.mkv" in shown["staying"]
+    # NOR DOES IT TAKE WHAT NO OTHER CAN HAVE BROUGHT: season 5's own videos, whose journey forgot them.
+    assert shown["staying"] == [f"Saison 0{one} - Name.mkv" for one in ("4/S04E02", "5/S05E01", "5/S05E02")]
     assert _ask(show, method, suffix, 4, shown).status_code == 200
     assert "Saison 04/S04E02 - Name.mkv" in show.files()
     assert "Saison 04/S04E01 - Name.mkv" not in show.files()
@@ -275,10 +278,13 @@ def test_cut_short_it_is_taken_up_again(
             count[0] += 1
         real(path, *args, **kwargs)
 
+    def die(*_args: Any, **_kwargs: Any) -> None:
+        raise _Killed
+
     with monkeypatch.context() as patch:
         patch.setattr(os, name, cut)
         if taken == 8:
-            patch.setattr(os, "rmdir", cut)
+            patch.setattr(os, "rmdir", die)
         if dies:
             with pytest.raises(_Killed):
                 show.services.acts.discard_staged(*_direct(show)) if method == "POST" else (
@@ -311,7 +317,7 @@ def test_asked_while_the_neighbour_runs_it_waits_then_sets_it_going_again(
 ) -> None:
     """The neighbour reads the folder: it is stopped, the act takes its own at its turn, then the neighbour goes on."""
     store = show.services.app_store
-    assert show.client.post("/acquisition/journeys/season-5/requeue").status_code == 200
+    assert show.client.post("/acquisition/journeys/season-5/requeue").status_code == 202
     [request] = store.runs.open_for_tunnel("season-5")
     request.admit(os.getpid(), time.time())
     store.runs.save(request)
@@ -357,7 +363,7 @@ def test_a_journey_with_no_file_surely_its_own_ends_alone(show: _Show, method: s
 
 def test_both_cards_name_the_folder_their_removal_takes_from(show: _Show) -> None:
     """The folder is the latest's for every other act: the earlier names it for its removal alone."""
-    cards = {one["journeyId"]: one for one in show.client.get("/acquisition/to-handle").json()["blocked"]}
+    cards = {one["journeyId"]: one for one in show.client.get("/staging/media").json()["stuck"]}
     # An alike stop is answered from either card.
     alike = [cards[f"season-{one}"]["mediaId"] for one in (4, 5)]
     assert alike == [show.media_id] * 2
@@ -365,7 +371,7 @@ def test_both_cards_name_the_folder_their_removal_takes_from(show: _Show) -> Non
     journey = show.journey(4)
     journey.block(BlockReason.STEP_ERROR, {"error": "another"}, 1300)
     show.services.app_store.tunnels.save(journey)
-    cards = {one["journeyId"]: one for one in show.client.get("/acquisition/to-handle").json()["blocked"]}
+    cards = {one["journeyId"]: one for one in show.client.get("/staging/media").json()["stuck"]}
     assert [cards["season-4"].get(one) for one in ("mediaId", "removalMediaId")] == [None, show.media_id]
     assert [cards["season-5"].get(one) for one in ("mediaId", "removalMediaId")] == [show.media_id, None]
 
@@ -378,4 +384,4 @@ def test_abandoned_twice_each_entry_of_the_quarantine_says_where_it_came_from(sh
     entries = show.client.get("/staging/quarantine").json()["entries"]
 
     assert len(entries) == 2
-    assert {one["origin"] for one in entries} == {str(show.folder)}
+    assert {one["origin"] for one in entries} == {f"{show.folder.parent.name}/{show.folder.name}"}
