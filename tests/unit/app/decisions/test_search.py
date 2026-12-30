@@ -225,6 +225,18 @@ def test_one_called_as_asked_is_offered_after_the_five_best() -> None:
     assert (found[0].provider_id, found[-1].provider_id, len(found)) == (1, 2, 6)
 
 
+def test_the_year_tvdb_writes_after_a_title_is_no_part_of_it() -> None:
+    """« Chernobyl (2022) » is called « Chernobyl »: it is offered under five whose title only holds the word."""
+    others = [_row(f"Chernobyl {word}", 2019, str(number)) for number, word in enumerate("abcdefgh", start=10)]
+    listed: Any = _Catalogue(_row("Chernobyl", 2019, "1"), *others, _row("Chernobyl (2022)", 2022, "2"))
+
+    found = v1_candidate_search(_CONFIG, _SETTINGS, ProviderClients(tvdb=listed, tmdb=_none()))(
+        "tvshow", "Chernobyl", 2019
+    )
+
+    assert (found[0].provider_id, found[-1].provider_id, len(found)) == (1, 2, 6)
+
+
 def test_the_namesakes_offered_are_ten_at_most() -> None:
     """A title many films bear stays a choice, not a list."""
     listed: Any = _Catalogue(*(_row("Heat", 1990 + number, str(number)) for number in range(1, 20)))

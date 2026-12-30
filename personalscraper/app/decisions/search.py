@@ -23,6 +23,7 @@ from functools import partial
 from typing import TYPE_CHECKING, cast
 
 from personalscraper.logger import get_logger
+from personalscraper.scraper._match_score import without_qualifier
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.search_ranking import TvProvidersFailed, gather_tv_candidates, rank_search_results
 from personalscraper.text_utils import media_processor
@@ -157,11 +158,12 @@ def _shown(title: str, ranked: list[RankedResult]) -> list[RankedResult]:
     Returns:
         Those shown, best first.
     """
-    asked = media_processor(title)
+    asked = media_processor(without_qualifier(title))
 
     def named(row: SearchResult) -> bool:
-        """Whether a result is called as asked, by one of its titles."""
-        return any(media_processor(name) == asked for name in (row.title, row.original_title, *row.aliases) if name)
+        """Whether a result is called as asked, by one of its titles, less TVDB's own « (2022) » or « (US) »."""
+        names = (row.title, row.original_title, *row.aliases)
+        return any(media_processor(without_qualifier(name)) == asked for name in names if name)
 
     best, rest = ranked[:_DECK_CANDIDATE_LIMIT], ranked[_DECK_CANDIDATE_LIMIT:]
     return [*best, *(item for item in rest if named(item.result))][:_DECK_NAMESAKE_LIMIT]
