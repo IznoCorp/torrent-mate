@@ -68,10 +68,13 @@ class Confirmed:
     Attributes:
         videos: Every video shown as going; ``None`` when the folder was shown as one that cannot be read.
         renamed: Its folder may have been renamed since, and its videos with it: their sizes alone are compared.
+        journeys: Every journey of the folder, by id, when all of them were confirmed to end with it whole; ``None``
+            for a removal asked from one card.
     """
 
     videos: tuple[StagedVideo, ...] | None
     renamed: bool = False
+    journeys: tuple[str, ...] | None = None
 
 
 class Copies(StrEnum):

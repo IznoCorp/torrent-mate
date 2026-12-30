@@ -61,7 +61,8 @@ function journeysPanel(subject: string, cache: PanelCache): PanelDescriptor | nu
   const queue = cache.held<AcquisitionQueue>(currentQueueQuery().queryKey);
   const target = targetOf(subject, cache);
   if (queue === undefined || target === null) return null;
-  const { cards } = journeysOf(queue, target, target.own);
+  const { cards: underWay, settled = [] } = journeysOf(queue, target, target.own);
+  const cards = [...underWay, ...settled];
   const nextSearch = cache.held<AcquisitionStatus>(acquisitionStatusQuery.queryKey)?.nextSearch;
   return {
     address: `${JOURNEYS}:${subject}`,
