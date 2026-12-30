@@ -24,7 +24,9 @@ How it is read:
   stereo; the audio codecs in the order of his ranking, two it gives the same points being one quality; the lightest; at
   one weight, his ranking, where the seeders and the tracker count.
 - The audio codecs are placed by the points he gives them, never by the seeders of the release that carries them. A codec
-  his ranking does not know, and one the name does not state, have none; with no audio criterion, the weight decides.
+  his ranking does not name has those of the nearest one it names (`_AUDIO_KIN`: an E-AC3, an AAC or an Opus those of
+  the AC3, a FLAC or a PCM those of the DTS-HD); one near none, and a name that states no sound, have none. With no
+  audio criterion, the weight decides.
 - A 7.1 is no better than a 5.1. A name that states no channels is taken for neither a 5.1 nor a stereo. Nothing is
   refused.
 - A size the tracker does not state is never a light one: it comes after the known ones.

@@ -265,11 +265,14 @@
   },
   "videoDamage": {
     "unknown": "est vide, illisible ou coupée",
-    "empty_part": "est incomplète : une partie de ce fichier est vide"
+    "empty_part": "est incomplète : une partie de ce fichier est vide",
+    "outlasted": "a une image qui s'arrête bien avant le son ou les sous-titres : il lui manque peut-être la fin de l'image",
+    "seconds": "ne dure que quelques secondes"
   },
   "lengthCause": {
     "arrival": "la copie qui arrive ({{file}}) s'arrête avant la fin ou ne peut pas être lue. Celle de la médiathèque est gardée. Cherchez une autre version.",
     "arrival_unmeasured": "la copie qui arrive ({{file}}) n'a pas pu être mesurée : rien n'est remplacé. Relancez quand son disque répond.",
+    "arrival_outlasted": "la copie qui arrive ({{file}}) a une image qui s'arrête bien avant le son ou les sous-titres. Celle de la médiathèque est gardée. Cherchez une autre version.",
     "held": "la copie de la médiathèque ({{file}}) n'a pas pu être lue : rien n'est remplacé. Relancez quand son disque répond.",
     "unknown": "une des deux copies ({{file}}) n'a pas pu être lue jusqu'au bout : rien n'est remplacé."
   },
@@ -329,6 +332,7 @@
         },
         "length_unread": {
           "arrival": "l'arrivée s'arrête avant la fin ou ne peut pas être lue",
+          "arrival_outlasted": "l'image de l'arrivée s'arrête bien avant le son ou les sous-titres",
           "arrival_unmeasured": "l'arrivée n'a pas pu être mesurée",
           "held": "la copie de la médiathèque n'a pas pu être lue",
           "unknown": "une des deux copies n'a pas pu être lue jusqu'au bout"

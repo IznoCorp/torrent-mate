@@ -12,8 +12,9 @@ import pytest
 
 from personalscraper.commands.library.doctor import CheckStatus, DoctorReport, _check_whole_videos
 from personalscraper.core.video_length import Damage
+from personalscraper.i18n import Language, use_language
 from personalscraper.indexer.db import apply_migrations
-from personalscraper.indexer.whole_videos import Fault, NotWhole, videos_not_whole
+from personalscraper.indexer.whole_videos import Fault, Left, NotWhole, videos_not_whole
 from tests.indexer.test_enrich_optimizations import MIGRATIONS_DIR
 
 
@@ -222,6 +223,44 @@ def test_an_episode_far_lighter_than_its_season_is_read_and_named_only_when_dama
 
     assert {path.name: fault for path, fault in found.items()} == {"S E5.mkv": Fault.CUT, "S E6.mkv": Fault.NO_VIDEO}
     assert set(files.read) == {"S E4.mkv", "S E5.mkv", "S E6.mkv"}
+
+
+@pytest.mark.parametrize("known", [True, False], ids=["lengths-indexed", "lengths-read"])
+def test_a_few_seconds_of_an_episode_are_named_with_what_they_are_left_of(
+    index: sqlite3.Connection, tmp_path: Path, files: _Files, known: bool
+) -> None:
+    """Twenty-nine of the library play to their own end: said held, never searched again, and Plex plays nothing."""
+    usual: dict[str, object] = {"minutes": 48} if known else {}
+    _season(index, tmp_path, "S", [usual, usual, usual, {"size": 500_000}, {"size": 20_000}])
+    release = index.execute("SELECT release_id FROM media_file WHERE filename = 'S E5.mkv'").fetchone()[0]
+    _video(index, tmp_path, "S/Saison 01/S E5 - Whole.mkv", release, **usual)  # type: ignore[arg-type]
+    whole = {f"S E{one}.mkv": 48.0 for one in (1, 2, 3)}
+    files.minutes = {**whole, "S E4.mkv": 4.9 / 60, "S E5.mkv": 0.16 / 60, "S E5 - Whole.mkv": 47}
+    four, five = (tmp_path / "S/Saison 01" / name for name in ("S E4.mkv", "S E5.mkv"))
+
+    found = videos_not_whole(index)
+    with use_language(Language.FR):
+        said = (_check_whole_videos(index, False).detail or "").splitlines()
+
+    assert found.faults == {four: Fault.SECONDS, five: Fault.SECONDS}
+    assert (found.left[four].minutes, found.left[four].beside) == (48, None)
+    assert found.left[five] == Left(pytest.approx(0.16), 48, five.with_name("S E5 - Whole.mkv"))  # type: ignore[arg-type]
+    assert "5 s" in said[0] and "48 min" in said[0]
+    assert "1 s" in said[1] and "S E5 - Whole.mkv" in said[1]
+
+
+def test_a_sketch_a_special_and_a_season_of_clips_are_no_leftovers(
+    index: sqlite3.Connection, tmp_path: Path, files: _Files
+) -> None:
+    """The shortest sketch of the library lasts 23 seconds, a jingle among the specials 12."""
+    _season(index, tmp_path, "Sketches", [{"minutes": 4}, {"minutes": 4}, {"minutes": 4}, {"size": 900_000}])
+    _season(index, tmp_path, "Specials", [{"minutes": 40}, {"minutes": 40}, {"minutes": 40}, {"size": 900_000}])
+    index.execute("UPDATE season SET number = 0 WHERE id = (SELECT MAX(id) FROM season)")
+    _season(index, tmp_path, "Clips", [{"size": 900_000}] * 4)
+    files.minutes = {"Sketches E4.mkv": 23 / 60, "Specials E4.mkv": 12 / 60}
+    files.minutes |= {f"Clips E{one}.mkv": 15 / 60 for one in range(1, 5)}
+
+    assert videos_not_whole(index, every=True) == NotWhole()
 
 
 def test_a_bonus_held_as_the_film_is_found_and_the_two_parts_of_one_are_not(

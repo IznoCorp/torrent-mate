@@ -247,6 +247,7 @@ def _videos_say_their_length(request: pytest.FixtureRequest, monkeypatch: pytest
     """
     if not request.node.get_closest_marker("real_lengths"):
         monkeypatch.setattr("personalscraper.core.video_length._ask", fake_ffprobe)
+        monkeypatch.setattr("personalscraper.core.video_length._breaks_on_its_way", lambda _video: False)
 
 
 @pytest.fixture(autouse=True)

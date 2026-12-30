@@ -47,6 +47,8 @@ def fake_ffprobe(path: Path, *question: str) -> str | None:
     minutes = int(said[1]) if said else _ANY_LENGTH * max(1, len(_covered_episodes(path.name) or ()))
     if minutes <= 0:
         return "" if minutes == BROKEN else None
+    if "json" in question:
+        return "{}"  # it says nothing of its tracks
     if said and said[2] and "-read_intervals" in question:
         minutes = int(said[2])
     return f"{minutes * 60}\n"

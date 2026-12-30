@@ -17,12 +17,14 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.blocks import step_reason_kept
 from personalscraper.app.tunnels.model import BlockReason, Tunnel, TunnelState
-from personalscraper.app.tunnels.real_audio import AudioAnswer, may_keep, may_leave, may_look_again
+from personalscraper.app.tunnels.real_audio import AudioAnswer, may_keep, may_leave, may_look_again, read_videos
 from personalscraper.app.tunnels.steps import TunnelRunOutcome
 from personalscraper.app.tunnels.video_owners import videos_brought
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.config import Config
-from personalscraper.reports.reasons import StepReasonCode
+from personalscraper.i18n import t
+from personalscraper.reports.reason_words import reason_in_words
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.dispatch.test_filing_precedence import config, disk
 from tests.unit.app.tunnels.test_real_audio import _ONE, _TWO, Run, _answer, _grabbed
 from tests.unit.app.tunnels.test_unplaced_journeys import _journey, _read, _staged, run, store
@@ -618,6 +620,54 @@ def test_a_part_that_never_came_has_its_own_words(
     run("a", lobe)
 
     assert "cause" not in _question(_read(store, "a"))
+
+
+@pytest.mark.parametrize("cause", ["seconds", "outlasted"])
+def test_a_few_seconds_or_a_picture_that_stops_long_before_the_sound_wait_for_a_person(
+    config: Config, disk: Path, store: AppStore, lobe: SimpleNamespace, run: Run, tmp_path: Path, cause: str
+) -> None:
+    """Both read well to their own end: the first was filed as the episode, and never searched again."""
+    long = {"seconds": ("5", "5"), "outlasted": ("90", "120")}[cause]
+    picture, sound = ["-f", "lavfi", "-i", "testsrc=s=64x64:r=5"], ["-f", "lavfi", "-i", "sine=frequency=440"]
+    video = tmp_path / "made.mkv"
+    made = ["-t", long[0], *picture, "-t", long[1], *sound, "-c:v", "mpeg4", "-c:a", "aac", str(video)]
+    subprocess.run(["ffmpeg", "-loglevel", "error", *made], check=True, timeout=60)
+    show = _show(config, video.read_bytes())
+    store.tunnels.save(_journey("a", _RELEASE, show))
+
+    assert run("a", lobe) is TunnelRunOutcome.BLOCKED
+
+    facts = _question(_read(store, "a"))
+    assert facts["cause"] == cause
+    said = reason_in_words(StepReason(StepReasonCode.VERIFY_VIDEO_BROKEN, facts))  # type: ignore[arg-type]
+    assert t(f"cli_reasons.videoDamage.{cause}") in said
+    assert (show / _ONE).exists() and list(disk.rglob("*.mkv")) == []
+
+
+def test_an_arrival_whose_reader_loses_its_way_waits_for_a_person(
+    config: Config, disk: Path, store: AppStore, lobe: SimpleNamespace, run: Run, whole: bytes
+) -> None:
+    """Its length, its end and its weight are right: it was filed."""
+    middle = len(whole) // 2
+    broken = whole[:middle] + bytes(3000) + whole[middle + 3000 :]
+    show = _show(config, broken)
+    store.tunnels.save(_journey("a", _RELEASE, show))
+
+    assert run("a", lobe) is TunnelRunOutcome.BLOCKED
+
+    _question(_read(store, "a"))
+    assert (show / _ONE).read_bytes() == broken and list(disk.rglob("*.mkv")) == []
+
+
+def test_a_special_of_a_few_seconds_is_no_broken_video(tmp_path: Path) -> None:
+    """A jingle is one: nothing is asked of it."""
+    made = tmp_path / "S00E01.mkv"
+    source = ["-f", "lavfi", "-t", "5", "-i", "testsrc=s=64x64:r=5", "-c:v", "mpeg4"]
+    subprocess.run(["ffmpeg", "-loglevel", "error", *source, str(made)], check=True, timeout=60)
+
+    [read] = read_videos(tmp_path, [Path("S00E01.mkv")], frozenset({"VO"}))
+
+    assert (read.broken, read.cause) == (False, None)
 
 
 def test_a_whole_arrival_takes_the_place_of_a_copy_with_an_empty_part(

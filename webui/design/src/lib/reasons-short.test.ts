@@ -132,6 +132,7 @@ describe("a file that is not the whole work", () => {
 
   it.each([
     ["arrival", "la copie qui arrive (S01E01.mkv) s'arrête avant la fin", "Cherchez une autre version."], // french-ok: the words of the catalogue
+    ["arrival_outlasted", "la copie qui arrive (S01E01.mkv) a une image qui s'arrête bien avant le son", "Cherchez une autre version."], // french-ok: the words of the catalogue
     ["arrival_unmeasured", "la copie qui arrive (S01E01.mkv) n'a pas pu être mesurée", "Relancez quand son disque répond."], // french-ok: the words of the catalogue
     ["held", "la copie de la médiathèque (S01E01.mkv) n'a pas pu être lue", "Relancez quand son disque répond."], // french-ok: the words of the catalogue
   ])("says which copy nothing could read, and what to do: %s", (cause, which, next) => {

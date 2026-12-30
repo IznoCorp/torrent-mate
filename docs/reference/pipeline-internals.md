@@ -255,8 +255,15 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   THE LENGTH, read by both families' guard (`dispatch/_whole.py`, ffprobe): each arriving file on its own, against what
   it takes the place of (its fair share of a double, the parts of one work added up). Under 0.7 of it and of the sheet's
   runtime nothing is filed, both stay, and the card gives both lengths (`step.dispatch.shorter_kept`). A Matroska or MP4
-  file about to replace another is also read near the end it announces: one that stops before is not whole. Its last
-  subtitle may outlast the pictures, by 90 seconds and 0.06 of the length at most, when the sound stops with them. A length
+  file about to replace another is also read near the end it announces: one that stops before is not whole. The
+  length announced is that of its LONGEST track, and a dubbing may carry credits of its own past the last picture: when
+  no byte is missing (the size the container says) and the pictures reach the end the file gives THEM, it is whole, by
+  up to 120 seconds and 0.06 of the length where sounds go on, 300 seconds and 0.11 when one sound of several ends with
+  the pictures, 90 seconds and 0.06 where subtitles alone do. A file that does not say its size, or where its tracks end,
+  is held to that last rule by what lies at its end. An arrival whose sound or subtitles go on for more than ten seconds
+  has its pictures compared too: it replaces no copy whose own go ten seconds further.
+  Beyond that nothing says whether the end of the pictures was ever there (`Damage.OUTLASTED`): nothing is replaced, and
+  an arrival asks a person, in words that do not say « cut ». A length
   nothing could read (no ffprobe, a slow disk) is a doubt, not a fact: nothing is replaced, unless the runtime judges the
   arrival (`step.dispatch.length_unread`). In the staging the same judgement (`doubt_of`) guards the second copy of a
   film or of an episode, a repair of a placed episode, and the joining of two folders. A whole episode takes the place of
@@ -264,7 +271,9 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   `core/whole_work.py`. `library-doctor` finds what the library held before (`whole_videos`):
   the index points at a file, by a length its reader measured short of what the file announces or by a weight far under
   its season's or its film's, and the file alone proves: an empty part, a cut, a container that breaks on its way, a film
-  under 0.6 of its runtime. An episode is never named for being short. What could not be read
+  under 0.6 of its runtime. An episode is never named for being short, save one of
+  under 20 seconds, what is left of an episode (`NO_WORK_SECONDS`; a special and a season of clips apart): it says of how
+  many minutes, and the whole video of the same episode beside it. What could not be read
   is counted, and a disk away named. `--read-videos` reads every file at 200 places and at its end, some hours; going
   through each from end to end would take two days, so a small damage in the middle may go unseen. Once the
   files are read again for their track titles (migration 022), their lengths are those of the headers: only the weight
@@ -321,10 +330,12 @@ by the « verify » rung and again just before the dispatch). Each video is judg
 | absent | every audio track names its language, none is French, and `VF` alone is accepted | the journey stops, `step.verify.audio_missing` |
 | unknown | a track names no language, or a title contradicts its tag; the file is unreadable; French subtitles are accepted and none is found (they may be burned in) | nothing is held back, the card says it |
 
-A video that is empty, unreadable or stops before its end (`core/video_length.played_minutes` says 0) asks the same
+A video that is empty, unreadable, stops before its end, or lasts under 20 seconds and is no special (`core/video_length.damage_of_arrival`), or a Matroska
+whose reader loses its way in it (it is gone through from end to end), asks the same
 question first, `step.verify.video_broken`, whoever added the release and whether or not the library holds the medium:
 nothing is filed nor announced before the answer. Its journey may be relaunched too, which reads the file again. Where
-a part of a file is nothing but zeros (`empty_part`: a block of 4 KiB is read every megabyte, a run of 512 KiB of zeros being one), its download was copied
+a part of a file is nothing but zeros (`empty_part`: a block of 4 KiB is read every megabyte, a run of 512 KiB of zeros being one, or a hundredth of the
+blocks in runs of whole torrent blocks of 16 KiB: the padding of an MPEG-2 is of any length), its download was copied
 before all of it had come: its size, its header and its end are right, and it is broken all the same, with its own
 words. `library-doctor --read-videos` names those the library holds, and those cut before their end; one of them gives way to a whole arrival. Where
 nothing could tell the length (no ffprobe, a disk that does not answer), the medium goes on. Each question has its own

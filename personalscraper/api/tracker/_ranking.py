@@ -66,9 +66,13 @@ _SPELLINGS: dict[str, tuple[frozenset[str], ...]] = {
         ),
     ),
     "audio": (
-        frozenset({"dts-hd", "dtshd", "dts hd", "dts.hd", "dts-hd ma"}),
-        frozenset({"eac3", "e-ac3", "e-ac-3", *_with_channels("ddp"), *_with_channels("dd+")}),
-        frozenset({"ac3", *_with_channels("dd")}),
+        frozenset({"truehd", "true-hd", "true hd", "true.hd", "mlp fba", "mlp.fba"}),
+        # A DTS:X is a DTS-HD that carries objects.
+        frozenset(
+            {"dts-hd", "dtshd", "dts hd", "dts.hd", "dts-hd ma"} | {f"dts{mark}x" for mark in ("", "-", ":", ".", " ")}
+        ),
+        frozenset({"eac3", "e-ac3", "e-ac-3", "eac-3", "ddpa", *_with_channels("ddp"), *_with_channels("dd+")}),
+        frozenset({"ac3", "ac-3", *_with_channels("dd")}),
     ),
 }
 
