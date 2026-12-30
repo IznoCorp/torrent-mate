@@ -3919,6 +3919,12 @@
       "plexChecking": "Shelved in the library — Plex check under way.",
       "plexCheckingUntil": "Shelved in the library — Plex check under way since {{since}}. Answer by {{until}} at the latest.",
       "plexCheckingWaits": "Shelved in the library — Plex check asked at {{since}}, waiting its turn.",
+      "plexShort": "Plex check under way.",
+      "plexShortUntil": "Plex is checking, answer by {{until}}",
+      "plexShortWaits": "Plex will check in turn, asked at {{since}}",
+      "searchNext": "Next search on {{day}}.",
+      "searchNextToday": "Next search at {{time}}.",
+      "searchNextDue": "Searched again at the next pass.",
       "searchRefused": "Searched: {{verdict}} — next search on {{day}}.",
       "searchRefusedToday": "Searched: {{verdict}} — next search at {{time}}.",
       "searchRefusedDue": "Searched: {{verdict}} — next search at the next pass.",
@@ -4103,6 +4109,13 @@
       "blockedLine": "blocked — {{cause}}",
       "resumedLine": "resumed",
       "stoppedLine": "stopped on purpose",
+      "cardReasons": {
+        "queued": "Queued: a maintenance ends first.",
+        "medium_held": "Waiting for the same medium's other filing.",
+        "pipeline_paused": "Paused: filing is stopped.",
+        "tracker_unreachable_one": "{{tracker}} does not answer: waiting.",
+        "tracker_unreachable_other": "{{count}} trackers do not answer: waiting."
+      },
       "causeShort": {
         "ratio_below_threshold": "ratio too low",
         "insufficient_space": "disk of the sorting area full",
@@ -4128,6 +4141,18 @@
       "verifiedSeason": "episodes verified in Plex",
       "yearUnsaid": "year not stated",
       "undersized": "too light for its length"
+    },
+    "filingCard": {
+      "waiting": "Waiting for its disk to be free",
+      "waitingAt": "Waiting for its disk, place {{position}} of {{queue}}",
+      "resuming": "Resuming: checking what is copied",
+      "copying": "{{done}} of {{total}} ({{share}}), {{left}}",
+      "copyingWide": "{{done}} of {{total}}, {{left}}",
+      "copyingUnfounded": "{{done}} of {{total}} ({{share}}), time unknown",
+      "leftUnderAMinute": "nearly done",
+      "stalled": "Stopped since {{moment}}",
+      "finishing": "Copied, being put in place",
+      "unread": "Copying, progress unknown"
     },
     "filing": {
       "share": "{{percent}}%",
@@ -4179,11 +4204,13 @@
       "still": "Standing still since {{moment}}",
       "broken": "In error since {{moment}}",
       "removed": "Searched again once confirmed",
-      "silent": "qBittorrent silent since {{moment}}"
+      "silent": "qBittorrent silent since {{moment}}",
+      "silentDay": "qBittorrent silent since {{day}}"
     },
     "withheld": {
       "chip": "Replacement suspended",
       "since": "Replacement suspended since {{since}}",
+      "sinceCard": "Replacement held back on {{since}}",
       "cause": "Cause found on {{readAt}}: {{cause}}",
       "causes": {
         "all_broken": "every download in progress is in error: the cause is probably shared (disk, folder)",

@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { installLiveUpdates } from "../../app/live-updates";
 import { announce } from "../../lib/relay-events";
 
@@ -23,6 +23,12 @@ installLiveUpdates({
 } as unknown as QueryClient);
 
 let sequence = 0;
+// EACH CASE STANDS A MINUTE AFTER THE LAST: the reads of one are spaced from the other's by nothing (`LIVE_EVERY_MS`).
+vi.useFakeTimers();
+beforeEach(async () => {
+  await vi.advanceTimersByTimeAsync(60_000);
+});
+afterAll(() => vi.useRealTimers());
 
 /**
  * What one event of the stream refreshes.
@@ -61,8 +67,8 @@ describe("the events of a download client and its trackers", () => {
 describe("the events of a cross-seed", () => {
   it("CrossSeedDraftChanged moves what a rejection does: the trackers, the entries and the media's block", async () => {
     expect(refreshedBy("CrossSeedRejected")).toEqual([DOWNLOADS, MEDIA_CROSS_SEED, TRACKERS].sort());
-    // ONE READ OF A KEY AT A TIME: the first event's reads end before the second one's are asked.
-    await new Promise((ended) => setTimeout(ended, 0));
+    // SPACED: the second event's reads are asked at once only past the time between two reads of a key.
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(refreshedBy("CrossSeedDraftChanged")).toEqual([DOWNLOADS, MEDIA_CROSS_SEED, TRACKERS].sort());
   });
 });

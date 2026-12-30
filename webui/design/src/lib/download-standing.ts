@@ -7,7 +7,7 @@
 // last state it gave with the time it gave it.
 import i18next from "i18next";
 import { written } from "./byte-size";
-import { momentOf } from "./clock";
+import { dayAndMonth, momentOf } from "./clock";
 import type { Schemas } from "./contract-schemas";
 import { rungName } from "./current-rung";
 import type { FilingShare } from "./filing-progress";
@@ -106,7 +106,13 @@ export function downloadSentences(download: DownloadStanding, withheld = false, 
 export function downloadCardLine(download: DownloadStanding, now: number = Date.now()): string | undefined {
   const { knownAt, since, state } = download;
   const moment = (at: number) => momentOf(at, new Date(now));
-  if (knownAt != null) return i18next.t("surfaces.downloadCard.silent", { moment: moment(knownAt) });
+  if (knownAt != null) {
+    // OF ANOTHER DAY, the day alone holds on the line: its hour is the journey's.
+    const heard = new Date(knownAt * 1000);
+    return heard.toDateString() === new Date(now).toDateString()
+      ? i18next.t("surfaces.downloadCard.silent", { moment: moment(knownAt) })
+      : i18next.t("surfaces.downloadCard.silentDay", { day: dayAndMonth(heard) });
+  }
   if (state === "running" || (since == null && DATED.has(state))) return undefined;
   return i18next.t(`surfaces.downloadCard.${state}`, since == null ? {} : { moment: moment(since) });
 }

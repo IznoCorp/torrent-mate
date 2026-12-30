@@ -122,7 +122,7 @@ from personalscraper.acquire.unplaced_obligations import TorrentTraces
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.path_forms import is_same_or_under, path_key, rebased
-from personalscraper.core.sqlite import apply_migrations, db_lock, open_db
+from personalscraper.core.sqlite import apply_migrations, connect_read_only, db_lock, open_db
 from personalscraper.core.sqlite._open import OpenDbErrorFactories
 from personalscraper.logger import get_logger
 
@@ -2162,7 +2162,7 @@ class ConcreteAcquireStore:
         tracker_health: ``tracker_health`` sub-store (the outcome of the calls into a tracker, lazy).
     """
 
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, *, _read_only: bool = False) -> None:
         """Initialise an INERT handle for ``db_path`` (no I/O).
 
         No directory is created, no connection is opened, no lock is taken and
@@ -2170,8 +2170,10 @@ class ConcreteAcquireStore:
 
         Args:
             db_path: Path to ``acquire.db`` (resolved by the config layer).
+            _read_only: Set by :meth:`read_only` only.
         """
         self._db_path = db_path
+        self._read_only = _read_only
         self._conn: sqlite3.Connection | None = None
         self._closed = False
         self._follow: _FollowSubStore | None = None
@@ -2198,6 +2200,20 @@ class ConcreteAcquireStore:
         self._tracker_observations: _TrackerObservationSubStore | None = None
         self._tracker_health: _TrackerHealthSubStore | None = None
 
+    @classmethod
+    def read_only(cls, db_path: Path) -> ConcreteAcquireStore:
+        """Build a store that reads ``acquire.db`` as it finds it: it never creates, locks, migrates nor writes it.
+
+        An absent file, or a schema older than what is read, raises ``sqlite3.Error`` at the first access or read.
+
+        Args:
+            db_path: Path to ``acquire.db``.
+
+        Returns:
+            The read-only store; nothing is opened yet.
+        """
+        return cls(db_path, _read_only=True)
+
     def _ensure_open(self) -> sqlite3.Connection:
         """Open the connection and migrate the schema on first access.
 
@@ -2217,10 +2233,14 @@ class ConcreteAcquireStore:
                 within :data:`_MIGRATION_LOCK_TIMEOUT_S`.
             AcquireCorruptError: If ``acquire.db`` is malformed, or a quarantined copy lies beside it.
             AcquireMigrationError: If a pending migration fails to apply.
+            sqlite3.Error: If a read-only store cannot open the file as it stands.
         """
         if self._closed:
             raise RuntimeError("AcquireStore is closed")
         if self._conn is not None:
+            return self._conn
+        if self._read_only:
+            self._conn = connect_read_only(self._db_path)
             return self._conn
 
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2446,6 +2466,8 @@ class ConcreteAcquireStore:
             self._conn.close()
         except Exception as exc:  # noqa: BLE001 — fail-soft close contract
             log.warning("acquire.store.close_conn_failed", error=str(exc))
+        if self._read_only:
+            return
         log.info("acquire.store.closed", db_path=str(self._db_path))
 
 

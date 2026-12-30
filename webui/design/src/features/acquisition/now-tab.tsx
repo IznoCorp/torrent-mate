@@ -101,6 +101,8 @@ export function NowTab(): ReactElement {
     return mediumCardMarkup(
       reason === undefined ? card : { ...card, reason },
       offeredFeet(feet.length === 0 ? undefined : feet.length === 1 ? feet[0] : feet, card, rights),
+      // READ WHILE IT MOVES: no step of a journey changes the height of its card, so no list jumps.
+      true,
     );
   };
 

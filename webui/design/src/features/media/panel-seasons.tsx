@@ -25,10 +25,9 @@ import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
 import { seasonGrabSpacing, seasonGrabTaken, episodeCell, episodeSet, seasonFraction, type EpisodeState } from "./variants";
 import { actionButton, chip } from "../../ui/variants";
 import { EpisodeLegend } from "./episode-legend";
-import { askForSeason, useAskedInFlight } from "./season-grab";
+import { askForSeason } from "./season-grab";
 import { resumeSeason } from "./season-resume";
 import { runVerb } from "../../lib/verbs";
-import { seasonAskKey } from "./season-ask-key";
 import { followKeyOf } from "../../lib/follow-key";
 import { episodeStateLabel } from "./format";
 import { useAskedSeasons, type SeasonRecovery } from "./asked-seasons";
@@ -172,18 +171,17 @@ function SeasonDetails({
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
-  const askedInFlight = useAskedInFlight();
   // WHETHER THE SEASON'S WHOLE RECOVERY IS LIVE, followed or not (Q5), and
   // whether the engine launched it (Q19) — undefined when nothing recovers it. A
   // tunnel's card is titled with its release: matched by the medium's identity,
   // as the sheet's rows match it (row 420).
   const ids = follow.ids ?? undefined;
-  const recovery = useAskedSeasons(follow.title, ids).get(season[0]);
+  // THE GRAB IS ADDRESSED BY THE FOLLOW'S OWN KEY (served-state P1), and not offered where the follow serves no identity.
+  const followKey = followKeyOf({ ids, kind: follow.kind });
+  const recovery = useAskedSeasons(follow.title, ids, followKey).get(season[0]);
   const askedOnce = recovery !== undefined;
   // WHETHER ITS ASK WAITS IN THE QUEUE, as its served card says: held by no browser key.
   const waiting = recovery?.queued === true ? [season[0]] : [];
-  // THE GRAB IS ADDRESSED BY THE FOLLOW'S OWN KEY (served-state P1), and not offered where the follow serves no identity.
-  const followKey = followKeyOf({ ids, kind: follow.kind });
   // PILOTING, ON ONE'S OWN FOLLOW (§ 17) — absent otherwise, never refused.
   const takeOffered = seasonTakeOffered(follow.requesters === undefined ? undefined : follow, useRights());
   const [num, rawAired, owned] = season;
@@ -307,13 +305,13 @@ function SeasonDetails({
           call to the wrong one. The act itself is a React handler and NOT a
           delegation target: the engine died by subtraction (D5), and a verb
           that needed a line in it was a verb that had not moved. */}
-      {complete || standing.underWay || allComing || requestUnread || !takeOffered || followKey === null || served.onlyListed === true ? null : (
+      {/* « VÉRIFICATION EN COURS »: the pass asked for the show is finding out which seasons to ask. */}
+      {complete || standing.underWay || allComing || follow.status === "verifying" || requestUnread || !takeOffered || followKey === null || served.onlyListed === true ? null : (
         <button
           type="button"
           className={`${actionButton({ kind: "panelAction" })} ${seasonGrabSpacing()} ${seasonGrabTaken()}`}
           data-part="season/grab"
           data-grab-season={`${follow.title}|${num}`}
-          aria-busy={askedInFlight.has(seasonAskKey(followKey, num)) || undefined}
           onClick={() => {
             void askForSeason(client, follow.title, num, followKey);
           }}
@@ -427,7 +425,7 @@ function SeasonsDrawn({
   const notAired = seasons.flatMap((season) => (catalogFor(served, season[0]) ?? [])
     .filter((episode) => !episode.airDate || episode.airDate > today())
     .map((episode) => cellState(served, follow, season[0], episode.number, season[2])));
-  const asked = useAskedSeasons(follow.title, follow.ids ?? undefined);
+  const asked = useAskedSeasons(follow.title, follow.ids ?? undefined, followKeyOf({ ids: follow.ids ?? undefined, kind: follow.kind }));
   const statesPresent = new Set<string>([
     ...notAired,
     ...seasons.flatMap((season) => [

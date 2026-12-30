@@ -14,7 +14,7 @@ import "../../i18n";
 
 vi.mock("./asked-seasons", () => ({ useAskedSeasons: () => new Map() }));
 vi.mock("./season-unknown", () => ({ SeasonUnknown: () => null }));
-vi.mock("./season-grab", () => ({ useAskedInFlight: () => new Set(), askForSeason: vi.fn() }));
+vi.mock("./season-grab", () => ({ askForSeason: vi.fn() }));
 vi.mock("../../lib/account", () => ({ useRights: () => ({ holds: () => true, holdsAny: () => true }) }));
 
 /** What one season row of an owned show is told, and what it should say apart. */

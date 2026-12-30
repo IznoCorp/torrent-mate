@@ -16,6 +16,8 @@
 // name. Matched by the title alone, the row offered « Récupérer la saison N » while
 // that season was dispatching. Its card is the medium's by its served identity.
 import { isBlock, liveCards, plexCheckOwed } from "../../lib/arrival-slots";
+import { useFlights } from "../../lib/acts-in-flight";
+import { seasonsInFlight } from "./season-ask-key";
 import { isSetAside } from "../../lib/set-aside";
 import { ofMedium } from "../../lib/film-request";
 import { currentRung } from "../../lib/current-rung";
@@ -98,12 +100,23 @@ export function askedSeasons(
 /**
  * The seasons of one medium being recovered whole, for a surface drawing its rows.
  *
+ * A TAP COUNTS BEFORE ITS CARD: from « Récupérer la saison » to the queue read again, the season is « Demandée » on every
+ * surface, a panel closed and opened again included, since the asks in flight are the application's.
+ *
  * @param title The medium.
  * @param ids The medium's provider identity, when known.
- * @returns Each season's recovery, redrawn when the queue is read again.
+ * @param key The key its asks are addressed by, null where its act carries none.
+ * @returns Each season's recovery, redrawn when the queue is read again or an ask is tapped.
  */
-export function useAskedSeasons(title: string, ids?: Record<string, unknown>): Map<number, SeasonRecovery> {
+export function useAskedSeasons(
+  title: string, ids: Record<string, unknown> | undefined, key: string | null,
+): Map<number, SeasonRecovery> {
   const scenario = useStoreContent((content) => (content.state.scen === "loaded" ? "loaded" : ""));
   const { data } = useAcquisitionQueue(scenario);
-  return askedSeasons(data, title, ids);
+  const flights = useFlights();
+  const seasons = askedSeasons(data, title, ids);
+  for (const season of seasonsInFlight(flights, key)) {
+    if (!seasons.has(season)) seasons.set(season, { asked: true, rung: null, state: "done" });
+  }
+  return seasons;
 }

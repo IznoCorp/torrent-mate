@@ -39,7 +39,7 @@ import { identityTarget } from "../../lib/held-identity";
 import { downloadChip, downloadSentences, downloadShare } from "../../lib/download-standing";
 import { filingDetails, filingLine } from "../../lib/filing-progress";
 import { withheldSentences } from "../../lib/replacement-withheld";
-import { plexCheckSaid } from "./card-markup";
+import { causeSentence, plexCheckSaid } from "./card-markup";
 import { closureWords } from "./closure-markup";
 import { failureInWords, isStop, asksAudio, asksYear, abandonedInPlace, mayKeep, mayLeaveBroken, mayLookAgain, reasonInWords, videoBroken } from "../../lib/reasons";
 import { isOpenAct, lineWords, queuedActsQuery, type QueuedAct } from "../../lib/queued-acts";
@@ -476,6 +476,9 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   const removed = removedLine(own, stages);
   const waiting = openActOn(own, cache.held<{ acts: QueuedAct[] }>(queuedActsQuery.queryKey)?.acts);
   const held = heldUp(own?.ladder === undefined ? { ladder: stages } : own);
+  // WHAT ITS CARD SAYS SHORT is said whole here: the trackers by their names, the maintenance that runs before it.
+  const waits = own?.closure != null ? undefined : own?.ladder?.find((rung) => rung.reason === "queued"
+    || (rung.reason === "tracker_unreachable" && !isBlock(own)));
   const notAsked = notAskedSaid(own?.kind, own?.askedFor);
   const wholeSeason = wholeSeasonSaid(own);
   const tracks = tracksSaid(own?.tracksRead, asksAudio(own?.failedReason));
@@ -528,6 +531,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       // A JOURNEY HELD UP SAYS BY WHAT, in its card's own sentence: the pipeline's pause, or its folder held.
       // ITS CARD'S LADDER ANSWERS where a card serves it: the journey's own read is kept from before the pause.
       ...(held === null ? [] : [{ type: "note" as const, text: translate(`surfaces.ladder.reasons.${held}`) }]),
+      ...(waits === undefined ? [] : [{ type: "note" as const, text: causeSentence(waits) }]),
       // FILED, AND PLEX IS ASKED: nothing is wrong, and it says so, since when and until when (operator, 2026-12-30:
       // « on peut pas savoir est-ce qu'il y a vraiment un problème »). A check that found something says that instead. // french-ok: operator verbatim
       ...(own === undefined || own.closure != null || own.plexMatch != null || own.failedStep != null || isBlock(own) || !plexCheckOwed(own) ? []
