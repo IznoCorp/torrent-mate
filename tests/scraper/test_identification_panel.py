@@ -384,6 +384,23 @@ def test_the_year_a_release_states_is_never_outvoted() -> None:
     assert classify_decision_trigger(match, candidates) == "ambiguous" or match.api_id == 26
 
 
+@pytest.mark.parametrize(
+    ("local", "held"),
+    [("Les Secrets de Rome", "Rome"), ("MasterChef (AU)", "MasterChef")],
+    ids=["a part", "no country"],
+)
+def test_a_show_is_judged_by_the_folder_s_title_not_by_what_was_searched(local: str, held: str) -> None:
+    """TMDB is asked for « Rome » in « Les Secrets de Rome »: the only show it answers with is not certain for that."""
+    show = SearchResult(provider="tmdb", provider_id="a", title=held, year=2010, media_type="tv", vote_count=900)
+    client = _Shows([], {}, [show])
+
+    match, candidates = match_tvshow_detailed(client, client, local, None, local_seasons={1})  # type: ignore[arg-type]
+
+    assert match is not None
+    assert classify_decision_trigger(match, candidates) == "mid_band"
+    assert candidates[0].score == match.confidence
+
+
 def test_the_year_and_the_seasons_that_disagree_are_a_question() -> None:
     """The show of the stated year has one season, an older one has the season: neither is certain."""
     shows = [_namesakes(4)[3], _namesakes(20)[-1]]
