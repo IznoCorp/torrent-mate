@@ -9,7 +9,7 @@
 // choice answered by the category verb.
 import i18next from "i18next";
 import { store } from "../../lib/store-access";
-import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
+import { CHOICES_STAND, registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { choicesDescriptor } from "../../ui/pill-select";
 import { categoryCount } from "./category-filter";
 import { libraryCategoriesQuery, libraryIncompleteQuery, type LibraryPage } from "./queries";
@@ -54,6 +54,7 @@ function filterPanel(_subject: string, cache: PanelCache): PanelDescriptor | nul
 }
 
 registerProducer("library-filter", {
+  followsEvents: false, because: CHOICES_STAND,
   produce: filterPanel,
   needs: [
     libraryCategoriesQuery,

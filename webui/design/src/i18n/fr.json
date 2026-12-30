@@ -648,7 +648,7 @@
       "conflictReload": "Relire le classement",
       "weightRefused": "Ce poids est vide ou illisible : tapez un nombre. Rien ne s'enregistre tant qu'il n'est pas lisible.",
       "previewTitle": "Aperçu en direct",
-      "lightestFirst": "La taille ne donne aucun point : à image, langue et son égaux, la release la plus légère est prise. Un son 5.1 ou 7.1 passe devant une version stéréo plus légère, et une release freeleech garde son bonus.",
+      "lightestFirst": "La taille ne donne aucun point : à image et langue égales, la release la plus légère est prise, quel que soit son codec audio. Un son 5.1 ou 7.1 passe devant une version stéréo plus légère, et une release freeleech garde son bonus.",
       "previewLead": "Les releases types, classées comme les poids affichés les classeraient — avant tout enregistrement.",
       "previewScore": "{{score}} points",
       "previewExcluded": "Écartée",
@@ -1376,6 +1376,8 @@
         "followKept": "Suivi en attente d'envoi"
       },
       "alreadyRequested": "Déjà demandé",
+      "followedBy": "Suivi par {{names}}",
+      "alreadyFollowedWith": "Déjà suivi, avec {{names}}",
       "alreadyFollowed": "Déjà suivi",
       "idChoice_one": "L'identifiant {{prov}} « {{typed}} » désigne un seul média : vérifiez que c'est le bon.",
       "idChoice_other": "L'identifiant {{prov}} « {{typed}} » désigne {{count}} médias : choisissez le bon.",
@@ -2457,6 +2459,8 @@
       "emptyOnlyPaused": "Seuls des suivis en pause correspondent.",
       "emptyAllPaused": "Tous les suivis sont en pause.",
       "emptyAllPausedBody": " Ils sont repliés plus bas, sous « En pause » : aucun n'est cherché tant qu'il n'est pas repris.",
+      "swipePauseOwn": "Pause pour moi",
+      "swipeResumeOwn": "Reprendre pour moi",
       "swipePause": "Pause",
       "swipeStopSearching": "Ne plus chercher",
       "swipeResume": "Reprendre",
@@ -3862,6 +3866,9 @@
       "subject": "l'identification de ce média"
     },
     "card": {
+      "followedBy": "suivi par {{names}}",
+      "pausedOwn": "en pause pour vous",
+      "followedWith": "suivi avec {{names}}",
       "subtitlesAccepted": "VOSTFR acceptée",
       "takenInstead": "Téléchargé : {{taken}}. Ce n'est pas le film demandé.",
       "wholeSeason": "Saison entière demandée pour {{episodes}}, faute d'autre release.",
@@ -3921,6 +3928,12 @@
       "plexChecking": "Rangé dans la médiathèque — vérification Plex en cours.",
       "plexCheckingUntil": "Rangé dans la médiathèque — vérification Plex en cours depuis {{since}}. Réponse au plus tard à {{until}}.",
       "plexCheckingWaits": "Rangé dans la médiathèque — vérification Plex demandée à {{since}}, elle attend son tour.",
+      "plexShort": "Vérification Plex en cours.",
+      "plexShortUntil": "Plex vérifie, réponse avant {{until}}",
+      "plexShortWaits": "Plex vérifiera à son tour, demandé à {{since}}",
+      "searchNext": "Prochaine recherche le {{day}}.",
+      "searchNextToday": "Prochaine recherche à {{time}}.",
+      "searchNextDue": "Recherché de nouveau à la prochaine passe.",
       "searchRefused": "Cherché : {{verdict}} — prochaine recherche le {{day}}.",
       "searchRefusedToday": "Cherché : {{verdict}} — prochaine recherche à {{time}}.",
       "searchRefusedDue": "Cherché : {{verdict}} — prochaine recherche à la prochaine passe.",
@@ -3956,6 +3969,8 @@
       "failedStep": "L'étape « {{step}} » a échoué.",
       "failedStepShort": "L'étape « {{step}} » a échoué : {{reason}}",
       "closure": {
+        "seen": "Marqué comme vu le {{day}} : réglé pour tout le monde.",
+        "seenBy": "Vu par {{name}}, le {{day}} : réglé pour tout le monde.",
         "torrent_removed": "Le torrent a été retiré de qBittorrent : ce parcours est clos.",
         "files_absent": "Ses fichiers ont disparu du disque de qBittorrent : ce parcours est clos.",
         "folder_gone": "Son dossier n'est plus dans la zone de tri : ce parcours est clos.",
@@ -4105,6 +4120,13 @@
       "blockedLine": "bloqué — {{cause}}",
       "resumedLine": "repris",
       "stoppedLine": "arrêté volontairement",
+      "cardReasons": {
+        "queued": "En file : une maintenance se termine avant.",
+        "medium_held": "Attend un autre rangement du même média.",
+        "pipeline_paused": "En pause : le rangement est arrêté.",
+        "tracker_unreachable_one": "{{tracker}} ne répond pas : en attente.",
+        "tracker_unreachable_other": "{{count}} trackers ne répondent pas : en attente."
+      },
       "causeShort": {
         "ratio_below_threshold": "ratio trop bas",
         "insufficient_space": "disque de la zone de tri plein",
@@ -4131,6 +4153,18 @@
       "yearUnsaid": "année non dite",
       "undersized": "trop légère pour sa durée"
     },
+    "filingCard": {
+      "waiting": "Attend que son disque se libère",
+      "waitingAt": "Attend son disque, place {{position}} sur {{queue}}",
+      "resuming": "Reprise : ce qui est copié est vérifié",
+      "copying": "{{done}} sur {{total}} ({{share}}), {{left}}",
+      "copyingWide": "{{done}} sur {{total}}, {{left}}",
+      "copyingUnfounded": "{{done}} sur {{total}} ({{share}}), durée inconnue",
+      "leftUnderAMinute": "presque fini",
+      "stalled": "À l'arrêt depuis {{moment}}",
+      "finishing": "Copie finie, mise en place en cours",
+      "unread": "Copie en cours, avancement inconnu"
+    },
     "filing": {
       "share": "{{percent}} %",
       "leftAbout": "encore {{length}} environ",
@@ -4151,6 +4185,7 @@
     "withheld": {
       "chip": "Remplacement suspendu",
       "since": "Remplacement suspendu depuis le {{since}}",
+      "sinceCard": "Remplacement suspendu le {{since}}",
       "cause": "Cause constatée le {{readAt}} : {{cause}}",
       "causes": {
         "all_broken": "tous les téléchargements en cours sont en erreur : la cause est sans doute commune (disque, dossier)",
@@ -4331,6 +4366,7 @@
     "followEndedHeld": "Ce média n’est plus suivi : votre médiathèque le contient.",
     "followEndedAsked": "Ce média n’est plus suivi, mais sa demande est toujours dans Acquisition.",
     "followEnded": "Ce média n’est plus suivi.",
+    "panelWithdrawn": "Vos droits ont changé : ce panneau n'est plus accessible.",
     "panelNotReopened": "Ce panneau ne se rouvre pas depuis l’adresse : ouvrez-le depuis sa carte.",
     "appearance": {
       "system": "Système",
@@ -4883,6 +4919,21 @@
       "series": "Série",
       "episodesSuffix": " épisodes",
       "resolve": "Résoudre →",
+      "followToo": "Suivre aussi",
+      "followedBy": "Suivi par {{names}}.",
+      "followedWith": "Vous le suivez avec {{names}}.",
+      "joinNote": "Le suivre aussi ne relance aucune recherche déjà faite : les recherches continuent tant que l'un de vous ne le met pas en pause.",
+      "joinWakes": "En pause pour ceux qui le suivent : si vous le suivez aussi, les recherches reprennent.",
+      "goesOnShow_one": "{{names}} la suit encore : les recherches continuent.",
+      "goesOnShow_other": "{{names}} la suivent encore : les recherches continuent.",
+      "goesOnFilm_one": "{{names}} le suit encore : les recherches continuent.",
+      "goesOnFilm_other": "{{names}} le suivent encore : les recherches continuent.",
+      "lastToPause": "Personne d'autre ne garde ce suivi actif : les recherches s'arrêtent.",
+      "leave": "Ne plus suivre",
+      "leaveFilm_one": "{{names}} le suit encore.",
+      "leaveFilm_other": "{{names}} le suivent encore.",
+      "leaveShow_one": "{{names}} la suit encore.",
+      "leaveShow_other": "{{names}} la suivent encore.",
       "offerFollow": "Suivre",
       "takeNow": "Récupérer maintenant",
       "complete": "Chercher ce qui manque",
@@ -4923,7 +4974,7 @@
       "pauseOwn": "Mettre en pause pour moi",
       "resumeOwn": "Reprendre pour moi",
       "pausedForAll": "En pause : chaque demandeur qui peut la mettre en pause l'a demandé.",
-      "pauseWaitsForOthers": "Votre pause est notée ; l'acquisition continue tant que les autres demandeurs ne l'ont pas mise en pause.",
+      "pausedOwn": "En pause pour vous.",
       "folderAmbiguous": "Plusieurs dossiers de la médiathèque portent ce titre : ce panneau ne peut pas savoir lequel ouvrir.",
       "subtitlesAccepted": "VOSTFR acceptée pour cette acquisition : une version française passe toujours avant. L'exception se règle dans son profil de qualité.",
       "replacing": "Remplacement demandé : la version en place reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée.",
@@ -5037,8 +5088,12 @@
           "nothingDeleted": "La nouvelle version n'a pas pu être mise en quarantaine : rien n'a été supprimé de la médiathèque. {{why}}"
         },
         "followedTextStopped": "La recherche automatique est arrêtée : sans action de votre part, ce qui est suivi sera re-téléchargé quand elle reprendra.",
+        "followedByOthers": "« {{title}} » est suivi par {{names}} aussi.",
         "deleteAndStop": "Supprimer et arrêter le suivi",
         "followStopped": "Le suivi est arrêté.",
+        "deleteAndLeave": "Supprimer et ne plus suivre",
+        "followLeft": "Vous ne le suivez plus ; d'autres le suivent encore.",
+        "followLeftSome": "Vos suivis sont arrêtés ; ce que d'autres suivent aussi continue pour eux.",
         "deleteAndKeep": "Supprimer, garder le suivi",
         "followKept": "Le suivi est conservé.",
         "delete": "Supprimer",
@@ -5306,6 +5361,8 @@
     "follows": {
       "added": "« {{title}} » ajouté à votre liste — il apparaît en tête de « Suivis », marqué Nouveau.",
       "followed": "« {{title}} » ajouté à vos suivis — il apparaît en tête de « Suivis », marqué Nouveau.",
+      "joined": "Vous suivez aussi « {{title}} », avec {{names}}.",
+      "left": "Vous ne suivez plus « {{title}} ».",
       "resumed": "« {{title}} » réactivé.",
       "searchStopped": "« {{title}} » ne sera plus cherché.",
       "paused": "« {{title}} » mis en pause.",
@@ -5397,6 +5454,7 @@
     },
     "acquisitionSettings": {
       "paused": "Pause notée pour vous.",
+      "stopped": "Plus personne ne garde ce suivi actif : les recherches s'arrêtent.",
       "resumed": "Pause levée pour vous.",
       "refused": "Ce réglage a été refusé."
     },

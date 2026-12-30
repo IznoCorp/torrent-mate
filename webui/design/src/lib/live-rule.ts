@@ -52,8 +52,13 @@ export type LiveRule = {
    * the smallest payload the predicate accepts.
    */
   sample?: Record<string, string>;
-  /** The least time between two reads of each of these keys, the last event always read; none by default. */
+  /** The least time between two reads of each of these keys, the last event always read; `LIVE_EVERY_MS` by default. */
   everyMs?: number;
+  /**
+   * What was read before the event may no longer be drawn: a right moved, and the answers held name what it hid. The
+   * reads no surface draws are forgotten, the drawn ones asked again, and the open panel is asked whether it stands.
+   */
+  forgets?: true;
   /** Why these events refresh these keys, in one line, for the next reader. */
   because: string;
 };
@@ -77,3 +82,9 @@ export type LiveExemptions = {
  * first event is read at once, and the last one always.
  */
 export const FIGURES_EVERY_MS = 2_000;
+
+/**
+ * The least time between two reads of any key: a medium being filed says a dozen things a second, and each one asked the
+ * queue, the follows and the dependencies again. The first event is read at once, and the last one always.
+ */
+export const LIVE_EVERY_MS = 1_000;

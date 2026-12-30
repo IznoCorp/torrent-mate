@@ -19,8 +19,9 @@
 // hands out events; this decides what they mean.
 import { hashKey, type QueryClient } from "@tanstack/react-query";
 
-import type { LiveRule } from "../lib/live-rule";
+import { LIVE_EVERY_MS, type LiveRule } from "../lib/live-rule";
 import { subscribeToEvents, type RelayEvent } from "../lib/relay-events";
+import { panel } from "../lib/shell-doors";
 
 // ONE LINE PER FEATURE — the frame naming its features, which is what
 // `router-tree.tsx` does with its pages. What each line brings is the feature's
@@ -88,36 +89,61 @@ export function installLiveUpdates(queryClient: QueryClient): void {
    * was cancelled and started again by the next one: while a medium climbed its rungs beside a copy that slows the
    * server, no answer ever landed, and the card stayed up to 18 s behind (dev, 2026-12-28).
    */
-  const reading = new Map<string, { since: number; again: boolean }>();
+  const reading = new Map<string, { since: number; again: number | null }>();
   // WHEN EACH KEY WAS LAST ASKED, and those whose next read waits for its time (`LiveRule.everyMs`).
   const asked = new Map<string, number>();
   const waiting = new Set<string>();
-  const ask = (key: readonly unknown[], everyMs = 0): void => {
-    const hash = hashKey(key);
+  const tooEarly = (hash: string, everyMs: number): number => {
     const early = (asked.get(hash) ?? -Infinity) + everyMs - Date.now();
     // PAST THE WHOLE TIME, the clock went back: the key would wait for as long as it did.
-    if (early > 0 && early <= everyMs) {
+    return early > 0 && early <= everyMs ? early : 0;
+  };
+  const ask = (key: readonly unknown[], everyMs: number): void => {
+    const hash = hashKey(key);
+    const early = tooEarly(hash, everyMs);
+    if (early > 0) {
       if (waiting.has(hash)) return;
       waiting.add(hash);
       setTimeout(() => {
         waiting.delete(hash);
-        ask(key);
+        ask(key, 0);
       }, early);
       return;
     }
     const under = reading.get(hash);
     if (under !== undefined && Date.now() - under.since < READ_WAIT_MS) {
-      under.again = true;
+      under.again = Math.min(under.again ?? everyMs, everyMs);
       return;
     }
-    const mine = { since: Date.now(), again: false };
+    const mine: { since: number; again: number | null } = { since: Date.now(), again: null };
     reading.set(hash, mine);
     asked.set(hash, mine.since);
     void queryClient.invalidateQueries({ queryKey: key }).catch(() => undefined).then(() => {
       if (reading.get(hash) !== mine) return;
       reading.delete(hash);
-      if (mine.again) ask(key, everyMs);
+      if (mine.again !== null) ask(key, mine.again);
     });
+  };
+
+  /*
+   * THE READS ONE EVENT MOVES GO TOGETHER, now or when the last of them may be asked again: a journey with no tunnel
+   * is read off its card, and asked before the queue it answered the step before, and stayed on it.
+   */
+  const together = new Map<string, readonly unknown[]>();
+  const askTogether = (keys: readonly (readonly unknown[])[]): void => {
+    const early = Math.max(0, ...keys.map((key) => tooEarly(hashKey(key), LIVE_EVERY_MS)));
+    if (early === 0 && !keys.some((key) => together.has(hashKey(key)))) {
+      for (const key of keys) ask(key, 0);
+      return;
+    }
+    if (together.size === 0) {
+      setTimeout(() => {
+        const due = [...together.values()];
+        together.clear();
+        for (const key of due) ask(key, 0);
+      }, early);
+    }
+    for (const key of keys) together.set(hashKey(key), key);
   };
 
   // WHAT A REPLAY HAS ASKED FOR, once per key. Asking the same read again
@@ -133,7 +159,8 @@ export function installLiveUpdates(queryClient: QueryClient): void {
     quiet = null;
     const asks = [...replayed.values()];
     replayed.clear();
-    for (const { key, everyMs } of asks) ask(key, everyMs);
+    for (const { key, everyMs } of asks) if (everyMs !== undefined) ask(key, everyMs);
+    askTogether(asks.filter(({ everyMs }) => everyMs === undefined).map(({ key }) => key));
   };
 
   subscribeToEvents((event: RelayEvent) => {
@@ -142,15 +169,26 @@ export function installLiveUpdates(queryClient: QueryClient): void {
     if (event.replay !== true && replayed.size > 0) settleReplay();
     const matched = byType.get(event.type);
     let claimed = false;
+    let forgets = false;
+    const unspaced = new Map<string, readonly unknown[]>();
     for (const rule of matched ?? []) {
       // A RULE MAY BE ABOUT SOME OF ITS TYPE'S EVENTS AND NOT ALL OF THEM.
       if (rule.when !== undefined && !rule.when(event.data)) continue;
       claimed = true;
+      if (rule.forgets === true) {
+        forgets = true;
+        for (const key of rule.keys) queryClient.removeQueries({ queryKey: key, type: "inactive" });
+      }
+      // WHAT A WITHDRAWN RIGHT HID IS ASKED AGAIN AT ONCE, whatever was read just before.
+      const everyMs = rule.forgets === true ? 0 : rule.everyMs;
       for (const key of rule.keys) {
-        if (event.replay === true) replayed.set(hashKey(key), { key, everyMs: rule.everyMs });
-        else ask(key, rule.everyMs);
+        if (event.replay === true) replayed.set(hashKey(key), { key, everyMs });
+        else if (everyMs === undefined) unspaced.set(hashKey(key), key);
+        else ask(key, everyMs);
       }
     }
+    askTogether([...unspaced.values()]);
+    if (forgets) panel?.standAgain();
     if (event.replay === true && replayed.size > 0) {
       if (quiet !== null) clearTimeout(quiet);
       quiet = setTimeout(settleReplay, REPLAY_QUIET_MS);

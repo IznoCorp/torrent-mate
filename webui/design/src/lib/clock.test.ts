@@ -12,7 +12,13 @@ import { dateLabel, dayOf, dayStampOf, freezeClock, momentOf, runningSince, time
 
 describe("today", () => {
   it("answers the real date until the boot freezes it, then the frozen day", () => {
-    expect(today()).toBe(new Date().toISOString().slice(0, 10));
+    vi.useFakeTimers();
+    // HALF PAST MIDNIGHT IN PARIS, still the day before in UTC: an episode of the day read as not aired.
+    vi.setSystemTime(new Date(2026, 11, 31, 0, 30));
+    expect(today()).toBe("2026-12-31");
+    vi.setSystemTime(new Date(2026, 11, 31, 23, 30));
+    expect(today()).toBe("2026-12-31");
+    vi.useRealTimers();
     freezeClock("2026-08-10");
     expect(today()).toBe("2026-08-10");
   });

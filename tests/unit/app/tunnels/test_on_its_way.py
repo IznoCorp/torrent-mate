@@ -92,9 +92,41 @@ def _figures(world: FollowWorld) -> tuple[int, int]:
     return seasons[3].on_its_way, follow.on_its_way
 
 
-def test_an_ask_that_took_nothing_brings_nothing(world: FollowWorld) -> None:
-    """Asked, no release taken: the season is still missing."""
+@pytest.mark.parametrize("status", ["pending", "searching", "available"])
+def test_a_season_asked_and_not_taken_yet_is_missing_on_no_screen(world: FollowWorld, status: str) -> None:
+    """Its card stands in the queue, « Demandée » on its row: counted on its way, and no release said taken."""
+    world.season_row(1, 3, status=status)
+    assert _figures(world) == (2, 2)
+    assert world.on_its_way.read().taken({"tvdb": 81189}) == frozenset()
+
+
+def test_a_season_whose_search_found_nothing_is_missing_again(world: FollowWorld) -> None:
+    """The search concluded with no release: no card, and the season is lacking."""
+    world.searched_row(1, 3, last_search_at=NOW - 60, outcome="no_matching_season")
+    assert _figures(world) == (0, 0)
+
+
+def test_the_seasons_asked_unread_leave_what_is_taken_and_are_logged_once(
+    world: FollowWorld, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Whatever stops that part, the season downloading stays on its way, and the log says it once."""
+    _ask(world, "grabbed")
+
+    def unread() -> list[tuple[frozenset[str], int]]:
+        """Fail, as an unreadable queue does."""
+        raise ValueError("unreadable")
+
+    reader = OnItsWay(app_db=tmp_path / "app.db", acquire_db=world.acquire_db, asked=unread)
+    with caplog.at_level("WARNING"):
+        read = [reader.read().of({"tvdb": 81189}) for _ in range(3)]
+    assert read == [frozenset({(3, None)})] * 3
+    assert caplog.text.count("asked_seasons_unreadable") == 1
+
+
+def test_a_paused_follows_ask_brings_nothing(world: FollowWorld) -> None:
+    """No pass takes a paused follow's row: its season stays missing."""
     world.season_row(1, 3)
+    world.follows.set_pause(actor(ALICE), SHOW, True)
     assert _figures(world) == (0, 0)
 
 

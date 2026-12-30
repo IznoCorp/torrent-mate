@@ -49,8 +49,8 @@ emits or subscribes takes it by injection. There is no module-level singleton: e
 
 ## Event catalogue
 
-The catalogue defines exactly 87 production event classes. The count is pinned by
-`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 87`), together with a factory for each class in
+The catalogue defines exactly 89 production event classes. The count is pinned by
+`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 89`), together with a factory for each class in
 `tests/fixtures/event_samples.py`.
 
 `personalscraper.events` imports every producer module of the engine, so that the classes register before any
@@ -59,7 +59,7 @@ modules. The catalogue sits below the application layer and imports nothing from
 the `personalscraper.app` packages register when `personalscraper.app.services` (or the package that defines them) is
 imported, which every process that can emit them does.
 
-`VerifyItemDone` used to be the one class outside the eager list. Unlike the other 86 classes it registered only when
+`VerifyItemDone` used to be the one class outside the eager list. Unlike the other 88 classes it registered only when
 `personalscraper.verify.run` was loaded. It is in the list now, and `tests/event_bus/test_verify_item_done_catalog.py`
 proves it resolves without the verify step loaded.
 
@@ -92,8 +92,8 @@ Producers, by module:
 - `personalscraper.app.system.events`: the component monitor (`ServiceStateChanged`).
 - `personalscraper.app.configuration.events`: a configuration save (`ConfigurationChanged`, the file's name only, no key
   and no value).
-- `personalscraper.app.accounts.events`: the role and roster writes and a Plex sign-in (`AccountRightsChanged`,
-  `PlexSessionOpened`, `RosterChanged`).
+- `personalscraper.app.accounts.events`: the role and roster writes, a Plex sign-in, and what an account reads of itself in
+  Profil, its sessions and its notices (`AccountRightsChanged`, `RosterChanged`, `PlexSessionOpened`, `OwnAccountMoved`).
 - `personalscraper.app.owed.events`: the retry of what a filed medium misses, once per try, whatever it gave (`OwedTried`).
 
 The payload fields of every class, generated from the code:
@@ -177,6 +177,7 @@ The payload fields of every class, generated from the code:
 | `TunnelBlocked` | `personalscraper.app.tunnels.events` | `tunnel_id: TunnelId`, `media_key: str \| None`, `season: int \| None`, `episode: int \| None`, `reason: BlockReason`, `resumes: Resumes` |
 | `TunnelResumed` | `personalscraper.app.tunnels.events` | `tunnel_id: TunnelId`, `media_key: str \| None`, `season: int \| None`, `episode: int \| None`, `reason: BlockReason` |
 | `TunnelClosed` | `personalscraper.app.tunnels.events` | `tunnel_id: TunnelId`, `media_key: str \| None`, `season: int \| None`, `episode: int \| None`, `reason: ClosureReason` |
+| `TunnelClosureSeen` | `personalscraper.app.tunnels.events` | `tunnel_id: TunnelId`, `media_key: str \| None`, `season: int \| None`, `episode: int \| None` |
 | `TunnelDone` | `personalscraper.app.tunnels.events` | `tunnel_id: TunnelId`, `media_key: str \| None`, `season: int \| None`, `episode: int \| None` |
 | `DecisionsChanged` | `personalscraper.app.tunnels.events` | `decision_id: str` |
 | `StagingChanged` | `personalscraper.app.tunnels.events` | `media_id: str` |
@@ -185,6 +186,7 @@ The payload fields of every class, generated from the code:
 | `ConfigurationChanged` | `personalscraper.app.configuration.events` | `file: str` |
 | `AccountRightsChanged` | `personalscraper.app.accounts.events` | `account_ids: tuple[str, ...]`, `cause: RightsChangeCause` |
 | `PlexSessionOpened` | `personalscraper.app.accounts.events` | `account_id: AccountId`, `device: str \| None` |
+| `OwnAccountMoved` | `personalscraper.app.accounts.events` | `account_ids: tuple[str, ...]` |
 | `RosterChanged` | `personalscraper.app.accounts.events` | none |
 | `OwedTried` | `personalscraper.app.owed.events` | `medium: str`, `kind: str`, `outcome: str` |
 

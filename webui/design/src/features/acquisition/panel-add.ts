@@ -19,7 +19,9 @@ import { registerProducer, type PanelCache, type PanelDescriptor } from "../../u
 import { identifying, isAdded, isAsking } from "./add-visit";
 import { resultAt } from "./result-at";
 import { addVerb, followedWords, resultLine } from "./add-label";
-import { isFollowed } from "./result-card";
+import { isFollowed, othersFollow } from "./result-card";
+import { followedByOthersOnly } from "./followed-already";
+import { joinNote } from "./join-follow";
 import { followActions } from "./queries";
 import { replacesHeld } from "./add-held";
 import { requestedAlready, requestUnread } from "./requested-already";
@@ -46,15 +48,17 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
   const identifyingFolder = identifying();
   // SPENT FROM THE TAP: an ask still out is no more offered again than one the server took.
   const done = isAdded(result) || isAsking(result);
-  const followed = !identifyingFolder && !done && isFollowed(result,
-    // UNREAD, the search's own answer says it.
-    followActions?.unread() ? undefined : followActions?.all() ?? []);
+  // UNREAD, the search's own answer says it.
+  const follows = followActions?.unread() ? undefined : followActions?.all() ?? [];
+  const followed = !identifyingFolder && !done && isFollowed(result, follows);
+  // OTHERS FOLLOW IT, and the reader may too: what they asked for is on its way already, and is asked again by nobody.
+  const theirs = identifyingFolder || done || othersFollow(result, follows) === null ? null : followedByOthersOnly(follows ?? [], result);
   const held = !identifyingFolder && replacesHeld(result);
   const replacing = held && replacementAsked(result);
   // A FILM ASKED FOR WHOSE FOLLOW IS GONE is said where its request stands, in its sheet's words.
-  const request = identifyingFolder || done || held ? null : requestedAlready(result);
+  const request = identifyingFolder || done || held || theirs !== null ? null : requestedAlready(result);
   // NOBODY READ WHETHER IT IS ASKED FOR ALREADY: said, and it is not offered as if it were not.
-  const unread = !identifyingFolder && !done && !held && !followed && requestUnread(result);
+  const unread = !identifyingFolder && !done && !held && !followed && theirs === null && requestUnread(result);
   const journey = request === null ? null : ladderIdOf(request);
   const sheet = identityTarget(result.ids, result.kind);
   return {
@@ -66,11 +70,12 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
       // delete from the library. In « identify » mode the result is being ATTACHED to a folder
       // already in hand, so nothing is withheld.
       held ? { type: "note", text: translate("panels.add.ownedFilm") } : null,
+      ...(theirs === null ? [] : [{ type: "note" as const, text: joinNote(theirs.follow, theirs.names) }]),
       // A SERIES THE LIBRARY HOLDS IS SAID HELD TOO, and followed all the same: its follow brings what is missing.
-      !identifyingFolder && result.owned && result.kind !== "movie"
+      !identifyingFolder && theirs === null && result.owned && result.kind !== "movie"
         ? { type: "note", text: translate(followed || isAdded(result) ? "panels.add.ownedShowFollowed" : "panels.add.ownedShow") } : null,
       // ONE THE LIBRARY DOES NOT HOLD: every season already out is searched, said before the tap as for a held one.
-      !identifyingFolder && !result.owned && result.kind !== "movie" && !done && !followed && !unread && request === null
+      !identifyingFolder && !result.owned && result.kind !== "movie" && !done && !followed && theirs === null && !unread && request === null
         ? { type: "note", text: translate("panels.add.unownedShow") } : null,
       unread ? { type: "note", text: translate("screens.media.askWaitsForRead") } : null,
       request === null ? null
@@ -90,7 +95,8 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
             // ONE DERIVATION: the add SCREEN draws the same word on its own
             // rows, so `addVerb` answers both (§13).
             text: followed ? followedWords(result)
-              : request !== null ? translate("screens.add.alreadyRequested") : addVerb(result),
+              : request !== null ? translate("screens.add.alreadyRequested")
+              : theirs !== null ? translate("panels.follow.followToo") : addVerb(result),
             // A SPENT ACT WEARS NO « + »: its label already says what was
             // done, and a plus beside the check offers the act again (B-339).
             // The variant draws it disabled; only this producer knows it is
@@ -101,7 +107,7 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
             target: { add: position },
           }]),
           // ITS QUALITY PROFILE, CHOSEN BEFORE IT IS ADDED, while it still may be.
-          identifyingFolder || held || unread || done || followed || request !== null ? null : profileDoor(result, heldRights()),
+          identifyingFolder || held || unread || theirs !== null || done || followed || request !== null ? null : profileDoor(result, heldRights()),
           // WHERE ITS REQUEST STANDS is one tap away, on the journey its card opens.
           journey === null ? null : { text: translate("panels.follow.seeJourney"), icone: icons.list, target: { journey } },
           // THE SHEET IS THE RESULT'S OWN, by its identifier: a title opened whatever medium of that name the cache
@@ -123,4 +129,4 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
 // that draws the results is mounted whenever this panel can be raised, and
 // `window.__searchResults()` is the one derivation of « which search is
 // current » — `installSearchLookup`'s own reason, applied to its second reader.
-registerProducer("add", { produce: addPanel });
+registerProducer("add", { produce: addPanel, followsEvents: false, because: "it draws the results of a search just asked" });

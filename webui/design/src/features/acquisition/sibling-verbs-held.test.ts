@@ -44,7 +44,7 @@ vi.mock("../../lib/queue", () => ({
   queueKey: () => [],
   journeyAddress: (journeyId: string, verb: string) => `/api/v1/acquisition/journeys/${journeyId}/${verb}`,
 }));
-vi.mock("../../ui/panel/contract", () => ({ registerProducer: () => undefined }));
+vi.mock("../../ui/panel/contract", () => ({ CHOICES_STAND: "", registerProducer: () => undefined }));
 
 const client = {
   getQueryData: () => undefined,
@@ -57,7 +57,7 @@ const { installReassignVerb } = await import("./reassign");
 const { installAcquisitionSettingVerbs } = await import("./acquisition-settings");
 
 /** The element a tap lands on: acts carry the ids their card or follow serves beside the verb (served-state P1). */
-const TAPPED = { dataset: { journeyId: "tunnel-lucky", followKey: "tvdb:1" } } as unknown as HTMLElement;
+const TAPPED = { closest: () => null, dataset: { journeyId: "tunnel-lucky", followKey: "tvdb:1" } } as unknown as HTMLElement;
 
 /** Runs a registered verb and lets its detached promise settle. */
 async function run(name: string, value: string): Promise<void> {

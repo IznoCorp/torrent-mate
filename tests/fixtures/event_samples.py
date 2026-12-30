@@ -13,6 +13,7 @@ from pathlib import Path
 
 from personalscraper.app.accounts.events import (
     AccountRightsChanged,
+    OwnAccountMoved,
     PlexSessionOpened,
     RightsChangeCause,
     RosterChanged,
@@ -259,6 +260,12 @@ def make_plex_session_opened() -> PlexSessionOpened:
     return PlexSessionOpened(account_id="account-3f2a9c1e", device="Firefox · macOS")
 
 
+@register_factory(OwnAccountMoved)
+def make_own_account_moved() -> OwnAccountMoved:
+    """Realistic :class:`OwnAccountMoved` factory: the account alone."""
+    return OwnAccountMoved(account_ids=("account-3f2a9c1e",))
+
+
 @register_factory(RosterChanged)
 def make_roster_changed() -> RosterChanged:
     """The :class:`RosterChanged` factory: it carries nothing."""
@@ -333,6 +340,7 @@ from personalscraper.app.tunnels.events import (  # noqa: E402
     TunnelAdmitted,
     TunnelBlocked,
     TunnelClosed,
+    TunnelClosureSeen,
     TunnelDone,
     TunnelIdentity,
     TunnelProgressed,
@@ -379,6 +387,12 @@ def make_tunnel_resumed() -> TunnelResumed:
 def make_tunnel_closed() -> TunnelClosed:
     """Realistic :class:`TunnelClosed` factory."""
     return TunnelClosed(**_SAMPLE_TUNNEL, reason=ClosureReason.TORRENT_REMOVED)
+
+
+@register_factory(TunnelClosureSeen)
+def make_tunnel_closure_seen() -> TunnelClosureSeen:
+    """Realistic :class:`TunnelClosureSeen` factory."""
+    return TunnelClosureSeen(**_SAMPLE_TUNNEL)
 
 
 @register_factory(TunnelDone)

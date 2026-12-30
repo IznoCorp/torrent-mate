@@ -378,6 +378,7 @@ registerVerb("commitsetting", commitEdit);
 registerVerb("closesetting", () => panel.close());
 
 registerProducer("setting", {
+  followsEvents: false, because: "a value is being chosen: its save compares the version it was opened on",
   produce: settingPanel,
   needs: [settingsQuery, accountQuery],
   holds: (identifier, cache) => settingOf(identifier, cache) !== null,

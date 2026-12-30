@@ -61,6 +61,7 @@ from personalscraper.app.acquisition.refusals import (
 from personalscraper.app.errors import AppBadRequest, RefusalCode
 from personalscraper.app.library.catalogue import aired_pairs
 from personalscraper.app.library.listing import held_of, open_reader
+from personalscraper.app.tunnels.on_its_way import Coming, brought
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -257,6 +258,7 @@ class SeasonAsk:
         runs: RunService,
         owner: Callable[[], AccountId],
         bus: EventBus,
+        on_its_way: Callable[[], Coming],
         clock: Callable[[], float] = time.time,
         today: Callable[[], date] = date.today,
     ) -> None:
@@ -270,9 +272,11 @@ class SeasonAsk:
             runs: The supervisor's queue the prime is asked of.
             owner: The account a follow with no requester is the ask of (ruling 9).
             bus: The process's bus, where the queue's moves are published, after the write commits.
+            on_its_way: Reads what is on its way to the library, and raises what it cannot read.
             clock: The epoch clock.
             today: Today's date.
         """
+        self._on_its_way = on_its_way
         self._open_store = open_store
         self._open_ownership = open_ownership
         self._shows = shows
@@ -353,11 +357,13 @@ class SeasonAsk:
                 absorbed_count = len(lacking)
                 covering = SeasonRecovery(store).covering(follow_id, season)
                 if covering is None:
-                    coming = self._app_store.tunnels.coming_of_season(
-                        int(follow_id), {key.wire, AcquisitionKey.of(subject.row.media_ref, "show").wire}, season
-                    )
+                    # THE FIGURES' OWN DERIVATION: a season the screens say on its way is never searched again.
+                    # What is only asked is no release: an open row of the season is :attr:`covering`'s to say.
+                    taken = self._on_its_way().taken(subject.row.media_ref)
                     # ONE EPISODE NOTHING BRINGS IS ENOUGH TO SEARCH: half a season on its way refuses no ask.
-                    on_its_way = coming is None or (bool(lacking) and lacking <= coming)
+                    on_its_way = (season, None) in taken or (
+                        bool(lacking) and len(brought(taken, ((season, one) for one in lacking))) == len(lacking)
+                    )
                     if on_its_way or (aired and not lacking):
                         raise _NothingToTake(SeasonAsked(season, absorbed_count, False, None, reused=on_its_way))
                 started = subject.started

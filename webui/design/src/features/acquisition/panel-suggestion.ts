@@ -18,7 +18,9 @@ import { identityTarget, providerAddress } from "../../lib/held-identity";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { heldRights } from "../../lib/account";
 import { profileDoor } from "./act-rights";
-import { suggestionsQuery } from "./queries";
+import { followActions, suggestionsQuery } from "./queries";
+import { followedByOthersOnly } from "./followed-already";
+import { joinNote } from "./join-follow";
 import { factsLine, reasonSegments } from "./suggestion-words";
 
 
@@ -29,19 +31,22 @@ type Suggestion = Schemas["Suggestion"];
  * Builds a suggestion's descriptor.
  *
  * Args:
- *     position: The suggestion's index into the reserve.
+ *     id: The suggestion's id. NEVER ITS PLACE in the reserve: read again while the panel is open, the reserve holds
+ *         another title there.
  *     cache: What the query cache holds.
  *
  * Returns:
- *     The descriptor, or null while the reserve has not landed or does not
- *     reach that far.
+ *     The descriptor, or null while the reserve has not landed or holds it
+ *     no more.
  */
-function suggestionPanel(position: string, cache: PanelCache): PanelDescriptor | null {
+function suggestionPanel(id: string, cache: PanelCache): PanelDescriptor | null {
   const reserve = cache.held<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey)?.suggestions;
-  const suggestion = reserve?.[Number(position)];
+  const suggestion = reserve?.find((one) => one.id === id);
   if (suggestion === undefined) return null;
   const translate = i18next.t.bind(i18next);
   const isFilm = suggestion.kind === "movie";
+  // OTHERS FOLLOW IT: it is followed too, and nothing already asked for is asked again (operator, 2026-12-30).
+  const theirs = followedByOthersOnly(followActions?.all() ?? [], suggestion);
   return {
     title: suggestion.title,
     // NO RATING CAME, NONE IS SAID (row 940).
@@ -57,14 +62,14 @@ function suggestionPanel(position: string, cache: PanelCache): PanelDescriptor |
             // THE VERB FOLLOWS THE KIND: a film is ADDED and a series is
             // FOLLOWED, which is §5 read from the interface's side — the one
             // has an end and the other does not.
-            text: translate(isFilm
+            text: translate(theirs !== null ? "panels.follow.followToo" : isFilm
               ? "panels.suggestion.addFilm"
               : "panels.suggestion.followSeries"),
             icone: icons.plus,
             ton: "primary",
             target: { follow: suggestion.title, sugid: suggestion.id },
           },
-          profileDoor(suggestion, heldRights()),
+          theirs !== null ? null : profileDoor(suggestion, heldRights()),
           // A TITLE NOBODY IDENTIFIED HAS NO SHEET (§ 11).
           providerAddress(suggestion.ids, suggestion.kind) === null ? null : {
             text: translate("panels.suggestion.seeSheet"),
@@ -85,7 +90,7 @@ function suggestionPanel(position: string, cache: PanelCache): PanelDescriptor |
           },
         ],
       },
-      isFilm
+      theirs !== null ? { type: "note", text: joinNote(theirs.follow, theirs.names) } : isFilm
         ? { type: "note", text: translate("panels.suggestion.filmLeavesNote") }
         : { type: "note", text: translate("panels.add.unownedShow") },
     ],
@@ -93,6 +98,7 @@ function suggestionPanel(position: string, cache: PanelCache): PanelDescriptor |
 }
 
 registerProducer("suggestion", {
+  followsEvents: true,
   produce: suggestionPanel,
   needs: [suggestionsQuery],
 });

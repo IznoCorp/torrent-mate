@@ -28,7 +28,7 @@ import { STAGED_MEDIUM, carriedMedium, heldMediaIdOf, stagedMediaAddress, staged
 import { store } from "../../lib/store-access";
 import { heldCards, searchesOn } from "./abandon-verb";
 import { DECISIONS_KEY } from "../../lib/decision-resolution";
-import { registerProducer, type PanelDescriptor } from "../../ui/panel/contract";
+import { CHOICES_STAND, registerProducer, type PanelDescriptor } from "../../ui/panel/contract";
 import type { Schemas } from "../../lib/contract-schemas";
 
 type Destination = Schemas["StagingDestination"];
@@ -158,7 +158,7 @@ function undoAt(mediaId: string | undefined): Promise<VerbOutcome<unknown>> {
   return sendVerb("DELETE", stagedMediaAddress(mediaId, "reclassify"));
 }
 
-registerProducer("not-media", { produce: choicePanel });
+registerProducer("not-media", { produce: choicePanel, followsEvents: false, because: CHOICES_STAND });
 
 /**
  * Reads the destinations, then offers them for one folder.

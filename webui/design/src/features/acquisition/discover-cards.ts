@@ -24,10 +24,33 @@ import { identityAttributes } from "../../lib/held-identity";
 import { mediumCardMarkup } from "./card-markup";
 import { richTextMarkup } from "./rich-text";
 import { factsLine, reasonPieces } from "./suggestion-words";
+import { followActions } from "./queries";
+import { followedByOthersOnly } from "./followed-already";
 import { posterArtworkMarkup } from "../../ui/poster";
 import { attributesMarkup, tileMarkup } from "../../ui/tile";
 import { commitRowMarkup } from "../../ui/rows";
 import { deckCaption, deckCardFrame, deckHint, deckMeta, deckPoster, deckReason, deckTitle } from "./variants";
+
+/**
+ * Who follows a suggestion the reader does not.
+ *
+ * @param suggestion The suggestion.
+ * @returns That they do, naming them, or null.
+ */
+function theirsWords(suggestion: Suggestion): string | null {
+  const theirs = followedByOthersOnly(followActions?.all() ?? [], suggestion);
+  return theirs === null ? null : i18next.t("screens.add.followedBy", { names: theirs.names });
+}
+
+/**
+ * The line a suggestion's shapes carry: its facts, and who follows it already.
+ *
+ * @param suggestion The suggestion.
+ * @returns The line.
+ */
+function lineOf(suggestion: Suggestion): string {
+  return [factsLine(suggestion), theirsWords(suggestion)].filter(Boolean).join(" · ");
+}
 
 /** One suggestion, as the reserve answers it. */
 export type Suggestion = Schemas["Suggestion"];
@@ -42,8 +65,7 @@ const say = (key: string, values?: Record<string, unknown>) =>
  *
  * Args:
  *     suggestion: The suggestion.
- *     position: Its index into the reserve — what the panel and both acts
- *         address it by.
+ *     position: Its index into the reserve — what both acts address it by.
  *
  * Returns:
  *     The row's markup.
@@ -53,11 +75,11 @@ export function suggestionRow(suggestion: Suggestion, position: number): string 
     mediumCardMarkup({
       title: suggestion.title,
       k: suggestion.kind,
-      secondaryLine: factsLine(suggestion),
+      secondaryLine: lineOf(suggestion),
       // NO RATING CAME, NONE IS DRAWN (row 940): an unknown is never a value.
       note: suggestion.rating === null ? undefined : ratingOf(suggestion.rating),
       reason: reasonPieces(suggestion.why),
-      panel: `sug:${position}`,
+      panel: `sug:${suggestion.id}`,
       poster: suggestion.poster,
       ids: suggestion.ids,
     }),
@@ -84,7 +106,7 @@ export function suggestionRow(suggestion: Suggestion, position: number): string 
 export function suggestionTile(suggestion: Suggestion, position: number): string {
   return tileMarkup({
     title: suggestion.title,
-    subtitle: factsLine(suggestion),
+    subtitle: lineOf(suggestion),
     artwork: posterArtwork(icons, suggestion.poster, suggestion.title, suggestion.kind),
     badge: suggestion.rating === null ? null : { tone: "overlay", text: ratingOf(suggestion.rating) },
     // The sheet before the panel: the registry answers the first registered
@@ -94,7 +116,7 @@ export function suggestionTile(suggestion: Suggestion, position: number): string
       "data-dismissable": position,
       "data-mediasheet": suggestion.title,
       ...identityAttributes(suggestion.ids, suggestion.kind),
-      "data-panel": `sug:${position}`,
+      "data-panel": `sug:${suggestion.id}`,
     },
   });
 }
@@ -133,12 +155,12 @@ export function deckCard(
       ? `<span class="${deckHint({ side: "left" })}">${say("skip")}</span>` +
         `<span class="${deckHint({ side: "right" })}">${say("notInterested")}</span>`
       : "";
-  return `<article class="${deckCardFrame()}" data-part="deck/card" data-deck="${position}" data-depth="${depth}" data-panel="sug:${position}">
+  return `<article class="${deckCardFrame()}" data-part="deck/card" data-deck="${position}" data-depth="${depth}" data-panel="sug:${suggestion.id}">
       <button class="p ${deckPoster()}" data-mediasheet="${escape(suggestion.title)}"${attributesMarkup(identityAttributes(suggestion.ids, suggestion.kind))} aria-label="Fiche de ${escape(suggestion.title)}">
         ${poster}
         <span class="cap ${deckCaption()}">
           <span class="t ${deckTitle()}" data-part="deck/title">${escape(suggestion.title)}</span>
-          <span class="m ${deckMeta()}">${escape(factsLine(suggestion))}${suggestion.rating === null ? "" : ` · ${escape(ratingOf(suggestion.rating))}${say("onTmdb")}`}</span>
+          <span class="m ${deckMeta()}">${escape(lineOf(suggestion))}${suggestion.rating === null ? "" : ` · ${escape(ratingOf(suggestion.rating))}${say("onTmdb")}`}</span>
           <span class="why ${deckReason()}">${richTextMarkup(reasonPieces(suggestion.why))}</span>
         </span>
       </button>
