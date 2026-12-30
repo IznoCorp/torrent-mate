@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.tunnels.lifts import SpaceReading
 from personalscraper.app.tunnels.model import BlockReason
-from personalscraper.core._contracts import refuses_key
+from personalscraper.core import refuses_key
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.logger import get_logger
 

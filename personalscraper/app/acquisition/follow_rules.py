@@ -77,7 +77,7 @@ from personalscraper.app.errors import (
     RefusalCode,
     provider_refusal,
 )
-from personalscraper.core._contracts import refuses_key
+from personalscraper.core import refuses_key
 from personalscraper.core.ownership import LiveTitles
 from personalscraper.indexer.library_view import IndexUnavailable
 from personalscraper.logger import get_logger

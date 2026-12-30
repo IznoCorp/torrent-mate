@@ -37,8 +37,7 @@ from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.acquisition.search_cache import SEARCH_CACHE, SearchResultCache
 from personalscraper.app.errors import AppBadRequest, AppUnavailable, RefusalCode, provider_refusal
 from personalscraper.app.library.facts import refuse_not_found
-from personalscraper.core import ApiError
-from personalscraper.core._contracts import refuses_key
+from personalscraper.core import ApiError, refuses_key
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.ownership import HeldShow, IndexerOwnershipChecker
 from personalscraper.logger import get_logger

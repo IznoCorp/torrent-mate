@@ -105,7 +105,7 @@ from personalscraper.app.tunnels.typed_year import (
 )
 from personalscraper.app.tunnels.video_owners import placed_by, videos_brought
 from personalscraper.conf.plex_scope import library_settings
-from personalscraper.core._contracts import AUTH_HTTP_STATUSES
+from personalscraper.core import AUTH_HTTP_STATUSES
 from personalscraper.core.folder_renames import following_renames, rename_folder
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
 from personalscraper.core.run_history_port import RunErrorCode
