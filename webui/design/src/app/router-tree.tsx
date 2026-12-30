@@ -5,6 +5,7 @@
 // constant because the `Register` declaration below is typed off it — a
 // function returning one could not be named in a type.
 import { createRouter } from "@tanstack/react-router";
+import { parseTextSearch, writeTextSearch } from "./text-search";
 import { useTranslation } from "react-i18next";
 import { history } from "./history-bridge";
 import { rootRoute } from "./root-route";
@@ -102,6 +103,8 @@ export const router = createRouter({
     ...(DEV_PAGES_BUILT_IN ? [devLotsRoute] : []),
   ]),
   history,
+  parseSearch: parseTextSearch,
+  stringifySearch: writeTextSearch,
   // The document is also read under other paths than `/`. The router's built-in not-found fallback
   // would print « Not Found » into the mount node; the fallback DOCUMENT
   // already serves any unknown path (see serve.py), so a second one here
