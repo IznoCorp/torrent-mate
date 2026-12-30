@@ -26,6 +26,7 @@
 
 import { dropOutdated, sayUnderWay } from "./act-taken";
 import { BUSY, holdControl } from "./control-hold";
+import { installHeldControls } from "./held-controls";
 import { holdAct, holdGesture, isHeld, takeGesture, TURNS } from "./one-gesture";
 import { panel, toast } from "./shell-doors";
 import { subjectData } from "./tap-guard";
@@ -80,6 +81,28 @@ type Turns = (value: string, element: HTMLElement) => string | null;
 const actions = new Map<string, { act: VerbAction; turns?: Turns }>();
 
 /**
+ * What a tap on a verb acts on: what it turns, or what its control says.
+ *
+ * @param verb The verb, as it was registered.
+ * @param value The value its attribute carries.
+ * @param element The control.
+ * @returns Its subject, and whether the control turns under it.
+ */
+function actedOn(verb: { turns?: Turns }, value: string, element: HTMLElement): { subject: string; turns: boolean } {
+  const turned = verb.turns?.(value, element) ?? null;
+  return { subject: turned ?? `act:${subjectData(element).join("\n")}`, turns: turned !== null };
+}
+
+/** The subject of the verb a control carries, or null when it carries none. */
+function subjectOf(element: HTMLElement): string | null {
+  for (const [key, value] of Object.entries(element.dataset)) {
+    const verb = actions.get(key);
+    if (verb !== undefined) return actedOn(verb, value ?? "", element).subject;
+  }
+  return null;
+}
+
+/**
  * Runs the verb tapped, unless the tap belongs to the gesture that has just turned the same thing.
  *
  * AN ACT THAT GOES OUT IS HELD WITHOUT ASKING FOR IT, by what its control says it acts on: drawn anew, or given back by
@@ -91,13 +114,12 @@ const actions = new Map<string, { act: VerbAction; turns?: Turns }>();
  * @param element The control tapped.
  */
 function answerTap(verb: { act: VerbAction; turns?: Turns }, value: string, element: HTMLElement): void {
-  const turned = verb.turns?.(value, element) ?? null;
-  const subject = turned ?? `act:${subjectData(element).join("\n")}`;
-  if (turned === null ? isHeld(subject) : !takeGesture(subject)) return;
+  const { subject, turns } = actedOn(verb, value, element);
+  if (turns ? !takeGesture(subject) : isHeld(subject)) return;
   const out = runVerb(verb.act, value, element);
   if (out === undefined) return;
-  if (turned === null) holdAct(subject, out);
-  else holdGesture(subject, out);
+  if (turns) holdGesture(subject, out);
+  else holdAct(subject, out);
 }
 
 /**
@@ -119,6 +141,9 @@ function keyForAttribute(name: string): string {
   return name.replace(/-([a-z])/g, (_whole, letter: string) =>
     letter.toUpperCase());
 }
+
+/** The attribute of a `dataset` key, as the markup spells it. */
+const attributeOf = (key: string) => `data-${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`;
 
 /**
  * Declares what answers a tap on one `data-*` verb.
@@ -165,6 +190,7 @@ export function registeredVerbNames(): string[] {
  * number of verbs the interface has.
  */
 export function installVerbs(): void {
+  installHeldControls({ names: () => [...actions.keys()].map(attributeOf), subjectOf });
   document.addEventListener("click", (event) => {
     let node = event.target as HTMLElement | null;
     if (turnedAlready(node)) {

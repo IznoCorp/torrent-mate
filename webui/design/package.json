@@ -35,6 +35,6 @@
     "react-i18next": "^18.0.5"
   },
   "overrides": {
-    "@grpc/grpc-js": "1.13.6"
+    "@grpc/grpc-js": "1.13.7"
   }
 }

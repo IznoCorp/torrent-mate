@@ -97,6 +97,36 @@ describe("a tap where the last one landed", () => {
     expect(taps.landed(AT)).toBe(true);
   });
 
+  // « Relancer » left with its card, came back with it and dropped every tap for a second (dev, 2026-12-30).
+  it("is taken at once on the same control come back to a place left empty, tapped meanwhile or not", () => {
+    const taps = guard();
+    taps.landed(AT);
+    for (const tappedEmpty of [false, true]) {
+      page.control = null;
+      page.now += 1_500;
+      taps.look();
+      if (tappedEmpty) taps.landed(AT);
+      page.control = { ...FIRST, element: `back ${tappedEmpty}` };
+      page.now += 40;
+      expect(taps.landed(AT)).toBe(true);
+    }
+  });
+
+  it("is refused on it when another control stood there meanwhile, and starts no new wait", () => {
+    const taps = guard();
+    taps.landed(AT);
+    page.control = SECOND;
+    page.now += 1_500;
+    taps.look();
+    page.control = { ...FIRST, element: "back" };
+    page.now += 40;
+    taps.look();
+    page.now += 40;
+    expect(taps.landed(AT)).toBe(false);
+    page.now += 420;
+    expect(taps.landed(AT)).toBe(true);
+  });
+
   it("is told from the same element kept for another row", () => {
     const taps = guard();
     taps.landed(AT);

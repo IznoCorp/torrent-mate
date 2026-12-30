@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.core.video_length import empty_part, played_minutes, video_minutes
+from personalscraper.core.video_length import Damage, damage_of, empty_part, played_minutes, video_minutes
 
 pytestmark = pytest.mark.real_lengths
 
@@ -50,6 +50,71 @@ def test_a_cut_file_still_announces_its_whole_length_and_is_known_to_be_cut(film
 
     assert video_minutes(cut) == pytest.approx(2, abs=0.02)
     assert played_minutes(cut) == 0
+
+
+def _subtitled(film: Path, seconds: float, until: str) -> Path:
+    """Give a film sound, subtitles to the time asked, and cut its pictures and sound before.
+
+    Args:
+        film: A film.
+        seconds: Where the pictures and the sound stop.
+        until: Where the last subtitle does.
+
+    Returns:
+        A whole Matroska file.
+    """
+    words, made = film.with_name("words.srt"), film.with_name("said.mkv")
+    lines = [f"{n}\n00:0{n // 60}:{n % 60:02d},000 --> 00:0{n // 60}:{n % 60:02d},900\nOne\n" for n in range(1, 118)]
+    words.write_text("\n".join([*lines, f"118\n00:01:58,000 --> {until}\nTwo\n"]), encoding="utf-8")
+    end = ["-t", str(seconds)]
+    sources = [*end, "-i", str(film), "-f", "lavfi", *end, "-i", "sine=frequency=440", "-i", str(words)]
+    maps = ["-map", "0:v", "-map", "1:a", "-map", "2:s"]
+    subprocess.run(["ffmpeg", "-v", "error", *sources, *maps, "-c:v", "copy", str(made)], check=True)
+    return made
+
+
+def test_a_subtitle_shown_just_past_the_last_picture_cuts_no_film(film: Path) -> None:
+    """Two whole videos of the library announce the end of a subtitle: they were called cut."""
+    made, cut = _subtitled(film, 120, "00:02:07,000"), film.with_name("cut.mkv")
+    data = made.read_bytes()
+    cut.write_bytes(data[: len(data) * 8 // 10])
+
+    assert video_minutes(made) == pytest.approx(127 / 60, abs=0.02)
+    assert played_minutes(made) == video_minutes(made)
+    assert played_minutes(cut) == 0
+
+
+@pytest.mark.parametrize("seconds", [60, 110])
+def test_subtitles_that_go_on_long_after_the_pictures_and_the_sound_make_no_whole_film(
+    film: Path, seconds: float
+) -> None:
+    """Half a film with all its subtitles would take the place of a whole one."""
+    assert played_minutes(_subtitled(film, seconds, "00:02:00,000")) == 0
+
+
+def test_a_film_long_enough_is_cut_by_what_90_seconds_miss(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The share alone would let the last seven minutes of a two-hour film be missing."""
+    film = tmp_path / "film.mkv"
+    film.write_bytes(b"x")
+    said = {"format=duration": "7200", "packet=pts_time,dts_time": "6800,6800"}
+    said["packet=codec_type,pts_time,duration_time"] = "video,6800,0.04\naudio,6800,0.03\nsubtitle,7190,10"
+    monkeypatch.setattr("personalscraper.core.video_length._ask", lambda _video, *asked: said[asked[-1]])
+
+    assert played_minutes(film) == 0
+
+
+def test_what_is_wrong_with_a_library_file_is_named(film: Path) -> None:
+    """A damage in the middle leaves the length, the end and the weight right: only the way through shows it."""
+    data = film.read_bytes()
+    cut, broken, none = (film.with_name(name) for name in ("cut.mkv", "broken.mkv", "none.mkv"))
+    cut.write_bytes(data[: len(data) // 2])
+    broken.write_bytes(data[: len(data) // 2] + bytes(3000) + data[len(data) // 2 + 3000 :])
+    none.write_bytes(b"not a video at all" * 100)
+
+    assert (damage_of(film), damage_of(film, thorough=True)) == (None, None)
+    assert (damage_of(cut), damage_of(none)) == (Damage.CUT, Damage.NO_VIDEO)
+    assert (damage_of(broken), damage_of(broken, thorough=True)) == (None, Damage.BROKEN)
+    assert damage_of(film.with_name("gone.mkv")) is Damage.UNREAD
 
 
 @pytest.fixture

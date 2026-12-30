@@ -13,12 +13,22 @@ import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from enum import StrEnum
 from pathlib import Path
 from typing import BinaryIO, Final
 
 from personalscraper.logger import get_logger
 
-__all__ = ["ARRIVAL_BLOCKS", "LIBRARY_BLOCKS", "each_length_read_once", "empty_part", "played_minutes", "video_minutes"]
+__all__ = [
+    "ARRIVAL_BLOCKS",
+    "LIBRARY_BLOCKS",
+    "Damage",
+    "damage_of",
+    "each_length_read_once",
+    "empty_part",
+    "played_minutes",
+    "video_minutes",
+]
 
 log = get_logger("video_length")
 
@@ -41,8 +51,32 @@ LIBRARY_BLOCKS: Final = 200
 _HOLE_BYTES: Final = 512 * 1024
 _ZERO_SHARE: Final = 0.01
 
+#: By how much the last subtitle may outlast the pictures of a whole file, both at once: 85 seconds and 0.945 of the
+#: length, 2 seconds and 0.942, on the two whole files met. Beyond it, a file is cut: a doubt only asks a person.
+_OUTLASTED_SECONDS: Final = 90
+_OUTLASTED_SHARE: Final = 0.94
+
+#: How long a Matroska may take to be gone through from end to end, and what its reader says where the file is damaged.
+_THROUGH_SECONDS: Final = 900
+_DAMAGE_WORDS: Final = (
+    "File ended prematurely",
+    "invalid as first byte of an EBML number",
+    "exceeds containing master element",
+    "indicated by an EBML number's first byte",
+)
+
 #: What was answered of each file, as it was then, while one filing runs; ``None`` outside of one.
 _ANSWERS: ContextVar[dict[tuple[object, ...], str | None] | None] = ContextVar("video_length_answers", default=None)
+
+
+class Damage(StrEnum):
+    """What is wrong with a video, or that nothing could tell."""
+
+    NO_VIDEO = "no_video"
+    EMPTY_PART = "empty_part"
+    CUT = "cut"
+    BROKEN = "broken"
+    UNREAD = "unread"
 
 
 @contextmanager
@@ -221,18 +255,108 @@ def played_minutes(video: Path) -> float | None:
     minutes = video_minutes(video)
     if minutes and empty_part(video):
         return 0.0
-    if not minutes or video.suffix.lower() not in _PROMISING:
-        return minutes
+    whole = _reaches_its_end(video, minutes) if minutes else True
+    return None if whole is None else minutes if whole else 0.0
+
+
+def damage_of(video: Path, *, thorough: bool = False) -> Damage | None:
+    """Say what is wrong with a video of the library, read lightly: its disk may be playing another.
+
+    Args:
+        video: The file.
+        thorough: Go through a Matroska from end to end too, up to half a minute: something already says it is damaged.
+
+    Returns:
+        It; ``None`` when nothing is.
+    """
+    minutes = video_minutes(video)
+    if minutes == 0:
+        return Damage.NO_VIDEO
+    empty = empty_part(video, blocks=LIBRARY_BLOCKS)
+    if empty:  # said first: the end of such a file may take a minute to find
+        return Damage.EMPTY_PART
+    whole = _reaches_its_end(video, minutes) if minutes else None
+    if whole is False:
+        return Damage.CUT
+    if empty is None or whole is None:
+        return Damage.UNREAD
+    broken = thorough and video.suffix.lower() in (".mkv", ".webm") and _breaks_on_its_way(video)
+    return Damage.UNREAD if broken is None else Damage.BROKEN if broken else None
+
+
+def _breaks_on_its_way(video: Path) -> bool | None:
+    """Go through a Matroska from end to end, and tell whether its reader lost its way in it.
+
+    Args:
+        video: The file.
+
+    Returns:
+        Whether it did; ``None`` when nothing could tell.
+    """
+    asked = ("-count_packets", "-select_streams", "v:0", "-show_entries", "stream=nb_read_packets")
+    try:
+        done = subprocess.run(
+            ["ffprobe", "-v", "error", *asked, "-of", "csv=p=0", str(video)],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=_THROUGH_SECONDS,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        log.warning("video_length_unread", path=str(video), error=str(exc))
+        return None
+    if any(words in done.stderr for words in _DAMAGE_WORDS):
+        return True
+    return False if done.returncode == 0 else None
+
+
+def _reaches_its_end(video: Path, minutes: float) -> bool | None:
+    """Tell whether a video's last picture lies at the end it announces.
+
+    Args:
+        video: The file.
+        minutes: The length it announces.
+
+    Returns:
+        Whether it does, always for a container that announces what it holds; ``None`` when nothing could tell.
+    """
+    if video.suffix.lower() not in _PROMISING:
+        return True
     seconds = minutes * 60
-    answer = _answer(
-        video,
-        *("-select_streams", "v:0", "-read_intervals", f"{max(0.0, seconds - _TAIL_SECONDS):.0f}%"),
-        *("-show_entries", "packet=pts_time,dts_time"),
-    )
+    tail = ("-read_intervals", f"{max(0.0, seconds - _TAIL_SECONDS):.0f}%")
+    answer = _answer(video, "-select_streams", "v:0", *tail, "-show_entries", "packet=pts_time,dts_time")
     if answer is None:
         return None
     last = max(_numbers(answer), default=0.0)
     if last >= _WHOLE_SHARE * seconds:
-        return minutes
-    log.warning("video_cut_off", path=str(video), minutes=round(minutes, 1), ends_at=round(last / 60, 1))
-    return 0.0
+        return True
+    if last < max(_OUTLASTED_SHARE * seconds, seconds - _OUTLASTED_SECONDS):
+        return _said_cut(video, seconds, last)
+    # A subtitle shown past the last picture makes the length announced longer than the film. It is still there, at
+    # that end, and a cut file holds nothing there; the sound must stop with the pictures.
+    others = _answer(video, *tail, "-show_entries", "packet=codec_type,pts_time,duration_time")
+    if others is None:
+        return None
+    ends = {"audio": 0.0, "subtitle": 0.0}
+    for line in others.splitlines():
+        kind, _, times = line.partition(",")
+        if kind in ends:
+            ends[kind] = max(ends[kind], sum(_numbers(times)))
+    if ends["subtitle"] >= _WHOLE_SHARE * seconds and ends["audio"] <= last + (1 - _WHOLE_SHARE) * seconds:
+        return True
+    return _said_cut(video, seconds, last)
+
+
+def _said_cut(video: Path, seconds: float, last: float) -> bool:
+    """Log a video that stops before its end.
+
+    Args:
+        video: The file.
+        seconds: The length it announces.
+        last: Where its pictures stop.
+
+    Returns:
+        ``False``: it does not reach its end.
+    """
+    log.warning("video_cut_off", path=str(video), minutes=round(seconds / 60, 1), ends_at=round(last / 60, 1))
+    return False

@@ -149,6 +149,14 @@
     cursor: progress;
     pointer-events: none;
   }
+  /*
+   * A control whose tap would do nothing for a moment (`lib/held-controls.ts`): dimmed as a disabled one, so it never
+   * looks ready while it is not.
+   */
+  [data-gesture-held] {
+    opacity: 0.5;
+    cursor: progress;
+  }
   :focus-visible {
     outline: 2px solid var(--color-primary);
     outline-offset: 2px;
