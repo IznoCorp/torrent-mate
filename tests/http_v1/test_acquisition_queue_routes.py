@@ -50,7 +50,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.lock import acquire_tunnel_lock, record_tunnel_wait, tunnel_locks_dir_for
-from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 
 _READER: Final = frozenset({Right.ACQUISITION_SEE_OTHERS})
 _PILOT: Final = frozenset({Right.ACQUISITION_PILOT_ANY, Right.ACQUISITION_SEE_OTHERS})
@@ -519,15 +519,18 @@ def _awaiting_year(client: TestClient, missing: str | None = "year") -> Tunnel:
     return tunnel
 
 
-def _awaiting_audio(client: TestClient, *, closed: bool = False, code: StepReasonCode | None = None) -> None:
+def _awaiting_audio(
+    client: TestClient, *, closed: bool = False, code: StepReasonCode | None = None, **more: ReasonParam
+) -> None:
     """Store a tunnel whose files hold none of the audio asked.
 
     Args:
         client: The client whose ``app.db`` holds it.
         closed: Its request is closed: no other release can be looked for.
         code: Another reason it stopped for, if any.
+        **more: What its question says besides.
     """
-    facts: dict[str, Any] = {"name": "A Quiet Quarry", "release": "r", "accepted": ["VF"], "found": ["en"]}
+    facts: dict[str, Any] = {"name": "A Quiet Quarry", "release": "r", "accepted": ["VF"], "found": ["en"], **more}
     reason = StepReason(code or StepReasonCode.VERIFY_AUDIO_MISSING, facts | ({"request": "closed"} if closed else {}))
     tunnel = Tunnel(id=TunnelId("tunnel-1"), created_at=1000, updated_at=1000, info_hash=_HASH)
     tunnel.tracks_read = TracksRead(
@@ -582,6 +585,26 @@ class TestAnswerJourneyAudio:
         _awaiting_audio(client, closed=True)
 
         assert _problem(client.post(self._ADDRESS, json={"answer": "leave"})) == (409, "journey.audio_not_awaited")
+
+    @pytest.mark.usefixtures("tunnels_on")
+    def test_the_others_of_a_pack_are_filed_when_asked(self, v1_client: Callable[..., TestClient]) -> None:
+        """Some are whole and no other release can be looked for: 202, the answer kept."""
+        client = v1_client(rights=_PILOT)
+        _supervised(client)
+        _awaiting_audio(client, closed=True, code=StepReasonCode.VERIFY_VIDEO_BROKEN, others=2)
+
+        assert client.post(self._ADDRESS, json={"answer": "leave"}).status_code == 202
+        stored = _services(client).app_store.tunnels.get(TunnelId("tunnel-1"))
+        assert stored is not None
+        assert answer_given(stored, StepReasonCode.VERIFY_VIDEO_BROKEN) is AudioAnswer.LEAVE
+
+    def test_a_broken_video_the_library_holds_is_never_kept(self, v1_client: Callable[..., TestClient]) -> None:
+        """The filing would refuse it: 409, and the other answers are taken."""
+        client = v1_client(rights=_PILOT)
+        _awaiting_audio(client, code=StepReasonCode.VERIFY_VIDEO_BROKEN, held="library")
+
+        assert _problem(client.post(self._ADDRESS, json={"answer": "keep"})) == (409, "journey.audio_not_awaited")
+        assert client.post(self._ADDRESS, json={"answer": "replace"}).status_code == 202
 
     def test_no_other_release_is_asked_for_a_closed_request(self, v1_client: Callable[..., TestClient]) -> None:
         """Nothing would be searched: 409; the file can still be kept."""
@@ -1026,10 +1049,14 @@ class TestAbandonJourney:
         states = {one.id: one.state for one in store.on_staging_path("/s/Drift")}
         assert states == {"lost": TunnelState.DONE, "beside": TunnelState.DONE, "other": TunnelState.BLOCKED}
 
-    def test_the_request_of_a_release_that_is_no_medium_is_searched_again(
-        self, v1_client: Callable[..., TestClient], test_config: Config
+    @pytest.mark.parametrize("code", [StepReasonCode.NOT_A_MEDIUM, StepReasonCode.INGEST_SIZE_DIFFERS])
+    def test_the_request_of_a_release_with_nothing_to_set_aside_is_searched_again(
+        self, v1_client: Callable[..., TestClient], test_config: Config, code: StepReasonCode
     ) -> None:
-        """200; the acquisition it answered waits for its next search, the release given up among those tried."""
+        """200, for no medium and for a video cut in the download, held before its copy: the journey is over.
+
+        The acquisition it answered waits for its next search, the release given up among those tried.
+        """
         with closing(build_acquire_store(test_config.acquire)) as store:
             film = MediaRef(tmdb_id=949)
             followed = store.follow.add(FollowedSeries(media_ref=film, title="Heat", added_at=1, kind="movie"))
@@ -1039,7 +1066,7 @@ class TestAbandonJourney:
             store.wanted.set_carried_grabbed_hash(wanted, "e" * 40)
         client = v1_client(rights=_CONTROL)
         tunnel = _stored(client, info_hash="e" * 40, wanted_id=wanted)
-        stray = StepReason(StepReasonCode.NOT_A_MEDIUM, {"name": "Install Disc.iso", "directory": "098-AUTRES"})
+        stray = StepReason(code, {"name": "Install Disc.iso", "directory": "098-AUTRES", "file": "film.mkv"})
         tunnel.block_details = {DETAIL_STEP_REASON: step_reason_json(stray)}
         _services(client).app_store.tunnels.save(tunnel)
 

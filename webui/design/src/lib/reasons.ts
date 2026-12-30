@@ -182,6 +182,7 @@ export function reasonInWords(reason: StepReason): string {
     // THE COPY HELD IS DAMAGED TOO: neither is whole, and the words lead to another version.
     : reason.code === SHORTER_KEPT && reason.params.held === "damaged" ? `${reason.code}Damaged`
     : !asksYear(reason) ? reason.code : beside.length > 0 ? `${reason.code}UndatedAmong` : `${reason.code}Undated`;
+  if (videoBroken(reason) && !mayKeep(reason)) return brokenOverHeld(reason, values);
   const said = i18next.t(`reasons.${key}`, { ...values, defaultValue: reason.code });
   // THE WHOLE EPISODES OF A PACK do not wait for its broken one: an answer files them without it.
   return otherEpisodes(reason) ? `${said} ${i18next.t(`reasons.${VIDEO_BROKEN}Others`)}` : said;
@@ -259,6 +260,32 @@ export function mayLookAgain(reason: StepReason | null | undefined): boolean {
 }
 
 /**
+ * Whether the files can be filed as they are: not a broken video whose work the library holds.
+ *
+ * @param reason The reason of a journey that waits on that choice.
+ * @returns True where that answer is taken.
+ */
+export function mayKeep(reason: StepReason | null | undefined): boolean {
+  return asksAudio(reason) && reason?.params.held === undefined;
+}
+
+/**
+ * Says a broken video whose work the library holds: why it cannot be kept, then what can be done of it.
+ *
+ * @param reason The reason.
+ * @param values Its worded parameters.
+ * @returns The sentences.
+ */
+function brokenOverHeld(reason: StepReason, values: Record<string, unknown>): string {
+  return [
+    listOf(reason.params.episodes).length > 0
+      ? i18next.t("reasons.step.verify.video_brokenEpisodesHeld", values) : i18next.t("reasons.step.verify.video_brokenHeld", values),
+    mayLookAgain(reason) ? i18next.t("reasons.step.verify.video_brokenHeldAgain") : i18next.t("reasons.step.verify.video_brokenHeldNoOther"),
+    ...(otherEpisodes(reason) ? [i18next.t("reasons.step.verify.video_brokenOthers")] : []),
+  ].join(" ");
+}
+
+/**
  * What is wrong with a broken video, in words.
  *
  * @param reason The reason of a journey stopped on one.
@@ -309,6 +336,9 @@ export function folderLost(reason: StepReason | null | undefined): boolean {
 /** What a journey says when what it carries is neither a film nor a show: a game, a disc image. */
 const NOT_A_MEDIUM = "step.not_a_medium";
 
+/** What a journey says when a video was cut in the download: it is held before its copy, its torrent in the client. */
+const SIZE_DIFFERS = "step.ingest.size_differs";
+
 /** What a card says of its journey, for {@link abandonedInPlace}. */
 interface Stopped {
   failedReason?: StepReason | null;
@@ -317,15 +347,15 @@ interface Stopped {
 }
 
 /**
- * Whether « Abandonner » ends the card's journey and moves nothing on the disk: its folder is not found, or what it
- * carries is no medium, which stays where it is. A release a request brought in a folder is set aside with it. Either
+ * Whether « Abandonner » ends the card's journey and moves nothing on the disk: its folder is not found, nothing of it
+ * was copied yet, or what it carries is no medium, which stays where it is. A release a request brought in a folder is set aside with it. Either
  * way the request goes on: the server searches another release.
  *
  * @param card The card.
  * @returns True when nothing is to be moved.
  */
 export function abandonedInPlace(card: Stopped): boolean {
-  if (folderLost(card.failedReason)) return true;
+  if (folderLost(card.failedReason) || card.failedReason?.code === SIZE_DIFFERS) return true;
   return card.failedReason?.code === NOT_A_MEDIUM && (card.mediaId == null || card.acquisitionId == null);
 }
 

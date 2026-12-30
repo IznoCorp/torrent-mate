@@ -341,7 +341,15 @@ class EngineKernels:
     def _audio(self) -> AudioCheck:
         """The check of what the received files hold against the audio asked."""
         store = getattr(self.acquire, "store", None)
-        return AudioCheck(self.config, store, self.filings, self.destruction, self.event_bus, self.ask_search)
+        return AudioCheck(
+            self.config, store, self.filings, self.destruction, self.event_bus, self.ask_search, self._replacing
+        )
+
+    def _replacing(self, folder: Path) -> frozenset[Path]:
+        """The videos of a staged folder its filing would put in the place of library ones, by path below it."""
+        from personalscraper.dispatch.run import replacing_library_videos  # noqa: PLC0415 — the engine loads lazily
+
+        return replacing_library_videos(folder, self.settings, self.config, event_bus=self.event_bus)
 
     def by_rung(self) -> dict[Rung, RungKernel]:
         """The kernel of each rung the engine runs.

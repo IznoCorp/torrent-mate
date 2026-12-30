@@ -13,6 +13,9 @@ import pytest
 
 from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
+from personalscraper.config import Settings
+from personalscraper.core.event_bus import EventBus
+from personalscraper.dispatch.run import replacing_library_videos
 from personalscraper.reports.reason_words import reason_in_words
 from personalscraper.reports.reasons import StepReasonCode
 from tests._fake_lengths import BROKEN, UNKNOWN, fake_ffprobe, video
@@ -353,3 +356,25 @@ def test_the_refusal_says_that_the_copy_held_has_an_empty_part(
     said = reason_in_words(reason)
     assert "a part of its file is empty" in said and "Look for another version" in said
     assert (library / "1917.mkv").read_bytes() == damaged
+
+
+def test_what_a_filing_would_replace_is_told_before_it(config: Config, disk: Path, tmp_path: Path) -> None:
+    """The film the library holds, the episode it holds; nothing for a new one, and nothing moves."""
+    _on_disk(config, disk, CID.MOVIES, _FILM, {"1917.mkv": video(119, "film")})
+    show = _on_disk(config, disk, CID.TV_SHOWS, _SHOW, {_ONE: video(55, "one")})
+    before = _tree(disk)
+    two = "Saison 01/S01E02 - Two.mkv"
+    film = _folder(tmp_path / "staging", _FILM, {"1917.avi": video(BROKEN, "cut")})
+    episodes = _folder(tmp_path / "staging", _SHOW, {"Saison 01/S01E01 - Other.mkv": video(BROKEN, "cut"), two: b"2"})
+    new = _folder(tmp_path / "staging", "Basalt (2021)", {"Basalt.mkv": video(BROKEN, "cut")})
+    for folder, kind in ((film, "movie"), (episodes, "show"), (new, "movie")):
+        write_id_nfo(folder, kind)
+    assert show.is_dir()
+
+    def told(folder: Path) -> set[str]:
+        """What would replace a library video, of a staged folder."""
+        said = replacing_library_videos(folder, Settings(), config, event_bus=EventBus())
+        return {str(one) for one in said}
+
+    assert (told(film), told(episodes), told(new)) == ({"1917.avi"}, {"Saison 01/S01E01 - Other.mkv"}, set())
+    assert _tree(disk) == before

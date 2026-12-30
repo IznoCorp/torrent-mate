@@ -289,11 +289,16 @@ a part of a file is nothing but zeros (`empty_part`: a block of 4 KiB is read ev
 before all of it had come: its size, its header and its end are right, and it is broken all the same, with its own
 words. `library-doctor --read-videos` names those the library holds; one of them gives way to a whole arrival. Where
 nothing could tell the length (no ffprobe, a disk that does not answer), the medium goes on. Each question has its own
-answer: a broken video kept as it is does not settle its audio.
+answer: a broken video kept as it is does not settle its audio. Both are answered before anything moves, since looking
+for another release closes a season's request: one act then does what the answers ask together. Where the library holds
+the work of the broken video, « keep » is not offered (`held`): the filing would refuse it, and what came with it. A copy
+that came after the answer has the question asked again.
 
 A video cut on the disk after its download is told before that, at the ingest: a file the client lists as asked for and
 whole, whose size on the disk is another, stops its journey (`step.ingest.size_differs`, `cut_video`) with nothing copied.
-The lift watch probes it and resumes it once the sizes agree. A client that gives no size, a file deselected or not
+The lift watch resumes it once the torrent is complete and the client lists its videos with the sizes they have: a
+client that checks the files again lists none, which proves nothing. « Abandon » ends such a journey, nothing being in the
+staging yet. A client that gives no size, a file deselected or not
 found, is no doubt.
 
 For the audio, only a journey a request asked for stops: a medium added by hand is filed, and its card says what it holds. A resolution

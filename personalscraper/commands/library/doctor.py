@@ -804,7 +804,9 @@ def _check_empty_parts(conn: sqlite3.Connection, read_videos: bool) -> CheckResu
 
     name = "empty_parts"
     if not read_videos:
-        return CheckResult(name=name, status=CheckStatus.SKIP, message=t("cli_library.doctor.empty_parts.not_asked"))
+        return CheckResult(
+            name="empty_parts", status=CheckStatus.SKIP, message=t("cli_library.doctor.empty_parts.not_asked")
+        )
     try:
         found, unread = with_empty_parts(conn)
     except sqlite3.OperationalError:

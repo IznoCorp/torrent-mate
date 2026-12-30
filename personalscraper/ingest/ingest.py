@@ -1209,6 +1209,46 @@ def _ingest_path_of(provenance: object | None, info_hash: str) -> str | None:
     return said if isinstance(said, str) else None
 
 
+def _listed_videos(client: object, info_hash: str, source: Path) -> list[tuple[Path | None, bool]]:
+    """Read the videos a client says it holds whole, and compare each one's size with the disk's.
+
+    Args:
+        client: The torrent client.
+        info_hash: The torrent.
+        source: Its content on the disk.
+
+    Returns:
+        Per video, where it is on the disk (``None``: not found) and whether it has the size the client gives it;
+        none when the client gives no sizes, or refused them.
+
+    Raises:
+        TorrentClientError: The client could not be reached, or refused the session.
+    """
+    from personalscraper.api._contracts import ApiError  # noqa: PLC0415 — the engine loads lazily
+    from personalscraper.api.torrent import TorrentClientError  # noqa: PLC0415 — idem
+    from personalscraper.api.torrent._contracts import WholeFilesReader  # noqa: PLC0415 — idem
+
+    if not isinstance(client, WholeFilesReader):
+        return []
+    try:
+        listed = client.whole_files(info_hash)
+    except TorrentClientError:
+        raise
+    except ApiError as exc:
+        log.warning("ingest.file_sizes_unread", hash=info_hash, error=str(exc))
+        return []
+    videos: list[tuple[Path | None, bool]] = []
+    for name, size in listed:
+        if Path(name).suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS:
+            continue
+        # Under the save path; under the content, for a torrent saved with no folder of its own; the content
+        # itself, for a folder of one file.
+        places = [source.parent / name, source / name, *([source] if source.name == Path(name).name else [])]
+        found = {place: place.stat().st_size for place in places if place.is_file()}
+        videos.append((next(iter(found), None), size in found.values()))
+    return videos
+
+
 def cut_video(client: object, info_hash: str, source: Path) -> Path | None:
     """Find a video whose size on the disk is not the one the client gives it, for a file it says whole.
 
@@ -1225,29 +1265,27 @@ def cut_video(client: object, info_hash: str, source: Path) -> Path | None:
     Raises:
         TorrentClientError: The client could not be reached, or refused the session.
     """
-    from personalscraper.api._contracts import ApiError  # noqa: PLC0415 — the engine loads lazily
-    from personalscraper.api.torrent import TorrentClientError  # noqa: PLC0415 — idem
-    from personalscraper.api.torrent._contracts import WholeFilesReader  # noqa: PLC0415 — idem
+    return next((place for place, right in _listed_videos(client, info_hash, source) if place and not right), None)
 
-    if not isinstance(client, WholeFilesReader):
-        return None
-    try:
-        listed = client.whole_files(info_hash)
-    except TorrentClientError:
-        raise
-    except ApiError as exc:
-        log.warning("ingest.file_sizes_unread", hash=info_hash, error=str(exc))
-        return None
-    for name, size in listed:
-        if Path(name).suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS:
-            continue
-        # Under the save path; under the content, for a torrent saved with no folder of its own; the content
-        # itself, for a folder of one file.
-        places = [source.parent / name, source / name, *([source] if source.name == Path(name).name else [])]
-        found = {place: place.stat().st_size for place in places if place.is_file()}
-        if found and size not in found.values():
-            return next(iter(found))
-    return None
+
+def videos_proven_whole(client: object, info_hash: str, source: Path) -> bool:
+    """Whether the client lists the videos of a torrent, and each is on the disk with the size it gives.
+
+    The proof :func:`cut_video` does not need: where nothing says anything, nothing is proven.
+
+    Args:
+        client: The torrent client.
+        info_hash: The torrent.
+        source: Its content on the disk.
+
+    Returns:
+        Whether they are.
+
+    Raises:
+        TorrentClientError: The client could not be reached, or refused the session.
+    """
+    videos = _listed_videos(client, info_hash, source)
+    return bool(videos) and all(right for _, right in videos)
 
 
 def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:

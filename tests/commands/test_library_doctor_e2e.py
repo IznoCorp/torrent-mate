@@ -96,6 +96,18 @@ def test_doctor_clean_db_overall_ok(tmp_path, test_config) -> None:
         assert chk["status"] != "fail", f"Check '{name}' FAIL on clean DB: {chk}"
 
 
+def test_doctor_reads_the_videos_only_when_asked(tmp_path, test_config) -> None:
+    """``--read-videos`` reaches the check, which is skipped without it."""
+    cfg = make_test_config_with_db(test_config, make_synthetic_db(tmp_path))
+    said = []
+    for asked in ([], ["--read-videos"]):
+        with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
+            result = run_cli(["--format", "json", "library-doctor", *asked])
+        said.append(_get_check(json_from_result(result, source_attr="stdout"), "empty_parts")["status"])
+
+    assert said == ["skip", "ok"]
+
+
 # ── 2. Realistic scenarios ────────────────────────────────────────────────────
 
 

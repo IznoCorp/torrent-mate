@@ -89,6 +89,61 @@ def test_a_video_cut_on_the_disk_is_held_then_goes_on_by_itself(world: Callable[
     one.assert_sorted()
 
 
+def test_a_video_cut_on_the_disk_may_be_given_up(world: Callable[[str], _World]) -> None:
+    """« Abandon » ends its journey with nothing moved, and nothing resumes it once the file is whole."""
+    one = world("film-folder")
+    video = one.download / f"{_FILM}.mkv"
+    video.write_bytes(b"0" * 7)
+    _listing(one, (f"{_FILM}/{_FILM}.mkv", _WHOLE))
+    one.run()
+    service = TunnelService(store=one.store, event_bus=EventBus(), clock=lambda: 5000.0)
+
+    assert service.abandon_filed(_ADMIN, one.journey().id).state is TunnelState.DONE
+
+    assert video.read_bytes() == b"0" * 7 and one.listed == [one.torrent]
+    video.write_bytes(b"0" * _WHOLE)
+    watch = LiftWatch(one.store.tunnels, resume=lambda tunnel: service.lift(_ADMIN, tunnel))
+    assert watch.tick(EngineLiftProbes(one.config, torrent_client=one.client, registry=None), 5000) == []
+
+
+@pytest.mark.parametrize("told", ["not-complete", "checking", "nothing-listed", "not-on-the-disk", "refused"])
+def test_a_client_that_checks_the_files_again_lifts_nothing(world: Callable[[str], _World], told: str) -> None:
+    """Nothing says the sizes differ, and nothing says the file is whole: the hold waits for that proof.
+
+    Lifted there, the ingest refused a torrent not completed, and nothing ever resumed the journey.
+    """
+    one = world("film-folder")
+    video = one.download / f"{_FILM}.mkv"
+    video.write_bytes(b"0" * (_WHOLE // 2))
+    listed = (f"{_FILM}/{_FILM}.mkv", _WHOLE)
+    _listing(one, listed)
+    assert one.run() is TunnelRunOutcome.BLOCKED
+    video.write_bytes(b"0" * _WHOLE)
+    service = TunnelService(store=one.store, event_bus=EventBus(), clock=lambda: 5000.0)
+    watch = LiftWatch(one.store.tunnels, resume=lambda tunnel: service.lift(_ADMIN, tunnel))
+    probes = EngineLiftProbes(one.config, torrent_client=one.client, registry=None)
+    if told == "not-complete":
+        one.client.get_completed.side_effect = lambda: []
+        one.client.sizes.return_value = []
+    elif told == "checking":
+        one.torrent.progress = 0.4
+    elif told == "nothing-listed":
+        one.client.sizes.return_value = []
+    elif told == "not-on-the-disk":
+        one.client.sizes.return_value = [listed, (f"{_FILM}/another.mkv", 7)]
+    else:
+        one.client.sizes.side_effect = ApiError(provider="qbittorrent", http_status=404, message="gone")
+
+    assert watch.tick(probes, 5000) == []
+    assert one.journey().state is TunnelState.BLOCKED
+
+    one.torrent.progress = 1.0
+    _listing(one, listed)
+    probes = EngineLiftProbes(one.config, torrent_client=one.client, registry=None)
+    one.client.get_completed.side_effect = lambda: list(one.listed)
+    assert watch.tick(probes, 5000) == [one.journey().id]
+
+
 @pytest.mark.parametrize(
     "listed",
     [

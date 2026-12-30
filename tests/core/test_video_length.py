@@ -96,6 +96,19 @@ def test_one_piece_of_a_torrent_missing_from_a_heavy_file_is_seen(tmp_path: Path
     assert empty_part(video) is True
 
 
+@pytest.mark.parametrize(("pieces", "broken"), [(8, True), (4, True), (3, False)])
+def test_many_small_pieces_missing_are_seen_and_a_few_are_not(tmp_path: Path, pieces: int, broken: bool) -> None:
+    """16 KiB each, far apart: no long run of zeros, but a hundredth of the blocks read are."""
+    kilo, video = 1024, tmp_path / "film.mkv"
+    with video.open("wb") as written:
+        for number in range(400):
+            # The block read of each megabyte is at its middle.
+            hole = number % 50 == 7 and number // 50 < pieces
+            written.write(b"\7" * 504 * kilo + (b"\0" if hole else b"\7") * 16 * kilo + b"\7" * 504 * kilo)
+
+    assert empty_part(video) is broken
+
+
 def test_the_padding_of_a_whole_file_is_no_part_missing(tmp_path: Path) -> None:
     """Zeros at its two ends, or one short run of them inside: containers write some."""
     padded = tmp_path / "film.avi"

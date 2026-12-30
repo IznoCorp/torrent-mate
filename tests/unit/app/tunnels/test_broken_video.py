@@ -17,7 +17,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.blocks import step_reason_kept
 from personalscraper.app.tunnels.model import BlockReason, Tunnel, TunnelState
-from personalscraper.app.tunnels.real_audio import AudioAnswer, may_leave, may_look_again
+from personalscraper.app.tunnels.real_audio import AudioAnswer, may_keep, may_leave, may_look_again
 from personalscraper.app.tunnels.steps import TunnelRunOutcome
 from personalscraper.app.tunnels.video_owners import videos_brought
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -48,9 +48,34 @@ def whole(tmp_path_factory: pytest.TempPathFactory) -> bytes:
     Returns:
         Its bytes.
     """
-    video = tmp_path_factory.mktemp("video") / "whole.mkv"
+    return _filmed(tmp_path_factory.mktemp("video") / "whole.mkv", "fre")
+
+
+@pytest.fixture(scope="module")
+def english(tmp_path_factory: pytest.TempPathFactory) -> bytes:
+    """The same, in English alone.
+
+    Args:
+        tmp_path_factory: Where it is written.
+
+    Returns:
+        Its bytes.
+    """
+    return _filmed(tmp_path_factory.mktemp("video") / "english.mkv", "eng")
+
+
+def _filmed(video: Path, language: str) -> bytes:
+    """Encode two minutes of video.
+
+    Args:
+        video: Where.
+        language: What its audio track says it speaks.
+
+    Returns:
+        Its bytes.
+    """
     picture, sound = ["-f", "lavfi", "-i", "testsrc=s=64x64:r=5"], ["-f", "lavfi", "-i", "anullsrc=r=8000:cl=mono"]
-    out = ["-t", "120", "-c:v", "mpeg4", "-c:a", "aac", "-metadata:s:a:0", "language=fre", str(video)]
+    out = ["-t", "120", "-c:v", "mpeg4", "-c:a", "aac", "-metadata:s:a:0", f"language={language}", str(video)]
     subprocess.run(["ffmpeg", "-loglevel", "error", *picture, *sound, *out], check=True, timeout=60)
     return video.read_bytes()
 
@@ -85,18 +110,19 @@ def lobe(acquire: ConcreteAcquireStore) -> SimpleNamespace:
     return SimpleNamespace(store=acquire, delete_authority=None)
 
 
-def _question(tunnel: Tunnel) -> dict[str, object]:
+def _question(tunnel: Tunnel, code: StepReasonCode = StepReasonCode.VERIFY_VIDEO_BROKEN) -> dict[str, object]:
     """The facts of the question a journey stops on.
 
     Args:
         tunnel: The journey.
+        code: Which question it must be.
 
     Returns:
         Them.
     """
     reason = step_reason_kept(tunnel.block_details)
     assert tunnel.block_reason is BlockReason.STEP_ERROR
-    assert reason is not None and reason.code is StepReasonCode.VERIFY_VIDEO_BROKEN
+    assert reason is not None and reason.code is code
     return dict(reason.params)
 
 
@@ -252,7 +278,9 @@ def test_a_broken_episode_of_another_journey_is_not_filed_with_the_show(
 _THREE = "Saison 01/S01E03 - Three.mkv"
 
 
-def _pack(config: Config, store: AppStore, whole: bytes, wanted: int | None = None) -> bytes:
+def _pack(
+    config: Config, store: AppStore, whole: bytes, wanted: int | None = None, third: bytes | None = None
+) -> bytes:
     """Stage a season brought by one release, its second episode cut short.
 
     Args:
@@ -260,13 +288,14 @@ def _pack(config: Config, store: AppStore, whole: bytes, wanted: int | None = No
         store: The store.
         whole: A whole video.
         wanted: The request it answers, if any.
+        third: Its third episode; a whole video when ``None``.
 
     Returns:
         The cut episode's bytes.
     """
     cut = whole[: len(whole) // 3]
     show = _staged(config, _TWO, _THREE)
-    for number, (file, video) in enumerate(((_ONE, whole), (_TWO, cut), (_THREE, whole)), 1):
+    for number, (file, video) in enumerate(((_ONE, whole), (_TWO, cut), (_THREE, third or whole)), 1):
         (show / file).write_bytes(video)
         (show / file).with_suffix(".nfo").write_text(
             f'<episodedetails><uniqueid type="tvdb" default="true">900{number}</uniqueid></episodedetails>'
@@ -377,6 +406,194 @@ def test_a_broken_episode_leaves_the_one_held_in_its_place(
     assert sorted(one.name[:6] for one in disk.rglob("*.mkv")) == ["S01E01", "S01E02", "S01E03"]
 
 
+def _in_library(config: Config, store: AppStore, lobe: SimpleNamespace, run: Run, video: bytes, episode: str) -> None:
+    """File one episode of the show, and leave the staging empty.
+
+    Args:
+        config: The config.
+        store: The store.
+        lobe: The acquisition lobe.
+        run: What runs a journey.
+        video: Its bytes.
+        episode: Its path below the show.
+    """
+    show = _show(config, video)
+    if episode != _ONE:
+        (show / _ONE).rename(show / episode)
+        (show / _ONE).with_suffix(".nfo").rename((show / episode).with_suffix(".nfo"))
+    store.tunnels.save(_journey("before", f"Drift.{Path(episode).name[:6]}.FRENCH.1080p.WEB-GRP", show))
+    assert run("before", lobe) is TunnelRunOutcome.DONE
+    shutil.rmtree(show, ignore_errors=True)
+
+
+@pytest.mark.parametrize("asked", [True, False], ids=["grabbed", "added-by-hand"])
+def test_a_broken_video_is_never_kept_where_the_library_holds_its_episode(
+    config: Config,
+    disk: Path,
+    store: AppStore,
+    acquire: ConcreteAcquireStore,
+    lobe: SimpleNamespace,
+    run: Run,
+    whole: bytes,
+    asked: bool,
+) -> None:
+    """It takes no copy's place: the question says so, and « keep » is no answer.
+
+    Design: docs/reference/pipeline-internals.md#the-tracks-a-release-really-holds
+    Contract: A broken video is not offered to be kept where the library holds its work.
+    """
+    _in_library(config, store, lobe, run, whole, _ONE)
+    wanted = _grabbed(acquire, _HASH, episode=1) if asked else None
+    store.tunnels.save(_journey("a", _RELEASE, _show(config, whole[: len(whole) // 3]), wanted_id=wanted))
+
+    assert run("a", lobe) is TunnelRunOutcome.BLOCKED
+
+    stopped = _read(store, "a")
+    assert _question(stopped)["held"] == "library" and not may_keep(stopped)
+    assert may_look_again(stopped) is asked
+
+
+def test_the_good_episodes_of_a_pack_do_not_wait_on_a_broken_one_the_library_holds(
+    config: Config, disk: Path, store: AppStore, lobe: SimpleNamespace, run: Run, whole: bytes
+) -> None:
+    """Kept, it would hold them all back: the others are filed without it, and the held copy stays."""
+    _in_library(config, store, lobe, run, whole, _TWO)
+    _pack(config, store, whole)
+    run("a", lobe)
+    stopped = _read(store, "a")
+    assert _question(stopped)["held"] == "library" and may_leave(stopped) and not may_keep(stopped)
+    _answer(store, "a", AudioAnswer.LEAVE)
+
+    assert run("a", lobe) is TunnelRunOutcome.DONE
+    assert sorted((one.name[:6], one.read_bytes() == whole) for one in disk.rglob("*.mkv")) == [
+        ("S01E01", True),
+        ("S01E02", True),
+        ("S01E03", True),
+    ]
+
+
+def test_a_copy_that_came_after_the_answer_has_the_question_asked_again(
+    config: Config, disk: Path, store: AppStore, lobe: SimpleNamespace, run: Run, whole: bytes
+) -> None:
+    """Kept while the library held nothing, then something: the journey asks again, and never ends with no way out."""
+    show = _show(config, whole[: len(whole) // 3])
+    store.tunnels.save(_journey("a", _RELEASE, show))
+    run("a", lobe)
+    assert may_keep(_read(store, "a"))
+    _answer(store, "a", AudioAnswer.KEEP)
+    held = disk / "series" / show.name
+    shutil.copytree(show, held)
+    (held / _ONE).write_bytes(whole)
+
+    assert run("a", lobe) is TunnelRunOutcome.BLOCKED
+
+    assert _question(_read(store, "a"))["held"] == "library" and not may_keep(_read(store, "a"))
+    assert (held / _ONE).read_bytes() == whole
+
+
+@pytest.mark.parametrize("second", [AudioAnswer.REPLACE, AudioAnswer.KEEP])
+def test_a_pack_broken_and_without_the_audio_asked_is_asked_both_before_anything_moves(
+    config: Config,
+    disk: Path,
+    store: AppStore,
+    acquire: ConcreteAcquireStore,
+    lobe: SimpleNamespace,
+    run: Run,
+    whole: bytes,
+    english: bytes,
+    second: AudioAnswer,
+) -> None:
+    """« Look for another » for the broken one closes the season's request: the audio is asked about before it does.
+
+    Design: docs/reference/pipeline-internals.md#the-tracks-a-release-really-holds
+    Contract: Every question of a release is answered before one act does what they all ask.
+    """
+    season = _grabbed(acquire, _HASH, "season", None)
+    _pack(config, store, whole, season, third=english)
+    searches: list[int] = []
+
+    def search(_who: str, follow: int) -> str:
+        """Record a search asked."""
+        searches.append(follow)
+        return "run-1"
+
+    assert run("a", lobe, search) is TunnelRunOutcome.BLOCKED
+    _answer(store, "a", AudioAnswer.REPLACE)
+
+    assert run("a", lobe, search) is TunnelRunOutcome.BLOCKED
+
+    stopped = _read(store, "a")
+    assert _question(stopped, StepReasonCode.VERIFY_AUDIO_MISSING)["episodes"] == ["S01E03"]
+    assert may_look_again(stopped)
+    assert not (config.paths.staging_dir / "_quarantine").exists() and searches == []
+    asked = acquire.wanted.get(season)
+    assert asked is not None and asked.status == "grabbed"
+    _answer(store, "a", second)
+
+    assert run("a", lobe, search) is TunnelRunOutcome.DONE
+
+    going = {2, 3} if second is AudioAnswer.REPLACE else {2}
+    episodes = [one for one in acquire.wanted.list_pending() if one.kind == "episode"]
+    assert {one.episode for one in episodes} == going and len(searches) == 1
+    assert all(acquire.wanted.list_tried_hashes(one.id or 0) == (_HASH,) for one in episodes)
+    assert {int(one.name[4:6]) for one in disk.rglob("*.mkv")} == {1, 2, 3} - going
+    assert {int(one.name[4:6]) for one in (config.paths.staging_dir / "_quarantine").rglob("*.mkv")} == going
+
+
+def test_a_pack_left_without_its_broken_episode_still_looks_for_the_audio_of_another(
+    config: Config,
+    disk: Path,
+    store: AppStore,
+    acquire: ConcreteAcquireStore,
+    lobe: SimpleNamespace,
+    run: Run,
+    whole: bytes,
+    english: bytes,
+) -> None:
+    """The broken one is no longer awaited: it is set aside, and the one in English alone is asked again."""
+    season = _grabbed(acquire, _HASH, "season", None)
+    followed = acquire.wanted.get(season)
+    assert followed is not None
+    acquire.set_aside.mark(followed.followed_id, 1, 2, at=1, account_id=None)
+    _pack(config, store, whole, season, third=english)
+    run("a", lobe)
+    _answer(store, "a", AudioAnswer.LEAVE)
+    assert run("a", lobe) is TunnelRunOutcome.BLOCKED
+    assert may_look_again(_read(store, "a"))
+    _answer(store, "a", AudioAnswer.REPLACE)
+
+    assert run("a", lobe) is TunnelRunOutcome.DONE
+
+    assert [one.episode for one in acquire.wanted.list_pending() if one.kind == "episode"] == [3]
+    assert [one.name[:6] for one in disk.rglob("*.mkv")] == ["S01E01"]
+
+
+def test_a_pack_with_nothing_left_to_file_ends(
+    config: Config,
+    disk: Path,
+    store: AppStore,
+    acquire: ConcreteAcquireStore,
+    lobe: SimpleNamespace,
+    run: Run,
+    whole: bytes,
+    english: bytes,
+) -> None:
+    """Every episode is broken or in English alone: the whole season is asked again, and the journey is over."""
+    season = _grabbed(acquire, _HASH, "season", None)
+    _pack(config, store, whole, season, third=english)
+    (config.paths.staging_dir / "002-TVSHOWS" / "Drift (2020)" / _ONE).write_bytes(english)
+    for _ in range(2):
+        assert run("a", lobe) is TunnelRunOutcome.BLOCKED
+        _answer(store, "a", AudioAnswer.REPLACE)
+
+    assert run("a", lobe) is TunnelRunOutcome.DONE
+
+    again = acquire.wanted.get(season)
+    assert again is not None and (again.status, again.tried_hashes) == ("pending", (_HASH,))
+    assert _read(store, "a").filed_path is None and list(disk.rglob("*.mkv")) == []
+    assert len(list((config.paths.staging_dir / "_quarantine").rglob("*.mkv"))) == 3
+
+
 def test_one_broken_episode_alone_has_no_other_to_file(
     config: Config, disk: Path, store: AppStore, lobe: SimpleNamespace, run: Run
 ) -> None:
@@ -385,6 +602,22 @@ def test_one_broken_episode_alone_has_no_other_to_file(
     run("a", lobe)
 
     assert "others" not in _question(_read(store, "a")) and not may_leave(_read(store, "a"))
+
+
+def test_a_part_that_never_came_has_its_own_words(
+    config: Config, disk: Path, store: AppStore, lobe: SimpleNamespace, run: Run, whole: bytes
+) -> None:
+    """The question names that cause, and none for a video that is empty or cut."""
+    store.tunnels.save(_journey("a", _RELEASE, _show(config, whole + bytes(2 * 1024 * 1024) + whole)))
+    run("a", lobe)
+    assert _question(_read(store, "a"))["cause"] == "empty_part"
+    (config.paths.staging_dir / "002-TVSHOWS" / "Drift (2020)" / _ONE).write_bytes(whole[: len(whole) // 3])
+    stopped = _read(store, "a")
+    stopped.resume(2000)
+    store.tunnels.save(stopped)
+    run("a", lobe)
+
+    assert "cause" not in _question(_read(store, "a"))
 
 
 def test_a_whole_arrival_takes_the_place_of_a_copy_with_an_empty_part(
