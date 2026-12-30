@@ -35,6 +35,7 @@ from personalscraper.scraper.classifier import _parse_folder_name
 from personalscraper.scraper.decision_triage import (
     apply_decision_to_result,
     classify_decision_trigger,
+    level_with_held,
     settle_tie_by_followed_id,
 )
 from personalscraper.scraper.plexmatch import PLEXMATCH_FILENAME, write_plexmatch
@@ -103,6 +104,8 @@ class MovieServiceMixin:
     _written: WrittenFiles
     # Class default: a scraper built without the acquire store queues every tie.
     _followed_ids: Mapping[str, frozenset[tuple[str, int]]] = MappingProxyType({})
+    # Class default: a scraper built without the library's index knows of no medium held.
+    _held_ids: Mapping[str, frozenset[tuple[str, int]] | None] = MappingProxyType({})
     # A year a person typed for the film a folder held, which the folder's name may carry: the release never said it,
     # so it dates no film scraped there (``_parsed_folder``). Class default: none was typed.
     typed_year: int | None = None
@@ -247,9 +250,11 @@ class MovieServiceMixin:
         if settled is not None:
             log.info("movie_tie_settled_by_follow", title=title, year=year, tmdb_id=settled.api_id)
             match, candidates = settled, None
+        held = self._held_ids.get("movie", frozenset()) or frozenset()
+        candidates = level_with_held(candidates, held) or candidates
         trigger = classify_decision_trigger(match, candidates)
         if trigger is not None:
-            apply_decision_to_result(result, match, candidates, trigger)
+            apply_decision_to_result(result, match, candidates, trigger, held)
             if trigger == "below_threshold":
                 log.warning(
                     "movie_no_confident_match",

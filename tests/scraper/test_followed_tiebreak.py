@@ -69,7 +69,7 @@ def _scrape_movie(candidates: list[DecisionCandidate], ids: Any, tmp_path: Path)
     """Run the movie triage on *candidates* with the followed *ids*."""
     result = ScrapeResult(media_path=tmp_path / "The Odyssey (2026)", media_type="movie")
     accepted = MovieServiceMixin._select_best_candidate(
-        SimpleNamespace(_followed_ids=ids),  # type: ignore[arg-type]
+        SimpleNamespace(_followed_ids=ids, _held_ids={}),  # type: ignore[arg-type]
         _top_match(candidates),
         "The Odyssey",
         2026,
@@ -94,7 +94,7 @@ def _scrape_show(candidates: list[DecisionCandidate], ids: Any, tmp_path: Path) 
             return _top_match(candidates), candidates
         raise _MatchDecided
 
-    scraper = SimpleNamespace(_followed_ids=ids, _registry=None)
+    scraper = SimpleNamespace(_followed_ids=ids, _held_ids={}, _registry=None)
     with mock.patch.object(tv_service, "run_chain", _fake_chain):
         try:
             TvServiceMixin._lookup_series(scraper, "The Rookie", None, set(), result)  # type: ignore[arg-type]

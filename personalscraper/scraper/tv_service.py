@@ -223,6 +223,8 @@ class TvServiceMixin:
     _registry: ProviderRegistry
     # Class default: a scraper built without the acquire store queues every tie.
     _followed_ids: Mapping[str, frozenset[tuple[str, int]]] = MappingProxyType({})
+    # Class default: a scraper built without the library's index knows of no medium held.
+    _held_ids: Mapping[str, frozenset[tuple[str, int]] | None] = MappingProxyType({})
     _scraper_language: str
     _scraper_fallback_language: str
     _tvdb_language: str
@@ -509,6 +511,7 @@ class TvServiceMixin:
             apply_decision_to_result,
             classify_decision_trigger,
             level_with_followed,
+            level_with_held,
             settle_tie_by_followed_id,
         )
 
@@ -517,18 +520,26 @@ class TvServiceMixin:
         if settled is not None:
             log.info("show_tie_settled_by_follow", title=title, source=settled.source, provider_id=settled.api_id)
             match, candidates = settled, []
-        contested = level_with_followed(candidates, followed)
+        held = self._held_ids.get("tvshow", frozenset())
+        contested = level_with_followed(candidates, followed) or level_with_held(candidates, held or ())
         if contested is not None:
             candidates = contested
         elif classify_decision_trigger(match, candidates) == "ambiguous":
             providers: list[Any] = self._registry.chain(TvDetailsProvider)  # type: ignore[type-abstract]
             for tmdb in (one for one in providers if getattr(one, "provider_name", "") == "tmdb"):
                 match, candidates = settle_namesakes(
-                    tmdb, title, year, match, candidates, tvdb.get("tvdb"), local_seasons
+                    tmdb,
+                    title,
+                    year,
+                    match,
+                    candidates,
+                    tvdb.get("tvdb"),
+                    local_seasons,
+                    kept=None if held is None else held | followed,
                 )
         trigger = classify_decision_trigger(match, candidates)
         if trigger is not None:
-            apply_decision_to_result(result, match, candidates, trigger)
+            apply_decision_to_result(result, match, candidates, trigger, held)
             if trigger == "below_threshold":
                 log.warning(
                     "show_no_confident_match",
