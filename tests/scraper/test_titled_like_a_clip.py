@@ -290,7 +290,7 @@ def test_a_scan_of_the_show_extras_reads_its_sheet_and_its_images(tmp_path: Path
     ).lastrowid
     release = conn.execute("INSERT INTO media_release (item_id) VALUES (?)", (item,)).lastrowid
     for name in ("tvshow.nfo", "poster.jpg"):
-        file = _seed_file(conn, disk_id=disk.id, rel_path="series/Extras", filename=name)
+        file = _seed_file(conn, disk_id=disk.id, rel_path=f"series/{title}", filename=name)
         conn.execute("UPDATE media_file SET release_id = ?, enriched_at = NULL WHERE id = ?", (release, file))
 
     _scan_disk_enrich(
