@@ -86,6 +86,7 @@ from personalscraper.app.supervisor.launcher import (
     NOT_RUN_EXIT,
     PAUSED_EXIT,
     RUN_UID_ENV,
+    SETTINGS_EXIT,
     kill_mark,
     killed_by,
 )
@@ -1588,7 +1589,7 @@ def main() -> int:
     tunnel's body ends the worker by the signal's default action, once its store is closed.
 
     Returns:
-        The exit code (see :func:`run_request`); :data:`FAILED_EXIT` with no uid or no configuration.
+        The exit code (see :func:`_main`).
     """
     hold_sigterm()
     try:
@@ -1604,8 +1605,8 @@ def _main() -> int:
     """Run the request named by ``PERSONALSCRAPER_RUN_UID``, its SIGTERM held.
 
     Returns:
-        The exit code (see :func:`run_request`); :data:`FAILED_EXIT` with no uid, no configuration or a
-        prod without its ``production_scope``.
+        The exit code (see :func:`run_request`); :data:`FAILED_EXIT` with no uid; :data:`SETTINGS_EXIT` with no
+        configuration it can read, or a prod without its ``production_scope``.
     """
     raw_uid = os.environ.get(RUN_UID_ENV)
     if not raw_uid:
@@ -1618,13 +1619,13 @@ def _main() -> int:
         settings = get_settings()
     except Exception:
         log.exception("worker.config_load_failed", uid=uid)
-        return FAILED_EXIT
+        return SETTINGS_EXIT
     try:
         # The files are read again at each start: they may have lost the scope since the supervisor's.
         assert_prod_scoped(config)
     except EnvironmentIsolationError as exc:
         log.error("worker.unscoped_client", uid=uid, error=str(exc))
-        return FAILED_EXIT
+        return SETTINGS_EXIT
     store = build_app_store(config)
     try:
         return run_request(uid, config=config, settings=settings, store=store)

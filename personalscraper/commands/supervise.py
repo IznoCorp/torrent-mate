@@ -597,6 +597,7 @@ def supervise(ctx: typer.Context) -> None:
                 services.tunnels.decisions.release_deleted_folders()
                 services.tunnels.decisions.end_left_corrections(services.credentials.system_actor())
                 services.tunnels.tunnels.take_up_stranded_corrections(services.credentials.system_actor())
+                services.tunnels.tunnels.ask_left_behind(services.credentials.system_actor())
 
         supervisor.attach_left_asks(end_what_was_left)
         journeys = FilmJourneys(config.app_db_path)
