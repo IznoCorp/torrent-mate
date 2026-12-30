@@ -16,7 +16,7 @@ import { headerSentence } from "./panel-discover-header";
  * @returns The card.
  */
 function card(kind: Schemas["Suggestion"]["kind"]): Schemas["Suggestion"] {
-  return { kind } as Schemas["Suggestion"];
+  return { kind, why: { code: "similar_to_owned", titles: [], count: null } } as unknown as Schemas["Suggestion"];
 }
 
 /**

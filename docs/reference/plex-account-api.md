@@ -17,6 +17,7 @@
 - [Access to this server](#access-to-this-server)
 - [Errors — only a 401 refuses](#errors--only-a-401-refuses)
 - [The user's token](#the-users-token)
+- [The watchlist](#the-watchlist)
 - [The server's identifier](#the-servers-identifier)
 - [Captures](#captures)
 - [Manual probe](#manual-probe)
@@ -139,6 +140,18 @@ and an e-mail in every failure path and asserts none reaches a log record, the c
 renderer's output, an exception text or a `repr`.
 
 ---
+
+## The watchlist
+
+`GET https://discover.provider.plex.tv/library/sections/watchlist/all` with the account's own token. Plex publishes no
+documentation of it: its applications and python-plexapi read it. Paged by `X-Plex-Container-Start` / `-Size`, sorted
+`watchlistedAt:desc`; with `includeGuids=1` each entry carries its TMDB, TVDB and IMDb ids in `Guid` (read once on the
+preprod, 2026-12-31: every entry carried the three). The answer bears an `ETag` and no rate header; no limit is published.
+
+The hourly `plex-watchlist-refresh` job (`app/acquisition/plex_watchlist.py`) reads it for every account with a kept
+token into `app.db` (`plex_watchlist`, migration 052), and the account's suggestions offer it: a title the library holds or
+a follow asks for is said so. Nothing is written to Plex, followed nor downloaded. A 401 or a forgotten token empties the
+list; no answer keeps the last one. An environment with no `PLEX_TOKEN_KEYS` keeps no token and reads none.
 
 ## The server's identifier
 

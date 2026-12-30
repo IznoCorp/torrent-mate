@@ -26,7 +26,8 @@ export function headerSentence(read: Schemas["SuggestionPage"] | undefined, reje
   if (read === undefined) return undefined;
   const say = (key: string, values: Record<string, unknown> = {}) => i18next.t(`screens.acquisition.${key}`, values);
   if (!read.totals) return say("headerTitle");
-  const gone = read.suggestions.filter((_, position) => rejected.has(position));
+  // A CARD THAT ALREADY STANDS (held, followed) IS IN NO TOTAL: rejected, it takes nothing off them.
+  const gone = read.suggestions.filter((one, position) => rejected.has(position) && !one.standing);
   const filmsGone = gone.filter((suggestion) => suggestion.kind === FILM).length;
   return say("headerCount", {
     series: say("headerSeries", { count: Math.max(0, read.totals.shows - (gone.length - filmsGone)) }),
@@ -50,11 +51,13 @@ function headerPanel(_subject: string, cache: PanelCache): PanelDescriptor | nul
     ? i18next.t("discover.about.from")
     : i18next.t("discover.about.fromSource", { provider: i18next.t(`settings.labels.${source}`, { defaultValue: source }) });
   const rebuilt = rebuiltWords(read);
+  const watchlist = read?.suggestions.some((one) => one.why.code === "on_plex_watchlist") === true;
   return {
     title: i18next.t("screens.acquisition.headerTitle"),
     blocs: [
       { type: "note", text: sentence },
       { type: "note", text: rebuilt === undefined ? from : `${from} ${rebuilt}` },
+      ...(watchlist ? [{ type: "note" as const, text: i18next.t("discover.about.watchlist") }] : []),
       { type: "note", text: i18next.t("discover.about.leaves") },
     ],
   };

@@ -258,6 +258,7 @@ class SchedulerFact(ContractModel):
         "library-catalogue-refresh",
         "cross-seed-sweep",
         "owed-retry",
+        "plex-watchlist-refresh",
     ]
     enabled: bool
     cron: str

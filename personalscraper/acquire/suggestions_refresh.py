@@ -39,7 +39,7 @@ derived here and only here, written before the run returns whatever the deck bec
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -174,6 +174,29 @@ class SheetTitleReader(Protocol):
         Returns:
             Its details, whose title is the sheet's.
         """
+        ...
+
+
+class CardStore(Protocol):
+    """Where cards waiting for their title and poster are read and written."""
+
+    def undetailed(self) -> list[SuggestionRow]:
+        """Return the cards TMDB has not answered for, their key set."""
+        ...
+
+    def set_details(
+        self, row_id: int, *, title: str, poster: str | None, external_ids: Mapping[str, str], details_at: int
+    ) -> None:
+        """Write what TMDB answered for one card."""
+        ...
+
+
+class CardDeck(Protocol):
+    """A store of cards: the acquire store, or an account's watchlist being read."""
+
+    @property
+    def suggestions(self) -> CardStore:
+        """The cards."""
         ...
 
 
@@ -872,8 +895,31 @@ def awaits_card_titles(db_path: Path) -> bool:
         return any(_tmdb_id(row) is not None for row in undetailed_rows(conn))
 
 
+def complete_cards(
+    deck: CardDeck,
+    cards: CardReader | None,
+    titles: SheetTitleReader | None,
+    *,
+    now: int,
+    calls: int = DEFAULT_MAX_DETAILS,
+) -> int:
+    """Give cards kept outside the deck their title and poster, exactly as the deck's are given theirs.
+
+    Args:
+        deck: Holds the cards, as the acquire store holds the deck's.
+        cards: Reads a card from TMDB; ``None`` completes nothing.
+        titles: Reads a show's title where its sheet reads it.
+        now: The unix time of the run.
+        calls: The most provider calls spent.
+
+    Returns:
+        The cards still to complete.
+    """
+    return _complete_details(deck, cards, titles, now, _Budget(calls))
+
+
 def _complete_details(
-    store: AcquireStore, cards: CardReader | None, titles: SheetTitleReader | None, now: int, budget: _Budget
+    store: CardDeck, cards: CardReader | None, titles: SheetTitleReader | None, now: int, budget: _Budget
 ) -> int:
     """Give the deck's cards their title in the configured language and their poster, from TMDB (rows 941, 942).
 

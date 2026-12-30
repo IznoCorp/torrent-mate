@@ -43,6 +43,10 @@ function suggestionPanel(id: string, cache: PanelCache): PanelDescriptor | null 
   if (suggestion === undefined) return null;
   const translate = i18next.t.bind(i18next);
   const isFilm = suggestion.kind === "movie";
+  // A TITLE OF THE WATCHLIST THAT ALREADY STANDS IS NOT ASKED FOR AGAIN, save a show the library holds: its follow
+  // brings the episodes that are missing, as on the « + » screen.
+  const heldShow = !isFilm && suggestion.standing === "held";
+  const askable = !suggestion.standing || heldShow;
   return {
     title: suggestion.title,
     // NO RATING CAME, NONE IS SAID (row 940).
@@ -54,7 +58,7 @@ function suggestionPanel(id: string, cache: PanelCache): PanelDescriptor | null 
       {
         type: "actions",
         actions: [
-          {
+          !askable ? null : {
             // THE VERB FOLLOWS THE KIND: a film is ADDED and a series is
             // FOLLOWED, which is §5 read from the interface's side — the one
             // has an end and the other does not.
@@ -86,9 +90,9 @@ function suggestionPanel(id: string, cache: PanelCache): PanelDescriptor | null 
           },
         ],
       },
-      isFilm
+      !askable ? null : isFilm
         ? { type: "note", text: translate("panels.suggestion.filmLeavesNote") }
-        : { type: "note", text: translate("panels.add.unownedShow") },
+        : { type: "note", text: translate(heldShow ? "panels.add.ownedShow" : "panels.add.unownedShow") },
     ],
   };
 }

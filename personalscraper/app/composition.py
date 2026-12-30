@@ -1698,6 +1698,7 @@ def _build_acquisition_services(
             titles=titles,
             refresh_cron=lambda: scheduled_cron(JobId.SUGGESTIONS_REFRESH, current_environment(), schedules()),
             held=lambda: held_titles(LibraryIndex(index_db)),
+            watchlist=lambda actor: app_store.plex_watchlist.rows(actor.account_id),
         ),
         sources=RecommendationSources(config=config, open_store=open_store),
         triggers=AcquisitionRuns(

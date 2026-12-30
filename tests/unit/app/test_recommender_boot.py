@@ -173,7 +173,7 @@ def test_no_tmdb_in_the_registry_reads_no_card() -> None:
     registry = MagicMock()
     registry.get.side_effect = UnknownProviderError("tmdb")
 
-    assert suggestions._card_reader(registry) is None
+    assert suggestions.card_reader(registry) is None
 
 
 def test_a_tmdb_without_the_card_read_reads_no_card() -> None:
@@ -181,4 +181,4 @@ def test_a_tmdb_without_the_card_read_reads_no_card() -> None:
     registry = MagicMock()
     registry.get.return_value = SimpleNamespace(provider_name="tmdb")
 
-    assert suggestions._card_reader(registry) is None
+    assert suggestions.card_reader(registry) is None

@@ -59,3 +59,25 @@ describe("a suggested series' panel", () => {
     expect(said("movie")).not.toContain(i18next.t("panels.add.unownedShow"));
   });
 });
+
+describe("the panel of a title of the Plex watchlist", () => {
+  it("says what already stands of it, and offers to ask for it only when something is left to ask", async () => {
+    await i18next.changeLanguage("fr");
+    const said = (kind: string, standing: string | null): string => {
+      const suggestion = { id: "s1", title: "Silo", year: 2023, kind, ids: { tvdb: 1 }, standing,
+        why: { code: "on_plex_watchlist", titles: [], count: null }, rating: null };
+      const descriptor = producerFor("suggestion")?.("s1", { held: () => ({ suggestions: [suggestion], nextCursor: null }) } as never);
+      return JSON.stringify(descriptor);
+    };
+    const add = i18next.t("panels.suggestion.addFilm");
+    const follow = i18next.t("panels.suggestion.followSeries");
+
+    expect(said("movie", null)).toContain(add);
+    expect(said("movie", "held")).not.toContain(add);
+    expect(said("movie", "held")).toContain(i18next.t("discover.standing.held"));
+    expect(said("movie", "requested")).not.toContain(add);
+    expect(said("show", "followed")).not.toContain(follow);
+    // A SERIES THE LIBRARY HOLDS IS STILL FOLLOWED: its follow brings what is missing.
+    expect(said("show", "held")).toContain(follow);
+  });
+});

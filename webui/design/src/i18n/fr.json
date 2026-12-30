@@ -512,7 +512,8 @@
       "schedules.jobs.seed-purge.cron": "Les torrents de la préproduction sont retirés.",
       "schedules.jobs.library-catalogue-refresh.cron": "Les dates de parution des séries suivies sont relues.",
       "schedules.jobs.cross-seed-sweep.cron": "Des torrents déjà finis sont mis en file de recherche de cross-seed.",
-      "schedules.jobs.owed-retry.cron": "Ce qui manque aux médias rangés (bande-annonce, titres d'épisodes) est redemandé."
+      "schedules.jobs.owed-retry.cron": "Ce qui manque aux médias rangés (bande-annonce, titres d'épisodes) est redemandé.",
+      "schedules.jobs.plex-watchlist-refresh.cron": "La liste de lecture Plex de chaque compte est relue : ses titres sont proposés, rien n'est téléchargé."
     },
     "invalidReasons": {
       "isolation": "Ce réglage n'a pas été enregistré : il désigne ce qui appartient à un autre environnement.",
@@ -1808,7 +1809,8 @@
         "seed-purge": "Purge des torrents de la préproduction",
         "library-catalogue-refresh": "Rafraîchir le catalogue diffusé",
         "cross-seed-sweep": "Rattrapage du cross-seed",
-        "owed-retry": "Rattrapage de ce qui manque aux médias"
+        "owed-retry": "Rattrapage de ce qui manque aux médias",
+        "plex-watchlist-refresh": "Lecture des listes Plex"
       },
       "errorsDetail_one": "{{total}} exécution sur {{over}} en 7 jours · la dernière : {{last}} — {{what}}",
       "errorsDetail_other": "{{total}} exécutions sur {{over}} en 7 jours · la dernière : {{last}} — {{what}}",
@@ -1979,6 +1981,11 @@
         "found": "manques constatés",
         "tried": "essais",
         "obtained": "obtenus",
+        "accounts": "comptes lus",
+        "refused": "accès refusés par Plex",
+        "unreachable": "restés sans réponse",
+        "titles": "titres sur les listes",
+        "unidentified": "titres sans identifiant",
         "still_owed": "encore attendus",
         "plex_told_again": "signalés de nouveau à Plex",
         "plex_still_lists": "encore affichés par Plex",
@@ -5687,6 +5694,7 @@
     "cancelRefused": "L'annulation a été refusée."
   },
   "discover": {
+    "standing": {"held": "En médiathèque", "followed": "Suivi", "requested": "Demandé"},
     "notInterested": "Pas intéressé",
     "skip": "Passer",
     "onTmdb": " sur TMDB",
@@ -5701,6 +5709,7 @@
     },
     "deckSource": "Suggestions proposées par {{provider}}.",
     "about": {
+      "watchlist": "Les titres de votre liste de lecture Plex sont proposés en premier. Rien n'est téléchargé sans votre geste, et rien n'est modifié chez Plex.",
       "from": "Ces titres ressemblent à ce que vous suivez et à ce que contient votre médiathèque.",
       "fromSource": "{{provider}} propose ces titres parce qu'ils ressemblent à ce que vous suivez et à ce que contient votre médiathèque.",
       "rebuilt": "La liste est refaite {{schedule}}.",
@@ -5723,6 +5732,9 @@
       "show": "Série"
     },
     "reason": {
+      "on_plex_watchlist": {
+        "unnamed": "Dans votre liste de lecture Plex."
+      },
       "similar_to_owned": {
         "named": "Parce que vous avez {{titles}}.",
         "unnamed": "Proposé d'après votre médiathèque, à la dernière mise à jour des suggestions.",

@@ -1533,6 +1533,19 @@
         "type": "schedule",
         "raw": "35 * * * *",
         "fallback": "35 * * * *"
+      },
+      {
+        "file": "schedules",
+        "key": "schedules.jobs.plex-watchlist-refresh.enabled",
+        "type": "boolean",
+        "raw": true
+      },
+      {
+        "file": "schedules",
+        "key": "schedules.jobs.plex-watchlist-refresh.cron",
+        "type": "schedule",
+        "raw": "5 * * * *",
+        "fallback": "5 * * * *"
       }
     ]
   }
