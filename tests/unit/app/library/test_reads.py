@@ -8,8 +8,10 @@ import pytest
 
 from personalscraper.api.metadata._base import MediaDetails
 from personalscraper.app.errors import AppNotFound, RefusalCode
-from personalscraper.app.library.reads import RECENT_LIMIT
+from personalscraper.app.library.reads import RECENT_LIMIT, LibraryReads
+from personalscraper.app.tunnels.on_its_way import Coming
 from personalscraper.core.identity import MediaRef
+from personalscraper.indexer.library_view import LibraryIndex
 from tests.unit.app.library.world import World, catalogued
 
 _AIRED = date(2026, 1, 1)
@@ -64,6 +66,25 @@ def test_incomplete_is_aired_beyond_owned_only(world: World) -> None:
     assert [(i.entry.title, i.owned, i.aired) for i in incomplete] == [("Holes", 1, 3)]
     assert incomplete[0].entry.kind == "show"
     assert incomplete[0].entry.year == 2019
+
+
+def test_a_missing_episode_on_its_way_is_counted_apart(world: World) -> None:
+    """Of two missing, one is on its way: the list row and the seasons read say the same one, the fraction unmoved."""
+    show = world.index.item("Holes", kind="show", tvdb="1")
+    world.index.episodes(show, 1, [1])
+    catalogued(world.store, "tvdb", "1", {1: [_AIRED, _AIRED, _AIRED]})
+    library = LibraryReads(
+        index=LibraryIndex(world.index.path),
+        view=world.view,
+        sheets=world.sheets,
+        on_its_way=lambda: Coming(units={"tvdb:1": frozenset({(1, 1), (1, 3)}), "tvdb:2": frozenset({(1, None)})}),
+    )
+
+    (row,) = library.read_incomplete(world.actor)
+    facts = library.read_seasons(world.actor, MediaRef(tvdb_id=1))
+
+    assert (row.owned, row.aired, row.on_its_way) == (1, 3, 1)
+    assert dict(facts.on_its_way) == {1: (3,)}
 
 
 def test_incomplete_reads_a_tmdb_keyed_show_under_its_canonical_id(world: World) -> None:

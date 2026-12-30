@@ -5,7 +5,10 @@
 // what is held, the stale read is asked, and the panel is drawn again when it lands.
 import { hashKey, type QueryClient } from "@tanstack/react-query";
 
-import { followsEvents, needsFor } from "../ui/panel/contract";
+import { followsEvents, furtherReadsOf, needsFor, type PanelNeed } from "../ui/panel/contract";
+
+/** How long a read that failed is left alone by a panel drawn again, in milliseconds. */
+const FAILED_REST_MS = 60_000;
 
 /** The panel on screen, as its host knows it. */
 export type OpenPanel = {
@@ -42,8 +45,22 @@ function isTypingInPanel(): boolean {
 export function followStaleReads(queryClient: QueryClient, host: OpenPanel): (kind: string, subject: string) => void {
   const isStale = (key: readonly unknown[]) => queryClient.getQueryState(key)?.isInvalidated === true;
 
-  function readStaleNeeds(kind: string, subject: string): void {
-    const stale = needsFor(kind, subject).filter((required) => isStale(required.queryKey));
+  // ITS NEEDS, AND WHAT IT DRAWS BEYOND THEM: a follow's panel kept its seasons' first count for as long as the page
+  // lived, closed and opened again (preprod, 2026-12-30).
+  const drawn = (kind: string, subject: string): PanelNeed[] => [
+    ...needsFor(kind, subject),
+    ...furtherReadsOf(kind, subject, { held: (key) => queryClient.getQueryData(key as unknown[]) as never }),
+  ];
+
+  // A PANEL DRAWN AGAIN leaves alone the read that just failed: each drawing would ask it once more, in a loop.
+  const justFailed = (key: readonly unknown[]) => {
+    const state = queryClient.getQueryState(key);
+    return state?.status === "error" && Date.now() - state.errorUpdatedAt < FAILED_REST_MS;
+  };
+
+  function readStaleNeeds(kind: string, subject: string, asked = false): void {
+    const stale = drawn(kind, subject)
+      .filter(({ queryKey }) => isStale(queryKey) && (asked || !justFailed(queryKey)));
     if (stale.length === 0) return;
     void Promise.all(stale.map((required) => queryClient.prefetchQuery(required))).then(() => {
       // A READ THAT FAILED IS STILL STALE: the panel keeps what it says, and is not asked again in a loop.
@@ -58,8 +75,8 @@ export function followStaleReads(queryClient: QueryClient, host: OpenPanel): (ki
     const open = host.open();
     if (open === null || !followsEvents(open.kind)) return;
     const moved = event.query.queryHash;
-    if (needsFor(open.kind, open.subject).some((required) => hashKey(required.queryKey) === moved))
-      readStaleNeeds(open.kind, open.subject);
+    if (drawn(open.kind, open.subject).some((required) => hashKey(required.queryKey) === moved))
+      readStaleNeeds(open.kind, open.subject, true);
   });
   return readStaleNeeds;
 }

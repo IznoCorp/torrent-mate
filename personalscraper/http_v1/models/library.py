@@ -438,11 +438,13 @@ class IncompleteShow(ContractModel):
         poster: Its poster's address, or ``None``.
         category: The engine leaf category it is stored under.
         kind: Always ``show``.
+        on_its_way: Of the aired ones not held, those something brings.
     """
 
     title: str
     owned: int
     aired: int
+    on_its_way: int = 0
     year: int | None
     ids: LibraryIds
     poster: str | None
@@ -464,6 +466,7 @@ class IncompleteShow(ContractModel):
             title=entry.title,
             owned=incomplete.owned,
             aired=incomplete.aired,
+            on_its_way=incomplete.on_its_way,
             year=entry.year,
             ids=_ids(entry.ids),
             poster=_poster(entry),

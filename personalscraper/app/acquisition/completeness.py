@@ -32,6 +32,7 @@ from personalscraper.app.acquisition.states import (
     governing_facts_by_episode,
     governing_facts_by_season,
 )
+from personalscraper.app.tunnels.on_its_way import NOTHING_COMING, Coming, Unit, brought
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -130,6 +131,8 @@ class EpisodeCompleteness:
         last_search_outcome: The verdict of the governing ``wanted`` row the state was derived from.
         kept: Acquiring on a torrent the instance's own triage keeps for seeding only (or no longer its own):
             it will never be filed, and a grabbed row is never searched again (row 866).
+        on_its_way: Aired, not held, and brought by a release taken or a journey not ended
+            (:mod:`personalscraper.app.tunnels.on_its_way`): it is « acquiring », never missing.
         set_aside: A person stopped waiting for it (« Ne plus attendre cet épisode »), or for its whole season,
             and the library does not hold it: no pass asks for it until « Reprendre ».
     """
@@ -142,6 +145,7 @@ class EpisodeCompleteness:
     last_search_outcome: str | None
     kept: bool = False
     set_aside: bool = False
+    on_its_way: bool = False
 
 
 @dataclass(frozen=True)
@@ -155,6 +159,7 @@ class SeasonCompleteness:
         total: Aired episodes (the announced ones apart).
         announced: Episodes whose air date is still ahead.
         episodes: Its episodes, by number.
+        on_its_way: Aired episodes not held that something brings: neither held nor missing.
         set_aside: How many of its episodes a person stopped waiting for: what « Reprendre » takes back.
     """
 
@@ -165,6 +170,7 @@ class SeasonCompleteness:
     announced: int
     episodes: tuple[EpisodeCompleteness, ...]
     set_aside: int = 0
+    on_its_way: int = 0
 
 
 @dataclass(frozen=True)
@@ -215,6 +221,7 @@ def episode_states(
     row: FollowedSeries,
     today: date,
     kept: Callable[[Collection[str]], Collection[str]] | None = None,
+    coming: Coming = NOTHING_COMING,
 ) -> tuple[list[EpisodeCompleteness], float | None, CompletenessSource]:
     """Derive the state of every aired-catalogue episode of a followed show.
 
@@ -230,6 +237,8 @@ def episode_states(
         today: The reference date for the aired / announced split.
         kept: Of the hashes given, those the download client holds and the triage keeps (row 866), read in
             one call; ``None`` reads none kept.
+        coming: What is on its way, read BEFORE the ownership: an episode filed between the two is then held,
+            never missing.
 
     Returns:
         The episodes, by season then number, the epoch the answering table was written at, and
@@ -301,7 +310,25 @@ def episode_states(
         # SET ASIDE BY HAND, and not held: an episode the library holds is simply held, whatever was asked.
         if episodes[-1].state != "in_library" and ((season, number) in aside or (season, None) in aside):
             episodes[-1] = replace(episodes[-1], set_aside=True)
-    return episodes, float(max(one.updated_at for one in cached)), source
+    return _with_coming(episodes, coming.of(row.media_ref)), float(max(one.updated_at for one in cached)), source
+
+
+def _with_coming(episodes: list[EpisodeCompleteness], units: frozenset[Unit]) -> list[EpisodeCompleteness]:
+    """Say of each episode whether something brings it, whatever its ask says.
+
+    Args:
+        episodes: The episodes, their state derived from their asks and the library.
+        units: The show's units on their way.
+
+    Returns:
+        The episodes; one brought, aired and not held, reads « acquiring » and on its way.
+    """
+    lacking = [(one.season, one.episode) for one in episodes if one.state not in ("in_library", "announced")]
+    coming = brought(units, lacking)
+    return [
+        replace(one, state="acquiring", on_its_way=True) if (one.season, one.episode) in coming else one
+        for one in episodes
+    ]
 
 
 def _governing(rows: Iterable[WantedItem]) -> WantedItem | None:
@@ -432,6 +459,7 @@ def seasons_of(episodes: list[EpisodeCompleteness]) -> tuple[SeasonCompleteness,
             announced=sum(1 for e in eps if e.state == "announced"),
             episodes=tuple(eps),
             set_aside=sum(1 for e in eps if e.set_aside),
+            on_its_way=sum(1 for e in eps if e.on_its_way),
         )
         for season, eps in sorted(by_season.items(), reverse=True)
     )
@@ -449,6 +477,7 @@ class FollowCompleteness:
         today: Callable[[], date] = date.today,
         kept: Callable[[Collection[str]], Collection[str]] | None = None,
         titles: OneTitle | None = None,
+        on_its_way: Callable[[], Coming] = lambda: NOTHING_COMING,
     ) -> None:
         """Build the service; nothing is opened until a read.
 
@@ -459,7 +488,9 @@ class FollowCompleteness:
             today: Today's date.
             kept: Of the hashes given, those the triage keeps (row 866); ``None`` reads none kept.
             titles: The titles the library says (row 811); without it the follow's own title is said.
+            on_its_way: Reads what is on its way; nothing is without it.
         """
+        self._on_its_way = on_its_way
         self._titles = titles
         self._open_store = open_store
         self._open_ownership = open_ownership
@@ -494,8 +525,11 @@ class FollowCompleteness:
             row = repository.row(follow.id)
             if row is None:
                 raise refuse_not_found(key)
+            coming = self._on_its_way()
             with closing(self._open_ownership()) as ownership:
-                episodes, refreshed_at, source = episode_states(store, ownership, row, self._today(), self._kept)
+                episodes, refreshed_at, source = episode_states(
+                    store, ownership, row, self._today(), self._kept, coming
+                )
         return Completeness(
             follow_id=int(follow.id),
             key=follow.key.wire,

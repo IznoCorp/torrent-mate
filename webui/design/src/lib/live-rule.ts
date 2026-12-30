@@ -71,3 +71,9 @@ export type LiveExemptions = {
   keys: readonly string[];
   because: string;
 };
+
+/**
+ * The least time between two reads of a show's figures: several media filed at once say it several times a second. The
+ * first event is read at once, and the last one always.
+ */
+export const FIGURES_EVERY_MS = 2_000;

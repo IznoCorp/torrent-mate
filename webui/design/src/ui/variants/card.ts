@@ -215,7 +215,8 @@ export const stripStep = cva(
         now: "now before:bg-success",
         blocked: "blocked before:bg-border",
         pending: "before:bg-border",
-        waiting: "waiting before:bg-border",
+        waiting: "waiting before:bg-success",
+        asks: "asks before:bg-success",
         aside: "aside before:bg-border",
         skipped: "skipped before:bg-border",
       },
@@ -238,7 +239,10 @@ export const stripDot = cva("w-[9px] h-[9px] rounded-full z-1", {
       now: "bg-primary [box-shadow:0_0_0_3px_color-mix(in_oklab,var(--color-primary)_25%,transparent)]",
       blocked: "bg-danger",
       pending: "bg-border",
-      waiting: "bg-waiting",
+      // A WAIT IS NO TROUBLE: the running step's colour, without its halo. Its former pink read as a stop beside the red
+      // one, and is kept for a step that asks somebody something.
+      waiting: "bg-primary",
+      asks: "bg-waiting",
       aside: "bg-neutral-signal",
       skipped: "bg-transparent [box-shadow:inset_0_0_0_1px_var(--color-border)]",
     },

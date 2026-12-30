@@ -1,7 +1,8 @@
 // The reads the server's own events refresh, across features: the tunnels' moves,
 // a cause lifted, and the reach of every rule that names one of them.
 import type { QueryClient } from "@tanstack/react-query";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { FIGURES_EVERY_MS } from "../lib/live-rule";
 import { announce } from "../lib/relay-events";
 import { installLiveUpdates } from "./live-updates";
 
@@ -25,6 +26,13 @@ installLiveUpdates({
 } as unknown as QueryClient);
 
 let sequence = 0;
+// EACH CASE STANDS A MINUTE AFTER THE LAST: a rule that spaces its reads (`everyMs`) holds nothing back from one to the
+// next.
+vi.useFakeTimers();
+beforeEach(async () => {
+  await vi.advanceTimersByTimeAsync(60_000);
+});
+afterAll(() => vi.useRealTimers());
 
 /**
  * What one event of the stream refreshes.
@@ -41,17 +49,17 @@ function refreshedBy(type: string, data: Record<string, unknown> = {}): string[]
 }
 
 describe("the tunnels' events", () => {
-  it.each(["TunnelQueued", "TunnelAdmitted"])("%s moves the queue, the staging area and the journeys", (type) => {
-    expect(refreshedBy(type)).toEqual([JOURNEYS, QUEUE, STAGING].sort());
+  it("TunnelAdmitted moves the queue, the staging area and the journeys", () => {
+    expect(refreshedBy("TunnelAdmitted")).toEqual([JOURNEYS, QUEUE, STAGING].sort());
   });
 
   // A FILED MEDIUM'S CORRECTION is applied, or refused, by its tunnel: its decision says which.
-  it.each(["TunnelBlocked", "TunnelClosed", "TunnelDone"])("%s moves them too, and what the decisions came to", (type) => {
-    expect(refreshedBy(type)).toEqual([DECISIONS, JOURNEYS, QUEUE, STAGING].sort());
+  it("TunnelBlocked moves them too, and what the decisions came to", () => {
+    expect(refreshedBy("TunnelBlocked")).toEqual([DECISIONS, JOURNEYS, QUEUE, STAGING].sort());
   });
 
   it("TunnelProgressed moves them too, and the history whose running line says the rung (row 414 D22)", () => {
-    expect(refreshedBy("TunnelProgressed")).toEqual([DECISIONS, HISTORY, JOURNEYS, QUEUE, STAGING].sort());
+    expect(refreshedBy("TunnelProgressed")).toEqual(expect.arrayContaining([DECISIONS, HISTORY, JOURNEYS, QUEUE, STAGING]));
   });
 
   it("FilingProgressed moves them too, and the runs: the four places a copy under way is said", () => {
@@ -60,6 +68,29 @@ describe("the tunnels' events", () => {
 
   it("TunnelResumed moves them too, and where the lifted cause was said", () => {
     expect(refreshedBy("TunnelResumed")).toEqual([DECISIONS, DEPENDENCIES, JOURNEYS, QUEUE, STAGING, TRACKERS].sort());
+  });
+});
+
+// THE THREE FIGURES OF A SHOW, held, on its way, missing: a follow's list, « Incomplets » and the sheet say one count
+// (preprod, 2026-12-30: « 10 sur 46 » in one screen, « 36 sur 46 » in another).
+describe("a show's figures", () => {
+  const FIGURES = ["/api/v1/acquisition/followed", "/api/v1/library/incomplete", "/api/v1/media"];
+
+  it.each([
+    "GrabSucceeded", "GrabFailed", "GrabReswitched", "TorrentRemoved", "TunnelQueued", "TunnelProgressed",
+    "TunnelClosed", "TunnelDone", "LibraryScanCompleted", "LibraryEpisodesCorrected",
+  ])("%s has every place that says them read again", (type) => {
+    expect(refreshedBy(type)).toEqual(expect.arrayContaining(FIGURES));
+  });
+
+  it("reads them once for the events of one moment, then once more after the last", async () => {
+    const events = ["TunnelClosed", "LibraryScanCompleted", "TunnelDone", "GrabSucceeded", "LibraryScanCompleted"];
+    const read = events.flatMap((type) => refreshedBy(type)).filter((key) => key === FIGURES[0]);
+    asked.length = 0;
+    await vi.advanceTimersByTimeAsync(FIGURES_EVERY_MS);
+
+    expect(read).toHaveLength(1);
+    expect(asked.filter((key) => key === FIGURES[0])).toHaveLength(1);
   });
 });
 

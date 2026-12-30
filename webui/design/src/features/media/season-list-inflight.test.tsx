@@ -96,7 +96,7 @@ describe("SeasonList on a followed show whose season a tunnel carries", () => {
     void i18next.changeLanguage("fr");
     const text = (await drawn()).replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
     expect(text).toContain(`|${fr.screens.media.seasonOnItsWay}|`);
-    expect(text).toContain(`|${fr.surfaces.ladder.rungs.shelved}|`);
+    expect(text).toContain(`|${fr.surfaces.ladder.rungsInProgress.shelved}|`);
     expect(text).not.toContain(`|${fr.screens.media.seasonRequested}|`);
   });
 });

@@ -27,7 +27,7 @@ import { mediumAddress } from "../../lib/medium-address";
 import {
   STATUS_TONE,
   cadenceSentence,
-  followFraction,
+  followFigures,
   followGroups,
   followYear,
   followStatusLabel,
@@ -144,7 +144,7 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
             .join(" ")
         : undefined),
     ].filter(Boolean).join(" ") || undefined,
-    f: followFraction(follow) ?? undefined,
+    f: followFigures(follow) ?? undefined,
     // « NOUVEAU », the tag the card draws for a follow just made: the record
     // carried it and the row dropped it on the way (B-039), so nothing said
     // which follow was new but the order.
@@ -232,7 +232,7 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
   const tileOf = (follow: Follow) => {
     const paused = follow.status === "disabled";
     const said = [
-      followFraction(follow),
+      followFigures(follow),
       paused ? t("screens.acquisition.paused") : null,
     ].filter(Boolean);
     return tileMarkup({

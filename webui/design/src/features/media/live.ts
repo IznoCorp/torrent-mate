@@ -36,6 +36,15 @@ export const mediaLiveRules: readonly LiveRule[] = [
       + "so a sheet's owned counts do not move",
   },
   {
+    types: ["GrabSucceeded", "GrabFailed", "GrabReswitched", "TorrentRemoved", "TunnelQueued", "TunnelProgressed",
+            "TunnelClosed", "TunnelDone"],
+    keys: [SHEETS_KEY],
+    everyMs: LIBRARY_EVERY_MS,
+    because:
+      "a release taken or a journey opened puts episodes of the show on their way, and its end takes them off: the "
+      + "seasons read of a show nobody follows says which",
+  },
+  {
     types: ["TrailerDownloaded"],
     keys: [SHEETS_KEY],
     because:

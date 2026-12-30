@@ -2969,6 +2969,8 @@ export interface components {
              * @enum {string}
              */
             kind: "show";
+            /** @description of the aired episodes not held, how many a release taken or a journey not ended brings: neither held nor missing. The figure the follow's own row prints for the same show */
+            onItsWay?: number;
         };
         /** @description What the library holds of ONE medium, named by its provider identity (operator ruling Q5 A: provider ids ARE the identity). */
         LibraryMembership: {
@@ -3063,6 +3065,8 @@ export interface components {
             profileOverride?: components["schemas"]["ProfileOverride"];
             /** @description how many of its requests its profile stands in the way of (refused by one of its demands, or held because it refused the release a person picked): a change of the profile searches them again, and downloads a release that then suits. The screen says so before the save. Left out when none, or while it is paused */
             refusedByProfile?: number;
+            /** @description of the aired episodes not held, how many a release taken or a journey not ended brings: neither held nor missing. Shows only; left out when none */
+            onItsWay?: number;
         };
         /** @description the copy the library holds of a film: its folders and quality, what filing a replacement over it meets of its torrent's seeding, whether its disk answers, whether a replacement is already asked */
         OwnedCopy: {
@@ -4625,6 +4629,8 @@ export interface components {
             episodes: components["schemas"]["EpisodeCompleteness"][];
             /** @description how many of the season's episodes a person stopped waiting for: what « Reprendre » (`resumeSeason`) takes back. Left out when none */
             setAside?: number;
+            /** @description of the aired episodes not held, how many a release taken or a journey not ended brings: neither held nor missing. Left out when none */
+            onItsWay?: number;
         };
         FollowCompleteness: {
             /** @description the follow's key, `<provider>:<providerId>` — TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A), as every follow operation names it in its path */
@@ -6828,6 +6834,10 @@ export interface operations {
                         };
                         /** @description the numbers of each season's aired episodes the library does not hold, ascending, keyed by season number — what the row's « Manquants » names and its « n manquants » counts; empty for a season with nothing aired, the specials and a show never catalogued. */
                         missing: {
+                            [key: string]: number[];
+                        };
+                        /** @description of `missing`, the numbers a release taken or a journey not ended brings, keyed by season number: on their way, never said missing. A season with none is absent. */
+                        onItsWay?: {
                             [key: string]: number[];
                         };
                     };

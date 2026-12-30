@@ -10,6 +10,7 @@ import { escapeHtml } from "../../lib/markup-text";
 import { dateLabel, dayOf, isToday, timeOfDay, today } from "../../lib/clock";
 import { costDoor, filteredWord, refusalSentence } from "../../lib/follow-outcome";
 import { heldOverTotal } from "../../lib/season-rows";
+import { onItsWaySaid } from "../../lib/season-standing";
 import type { Follow, FollowSubject } from "./types";
 
 // The status of a follow its requesters paused, as the contract names it.
@@ -17,6 +18,9 @@ const PAUSED_STATUS = "disabled";
 
 // The status of a follow that waits on a search: its card and its panel say what the last one met.
 const WAITING_STATUS = "pending";
+
+// The status of a follow whose own pass waits its turn, or runs.
+const VERIFYING_STATUS = "verifying";
 
 /** The tone of a status chip, by status token. */
 export const STATUS_TONE: Record<string, string> = {
@@ -182,6 +186,17 @@ export function followFraction(follow: FollowSubject): string | null {
     return follow.status === "announced" || follow.nextAirDate != null ? null : UNKNOWN_FRACTION;
   }
   return heldOverTotal(follow.owned ?? 0, follow.aired);
+}
+
+/**
+ * A follow's fraction with what is on its way beside it: « 36/46 · 10 en cours », as its card and its tile say it.
+ *
+ * @param follow The follow.
+ * @returns The words, or null where the follow has no fraction.
+ */
+export function followFigures(follow: FollowSubject): string | null {
+  const fraction = followFraction(follow);
+  return fraction === null ? null : [fraction, onItsWaySaid(follow.onItsWay)].filter((part) => part !== null).join(" · ");
 }
 
 /**
@@ -370,6 +385,9 @@ export function askSentence(
     & Partial<Pick<Follow, "searchRefusals">> & { status?: string; releaseUndated?: boolean; releaseUnread?: boolean },
   fire: string | null | undefined,
 ): string | null {
+  // WHILE ITS PASS RUNS, its seasons are searched one after the other: « pas encore cherchées. Prochaine recherche à
+  // 3 h 40 » denied the search under way (preprod, 2026-12-30). // french-ok: rendered copy quoted
+  if (follow.status === VERIFYING_STATUS) return null;
   const line = follow.askCounts === undefined ? null : askLine(follow.askCounts, follow.searchRefusals);
   if (line === null) return null;
   // RELEASES CAME BACK, NONE OF THEM THE ONE ASKED: the latest search says how many. A follow that waits says it in its
