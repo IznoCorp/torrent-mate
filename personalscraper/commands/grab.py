@@ -251,7 +251,7 @@ def _run_dry(
         console.print("[yellow]" + msg + "[/yellow]")
         return
 
-    from personalscraper.acquire._filters import screen  # noqa: PLC0415
+    from personalscraper.acquire._filters import screen, takeable_films  # noqa: PLC0415
     from personalscraper.acquire.cost_limits import NO_COST_LIMITS  # noqa: PLC0415
     from personalscraper.acquire.desired import held_copy_of  # noqa: PLC0415
     from personalscraper.acquire.held_copy import serving_trackers  # noqa: PLC0415
@@ -343,6 +343,7 @@ def _run_dry(
         queries = [(labels[kind], query) for kind, query in spellings]
         # What this row's grab failed on before: the grab ranks without them, and searches on past them.
         tried = frozenset() if item.id is None else frozenset(store.wanted.list_tried_hashes(item.id))
+        takeable = takeable_films(item.kind, registry.ranking.min_seeders, tried)
         served: set[str] = set()
         answered: set[str] = set()
         results: list[TrackerResult] | None = None
@@ -437,6 +438,7 @@ def _run_dry(
                         original_language=original_language,
                         accepted_audio=accepted,
                         cost_limits=cost_limits,
+                        takeable=takeable,
                     ).survivors,
                     held_copy_of(item.criteria_json),
                     registry.ranking,
@@ -479,6 +481,7 @@ def _run_dry(
                 original_language=original_language,
                 accepted_audio=accepted,
                 cost_limits=cost_limits,
+                takeable=takeable,
             ),
             cost_limits,
         )

@@ -141,9 +141,8 @@ class ArtworkLandscape:
         """
         exists = artwork_status(ctx.media_dir, ctx.media_type).background
         if ctx.media_type == "movie":
-            parsed_title = _parsed_movie_title(ctx)
-            landscape_name = ctx.patterns.format("movie_landscape", Title=parsed_title)
-            message = t("cli_verify.artwork_landscape.not_found_movie", name=landscape_name) if not exists else ""
+            name = ctx.patterns.background
+            message = t("cli_verify.artwork_landscape.not_found_movie", name=name) if not exists else ""
         else:
             message = t("cli_verify.artwork_landscape.not_found_tvshow") if not exists else ""
         return [

@@ -243,7 +243,7 @@ class TestDownloadMovieArtwork:
         # Check landscape call
         landscape_call = mock_dl.call_args_list[1]
         assert "matrix-backdrop.jpg" in landscape_call.args[0]
-        assert landscape_call.args[1].name == "The Matrix-landscape.jpg"
+        assert landscape_call.args[1].name == "fanart.jpg"
 
     def test_handles_no_images(self, tmp_path: Path) -> None:
         """Should return empty list when no images available."""
@@ -374,7 +374,7 @@ class TestDownloadTvshowArtwork:
         assert poster_dest.name == "poster.jpg"
 
     def test_show_landscape_fixed_name(self, tmp_path: Path) -> None:
-        """Show landscape should use fixed name landscape.jpg."""
+        """Show landscape should use the fixed name fanart.jpg."""
         downloader = ArtworkDownloader()
         patterns = NamingPatterns()
 
@@ -382,7 +382,7 @@ class TestDownloadTvshowArtwork:
             downloader.download_tvshow_artwork(SAMPLE_TVSHOW_DATA, tmp_path, patterns)
 
         landscape_dest = mock_dl.call_args_list[1].args[1]
-        assert landscape_dest.name == "landscape.jpg"
+        assert landscape_dest.name == "fanart.jpg"
 
     def test_season_poster_naming(self, tmp_path: Path) -> None:
         """Season posters should use season{NN}-poster.jpg format."""

@@ -35,7 +35,7 @@
   },
   "artwork_landscape": {
     "not_found_movie": "Visuel horizontal introuvable : {{name}}",
-    "not_found_tvshow": "landscape.jpg introuvable",
+    "not_found_tvshow": "fanart.jpg introuvable",
     "missing_from_index": "Visuel horizontal manquant (d'après l'index)"
   },
   "season_posters": {

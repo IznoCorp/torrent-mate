@@ -13,7 +13,7 @@ byte value at validation time.
 from collections.abc import Callable
 
 from personalscraper.api.tracker._base import TrackerResult
-from personalscraper.api.tracker._language import AudioTier, tier_of
+from personalscraper.api.tracker._language import AudioTier, dub_of_multi, tier_of
 
 # Re-export Ranking* config models from their canonical config-layer home
 # (arch-cleanup-2 Phase 2, Option A). Runtime callers of
@@ -62,6 +62,38 @@ _SPELLINGS: dict[str, tuple[frozenset[str], ...]] = {
     ),
 }
 
+#: The audio codecs nearest each one, best first, for a codec the map scores under no spelling: an E-AC3 is an AC3
+#: made better, a FLAC is as lossless as a DTS-HD. A map that names four codecs said nothing of the others, and
+#: their releases scored 0 as if they had no sound.
+_AUDIO_KIN: tuple[tuple[frozenset[str], tuple[str, ...]], ...] = (
+    (frozenset({"eac3"}), ("ac3",)),
+    (frozenset({"ac3"}), ("eac3",)),
+    (frozenset({"atmos"}), ("eac3", "ac3", "truehd")),
+    (frozenset({"truehd"}), ("dts-hd",)),
+    (frozenset({"dts-hd"}), ("truehd", "dts")),
+    (frozenset({"dts"}), ("ac3", "eac3")),
+    (frozenset({"flac", "pcm", "lpcm", "alac"}), ("dts-hd", "truehd")),
+    (frozenset({"aac", "opus", "vorbis", "mp3", "mp2"}), ("ac3", "eac3")),
+)
+
+
+def _kin_points(token: str, values: dict[str, int]) -> int:
+    """Score an audio codec the map does not hold as the nearest one it holds.
+
+    Args:
+        token: The release's audio codec, casefolded.
+        values: The criterion's map, its keys casefolded.
+
+    Returns:
+        The entry of the nearest codec held; 0 when the map holds none near it.
+    """
+    own = spellings_of("audio", token)
+    for codecs, nearest in _AUDIO_KIN:
+        if own & codecs:
+            held = (values[one] for kin in nearest for one in sorted(spellings_of("audio", kin)) if one in values)
+            return next(held, 0)
+    return 0
+
 
 def spellings_of(field: str, token: str) -> frozenset[str]:
     """Every spelling of one quality, the token's own included.
@@ -87,18 +119,39 @@ def categorical_points(field: str, token: str, values: dict[str, int]) -> int:
 
     Returns:
         The map's entry for the token; else, for a token one of :data:`_SPELLINGS` knows, the best entry
-        the map holds for another spelling of it; else, for a French-audio language mark the map does not
+        the map holds for another spelling of it; else, for an audio codec, the entry of the nearest one the
+        map holds (:data:`_AUDIO_KIN`); else, for a French-audio language mark the map does not
         hold (``VF2``, ``VFI``, ``VOF``, a bare ``VF``), the map's own ``FRENCH`` entry — a fallback, never
         an override (row 863: such a release scored 0, under a VOSTFR one); else 0.
     """
     if token in values:
         return values[token]
     for spellings in _SPELLINGS.get(field, ()):
-        if token in spellings:
-            return max((values[one] for one in spellings if one in values), default=0)
+        held = [values[one] for one in spellings if one in values] if token in spellings else []
+        if held:
+            return max(held)
+    if field == "audio":
+        return _kin_points(token, values)
     if field == "language" and tier_of(token) is AudioTier.FRENCH:
         return values.get("french", 0)
     return 0
+
+
+def _multi_scored_as(name: str, values: dict[str, int]) -> str:
+    """Name the entry of the language map a MULTI scores as.
+
+    Args:
+        name: The release's name, whose best mark is MULTI.
+        values: The map, its keys casefolded.
+
+    Returns:
+        The better of MULTI and VFF when the name states the dubbing of France, VFQ when it states that of Quebec
+        alone and the map holds it, else MULTI.
+    """
+    dub = dub_of_multi(name)
+    if dub == "VFQ":
+        return dub if "vfq" in values else "MULTI"
+    return dub if values.get(dub.casefold(), 0) > values.get("multi", 0) else "MULTI"
 
 
 def rank(
@@ -125,6 +178,8 @@ def rank(
         ByteSize values use ``.bytes``; other numerics are coerced via ``int()``.
       - Multiply by ``weight`` and add to total.
       - Add ``bonuses.freeleech`` / ``bonuses.silverleech`` if applicable.
+
+    A MULTI whose name states which French it holds scores by it (:func:`_multi_scored_as`).
 
     When ``media_kind`` is set and ``ranking.size_thresholds_by_type`` has a
     non-empty entry for that kind, the ``size`` criterion uses those per-type
@@ -176,6 +231,12 @@ def rank(
             v = language_of(r) if c.field == "language" and language_of is not None else getattr(r, c.field, None)
             if v is None:
                 continue
+            if c.field == "language" and v == "MULTI" and cf is not None:
+                # « MULTI.VFQ » scored as any MULTI, though the operator sets the dubbing of France above that of
+                # Quebec. One that holds France's keeps the better of its two marks: a MULTI that says nothing
+                # never goes before it. The track one acquisition prefers comes in lower case
+                # (``language_scored``) and is left as it is.
+                v = _multi_scored_as(r.title, cf)
             pts = 0
             if cf is not None:
                 pts = categorical_points(c.field, str(v).casefold(), cf)

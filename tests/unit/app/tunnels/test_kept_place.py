@@ -485,7 +485,7 @@ class TestOnlyWhatWasShownIsDeleted:
         medium = filed("movie")
         medium.correct()
         medium.run()
-        today = medium.now / "Winter Harbour-landscape.jpg"
+        today = medium.now / "fanart.jpg"
         today.write_bytes(b"chosen since")
         move = former_files._move
 
@@ -533,7 +533,7 @@ def test_a_return_stopped_on_the_way_says_what_went_back(filed: _Filed, monkeypa
 
     done = medium.give_back()
 
-    assert set(done.back) == {"Winter Harbour-poster.jpg", "Winter Harbour-landscape.jpg"}
+    assert set(done.back) == {"Winter Harbour-poster.jpg", "fanart.jpg"}
     assert dict(done.kept)["Autumn Quarry (2018)-trailer.mp4"] is LeftKept.NOT_MOVED
     assert medium.kept()["Autumn Quarry (2018)-trailer.mp4"] == kept["Autumn Quarry (2018)-trailer.mp4"]
 

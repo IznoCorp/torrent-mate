@@ -45,11 +45,11 @@ function filesOf({ kind, title }: DecidedMedium): Folder["files"] {
   return kind === "movie"
     ? [
         { name: `${title}.nfo`, part: "sheet" }, { name: `${title}-poster.jpg`, part: "poster" },
-        { name: `${title}-landscape.jpg`, part: "landscape" },
+        { name: "fanart.jpg", part: "landscape" },
       ]
     : [
         { name: "tvshow.nfo", part: "sheet" }, { name: "poster.jpg", part: "poster" },
-        { name: "landscape.jpg", part: "landscape" }, { name: "season01-poster.jpg", part: "season_poster" },
+        { name: "fanart.jpg", part: "landscape" }, { name: "season01-poster.jpg", part: "season_poster" },
         ...[1, 2, 3].flatMap((episode): Folder["files"] => [
           { name: `Saison 01/S01E0${episode} - Episode ${episode}.nfo`, part: "episode_sheet" },
           { name: `Saison 01/S01E0${episode} - Episode ${episode}-thumb.jpg`, part: "episode_image" },

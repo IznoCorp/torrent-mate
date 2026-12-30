@@ -2234,6 +2234,14 @@
           "only_one": "{{count}} found, extras only",
           "only_other": "{{count}} found, all extras only"
         },
+        "recorded": {
+          "only_one": "{{count}} found, recorded in a cinema",
+          "only_other": "{{count}} found, all recorded in a cinema"
+        },
+        "too_small": {
+          "only_one": "{{count}} found, far too small for the quality it states",
+          "only_other": "{{count}} found, all far too small for the quality they state"
+        },
         "noMedium": {
           "several": "{{total}} found: {{kinds}}",
           "disc_one": "{{count}} disc copy that Plex does not play",

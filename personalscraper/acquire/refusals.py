@@ -9,7 +9,8 @@ accepted audio the search ran with (the screen's sentence names what the profile
 accepts, never guessed by the client).
 
 Every filter that can refuse every release of a search names its cause: the hard filters
-(``acquire/_filters.py``: the tracker's own identifier, its category, the resolution floor, the 3D
+(``acquire/_filters.py``: the tracker's own identifier, its category, a cinema recording (``recorded``), a size its
+resolution cannot have (``too_small``), the resolution floor, the 3D
 exclusion, the language, what the acquisition's own override keeps to (``source``, ``codec``, ``track``:
 ``acquire/profile_override.py``), the two cost limits of ``acquire/cost_limits.py``), the film-identity filter
 (``title``, row 970), the ranking's seeders minimum (``seeders``) and a replacement's floor (``not_better``,
@@ -71,6 +72,12 @@ class RefusalCause(StrEnum):
 
     #: The medium's extras alone (a making-of, a bonus disc), without the medium.
     EXTRAS = "extras"
+
+    #: Recorded in a cinema: a camera or telesync picture, or a sound taken there (CAM, HDTS, MD…).
+    RECORDED = "recorded"
+
+    #: Far too small for the resolution its name states, while the other releases of the film are those of a long one.
+    TOO_SMALL = "too_small"
 
     #: Adult content: the tracker's adult category, or an unambiguous adult mark in the name.
     ADULT = "adult"

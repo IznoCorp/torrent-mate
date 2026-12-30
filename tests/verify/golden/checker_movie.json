@@ -51,7 +51,7 @@
     },
     {
       "fixable": false,
-      "message": "Landscape not found: Movie NoLandscape-landscape.jpg",
+      "message": "Landscape not found: fanart.jpg",
       "name": "artwork_landscape",
       "passed": false,
       "severity": "warning"

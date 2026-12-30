@@ -29,6 +29,7 @@ from personalscraper.acquire.desired import (
 from personalscraper.acquire.orchestrator import SearchVerdict
 from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.api.tracker._base import TrackerResult
+from personalscraper.core.units import ByteSize
 from tests.acquire.test_held_copy_floor import _orchestrator, _want
 from tests.acquire.test_profile_override import _named
 
@@ -159,3 +160,15 @@ def test_a_better_copy_the_profile_alone_sets_aside_is_said_so(profile: QualityP
     assert sum(verdict.refusals.values()) == 3
     # NOTHING BETTER ANYWHERE: the reason is that one, whatever the profile refused beside it.
     assert RefusalCause.BETTER_OFF_PROFILE not in _search(KNOWN, profile, [lower, conforming]).refusals
+
+
+def test_a_fake_the_profile_refuses_too_is_no_better_copy() -> None:
+    """REGRESSION: a « 2160p » of 400 MB the profile refused was told as the better copy the profile set aside."""
+    fake = replace(_named("MULTi.2160p.WEB-DL.x264"), size=ByteSize(400_000_000))
+    true = [replace(_named(f"MULTi.1080p.WEB-DL.{codec}"), size=ByteSize(8_000_000_000)) for codec in ("x264", "x265")]
+    profile = QualityProfile(override=ProfileOverride(sources=frozenset({"BluRay"})))
+
+    verdict = _search(KNOWN, profile, [fake, *true])
+
+    assert verdict.outcome == "all_filtered"
+    assert verdict.refusals == {RefusalCause.SOURCE: 3}
