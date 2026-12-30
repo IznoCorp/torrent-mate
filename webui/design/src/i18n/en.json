@@ -943,10 +943,12 @@
       "selectorMeta": "Each tracker with the number of its torrents in the client.",
       "obligationFilter": {
         "title": "Show the torrents by their obligation",
-        "meta": "The number of torrents and the room they take.",
+        "meta": "The number of torrents and the room they take, or give back once the obligation is fulfilled.",
         "all": "All obligations",
         "done": "Obligation fulfilled",
         "open": "Obligation not fulfilled",
+        "owedElsewhere_one": "{{count}} still owed to another tracker",
+        "owedElsewhere_other": "{{count}} still owed to another tracker",
         "empty": "No torrent in this case.",
         "emptyBody": "“All obligations” lifts the filter."
       },
@@ -1080,6 +1082,13 @@
       "airedEpisodes": "Aired episodes",
       "ownedPlural": "Owned",
       "apart": "Off-catalogue or undated",
+      "uncountedVideos": {
+        "label": "Videos not counted",
+        "noEpisode_one": "{{count}} with no recognised episode",
+        "noEpisode_other": "{{count}} with no recognised episode",
+        "empty_one": "{{count}} empty",
+        "empty_other": "{{count}} empty"
+      },
       "completeness": "Completeness",
       "underOnePercent": "under 1%",
       "information": "Information",
@@ -1422,7 +1431,9 @@
           "episode_sheet": "Episode sheet",
           "episode_image": "Episode thumbnail",
           "trailer": "Trailer",
-          "plex_hint": "Hint for Plex"
+          "plex_hint": "Hint for Plex",
+          "theme": "Theme tune",
+          "other_image": "Other image"
         }
       }
     },
@@ -1922,7 +1933,10 @@
         "plex_told_again": "told to Plex again",
         "plex_still_lists": "still shown by Plex",
         "plex_disks_unread": "disks still to be read again",
-        "posters_for_plex": "posters Plex can now read"
+        "posters_for_plex": "posters Plex can now read",
+        "episode_images_for_plex": "episodes Plex now shows our image for",
+        "episode_images_not_kept": "episodes Plex did not keep our image for",
+        "episode_images_production_only": "episodes Plex will be given our image for in production only"
       },
       "nothingCounted": "no items",
       "error": "Recorded error",
@@ -1971,8 +1985,8 @@
         "log_errors_other": "{{count}} errors in the application's log.",
         "log_unreadable": "The application's log could not be read.",
         "unrecorded": "This run did not record which: it predates their keeping.",
-        "media_owed_one": "{{count}} missing item (trailer, titles, images) has not come for more than a day.",
-        "media_owed_other": "{{count}} missing items (trailers, titles, images) have not come for more than a day.",
+        "media_owed_one": "{{count}} missing item (trailer, titles, images, or their display in Plex) has not come for more than a day.",
+        "media_owed_other": "{{count}} missing items (trailers, titles, images, or their display in Plex) have not come for more than a day.",
         "plex_gone_one": "Plex has been showing {{count}} deleted medium for more than a day.",
         "plex_gone_other": "Plex has been showing {{count}} deleted media for more than a day."
       },
@@ -3084,9 +3098,9 @@
         "stoppedNext": "Undo it to put everything back, then correct the file again."
       },
       "owed": {
-        "heading_one": "{{count}} medium missing something",
-        "heading_other": "{{count}} media missing something",
-        "note": "What could not be fetched when they were filed is asked for again automatically, a few media an hour.",
+        "heading_one": "{{count}} medium missing something, here or in Plex",
+        "heading_other": "{{count}} media missing something, here or in Plex",
+        "note": "What could not be fetched when they were filed, or shown by Plex, is asked for again automatically, a few media an hour.",
         "errorSubject": "what the media are missing",
         "sheet": "Open the sheet",
         "stillInPlex": {
@@ -5381,6 +5395,8 @@
       "close_correction": "closing of a correction",
       "delete_quarantined": "deletion from the quarantine",
       "return_quarantined": "return to the folder",
+      "reclassify_staged": "filing outside the media",
+      "restore_reclassified": "return to the acquisitions",
       "correct_identity": "identification"
     },
     "wait": {
@@ -5416,6 +5432,8 @@
       "changed": "Its content is no longer what you confirmed: read it again, then decide.",
       "interrupted": "“{{title}}”: request interrupted part-way, with no known end. Look at this medium before trying again.",
       "return_quarantined": "The files of “{{title}}” are back in their folder.",
+      "reclassify_staged": "“{{title}}” is filed outside the media: it leaves the acquisitions.",
+      "restore_reclassified": "“{{title}}” is back in the acquisitions.",
       "returnKept": {
         "names_another": "“{{title}}”: the files that name the former medium are still kept. All the rest is back in the folder.",
         "not_moved": "“{{title}}”: not every file could be moved. The quarantine shows those it still keeps; check their disk, then give them back again."
@@ -5999,7 +6017,7 @@
         },
         "media_owed": {
           "title": "Some media stay incomplete",
-          "body": "A trailer, titles or images have not come for more than a day. See Maintenance."
+          "body": "A trailer, titles or images have not come, or Plex has not shown them, for more than a day. See Maintenance."
         },
         "plex_gone": {
           "title": "Plex still shows deleted media",
@@ -6115,7 +6133,7 @@
         "log_unreadable": "Unreadable log: the health check could not read it.",
         "disk_unmounted": "Disk not mounted: {{disk}} was not mounted.",
         "disks_unmounted": "Disks not mounted: {{disk}} were not mounted.",
-        "media_owed": "Incomplete media: a trailer, titles or images had not come for more than a day.",
+        "media_owed": "Incomplete media: a trailer, titles or images had not come, or Plex had not shown them, for more than a day.",
         "plex_gone": "Deleted media still in Plex: told for more than a day, it still showed them."
       },
       "supervisor_down": "Supervisor stopped: it was no longer running, or had refused to start because its library or its acquisition database was refused."
@@ -6609,6 +6627,18 @@
       "noneFound": "No image found for an episode, next try {{when}}.",
       "noneFoundEnded": "No image found for an episode.",
       "failedEnded": "An episode image could not be fetched."
+    },
+    "poster_untold": {
+      "coming": "Filed poster Plex does not show yet, next try {{when}}.",
+      "noneFound": "Filed poster Plex does not show yet, next try {{when}}.",
+      "noneFoundEnded": "Plex does not take the filed poster.",
+      "failedEnded": "Plex does not take the filed poster."
+    },
+    "episode_images_untold": {
+      "coming": "Episode image Plex does not show yet, next try {{when}}.",
+      "noneFound": "Episode image Plex does not show yet, next try {{when}}.",
+      "noneFoundEnded": "Plex does not take an episode's image.",
+      "failedEnded": "Plex does not take an episode's image."
     },
     "episode_nfo": {
       "coming": "Episode sheet to come, next try {{when}}.",

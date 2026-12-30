@@ -103,6 +103,28 @@ _RELEASE_ONLY_TOKEN = re.compile(
     re.IGNORECASE,
 )
 
+#: The season or the episode a release writes (« S01 », « S01E02 », « 1x02 », « Saison 2 »).
+_RELEASE_MARKER = re.compile(
+    r"(?<![^\W_])(?:s\d{1,4}(?:[ ._-]?e\d+)*|\d{1,2}x\d{2,3}|(?:saison|season)[ ._-]?\d+)(?![^\W_])", re.I
+)
+
+
+def names_a_release(name: str) -> bool:
+    """Tell a release's raw name from a title already read out of one (« Les 4400 », « The 100 »).
+
+    Args:
+        name: A folder's or a file's name.
+
+    Returns:
+        ``True`` when it writes its words with dots or underscores, a season or episode marker, or a token no
+        title holds.
+    """
+    spaced = " " in name.strip()
+    if not spaced and re.search(r"[^\W_][._][^\W_]", name):
+        return True
+    return bool(_RELEASE_MARKER.search(name)) or any(_RELEASE_ONLY_TOKEN.match(t) for t in _SEPARATORS.split(name))
+
+
 #: What a cut span is trimmed of at its ends: separators and the brackets a year or a tag stood in.
 _SPAN_TAIL = " -([{"
 _SPAN_HEAD = " -)]}"
@@ -385,6 +407,36 @@ def _leading_words_kept(name: str, title: str, parsed: dict[str, Any]) -> str:
     return unicodedata.normalize("NFC", f"{lead} {title}") if lead else title
 
 
+def _following_words_kept(title: str, parsed: dict[str, Any]) -> str:
+    """Give back to an undated film the words guessit read as a second title (« OSS 117 Rio ne répond plus »).
+
+    « OSS 117 » alone names another film of the series. An episode's second title is its own, and a release tag
+    guessit read as a title (« VOF ») is not one.
+
+    Args:
+        title: The title found for the name.
+        parsed: guessit's advanced result for the name, whose matches carry their position.
+
+    Returns:
+        The title, followed by the words standing right after it.
+    """
+    titles, seconds = _matches(parsed, "title"), _matches(parsed, "alternative_title")
+    if not title or not titles or not seconds or _matches(parsed, "season") or _matches(parsed, "episode"):
+        return title
+    end = max(match.end for match in titles)
+    others = [m for key in parsed for m in _matches(parsed, key) if key not in _TITLE_KEYS and hasattr(m, "span")]
+    for second in sorted(seconds, key=lambda match: match.start):
+        raw = str(second.raw)
+        between = any(end <= other.start < second.start for other in others)
+        if second.start < end or between or _written_as_a_tag(raw):
+            break
+        words = _tidy(raw)
+        if words and not title.endswith(words):
+            title = unicodedata.normalize("NFC", f"{title} {words}")
+        end = second.end
+    return title
+
+
 @lru_cache(maxsize=512)
 def _guess_cached(name: str) -> dict[str, Any]:
     """Run guessit on a name, caching the result.
@@ -395,7 +447,7 @@ def _guess_cached(name: str) -> dict[str, Any]:
 
     The title never loses a word of the name's own title (row 699): a dated name keeps every word
     before its release year (:func:`_title_before_year`), an undated one the words it starts with
-    (:func:`_leading_words_kept`).
+    (:func:`_leading_words_kept`) and those that follow its first ones (:func:`_following_words_kept`).
 
     Args:
         name: Raw media filename or directory name.
@@ -423,7 +475,8 @@ def _guess_cached(name: str) -> dict[str, Any]:
         recovered = dict(guess(modified))
         result["title"] = unicodedata.normalize("NFC", str(recovered.get("title", result["title"])))
 
-    result["title"] = _leading_words_kept(name, result["title"], dict(guess(name, {"advanced": True})))
+    parsed = dict(guess(name, {"advanced": True}))
+    result["title"] = _leading_words_kept(name, _following_words_kept(result["title"], parsed), parsed)
     return result
 
 
@@ -465,6 +518,33 @@ class NameCleaner:
         if season is not None:
             return f"{title} S{season:02d}"
         return title
+
+    def country(self, name: str) -> str | None:
+        """Return the country that closes a show's title in a release name, as the providers write it.
+
+        « The.Office.US.S03 » is « The Office (US) », and « MasterChef.Australia.S15 » bears its name whole. Read
+        after the season's mark, a country is an episode's title or a tag (« Fargo.S01E02.Welcome.to.Australia »,
+        « Breaking.Bad.S01E01.US.BluRay »): it says nothing of the show.
+
+        Args:
+            name: Raw media filename or directory name.
+
+        Returns:
+            ``(US)``, ``(UK)``, ``Australia``…; ``None`` when none stands between the title and the season.
+        """
+        parsed = dict(guess(name, {"advanced": True}))
+        countries, titles = _matches(parsed, "country"), _matches(parsed, "title")
+        marks = [m.start for key in ("season", "episode") for m in _matches(parsed, key)]
+        if len(countries) != 1 or not titles or not marks:
+            return None
+        found, end = countries[0], max(match.end for match in titles)
+        between = re.sub(r"[\W_]|(?:19|20)\d\d", "", name[end : found.start])
+        if found.start < end or found.start > min(marks) or between:
+            return None
+        said = str(found.raw)
+        if len(said) > 2:
+            return said
+        return f"({'UK' if said.upper() == 'GB' else said.upper()})"
 
     def extract_year(self, name: str) -> int | None:
         """Extract year from a media name via guessit.

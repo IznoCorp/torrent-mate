@@ -161,7 +161,7 @@ class TestSearch:
 
         The ownership pass once only checked ``kind == "movie"`` results, so a series present
         in the library searched silent while films showed « already owned ». A series counts
-        as owned as soon as ANY live episode file exists.
+        as owned as soon as its folder holds a live file.
         """
         movie = _movie("101", "Kaamelott — Premier volet", 2021)
         show = _show("202", "Kaamelott", 2005)
@@ -175,9 +175,9 @@ class TestSearch:
                 calls["movie"] = (ref, kind)
                 return True
 
-            def owned_pairs(self, ref: object) -> set[tuple[int, int]]:
-                calls["pairs"] = ref
-                return {(1, 1)}
+            def holds_show(self, ref: object) -> bool:
+                calls["show"] = ref
+                return True
 
             def close(self) -> None:
                 pass
@@ -189,8 +189,8 @@ class TestSearch:
         by_kind = {r.kind: r for r in page.results}
         assert by_kind["tv"].owned is True
         assert by_kind["movie"].owned is True
-        # The series went through the episode-presence predicate with its id.
-        assert getattr(calls["pairs"], "tmdb_id", None) == 202
+        # The series went through the show predicate with its id.
+        assert getattr(calls["show"], "tmdb_id", None) == 202
         assert calls["movie"][1] == "movie"  # type: ignore[index]
 
     def test_search_kind_filter_movie_only(self) -> None:
@@ -480,9 +480,9 @@ def test_the_ownership_probe_gets_the_provider_id_as_a_media_ref(tmp_path: Path)
             seen.append(ref)
             return False
 
-        def owned_pairs(self, ref: MediaRef) -> set[tuple[int, int]]:
+        def holds_show(self, ref: MediaRef) -> bool:
             seen.append(ref)
-            return set()
+            return False
 
         def close(self) -> None:
             pass
@@ -512,8 +512,8 @@ def test_a_lookup_is_flagged_owned_like_a_search(tmp_path: Path) -> None:
         def owns(self, media_ref: MediaRef, *, kind: str, **_kw: object) -> bool:
             return media_ref == MediaRef(tmdb_id=438631) and kind == "movie"
 
-        def owned_pairs(self, media_ref: MediaRef) -> set[tuple[int, int]]:
-            return set()
+        def holds_show(self, media_ref: MediaRef) -> bool:
+            return False
 
         def close(self) -> None:
             pass
@@ -548,9 +548,8 @@ class _Held:
     def owns(self, media_ref: MediaRef, *, kind: str, **_kw: object) -> bool:
         return kind == "movie" and media_ref.tmdb_id in self.movies
 
-    def owned_pairs(self, media_ref: MediaRef) -> set[tuple[int, int]]:
-        held = media_ref.tmdb_id in self.shows or media_ref.tvdb_id in self.shows
-        return {(1, 1)} if held else set()
+    def holds_show(self, media_ref: MediaRef) -> bool:
+        return media_ref.tmdb_id in self.shows or media_ref.tvdb_id in self.shows
 
     def shows_of(self, year: int) -> list[object]:
         """Every show is known by its ids here."""

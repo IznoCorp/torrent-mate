@@ -58,6 +58,7 @@ class MediumFiles:
             mounted, a folder that does not resolve inside its disk, an unreadable
             directory): the figures above leave them out.
         unplaced_subtitles: The subtitle files of a show that no episode is known to go with.
+        unplaced_videos: The names of a show's videos the index gives no episode: none of its counts holds them.
     """
 
     videos: tuple[VideoFile, ...]
@@ -67,6 +68,7 @@ class MediumFiles:
     side_bytes: int
     unread: int
     unplaced_subtitles: tuple[SubtitleTrack, ...] = ()
+    unplaced_videos: tuple[str, ...] = ()
 
 
 def _is_trailer(relative: PurePosixPath) -> bool:
@@ -131,6 +133,7 @@ def measure_folders(
     unresolved: int = 0,
     tracks: Mapping[Path, Mapping[str, VideoTracks]] | None = None,
     unplaced: Iterable[SubtitleTrack] = (),
+    unplaced_videos: Iterable[str] = (),
 ) -> MediumFiles:
     """Measure a medium's media folders together.
 
@@ -139,6 +142,7 @@ def measure_folders(
         unresolved: How many more folders the caller could not reach (counted unread).
         tracks: What is known of the videos of each folder, by their path below it.
         unplaced: The subtitle files no episode is known to go with.
+        unplaced_videos: The names of the videos no episode holds.
 
     Returns:
         Their files together, the videos sorted by name.
@@ -163,4 +167,5 @@ def measure_folders(
         side_bytes=sum(others),
         unread=unread,
         unplaced_subtitles=tuple(unplaced),
+        unplaced_videos=tuple(sorted(set(unplaced_videos))),
     )

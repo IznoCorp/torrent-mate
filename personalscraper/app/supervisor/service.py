@@ -99,6 +99,8 @@ ACT_OPERATIONS: Final[Mapping[ActVerb, str]] = {
     ActVerb.CLOSE_CORRECTION: "dismissEpisodeCorrection",
     ActVerb.DELETE_QUARANTINED: "deleteQuarantined",
     ActVerb.RETURN_QUARANTINED: "returnQuarantined",
+    ActVerb.RECLASSIFY_STAGED: "reclassifyStagedMedia",
+    ActVerb.RESTORE_RECLASSIFIED: "restoreReclassifiedMedia",
 }
 
 

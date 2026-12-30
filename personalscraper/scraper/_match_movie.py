@@ -25,7 +25,8 @@ from personalscraper.scraper._match_score import (
     _filter_by_year_window,
     _merge_results,
     _results_to_candidates,
-    _score_result,
+    _score_results,
+    alone_or_unsure,
 )
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 
@@ -172,7 +173,7 @@ def match_movie_detailed(
             )
         elif len(results) > 1:
             # Ambiguity guard (observability only — no acceptance change).
-            ranked = sorted((_score_result(title, year, r) for r in results), reverse=True)
+            ranked = sorted((s for s, _ in _score_results(((title, r) for r in results), year)), reverse=True)
             if ranked[1] >= LOW_CONFIDENCE and ranked[0] - ranked[1] < AMBIGUITY_DELTA:
                 log.warning(
                     "movie_match_ambiguous",
@@ -210,4 +211,4 @@ def match_movie(
         Best MatchResult, or None if no results found.
         Confidence threshold evaluation is left to the caller.
     """
-    return match_movie_detailed(tmdb_client, title, year)[0]
+    return alone_or_unsure(*match_movie_detailed(tmdb_client, title, year))

@@ -17,9 +17,9 @@ import pytest
 from personalscraper.core.artwork_naming import ARTWORK_KIND_RES, artwork_inventory
 from personalscraper.core.image_file import ImageState, image_state
 from personalscraper.lock import FolderBusy
-from personalscraper.maintenance.rescraper import _rescrape_item
+from personalscraper.maintenance.rescraper import _detect_needs, _rescrape_item
 from personalscraper.naming_patterns import PATTERNS
-from personalscraper.scraper.found_poster import give_found_poster
+from personalscraper.scraper.found_poster import give_found_poster, give_found_season_posters
 from personalscraper.written_files import WrittenFiles
 from tests._images import jpeg, stand_in
 from tests.scraper.test_reliable_images import _downloader, _Web
@@ -243,3 +243,104 @@ def test_another_film_s_poster_is_not_given_for_this_one(tmp_path: Path) -> None
 
     assert give_found_poster(folder) is None
     assert not (folder / "poster.jpg").exists()
+
+
+def _show(root: Path, *names: str) -> Path:
+    """File a show of a first season and specials.
+
+    Args:
+        root: Its category's folder.
+        *names: Its images, each of a content of its own.
+
+    Returns:
+        Its folder.
+    """
+    folder = root / "Show (2020)"
+    for season in ("Saison 00", "Saison 01"):
+        (folder / season).mkdir(parents=True, exist_ok=True)
+    for rank, name in enumerate(names):
+        (folder / name).write_bytes(jpeg(40 + rank))
+    return folder
+
+
+@pytest.mark.parametrize(
+    ("held", "found"),
+    [
+        ("Saison01-poster.jpg", "season01-poster.jpg"),
+        ("saison01-poster.jpg", "season01-poster.jpg"),
+        ("Saison 01/saison01-poster.jpg", "season01-poster.jpg"),
+        ("saison-specials-poster.jpg", "season-specials-poster.jpg"),
+    ],
+)
+def test_a_season_s_poster_named_in_french_is_written_again_and_nothing_else_moves(
+    tmp_path: Path, held: str, found: str
+) -> None:
+    """Plex read none of 46 of production's, and nobody would have asked for another."""
+    folder = _show(tmp_path, held, "poster.jpg")
+    before = {one: one.read_bytes() for one in folder.rglob("*") if one.is_file()}
+
+    assert give_found_season_posters(folder) == [folder / found]
+
+    after = {one: one.read_bytes() for one in folder.rglob("*") if one.is_file()}
+    assert after == {**before, folder / found: jpeg(40)}
+    assert give_found_season_posters(folder) == []
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        ("Saison01-poster.jpg", "season01-poster.jpg"),
+        ("Saison01-poster.jpg", "season1.png"),
+        ("Saison01-poster.jpg", "Saison 01/Season01-poster.jpg"),
+        ("saison-specials-poster.jpg", "season00-poster.jpg"),
+        ("Saison05-poster.jpg", "poster.jpg"),
+        ("Saison01-banner.jpg", "Show Saison 1-poster.jpg"),
+        (),
+    ],
+    ids=["ours", "a person's", "in its folder", "the specials'", "no such season", "no poster of a season", "none"],
+)
+def test_a_season_plex_has_a_poster_of_is_left(tmp_path: Path, names: tuple[str, ...]) -> None:
+    """Nothing is written over, nor for a season the show does not hold."""
+    folder = _show(tmp_path, *names)
+    before = sorted(folder.rglob("*"))
+
+    assert give_found_season_posters(folder) == []
+    assert sorted(folder.rglob("*")) == before
+
+
+def test_a_rescrape_of_a_show_keeps_the_season_s_poster_it_holds(tmp_path: Path) -> None:
+    """It is given its name before any is asked for, and Plex is owed the word under the show's own key."""
+    from personalscraper.app.store.store import AppStore
+
+    store = AppStore(tmp_path / "app.db")
+    store.owed.rows()
+    folder, web = _show(tmp_path, "Saison01-poster.jpg", "poster.jpg"), _Web({"s.jpg": jpeg(120)})
+    (folder / "tvshow.nfo").write_text(
+        '<tvshow><title>X</title><uniqueid type="tmdb">8</uniqueid><uniqueid type="tvdb">7</uniqueid></tvshow>'
+    )
+    details: dict[str, Any] = {"id": 8, "name": "Show", "seasons": [{"season_number": 1, "poster_path": "/s.jpg"}]}
+    downloader = _downloader(web)
+    downloader._written = WrittenFiles(tmp_path / "app.db")
+
+    came = downloader.download_tvshow_artwork(details, folder, PATTERNS)
+
+    assert folder / "season01-poster.jpg" in came
+    assert (folder / "season01-poster.jpg").read_bytes() == jpeg(40)
+    assert not [one for one in web.asked if one.endswith("s.jpg")]
+    assert [(row.medium, row.kind) for row in store.owed.rows()] == [("tvshow:tvdb:7", "poster_untold")]
+    store.close()
+
+
+@pytest.mark.parametrize("kind", ["movie", "tvshow"])
+def test_a_medium_that_lacks_only_a_name_plex_finds_is_rescraped(tmp_path: Path, kind: str) -> None:
+    """Every image is there: a rescrape answered « already in order », and the poster waited for the daily look."""
+    if kind == "movie":
+        folder = _film(tmp_path, poster=jpeg(40), landscape=jpeg(50, (160, 90)))
+    else:
+        folder = _show(tmp_path, "poster.jpg", "landscape.jpg", "Saison01-poster.jpg", "season00-poster.jpg")
+        (folder / "landscape.jpg").write_bytes(jpeg(50, (160, 90)))
+    assert _detect_needs(folder, kind, "artwork") == (False, True, False)
+
+    _ = give_found_poster(folder) if kind == "movie" else give_found_season_posters(folder)
+
+    assert _detect_needs(folder, kind, "artwork") == (False, False, False)

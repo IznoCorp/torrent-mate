@@ -13,6 +13,7 @@ from personalscraper.app.acquisition.follow_poster_asks import FOLLOW_POSTER
 from personalscraper.app.jobs.health_check import check_media_owed, found_in_facts
 from personalscraper.app.library.identity import Provider
 from personalscraper.app.owed.kinds import KINDS
+from personalscraper.app.owed.model import Cause
 from personalscraper.app.owed.reads import DeletedMedium, OwedReads, OwedThing
 from personalscraper.app.store.owed_repository import ClosedLane, OwedRow
 from personalscraper.app.store.plex_gone_repository import PlexGoneRow
@@ -294,3 +295,21 @@ def test_the_time_told_is_the_one_of_the_pass_that_tries(library: Library) -> No
 
     assert reads.of(film, {"trailer"})[0].next_try_at == library.now + HOUR + 38 * 60
     assert reads.still_in_plex(_ADMIN)[0].next_try_at == library.now + 60 + 38 * 60
+
+
+def test_a_poster_plex_does_not_take_is_listed_once_a_try_failed(library: Library) -> None:
+    """The health check's alert leads to this list: what it counts is there."""
+    _item(library, "Film", "1")
+    row = OwedRow(
+        "movie:tmdb:1", OwedKindId.POSTER_UNTOLD, library.now, next_try=library.now, failing_since=library.now
+    )
+    library.store.owed.save(row)
+    assert library.reads().read(_ADMIN) == ()
+
+    library.store.owed.save(replace(row, attempts=1, next_try=library.now + HOUR))
+    (medium,) = library.reads().read(_ADMIN)
+    assert medium.things == (OwedThing(OwedKindId.POSTER_UNTOLD, Cause.FAILED, library.now + HOUR),)
+
+    library.store.owed.save(row)
+    library.now += DAY + HOUR
+    assert (len(library.reads().read(_ADMIN)), library.reads().overdue()) == (1, 1)

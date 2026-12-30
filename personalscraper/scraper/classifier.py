@@ -140,11 +140,14 @@ def _parse_folder_name(name: str) -> tuple[str, int | None]:
 
     # Fall back to guessit for raw release names
     try:
-        from personalscraper.sorter.cleaner import NameCleaner
+        from personalscraper.sorter.cleaner import NameCleaner, names_a_release
 
         cleaner = NameCleaner()
         title = cleaner.clean(name)
         year = cleaner.extract_year(name)
+        if year is None and not names_a_release(name):
+            # The sorter's own folder: read again, « Les 4400 » became the season 44 of « Les ».
+            return unicodedata.normalize("NFC", name.strip()), None
         if title and title != name:
             log.info("folder_name_cleaned", raw=name, title=title, year=year)
             return title, year

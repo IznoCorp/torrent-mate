@@ -117,6 +117,7 @@ host — no TLS assumption, no discovery, no plex.tv round-trip.
 | List sections   | `GET /library/sections`                            | `PlexClient.sections()`    |
 | Partial refresh | `GET /library/sections/{id}/refresh?path=<folder>` | `PlexClient.refresh(path)` |
 | Read an item again | `PUT /library/metadata/{ratingKey}/refresh`    | `PlexClient.read_again(folder)` |
+| An episode's image | `/library/metadata/{ratingKey}/thumbs`, `/posters`, `/poster` | `PlexImages` (`api/plex_images.py`) |
 
 Both send `Accept: application/json`; Plex otherwise answers XML.
 
@@ -177,13 +178,81 @@ what the disk lists. HFS+ lists every name decomposed, whatever form was written
 | A film's trailer | read | read |
 | A subtitle and its language | read | read |
 
+An earlier version named a season's images in French (« Saison01-poster.jpg »). Plex reads none of them: of the 46
+seasons of production that have no other poster on the disk, 22 show one from its own sources and 24 none (read on
+2026-12-30). The application reads them as the season's (`core/artwork_naming.py`), and writes such a poster a second
+time under the name Plex reads (`season01-poster.jpg`, `season-specials-poster.jpg`), as an accented film's below.
+
 So the poster of an accented film is named `poster.jpg` from its scrape on. One filed under its title is written a second
-time under that name (`scraper/found_poster.py`) by the hourly retry, twenty films a pass, and Plex is told; the run
+time under that name (`scraper/found_poster.py`) by the hourly retry, twenty media a pass, and Plex is told; the run
 counts them (`posters_for_plex`). That Plex is to be told is kept in `app.db` (`owed`, « poster_untold ») from before the
 poster is written, by the retry and by a rescrape alike: Plex away, or a process killed, leaves it to a later pass, after
-an hour, three, twelve, then a day each time. Only a film Plex took the word of is counted. The copy is `poster.jpg`
-whatever the first one's ending. Nothing is renamed nor removed: a torrent may seed from the folder. Every film is
+an hour, three, twelve, then a day each time. Only a medium Plex took the word of is counted. A film's copy is `poster.jpg`
+whatever the first one's ending. Nothing is renamed nor removed: a torrent may seed from the folder. Every medium is
 looked at once a day, so one that comes back is repaired. The poster a person chose in Plex stays the one it shows.
+
+An accent here is any character whose composed and decomposed forms differ: é, ç, ñ, and the Japanese voiced kana (グ).
+Read beside an episode, one name each, like any plain letter: ’ œ æ – … « » “ ” ° ² ½, the no-break spaces (U+00A0,
+U+202F), の, 一, U+F025. No other name is read for an accented episode: not its own unaccented (`Ete-thumb.jpg` beside
+`Été.mkv`), not `S01E01-thumb.jpg`, `S01E01.jpg`, `Été.jpg`, nor a `.png`.
+
+### An episode that shows a frame of its video
+
+`app/owed/episode_images.py`, in the hourly `owed-retry`. Plex shows its agent's image for most episodes, whatever the
+folder holds; without one, a frame of the video. Where it shows a frame and the folder holds a real image, that image is
+given to it: sent as a body when the name has an accent, chosen in Plex's own list when it has none.
+
+| Request | What it does (1.43.5) |
+| --- | --- |
+| `GET /library/metadata/{key}/thumbs` | the frames of the video alone; none of its online sources is asked |
+| `GET …/posters` | every image, `selected` on the one shown; its online sources are asked, about half a second |
+| `POST …/posters`, the image as the body | shown at once, listed `upload://posters/…/<SHA-1 of its bytes>`, kept once if sent twice |
+| `PUT …/poster?url=<image>` | shows an image listed; 200 too for one it does not hold |
+| `PUT /library/metadata/{key}?thumb.locked=0` | takes the lock off |
+| `DELETE …/poster` | shows none; after the unlock and a refresh, a frame again |
+
+- **Both ways of giving one lock the field.** Locked, it never changes. Unlocked, it stays through a refresh while the
+  agent has none, stays when the video is replaced, and gives way to an image the agent finds. The lock is taken off at
+  once, so that a better image wins later.
+- **A locked image is a person's and is never touched**, nor is any image that is not a frame. The one lock taken off
+  is that of an image just given, whatever Plex then shows: there was none just before, and what is asked is written
+  down first. One left on by a stop or a refusal is taken off by a later pass, unless a third image is shown by then:
+  a person chose it.
+- **One try an image.** One that went back to a frame, or that Plex accepted and does not show, is logged
+  (`owed.episode_image_not_kept`), counted by the run (`episode_images_not_kept`) and given again only when the folder's
+  image changes.
+- **An episode that becomes another keeps the image sent to it** when its show is corrected: the folder's new image
+  replaces it, and the former is known as ours until Plex shows the new one. One renumbered, or moved to another show, is a new item in Plex.
+- **An image sent belongs to the server, not to a section.** Plex keeps it in the matched show's bundle and lists it,
+  not selected, for every item of that show, whatever its section. So production alone sends: `PlexImages.send_image`
+  refuses in a sandbox, and the run counts there what production would send (`episode_images_production_only`).
+- **An image chosen is the item's own**: no file is made and another item of the show keeps what it shows. A sandbox
+  chooses too.
+- **No refresh picks an image sent to another item**: a frame gives way to the folder's image or to the agent's, and
+  stays when there is neither. A forced refresh does the same.
+- **One image sent cannot be deleted through the API.** `DELETE …/poster` names none: it clears the one shown and locks
+  the field, and the image stays listed ([Plex's API](https://developer.plex.tv/pms/)).
+- **What a person chose outlives the application's notice** (`changed`: scan, then refresh of the medium): poster,
+  background, title and summary, on a film, a show, a season and an episode, with new images put beside them.
+- Twenty images a pass, given or failed, each show looked at once a day, a thousand episodes a pass.
+- **What fails is said once and tried again after an hour, three, twelve, then a day each time**, until it succeeds. It
+  holds nothing else: the pass goes past it, and a show is left after three episodes in a
+  row Plex says nothing of. Only a Plex that no longer answers `GET /identity` ends the pass, and that is no failure of
+  a medium.
+- A show something fails for has its row in `owed` (`episode_images_untold`), as a medium whose poster Plex could not be
+  told of has (`poster_untold`): Maintenance lists it once a try failed, and the health check says it past a day.
+- What was given, asked and what fails is one row of `app.db` (`owed`, `episode_images_given`, under the medium `plex`).
+
+### What a write to Plex reaches
+
+| Write | What it reaches | What holds a sandbox |
+| --- | --- | --- |
+| `send_image` | every item of the matched show, server-wide | refused in the client itself |
+| `match` | the item; **images it shows are copied to the new show's bundle**, listed server-wide, not selected | the folder must lie under the sandbox's own roots (`under_own_root`); the copy itself is not held |
+| `clean_bundles` | the whole server | never asked in a sandbox (`PlexGone.tell`) |
+| `empty_trash` | one section | asked only of a section whose every location is the sandbox's own |
+| `choose_image`, `unlock_image` | the item | the folder must lie under its own roots before a choice |
+| `refresh`, `read_again` | the section and the items a folder resolves to | the folder is one of the sandbox's own; the agent's images may be read again into the shared bundle |
 
 ### What left the disks
 

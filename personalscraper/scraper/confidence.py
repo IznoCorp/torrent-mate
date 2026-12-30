@@ -31,6 +31,7 @@ from personalscraper.scraper._match_score import (
     AMBIGUITY_DELTA,
     HIGH_CONFIDENCE,
     LOW_CONFIDENCE,
+    SET_ASIDE,
     YEAR_FALLBACK_WINDOW,
     MatchResult,
     _best_scored_match,
@@ -53,6 +54,7 @@ from personalscraper.scraper._match_tv import (
     match_tvshow,
     match_tvshow_detailed,
     match_tvshow_single,
+    match_tvshow_through_tmdb,
     match_tvshow_tvdb,
     match_tvshow_tvdb_detailed,
 )
@@ -64,6 +66,7 @@ __all__ = [
     "AMBIGUITY_DELTA",
     "HIGH_CONFIDENCE",
     "LOW_CONFIDENCE",
+    "SET_ASIDE",
     "SEASON_VETO_BYPASS",
     "YEAR_FALLBACK_WINDOW",
     # Result container
@@ -89,6 +92,7 @@ __all__ = [
     "match_tvshow_tvdb",
     "match_tvshow_tvdb_detailed",
     "match_tvshow_single",
+    "match_tvshow_through_tmdb",
     "_match_tvshow_tmdb_detailed",
     "_tv_tmdb_candidates",
     "_tv_fallback_title_variants",

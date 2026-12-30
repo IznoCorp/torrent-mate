@@ -257,3 +257,20 @@ def test_tvdb_s_directors_are_all_read() -> None:
     }
 
     assert _tvdb_parsers.parse_media_details(raw, "tvdb").directors == ["A", "B"]
+
+
+def test_a_film_s_sheet_says_the_day_it_came_out_and_where_it_was_made() -> None:
+    """« Fight Club » said it came out on 1 January 1999, and held an empty line for each country."""
+    details = _tmdb_parsers.parse_media_details(_sample("tmdb/movie_details.json"), "tmdb")
+
+    sheet = ET.fromstring(NFOGenerator().generate_movie_nfo(_coerce_to_movie_data(details)))
+
+    assert (sheet.findtext("premiered"), sheet.findtext("year")) == ("1999-10-15", "1999")
+    assert [one.text for one in sheet.findall("country")] == ["Germany", "United States of America"]
+
+
+def test_a_film_whose_day_or_country_nobody_names_says_the_year_alone() -> None:
+    """No line is left empty."""
+    sheet = _film(production_countries=["US"])
+
+    assert (sheet.findtext("premiered"), sheet.find("country")) == ("1996-01-01", None)

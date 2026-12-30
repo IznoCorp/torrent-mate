@@ -1635,12 +1635,12 @@ export interface paths {
         put?: never;
         /**
          * File a folder that is not a medium where the sort files its kind
-         * @description « Ce n'est pas un média » (ruling 5): the folder leaves the staging area for the non-media directory named, and its card leaves the acquisitions. Undone by the DELETE addressed by the `mediaId` it answers, the medium's id where it was filed.
+         * @description « Ce n'est pas un média » (ruling 5): the folder leaves the staging area for the non-media directory named, and its card leaves the acquisitions. The journey waiting on it ends, its request searched again without that release, and its decision is dismissed; the request of a release left there as it is goes back to the search too. The replacement of a film the library holds ends instead. Refused (`staging.in_tunnel`) while a journey is at work on it; while a run is, 202: the act waits its turn. Undone by the DELETE addressed by the `mediaId` it answers, the medium's id where it was filed.
          */
         post: operations["reclassifyStagedMedia"];
         /**
          * Put a reclassified folder back in the staging area
-         * @description Undoes a reclassification: the folder returns to where it stood, and its card with it. Every resolve has its inverse (`backend-demands-architecture.md` § 9).
+         * @description Undoes a reclassification: the folder returns to where it stood, and its card with it; the journeys it ended, their question and their requests are as they stood before it, save a request that has taken another release since. While a run is at work, 202: the act waits its turn. Every resolve has its inverse (`backend-demands-architecture.md` § 9).
          */
         delete: operations["restoreReclassifiedMedia"];
         options?: never;
@@ -2884,7 +2884,7 @@ export interface components {
                     /** @description its path in the folder */
                     name: string;
                     /** @enum {string} */
-                    part: "sheet" | "poster" | "landscape" | "season_poster" | "episode_sheet" | "episode_image" | "trailer" | "plex_hint";
+                    part: "sheet" | "poster" | "landscape" | "season_poster" | "episode_sheet" | "episode_image" | "trailer" | "plex_hint" | "theme" | "other_image";
                 }[];
                 /**
                  * @description why it cannot be corrected now, null when it can
@@ -3656,6 +3656,8 @@ export interface components {
             unread: number;
             /** @description the subtitle files of a show that no episode is known to go with: they are in no video's `tracks` */
             unplacedSubtitles: components["schemas"]["SubtitleTrack"][];
+            /** @description the names of a show's videos that are no known episode's: they are among `videos`, and no season counts them */
+            unplacedVideos: string[];
         };
         /** @description ONE RUNG OF A MEDIUM'S LADDER, from the wish to Plex (ruling 4; eight rungs, OPEN 4 ruled B). The card and the journey sheet read the same list; « rangé » carries the three pipeline steps it merges as `steps`. « enrichi » carries, in turn, the three things the enrichment fetched as its own `steps`: the metadata, the posters, the trailer (L24 OPEN 5 = B). */
         JourneyStage: {
@@ -5096,10 +5098,10 @@ export interface components {
             /** @description what names it */
             uid: string;
             /**
-             * @description what was asked: `deleteLibraryItems` for one medium, `keepLibraryFolder`, `discardStagedMedia`, `deleteStagedMedia`, `enqueueForResolution`, `abandonJourney`, `correctEpisode`, `undoEpisodeCorrection`, `dismissEpisodeCorrection`, `deleteQuarantined` for one entry, `returnQuarantined`. `correct_identity` is `correctFolderIdentity` on one folder, while it waits or runs: it leaves the list once done, its journey saying how it ended
+             * @description what was asked: `deleteLibraryItems` for one medium, `keepLibraryFolder`, `discardStagedMedia`, `deleteStagedMedia`, `enqueueForResolution`, `abandonJourney`, `correctEpisode`, `undoEpisodeCorrection`, `dismissEpisodeCorrection`, `deleteQuarantined` for one entry, `returnQuarantined`, `reclassifyStagedMedia`, `restoreReclassifiedMedia`. `correct_identity` is `correctFolderIdentity` on one folder, while it waits or runs: it leaves the list once done, its journey saying how it ended
              * @enum {string}
              */
-            verb: "delete_library" | "keep_folder" | "discard_staged" | "delete_staged" | "enqueue_staged" | "abandon_journey" | "correct_episode" | "undo_correction" | "close_correction" | "delete_quarantined" | "return_quarantined" | "correct_identity";
+            verb: "delete_library" | "keep_folder" | "discard_staged" | "delete_staged" | "enqueue_staged" | "abandon_journey" | "correct_episode" | "undo_correction" | "close_correction" | "delete_quarantined" | "return_quarantined" | "reclassify_staged" | "restore_reclassified" | "correct_identity";
             /** @description the medium */
             title: string;
             /**
@@ -5268,10 +5270,10 @@ export interface components {
         /** @description ONE THING A FILED MEDIUM MISSES, tried again by itself where the medium is filed. */
         OwedThing: {
             /**
-             * @description what; `episode_titles`: the episodes bear another language's titles, their own list not having answered at the filing
+             * @description what; `episode_titles`: the episodes bear another language's titles, their own list not having answered at the filing; `poster_untold` and `episode_images_untold`: an image the folder holds and Plex failed to take, listed once a try failed
              * @enum {string}
              */
-            kind: "trailer" | "episode_titles" | "poster" | "landscape" | "season_poster" | "episode_image" | "episode_nfo";
+            kind: "trailer" | "episode_titles" | "poster" | "landscape" | "season_poster" | "episode_image" | "episode_nfo" | "poster_untold" | "episode_images_untold";
             /**
              * @description why the last try gave nothing: it exists nowhere today (`none_found`), it did not come (`failed`), another act was asked to do it (`asked`), its source did not answer (`unanswered`), the medium's own disk is full, away or refuses it (`blocked`); null before the first try
              * @enum {string|null}
@@ -9325,6 +9327,15 @@ export interface operations {
                     };
                 };
             };
+            /** @description something holds what it touches: the act waits its turn, in the queue */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActQueued"];
+                };
+            };
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
@@ -9366,6 +9377,15 @@ export interface operations {
                     "application/json": {
                         ok: boolean;
                     };
+                };
+            };
+            /** @description something holds what it touches: the act waits its turn, in the queue */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActQueued"];
                 };
             };
             400: components["responses"]["Problem"];

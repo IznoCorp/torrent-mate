@@ -19,7 +19,9 @@ import { useRights } from "../../lib/account";
 import { drawnTab } from "./tab-memory";
 
 /** The acts this page asks, which it shows while they wait and says the end of. */
-const STAGED_ACTS = ["discard_staged", "delete_staged", "enqueue_staged", "abandon_journey"] as const;
+const STAGED_ACTS = [
+  "discard_staged", "delete_staged", "enqueue_staged", "abandon_journey", "reclassify_staged", "restore_reclassified",
+] as const;
 
 export function AcquisitionPage(): ReactElement | null {
   const state = useUiState();

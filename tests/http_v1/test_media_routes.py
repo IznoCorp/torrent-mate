@@ -116,6 +116,7 @@ _SEASONS = SeasonsFacts(
 )
 
 _FILES = MediumFiles(
+    unplaced_videos=("Vampyr.mkv",),
     videos=(
         VideoFile(
             name="Nosferatu.mkv",
@@ -734,6 +735,7 @@ class TestReadMediaFiles:
             "sideBytes": 1_024,
             "unread": 0,
             "unplacedSubtitles": [{"language": None, "forced": False, "external": True}],
+            "unplacedVideos": ["Vampyr.mkv"],
         }
         assert asked == [("read_files", MediaRef(tmdb_id=653))]
 

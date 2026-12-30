@@ -12,6 +12,7 @@ import { accountName } from "../account";
 import { backToSearch } from "./follow-errors";
 import { continueMedia } from "./continued";
 import { settleLeft } from "./decisions";
+import { answerQueued } from "./queued-acts";
 import { acquisitionKey } from "../../lib/arrival-slots";
 import { epochOfDay } from "../../lib/clock";
 import { NO_JOURNEY, keyOfJourney, onTheWire, type HeldCard } from "../held-card";
@@ -90,6 +91,9 @@ function namesAnId(identity: { title?: unknown; ids?: unknown } | undefined): bo
 // Why a reclassification is refused, in the problem body's own words.
 const UNKNOWN_DESTINATION = "not a destination the sort files a non-media folder into";
 
+
+/** Whether a run is at work: what it may be moving waits for its end. */
+const running = () => mockState().pipelineSince !== null;
 
 type TakenOut = { card: QueueCard; list: (typeof SOURCE_LISTS)[number] };
 
@@ -377,17 +381,28 @@ export function stagingRoutes(): MockRoute[] {
         if (!DESTINATIONS.some((known) => known.name === destination)) {
           return refused(400, UNKNOWN_DESTINATION);
         }
-        for (const list of SOURCE_LISTS) {
+        const list = SOURCE_LISTS.find((one) => state[one].some((card) => card.title === asked));
+        if (list === undefined) return { ok: false, destination, mediaId: asked };
+        // THE MEDIUM'S ID WHERE IT WAS FILED, as the server answers it (row 106): its restore is
+        // addressed by it, never by the folder's old address.
+        const filed = `${destination}/${asked}`;
+        const file = () => {
           const found = state[list].find((card) => card.title === asked);
-          if (found === undefined) continue;
+          if (found === undefined) return;
           state[list] = state[list].filter((card) => card !== found);
-          // THE MEDIUM'S ID WHERE IT WAS FILED, as the server answers it (row 106): its restore is
-          // addressed by it, never by the folder's old address.
-          const filed = `${destination}/${asked}`;
           takenOut(state).set(filed, { card: found, list });
-          return { ok: true, destination, mediaId: filed };
+        };
+        if (running()) {
+          return answerQueued({
+            verb: "reclassify_staged", title: asked, subject: asked, mediaId: asked, waitReason: "behind_run", held: running,
+            run: () => {
+              file();
+              return {};
+            },
+          });
         }
-        return { ok: false, destination, mediaId: asked };
+        file();
+        return { ok: true, destination, mediaId: filed };
       },
     ),
     route(
@@ -401,8 +416,21 @@ export function stagingRoutes(): MockRoute[] {
         const asked = request.parameters.mediaId;
         const taken = takenOut(state).get(asked);
         if (taken === undefined) return { ok: false };
-        takenOut(state).delete(asked);
-        state[taken.list] = [taken.card, ...state[taken.list]];
+        const back = () => {
+          if (!takenOut(state).delete(asked)) return;
+          state[taken.list] = [taken.card, ...state[taken.list]];
+        };
+        if (running()) {
+          return answerQueued({
+            verb: "restore_reclassified", title: taken.card.title, subject: asked, mediaId: asked, waitReason: "behind_run",
+            held: running,
+            run: () => {
+              back();
+              return {};
+            },
+          });
+        }
+        back();
         return { ok: true };
       },
     ),

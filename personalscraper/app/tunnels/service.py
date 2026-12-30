@@ -40,12 +40,12 @@ from __future__ import annotations
 
 import time
 import unicodedata
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Protocol
+from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
@@ -338,6 +338,30 @@ class ReleasesAgain(Protocol):
 
         Returns:
             Whether it is searched again.
+        """
+        ...
+
+    def standing(self, wanted_id: int, info_hash: str) -> dict[str, Any] | None:
+        """Read how a request holds a release about to be given up.
+
+        Args:
+            wanted_id: The request.
+            info_hash: The release.
+
+        Returns:
+            Plain values; ``None`` when it does not hold it.
+        """
+        ...
+
+    def stand_again(self, wanted_id: int, before: Mapping[str, Any]) -> bool:
+        """Put a request back as it stood before its release was given up.
+
+        Args:
+            wanted_id: The request.
+            before: What :meth:`standing` read.
+
+        Returns:
+            Whether it holds that release again.
         """
         ...
 
@@ -870,6 +894,53 @@ class TunnelService:
             log.error("app.tunnels.request_not_searched_again", tunnel_id=tunnel.id, exc_info=True)
             return
         log.info("app.tunnels.request_after_abandon", tunnel_id=tunnel.id, wanted_id=tunnel.wanted_id, again=again)
+
+    def give_up_release(self, tunnel: Tunnel) -> None:
+        """Put the acquisition of a release a person had left as it is back to the search: its folder is gone.
+
+        Args:
+            tunnel: The tunnel, ended; its row does not change.
+        """
+        self._seek_another(tunnel, or_refuse=False)
+
+    def requests_of(self, tunnels: Sequence[Tunnel]) -> list[tuple[int, dict[str, Any]]]:
+        """Read how the acquisitions of releases about to be given up stand, for :meth:`stand_again`.
+
+        Args:
+            tunnels: The tunnels that brought them.
+
+        Returns:
+            Per acquisition that holds its release, its row and how it stands.
+        """
+        if self._requests is None:
+            return []
+        found: dict[int, dict[str, Any]] = {}
+        for one in tunnels:
+            if one.filed or one.wanted_id is None or one.info_hash is None or one.wanted_id in found:
+                continue
+            before = self._requests.standing(one.wanted_id, one.info_hash)
+            if before is not None:
+                found[one.wanted_id] = before
+        return list(found.items())
+
+    def stand_again(self, before: Sequence[tuple[int, dict[str, Any]]]) -> None:
+        """Put acquisitions back as they stood before their release was given up: the act was undone.
+
+        Searched on, each would take a second copy of what waits in the staging. A store that cannot be written is
+        logged: the folder is back whatever it says.
+
+        Args:
+            before: What :meth:`requests_of` read.
+        """
+        if self._requests is None:
+            return
+        for wanted_id, stood in before:
+            try:
+                back = self._requests.stand_again(wanted_id, stood)
+            except Exception:
+                log.error("app.tunnels.request_not_put_back", wanted_id=wanted_id, exc_info=True)
+                continue
+            log.info("app.tunnels.request_after_undo", wanted_id=wanted_id, back=back)
 
     @requires("dismissClosure")
     def dismiss_closure(self, actor: Actor, tunnel_id: TunnelId) -> None:
