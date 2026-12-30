@@ -99,10 +99,14 @@ def _veto(staged: Path, doubt: Doubt, arriving: Path, held: Path, new: float | N
         "dispatch.not_whole", staged=str(arriving), held=str(held), doubt=doubt.value, minutes=new, held_minutes=old
     )
     if doubt is not Doubt.SHORTER or not new or not old:
-        unread = held if doubt is Doubt.HELD_UNREAD else arriving
+        # Our failure to read is worth another try; an arrival that is cut is not.
+        cause = "held" if new else "arrival" if new == 0 else "arrival_unmeasured"
+        unread = held if new else arriving
         return GuardVeto(
-            f"Not filed: {unread.name} cannot be read to its end, nothing says which copy is whole",
-            StepReason(StepReasonCode.DISPATCH_LENGTH_UNREAD, {"name": staged.name, "file": unread.name}),
+            f"Not filed: {unread.name} cannot be read to its end, nothing is replaced ({cause})",
+            StepReason(
+                StepReasonCode.DISPATCH_LENGTH_UNREAD, {"name": staged.name, "file": unread.name, "cause": cause}
+            ),
         )
     params: dict[str, ReasonParam] = {
         **{"name": staged.name, "file": held.name},

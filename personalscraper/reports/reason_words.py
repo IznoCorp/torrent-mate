@@ -174,6 +174,10 @@ def reason_in_words(reason: StepReason) -> str:
     values = _params_in_words(reason.params)
     if (group := _CAUSE_GROUPS.get(reason.code)) is not None:
         values["causeSaid"] = _cause_in_words(group, reason.params.get("cause"))
+    if reason.code is StepReasonCode.DISPATCH_LENGTH_UNREAD:
+        # Both copies may bear one name: the cause says which, and names it.
+        own = f"{NAMESPACE}.lengthCause.{reason.params.get('cause')}"
+        values["causeSaid"] = t(own if has_text(own) else f"{NAMESPACE}.lengthCause.unknown", **values)
     if reason.code in _LENGTH_CODES:
         values["minutesSaid"] = _lengths_in_words(reason.params)
     if reason.code in _IMAGE_CODES:

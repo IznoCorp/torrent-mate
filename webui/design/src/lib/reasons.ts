@@ -42,6 +42,9 @@ const IMAGES: readonly string[] = ["step.scrape.image_missing", "step.scrape.ima
 /** The codes that say how long a file is, beside the work it was taken for. */
 const LENGTHS: readonly string[] = ["step.scrape.piece_held", "step.dispatch.shorter_kept"];
 
+/** The code of a copy whose length nothing could read: its `cause` says which copy, the arriving one or the one held. */
+const LENGTH_UNREAD = "step.dispatch.length_unread";
+
 /** The code of a trailer that did not come: its `cause` and its next try are worded. */
 const TRAILER_MISSING = "step.trailers.missing";
 
@@ -135,6 +138,11 @@ export function reasonInWords(reason: StepReason): string {
     const known = [reason.params.minutes, reason.params.expected].map((one) => typeof one === "number");
     const which = known[0] ? (known[1] ? "both" : "minutes") : known[1] ? "expected" : "none";
     values.minutesSaid = i18next.t(`reasons.lengths.${which}`, reason.params);
+  }
+  // A COPY NOTHING COULD READ says which of the two: both may bear one name.
+  if (reason.code === LENGTH_UNREAD) {
+    const own = `reasons.lengthCause.${String(reason.params.cause)}`;
+    values.causeSaid = i18next.t(i18next.exists(own) ? own : "reasons.lengthCause.unknown", reason.params);
   }
   // AN IMAGE NOT IN PLACE says which one, and what kept it from being.
   if (IMAGES.includes(reason.code)) {

@@ -6612,7 +6612,7 @@
         "replace_identity_conflict": "{{name}}: not replaced, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
         "merge_identity_conflict": "{{name}}: not merged, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
         "identity_unverified": "{{name}}: not filed, {{causeSaid}}",
-        "length_unread": "{{name}}: not filed, {{file}} could not be read to its end. Nothing says which of the two copies is whole, both are kept. Relaunch; if this message comes back, check that this file plays.",
+        "length_unread": "{{name}}: not filed, {{causeSaid}}",
         "shorter_kept": "{{name}}: not filed, what arrived is much shorter than {{file}}, already in the library ({{minutesSaid}}). Both are kept. To take the arrival, delete the other from its page, then relaunch.",
         "merge_landing_kept": "{{name}}: not filed, {{path}} holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
         "folder_unlisted": "{{name}}: not filed, {{path}} could not be read whole: what it holds is unknown",
@@ -6648,6 +6648,12 @@
       "unread": "could not be read to its end: nothing says that it is whole",
       "beside": "waits: the same episode is already there, cut another way, in several parts or in one file",
       "unknown": "is far too short to be the whole work"
+    },
+    "lengthCause": {
+      "arrival": "the copy that arrives ({{file}}) stops before its end or cannot be read. The library's is kept. Look for another version.",
+      "arrival_unmeasured": "the copy that arrives ({{file}}) could not be measured: nothing is replaced. Relaunch when its disk answers.",
+      "held": "the library's copy ({{file}}) could not be read: nothing is replaced. Relaunch when its disk answers.",
+      "unknown": "one of the two copies ({{file}}) could not be read to its end: nothing is replaced."
     },
     "lengths": {
       "both": "{{minutes}} min instead of {{expected}} min",
@@ -6760,6 +6766,9 @@
             "unknown": "identity of the folder in place not verified"
           },
           "length_unread": {
+            "arrival": "the arrival stops before its end or cannot be read",
+            "arrival_unmeasured": "the arrival could not be measured",
+            "held": "the library's copy could not be read",
             "unknown": "one of the two copies could not be read to its end"
           },
           "shorter_kept": {

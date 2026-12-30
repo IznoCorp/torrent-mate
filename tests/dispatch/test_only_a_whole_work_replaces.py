@@ -13,6 +13,7 @@ import pytest
 
 from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
+from personalscraper.reports.reason_words import reason_in_words
 from personalscraper.reports.reasons import StepReasonCode
 from tests._fake_lengths import BROKEN, UNKNOWN, fake_ffprobe, video
 from tests._provider_ids import write_id_nfo
@@ -95,7 +96,9 @@ def test_a_film_is_not_replaced_by_a_shorter_video(
     assert reason is not None
     if minutes is None:
         assert reason.code is StepReasonCode.DISPATCH_LENGTH_UNREAD
-        assert reason.params == {"name": _FILM, "file": "1917.mkv"}
+        cause = "arrival_unmeasured" if arriving == {"1917.mkv": video(UNKNOWN, "no ffprobe")} else "arrival"
+        assert reason.params == {"name": _FILM, "file": "1917.mkv", "cause": cause}
+        assert "1917.mkv" in reason_in_words(reason)
     else:
         assert reason.code is StepReasonCode.DISPATCH_SHORTER_KEPT
         assert reason.params == {"name": _FILM, "file": "1917.mkv", "minutes": minutes, "expected": 119}
@@ -134,6 +137,7 @@ def test_a_held_film_nothing_measures(
     if held == UNKNOWN and not runtime:
         assert result.step_reason is not None
         assert result.step_reason.code is StepReasonCode.DISPATCH_LENGTH_UNREAD
+        assert result.step_reason.params["cause"] == "held"
 
 
 def test_a_disc_alone_never_takes_the_place_of_the_film(config: Config, disk: Path, tmp_path: Path) -> None:
