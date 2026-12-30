@@ -1919,6 +1919,7 @@
         "unverified": "recherches non abouties",
         "unverified_no_seeders": "recherches sans aucune source pour les releases trouvées",
         "waiting_tried": "recherches avec seulement des releases déjà essayées",
+        "waiting_removed": "recherches avec seulement des releases au téléchargement retiré",
         "unverified_key_refused": "recherches refusées, clé du tracker à remplacer",
         "unverified_not_asked": "recherches sans aucun tracker à interroger",
         "unverified_silent": "recherches restées sans réponse des trackers",
@@ -2263,6 +2264,10 @@
           "only_one": "{{count}} trouvée, déjà essayée : elle n'est pas reprise automatiquement",
           "only_other": "{{count}} trouvées, toutes déjà essayées : elles ne sont pas reprises automatiquement"
         },
+        "removed": {
+          "only_one": "{{count}} trouvée, mais son téléchargement a été retiré : elle n'est pas reprise automatiquement",
+          "only_other": "{{count}} trouvées, mais leur téléchargement a été retiré : elles ne sont pas reprises automatiquement"
+        },
         "not_video": {
           "only_one": "{{count}} trouvée, qui n'est pas une vidéo",
           "only_other": "{{count}} trouvées, aucune n'est une vidéo"
@@ -2358,6 +2363,8 @@
           "seeders_other": "{{count}} sans assez de sources",
           "tried_one": "{{count}} déjà essayée",
           "tried_other": "{{count}} déjà essayées",
+          "removed_one": "{{count}} dont le téléchargement a été retiré",
+          "removed_other": "{{count}} dont le téléchargement a été retiré",
           "not_video_one": "{{count}} qui n'est pas une vidéo",
           "not_video_other": "{{count}} qui ne sont pas des vidéos",
           "disc_one": "{{count}} copie de disque que Plex ne lit pas",
@@ -3967,6 +3974,7 @@
       "nothingBetter": "rien de mieux",
       "tooFewSources": "pas assez de sources",
       "alreadyTried": "déjà essayée",
+      "downloadRemoved": "téléchargement retiré",
       "filteredAndLimit": "hors profil et {{limit}}",
       "searchAwaited": "en attente d'une recherche",
       "rungsInProgress": {
@@ -5048,6 +5056,8 @@
       "searchDone_other": "« {{title}} » : {{count}} recherches faites, {{found}} avec une sortie à récupérer.",
       "searchOnlyTried_one": "« {{title}} » : {{count}} recherche n'a trouvé que des sorties déjà essayées, qui ne sont pas reprises automatiquement.",
       "searchOnlyTried_other": "« {{title}} » : {{count}} recherches n'ont trouvé que des sorties déjà essayées, qui ne sont pas reprises automatiquement.",
+      "searchOnlyRemoved_one": "« {{title}} » : {{count}} recherche n'a trouvé que des sorties dont le téléchargement a été retiré, qui ne sont pas reprises automatiquement.",
+      "searchOnlyRemoved_other": "« {{title}} » : {{count}} recherches n'ont trouvé que des sorties dont le téléchargement a été retiré, qui ne sont pas reprises automatiquement.",
       "searchNoSeeders_one": "« {{title}} » : {{count}} recherche n'a trouvé que des sorties que plus personne ne partage.",
       "searchNoSeeders_other": "« {{title}} » : {{count}} recherches n'ont trouvé que des sorties que plus personne ne partage.",
       "searchKeyRefused_one": "« {{title}} » : {{count}} recherche n'a pas abouti, les trackers ont refusé leur clé.",

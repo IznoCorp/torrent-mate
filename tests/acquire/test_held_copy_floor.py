@@ -297,6 +297,19 @@ class TestTheSearch:
         assert beside.outcome == "no_seeders"
         assert dict(beside.refusals) == {RefusalCause.SEEDERS: 1, RefusalCause.TRIED: 1}
 
+    def test_a_release_somebody_removed_is_told_from_one_that_failed(self) -> None:
+        """The item knows which of the two its download was; both are left alone, and counted apart."""
+        removed, failed = _release("1080p", seeders=50), _release("2160p", seeders=50)
+        known = frozenset(one.info_hash.lower() for one in (removed, failed) if one.info_hash)
+        assert removed.info_hash is not None
+        want = replace(_want(None), removed_hashes=(removed.info_hash.lower(),))
+
+        alone = _orchestrator([removed], min_seeders=1).search(want, QualityProfile(), exclude_hashes=known)
+        both = _orchestrator([removed, failed], min_seeders=1).search(want, QualityProfile(), exclude_hashes=known)
+
+        assert (alone.outcome, dict(alone.refusals)) == ("all_filtered", {RefusalCause.REMOVED: 1})
+        assert dict(both.refusals) == {RefusalCause.TRIED: 1, RefusalCause.REMOVED: 1}
+
     def test_a_dead_swarm_beside_the_copy_in_place_is_still_one(self) -> None:
         """What nobody shares is what a later search may take: it keeps its cause and its outcome."""
         held, dead = _release("1080p", seeders=89), _release("2160p", seeders=0)

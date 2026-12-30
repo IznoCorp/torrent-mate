@@ -43,6 +43,7 @@ function searchedWords(run: RunDetail, title: string): string | null {
   const said = [
     available + waiting > 0 ? i18next.t("verbs.acquisition.searchDone", { ...named, count: available + waiting, found: available }) : null,
     (counts.waiting_tried ?? 0) > 0 ? i18next.t("verbs.acquisition.searchOnlyTried", { ...named, count: counts.waiting_tried }) : null,
+    (counts.waiting_removed ?? 0) > 0 ? i18next.t("verbs.acquisition.searchOnlyRemoved", { ...named, count: counts.waiting_removed }) : null,
     ...UNREAD.map(([key, words]) => {
       const count = (counts[key] ?? 0) + (words === "searchFailed" ? unnamed : 0);
       return count > 0 ? i18next.t(`verbs.acquisition.${words}`, { ...named, count }) : null;

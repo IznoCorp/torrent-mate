@@ -21,6 +21,7 @@ class _Searched:
     available: int = 0
     waiting: int = 0
     waiting_tried: int = 0
+    waiting_removed: int = 0
     unverified: int = 0
     abandoned: int = 0
     skipped: int = 0

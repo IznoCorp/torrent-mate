@@ -114,14 +114,21 @@ class RefusalCause(StrEnum):
     #: another tracker. It says nothing of its quality nor of its seeders: there is nothing to take from it.
     HELD_COPY = "held_copy"
 
-    #: Every filter kept the release and people share it, but a former grab of this request took it already: it was
-    #: removed by hand, or it failed. It is not taken again.
+    #: Every filter kept the release and people share it, but a former grab of this request took it already and it
+    #: failed. It is not taken again.
     TRIED = "tried"
+
+    #: The same, of a release that did not fail: its torrent, or its files, were removed by somebody. It is not taken
+    #: again by itself.
+    REMOVED = "removed"
 
     #: Nothing left states a year, and the catalogue knows another film of the wanted film's very title: which of
     #: the two a release is, its name does not tell. The search keeps them for a person to pick from.
     YEAR = "year"
 
+
+#: The causes of a release the request took before, which is not taken again.
+TAKEN_CAUSES: Final = frozenset({RefusalCause.TRIED, RefusalCause.REMOVED})
 
 #: The causes a change of the acquisition's profile may lift: the demands of its floor, its audio, its override, and
 #: the releases kept for a person's pick. « Not better » is not one: the general ranking alone says it.
@@ -186,12 +193,22 @@ class SearchRefusals:
 
     @property
     def only_tried(self) -> bool:
-        """Whether all that was found of the medium was taken before, and is not taken again (``tried``).
+        """Whether all that was found of the medium was taken before, one of them at least having failed (``tried``).
 
         Returns:
             ``True`` when nothing else was refused, but releases of another film.
         """
-        return self.causes.keys() - {RefusalCause.TITLE} == {RefusalCause.TRIED}
+        causes = self.causes.keys() - {RefusalCause.TITLE}
+        return RefusalCause.TRIED in causes and causes <= TAKEN_CAUSES
+
+    @property
+    def only_removed(self) -> bool:
+        """Whether all that was found of the medium was taken before, then removed by somebody (``removed``).
+
+        Returns:
+            ``True`` when nothing else was refused, but releases of another film.
+        """
+        return self.causes.keys() - {RefusalCause.TITLE} == {RefusalCause.REMOVED}
 
     @property
     def demand(self) -> str | None:
@@ -206,7 +223,7 @@ class SearchRefusals:
         if self.leaves_a_pick:
             return "pick"
         causes = self.causes.keys() - {RefusalCause.TITLE, RefusalCause.IDENTITY}
-        if causes & {RefusalCause.NOT_BETTER, RefusalCause.HELD_COPY, RefusalCause.TRIED} or not causes & _DEMANDS:
+        if causes & ({RefusalCause.NOT_BETTER, RefusalCause.HELD_COPY} | TAKEN_CAUSES) or not causes & _DEMANDS:
             return None
         sole = next(iter(causes))
         return "several" if len(causes) > 1 or sole is RefusalCause.BETTER_OFF_PROFILE else sole.value
