@@ -21,7 +21,7 @@ error-swallowing stay in one place). ``run_chain`` only owns *who* iterates and
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 import requests
 
@@ -44,6 +44,20 @@ T = TypeVar("T")
 # ``ProviderExhausted`` raise — a chain that returned nothing but never errored
 # is the legacy "no confident match" path and returns ``None`` quietly.
 _ERROR_REASONS = frozenset({"circuit_open", "network", "other"})
+
+
+def failure_reason(exc: Exception) -> Literal["circuit_open", "network", "other"]:
+    """Name why a provider did not answer, as :func:`run_chain` classifies it.
+
+    Args:
+        exc: What it raised.
+
+    Returns:
+        The reason a fallback event bears.
+    """
+    if isinstance(exc, CircuitOpenError):
+        return "circuit_open"
+    return "network" if isinstance(exc, (ApiError, requests.RequestException, OSError)) else "other"
 
 
 def run_chain(

@@ -30,6 +30,7 @@ def cleaner() -> NameCleaner:
     [
         ("Kill.Bill.Volume.1.2003.MULTi.1080p.BluRay.x264-GRP", "Kill Bill Volume 1 (2003)"),
         ("Les.Gardiens.de.la.Galaxie.Volume.3.2023.MULTi.1080p.WEB-GRP", "Les Gardiens de la Galaxie Volume 3 (2023)"),
+        ("OSS.117.Rio.ne.repond.plus.MULTi.VFF.1080p.BluRay.x264-GRP", "OSS 117 Rio ne repond plus"),
         ("OSS.117.Lost.in.Rio.2009.MULTi.1080p.WEB.x264-GRP", "OSS 117 Lost in Rio (2009)"),
         (
             "OSS.117.Alerte.rouge.en.Afrique.noire.2021.MULTi.1080p.WEB.x264-GRP",
