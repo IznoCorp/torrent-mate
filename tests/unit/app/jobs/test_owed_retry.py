@@ -338,11 +338,16 @@ def test_the_images_obtained_are_in_the_index_at_the_supervisor_s_next_cycle(
     """
     for module in ("app.tunnels.filed_index", "dispatch.post_maintenance"):
         monkeypatch.setattr(f"personalscraper.{module}.is_mounted", lambda _path: True)
-    folders = [library.movie(title, tmdb, age=30 * DAY)[1] for title, tmdb in (("Solaris", "593"), ("Stalker", "1398"))]
+    media = [library.movie(title, tmdb, age=30 * DAY) for title, tmdb in (("Solaris", "593"), ("Stalker", "1398"))]
+    folders = [folder for _item, folder in media]
     disk = library.config.disks[0].model_copy(update={"path": library.root})
     library.config = library.config.model_copy(update={"disks": [disk]})
     with library.index.conn:
         library.index.conn.execute("UPDATE disk SET label = ?", (disk.id,))
+        library.index.conn.executemany(
+            "INSERT INTO item_attribute (item_id, key, value) VALUES (?, 'dispatch_path', ?)",
+            [(item, str(folder)) for item, folder in media],
+        )
 
     def obtain(_context: object, medium: OwedMedium) -> Attempt:
         """Bring an image for the first, nothing for the second."""

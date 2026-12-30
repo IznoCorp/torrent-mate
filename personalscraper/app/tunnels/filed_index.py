@@ -513,12 +513,12 @@ def _told(config: Config, destinations: dict[str, set[Path]], refresh: Callable[
     """
     from personalscraper.indexer.reidentify import missing_of, stage_unknown_folder  # noqa: PLC0415 — idem
 
-    disks = {one.id: one for one in config.disks}
-    folders = [(disks[label], folder) for label, paths in sorted(destinations.items()) for folder in sorted(paths)]
-    for disk, folder in folders:
-        stage_unknown_folder(config, disk, folder)
+    folders = sorted(folder for paths in destinations.values() for folder in paths)
+    for disk in config.disks:
+        for folder in sorted(destinations.get(disk.id, ())):
+            stage_unknown_folder(config, disk, folder)
     done = refresh()
-    for _, folder in folders:
+    for folder in folders:
         if (missing := missing_of(config, folder)) is not None:
             log.warning("tunnel.filing_not_in_the_library", folder=str(folder), missing=missing)
             done = False
