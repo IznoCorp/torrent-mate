@@ -874,6 +874,41 @@ class TestPrime:
 
         assert world.primes() == [row]
 
+    @pytest.mark.parametrize(("first", "second"), [(ALICE, BOB), (BOB, ALICE), (ALICE, CAROL), (CAROL, ALICE)])
+    @pytest.mark.parametrize("paused", [False, True])
+    def test_joining_a_show_on_its_way_asks_no_season_again(
+        self, world: FollowWorld, first: AccountId, second: AccountId, paused: bool
+    ) -> None:
+        """Five seasons downloading, one held, one set aside, and another account follows too: nothing moves.
+
+        No second search, no second grab: the rows stay as they were, torrents included. A follow its every follower
+        had paused wakes, and the one pass it is then given reads these same rows (operator, 2026-12-30).
+        """
+        row = _create(world, first)
+        for season in range(1, 6):
+            world.grabbed(world.season_row(row, season, "grabbed"), f"{season:040x}")
+        world.searched_row(row, 6, last_search_at=NOW - 60, status="available", outcome="available")
+        world.season_row(row, 7)
+        world.follows.set_episode_aside(actor(first), SHOW, 7, None)
+        if paused:
+            world.follows.set_pause(actor(first), SHOW, True)
+        world.settle_all()
+
+        def asked() -> tuple[list[object], list[object]]:
+            """The show's rows whole, and what was set aside of it."""
+            return (
+                [one for one in world.store.wanted.list_for_followed(row, kind="season")],
+                [*world.store.set_aside.list_for(row)],
+            )
+
+        before = asked()
+        _create(world, second)
+
+        assert set(world.requesters(row)) == {first, second}
+        assert asked() == before
+        assert world.row(row).active is True
+        assert world.primes() == ([row] if paused else [])
+
     def test_a_request_that_becomes_a_follow_is_primed(self, world: FollowWorld) -> None:
         """A season asked, then the show followed: its other seasons get their first look at once."""
         row = world.legacy_follow(SHOW.ref(), title="Breaking Bad")

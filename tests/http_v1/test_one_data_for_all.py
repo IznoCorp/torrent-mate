@@ -29,6 +29,7 @@ from personalscraper.app.accounts.rights import Right
 from personalscraper.app.services import AppServices
 from personalscraper.app.store.store import _MIGRATIONS_DIR
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId, TunnelKind
+from personalscraper.conf.models.api_config import TrackerProviderConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import folder_name
 from personalscraper.core.identity import MediaRef
@@ -88,6 +89,7 @@ def house(test_config: Config, v1_client: Callable[..., TestClient]) -> dict[str
     library.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(str(library))) as conn:
         apply_migrations(conn, Path(_migrations_pkg.__file__).parent)
+    test_config.tracker.providers["c411"] = TrackerProviderConfig(enabled=True)
     first = v1_client(role="admin")
     services: AppServices = first.app.state.services  # type: ignore[attr-defined]
     clients = {}
@@ -155,7 +157,9 @@ def _pose(config: Config, services: AppServices) -> None:
             added_at=100,
             dispatched_path="/library/Ronin (1998)/Ronin.mkv",
         )
-        store.seed.mark_breached(store.seed.add(broken), 500)
+        owed = store.seed.add(broken)
+        store.seed.mark_breached(owed, 500)
+        store.seed.mark_absent(owed, 500)
         store.suggestions.replace_deck(
             [SuggestionRow("tmdb", "42", "movie", "An Invented Film", 2020, 7.0, None, "similar_to_owned", "tmdb:603", 1)]
         )
