@@ -45,7 +45,8 @@ _TIMEOUT_SECONDS: Final = 30
 #: What ffprobe says of a file that is no readable video. Any other failure is the tool's or the disk's.
 _BROKEN_WORDS: Final = ("Invalid data found", "moov atom not found", "End of file", "EBML header parsing failed")
 #: The containers whose header announces a length whatever the file still holds.
-_PROMISING: Final = frozenset({".mkv", ".webm", ".mp4", ".m4v", ".mov"})
+_MATROSKA: Final = frozenset({".mkv", ".webm"})
+_PROMISING: Final = _MATROSKA | {".mp4", ".m4v", ".mov"}
 #: How long before its announced end a file is read, and the share of its length its last picture must reach.
 _TAIL_SECONDS: Final = 30
 _WHOLE_SHARE: Final = 0.95
@@ -55,8 +56,11 @@ _STEP_BYTES: Final = 1024 * 1024
 _BLOCK_BYTES: Final = 4096
 ARRIVAL_BLOCKS: Final = 8192
 LIBRARY_BLOCKS: Final = 200
-#: A run of zeros this long is a part that never came, as is this share of the blocks being zeros.
+#: A run of zeros this long is a part that never came, as is this share of the blocks in shorter ones, each some whole
+#: blocks of a torrent, a few zeros of the video beside: an MPEG-2 of constant rate is padded with runs of any length.
 _HOLE_BYTES: Final = 512 * 1024
+_TORRENT_BLOCK: Final = 16 * 1024
+_BESIDE_BYTES: Final = 64
 _ZERO_SHARE: Final = 0.01
 
 #: Under this many seconds a file is no episode and no film. Of 20,900 videos of the library read whole, 29 were: what
@@ -245,7 +249,7 @@ def _holds_zeros(read: BinaryIO, size: int, most: int) -> bool:
         most: How many blocks at most.
 
     Returns:
-        Whether one of them lies in a long run of zeros, or many are zeros; a file under one step holds none.
+        Whether one of them lies in a long run of zeros, or many in shorter ones; a file under one step holds none.
 
     Raises:
         OSError: It could not be read.
@@ -257,12 +261,13 @@ def _holds_zeros(read: BinaryIO, size: int, most: int) -> bool:
         read.seek(at)
         if read.read(_BLOCK_BYTES).strip(b"\0"):
             continue
-        zeros += 1
         start = max(0, at - _HOLE_BYTES)
         read.seek(start)
         before, after = read.read(at - start), read.read(_HOLE_BYTES)
-        if len(before) - len(before.rstrip(b"\0")) + len(after) - len(after.lstrip(b"\0")) >= _HOLE_BYTES:
+        run = len(before) - len(before.rstrip(b"\0")) + len(after) - len(after.lstrip(b"\0"))
+        if run >= _HOLE_BYTES:
             return True
+        zeros += run >= _TORRENT_BLOCK and run % _TORRENT_BLOCK <= _BESIDE_BYTES
     return zeros >= max(2, _ZERO_SHARE * count)
 
 
@@ -281,19 +286,23 @@ def played_minutes(video: Path) -> float | None:
     return None if damage is Damage.UNREAD else video_minutes(video)
 
 
-def damage_of_arrival(video: Path) -> Damage | None:
+def damage_of_arrival(video: Path, *, through: bool = False) -> Damage | None:
     """Say what is wrong with a video that arrives, read as closely as its own disk allows.
 
     Args:
         video: The file.
+        through: Go through a Matroska from end to end too, seconds for an episode, a minute or more for a heavy film.
 
     Returns:
-        It; ``None`` when nothing is. A part whose emptiness nothing could tell is not held against it.
+        It; ``None`` when nothing is. What nothing could tell, its length apart, is not held against it.
     """
     minutes = video_minutes(video)
     if not minutes:
         return Damage.UNREAD if minutes is None else Damage.NO_VIDEO
-    return Damage.EMPTY_PART if empty_part(video) else _ends_early(video, minutes)
+    damage = Damage.EMPTY_PART if empty_part(video) else _ends_early(video, minutes)
+    if damage is None and through and video.suffix.lower() in _MATROSKA and _breaks_on_its_way(video):
+        return Damage.BROKEN
+    return damage
 
 
 def damage_of(video: Path, *, thorough: bool = False) -> Damage | None:
@@ -315,7 +324,7 @@ def damage_of(video: Path, *, thorough: bool = False) -> Damage | None:
     damage = _ends_early(video, minutes) if minutes else Damage.UNREAD
     if damage is not None or empty is None:
         return damage or Damage.UNREAD
-    broken = thorough and video.suffix.lower() in (".mkv", ".webm") and _breaks_on_its_way(video)
+    broken = thorough and video.suffix.lower() in _MATROSKA and _breaks_on_its_way(video)
     return Damage.UNREAD if broken is None else Damage.BROKEN if broken else None
 
 
@@ -457,7 +466,7 @@ def _lacks_bytes(video: Path) -> bool | None:
     try:
         size = video.stat().st_size
         with video.open("rb") as read:
-            end = _segment_end(read) if video.suffix.lower() in (".mkv", ".webm") else _boxes_end(read, size)
+            end = _segment_end(read) if video.suffix.lower() in _MATROSKA else _boxes_end(read, size)
     except (OSError, ValueError) as exc:
         log.warning("video_size_unread", path=str(video), error=str(exc))
         return None

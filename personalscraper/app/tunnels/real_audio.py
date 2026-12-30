@@ -304,7 +304,7 @@ def _broken(video: Path) -> tuple[bool, str | None]:
     """
     from personalscraper.scraper.episode_manager import episode_name_span  # noqa: PLC0415 — the engine, lazily
 
-    damage = damage_of_arrival(video)
+    damage = damage_of_arrival(video, through=True)
     if damage is Damage.UNREAD:
         return False, None
     if damage is not None:

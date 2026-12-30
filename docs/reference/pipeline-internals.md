@@ -327,10 +327,12 @@ by the « verify » rung and again just before the dispatch). Each video is judg
 | absent | every audio track names its language, none is French, and `VF` alone is accepted | the journey stops, `step.verify.audio_missing` |
 | unknown | a track names no language, or a title contradicts its tag; the file is unreadable; French subtitles are accepted and none is found (they may be burned in) | nothing is held back, the card says it |
 
-A video that is empty, unreadable, stops before its end, or lasts under 20 seconds and is no special (`core/video_length.damage_of_arrival`), asks the same
+A video that is empty, unreadable, stops before its end, or lasts under 20 seconds and is no special (`core/video_length.damage_of_arrival`), or a Matroska
+whose reader loses its way in it (it is gone through from end to end), asks the same
 question first, `step.verify.video_broken`, whoever added the release and whether or not the library holds the medium:
 nothing is filed nor announced before the answer. Its journey may be relaunched too, which reads the file again. Where
-a part of a file is nothing but zeros (`empty_part`: a block of 4 KiB is read every megabyte, a run of 512 KiB of zeros being one), its download was copied
+a part of a file is nothing but zeros (`empty_part`: a block of 4 KiB is read every megabyte, a run of 512 KiB of zeros being one, or a hundredth of the
+blocks in runs of whole torrent blocks of 16 KiB: the padding of an MPEG-2 is of any length), its download was copied
 before all of it had come: its size, its header and its end are right, and it is broken all the same, with its own
 words. `library-doctor --read-videos` names those the library holds, and those cut before their end; one of them gives way to a whole arrival. Where
 nothing could tell the length (no ffprobe, a disk that does not answer), the medium goes on. Each question has its own

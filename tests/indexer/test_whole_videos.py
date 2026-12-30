@@ -246,7 +246,7 @@ def test_a_few_seconds_of_an_episode_are_named_with_what_they_are_left_of(
     assert (found.left[four].minutes, found.left[four].beside) == (48, None)
     assert found.left[five] == Left(pytest.approx(0.16), 48, five.with_name("S E5 - Whole.mkv"))  # type: ignore[arg-type]
     assert "5 s" in said[0] and "48 min" in said[0]
-    assert "0.2 s" in said[1] and "S E5 - Whole.mkv" in said[1]
+    assert "1 s" in said[1] and "S E5 - Whole.mkv" in said[1]
 
 
 def test_a_sketch_a_special_and_a_season_of_clips_are_no_leftovers(

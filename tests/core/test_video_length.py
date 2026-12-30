@@ -199,6 +199,8 @@ def test_what_is_wrong_with_a_library_file_is_named(film: Path) -> None:
     assert (damage_of(film), damage_of(film, thorough=True)) == (None, None)
     assert (damage_of(cut), damage_of(none)) == (Damage.CUT, Damage.NO_VIDEO)
     assert (damage_of(broken), damage_of(broken, thorough=True)) == (None, Damage.BROKEN)
+    assert (damage_of_arrival(broken), damage_of_arrival(broken, through=True)) == (None, Damage.BROKEN)
+    assert damage_of_arrival(film, through=True) is None
     assert damage_of(film.with_name("gone.mkv")) is Damage.UNREAD
 
 
@@ -257,6 +259,17 @@ def test_many_small_pieces_missing_are_seen_and_a_few_are_not(tmp_path: Path, pi
             written.write(b"\7" * 504 * kilo + (b"\0" if hole else b"\7") * 16 * kilo + b"\7" * 504 * kilo)
 
     assert empty_part(video) is broken
+
+
+def test_the_padding_of_a_constant_rate_is_no_missing_part(tmp_path: Path) -> None:
+    """An MPEG-2 of the library has 22,158 zeros and the like at four places in 159, and plays without an error."""
+    video, mega = tmp_path / "film.mkv", 1024 * 1024
+    with video.open("wb") as written:
+        for number in range(400):
+            padded = 22_158 + number if number % 25 == 7 else 0
+            written.write((b"\7" * (mega // 2 - padded // 2) + b"\0" * padded).ljust(mega, b"\7"))
+
+    assert empty_part(video) is False
 
 
 def test_the_padding_of_a_whole_file_is_no_part_missing(tmp_path: Path) -> None:

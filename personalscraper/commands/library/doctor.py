@@ -824,7 +824,7 @@ def _left_in_words(left: Left) -> str:
     Returns:
         How long it lasts, of how much when known, and the whole video beside it when there is one.
     """
-    seconds = f"{left.seconds:.1f}" if left.seconds < 1 else str(round(left.seconds))
+    seconds = max(1, round(left.seconds))
     said = (
         t("cli_library.doctor.whole_videos.seconds_of", seconds=seconds, minutes=round(left.minutes))
         if left.minutes
