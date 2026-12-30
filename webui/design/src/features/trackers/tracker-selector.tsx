@@ -15,7 +15,7 @@ import { useUiState } from "../../lib/store-access";
 import { trackerName } from "../../lib/tracker-name";
 import { useDownloads } from "./queries";
 import { sizeOf } from "../../lib/byte-size";
-import { torrentFilters, torrentsInView, weightOf } from "./torrents-in-view";
+import { roomOf, torrentFilters, torrentsInView, weightOf } from "./torrents-in-view";
 import { filterZone, pillBar, pillScroll } from "../../ui/variants";
 import { PillSelect } from "../../ui/pill-select";
 
@@ -31,8 +31,9 @@ export function TrackerSelector(): ReactElement {
   const { tracker, obligation } = filters;
   const entries = useDownloads().data?.downloads;
   const count = entries?.filter((entry) => tracker === "" || entry.tracker === tracker).length;
-  // FILTERING, THE SECOND PILL SAYS HOW MANY AND HOW MUCH: what clearing the room they take would give back.
+  // FILTERING, THE SECOND PILL SAYS HOW MANY AND HOW MUCH: over, the room they give back; owed, the room they take.
   const kept = entries && obligation !== "" ? torrentsInView(entries, filters) : undefined;
+  const bytes = !kept || !entries ? 0 : obligation === "done" ? roomOf(kept, entries).bytes : weightOf(kept);
   return (
     <div className={filterZone()} data-part="torrents/filters">
       <div className={pillBar()}>
@@ -46,7 +47,7 @@ export function TrackerSelector(): ReactElement {
           <PillSelect
             label={t(`screens.torrents.obligationFilter.${obligation || "all"}`)}
             pressed={obligation !== ""}
-            count={kept && [kept.length, ...(kept.length === 0 ? [] : [sizeOf(weightOf(kept))])].join(" · ")}
+            count={kept && [kept.length, ...(bytes === 0 ? [] : [sizeOf(bytes)])].join(" · ")}
             attributes={{ "data-obligation-selector": "" }}
           />
         </div>
