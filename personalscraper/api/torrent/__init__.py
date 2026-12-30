@@ -45,7 +45,6 @@ __all__ = [
     "TORRENT_LISTING_ERRORS",
     "TorrentAdder",
     "TorrentAuthError",
-    "TorrentAuthError",
     "TorrentClientError",
     "TorrentErrorCode",
     "TorrentInjector",
