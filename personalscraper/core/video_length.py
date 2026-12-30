@@ -42,11 +42,14 @@ def each_length_read_once() -> Iterator[None]:
 
     A filing judges what arrives, asks the seeding, writes the journal and removes, each from the lengths. A disk that
     fails one read and answers the next would have a file removed that no step before had judged. A failure is kept too;
-    a file written since is read again.
+    a file written since is read again. Entered again inside itself, the answers are the first one's.
 
     Yields:
         Nothing.
     """
+    if _ANSWERS.get() is not None:
+        yield
+        return
     token = _ANSWERS.set({})
     try:
         yield

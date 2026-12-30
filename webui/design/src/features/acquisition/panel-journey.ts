@@ -39,7 +39,7 @@ import { identityTarget } from "../../lib/held-identity";
 import { filingDetails, filingLine } from "../../lib/filing-progress";
 import { withheldSentences } from "../../lib/replacement-withheld";
 import { closureWords } from "./closure-markup";
-import { failureInWords, isStop, asksAudio, asksYear, abandonedInPlace, mayLookAgain, reasonInWords } from "../../lib/reasons";
+import { failureInWords, isStop, asksAudio, asksYear, abandonedInPlace, mayLookAgain, reasonInWords, videoBroken } from "../../lib/reasons";
 import { isOpenAct, lineWords, queuedActsQuery, type QueuedAct } from "../../lib/queued-acts";
 import { costInWords } from "../../lib/ratio-cost";
 import { unansweredSentence } from "../../lib/follow-outcome";
@@ -608,6 +608,9 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
             // A CLOSED REQUEST SEARCHES NOTHING: the act that could do nothing is not offered.
             ...(mayLookAgain(own?.failedReason) ? [{ text: translate("panels.journey.audioReplace"), icone: icons.search,
               target: { "audio-replace": title, [JOURNEY_ID]: carriedId(own?.journeyId) } }] : []),
+            // A BROKEN VIDEO MAY HAVE BEEN PUT RIGHT SINCE: put back, its file is read again.
+            ...(videoBroken(own?.failedReason) ? [{ text: translate("panels.journey.requeue"), icone: icons.refresh,
+              target: { "journey-requeue": title, [JOURNEY_ID]: carriedId(own?.journeyId) } }] : []),
           ] : asksYear(own?.failedReason) ? [{
             text: translate("panels.journey.yearSend"),
             icone: icons.check,

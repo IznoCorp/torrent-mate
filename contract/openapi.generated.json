@@ -14176,6 +14176,7 @@
           "step.verify.valid",
           "step.verify.fixed",
           "step.verify.blocked",
+          "step.verify.video_broken",
           "step.verify.audio_missing",
           "step.trailers.missing",
           "step.trailers.state_locked",

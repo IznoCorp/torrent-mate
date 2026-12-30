@@ -158,6 +158,19 @@ describe("the question", () => {
     expect(notesOver(closed).join(" ")).toContain("aucune autre version ne sera cherchée"); // french-ok: the rendered words
   });
 
+  it.each([
+    [{}, true], [{ episodes: ["S01E02"] }, true], [{ request: "closed" }, false], [{ request: "shared", episodes: ["S01E02"] }, false],
+  ])("asks the same of a broken video, which a relaunch may read again: %j", (more, other) => {
+    const reason = { code: "step.verify.video_broken" as const, params: { name: TITLE, release: RELEASE, episodes: [], ...more } };
+    const verbs = verbsOver({ failedReason: reason });
+    expect(verbs).toEqual(expect.arrayContaining(["audio-keep", "journey-requeue"]));
+    expect(verbs.includes("audio-replace")).toBe(other);
+    for (const words of [reasonInWords(reason), shortReasonInWords(reason)]) {
+      expect(words).toContain("vide, illisible ou coupée"); // french-ok: the rendered words
+      if ("episodes" in more) expect(words).toContain("S01E02");
+    }
+  });
+
   it("offers nothing to an account that may not answer", () => {
     world.rights = false;
     expect(verbsOver()).not.toContain("audio-keep");

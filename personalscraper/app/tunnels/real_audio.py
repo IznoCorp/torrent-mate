@@ -9,6 +9,9 @@ tracks of each video are read before the filing, and judged against the audio th
 - unknown: a track that names no language, a file nothing reads, a subtitled version whose subtitles may be burned in.
   UNKNOWN IS NEVER WRONG: it is said, and holds nothing back.
 
+A video that is empty, unreadable or cut short asks the same choice, first and whoever added it: it is no film to keep
+under its title (:func:`~personalscraper.core.video_length.played_minutes`). Nothing could tell: it goes on.
+
 The answer is kept in the block it lifts, as a typed year is (:mod:`~personalscraper.app.tunnels.typed_year`).
 """
 
@@ -30,6 +33,7 @@ from personalscraper.app.tunnels.staged_contents import journeys_on, units_of
 from personalscraper.app.tunnels.video_owners import bringers
 from personalscraper.core.languages import language_code
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
+from personalscraper.core.video_length import played_minutes
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 
@@ -37,6 +41,7 @@ if TYPE_CHECKING:
     from personalscraper.indexer.schema import MediaStreamRow
 
 __all__ = [
+    "QUESTIONS",
     "AudioAnswer",
     "NoOther",
     "SearchAsked",
@@ -44,12 +49,12 @@ __all__ = [
     "VideoRead",
     "answer_details",
     "answer_given",
-    "audio_reason",
     "awaits_audio",
     "may_look_again",
     "is_show",
     "keep_search",
     "own_videos",
+    "question_asked",
     "place_back",
     "read_streams",
     "read_videos",
@@ -57,6 +62,7 @@ __all__ = [
     "search_owed",
     "tracks_said",
     "unplace",
+    "was_asked",
     "with_companions",
 ]
 
@@ -64,7 +70,7 @@ log = get_logger("app.tunnels.real_audio")
 
 
 class AudioAnswer(StrEnum):
-    """What a person answers of a file without the audio asked."""
+    """What a person answers of a file without the audio asked, or of one that is broken."""
 
     KEEP = "keep"
     REPLACE = "replace"
@@ -97,6 +103,9 @@ class StreamReader(Protocol):
         """
         ...
 
+
+#: What a journey asks a person about its own files, in the order it asks: each has its own answer.
+QUESTIONS: Final = (StepReasonCode.VERIFY_VIDEO_BROKEN, StepReasonCode.VERIFY_AUDIO_MISSING)
 
 #: The detail an answer is kept under, in the block it lifts.
 DETAIL_ANSWER: Final = "audio_answer"
@@ -145,6 +154,7 @@ class VideoRead:
         languages: The languages its audio tracks name, in their order.
         width: Its frame's width; ``None`` when not read.
         height: Its frame's height; ``None`` when not read.
+        broken: It is empty, no readable video, or stops before its end; ``False`` when nothing could tell.
     """
 
     below: Path
@@ -152,6 +162,20 @@ class VideoRead:
     languages: tuple[str, ...]
     width: int | None
     height: int | None
+    broken: bool = False
+
+    def asked_by(self, question: StepReasonCode) -> bool:
+        """Whether the video is one a question is about.
+
+        Args:
+            question: One of :data:`QUESTIONS`.
+
+        Returns:
+            Whether it is broken, or certainly without the audio asked.
+        """
+        if question is StepReasonCode.VERIFY_VIDEO_BROKEN:
+            return self.broken
+        return self.verdict is AudioVerdict.ABSENT
 
 
 def read_streams(path: Path) -> Sequence[MediaStreamRow]:
@@ -239,6 +263,7 @@ def read_videos(
                 languages=tuple(dict.fromkeys(one for one in languages if one is not None)),
                 width=None if picture is None else picture.width,
                 height=None if picture is None else picture.height,
+                broken=played_minutes(folder / below) == 0,
             )
         )
     return tuple(read)
@@ -330,13 +355,16 @@ def tracks_said(tunnel: Tunnel, folder: Path, read: Sequence[VideoRead], accepte
     )
 
 
-def audio_reason(tunnel: Tunnel, folder: Path, said: TracksRead, *, no_other: NoOther | None) -> StepReason:
-    """The question a journey stops on: what was asked, what the files hold, which episodes.
+def question_asked(
+    question: StepReasonCode, tunnel: Tunnel, folder: Path, wrong: Sequence[VideoRead], *, no_other: NoOther | None
+) -> StepReason:
+    """The question a journey stops on: which files, what is wrong with them, and what was asked of their audio.
 
     Args:
-        tunnel: The journey.
+        question: One of :data:`QUESTIONS`.
+        tunnel: The journey, its files read.
         folder: The medium's folder.
-        said: What was read.
+        wrong: The videos it is about.
         no_other: Why no other release can be looked for; ``None`` when one can.
 
     Returns:
@@ -345,17 +373,18 @@ def audio_reason(tunnel: Tunnel, folder: Path, said: TracksRead, *, no_other: No
     facts: dict[str, ReasonParam] = {
         "name": folder.name,
         "release": tunnel.release_name or folder.name,
-        "accepted": list(said.accepted),
-        "found": list(said.found),
-        "episodes": list(said.episodes),
     }
+    if question is StepReasonCode.VERIFY_AUDIO_MISSING:
+        assert tunnel.tracks_read is not None  # a wrong video was read
+        facts |= {"accepted": list(tunnel.tracks_read.accepted), "found": list(tunnel.tracks_read.found)}
+    facts["episodes"] = list(units_of([str(one.below) for one in wrong])) if is_show(folder) else []
     if no_other is not None:
         facts[PARAM_REQUEST] = no_other.value
-    return StepReason(StepReasonCode.VERIFY_AUDIO_MISSING, facts)
+    return StepReason(question, facts)
 
 
 def awaits_audio(tunnel: Tunnel) -> bool:
-    """Say whether a journey waits on a person's answer about its audio.
+    """Say whether a journey waits on a person's answer about its files: their audio, or that they are broken.
 
     Args:
         tunnel: The journey.
@@ -364,7 +393,7 @@ def awaits_audio(tunnel: Tunnel) -> bool:
         Whether it does.
     """
     reason = step_reason_kept(tunnel.block_details) if tunnel.state is TunnelState.BLOCKED else None
-    return reason is not None and reason.code is StepReasonCode.VERIFY_AUDIO_MISSING
+    return reason is not None and reason.code in QUESTIONS
 
 
 def may_look_again(tunnel: Tunnel) -> bool:
@@ -393,32 +422,60 @@ def answer_details(answer: AudioAnswer, account_id: str) -> dict[str, str | int 
     return {DETAIL_ANSWER: answer.value, DETAIL_ANSWERED_BY: account_id}
 
 
-def answer_given(tunnel: Tunnel) -> AudioAnswer | None:
-    """The last answer given about a journey's audio.
+def answer_given(tunnel: Tunnel, question: StepReasonCode) -> AudioAnswer | None:
+    """The last answer given to one question about a journey's files.
 
     IT HOLDS FOR THE RELEASE, whatever medium the files are said to be after: the tracks do not change with it.
 
     Args:
         tunnel: The journey.
+        question: One of :data:`QUESTIONS`.
 
     Returns:
         The answer; ``None`` when none was given.
     """
-    block = _answered(tunnel)
+    block = _answered(tunnel, question)
     return None if block is None else AudioAnswer(str(block.details[DETAIL_ANSWER]))
 
 
-def _answered(tunnel: Tunnel) -> LiftedBlock | None:
-    """The block the last answer about a journey's audio lifted.
+def _answered(tunnel: Tunnel, question: StepReasonCode | None = None) -> LiftedBlock | None:
+    """The block the last answer about a journey's files lifted.
 
     Args:
         tunnel: The journey.
+        question: The question answered; ``None`` for the last of any.
 
     Returns:
         It; ``None`` when no answer was given.
     """
     answers = set(AudioAnswer)
-    return next((block for block in reversed(tunnel.blocks) if block.details.get(DETAIL_ANSWER) in answers), None)
+    given = (block for block in reversed(tunnel.blocks) if block.details.get(DETAIL_ANSWER) in answers)
+    return next((block for block in given if question is None or _asked_in(block) is question), None)
+
+
+def was_asked(tunnel: Tunnel) -> bool:
+    """Whether a question about a journey's files was asked and lifted since, answered or relaunched.
+
+    Args:
+        tunnel: The journey.
+
+    Returns:
+        Whether one was: episodes of it may lie apart in their show (:func:`unplace`).
+    """
+    return any(_asked_in(block) in QUESTIONS for block in tunnel.blocks)
+
+
+def _asked_in(block: LiftedBlock) -> StepReasonCode | None:
+    """The question a lifted block asked.
+
+    Args:
+        block: The block.
+
+    Returns:
+        Its code; ``None`` when it kept none.
+    """
+    reason = step_reason_kept(block.details)
+    return None if reason is None else reason.code
 
 
 @dataclass(frozen=True, slots=True)

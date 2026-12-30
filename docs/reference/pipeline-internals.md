@@ -262,7 +262,13 @@ by the « verify » rung and again just before the dispatch). Each video is judg
 | absent | every audio track names its language, none is French, and `VF` alone is accepted | the journey stops, `step.verify.audio_missing` |
 | unknown | a track names no language, or a title contradicts its tag; the file is unreadable; French subtitles are accepted and none is found (they may be burned in) | nothing is held back, the card says it |
 
-Only a journey a request asked for stops: a medium added by hand is filed, and its card says what it holds. A resolution
+A video that is empty, unreadable or stops before its end (`core/video_length.played_minutes` says 0) asks the same
+question first, `step.verify.video_broken`, whoever added the release and whether or not the library holds the medium:
+nothing is filed nor announced before the answer. Its journey may be relaunched too, which reads the file again. Where
+nothing could tell the length (no ffprobe, a disk that does not answer), the medium goes on. Each question has its own
+answer: a broken video kept as it is does not settle its audio.
+
+For the audio, only a journey a request asked for stops: a medium added by hand is filed, and its card says what it holds. A resolution
 lower than the one the name announces is said too, and never stops anything (a crop reduces one direction only, a smaller
 frame both).
 

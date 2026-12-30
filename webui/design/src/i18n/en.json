@@ -5895,7 +5895,7 @@
       "running": "This journey is running: it can be abandoned once it stops.",
       "not_filed": "This title is not filed in the library yet: discard its staged folder instead.",
       "year_not_awaited": "This journey waits on no year: another cause blocks it, or it has resumed.",
-      "audio_not_awaited": "This journey asks nothing about its audio, or no longer.",
+      "audio_not_awaited": "This journey asks nothing about its files, or no longer.",
       "nothing_to_confirm": "Nothing to confirm: Plex does not show what was filed."
     },
     "tunnel": {
@@ -6566,6 +6566,14 @@
         "blocked": "{{name}}: blocked by verification — points not met: {{checksSaid}}",
         "blockedUndated": "{{name}}: blocked by verification, no source gives the film's year. Enter it so it goes on.",
         "blockedUndatedAmong": "{{name}}: blocked by verification, no source gives the film's year: type it in. Other points not met: {{othersSaid}}.",
+        "video_broken": "{{name}}: the video is empty, unreadable or cut short. Look for another version, relaunch if it was replaced, or keep it as it is to file it anyway.",
+        "video_brokenClosed": "{{name}}: the video is empty, unreadable or cut short. No request lets another one be looked for from here: relaunch if it was replaced, keep it as it is to file it anyway, or abandon it.",
+        "video_brokenEpisodes": "{{name}}: the video of {{episodesSaid}} is empty, unreadable or cut short. Look for another version, relaunch if it was replaced, or keep it as it is to file it anyway.",
+        "video_brokenEpisodesClosed": "{{name}}: the video of {{episodesSaid}} is empty, unreadable or cut short. No request lets another one be looked for from here: relaunch if it was replaced, keep it as it is to file it anyway, or abandon it.",
+        "video_brokenShared": "{{name}}: the video is empty, unreadable or cut short. Several versions are in this folder and nothing says which one brought this file, so none can be set aside alone: keep it as it is, or abandon it.",
+        "video_brokenEpisodesShared": "{{name}}: the video of {{episodesSaid}} is empty, unreadable or cut short. Several versions are in this folder and nothing says which one brought this file, so none can be set aside alone: keep it as it is, or abandon it.",
+        "video_brokenEpisodesGivenUp": "{{name}}: the video of {{episodesSaid}} is empty, unreadable or cut short. One of these episodes is no longer awaited, so no other version will be looked for: keep it as it is, or abandon it.",
+        "video_brokenEpisodesUnnumbered": "{{name}}: the video of {{episodesSaid}} is empty, unreadable or cut short. The name of one of these files does not say its episode, so no other version can be looked for: keep it as it is, or abandon it.",
         "audio_missing": "{{name}}: the audio asked for ({{acceptedSaid}}) is not in the file received, which holds: {{foundSaid}}. Keep it as it is, or look for another version.",
         "audio_missingClosed": "{{name}}: the audio asked for ({{acceptedSaid}}) is not in the file received, which holds: {{foundSaid}}. Its request is closed, no other version will be looked for: keep it as it is, or abandon it.",
         "audio_missingEpisodes": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. Keep these files as they are, or look for another version.",
@@ -6715,6 +6723,10 @@
             "undated": "the film's year is unknown",
             "undatedAmong": "the film's year is unknown; other points not met: {{othersSaid}}",
             "unknown": "points not met, {{checksSaid}}"
+          },
+          "video_broken": {
+            "unknown": "the video is empty, unreadable or cut short",
+            "episodes": "the video of {{episodesSaid}} is empty, unreadable or cut short"
           },
           "audio_missing": {
             "unknown": "the audio asked for is not in the file",

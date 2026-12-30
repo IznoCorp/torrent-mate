@@ -1708,9 +1708,11 @@ class EngineKernels:
             RungSuperseded: A release chosen later holds the medium's place: nothing was filed.
         """
         from personalscraper.app.store.filing_board import AppFilingBoard  # noqa: PLC0415 — the engine loads lazily
+        from personalscraper.core.video_length import each_length_read_once  # noqa: PLC0415 — idem
         from personalscraper.dispatch.filing_progress import reporting_filings  # noqa: PLC0415 — idem
 
-        with reporting_filings(AppFilingBoard(self.config.app_db_path, tunnel.id)):
+        # What is judged here and what the filing judges next go by one reading of each length.
+        with reporting_filings(AppFilingBoard(self.config.app_db_path, tunnel.id)), each_length_read_once():
             return self._file(tunnel, medium)
 
     def _file(self, tunnel: Tunnel, medium: Path | None) -> Path | None:

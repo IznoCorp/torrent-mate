@@ -207,17 +207,31 @@ export function asksYear(reason: StepReason | null | undefined): boolean {
 /** What a verification asks when the files hold, for certain, none of the audio their request accepts. */
 const AUDIO_MISSING = "step.verify.audio_missing";
 
+/** What it asks when a video is empty, unreadable or cut short: the same choice, and a relaunch reads the file again. */
+const VIDEO_BROKEN = "step.verify.video_broken";
+
 /** Why no other release can be looked for, by what the server says of it: the ending of the sentence that says so. */
 const NO_OTHER: Record<string, string> = { closed: "Closed", shared: "Shared", given_up: "GivenUp", unnumbered: "Unnumbered" };
 
 /**
- * Whether a journey waits on a choice about its audio: kept as it is, or set aside for another release.
+ * Whether a journey waits on a choice about its files, their audio or a broken video: kept as they are, or set aside
+ * for another release.
  *
  * @param reason The step's own reason, if it served one.
  * @returns True where that is what is asked.
  */
 export function asksAudio(reason: StepReason | null | undefined): boolean {
-  return reason?.code === AUDIO_MISSING;
+  return reason?.code === AUDIO_MISSING || videoBroken(reason);
+}
+
+/**
+ * Whether a journey stopped on a video that is empty, unreadable or cut short.
+ *
+ * @param reason The step's own reason, if it served one.
+ * @returns True for one.
+ */
+export function videoBroken(reason: StepReason | null | undefined): boolean {
+  return reason?.code === VIDEO_BROKEN;
 }
 
 /**
