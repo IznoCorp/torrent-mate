@@ -1,7 +1,7 @@
 """Tests for TorrentTagger capability on QBitClient.
 
-Covers DESIGN criteria 1 (SEED_PURE importable), 2 (qBit tagger endpoints +
-idempotence),.
+Covers DESIGN criteria 1 (SEED_PURE importable) and 2 (qBit tagger endpoints +
+idempotence).
 """
 
 from __future__ import annotations
