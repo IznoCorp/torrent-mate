@@ -58,7 +58,8 @@ def test_trailers_purge_deletes_orphan_trailer(
     tmp_path: Path,
 ) -> None:
     """One orphan entry with existing trailer → file deleted, summary printed."""
-    trailer_file = tmp_path / "nonexistent-media-dir-trailer.mp4"
+    trailer_file = tmp_path / "Gone (1990)" / "Gone (1990)-trailer.mp4"
+    trailer_file.parent.mkdir()
     trailer_file.write_bytes(b"fake trailer content")
 
     mock_store = MagicMock()

@@ -53,6 +53,7 @@
       "would_strip_sample": "Échantillon qui serait retiré : {{path}}",
       "sample_strip_failed": "L'échantillon {{path}} n'a pas pu être retiré ({{errorClass}})",
       "sample_dir_kept": "Le dossier d'échantillon {{path}} contient une vidéo de taille normale, conservé",
+      "sample_kept": "{{path}}, nommée comme un échantillon, est peut-être le film : conservée",
       "left_out_one": "{{name}} : {{count}} fichier de la release écarté",
       "left_out_other": "{{name}} : {{count}} fichiers de la release écartés",
       "would_leave_out_one": "{{name}} : {{count}} fichier de la release serait écarté",

@@ -6287,6 +6287,7 @@
         "would_strip_sample": "Sample that would be removed: {{path}}",
         "sample_strip_failed": "The sample {{path}} could not be removed ({{errorClass}})",
         "sample_dir_kept": "The sample folder {{path}} holds a full-size video, kept",
+        "sample_kept": "{{path}} is named as a sample and may be the film: kept",
         "left_out_one": "{{name}}: {{count}} file of the release left out",
         "left_out_other": "{{name}}: {{count}} files of the release left out",
         "would_leave_out_one": "{{name}}: {{count}} file of the release would be left out",

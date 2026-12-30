@@ -12,7 +12,7 @@ from tests._media_files import write_placeholder_media
 _PATCH_LIVE = "personalscraper.trailers.cli._live_item_dirs"
 
 
-def _scan(tmp_path: Path, live: set[str]) -> tuple[list[Path], list, list[Path]]:
+def _scan(tmp_path: Path, live: set[str]) -> tuple[list[Path], list, list[Path], list[Path]]:
     """Run the scan over the frozen-disk library with *live* as the index truth."""
     with patch(_PATCH_LIVE, return_value=live):
         return _discover_fs_orphan_trailers(
@@ -32,7 +32,7 @@ class TestScanFrozenDisk:
         write_placeholder_media(trailer, 2 * 1024 * 1024)
         live = {_normalize_path(library.movie_dir), _normalize_path(library.show_dir)}
 
-        orphans, gaps, left = _scan(tmp_path, live)
+        orphans, gaps, left, _ = _scan(tmp_path, live)
 
         assert trailer in orphans
         assert (gaps, left) == ([], [])
@@ -43,7 +43,7 @@ class TestScanFrozenDisk:
         trailer = library.movie_dir / "Frozen Film (2020)-trailer.mp4"
         write_placeholder_media(trailer, 2 * 1024 * 1024)
 
-        orphans, gaps, left = _scan(tmp_path, {_normalize_path(library.show_dir)})
+        orphans, gaps, left, _ = _scan(tmp_path, {_normalize_path(library.show_dir)})
 
         assert trailer not in [*orphans, *left]
         assert [(g.disk_cfg.id, g.category_id, g.kind, g.media_dir) for g in gaps] == [
@@ -57,7 +57,7 @@ class TestScanFrozenDisk:
         write_placeholder_media(trailer, 2 * 1024 * 1024)
         live = {_normalize_path(library.movie_dir), _normalize_path(library.show_dir)}
 
-        orphans, gaps, left = _scan(tmp_path, live)
+        orphans, gaps, left, _ = _scan(tmp_path, live)
 
         assert trailer not in orphans
         assert (gaps, left) == ([], [])

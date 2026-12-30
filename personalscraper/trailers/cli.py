@@ -28,7 +28,7 @@ import unicodedata
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 from uuid import uuid4
 
 import typer
@@ -41,19 +41,19 @@ from personalscraper.app.notifications.wiring import AttachedRelay, attach_push_
 from personalscraper.conf.ids import TV_CATEGORY_IDS
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox
 from personalscraper.conf.staging import media_folder_names
+from personalscraper.core.clips import read_videos
 from personalscraper.core.event_bus import current_correlation_id
-from personalscraper.core.media_types import film_trailers, find_trailer, trailer_folders_in
+from personalscraper.core.media_types import TV_TRAILER_SUBFOLDER, film_trailers, find_trailer, trailer_folders_in
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.i18n import t
 from personalscraper.logger import get_logger
+from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.trailers.lacking import vertical_trailers
 from personalscraper.trailers.orchestrator import TrailersOrchestrator
 from personalscraper.trailers.purge_fs import (
     _heal_index_gaps,
     _HealTarget,
-    _media_dir_has_content,
     _staging_root,
-    certain_trailers,
 )
 from personalscraper.trailers.scanner import ScanItem, Scanner
 from personalscraper.trailers.state import TrailerStateLocked, TrailerStateStore
@@ -928,6 +928,22 @@ def _trailers_in_media_dir(media_dir: Path) -> list[Path]:
     return found
 
 
+class _Found(NamedTuple):
+    """What the walk of the disks and of the staging found.
+
+    Attributes:
+        orphans: The trailers whose medium is gone.
+        gaps: The media present, missing from the index.
+        left: The videos named as a clip, alone in their folder, that may be the film: nothing of it goes.
+        unread: The folders that cannot be read: what they hold is unknown, and nothing of it goes.
+    """
+
+    orphans: list[Path]
+    gaps: list[_HealTarget]
+    left: list[Path]
+    unread: list[Path]
+
+
 def _discover_fs_orphan_trailers(
     config: Any,
     app_context: Any,
@@ -935,7 +951,7 @@ def _discover_fs_orphan_trailers(
     disk: str | None,
     seasons_enabled: bool,
     min_size: int,
-) -> tuple[list[Path], list[_HealTarget], list[Path]]:
+) -> _Found:
     """Classify on-disk trailers into true orphans vs index gaps (P6.4 FS-truth).
 
     Since P6.4 a successful download CLEARS its ledger entry, so the ledger can
@@ -945,13 +961,13 @@ def _discover_fs_orphan_trailers(
     media directory decides:
 
     * in the index (``live_dirs``) → the trailer is legitimate, skip;
-    * absent from the index BUT holding real media
-      (:func:`_media_dir_has_content`) → NOT an orphan; the media is present but
-      unindexed, so the dir is returned as an index gap to re-index;
+    * absent from the index BUT holding real media (:func:`read_videos`) → NOT an
+      orphan; the media is present but unindexed, so the dir is returned as an
+      index gap to re-index;
+    * holding a video that may be the medium itself, or not readable → returned
+      apart, to be said, and nothing of its folder goes;
     * absent from the index AND holding no media video → its trailers are true
-      orphans (the media is genuinely gone) and returned for deletion, save where a
-      video may be the medium itself (:func:`certain_trailers`): it is returned
-      apart, to be said, and nothing of its folder goes.
+      orphans (the media is genuinely gone) and returned for deletion.
 
     Deletion is therefore driven by filesystem truth, never by index membership
     alone — a present but non-dispatched media dir (MediaElch-managed,
@@ -970,7 +986,7 @@ def _discover_fs_orphan_trailers(
         min_size: Minimum trailer size forwarded to the scanner constructor.
 
     Returns:
-        A ``(orphan_trailers, index_gaps, left)`` tuple, all possibly empty: what is left may be the film.
+        What was found, each list possibly empty.
     """
     from personalscraper.indexer.scanner._modes._item_stage import _category_dirs_on_disk  # noqa: PLC0415
 
@@ -978,17 +994,25 @@ def _discover_fs_orphan_trailers(
     if live_dirs is None:
         # Index unavailable — do NOT purge or heal on FS alone (would flag everything).
         log.warning("trailers_purge_fs_skipped_index_unavailable")
-        return [], [], []
+        return _Found([], [], [], [])
 
-    orphans: list[Path] = []
-    gaps: list[_HealTarget] = []
-    left: list[Path] = []
+    found = _Found([], [], [], [])
 
-    def sort_out(media_dir: Path) -> None:
-        """Add the trailers of a folder without its media to what goes, or to what may be the film."""
-        going, doubtful = certain_trailers(_trailers_in_media_dir(media_dir), media_dir)
-        orphans.extend(going)
-        left.extend(doubtful)
+    def sort_out(media_dir: Path, gap: _HealTarget | None) -> None:
+        """Say what a folder the index does not know is; *gap*, how to index it, is ``None`` in the staging."""
+        try:
+            videos = read_videos(media_dir)
+        except OSError as exc:
+            log.warning("trailers_purge_folder_unread", path=str(media_dir), error=str(exc))
+            found.unread.append(media_dir)
+            return
+        if videos.medium or videos.film_beside:
+            if gap is not None:
+                found.gaps.append(gap)
+        elif videos.doubtful:
+            found.left.extend(sorted(videos.doubtful))
+        else:
+            found.orphans.extend(one for one in _trailers_in_media_dir(media_dir) if one in videos.clips)
 
     # 1. Storage disks — scanner-parity iteration (video category folders present)
     #    so each gap carries the correct (disk_cfg, category_id, kind) for healing.
@@ -1005,14 +1029,12 @@ def _discover_fs_orphan_trailers(
             try:
                 media_dirs = [m for m in category_dir.iterdir() if m.is_dir() and not m.name.startswith(".")]
             except OSError:
+                found.unread.append(category_dir)
                 continue
             for media_dir in media_dirs:
                 if _normalize_path(media_dir) in live_dirs:
                     continue  # indexed library item — its trailers are legitimate
-                if _media_dir_has_content(media_dir):
-                    gaps.append(_HealTarget(disk_cfg, category_id, kind, media_dir))
-                    continue  # present media, missing from index — heal, keep trailer
-                sort_out(media_dir)  # no media → true orphan
+                sort_out(media_dir, _HealTarget(disk_cfg, category_id, kind, media_dir))
 
     # 2. Staging root (disk=None only) — deletion by FS truth, no heal (not a disk). Its film and
     #    show directories alone: elsewhere a file named as a trailer is a person's.
@@ -1028,15 +1050,21 @@ def _discover_fs_orphan_trailers(
                 try:
                     media_dirs = [m for m in category.iterdir() if m.is_dir()]
                 except OSError:
+                    found.unread.append(category)
                     continue
                 for media_dir in media_dirs:
-                    if _normalize_path(media_dir) in live_dirs:
-                        continue
-                    if _media_dir_has_content(media_dir):
-                        continue  # staging media present — keep its trailer
-                    sort_out(media_dir)
+                    if _normalize_path(media_dir) not in live_dirs:
+                        sort_out(media_dir, None)
 
-    return orphans, gaps, left
+    return found
+
+
+def _medium_folder_of(trailer: Path) -> Path:
+    """The folder of the medium a trailer lies with: its own, or the one its ``Trailers/`` folder belongs to."""
+    if trailer.parent.name.casefold() != TV_TRAILER_SUBFOLDER.casefold():
+        return trailer.parent
+    above = trailer.parent.parent
+    return above.parent if SEASON_DIR_RE.match(above.name) else above
 
 
 # ---------------------------------------------------------------------------
@@ -1108,7 +1136,7 @@ def purge(
 
         # 1. FS truth (primary) — finds orphans regardless of ledger state, and
         #    surfaces present-but-unindexed media dirs as index gaps to re-index.
-        fs_orphans, index_gaps, left = _discover_fs_orphan_trailers(
+        fs_orphans, index_gaps, left, unread = _discover_fs_orphan_trailers(
             config,
             app_context,
             disk=disk,
@@ -1126,12 +1154,20 @@ def purge(
                 trailer_path_str = getattr(entry_state, "trailer_path", None)
                 if trailer_path_str:
                     trailer_p = Path(str(trailer_path_str))
-                    if trailer_p.exists() and _normalize_path(trailer_p) not in {_normalize_path(p) for p in left}:
-                        # A row says where a trailer was written, not what stands there today.
-                        going, doubtful = certain_trailers([trailer_p], Path(str(media_path_str)))
-                        left.extend(doubtful)
-                        for one in going:
-                            orphan_by_path.setdefault(_normalize_path(one), one)
+                    if trailer_p.exists() and _normalize_path(trailer_p) not in orphan_by_path:
+                        # A row says where a trailer was written, not what stands there today: its folder does.
+                        folder = _medium_folder_of(trailer_p)
+                        try:
+                            videos = read_videos(folder)
+                        except OSError:
+                            unread += [] if folder in unread else [folder]
+                            continue
+                        if videos.medium or videos.film_beside:
+                            continue
+                        if videos.doubtful:
+                            left += sorted(videos.doubtful.difference(left))
+                        elif trailer_p in videos.clips:
+                            orphan_by_path[_normalize_path(trailer_p)] = trailer_p
 
         orphan_trailer_paths = list(orphan_by_path.values())
 
@@ -1143,13 +1179,18 @@ def purge(
                 p for p in orphan_trailer_paths if any(str(p).startswith(str(dp)) for dp in disk_paths)
             ]
             left = [p for p in left if any(str(p).startswith(str(dp)) for dp in disk_paths)]
+            unread = [p for p in unread if any(str(p).startswith(str(dp)) for dp in disk_paths)]
 
         # Said before anything goes, on a trial and on a real purge alike (§8, rien en silence).
-        if left:
-            log.warning("trailers_purge_left", paths=[str(p) for p in left])
-            console.print("[yellow]" + t("cli_trailers.purge.left", left=len(left)) + "[/yellow]")
-            for doubtful_p in left:
-                console.print("  ? " + str(doubtful_p), soft_wrap=True, markup=False)
+        for kept, said in (
+            (left, t("cli_trailers.purge.left", left=len(left))),
+            (unread, t("cli_trailers.purge.unread", unread=len(unread))),
+        ):
+            if kept:
+                log.warning("trailers_purge_left", paths=[str(p) for p in kept], unread=kept is unread)
+                console.print("[yellow]" + said + "[/yellow]")
+                for one in kept:
+                    console.print("  ? " + str(one), soft_wrap=True, markup=False)
 
         if dry_run:
             console.print(

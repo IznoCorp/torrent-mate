@@ -1,6 +1,6 @@
 """Tests for the filesystem probe behind trailer-orphan classification.
 
-``_media_dir_has_content`` decides whether a media directory absent from the
+``read_videos`` says whether a media directory absent from the
 index still holds its media. Its answer routes the directory: holding media it
 becomes an index gap to heal and keeps its trailers; holding none, its trailers
 are true orphans. Its docstring promises a video "not inside a ``Trailers/``
@@ -16,8 +16,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
+from personalscraper.core.clips import read_videos
 from personalscraper.trailers.cli import _trailers_in_media_dir
-from personalscraper.trailers.purge_fs import _media_dir_has_content
+
+
+def _holds_media(media_dir: Path) -> bool:
+    """Whether a folder holds a film or an episode, as the purge reads it."""
+    return bool(read_videos(media_dir).medium)
 
 
 def _make_file(path: Path, size: int = 4096) -> None:
@@ -27,31 +34,31 @@ def _make_file(path: Path, size: int = 4096) -> None:
 
 
 class TestMediaDirHasContent:
-    """Tests for _media_dir_has_content() — media present, or trailers only."""
+    """Tests for what the purge reads of a folder — media present, or trailers only."""
 
     def test_a_legacy_trailer_folder_is_not_media(self, tmp_path: Path) -> None:
         """The defect: a show holding only its legacy trailer read as holding media."""
         show_dir = tmp_path / "Ahsoka (2023)"
         _make_file(show_dir / "trailers" / "Ahsoka - Saison 1 - trailer.mp4")
-        assert _media_dir_has_content(show_dir) is False
+        assert _holds_media(show_dir) is False
 
     def test_a_canonical_trailer_folder_is_not_media(self, tmp_path: Path) -> None:
         """The spelling the probe already skipped keeps behaving as it did."""
         show_dir = tmp_path / "Ahsoka (2023)"
         _make_file(show_dir / "Trailers" / "Ahsoka (2023).mp4")
-        assert _media_dir_has_content(show_dir) is False
+        assert _holds_media(show_dir) is False
 
     def test_an_episode_one_level_down_is_media(self, tmp_path: Path) -> None:
         """The TV layout the probe exists for still answers True."""
         show_dir = tmp_path / "Ahsoka (2023)"
         _make_file(show_dir / "Saison 01" / "Ahsoka - S01E01.mkv")
-        assert _media_dir_has_content(show_dir) is True
+        assert _holds_media(show_dir) is True
 
     def test_a_flat_movie_video_is_media(self, tmp_path: Path) -> None:
         """The movie layout still answers True."""
         movie_dir = tmp_path / "Fight Club (1999)"
         _make_file(movie_dir / "Fight Club (1999).mkv")
-        assert _media_dir_has_content(movie_dir) is True
+        assert _holds_media(movie_dir) is True
 
     def test_a_show_with_both_a_trailer_folder_and_episodes_is_media(self, tmp_path: Path) -> None:
         """A characterization hold, green before and after — NOT a proof of the fix.
@@ -64,11 +71,12 @@ class TestMediaDirHasContent:
         show_dir = tmp_path / "Ahsoka (2023)"
         _make_file(show_dir / "trailers" / "Ahsoka - Saison 1 - trailer.mp4")
         _make_file(show_dir / "Saison 01" / "Ahsoka - S01E01.mkv")
-        assert _media_dir_has_content(show_dir) is True
+        assert _holds_media(show_dir) is True
 
-    def test_an_absent_directory_is_not_media(self, tmp_path: Path) -> None:
-        """An unmounted or moved dir answers False rather than raising."""
-        assert _media_dir_has_content(tmp_path / "nothing here") is False
+    def test_a_directory_that_cannot_be_read_is_never_said_empty(self, tmp_path: Path) -> None:
+        """An unmounted or moved folder raises: what it holds is unknown."""
+        with pytest.raises(OSError):
+            read_videos(tmp_path / "nothing here")
 
 
 def test_the_film_is_never_listed_among_its_own_trailers(tmp_path: Path) -> None:

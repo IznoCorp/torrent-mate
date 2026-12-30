@@ -261,7 +261,7 @@ class TestPurgeOrphanDetection:
         from personalscraper.trailers.state import TrailerState, TrailerStatus
 
         # Trailer file present, but media dir does not exist → orphan candidate.
-        orphan_trailer = tmp_path / "Trailers" / "orphan-trailer.mp4"
+        orphan_trailer = tmp_path / "Gone (1990)" / "Trailers" / "orphan-trailer.mp4"
         orphan_trailer.parent.mkdir(parents=True)
         orphan_trailer.write_bytes(b"x" * 200000)
 
@@ -317,10 +317,12 @@ class TestPurgeDiskFilter:
         disk2_dir.mkdir()
 
         # Orphan trailer ON Disk1.
-        orphan_d1 = disk1_dir / "missing1-trailer.mp4"
+        orphan_d1 = disk1_dir / "One (1990)" / "One (1990)-trailer.mp4"
+        orphan_d1.parent.mkdir()
         orphan_d1.write_bytes(b"x" * 200000)
         # Orphan trailer ON Disk2.
-        orphan_d2 = disk2_dir / "missing2-trailer.mp4"
+        orphan_d2 = disk2_dir / "Two (1990)" / "Two (1990)-trailer.mp4"
+        orphan_d2.parent.mkdir()
         orphan_d2.write_bytes(b"x" * 200000)
 
         cfg = _fake_config(tmp_path)
@@ -370,7 +372,8 @@ class TestPurgeRealDeletion:
         """
         from personalscraper.trailers.state import TrailerState, TrailerStatus
 
-        orphan = tmp_path / "missing-trailer.mp4"
+        orphan = tmp_path / "Gone (1990)" / "Gone (1990)-trailer.mp4"
+        orphan.parent.mkdir()
         orphan.write_bytes(b"x" * 200000)
 
         entry = TrailerState(
@@ -400,7 +403,8 @@ class TestPurgeRealDeletion:
         """
         from personalscraper.trailers.state import TrailerState, TrailerStatus
 
-        orphan = tmp_path / "missing-trailer.mp4"
+        orphan = tmp_path / "Gone (1990)" / "Gone (1990)-trailer.mp4"
+        orphan.parent.mkdir()
         orphan.write_bytes(b"x" * 200000)
 
         entry = TrailerState(

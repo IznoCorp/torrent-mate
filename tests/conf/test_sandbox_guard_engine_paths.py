@@ -436,7 +436,7 @@ def test_trailers_purge_refuses_a_trailer_outside_preprod(
         with (
             patch(_PATCH_LOAD_CONFIG, return_value=cfg),
             patch("personalscraper.trailers.cli.TrailerStateStore") as store,
-            patch("personalscraper.trailers.cli._discover_fs_orphan_trailers", return_value=([trailer], [])),
+            patch("personalscraper.trailers.cli._discover_fs_orphan_trailers", return_value=([trailer], [], [], [])),
             patch("personalscraper.trailers.cli._disk_paths_for", return_value=[]),
             patch("personalscraper.trailers.cli._heal_index_gaps", return_value=0),
         ):

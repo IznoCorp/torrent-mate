@@ -28,6 +28,7 @@
     "would_reindex": "Would re-index {{gaps}} present media dir(s) missing from the index.",
     "would_wipe_state": "Would also wipe orphan state entries (--include-state).",
     "left": "{{left}} video(s) left: may be the film.",
+    "unread": "{{unread}} folder(s) not read: nothing of them goes.",
     "purged": "Purged {{deleted}} orphan trailer(s).",
     "reindexed": "Re-indexed {{healed}} present media dir(s) that were missing from the index.",
     "locked": "Another trailers process is running; try again later.",

@@ -522,11 +522,16 @@ class TestCleanOrphans:
         from personalscraper.core.media_types import SAMPLE_MAX_BYTES
         from personalscraper.maintenance import disk_cleaner as _dc
 
-        at = write_placeholder_media(tmp_path / "sample.mkv", SAMPLE_MAX_BYTES)
-        under = write_placeholder_media(tmp_path / "movie-sample.mkv", SAMPLE_MAX_BYTES - 1)
+        at, under = tmp_path / "At (2020)", tmp_path / "Under (2020)"
+        for folder, name, size in (
+            (at, "At-sample.mkv", SAMPLE_MAX_BYTES),
+            (under, "Under-sample.mkv", SAMPLE_MAX_BYTES - 1),
+        ):
+            folder.mkdir()
+            write_placeholder_media(folder / name, size)
 
-        assert _dc._is_residue(at, tmp_path) is False
-        assert _dc._is_residue(under, tmp_path) is True
+        assert _dc._has_main_video(at) is True
+        assert _dc._has_main_video(under) is False
 
     def test_a_video_named_as_residue_whose_size_cannot_be_read_keeps_its_folder(
         self, tmp_path: Path, monkeypatch
