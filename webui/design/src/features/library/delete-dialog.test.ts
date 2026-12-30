@@ -194,10 +194,10 @@ describe("the library's delete flow", () => {
 
     it("is left by the account alone, and says who stays", async () => {
       followed = ["Silo"];
-      sharing = { Silo: { others: "Laura", mine: true } };
+      sharing = { Silo: { others: "Léa", mine: true } };
       await openDeleteDialog(rows("Silo"));
       expect(acts().map((action) => action.text)).toEqual([say("deleteAndLeave"), say("deleteAndKeep")]);
-      expect(wordsOf(opened[0]).join(" ")).toContain(say("followedByOthers", { title: "Silo", names: "Laura" }));
+      expect(wordsOf(opened[0]).join(" ")).toContain(say("followedByOthers", { title: "Silo", names: "Léa" }));
       await acts()[0].run?.();
       expect(stopped).toEqual(["Silo"]);
       expect(said.at(-1)).toContain(say("followLeft"));
@@ -205,14 +205,14 @@ describe("the library's delete flow", () => {
 
     it("is not the account's to stop where it does not follow it", async () => {
       followed = ["Silo"];
-      sharing = { Silo: { others: "Laura", mine: false } };
+      sharing = { Silo: { others: "Léa", mine: false } };
       await openDeleteDialog(rows("Silo"));
       expect(acts().map((action) => action.text)).toEqual([say("deleteAndKeep")]);
     });
 
     it("does not take the act away from what the account follows alone", async () => {
       followed = ["Silo", "Furious", "Lucky"];
-      sharing = { Silo: { others: "Laura", mine: true }, Lucky: { others: "Laura", mine: false } };
+      sharing = { Silo: { others: "Léa", mine: true }, Lucky: { others: "Léa", mine: false } };
       await openDeleteDialog(rows("Silo", "Furious", "Lucky"));
       expect(acts()[0].text).toBe(say("deleteAndLeave"));
       await acts()[0].run?.();
@@ -223,7 +223,7 @@ describe("the library's delete flow", () => {
     it("is said kept by nothing where it ends for everybody with its film", async () => {
       followed = ["Heat"];
       brought = ["Heat"];
-      sharing = { Heat: { others: "Laura", mine: true } };
+      sharing = { Heat: { others: "Léa", mine: true } };
       await openDeleteDialog(rows("Heat (1995)"));
       expect(acts().map((action) => action.text)).toEqual([say("deleteAndStop")]);
       await acts()[0].run?.();

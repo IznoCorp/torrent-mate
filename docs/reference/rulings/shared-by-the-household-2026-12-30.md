@@ -1,8 +1,8 @@
 # What the household shares: one follow for several, one treatment for all (2026-12-30)
 
 - **2026-12-30, 22:00 Paris**, verbatim: « Un suivi devrait pouvoir être suivi par plusieurs personnes, même si une série
-  est déjà en suivi. Par exemple, là, The Beer est suivi par Laura. Moi, je devrais pouvoir la suivre, parce que comme ça,
-  si Laura, elle décide de la mettre en pause, mais que moi, je l'ai pas mis en pause, alors du coup, ça continue. Tant
+  est déjà en suivi. Par exemple, là, The Beer est suivi par [un autre compte du foyer]. Moi, je devrais pouvoir la suivre, parce que comme ça,
+  si [cette personne], elle décide de la mettre en pause, mais que moi, je l'ai pas mis en pause, alors du coup, ça continue. Tant
   que tout le monde l'a pas mis, tous ceux qui la suivent n'ont pas mis en pause. »
 - **2026-12-30, 22:17 Paris**, verbatim: « comment c'est possible que un utilisateur membre de la famille puisse voir des
   choses que l'admin ne voit pas. »

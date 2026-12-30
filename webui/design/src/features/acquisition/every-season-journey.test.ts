@@ -236,7 +236,7 @@ describe("a season's own journey", () => {
 // SETTLED FOR EVERYBODY, AND STILL READ (operator, 2026-12-30): a closed journey somebody marked seen left every list.
 describe("a closed journey marked seen", () => {
   const settled = card(2, null, { closure: { reason: "superseded", winner: "Show.S02.1080p", at: 1, seenAt: 1767128340,
-    seenBy: { id: "b", name: "Laura" } } });
+    seenBy: { id: "b", name: "Léa" } } });
   const cache = () => cacheOf({ inFlight: [card(1)], closed: [settled] });
 
   it("is read from its show, after those under way", () => {
@@ -246,7 +246,7 @@ describe("a closed journey marked seen", () => {
   });
 
   it("says who settled it, and runs nothing again", () => {
-    expect(notesOf("ladder", "wanted-2-all", cache())).toContainEqual(expect.stringMatching(/^Vu par Laura, le /));
+    expect(notesOf("ladder", "wanted-2-all", cache())).toContainEqual(expect.stringMatching(/^Vu par Léa, le /));
     const verbs = actsOf("ladder", "wanted-2-all", cache()).flatMap((act) => Object.keys(act.target ?? {}));
     expect(verbs).not.toContain("journey-requeue");
     expect(verbs).not.toContain("journey-rescrape");
@@ -259,22 +259,22 @@ describe("a closed journey marked seen", () => {
 });
 
 describe("the panel of a show others follow", () => {
-  const LAURA = { id: "b", name: "Laura" };
+  const LEA = { id: "b", name: "Léa" };
 
   it("offers to follow it too, and nothing to leave", () => {
-    const cache = cacheOf({ inFlight: FOUR }, { requesters: [LAURA], keptGoingBy: [LAURA] });
+    const cache = cacheOf({ inFlight: FOUR }, { requesters: [LEA], keptGoingBy: [LEA] });
     const acts = actsOf("follow", FOLLOW, cache);
     expect(acts.filter((act) => act.target?.follow !== undefined).map((act) => act.text)).toEqual(["Suivre aussi"]);
-    expect(notesOf("follow", FOLLOW, cache)).toContainEqual(expect.stringMatching(/^Suivi par Laura\. /));
+    expect(notesOf("follow", FOLLOW, cache)).toContainEqual(expect.stringMatching(/^Suivi par Léa\. /));
     expect(acts.some((act) => act.target?.remove !== undefined || act.target?.["pause-own"] !== undefined)).toBe(false);
   });
 
   it("offers one's own pause before everybody's, and leaving for oneself, once followed together", () => {
     const acts = actsOf("follow", FOLLOW, cacheOf({ inFlight: FOUR },
-      { requesters: [LAURA, { id: "a", name: "camille" }], keptGoingBy: [LAURA], ownPaused: false, paused: false }));
+      { requesters: [LEA, { id: "a", name: "camille" }], keptGoingBy: [LEA], ownPaused: false, paused: false }));
     const pauses = acts.filter((act) => act.target?.pause !== undefined || act.target?.["pause-own"] !== undefined);
     expect(pauses.map((act) => [act.text, act.detail])).toEqual([
-      ["Mettre en pause pour moi", "Laura la suit encore\u00a0: les recherches continuent."], ["Mettre en pause pour tous", undefined]]);
-    expect(acts.find((act) => act.target?.remove !== undefined)).toMatchObject({ text: "Ne plus suivre", detail: "Laura la suit encore." });
+      ["Mettre en pause pour moi", "Léa la suit encore\u00a0: les recherches continuent."], ["Mettre en pause pour tous", undefined]]);
+    expect(acts.find((act) => act.target?.remove !== undefined)).toMatchObject({ text: "Ne plus suivre", detail: "Léa la suit encore." });
   });
 });

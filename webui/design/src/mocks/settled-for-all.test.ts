@@ -16,7 +16,7 @@ type Method = "GET" | "POST" | "PUT" | "DELETE";
 /** The seeded accounts: the owner, who pilots everything; Léa of the household; Jules, who only reads theirs here. */
 type Who = { id: string; name: string };
 const ADMIN: Who = { id: "camille", name: "camille" };
-const LAURA: Who = { id: "household-member", name: "Léa" };
+const LEA: Who = { id: "household-member", name: "Léa" };
 const READER: Who = { id: "local-account", name: "Jules" };
 const SEES_OTHERS: Right[] = ["acquisition.request", "acquisition.follow", "acquisition.todo.view", "acquisition.pilot.own",
   "acquisition.pause.own", "acquisition.see.others"];
@@ -41,18 +41,18 @@ describe("a closed journey marked seen", () => {
   const closedIn = (as: Who, list: string) => queueOf(as)[list].filter((card: any) => card.title === FILM.title);
 
   beforeEach(() => {
-    call(LAURA, "POST", "/acquisition/followed", FILM);
+    call(LEA, "POST", "/acquisition/followed", FILM);
     mockState().blocked = [{ title: FILM.title, kind: "movie", ids: { tmdb: 990001 }, season: null, episode: null,
       closure: { reason: "torrent_removed", at: 1, winner: null } } as never, ...mockState().blocked];
   });
 
-  it.each([["the Admin settles hers", ADMIN], ["she settles her own", LAURA]])("is settled for both when %s", (_name, actor) => {
+  it.each([["the Admin settles hers", ADMIN], ["she settles her own", LEA]])("is settled for both when %s", (_name, actor) => {
     const [card] = closedIn(actor, "blocked");
     expect(call(actor, "POST", `/acquisition/journeys/${card.journeyId}/closure/seen`).status).toBe(200);
     // A SECOND TAP, by the other: done, and the first stays who marked it.
-    const other = actor === ADMIN ? LAURA : ADMIN;
+    const other = actor === ADMIN ? LEA : ADMIN;
     expect(call(other, "POST", `/acquisition/journeys/${card.journeyId}/closure/seen`).status).toBe(200);
-    for (const reader of [ADMIN, LAURA]) {
+    for (const reader of [ADMIN, LEA]) {
       expect(closedIn(reader, "blocked")).toEqual([]);
       expect(closedIn(reader, "closed")[0].closure.seenBy).toEqual({ id: actor.id, name: actor.name });
     }
@@ -61,11 +61,11 @@ describe("a closed journey marked seen", () => {
   it("is refused to an account that only reads it", () => {
     const [card] = closedIn(ADMIN, "blocked");
     expect(call(READER, "POST", `/acquisition/journeys/${card.journeyId}/closure/seen`).status).toBe(403);
-    expect(closedIn(LAURA, "blocked")).toHaveLength(1);
+    expect(closedIn(LEA, "blocked")).toHaveLength(1);
   });
 });
 
-describe.each([["the Admin joins hers", LAURA, ADMIN], ["she joins his", ADMIN, LAURA]])("one follow, when %s", (_name, first, second) => {
+describe.each([["the Admin joins hers", LEA, ADMIN], ["she joins his", ADMIN, LEA]])("one follow, when %s", (_name, first, second) => {
   const read = (as: Who) => call(as, "GET", "/acquisition/followed").payload.find((one: any) => one.title === FILM.title);
   const pause = (as: Who, paused: boolean) => call(as, "PUT", `${FOLLOW}/pause`, { paused }).payload;
 

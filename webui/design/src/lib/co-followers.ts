@@ -25,7 +25,7 @@ export function requesterName(one: { name: string; removed?: boolean }): string 
 }
 
 /**
- * Several accounts in one phrase: « Laura et Tom ». // french-ok: an example of the output
+ * Several accounts in one phrase: « Léa et Tom ». // french-ok: an example of the output
  *
  * @param people The accounts.
  * @returns Their names.
