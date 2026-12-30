@@ -24,8 +24,8 @@ from personalscraper.core.media_types import (
     is_sample_path,
 )
 from personalscraper.core.path_forms import fold_text
-from personalscraper.core.video_length import played_minutes, video_minutes
-from personalscraper.core.whole_work import doubt_of
+from personalscraper.core.video_length import outlasted_short_of, played_minutes, video_minutes
+from personalscraper.core.whole_work import Doubt, doubt_of
 from personalscraper.indexer.destructive_journal import OP_DELETE, OP_OVERWRITE
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import (
@@ -166,6 +166,20 @@ def _join(current: Path, target: Path, joins: JoinsStaged, result: ScrapeResult)
     return True
 
 
+def _doubt_beside(item: Path, dest: Path) -> Doubt | None:
+    """Why a video does not take the place of the one of its name.
+
+    Args:
+        item: The one that arrives.
+        dest: The one that is there.
+
+    Returns:
+        The doubt; ``None`` when it may.
+    """
+    doubt = doubt_of(played_minutes(item), video_minutes(dest))
+    return Doubt.ARRIVAL_UNREAD if doubt is None and outlasted_short_of(item, dest) else doubt
+
+
 def _merge_dirs(source: Path, target: Path) -> tuple[int, int]:
     """Merge contents of source directory into target, then remove source.
 
@@ -228,7 +242,7 @@ def _merge_dirs(source: Path, target: Path) -> tuple[int, int]:
             elif (
                 dest.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
                 and dest.exists()
-                and (doubt := doubt_of(played_minutes(item), video_minutes(dest))) is not None
+                and (doubt := _doubt_beside(item, dest)) is not None
             ):
                 failed += 1
                 log.warning("merge_video_not_whole", item=item.name, dest=str(dest), doubt=doubt.value)

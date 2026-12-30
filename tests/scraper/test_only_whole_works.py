@@ -332,6 +332,20 @@ def test_a_repair_replaces_a_placed_episode_by_a_whole_one_alone(
     assert _media(show) == kept
 
 
+@pytest.mark.parametrize(("placed", "replaced"), [(52, False), (51, True)])
+def test_a_repair_keeps_the_placed_episode_whose_pictures_go_further(
+    tmp_path: Path, placed: int, replaced: bool
+) -> None:
+    """The one at the root is as long, by its sound alone."""
+    show = _put(tmp_path / "Show (2020)", {"Saison 01/S01E01 - Pilot.mkv": video(placed, "placed")})
+    _put(show, {"Show.S01E01.1080p.mkv": video(53, "root", stops_at=51)})
+
+    _make_validator()._repair_season_dir(show, [])
+
+    kept = video(53, "root", stops_at=51) if replaced else video(placed, "placed")
+    assert _media(show)["Saison 01/S01E01 - Pilot.mkv"] == kept
+
+
 def test_a_repair_never_puts_a_whole_episode_in_the_place_of_one_part(tmp_path: Path) -> None:
     """The whole one took the name of part 1, and made a pair with part 2 that then replaced the library's copy."""
     files = {f"Saison 01/S01E01 - Pilot - pt{n}.mkv": video(26, str(n)) for n in (1, 2)}
@@ -407,10 +421,11 @@ def test_a_repair_places_the_parts_and_leaves_the_bonus(tmp_path: Path) -> None:
     assert [one.code for one in reasons] == [StepReasonCode.SCRAPE_PIECE_HELD]
 
 
-def test_two_staged_folders_joined_never_replace_a_whole_video_by_a_cut_one(tmp_path: Path) -> None:
-    """The same release arrived twice, the second one cut off: the names are the same, the first stays."""
+@pytest.mark.parametrize("stops_at", [12, 117])
+def test_two_staged_folders_joined_never_replace_a_whole_video_by_a_cut_one(tmp_path: Path, stops_at: int) -> None:
+    """The same release arrived twice, the second one cut off, or showing less: the first one stays."""
     source, target = tmp_path / "source", tmp_path / "target"
-    _put(source, {"Film.2019.mkv": video(119, "cut", stops_at=12), "Other.mkv": video(90, "other")})
+    _put(source, {"Film.2019.mkv": video(119, "cut", stops_at=stops_at), "Other.mkv": video(90, "other")})
     _put(target, {"Film.2019.mkv": video(119, "whole")})
 
     assert _merge_dirs(source, target) == (1, 1)

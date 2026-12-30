@@ -258,7 +258,10 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   file about to replace another is also read near the end it announces: one that stops before is not whole. The
   length announced is that of its LONGEST track, and a dubbing may carry credits of its own past the last picture: when
   no byte is missing (the size the container says) and the pictures reach the end the file gives THEM, it is whole, by
-  up to 120 seconds and 0.06 of the length, or 300 seconds and 0.11 when one sound of several ends with the pictures.
+  up to 120 seconds and 0.06 of the length where sounds go on, 300 seconds and 0.11 when one sound of several ends with
+  the pictures, 90 seconds and 0.06 where subtitles alone do. A file that does not say its size, or where its tracks end,
+  is held to that last rule by what lies at its end. An arrival whose sound or subtitles go on for more than ten seconds
+  has its pictures compared too: it replaces no copy whose own go ten seconds further.
   Beyond that nothing says whether the end of the pictures was ever there (`Damage.OUTLASTED`): nothing is replaced, and
   an arrival asks a person, in words that do not say « cut ». A length
   nothing could read (no ffprobe, a slow disk) is a doubt, not a fact: nothing is replaced, unless the runtime judges the

@@ -13,6 +13,9 @@ where it takes the place of several. One bad file holds the show. A file that de
 too short for the singles it names, or cut, goes beside them (:mod:`personalscraper.dispatch.doubles`). A part takes
 the place of the same part alone.
 
+WHERE THE SOUND OR THE SUBTITLES OF AN ARRIVAL GO ON after its pictures, the pictures are compared too: nothing in the
+file proves they are all there, a held copy whose own go further says that they may not be.
+
 It is part of each family's guard, so the supervised journeys, the hand commands and the relaunch all pass through it,
 the dry run included, and a journey asks it again under the folder's lock.
 """
@@ -29,7 +32,10 @@ from personalscraper.core.video_length import (
     Damage,
     damage_of_arrival,
     empty_part,
+    outlasted,
+    pictures_minutes,
     played_minutes,
+    shows_less,
     video_minutes,
 )
 from personalscraper.core.whole_work import Doubt, doubt_of, is_named_part, part_suffix, same_parts
@@ -108,9 +114,10 @@ def _veto(staged: Path, doubt: Doubt, arriving: Path, held: Path, new: float | N
     if doubt is not Doubt.SHORTER or not new or not old:
         # Our failure to read is worth another try; an arrival that is cut is not.
         cause = "held" if new else "arrival" if new == 0 else "arrival_unmeasured"
-        if cause == "arrival" and damage_of_arrival(arriving) is Damage.OUTLASTED:
+        shown = doubt is Doubt.ARRIVAL_UNREAD and bool(new)  # it reads whole, and shows less than the copy held
+        if shown or (cause == "arrival" and damage_of_arrival(arriving) is Damage.OUTLASTED):
             cause = "arrival_outlasted"
-        unread = held if new else arriving
+        unread = held if new and not shown else arriving
         return GuardVeto(
             f"Not filed: {unread.name} cannot be read to its end, nothing is replaced ({cause})",
             StepReason(
@@ -167,6 +174,9 @@ def shorter_replace(staging_dir: Path, target_dir: Path) -> GuardVeto | None:
         return None  # nothing to compare
     new, old, runtime = _together(arriving, played_minutes), _together(held, video_minutes), film_runtime(staging_dir)
     doubt = Doubt.SHORTER if _part_of_another(arriving, held) else doubt_of(new, old, runtime, parts=len(arriving) > 1)
+    if doubt is None and any(map(outlasted, arriving)):
+        less = shows_less(_together(arriving, pictures_minutes), _together(held, pictures_minutes))
+        doubt = Doubt.ARRIVAL_UNREAD if less else None
     return _veto(staging_dir, doubt, arriving[0], held[0], new, old or runtime) if doubt else None
 
 
@@ -306,6 +316,9 @@ def shorter_merge(staging_dir: Path, target_dir: Path) -> GuardVeto | None:
         doubt = (
             Doubt.SHORTER if _part_of_another(new.files, held) else doubt_of(length, expected, parts=len(new.files) > 1)
         )
+        if doubt is None and any(map(outlasted, new.files)):
+            there = _expected(new.episodes, [(old, _together(old.files, pictures_minutes)) for old in rivals])
+            doubt = Doubt.ARRIVAL_UNREAD if shows_less(_together(new.files, pictures_minutes), there) else None
         if doubt is not None:
             return _veto(staging_dir, doubt, first, held[0], length, expected)
     return None

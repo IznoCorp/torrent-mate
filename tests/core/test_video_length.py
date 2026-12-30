@@ -13,6 +13,7 @@ from personalscraper.core.video_length import (
     damage_of,
     damage_of_arrival,
     empty_part,
+    outlasted_short_of,
     played_minutes,
     video_minutes,
 )
@@ -123,7 +124,7 @@ def _sounded(film: Path, name: str, pictures: float, *sounds: float) -> Path:
 
 @pytest.mark.parametrize("name", ["dubbed.mkv", "dubbed.mp4"])
 def test_the_credits_of_a_dubbing_past_the_last_picture_cut_no_film(film: Path, name: str) -> None:
-    """Ten whole videos of the library were called cut: the length announced is that of the longest sound."""
+    """Nine whole videos of the library were called cut: the length announced is that of the longest sound."""
     made = _sounded(film, name, 110, 120, 110)
 
     assert (damage_of_arrival(made), damage_of(made, thorough=True)) == (None, None)
@@ -166,16 +167,66 @@ def test_pictures_that_stop_before_their_own_end_are_cut(
     assert damage_of(made) is Damage.CUT
 
 
+@pytest.mark.parametrize("hidden", ["tags", "size"])
+def test_a_file_that_does_not_say_its_tracks_or_its_size_is_not_cut_for_it(
+    film: Path, monkeypatch: pytest.MonkeyPatch, hidden: str
+) -> None:
+    """A whole Matroska written by another tool, its last subtitle seven seconds past the pictures, was « cut »."""
+    whole, half = _subtitled(film, 120, "00:02:07,000"), film.with_name("half.mkv")
+    if hidden == "tags":
+        monkeypatch.setattr("personalscraper.core.video_length._track_ends", lambda _video: {})
+    else:
+        monkeypatch.setattr("personalscraper.core.video_length._lacks_bytes", lambda _video: None)
+    whole.rename(half)
+
+    assert (damage_of(half), played_minutes(half)) == (None, video_minutes(half))
+    assert damage_of(_subtitled(film, 60, "00:02:00,000")) is Damage.OUTLASTED
+
+
+def test_a_video_whose_sound_goes_on_shows_less_than_a_copy_whose_pictures_go_further(film: Path) -> None:
+    """Its tracks are those of a whole one; the other copy's pictures say what they may lack."""
+    dubbed = _sounded(film, "dubbed.mkv", 106, 112, 106)
+    longer, same = _sounded(film, "longer.mkv", 120, 120), _sounded(film, "same.mkv", 107, 107)
+    short = _sounded(film, "edition.mkv", 90, 90)
+
+    assert damage_of(dubbed) is None
+    assert (outlasted_short_of(dubbed, longer), outlasted_short_of(dubbed, same)) == (False, False)
+    dubbed = _sounded(film, "credits.mkv", 106, 118, 106)
+    assert (outlasted_short_of(dubbed, longer), outlasted_short_of(dubbed, same)) == (True, False)
+    assert outlasted_short_of(short, longer) is False
+
+
+def test_a_file_is_gone_through_once_while_it_is_not_written_again(film: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The check before the filing asks again what the check on arrival read, minutes for a heavy film."""
+    asked, run = [], subprocess.run
+    monkeypatch.setattr(
+        "personalscraper.core.video_length.subprocess.run",
+        lambda command, **how: ("-count_packets" in command and asked.append(1)) or run(command, **how),
+    )
+    moved = film.with_name("moved.mkv")
+    assert damage_of_arrival(film, through=True) is None
+    film.rename(moved)
+    assert damage_of_arrival(moved, through=True) is None
+    assert len(asked) == 1
+
+    moved.write_bytes(moved.read_bytes())
+    damage_of_arrival(moved, through=True)
+    assert len(asked) == 2
+
+
 @pytest.mark.parametrize(
     ("last", "seconds", "tracks", "whole"),
     [
         # The figures read on the library's own files.
         (2118, 2230, {"audio": [2230, 2230], "subtitle": [2096]}, True),
-        (3295, 3557, {"audio": [3295, 3296], "subtitle": [3536, 3157]}, True),
+        (3295, 3557, {"audio": [3295, 3296], "subtitle": [3536, 3157]}, False),
         (1235, 1371, {"audio": [1371, 1236], "subtitle": [1347]}, True),
         (1311, 1574, {"audio": [1574]}, False),
-        # One subtitle alone goes on: a film cut, given its subtitles again.
+        # Subtitles alone go on: a film cut, given its subtitles again. None of them widens the bounds.
         (3295, 3557, {"audio": [3295], "subtitle": [3557]}, False),
+        (3295, 3557, {"audio": [3295], "subtitle": [3200, 3557]}, False),
+        (7100, 7200, {"audio": [7100, 7100], "subtitle": [7098, 7200]}, False),
+        (7115, 7200, {"audio": [7115], "subtitle": [7200]}, True),
         # The share alone would let the last minutes of a two-hour film be missing.
         (6800, 7200, {"audio": [7200, 6800]}, False),
         (7000, 7200, {"audio": [7200]}, False),

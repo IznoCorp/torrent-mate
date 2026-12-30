@@ -644,6 +644,21 @@ def test_a_few_seconds_or_a_picture_that_stops_long_before_the_sound_wait_for_a_
     assert (show / _ONE).exists() and list(disk.rglob("*.mkv")) == []
 
 
+def test_an_arrival_whose_reader_loses_its_way_waits_for_a_person(
+    config: Config, disk: Path, store: AppStore, lobe: SimpleNamespace, run: Run, whole: bytes
+) -> None:
+    """Its length, its end and its weight are right: it was filed."""
+    middle = len(whole) // 2
+    broken = whole[:middle] + bytes(3000) + whole[middle + 3000 :]
+    show = _show(config, broken)
+    store.tunnels.save(_journey("a", _RELEASE, show))
+
+    assert run("a", lobe) is TunnelRunOutcome.BLOCKED
+
+    _question(_read(store, "a"))
+    assert (show / _ONE).read_bytes() == broken and list(disk.rglob("*.mkv")) == []
+
+
 def test_a_special_of_a_few_seconds_is_no_broken_video(tmp_path: Path) -> None:
     """A jingle is one: nothing is asked of it."""
     made = tmp_path / "S00E01.mkv"

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from personalscraper.core.media_types import SUBTITLE_EXTENSIONS
-from personalscraper.core.video_length import played_minutes, video_minutes
+from personalscraper.core.video_length import outlasted_short_of, played_minutes, video_minutes
 from personalscraper.core.whole_work import (
     WHOLE_EPISODE,
     WHOLE_FILM,
@@ -331,6 +331,8 @@ def whole_copies(copies: Sequence[Path], filed: Path | None = None) -> tuple[lis
             minutes, share = played_minutes(one), len(its) / max(1, len(_covered(other)))
             held = video_minutes(other)
             doubt = doubt_of(minutes, held and held * (share or 1))
+            if doubt is None and outlasted_short_of(one, other, share or 1):
+                doubt = Doubt.ARRIVAL_UNREAD
             if doubt is not None:
                 piece = Piece.SHORT if doubt is Doubt.SHORTER else Piece.UNREAD
                 reason = piece_reason(None, one, piece, minutes, held)

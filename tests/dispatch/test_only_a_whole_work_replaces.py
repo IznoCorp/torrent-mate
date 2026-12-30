@@ -376,6 +376,27 @@ def test_a_picture_that_stops_long_before_the_sound_replaces_nothing_and_is_not_
     assert (library / "1917.mkv").read_bytes() == held["1917.mkv"]
 
 
+@pytest.mark.parametrize(("held", "filed"), [(119, False), (117, True)])
+@pytest.mark.parametrize("show", [False, True])
+def test_a_video_whose_sound_goes_on_replaces_no_copy_whose_pictures_go_further(
+    config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, show: bool, held: int, filed: bool
+) -> None:
+    """Within every bound of a whole file: only the copy held can say that pictures are missing."""
+    _runtime(monkeypatch, 119)
+    category, name, below = (CID.TV_SHOWS, _SHOW, _ONE) if show else (CID.MOVIES, _FILM, "1917.mkv")
+    library = _on_disk(config, disk, category, name, {below: video(held, "held")})
+    arriving = video(119, "its sound goes on", stops_at=117)
+    staged = _folder(tmp_path / "staging", name, {**({"tvshow.nfo": b"<tvshow/>"} if show else {}), below: arriving})
+
+    result = _dispatch(config, staged, category, None)
+
+    assert (library / below).read_bytes() == (arriving if filed else video(held, "held"))
+    if not filed:
+        reason = result.step_reason
+        assert reason is not None and reason.code is StepReasonCode.DISPATCH_LENGTH_UNREAD
+        assert (reason.params["cause"], reason.params["file"]) == ("arrival_outlasted", Path(below).name)
+
+
 def test_what_a_filing_would_replace_is_told_before_it(config: Config, disk: Path, tmp_path: Path) -> None:
     """The film the library holds, the episode it holds; nothing for a new one, and nothing moves."""
     _on_disk(config, disk, CID.MOVIES, _FILM, {"1917.mkv": video(119, "film")})
