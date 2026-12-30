@@ -71,12 +71,13 @@ LOCKED: Final = _archive(
 )
 
 
-def rar3(files: list[tuple[str, bytes]], *, end: bool = True) -> bytes:
+def rar3(files: list[tuple[str, bytes]], *, end: bool = True, older: str = "") -> bytes:
     """Build an archive of RAR 3, its files stored; ``rar`` 7 makes none.
 
     Args:
         files: What it holds, in order.
         end: Whether it ends with an end block, which RAR 2 and some packers leave out.
+        older: The file of it marked as an older version, which the reader does not list.
 
     Returns:
         Its bytes.
@@ -92,7 +93,7 @@ def rar3(files: list[tuple[str, bytes]], *, end: bool = True) -> bytes:
         facts = struct.pack(
             "<LLBLLBBHL", len(content), len(content), 3, zlib.crc32(content), 0, 29, 0x30, len(name), 0o100644
         )
-        made += block(0x74, 0x8000, facts + name.encode(), content)
+        made += block(0x74, 0x8800 if name == older else 0x8000, facts + name.encode(), content)
     return made + (block(0x7B, 0x4000) if end else b"")
 
 
@@ -108,3 +109,50 @@ def damaged_at(archive: bytes, name: str) -> bytes:
     """
     at = archive.index(name.encode())
     return archive[:at] + b"X" + archive[at + 1 :]
+
+
+def rar5(
+    files: list[tuple[str, bytes]],
+    *,
+    unknown: str = "",
+    unproved: str = "",
+    unsized: str = "",
+    volume: int = 0,
+    goes_on: bool = False,
+) -> bytes:
+    """Build an archive of RAR 5, its files stored, with what ``rar`` does not make on demand.
+
+    Args:
+        files: What it holds, in order.
+        unknown: The file of it whose block is of a kind the reader does not know.
+        unproved: The file of it packed with no checksum.
+        unsized: The file of it whose size is said unknown.
+        volume: Its number in a set, from 0.
+        goes_on: Whether its end announces another volume.
+
+    Returns:
+        Its bytes.
+    """
+
+    def number(value: int) -> bytes:
+        """A number as RAR 5 writes it, seven bits a byte."""
+        made = bytearray()
+        while value > 0x7F:
+            made.append(value & 0x7F | 0x80)
+            value >>= 7
+        return bytes([*made, value])
+
+    def block(kind: int, body: bytes, data: bytes | None = None) -> bytes:
+        """One block: its header, and the data after it."""
+        flags = number(0) if data is None else number(2) + number(len(data))
+        header = number(kind) + flags + body
+        sized = number(len(header)) + header
+        return struct.pack("<L", zlib.crc32(sized)) + sized + (data or b"")
+
+    made = b"Rar!\x1a\x07\x01\x00" + block(1, number(3) + number(volume) if volume else number(int(goes_on)))
+    for name, content in files:
+        flags = (0 if name == unproved else 4) | (8 if name == unsized else 0)
+        checksum = b"" if name == unproved else struct.pack("<L", zlib.crc32(content))
+        facts = number(flags) + number(len(content)) + number(0o100644) + checksum + number(0) + number(1)
+        made += block(9 if name == unknown else 2, facts + number(len(name)) + name.encode(), content)
+    return made + block(5, number(int(goes_on)))

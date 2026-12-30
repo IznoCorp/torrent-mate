@@ -14,7 +14,7 @@ from personalscraper.process.extract import extract_release_archives, strip_samp
 from personalscraper.reports.reasons import StepReasonCode
 from tests._archives import rar_reader
 from tests._destruction_journal import RecordingJournal
-from tests._real_archives import BLAKE2, CRC32, E02, E03, LOCKED, PART_1, PART_2, VERSIONS, damaged_at, rar3
+from tests._real_archives import BLAKE2, CRC32, E02, E03, LOCKED, PART_1, PART_2, VERSIONS, damaged_at, rar3, rar5
 
 _EPISODE = b"the second episode" * 40
 _SET = {"e02.rar": {"Show.S01E02.mkv": _EPISODE}}
@@ -312,3 +312,61 @@ def test_a_sample_folder_holding_what_nothing_read_stays(
 
     assert _held(folder) == files
     assert [one.code for one in report.reasons] == [StepReasonCode.CLEAN_SAMPLE_DIR_KEPT]
+
+
+_BOTH = [("Show.S01E02.mkv", E02), ("Show.S01E03.mkv", E03)]
+
+
+def test_the_archives_built_by_hand_are_read_as_any_other(tmp_path: Path) -> None:
+    """The control of the refusals below: with nothing amiss in it, the same archive is consumed."""
+    folder = _files(tmp_path / "Show (2020)", {"pack.rar": rar5(_BOTH)})
+
+    assert _clean(tmp_path) == [StepReasonCode.CLEAN_EXTRACTED]
+    assert _held(folder) == dict(_BOTH)
+
+
+@pytest.mark.parametrize(
+    ("archive", "said"),
+    [
+        (rar5(_BOTH, unknown="Show.S01E03.mkv"), "BadRarFile"),
+        (rar5(_BOTH, unproved="Show.S01E03.mkv"), "BadRarFile"),
+        (rar5(_BOTH, unsized="Show.S01E03.mkv"), "BadRarFile"),
+        (rar3(_BOTH, older="Show.S01E03.mkv"), "BadRarFile"),
+        (LOCKED, "PasswordRequired"),
+    ],
+    ids=["a-block-unknown", "no-checksum", "no-size", "an-older-version", "under-a-password"],
+)
+def test_what_the_reader_passes_over_without_an_error_is_refused(tmp_path: Path, archive: bytes, said: str) -> None:
+    """The reader raises nothing on these, and E03 is not in its list or cannot be proved: nothing leaves."""
+    folder = _files(tmp_path / "Show (2020)", {"pack.rar": archive})
+
+    report = extract_release_archives(tmp_path, journal=RecordingJournal())
+
+    assert [(one.code, one.params["errorClass"]) for one in report.reasons] == [
+        (StepReasonCode.CLEAN_EXTRACT_FAILED, said)
+    ]
+    assert _held(folder) == {"pack.rar": archive}
+
+
+@pytest.mark.parametrize(
+    "second",
+    [rar5([("Show.S01E03.mkv", E03)], volume=2), PART_2[:8]],
+    ids=["a-volume-skipped", "a-volume-empty"],
+)
+def test_a_volume_that_is_not_the_one_expected_keeps_the_set(tmp_path: Path, second: bytes) -> None:
+    """The third volume bears the second's name, or the second holds nothing: what is missing is in no list."""
+    first = rar5([("Show.S01E02.mkv", E02)], goes_on=True)
+    before = {"set.part1.rar": first, "set.part2.rar": second}
+    folder = _files(tmp_path / "Show (2020)", before)
+
+    assert _clean(tmp_path) == [StepReasonCode.CLEAN_EXTRACT_FAILED]
+    assert _held(folder) == before
+
+
+def test_a_file_that_did_not_reach_its_place_keeps_the_archive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The move out of the landing ended without an error, and moved nothing: the archive stays."""
+    monkeypatch.setattr(extract, "_place_landed_members", lambda *_: None)
+    folder = _files(tmp_path / "Show (2020)", {"pack.rar": CRC32})
+
+    assert _clean(tmp_path) == [StepReasonCode.CLEAN_EXTRACT_INCOMPLETE]
+    assert _held(folder) == {"pack.rar": CRC32}
