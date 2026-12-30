@@ -3198,7 +3198,10 @@
           "several_one": "This file holds {{count}} episode.",
           "several_other": "This file holds {{count}} episodes in a row: give the first.",
           "act": "Rename",
-          "sameShowOnly": "The file changes number within its show. A file that belongs to another show is not handled here."
+          "show": "Show",
+          "showSame": "The same show: {{title}}",
+          "search": "Search the library for another show",
+          "searchNone": "No show of the library bears this title. A show the library does not hold cannot be chosen here yet."
         },
         "lately": "Recent corrections",
         "was": "{{title}} · before: {{name}}",
@@ -3222,7 +3225,10 @@
           "stopped": "A correction of this file stopped in the middle: under “Recent corrections”, undo it, or close it when it no longer can be.",
           "other_medium": "The sheet (NFO) of this show's folder names another show: nothing is written there.",
           "name_too_long": "The new name is too long for a disk.",
-          "number_unreadable": "A number of 1000 or more is not read back from a file name."
+          "number_unreadable": "A number of 1000 or more is not read back from a file name.",
+          "unknown_show": "That show is not held by the library with its catalogue.",
+          "no_folder": "The library holds no episode of that show on a mounted disk: where to put the file is not known.",
+          "no_space": "That show's disk has not the room."
         },
         "left_one": "Keeps its name, since nothing says it goes with this video: {{names}}.",
         "left_other": "Keep their names, since nothing says they go with this video: {{names}}.",
@@ -3247,7 +3253,9 @@
         "undoneLeaves": "Left in place, since it describes the corrected episode: {{names}}.",
         "takenBy": "“{{name}}” already bears one of these names: that file is never overwritten.",
         "replacesNfo": "The sheet (NFO) “{{name}}”, left there by an earlier correction, is replaced.",
-        "stoppedNext": "Undo it to put everything back, then correct the file again."
+        "stoppedNext": "Undo it to put everything back, then correct the file again.",
+        "copies": "That show is on another disk ({{disk}}): the files are copied there, checked, then removed from here. It takes the time of the copy, in the queue.",
+        "holds": "Already at that episode, and never replaced: {{names}}."
       },
       "owed": {
         "heading_one": "{{count}} medium missing something, here or in Plex",

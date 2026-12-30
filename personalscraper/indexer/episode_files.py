@@ -335,14 +335,24 @@ def _is_of(conn: sqlite3.Connection, file_id: int, place: Path) -> bool:
     return tuple(held) == (stat.st_size, stat.st_mtime_ns)
 
 
-def follow_moves(db_path: Path, disk_id: int, root: Path, moves: Sequence[FileMove]) -> int:
+def follow_moves(
+    db_path: Path,
+    disk_id: int,
+    root: Path,
+    moves: Sequence[FileMove],
+    *,
+    to_disk_id: int | None = None,
+    to_root: Path | None = None,
+) -> int:
     """Point the rows of files renamed on the disk at their new place, each linked to the episode it now names.
 
     Args:
         db_path: ``library.db``.
-        disk_id: The disk they lie on.
+        disk_id: The disk they lay on.
         root: Its root, as the index spells it.
         moves: The renames, done already.
+        to_disk_id: The disk they lie on now; ``None`` for the same.
+        to_root: Its root; ``None`` for the same.
 
     Returns:
         How many rows followed; a file the index never held has none.
@@ -352,6 +362,8 @@ def follow_moves(db_path: Path, disk_id: int, root: Path, moves: Sequence[FileMo
         OSError: A file renamed cannot be read; nothing is written.
         sqlite3.Error: The transaction failed; it is rolled back.
     """
+    to_disk_id = disk_id if to_disk_id is None else to_disk_id
+    to_root = root if to_root is None else to_root
     followed = 0
     releases: set[int] = set()
     with closing(sqlite3.connect(str(db_path), isolation_level=None)) as conn:
@@ -364,27 +376,27 @@ def follow_moves(db_path: Path, disk_id: int, root: Path, moves: Sequence[FileMo
                 if not live:
                     continue
                 kept = live[0]
-                for file_id, is_live in _rows_at(conn, disk_id, move.new):
+                for file_id, is_live in _rows_at(conn, to_disk_id, move.new):
                     if file_id in live:
                         continue
                     if not is_live:
                         # A tombstone of a file long gone holds the name, which one live file alone may.
                         _drop_row(conn, file_id)
-                    elif _is_of(conn, file_id, root / move.new):
+                    elif _is_of(conn, file_id, to_root / move.new):
                         # A scan met the file at its other name while an act was cut in the middle, and made a second
                         # row of it: the older one stays, which knows it since longer.
                         kept, second = min(kept, file_id), max(kept, file_id)
                         _drop_row(conn, second)
                     else:
                         raise RowTaken(str(move.new))
-                path_id = _directory_id(conn, disk_id, move.new.parent)
+                path_id = _directory_id(conn, to_disk_id, move.new.parent)
                 conn.execute(
                     "UPDATE media_file SET path_id = ?, filename = ?, miss_strikes = 0 WHERE id = ?",
-                    (path_id, _as_listed(root / move.new), kept),
+                    (path_id, _as_listed(to_root / move.new), kept),
                 )
                 [left] = conn.execute("SELECT release_id FROM media_file WHERE id = ?", (kept,)).fetchone()
                 releases.add(left)
-                relink_after_rename(conn, kept, str(root / move.new))
+                relink_after_rename(conn, kept, str(to_root / move.new))
                 followed += 1
             # The files that shared the release of the one that left, in an index written before each had its own.
             settle_spans(conn, releases)

@@ -2,7 +2,7 @@
 //
 // NOTHING IS JUDGED (B-475): a file whose number the catalogue lacks is right, or misnumbered, and only a person can
 // tell. « C'est juste » takes it out of the queue for good and touches no file. « C'est un autre épisode » renames the
-// file and its companions within its show, after every new name was shown.
+// file and its companions, within its show or into another the library holds, after every new name was shown.
 //
 // WHAT WAS SHOWN IS WHAT IS DONE: every file is sent as the list gave it, a correction gives back the state its
 // preview read (`seen`), an undo or a closing the one its line bore, and a file that changed since is refused by the server.
@@ -13,7 +13,9 @@ import { flightOf, fly, watchFlights } from "../../lib/acts-in-flight";
 import type { Schemas } from "../../lib/contract-schemas";
 import { sayQueued } from "../../lib/queued-acts";
 import { HELD, read, send } from "../../lib/query-client";
+import { mediaRefOf } from "../../lib/membership";
 import type { Rights } from "../../lib/rights";
+import { seasonsQuery } from "../../lib/season-rows";
 import { dialog, toast } from "../../lib/shell-doors";
 import { isDeletionRefused, neverHeldWords } from "../../lib/unsent-words";
 
@@ -28,8 +30,11 @@ type Queue = {
   shows: OffCatalogueShow[]; accepted: OffCatalogueShow[]; compared: number; uncompared: number; unplaced: UnplacedShow[]; corrections: EpisodeCorrection[];
 };
 
-/** What a person says a file is, within its show. */
-export type Target = { season: number; episode: number; lastEpisode: number };
+/** Another show of the library a file may be said to belong to. */
+export type OtherShow = { ref: Schemas["MediaRef"]; title: string };
+
+/** What a person says a file is: its episode, and its show when it is another. */
+export type Target = { season: number; episode: number; lastEpisode: number; to?: Schemas["MediaRef"] };
 
 const ADDRESS = "/api/v1/library/off-catalogue";
 
@@ -61,6 +66,7 @@ const previewOf = (file: number): string => `${ADDRESS}/${file}/correction`;
 export function useCorrectionPreview(file: number, target: Target | null) {
   const asked = new URLSearchParams(target === null ? {} : {
     season: String(target.season), episode: String(target.episode), lastEpisode: String(target.lastEpisode),
+    ...(target.to === undefined ? {} : { toProvider: target.to.provider, toProviderId: target.to.providerId }),
   });
   const address = previewOf(file);
   return useQuery({
@@ -71,6 +77,39 @@ export function useCorrectionPreview(file: number, target: Target | null) {
     gcTime: 0,
     retry: false,
   });
+}
+
+/**
+ * The shows of the library whose title answers what is typed: the library's own search.
+ *
+ * @param typed What is typed; under two letters nothing is asked.
+ * @param own The show the file is filed under, left out.
+ * @returns The shows.
+ */
+export function useOtherShows(typed: string, own: Schemas["MediaRef"]) {
+  const query = typed.trim();
+  return useQuery({
+    queryKey: ["/api/v1/library/items", "other-show", query],
+    queryFn: async (): Promise<OtherShow[]> => {
+      const answer = await read<{ items: Schemas["LibraryItem"][] }>("/api/v1/library/items", new URLSearchParams({ query }));
+      return answer.items.flatMap((one) => {
+        const ref = one.kind === "show" ? mediaRefOf(one.ids, one.kind) : null;
+        return ref === null || (ref.provider === own.provider && ref.providerId === own.providerId)
+          ? [] : [{ ref, title: one.year === null ? one.title : `${one.title} (${one.year})` }];
+      });
+    },
+    enabled: query.length >= 2,
+  });
+}
+
+/**
+ * The seasons of the other show, as its sheet reads them.
+ *
+ * @param other The show chosen; null for the file's own.
+ */
+export function useOtherSeasons(other: OtherShow | null) {
+  const asked = seasonsQuery(other?.ref.provider ?? "", other?.ref.providerId ?? "", "show");
+  return useQuery({ ...asked, enabled: other !== null });
 }
 
 /** Every act of this subject under one name: while one is out, no other leaves. */

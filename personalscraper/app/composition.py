@@ -107,7 +107,7 @@ if TYPE_CHECKING:
     from personalscraper.config import Settings
     from personalscraper.core.decision_port import DecisionPort
     from personalscraper.core.destruction_port import DestructionPort
-    from personalscraper.core.filing_port import FiledRecords
+    from personalscraper.core.filing_port import CarriedRecords
     from personalscraper.core.identity import MediaRef
     from personalscraper.core.ownership import OwnershipChecker
     from personalscraper.core.run_history_port import RunHistoryPort
@@ -2097,7 +2097,7 @@ def _build_off_catalogue(
     assert index_db is not None  # resolved by the config loader
 
     @contextmanager
-    def records() -> Iterator[FiledRecords]:
+    def records() -> Iterator[CarriedRecords]:
         """Open the seeding records for one act.
 
         Yields:
@@ -2138,6 +2138,7 @@ def _build_off_catalogue(
         torrents=torrents,
         bus=event_bus,
         written=WrittenFiles(config.app_db_path),
+        min_free_gb=float(config.thresholds.min_free_space_disk_gb),
     )
 
 

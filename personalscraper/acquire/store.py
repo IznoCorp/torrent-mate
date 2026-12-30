@@ -117,7 +117,7 @@ from personalscraper.acquire.errors import (
     AcquireMigrationError,
 )
 from personalscraper.acquire.refusals import PROFILE_CAUSES, SearchRefusals
-from personalscraper.acquire.unplaced_obligations import TorrentTraces
+from personalscraper.acquire.unplaced_obligations import TorrentTraces, may_be_filed_in
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.path_forms import is_same_or_under, path_key, rebased
@@ -1547,6 +1547,78 @@ class _SeedSubStore:
                     moved,
                 )
             yield
+
+    @contextmanager
+    def carrying_filed(self, video: Path, new: Path) -> Generator[None, None, None]:
+        """Keep a video that leaves its show protected where it goes, committed only if the block ends.
+
+        Which torrent brought a file of a show's folder is written nowhere: every torrent whose records hold the
+        folder or the season the video is in, or whose unknown filing may, is filed loosely at the video's new
+        place too (``loose_filing``), so that the permit refuses that place, and any folder above it, as long as it
+        refused this one. A record naming the file itself is not left behind: :meth:`moving_filed` takes it along.
+        Nothing filed above the video is removed: the folder it leaves may hold other files of the same torrent.
+
+        Args:
+            video: The video, where it is, on its disk.
+            new: Where it goes.
+
+        Yields:
+            Nothing; the write transaction is open.
+
+        Raises:
+            sqlite3.Error: The store cannot be read or written: nothing moved.
+            OSError: A sheet of the folder cannot be read.
+        """
+        with _write_tx(self._conn):
+            loose = self._conn.execute(
+                "SELECT lower(info_hash), dispatch_path FROM loose_filing WHERE dispatch_path IS NOT NULL"
+            ).fetchall()
+            claiming = {
+                info_hash
+                for info_hash, filed in (*self.filed_paths(), *((row[0], row[1]) for row in loose))
+                if is_same_or_under(video, filed)
+            }
+            claiming |= {
+                traces.info_hash
+                for _row, traces in self.unplaced()
+                if not traces.elsewhere and traces.identified and may_be_filed_in(video, traces)
+            }
+            for info_hash in sorted(claiming):
+                self._conn.execute(
+                    "INSERT INTO loose_filing (info_hash, dispatch_path) SELECT ?, ? WHERE NOT EXISTS"
+                    " (SELECT 1 FROM loose_filing WHERE lower(info_hash) = ? AND dispatch_path = ?)",
+                    (info_hash, str(new), info_hash, str(new)),
+                )
+            yield
+
+    def refile(self, info_hash: str, old: Path, new: Path) -> None:
+        """Name the folder a torrent's only video went to where the records named the one it left.
+
+        Exactly that folder, and only that torrent's records: the caller knows the torrent brought this video and no
+        other.
+
+        Args:
+            info_hash: The torrent.
+            old: The folder the records name.
+            new: The one they are to name.
+
+        Raises:
+            sqlite3.Error: The store cannot be read or written.
+        """
+        with _write_tx(self._conn):
+            for table, key, column in (
+                ("seed_obligation", "id", "dispatched_path"),
+                ("staging_provenance", "rowid", "dispatch_path"),
+            ):
+                rows = self._conn.execute(
+                    f"SELECT {key}, {column} FROM {table}"  # noqa: S608 — fixed names
+                    f" WHERE lower(info_hash) = lower(?) AND {column} IS NOT NULL",
+                    (info_hash,),
+                ).fetchall()
+                self._conn.executemany(
+                    f"UPDATE {table} SET {column} = ? WHERE {key} = ?",  # noqa: S608 — fixed names
+                    [(str(new), row[0]) for row in rows if path_key(row[1]) == path_key(old)],
+                )
 
     def unrecorded_dispatches(self) -> list[tuple[str, str, int | None]]:
         """Return the dispatched torrents the provenance knows and no obligation row names, in any state.

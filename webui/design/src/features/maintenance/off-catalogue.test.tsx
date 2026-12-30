@@ -247,7 +247,8 @@ describe("the correction of an episode", () => {
   it("says on the form that another show is not handled here", () => {
     const html = renderToStaticMarkup(createElement(QueryClientProvider, { client },
       createElement(CorrectionForm, { show: show(file(12)), file: file(12) })));
-    expect(html).toContain(written(say("form.sameShowOnly")));
+    expect(html).toContain(written(say("form.search")));
+    expect(html).toContain(written(say("form.showSame", { title: "Demo" })));
   });
 
   it("keeps the count of a file of several episodes, and waits for a whole number", () => {
@@ -258,7 +259,7 @@ describe("the correction of an episode", () => {
 
   it("shows every new name, or why there is none", () => {
     const preview: CorrectionPreview = {
-      title: "Demo", episodes: ["Five"], folder: "tv/Demo/Saison 01", rewritesNfo: true, seen: "s", block: null, takenBy: null, replacesNfo: null, left: ["a.nfo"],
+      title: "Demo", episodes: ["Five"], folder: "tv/Demo/Saison 01", rewritesNfo: true, seen: "s", block: null, takenBy: null, replacesNfo: null, holds: [], copiesTo: null, left: ["a.nfo"],
       renames: [{ before: "a.mkv", after: "b.mkv" }, { before: "a.srt", after: "b.srt" }],
     };
     const html = renderToStaticMarkup(createElement(PreviewLines, { preview }));
@@ -276,7 +277,7 @@ describe("the correction of an episode", () => {
     const words = say("takenBy", { name: "b.nfo" });
     const preview: CorrectionPreview = {
       title: "Demo", episodes: ["Five"], folder: "", rewritesNfo: false, seen: "", block: "name_taken", takenBy: "b.nfo", replacesNfo: null,
-      left: [], renames: [],
+      left: [], renames: [], holds: [], copiesTo: null,
     };
     expect(renderToStaticMarkup(createElement(PreviewLines, { preview }))).toContain(written(words));
     expect(drawn([], { corrections: [{ ...CORRECTION, block: "name_taken", takenBy: "b.nfo", closable: true }] }))

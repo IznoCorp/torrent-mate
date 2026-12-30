@@ -5233,10 +5233,10 @@ export interface components {
             /** @description whether the reader asked it */
             mine: boolean;
             /**
-             * @description on `library.correction_refused`, why the file cannot be renamed, as `EpisodeCorrectionPreview` says it; null otherwise
+             * @description on `library.correction_refused`, why the file cannot be renamed, as `EpisodeCorrectionPreview` says it; null otherwise; `unknown_show`: the show it is said to belong to is not one the library holds with its catalogue; `no_folder`: the library holds no episode of that show on a mounted disk; `no_space`: the other show's disk has not the room
              * @enum {string|null}
              */
-            correctionBlock: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "other_span" | "unknown_episode" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
+            correctionBlock: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "other_span" | "unknown_episode" | "unknown_show" | "no_folder" | "no_space" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
         };
         /** @description What deleting ONE medium would do now, read without deleting anything: the deletion's own verdict, from the same plan (its library row, its folders on the disks), the same deletion authority asked of each folder and the same sandbox guard. Nothing is locked: a deletion asked afterwards may still be refused `library.locked`, and a folder's seeding may change between the two. */
         LibraryDeletionPreview: {
@@ -5856,10 +5856,10 @@ export interface components {
             /** @description its name before */
             before: string;
             /**
-             * @description why it cannot be undone now, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `other_span`: the file holds another number of episodes than asked; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots
+             * @description why it cannot be undone now, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `other_span`: the file holds another number of episodes than asked; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots; `unknown_show`: the show it is said to belong to is not one the library holds with its catalogue; `no_folder`: the library holds no episode of that show on a mounted disk; `no_space`: the other show's disk has not the room
              * @enum {string|null}
              */
-            block: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "other_span" | "unknown_episode" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
+            block: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "other_span" | "unknown_episode" | "unknown_show" | "no_folder" | "no_space" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
             /** @description on `name_taken`, the file that bears one of the old names; null when it is not known */
             takenBy: string | null;
             /** @description whether `dismissEpisodeCorrection` takes it: its undo will not go by itself (the video replaced or gone, an old name or number taken) */
@@ -5887,10 +5887,10 @@ export interface components {
         /** @description what a correction would do */
         EpisodeCorrectionPreview: {
             /**
-             * @description why it cannot be done, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `other_span`: the file holds another number of episodes than asked; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots
+             * @description why it cannot be done, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `other_span`: the file holds another number of episodes than asked; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots; `unknown_show`: the show it is said to belong to is not one the library holds with its catalogue; `no_folder`: the library holds no episode of that show on a mounted disk; `no_space`: the other show's disk has not the room
              * @enum {string|null}
              */
-            block: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "other_span" | "unknown_episode" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
+            block: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "other_span" | "unknown_episode" | "unknown_show" | "no_folder" | "no_space" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
             /** @description on `name_taken`, the file that bears one of the names; null when it is not known */
             takenBy: string | null;
             /** @description the NFO an earlier correction wrote under the new name, as the journal proves, which this one's replaces; null when there is none */
@@ -5912,6 +5912,10 @@ export interface components {
             seen: string;
             /** @description the show */
             title: string;
+            /** @description on `episode_held`, the files that stand at that episode already */
+            holds: string[];
+            /** @description the disk the files are copied to when it is not theirs, null otherwise */
+            copiesTo: string | null;
         };
         /** @description what became of a correction, or of its undo */
         EpisodeCorrected: {
@@ -11451,6 +11455,10 @@ export interface operations {
                 episode: number;
                 /** @description its last one, `episode` itself for a single one */
                 lastEpisode: number;
+                /** @description the other show's provider, with `toProviderId` */
+                toProvider?: "tvdb" | "tmdb" | "imdb";
+                /** @description its id there; absent, the file stays in its show */
+                toProviderId?: string;
             };
             header?: never;
             path: {
@@ -11503,6 +11511,8 @@ export interface operations {
                     season: number;
                     /** @description the preview confirmed */
                     seen: string;
+                    /** @description the show the file belongs to, when it is not the one it is filed under */
+                    to?: components["schemas"]["MediaRef"];
                 };
             };
         };

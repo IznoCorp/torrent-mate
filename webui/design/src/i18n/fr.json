@@ -3198,7 +3198,10 @@
           "several_one": "Ce fichier contient {{count}} épisode.",
           "several_other": "Ce fichier contient {{count}} épisodes à la suite : donnez le premier.",
           "act": "Renommer",
-          "sameShowOnly": "Le fichier change de numéro au sein de sa série. Un fichier qui appartient à une autre série ne se corrige pas ici."
+          "show": "Série",
+          "showSame": "La même série : {{title}}",
+          "search": "Chercher une autre série de la médiathèque",
+          "searchNone": "Aucune série de la médiathèque ne porte ce titre. Une série que la médiathèque n'a pas ne peut pas encore être choisie ici."
         },
         "lately": "Corrections récentes",
         "was": "{{title}} · avant : {{name}}",
@@ -3222,7 +3225,10 @@
           "stopped": "Une correction de ce fichier s'est arrêtée en cours de route : dans « Corrections récentes », annulez-la, ou fermez-la si elle ne peut plus l'être.",
           "other_medium": "La fiche (NFO) du dossier de cette série désigne une autre série : rien n'y est écrit.",
           "name_too_long": "Le nouveau nom est trop long pour un disque.",
-          "number_unreadable": "Un numéro à partir de 1000 n'est pas relu dans un nom de fichier."
+          "number_unreadable": "Un numéro à partir de 1000 n'est pas relu dans un nom de fichier.",
+          "unknown_show": "Cette série n'est pas dans la médiathèque avec son catalogue.",
+          "no_folder": "La médiathèque n'a aucun épisode de cette série sur un disque présent : on ne sait pas où ranger le fichier.",
+          "no_space": "Le disque de cette série n'a pas la place nécessaire."
         },
         "left_one": "Reste sous son nom, car rien ne dit qu'il va avec cette vidéo : {{names}}.",
         "left_other": "Restent sous leur nom, car rien ne dit qu'ils vont avec cette vidéo : {{names}}.",
@@ -3247,7 +3253,9 @@
         "undoneLeaves": "Reste en place, car elle décrit l'épisode corrigé : {{names}}.",
         "takenBy": "« {{name}} » porte déjà un de ces noms : ce fichier n'est jamais écrasé.",
         "replacesNfo": "La fiche (NFO) « {{name}} », laissée là par une correction précédente, est remplacée.",
-        "stoppedNext": "Annulez-la pour tout remettre en place, puis corrigez de nouveau le fichier."
+        "stoppedNext": "Annulez-la pour tout remettre en place, puis corrigez de nouveau le fichier.",
+        "copies": "La série est sur un autre disque ({{disk}}) : les fichiers y sont copiés, vérifiés, puis retirés d'ici. Cela prend le temps de la copie, en file.",
+        "holds": "Déjà à cet épisode, et jamais remplacé : {{names}}."
       },
       "owed": {
         "heading_one": "{{count}} média auquel il manque quelque chose, ici ou dans Plex",

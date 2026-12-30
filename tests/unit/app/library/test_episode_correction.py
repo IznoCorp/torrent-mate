@@ -250,6 +250,7 @@ def desk(shelf: Shelf, tmp_path: Path) -> Iterator[Desk]:
         torrents=torrents,
         bus=shelf.bus,
         written=WrittenFiles(tmp_path / "app.db"),
+        min_free_gb=0,
     )
     made = Desk(shelf, queue, corrections, store, acquire_db)
     shelf.bus.subscribe(LibraryEpisodesCorrected, lambda event: made.said.append(event.files))
@@ -471,7 +472,7 @@ def test_an_index_that_refuses_puts_everything_back(desk: Desk, orbit: int, monk
     target = EpisodeTarget(0, 1, 1)
     seen = desk.preview(orbit, target).seen
 
-    def refuse(*_args: object) -> int:
+    def refuse(*_args: object, **_kwargs: object) -> int:
         """An index that is locked for good."""
         raise sqlite3.OperationalError("database is locked")
 
@@ -721,7 +722,7 @@ def test_an_undo_wholly_put_back_leaves_the_correction_whole(
     done = _corrected(desk, orbit)
     after = desk.tree()
 
-    def refuse(*_args: object) -> int:
+    def refuse(*_args: object, **_kwargs: object) -> int:
         """An index that is locked."""
         raise sqlite3.OperationalError("database is locked")
 
@@ -1022,7 +1023,7 @@ def test_the_old_nfo_is_kept_until_it_is_seen_back(
         elif not silent:
             raise OSError("I/O error")
 
-    def refuse(*_args: object) -> int:
+    def refuse(*_args: object, **_kwargs: object) -> int:
         """An index that is locked."""
         raise sqlite3.OperationalError("database is locked")
 
@@ -1218,7 +1219,7 @@ def test_an_nfo_written_back_is_taken_away_when_the_undo_fails(
     (season / "S01E05 - S1E5.nfo").unlink()
     after = desk.tree()
 
-    def refuse(*_args: object) -> int:
+    def refuse(*_args: object, **_kwargs: object) -> int:
         """An index that is locked."""
         raise sqlite3.OperationalError("database is locked")
 
@@ -1925,7 +1926,7 @@ def test_state_8_a_disk_that_went_away_during_the_act_is_not_said_unchanged(
     target = EpisodeTarget(1, 5, 5)
     seen = desk.preview(orbit, target).seen
 
-    def refuse(*_args: object) -> int:
+    def refuse(*_args: object, **_kwargs: object) -> int:
         """The disk goes with the index's refusal."""
         _away(desk)
         raise OSError("I/O error")
@@ -2060,7 +2061,7 @@ def test_an_nfo_a_correction_wrote_is_put_back_when_the_next_one_fails(
     target = EpisodeTarget(1, 5, 5)
     seen = desk.preview(again, target).seen
 
-    def refuse(*_args: object) -> int:
+    def refuse(*_args: object, **_kwargs: object) -> int:
         """An index that is locked."""
         raise sqlite3.OperationalError("database is locked")
 

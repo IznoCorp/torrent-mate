@@ -169,7 +169,8 @@ What the session still finishes before it proposes the switchover to him. His ow
 conditions are the four above; items 1 to 5 are of the groups he ordered after the switchover (below),
 built ahead of it.
 
-1. The correction of an episode file that belongs to another show.
+1. The correction of an episode file that belongs to another show: built for a show the library holds
+   (same disk or another). Owed: a show it does not hold, whose folder is to be made; its play on tm-design.
 2. The profile page of a season asked once, of a show nobody follows.
 3. The Système index page.
 4. The Plex watchlist.
@@ -206,7 +207,7 @@ He ticked the four groups; none is dropped (detail in § 5):
   download-to-seed class once measured.
 - **D** — finishing: the scroll index and the queue of off-catalogue episodes are delivered
   (torrent-mate#1596, torrent-mate#1595, torrent-mate#1606). Owed: the Système index page, the 22 duplicate
-  groups, the Plex watchlist, the correction of an off-catalogue episode to another show.
+  groups, the Plex watchlist, the correction of an off-catalogue episode to a show the library does not hold.
 
 ## 5. Asked by the operator, not yet delivered
 
@@ -381,10 +382,10 @@ are still open.
 
 - **Système as an index page**, like a phone's settings: one line per section with its badge, each
   opening its page. Missing: the page; the split of the sections is his to give.
-- **The correction of an off-catalogue episode to another show**: the queue is built (Maintenance,
-  « Épisodes hors catalogue »: the list, « C'est juste », the renaming within the show and its undo);
-  missing: a file that belongs to another show, which asks two folders, two locks, one disk and a
-  seeding record that follows from one show to the other. The page says it is not handled there.
+- **The correction of an off-catalogue episode to another show**: built (Maintenance, « Épisodes hors
+  catalogue ») for a show the library holds, on the same disk or another, with its undo. Missing: a
+  show the library does not hold, whose folder the normal filing rules are to make; its play on
+  tm-design and the preprod.
 - **The 22 duplicate groups** — « B, mais le noté pour pas l'oublier et on passera en automatique
   dessus en supprimant ce qui respecte le moins les critères de récupération de TorrentMate (format,
   qualité, langue, piste audio, encodage, ...) » (2026-10-03). The tool is built
