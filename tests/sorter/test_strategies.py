@@ -155,6 +155,11 @@ class TestTVShowStrategy:
         )
         assert dest == existing
 
+    def test_the_country_stays_in_the_folder(self, staging, cleaner, config):
+        """« The Office (US) » is another show than « The Office »."""
+        dest = TVShowStrategy().get_destination("The.Office.US.S03E01.1080p.WEB-GRP.mkv", staging, cleaner, config)
+        assert dest.name == "The Office (US)"
+
 
 class TestDefaultStrategy:
     """DefaultStrategy — places items in type-specific directories."""

@@ -53,6 +53,7 @@ from personalscraper.scraper._match_tv import (
     match_tvshow,
     match_tvshow_detailed,
     match_tvshow_single,
+    match_tvshow_through_tmdb,
     match_tvshow_tvdb,
     match_tvshow_tvdb_detailed,
 )
@@ -89,6 +90,7 @@ __all__ = [
     "match_tvshow_tvdb",
     "match_tvshow_tvdb_detailed",
     "match_tvshow_single",
+    "match_tvshow_through_tmdb",
     "_match_tvshow_tmdb_detailed",
     "_tv_tmdb_candidates",
     "_tv_fallback_title_variants",

@@ -674,7 +674,7 @@ class TestMatchTvshow:
         assert result.api_id == 67195
 
     def test_french_documentary_subject_tmdb_fallback(self) -> None:
-        """French documentary release titles should try a subject TMDB query."""
+        """A French documentary's subject is searched too, and what it finds is offered, never taken alone."""
         tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = []
 
@@ -700,7 +700,7 @@ class TestMatchTvshow:
         assert result is not None
         assert result.source == "tmdb"
         assert result.api_id == 225658
-        assert result.confidence >= HIGH_CONFIDENCE
+        assert LOW_CONFIDENCE <= result.confidence < HIGH_CONFIDENCE
         tmdb.search_tv.assert_any_call("Les secrets du Prince Andrew", 2023)
         tmdb.search_tv.assert_any_call("Prince Andrew", 2023)
 
@@ -914,16 +914,10 @@ class TestMalformedResponses:
 class TestConfidenceConflict:
     """Tests for TMDB/TVDB conflict resolution."""
 
-    def test_tvdb_match_never_overridden_by_tmdb(self) -> None:
-        """TVDB-found is final. TMDB never overrides a TVDB match for TV shows.
+    def test_tmdb_names_the_show_tvdb_answered_beside(self) -> None:
+        """A TVDB answer that bears another title is no match: TMDB says which show it is.
 
-        Project rule: TMDB-for-TV is permitted **only** when TVDB has no
-        match for the show. Even when TVDB returned a wrong / low-confidence
-        match and TMDB has a strictly better one, the result must be the
-        TVDB match. The caller decides whether to skip on low confidence;
-        we never silently retag a show against TMDB. This guards against
-        the "South Park indexed as 1992 instead of 1997" class of bug
-        where TMDB's TV branch overrides TVDB's authoritative entry.
+        TVDB stays canonical for a show it holds (the next test): TMDB answers for one it does not.
         """
         tvdb = create_autospec(TVDBClient, instance=True)
         tmdb = create_autospec(TMDBClient, instance=True)
@@ -938,10 +932,7 @@ class TestConfidenceConflict:
         result = match_tvshow(tvdb, tmdb, "Correct Show", 2024)
 
         assert result is not None
-        assert result.source == "tvdb"
-        # TMDB must not have been queried — TVDB returned a match,
-        # the function must short-circuit before any TMDB call.
-        tmdb.search_tv.assert_not_called()
+        assert (result.source, result.api_id) == ("tmdb", 222)
 
     def test_tvdb_high_confidence_no_tmdb_fallback(self) -> None:
         """TVDB with HIGH_CONFIDENCE should not trigger TMDB fallback."""

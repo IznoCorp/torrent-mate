@@ -117,6 +117,10 @@ class TVShowStrategy(SortingStrategy):
                 break
             show_parts.append(part)
         show_name = " ".join(show_parts) if show_parts else cleaned
+        # The country tells two shows apart (« The Office (US) »): kept as the providers write it.
+        country = cleaner.country(name)
+        if country is not None and not show_name.endswith(")"):
+            show_name = f"{show_name} ({country})"
 
         # Check for existing matching folder (no year check for TV shows)
         if tvshows_dir.is_dir():

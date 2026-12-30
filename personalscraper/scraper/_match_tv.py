@@ -1,8 +1,9 @@
 """TV show title matching against TVDB (primary) and TMDB (fallback).
 
 The TV side of the scraper's identification step. Strict project rule: TVDB is
-the canonical source for TV shows; TMDB-for-TV is consulted **only** when TVDB
-is silent, never as a confidence-delta override. Adds content-aware season
+the canonical source for TV shows, and TMDB never overrides a show TVDB names.
+When TVDB holds no show of that title, TMDB says which one it is and TVDB is
+asked again for it (:func:`match_tvshow_through_tmdb`). Adds content-aware season
 disambiguation (a same-keyword spin-off with a short catalog cannot win a file
 tagged with a season beyond its range) and the subject-only query variant for
 French documentary localisations.
@@ -15,12 +16,14 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from datetime import datetime
 from typing import TYPE_CHECKING, cast
 
 from personalscraper.api.metadata._base import SearchResult
 from personalscraper.logger import get_logger
 from personalscraper.scraper._match_score import (
     AMBIGUITY_DELTA,
+    HIGH_CONFIDENCE,
     LOW_CONFIDENCE,
     MatchResult,
     _best_scored_match,
@@ -29,6 +32,9 @@ from personalscraper.scraper._match_score import (
     _result_to_match,
     _results_to_candidates,
     _score_result,
+    is_same_title,
+    outvotes,
+    without_qualifier,
 )
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.text_utils import media_processor
@@ -90,6 +96,28 @@ def _restore_french_elisions(title: str) -> str | None:
         restore.
     """
     restored = _FRENCH_ELISION_RE.sub(lambda m: f"{m.group(1)}'", title)
+    return restored if restored != title else None
+
+
+#: An English possessive or negation a release name left without its apostrophe (« Rosemary s Baby »,
+#: « This World Can t Tear Me Down »).
+_ENGLISH_APOSTROPHE_RE = re.compile(
+    r"\b(?:(\w{2,}) (s)|((?:ca|do|wo|is|did|does|ai|could|would|should|are|was|were)n) (t))\b", re.I
+)
+
+
+def _restore_apostrophes(title: str) -> str | None:
+    """Put back the apostrophes a release name took out of a title, French or English.
+
+    Args:
+        title: Cleaned show title from the local folder.
+
+    Returns:
+        The title with its apostrophes, or ``None`` when there is nothing to restore.
+    """
+    restored = _ENGLISH_APOSTROPHE_RE.sub(
+        lambda m: f"{m[1] or m[3]}'{m[2] or m[4]}", _restore_french_elisions(title) or title
+    )
     return restored if restored != title else None
 
 
@@ -173,6 +201,9 @@ def _candidate_has_any_season(
     # field is list[SeasonInfo]. The phase-27 TVDB parser populates each
     # entry from the raw extended response.
     available = {s.season_number for s in series.seasons if s.season_number > 0}
+    if available and min(available) > 1900:
+        # Seasons numbered by year (« Looney Tunes », from 1929) contradict no release's « S01 ».
+        return True
     return bool(available & numbered)
 
 
@@ -204,20 +235,22 @@ def match_tvshow_tvdb_detailed(
         Tuple of (best :class:`MatchResult` with source="tvdb" or None,
         top-5 :class:`DecisionCandidate` list).
     """
-    results = _search_tvdb(tvdb_client, title, year)
+    query = without_qualifier(title)
+    results = _search_tvdb(tvdb_client, query, year)
     restored: str | None = None
-    if not results:
+    if not any(r.year is not None for r in _exact_title_hits(results, query)):
         # TVDB tokenises ``L'Institut`` as one word and finds nothing for ``L Institut``. Retry
         # once with the elision apostrophes restored before declaring TVDB silent: a silent TVDB
         # hands a TVDB-canonical show to the TMDB fallback and its episodes a tmdb-only NFO. The
         # restored query returns TVDB's fuzzy list (26 rows for ``L'Institut``), so only a candidate
         # whose own title or alias IS the local title is kept: a noise show must never be
         # auto-accepted where TVDB used to be silent and TMDB answered.
-        restored = _restore_french_elisions(title)
+        # The same retry when TVDB answered, but with no dated show of that title: noise, or an empty sheet.
+        restored = _restore_apostrophes(query)
         if restored is not None:
-            retried = _exact_title_hits(_search_tvdb(tvdb_client, restored, year), title)
+            retried = _exact_title_hits(_search_tvdb(tvdb_client, restored, year), query)
             if retried:
-                results = retried
+                results = _merge_results(retried, results)
                 log.info("show_tvdb_elision_retry", title=title, query=restored, results=len(results))
     if not results:
         log.info("show_no_tvdb_results", title=title, year=year, elision_query=restored)
@@ -249,8 +282,20 @@ def match_tvshow_tvdb_detailed(
     viable = [(s, m) for s, m in scored if s >= LOW_CONFIDENCE]
     if local_seasons and len(viable) >= 2:
         survivors: list[tuple[float, MatchResult]] = []
-        for score, cand in viable[:5]:
-            if score >= SEASON_VETO_BYPASS or _candidate_has_any_season(tvdb_client, cand.api_id, local_seasons):
+        looked = viable[:5]
+        # Namesakes: the bypass is for the only show of that title. Of several, those whose catalog has the
+        # season stand (« Archer » S10 is the one of 2009, not the one-season one of 1975).
+        certain = [cand.api_id for score, cand in looked if score >= SEASON_VETO_BYPASS]
+        covering = {
+            cand.api_id
+            for score, cand in looked
+            if (score < SEASON_VETO_BYPASS or len(certain) > 1)
+            and _candidate_has_any_season(tvdb_client, cand.api_id, local_seasons)
+        }
+        namesakes_told_apart = any(one in covering for one in certain)
+        for score, cand in looked:
+            bypassed = score >= SEASON_VETO_BYPASS and not namesakes_told_apart
+            if bypassed or cand.api_id in covering:
                 survivors.append((score, cand))
             else:
                 log.info(
@@ -387,6 +432,122 @@ def _tv_tmdb_candidates(
     return out
 
 
+def is_certain(match: MatchResult | None) -> bool:
+    """Tell whether a match needs no person: some title of it is the local one, and the year agrees.
+
+    Args:
+        match: A match, or ``None``.
+
+    Returns:
+        ``True`` at :data:`HIGH_CONFIDENCE` and above.
+    """
+    return match is not None and match.confidence >= HIGH_CONFIDENCE
+
+
+def _at_tvdb(
+    tvdb_client: TVDBClient, show: SearchResult, title: str, confidence: float
+) -> tuple[MatchResult, list[DecisionCandidate]] | None:
+    """Find at TVDB the show TMDB named, asked by TMDB's own titles, which carry their accents.
+
+    TVDB answers nothing, or another show, to « Demain a la Une »; it finds TMDB's own spelling at once.
+
+    Args:
+        tvdb_client: TVDBClient instance.
+        show: TMDB's result.
+        title: The local title.
+        confidence: What TMDB's result scored.
+
+    Returns:
+        The TVDB match, with itself as the one candidate; ``None`` when TVDB holds no such show.
+    """
+    for name in dict.fromkeys(one for one in (show.title, show.original_title) if one):
+        found = tvdb_client.search_series(name, None)
+        named = [r for r in found if r.external_ids.get("tmdb") == show.provider_id]
+        dated = [r for r in found if r.year is not None and show.year is not None and abs(r.year - show.year) <= 1]
+        same = named or [
+            r for r in dated if is_same_title(name, r.title) or any(is_same_title(name, a) for a in r.aliases)
+        ]
+        if len(same) == 1:
+            log.info("show_tvdb_found_by_tmdb_title", title=title, query=name, tvdb_id=same[0].provider_id)
+            candidate = _results_to_candidates(same, name, show.year)
+            return _result_to_match(same[0], confidence, "tvdb"), candidate
+    return None
+
+
+def match_tvshow_through_tmdb(
+    tvdb_client: TVDBClient | None, tmdb_client: TMDBClient, title: str, year: int | None
+) -> tuple[MatchResult | None, list[DecisionCandidate]]:
+    """Match a show TVDB did not name with certainty: TMDB says which one it is, TVDB gives its sheet.
+
+    TVDB stays the canonical source: TMDB's match stands alone only when TVDB does not hold the show.
+
+    Args:
+        tvdb_client: TVDBClient instance, ``None`` when TVDB cannot be asked.
+        tmdb_client: TMDBClient instance.
+        title: Show title from the local folder.
+        year: First air date year (None if not detected).
+
+    Returns:
+        ``(best match, candidates)``, from TVDB when it holds the show TMDB is certain of, else TMDB's own.
+    """
+    results = _tv_tmdb_candidates(tmdb_client.search_tv, without_qualifier(title), year)
+    match, candidates = _match_tvshow_tmdb_detailed(tmdb_client, title, year, results)
+    alone = len([c for c in candidates if c.score >= HIGH_CONFIDENCE]) == 1
+    if tvdb_client is None or match is None or not is_certain(match) or not alone:
+        return match, candidates
+    show = next(r for _, r in results if r.provider_id == str(match.api_id))
+    try:
+        found = _at_tvdb(tvdb_client, show, title, match.confidence)
+    except Exception as exc:  # noqa: BLE001 — TVDB failing leaves TMDB's certain match, as before
+        log.warning("show_tvdb_by_tmdb_title_failed", title=title, error=str(exc), exc_info=True)
+        found = None
+    return found or (match, candidates)
+
+
+def _this_year() -> int:
+    """Give the current year."""
+    return datetime.now().year
+
+
+def settle_namesakes(
+    tmdb_client: TMDBClient, title: str, year: int | None, match: MatchResult, candidates: list[DecisionCandidate]
+) -> tuple[MatchResult, list[DecisionCandidate]]:
+    """Choose between shows of one title when TMDB's votes leave no doubt (« Stranger Things » of 2016, not of 2007).
+
+    A show's release rarely states a year, and TVDB says nothing of how known a show is. A namesake begun this
+    year or the last has few votes yet, and is as likely to arrive: a person says.
+
+    Args:
+        tmdb_client: TMDBClient instance.
+        title: Show title from the local folder.
+        year: First air date year (None if not detected).
+        match: TVDB's best match.
+        candidates: TVDB's candidates, several of them level at the top.
+
+    Returns:
+        The show meant and no other candidate; ``match`` and ``candidates`` untouched when a person must say.
+    """
+    level = {c.provider_id: c for c in candidates if candidates[0].score - c.score < AMBIGUITY_DELTA}
+    if match.source != "tvdb" or not is_certain(match) or len(level) < 2:
+        return match, candidates
+    try:
+        shows = [r for _, r in _tv_tmdb_candidates(tmdb_client.search_tv, without_qualifier(title), year)]
+        named = [r for r in shows if _score_result(title, year, r) >= HIGH_CONFIDENCE]
+        named.sort(key=lambda r: r.vote_count or 0, reverse=True)
+        if not named or not outvotes(named[0].vote_count, named[1].vote_count if len(named) > 1 else None):
+            return match, candidates
+        tvdb_id = tmdb_client.get_external_ids(named[0].provider_id).get("tvdb")
+    except Exception as exc:  # noqa: BLE001 — the votes only spare a question: without them, it is asked
+        log.warning("show_namesakes_not_settled", title=title, error=str(exc), exc_info=True)
+        return match, candidates
+    meant = level.get(int(tvdb_id)) if tvdb_id and str(tvdb_id).isdigit() else None
+    others = [c for c in level.values() if c is not meant]
+    if meant is None or (year is None and any(c.year is None or c.year >= _this_year() - 1 for c in others)):
+        return match, candidates
+    log.info("show_namesakes_settled_by_votes", title=title, tvdb_id=meant.provider_id, votes=named[0].vote_count)
+    return MatchResult(meant.provider_id, meant.title, meant.year, meant.score, "tvdb"), [meant]
+
+
 def match_tvshow_single(
     provider: TVDBClient | TMDBClient,
     title: str,
@@ -467,14 +628,13 @@ def match_tvshow_detailed(
     :class:`DecisionCandidate` instances for the scrape-arbiter decision
     queue.
 
-    Strict invariant (project rule): TVDB is the canonical source for TV
-    shows. TMDB-for-TV is permitted **only** when TVDB has no match for
-    the show — never as a "TVDB returned a low-confidence match, maybe
-    TMDB scores higher" override.
+    TVDB is the canonical source for TV shows: a show whose title it holds
+    (:func:`is_certain`) is never overridden. An answer that bears another
+    title is not a match: TMDB is asked, and the likelier of the two is given.
 
     Args:
         tvdb_client: TVDBClient instance.
-        tmdb_client: TMDBClient instance (used only when TVDB is silent).
+        tmdb_client: TMDBClient instance (asked when TVDB does not name the show, or names several).
         title: Show title from the local folder.
         year: First air date year (None if not detected).
         local_seasons: Seasons observed in the folder (content-aware
@@ -483,11 +643,11 @@ def match_tvshow_detailed(
 
     Returns:
         Tuple of (best :class:`MatchResult` or None, top-5
-        :class:`DecisionCandidate` list). TVDB candidates when TVDB
-        returned any match; otherwise TMDB candidates; otherwise empty.
+        :class:`DecisionCandidate` list), the candidates of the provider
+        whose match is returned; empty when neither answers.
     """
     # Query TVDB first. Any TVDB error (circuit open, 5xx, timeout) is
-    # treated as "TVDB is silent" and lets the TMDB fallback run.
+    # treated as « TVDB does not name the show » and lets TMDB answer.
     tvdb_match: MatchResult | None = None
     tvdb_candidates: list[DecisionCandidate] = []
     try:
@@ -498,19 +658,22 @@ def match_tvshow_detailed(
         if on_tvdb_error is not None:
             on_tvdb_error()
 
-    if tvdb_match is not None:
-        # TVDB found something — return it. We never let TMDB override
-        # a TVDB match for TV shows, regardless of confidence delta.
-        return tvdb_match, tvdb_candidates
+    if is_certain(tvdb_match):
+        # TVDB named the show: TMDB never overrides it, it only tells which of several namesakes is meant.
+        return settle_namesakes(tmdb_client, title, year, cast("MatchResult", tvdb_match), tvdb_candidates)
 
-    # TVDB is silent → consult TMDB as the documented fallback.
-    return _match_tvshow_tmdb_detailed(tmdb_client, title, year)
+    # TVDB does not know that title: TMDB says which show it is, and TVDB is asked again for that one.
+    match, candidates = match_tvshow_through_tmdb(tvdb_client, tmdb_client, title, year)
+    if tvdb_match is None or (match is not None and match.confidence > tvdb_match.confidence):
+        return match, candidates
+    return tvdb_match, tvdb_candidates
 
 
 def _match_tvshow_tmdb_detailed(
     tmdb_client: TMDBClient,
     title: str,
     year: int | None,
+    results: list[tuple[str, SearchResult]] | None = None,
 ) -> tuple[MatchResult | None, list[DecisionCandidate]]:
     """Match a TV show against TMDB, returning scored candidates.
 
@@ -523,12 +686,15 @@ def _match_tvshow_tmdb_detailed(
         tmdb_client: TMDBClient instance.
         title: Show title from the local folder.
         year: First air date year (None if not detected).
+        results: What TMDB answered already (:func:`_tv_tmdb_candidates`); ``None`` asks it.
 
     Returns:
         Tuple of (best :class:`MatchResult` with source="tmdb" or None,
         top-5 :class:`DecisionCandidate` list).
     """
-    tmdb_results = _tv_tmdb_candidates(tmdb_client.search_tv, title, year)
+    tmdb_results = (
+        _tv_tmdb_candidates(tmdb_client.search_tv, without_qualifier(title), year) if results is None else results
+    )
     tmdb_match = _best_scored_match(tmdb_results, year, "tmdb")
     tmdb_candidates: list[DecisionCandidate] = []
 
@@ -555,28 +721,22 @@ def match_tvshow(
     local_seasons: set[int] | None = None,
     on_tvdb_error: Callable[[], None] | None = None,
 ) -> MatchResult | None:
-    """Match a TV show using TVDB. TMDB is consulted ONLY when TVDB is silent.
+    """Match a TV show using TVDB, then TMDB when TVDB does not hold its title.
 
-    Strict invariant (project rule): TVDB is the canonical source for TV
-    shows. TMDB-for-TV is permitted **only** when TVDB has no match for
-    the show — never as a "TVDB returned a low-confidence match, maybe
-    TMDB scores higher" override. Allowing TMDB to override TVDB even
-    occasionally is what produced the historical year mismatches (e.g.
-    South Park indexed as 1992 instead of 1997) that this guardrail now
-    forbids.
+    TVDB is the canonical source for TV shows. Letting TMDB override a show
+    TVDB names is what produced the historical year mismatches (South Park
+    indexed as 1992 instead of 1997).
 
     Behaviour:
-    1. Query TVDB. If TVDB returns *any* match (regardless of confidence),
-       return it. The caller is responsible for the confidence threshold;
-       a low-confidence TVDB match is still a TVDB match, and we'd rather
-       skip than silently retag the show against TMDB.
-    2. If TVDB returns ``None`` (no candidates) or raises, fall through to
-       TMDB. This keeps shows that are present on TMDB but missing from
-       TVDB scrapable.
+    1. Query TVDB. A show whose title is the local one is returned.
+    2. When TVDB answers nothing, another title, or raises, ask TMDB which
+       show it is, and TVDB again for that one; TMDB's own match stands when
+       TVDB does not hold it. The likelier of the two answers is returned:
+       the caller is responsible for the confidence threshold.
 
     Args:
         tvdb_client: TVDBClient instance.
-        tmdb_client: TMDBClient instance (used only when TVDB is silent).
+        tmdb_client: TMDBClient instance (asked when TVDB does not name the show, or names several).
         title: Show title from the local folder.
         year: First air date year (None if not detected).
         local_seasons: Seasons observed in the folder (content-aware
@@ -584,8 +744,8 @@ def match_tvshow(
         on_tvdb_error: Called when TVDB fails to answer, before the TMDB fallback.
 
     Returns:
-        TVDB MatchResult when TVDB found anything; otherwise the best TMDB
-        MatchResult; otherwise ``None``.
+        The show TVDB names; otherwise the likelier of TVDB's and TMDB's
+        best matches; otherwise ``None``.
     """
     return match_tvshow_detailed(
         tvdb_client, tmdb_client, title, year, local_seasons=local_seasons, on_tvdb_error=on_tvdb_error

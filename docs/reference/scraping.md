@@ -265,6 +265,26 @@ All in `personalscraper/scraper/confidence.py`:
 | `HIGH_CONFIDENCE` | `0.8` | At or above it the match is accepted (unless ambiguous). |
 | `AMBIGUITY_DELTA` | `0.05` | A runner-up within this gap of the winner makes the match ambiguous. |
 
+### What a match must be to need no question
+
+Only **the same title** reaches `HIGH_CONFIDENCE` (`_match_score.is_same_title`): equal letters and digits once accents,
+case, punctuation, spaces and « and » are set aside, on the title, the original title or an alias. Whatever a candidate
+shares with the local title otherwise, it stays under 0.79 and a person is asked. A country the local name states
+(« The Office (US) ») matches only a title that states it.
+
+- **The year** decides between the holders of one title: the stated year or one year off scores 1.0, a film of another
+  year or with no year 0.75, a show begun before the stated year 0.85 (a release states a season's year too).
+- **Namesakes** (`_score_results`, `outvotes`): a film a year off gives way to the one of the exact year when that one
+  has as many votes; one of the same year gives way when it is unknown beside it (40 votes at least, twenty times the
+  other's). With no year stated, a film is not taken when a better known one's title holds its own. TVDB gives no votes: a
+  namesake a year off whose title states its year or country gives way to the show of the exact year.
+- **Shows**: TVDB is canonical and never overridden when it holds the title. When it does not, TMDB says which show it
+  is and TVDB is asked again with TMDB's spelling (`match_tvshow_through_tmdb`). Several shows of one title are told
+  apart by the seasons of the folder, then by TMDB's votes (`settle_namesakes`); failing both, a person is asked.
+
+`tests/scraper/test_identification_panel.py` holds public names with what the providers answered of them and the medium
+each must give, or the question it must ask.
+
 ### Three triggers
 
 `classify_decision_trigger` (`scraper/decision_triage.py`) is called by the movie and the TV service:

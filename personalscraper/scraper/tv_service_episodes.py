@@ -45,6 +45,7 @@ def match_tvshow_single_detailed(
     title: str,
     year: int | None,
     local_seasons: set[int] | None = None,
+    tvdb: TVDBClient | None = None,
 ) -> tuple[MatchResult | None, list[DecisionCandidate]]:
     """Match a TV show against a SINGLE provider, returning scored candidates.
 
@@ -54,7 +55,7 @@ def match_tvshow_single_detailed(
     :func:`personalscraper.scraper._match.run_chain` (SCRAPER-02). Dispatches by
     ``provider.provider_name``: ``tvdb`` → ``match_tvshow_tvdb_detailed`` (may
     raise; run_chain classifies + rolls forward); ``tmdb`` →
-    ``_match_tvshow_tmdb_detailed``; unknown → ``(None, [])``. TVDB precedence
+    ``match_tvshow_through_tmdb``; unknown → ``(None, [])``. TVDB precedence
     over TMDB is expressed by chain ORDER + run_chain first-usable-wins, not here.
 
     Args:
@@ -63,13 +64,15 @@ def match_tvshow_single_detailed(
         year: First air date year (None if not detected).
         local_seasons: Seasons observed in the folder (content-aware
             disambiguation, forwarded to ``match_tvshow_tvdb_detailed``).
+        tvdb: TVDB's client, when TVDB was asked first and did not name the show: asked again with the title
+            TMDB gives (:func:`~personalscraper.scraper._match_tv.match_tvshow_through_tmdb`).
 
     Returns:
         Tuple of (best MatchResult for that provider or None, top-5
         DecisionCandidate list).
     """
     from personalscraper.scraper.confidence import (  # noqa: PLC0415
-        _match_tvshow_tmdb_detailed,
+        match_tvshow_through_tmdb,
         match_tvshow_tvdb_detailed,
     )
 
@@ -77,7 +80,7 @@ def match_tvshow_single_detailed(
     if name == "tvdb":
         return match_tvshow_tvdb_detailed(cast("TVDBClient", provider), title, year, local_seasons=local_seasons)
     if name == "tmdb":
-        return _match_tvshow_tmdb_detailed(cast("TMDBClient", provider), title, year)
+        return match_tvshow_through_tmdb(tvdb, cast("TMDBClient", provider), title, year)
     log.debug("tvshow_match_unknown_provider", provider=name)
     return None, []
 

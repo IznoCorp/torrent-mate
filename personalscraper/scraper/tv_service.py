@@ -440,24 +440,43 @@ class TvServiceMixin:
         # the registry chain), the fallback event emission, and the
         # ProviderExhausted raise on full failure (surfaced as a fail-soft
         # ``result.error`` — ACC-13).
+        from personalscraper.scraper._match_tv import (  # noqa: PLC0415
+            is_certain,
+            settle_namesakes,
+        )
         from personalscraper.scraper.tv_service_episodes import match_tvshow_single_detailed  # noqa: PLC0415
 
         item_context: dict[str, Any] = {"title": title, "year": year, "media_type": "tvshow"}
 
+        # What TVDB answered without holding the title: offered to a person when TMDB does no better.
+        unsure: list[tuple[Any, list[Any]]] = []
+        tvdb: dict[str, Any] = {}
+
         def _attempt_match(provider: Any) -> tuple[Any, list[Any]] | None:
-            """Match one TV provider; ``None`` signals an empty result."""
-            best, cands = match_tvshow_single_detailed(provider, title, year, local_seasons=local_seasons)
+            """Match one TV provider; ``None`` when it answers nothing, or when TVDB does not hold the title."""
+            best, cands = match_tvshow_single_detailed(provider, title, year, local_seasons=local_seasons, **tvdb)
+            is_tvdb = getattr(provider, "provider_name", "") == "tvdb"
+            if is_tvdb:
+                tvdb["tvdb"] = provider
             if best is None:
+                return None
+            if is_tvdb and not is_certain(best):
+                unsure.append((best, cands))
                 return None
             return best, cands
 
+        failure: ProviderExhausted | None = None
         try:
             matched = run_chain(self._registry, TvDetailsProvider, _attempt_match, item_context=item_context)
         except ProviderExhausted as exc:
-            # Every eligible provider errored — run_chain already emitted
+            matched, failure = None, exc
+        if unsure and (matched is None or matched[0].confidence < unsure[0][0].confidence):
+            matched = unsure[0]
+        if matched is None and failure is not None:
+            # No provider answered with a show, and one errored — run_chain already emitted
             # ProviderExhaustedEvent. Preserve the legacy fail-soft shape: the
             # last underlying exception detail carries into ``result.error``.
-            detail = exc.last_exception if exc.last_exception is not None else exc
+            detail = failure.last_exception if failure.last_exception is not None else failure
             result.error = f"Match failed: {detail}"
             result.code, result.error_class = StepReasonCode.SCRAPE_MATCH_FAILED, type(detail).__name__
             result.action = "error"
@@ -486,6 +505,10 @@ class TvServiceMixin:
         if settled is not None:
             log.info("show_tie_settled_by_follow", title=title, source=settled.source, provider_id=settled.api_id)
             match, candidates = settled, []
+        if classify_decision_trigger(match, candidates) == "ambiguous":
+            providers: list[Any] = self._registry.chain(TvDetailsProvider)  # type: ignore[type-abstract]
+            for tmdb in (one for one in providers if getattr(one, "provider_name", "") == "tmdb"):
+                match, candidates = settle_namesakes(tmdb, title, year, match, candidates)
         trigger = classify_decision_trigger(match, candidates)
         if trigger is not None:
             apply_decision_to_result(result, match, candidates, trigger)
