@@ -24,7 +24,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import replace
 from datetime import date
 from functools import partial
@@ -284,9 +284,10 @@ class AcquireFacts:
             )
             # WHAT A TORRENT ADDED BY HAND BRINGS is that journey's card, alone: no pass searches its request. Unread,
             # the request's card stays.
-            coming = read_arriving(store, self._on_its_way)
-            if not coming.unread:
-                kept = [item for item in kept if item.grabbed_hash is not None or not coming.holds_back(item)]
+            with nullcontext() if self._open_ownership is None else closing(self._open_ownership()) as ownership:
+                coming = read_arriving(store, self._on_its_way, ownership)
+                if not coming.unread:
+                    kept = [item for item in kept if item.grabbed_hash is not None or not coming.holds_back(item)]
             owned = self._owned(store, kept)
             queued, searches = self._queued(), self._searched()
             return [replace(self._of(store, item, queued, searches), owned=item.id in owned) for item in kept]

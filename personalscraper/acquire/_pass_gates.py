@@ -33,8 +33,7 @@ from personalscraper.acquire.desired import (
 )
 from personalscraper.acquire.domain import WantedItem
 from personalscraper.acquire.film_release import followed_film_released_at
-from personalscraper.acquire.reconcile import season_ownership
-from personalscraper.core.ownership import OwnershipUnknown, reason_of
+from personalscraper.acquire.reconcile import missing_of_season
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -93,8 +92,7 @@ class PassGatesMixin:
         """
         if self._on_its_way is None or item.grabbed_hash is not None:
             return False
-        lacking = self._missing_of(item) if item.kind == "season" else None
-        if not read_arriving(self._store, self._on_its_way).holds_back(item, lacking=lacking):
+        if not read_arriving(self._store, self._on_its_way, self._ownership).holds_back(item):
             return False
         log.info("acquire.service.already_coming", door=door, wanted_id=item.id, kind=item.kind, season=item.season)
         return True
@@ -221,7 +219,11 @@ class PassGatesMixin:
         assert item.id is not None
         assert item.season is not None
         fallback = fall_back_to_episodes(
-            self._store, item, now=now, event_bus=self._event_bus, episodes=self._missing_of(item)
+            self._store,
+            item,
+            now=now,
+            event_bus=self._event_bus,
+            episodes=missing_of_season(self._store, self._ownership, item),
         )
         if fallback.kept:
             # No episode to hand the request to: the season row lives on and is searched as a season, at
@@ -234,24 +236,6 @@ class PassGatesMixin:
             reenqueued=fallback.reenqueued,
         )
         return "abandoned"
-
-    def _missing_of(self, item: WantedItem) -> tuple[int, ...] | None:
-        """Name the aired episodes of a season row the library does not hold.
-
-        Args:
-            item: The season ``wanted`` row.
-
-        Returns:
-            Their numbers; ``None`` when the library or the aired catalogue has no answer, which
-            stands for the whole aired season.
-        """
-        if self._ownership is None:
-            return None
-        try:
-            return season_ownership(self._store, self._ownership, item).missing
-        except OwnershipUnknown as exc:
-            log.warning("acquire.service.season_fallback_library_unread", wanted_id=item.id, reason=reason_of(exc))
-            return None
 
     def _apply_cadence_gates(
         self, item: WantedItem, now: int, *, cadence: Cadence, at_once: bool = False

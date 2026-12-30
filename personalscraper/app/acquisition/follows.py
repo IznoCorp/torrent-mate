@@ -2174,7 +2174,7 @@ class FollowService:
             next_air_date=next_air,
             searches=self._searches(store, row, added_at),
             # NO SEARCH IS PROMISED BEFORE THE RELEASE: the pass leaves the film alone until its date.
-            next_search_at=None if awaited is not None else self._next_search_at(store, row, card, coming),
+            next_search_at=None if awaited is not None else self._next_search_at(store, ownership, row, card, coming),
             all_filtered=self._all_filtered(store, row),
             search_inconclusive=self._search_inconclusive(store, row),
             ask_counts=asks,
@@ -2613,7 +2613,12 @@ class FollowService:
         )
 
     def _next_search_at(
-        self, store: AcquireStore, row: FollowedSeries, card: FollowCard | None, coming: Coming = NOTHING_COMING
+        self,
+        store: AcquireStore,
+        ownership: OwnershipReader,
+        row: FollowedSeries,
+        card: FollowCard | None,
+        coming: Coming = NOTHING_COMING,
     ) -> int | None:
         """When the search pass takes the follow's waiting rows again: the first pass that finds one due.
 
@@ -2625,6 +2630,7 @@ class FollowService:
 
         Args:
             store: The open acquire store.
+            ownership: The library's ownership reader.
             row: The follow's row.
             card: Its card facts: a film's release, which it is searched every day after.
             coming: What is on its way to the library: no pass searches it again.
@@ -2634,7 +2640,7 @@ class FollowService:
         """
         if self._cadence is None or not row.active:
             return None
-        arriving = ArrivingRead(store, coming)
+        arriving = ArrivingRead(store, coming, ownership)
         waiting = [
             item
             for kind in _ROW_KINDS
@@ -2680,7 +2686,7 @@ class FollowService:
             status, outcome, found = select_wanted_facts(
                 (item.id or 0, item.status, item.last_search_outcome, item.last_search_found) for item in films
             )
-            if ArrivingRead(store, coming).holds_back(_film_want(row, films)):
+            if ArrivingRead(store, coming, ownership).holds_back(_film_want(row, films)):
                 status = "grabbed"  # added by hand, its journey not ended: it comes, as a release taken does
             return (
                 derive_movie_status(

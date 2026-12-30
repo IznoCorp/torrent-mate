@@ -619,7 +619,7 @@ class DetectService:
         # HERE, in memory, over the single ``poll_known`` result (no re-poll).
         aired = [ep for ep in episodes if ep.aired(today)]
         # Read before the writer lock is taken, as the library is.
-        counts.arriving = read_arriving(self._store, self._on_its_way)
+        counts.arriving = read_arriving(self._store, self._on_its_way, self._ownership)
         counts.held = {(ep.season, ep.episode): self._held_answer(ep) for ep in aired}
         counts.said = []
         with nullcontext() if dry_run else self._store.transaction():
@@ -1325,9 +1325,9 @@ class DetectService:
         # cutoff abandoned (typically followed while only CAMs existed) is
         # reopened with a fresh clock, never left to skip the film for life.
         reopen = self._abandoned_to_reopen(existing, followed_id=mf.id, kind="movie", season=None, episode=None)
-        if (existing is None or reopen is not None) and read_arriving(self._store, self._on_its_way).holds_back(
-            reopen or self._film_want(mf.id, mf.media_ref, now)
-        ):
+        if (existing is None or reopen is not None) and read_arriving(
+            self._store, self._on_its_way, self._ownership
+        ).holds_back(reopen or self._film_want(mf.id, mf.media_ref, now)):
             # ADDED BY HAND, still in the staging: neither held nor asked, and coming. Asked, it came twice.
             actions.append(DetectAction("movie", mf.shown_title, None, None, None, None, DetectOutcome.SKIPPED_DUP))
             counts.skipped_dup += 1

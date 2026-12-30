@@ -1171,6 +1171,7 @@ class _Acquire:
     Attributes:
         store: The acquire store, or ``None``.
         ownership: The ownership checker.
+        on_its_way: No reader of what comes.
         grab: The grab core, or ``None`` without a torrent client.
     """
 
@@ -1182,6 +1183,7 @@ class _Acquire:
         """
         self.store = object()
         self.ownership = object()
+        self.on_its_way = None
         self.grab = grab
 
 
