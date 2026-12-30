@@ -677,18 +677,21 @@ def _check_videos_without_tracks(conn: sqlite3.Connection) -> CheckResult:
     """
     from personalscraper.indexer.unread_videos import causes_of, count_unread  # noqa: PLC0415
 
-    name = "videos_without_tracks"
     try:
         unread = count_unread(conn)
         some = causes_of(conn, 10) if unread.total else []
     except sqlite3.OperationalError as exc:
         if "no such table" not in str(exc):
             raise
-        return CheckResult(name=name, status=CheckStatus.SKIP, message=t("cli_library.doctor.tracks.table_missing"))
+        return CheckResult(
+            name="videos_without_tracks", status=CheckStatus.SKIP, message=t("cli_library.doctor.tracks.table_missing")
+        )
     if not unread.total:
-        return CheckResult(name=name, status=CheckStatus.OK, message=t("cli_library.doctor.tracks.none"))
+        return CheckResult(
+            name="videos_without_tracks", status=CheckStatus.OK, message=t("cli_library.doctor.tracks.none")
+        )
     return CheckResult(
-        name=name,
+        name="videos_without_tracks",
         status=CheckStatus.WARN,
         message=t("cli_library.doctor.tracks.found", number=unread.total, given_up=unread.given_up),
         count=unread.total,
