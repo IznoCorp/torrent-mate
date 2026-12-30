@@ -224,7 +224,7 @@
       },
       "AcquisitionQueueModel": {
         "additionalProperties": false,
-        "description": "``readAcquisitionQueue``'s answer: K3's three buckets and every arrival.\n\nAttributes:\n    takeable: What a last search found and nothing grabbed yet.\n    blocked: Searched, with no release to take.\n    in_flight: Searching, downloading, or carried by a season.\n    arrivals: Every tunnel's card, on its ladder.\n    outages: One card per tracker that does not answer.\n    lost_seeds: One card per torrent whose files left the disk while it was owed.",
+        "description": "``readAcquisitionQueue``'s answer: K3's three buckets and every arrival.\n\nAttributes:\n    takeable: What a last search found and nothing grabbed yet.\n    blocked: Searched, with no release to take.\n    in_flight: Searching, downloading, or carried by a season.\n    arrivals: Every tunnel's card, on its ladder.\n    outages: One card per tracker that does not answer.\n    lost_seeds: One card per torrent whose files left the disk while it was owed.\n    closed: The closed journeys somebody already marked seen, the latest first.",
         "properties": {
           "arrivals": {
             "items": {
@@ -238,6 +238,13 @@
               "$ref": "#/components/schemas/QueueCardModel"
             },
             "title": "Blocked",
+            "type": "array"
+          },
+          "closed": {
+            "items": {
+              "$ref": "#/components/schemas/QueueCardModel"
+            },
+            "title": "Closed",
             "type": "array"
           },
           "inFlight": {
@@ -275,7 +282,8 @@
           "inFlight",
           "arrivals",
           "outages",
-          "lostSeeds"
+          "lostSeeds",
+          "closed"
         ],
         "title": "AcquisitionQueueModel",
         "type": "object"
@@ -779,7 +787,7 @@
       },
       "ClosureModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Closure``: a tunnel closed without filing.\n\nAttributes:\n    reason: Why; ``kept_for_seeding`` and ``not_own`` are the triage's: the torrent is kept for seeding\n        only, or no longer this instance's, and will not be filed.\n    at: When, epoch seconds.\n    winner: For ``superseded``, the release line in place.\n    folder_gone: For ``files_absent``, the medium's staging folder left the disk (not the torrent's\n        content from the client's); served only when true.\n    library_folder: That folder was the library's, where the medium was filed; served only when true.",
+        "description": "The contract's ``Closure``: a tunnel closed without filing.\n\nAttributes:\n    reason: Why; ``kept_for_seeding`` and ``not_own`` are the triage's: the torrent is kept for seeding\n        only, or no longer this instance's, and will not be filed.\n    at: When, epoch seconds.\n    winner: For ``superseded``, the release line in place.\n    folder_gone: For ``files_absent``, the medium's staging folder left the disk (not the torrent's\n        content from the client's); served only when true.\n    library_folder: That folder was the library's, where the medium was filed; served only when true.\n    seen_by: Who marked it seen, for everybody; left out while it is still to read.\n    seen_at: When, epoch seconds; left out alike.",
         "properties": {
           "at": {
             "title": "At",
@@ -817,6 +825,27 @@
             ],
             "title": "Reason",
             "type": "string"
+          },
+          "seenAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seenat"
+          },
+          "seenBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardAccountModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "winner": {
             "anyOf": [
@@ -3995,7 +4024,7 @@
       },
       "FollowModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Follow``: a medium followed, as the signed-in account reads it.\n\nAttributes:\n    title: The title.\n    kind: ``movie`` or ``show``.\n    year: The year, ``None`` when unknown. The contract also lets a string through (the maquette's own\n        mocks hold one); the service serves an integer or ``None``.\n    status: The acquisition status token.\n    show_status: Whether the show is still running, ``None`` for a film.\n    added_at: Unix-epoch seconds the follow was made.\n    next_air_date: ISO date of the next release, ``None`` when none is known.\n    searches: How many searches have run for it.\n    next_search_at: The search pass that takes one of its waiting rows again, epoch seconds; left out when\n        none waits on a search, one was never searched (the next pass takes it), the follow is paused, or no\n        scheduled pass will run.\n    all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left\n        out otherwise.\n    search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers\n        hold (an outage, a broken key, an API error); left out otherwise.\n    search_key_refused: A waiting row's last search was refused by every tracker for the identifier given;\n        left out otherwise.\n    ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.\n    owned: A show's episodes held; unassigned on a film.\n    aired: A show's episodes aired; unassigned on a film.\n    on_its_way: Of those not held, the ones something brings; unassigned when none.\n    fresh: Made recently enough to be marked as such.\n    ids: The medium's provider ids.\n    poster: The poster's address, ``None`` when none is known.\n    requesters: Who asked for it.\n    own_quality: The floor the caller set, ``None`` when none.\n    quality: The floor in force, ``None`` when none is set.\n    own_paused: Whether the caller asked for a pause.\n    paused: Whether the follow is paused in force.\n    search_refusals: What the latest concluded search of a row waiting on a search found and why it kept\n        none (row 857); left out when no waiting row's search concluded.\n    replacing: A film follow replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    search_set_aside: What the latest search that kept a release refused beside it, while that release is\n        offered or taken and not yet filed; left out when it refused none.\n    pick_held: Why the release a person picked for one of its rows was not taken, while that row waits to be\n        taken again; left out when no row is held for a pick.\n    release_date: A film's release date while it is ahead and nothing was found nor taken for it, the follow\n        paused or not (row 813); left out otherwise.\n    release_undated: The provider announces the film and names no date; left out otherwise.\n    release_unread: With it: the provider was not asked for the date yet; left out otherwise.\n    filed_since_asked: The film was filed since it was asked: deleted, it is not searched again; left out otherwise.\n    answered_by: The film this film's request brought in its place, corrected since; left out otherwise.\n    subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.\n    profile_override: What this acquisition changes in the quality profile for itself; left out when nothing.\n    refused_by_profile: How many of its requests a change of the profile searches again; left out when none.\n    grab_failed: Why one of its requests still waits after a grab; left out when none does.\n    rule: The follow rule that asked for it; left out when a person did.",
+        "description": "The contract's ``Follow``: a medium followed, as the signed-in account reads it.\n\nAttributes:\n    title: The title.\n    kind: ``movie`` or ``show``.\n    year: The year, ``None`` when unknown. The contract also lets a string through (the maquette's own\n        mocks hold one); the service serves an integer or ``None``.\n    status: The acquisition status token.\n    show_status: Whether the show is still running, ``None`` for a film.\n    added_at: Unix-epoch seconds the follow was made.\n    next_air_date: ISO date of the next release, ``None`` when none is known.\n    searches: How many searches have run for it.\n    next_search_at: The search pass that takes one of its waiting rows again, epoch seconds; left out when\n        none waits on a search, one was never searched (the next pass takes it), the follow is paused, or no\n        scheduled pass will run.\n    all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left\n        out otherwise.\n    search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers\n        hold (an outage, a broken key, an API error); left out otherwise.\n    search_key_refused: A waiting row's last search was refused by every tracker for the identifier given;\n        left out otherwise.\n    ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.\n    owned: A show's episodes held; unassigned on a film.\n    aired: A show's episodes aired; unassigned on a film.\n    on_its_way: Of those not held, the ones something brings; unassigned when none.\n    fresh: Made recently enough to be marked as such.\n    ids: The medium's provider ids.\n    poster: The poster's address, ``None`` when none is known.\n    requesters: Who asked for it.\n    own_quality: The floor the caller set, ``None`` when none.\n    quality: The floor in force, ``None`` when none is set.\n    own_paused: Whether the caller asked for a pause.\n    paused: Whether the follow is paused in force.\n    search_refusals: What the latest concluded search of a row waiting on a search found and why it kept\n        none (row 857); left out when no waiting row's search concluded.\n    replacing: A film follow replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    search_set_aside: What the latest search that kept a release refused beside it, while that release is\n        offered or taken and not yet filed; left out when it refused none.\n    pick_held: Why the release a person picked for one of its rows was not taken, while that row waits to be\n        taken again; left out when no row is held for a pick.\n    release_date: A film's release date while it is ahead and nothing was found nor taken for it, the follow\n        paused or not (row 813); left out otherwise.\n    release_undated: The provider announces the film and names no date; left out otherwise.\n    release_unread: With it: the provider was not asked for the date yet; left out otherwise.\n    filed_since_asked: The film was filed since it was asked: deleted, it is not searched again; left out otherwise.\n    answered_by: The film this film's request brought in its place, corrected since; left out otherwise.\n    subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.\n    profile_override: What this acquisition changes in the quality profile for itself; left out when nothing.\n    refused_by_profile: How many of its requests a change of the profile searches again; left out when none.\n    kept_going_by: Who else follows it, may pause it and has not; left out when nobody.\n    grab_failed: Why one of its requests still waits after a grab; left out when none does.\n    rule: The follow rule that asked for it; left out when a person did.",
         "properties": {
           "addedAt": {
             "title": "Addedat",
@@ -4102,6 +4131,20 @@
             },
             "title": "Ids",
             "type": "object"
+          },
+          "keptGoingBy": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AccountRefModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keptgoingby"
           },
           "kind": {
             "title": "Kind",
@@ -19352,7 +19395,7 @@
     },
     "/acquisition/journeys/{journeyId}/closure/seen": {
       "post": {
-        "description": "Mark one closed journey seen, for the signed-in account (BK5).\n\nArgs:\n    journey_id: The journey.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement; a closure already seen answers the same.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``, for a journey whose card the actor does not\n        read too: the answer tells nothing of it.\n    AppConflict: ``journey.not_closed``.",
+        "description": "Mark one closed journey seen, for everybody (BK5; the operator, 2026-12-30).\n\nArgs:\n    journey_id: The journey.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement; a closure already seen answers the same.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``, for a journey whose card the actor does not\n        read too: the answer tells nothing of it.\n    AppForbidden: ``right.missing``, for an account that neither asked for the medium nor pilots everything.\n    AppConflict: ``journey.not_closed``.",
         "operationId": "dismissClosure",
         "parameters": [
           {

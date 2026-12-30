@@ -63,10 +63,10 @@ const STOPPED = card(3, null, {
 const FOUR = [card(2), card(5), card(1), card(4)];
 
 /** What the panels read: a queue, the show's follow, nothing in the library. */
-function cacheOf(queue: Partial<Record<keyof AcquisitionQueue, unknown[]>>): PanelCache {
+function cacheOf(queue: Partial<Record<keyof AcquisitionQueue, unknown[]>>, more: Record<string, unknown> = {}): PanelCache {
   held.queue = { arrivals: [], inFlight: [], blocked: [], takeable: [], ...queue } as Record<string, unknown[]>;
   const follow = { title: TITLE, kind: "show", status: "acquiring", ids: IDS, year: 2022, poster: null,
-    requesters: [{ id: "a", name: "camille" }] };
+    requesters: [{ id: "a", name: "camille" }], ...more };
   return {
     held: <Result>(key: readonly unknown[]) => {
       if (key[0] === "/api/v1/acquisition/to-handle") return held.queue as Result;
@@ -230,5 +230,51 @@ describe("a season's own journey", () => {
     expect(fine({ inFlight: [card(5)] })).toEqual([]);
     expect(fine({ arrivals: [checked({ plexMatch: { title: "Another", found: true },
       ladder: standingOn("verified", { state: "waiting", reason: "plex_match", resumes: "hand" }) })] })).toEqual([]);
+  });
+});
+
+// SETTLED FOR EVERYBODY, AND STILL READ (operator, 2026-12-30): a closed journey somebody marked seen left every list.
+describe("a closed journey marked seen", () => {
+  const settled = card(2, null, { closure: { reason: "superseded", winner: "Show.S02.1080p", at: 1, seenAt: 1767128340,
+    seenBy: { id: "b", name: "Léa" } } });
+  const cache = () => cacheOf({ inFlight: [card(1)], closed: [settled] });
+
+  it("is read from its show, after those under way", () => {
+    expect(actsOf("journeys", LIST, cache()).map((act) => act.target?.journey)).toEqual(["wanted-1-all", "wanted-2-all"]);
+    expect(actsOf("follow", FOLLOW, cache()).find((act) => act.target?.panel !== undefined)?.text).toBe("Voir les parcours (2)");
+    expect(actsOf("follow", FOLLOW, cacheOf({ closed: [settled] })).some((act) => act.target?.journey === "wanted-2-all")).toBe(true);
+  });
+
+  it("says who settled it, and runs nothing again", () => {
+    expect(notesOf("ladder", "wanted-2-all", cache())).toContainEqual(expect.stringMatching(/^Vu par Léa, le /));
+    const verbs = actsOf("ladder", "wanted-2-all", cache()).flatMap((act) => Object.keys(act.target ?? {}));
+    expect(verbs).not.toContain("journey-requeue");
+    expect(verbs).not.toContain("journey-rescrape");
+  });
+
+  it("gives its place to the live one of the same acquisition", () => {
+    const live = card(2);
+    expect(actsOf("journeys", LIST, cacheOf({ inFlight: [live], closed: [settled] }))).toHaveLength(1);
+  });
+});
+
+describe("the panel of a show others follow", () => {
+  const LEA = { id: "b", name: "Léa" };
+
+  it("offers to follow it too, and nothing to leave", () => {
+    const cache = cacheOf({ inFlight: FOUR }, { requesters: [LEA], keptGoingBy: [LEA] });
+    const acts = actsOf("follow", FOLLOW, cache);
+    expect(acts.filter((act) => act.target?.follow !== undefined).map((act) => act.text)).toEqual(["Suivre aussi"]);
+    expect(notesOf("follow", FOLLOW, cache)).toContainEqual(expect.stringMatching(/^Suivi par Léa\. /));
+    expect(acts.some((act) => act.target?.remove !== undefined || act.target?.["pause-own"] !== undefined)).toBe(false);
+  });
+
+  it("offers one's own pause before everybody's, and leaving for oneself, once followed together", () => {
+    const acts = actsOf("follow", FOLLOW, cacheOf({ inFlight: FOUR },
+      { requesters: [LEA, { id: "a", name: "camille" }], keptGoingBy: [LEA], ownPaused: false, paused: false }));
+    const pauses = acts.filter((act) => act.target?.pause !== undefined || act.target?.["pause-own"] !== undefined);
+    expect(pauses.map((act) => [act.text, act.detail])).toEqual([
+      ["Mettre en pause pour moi", "Léa la suit encore\u00a0: les recherches continuent."], ["Mettre en pause pour tous", undefined]]);
+    expect(acts.find((act) => act.target?.remove !== undefined)).toMatchObject({ text: "Ne plus suivre", detail: "Léa la suit encore." });
   });
 });

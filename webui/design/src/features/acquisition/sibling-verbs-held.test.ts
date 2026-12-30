@@ -57,7 +57,7 @@ const { installReassignVerb } = await import("./reassign");
 const { installAcquisitionSettingVerbs } = await import("./acquisition-settings");
 
 /** The element a tap lands on: acts carry the ids their card or follow serves beside the verb (served-state P1). */
-const TAPPED = { dataset: { journeyId: "tunnel-lucky", followKey: "tvdb:1" } } as unknown as HTMLElement;
+const TAPPED = { closest: () => null, dataset: { journeyId: "tunnel-lucky", followKey: "tvdb:1" } } as unknown as HTMLElement;
 
 /** Runs a registered verb and lets its detached promise settle. */
 async function run(name: string, value: string): Promise<void> {

@@ -76,6 +76,14 @@ beforeEach(async () => {
   await i18next.changeLanguage("fr");
 });
 
+describe("what its card says on one line", () => {
+  it("names the trackers that do not answer, which its card counts", () => {
+    const silent = { rung: "searched", state: "waiting", at: null, reason: "tracker_unreachable", resumes: "auto", tracker: "alpha, beta" };
+
+    expect(wordsOver({ ladder: [silent] })).toContain("alpha et beta ne répondent pas"); // french-ok: rendered
+  });
+});
+
 describe("a medium that copies, or waits for its disk", () => {
   it.each(["waiting", "copying", "stalled"])("can be abandoned from its journey while it is %s", (state) => {
     const ladder = [LADDER[0], { ...LADDER[1], filing: { ...FILING, state } }];

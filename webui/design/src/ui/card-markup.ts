@@ -31,7 +31,10 @@ import {
   cardOverview,
   cardProgress,
   cardRating,
+  cardFootRoom,
+  cardProgressOnRule,
   cardReason,
+  cardReasonRoom,
   cardStrip,
   cardStripRow,
   cardSubtitle,
@@ -100,6 +103,11 @@ export type CardMarkupContent = {
   stripAct?: { label: string; icon: string; attributes: MarkupAttributes };
   /** Whether the lines stand in the middle of a card taller than they are (a torrent's row). */
   centred?: boolean;
+  /**
+   * Whether the card keeps the same height at every step of its journey: a room for its sentence and for its acts,
+   * empty or not, and its count drawn on the strip's rule. For a list read while its cards move.
+   */
+  steady?: boolean;
   /** The option a section offers at the card's foot — or several, in order. */
   foot?: CardFoot | CardFoot[];
   /** The class several feet are laid on ONE line with, the caller's own; without
@@ -183,8 +191,9 @@ export function cardMarkup(content: CardMarkupContent): string {
     (content.caption ? `<span class="${cardCaption()}" data-part="card/caption">${escapeMarkup(content.caption)}</span>` : "") +
     (content.fresh ? `<span class="${cardFreshTag()}" data-part="card/fresh-tag">${escapeMarkup(content.fresh)}</span>` : "") +
     (content.notes ?? []).map(markMarkup).join("");
+  const onRule = content.steady === true && ladderFigure;
   const progress = content.progress
-    ? `<progress class="${cardProgress()}" data-part="card/progress" value="${content.progress.value}" max="1" aria-label="${escapeMarkup(content.progress.label)}"></progress>`
+    ? `<progress class="${onRule ? cardProgressOnRule() : cardProgress()}" data-part="card/progress" value="${content.progress.value}" max="1" aria-label="${escapeMarkup(content.progress.label)}"></progress>`
     : "";
   const marks = content.marks?.length
     ? `<span class="${cardMeta()}" data-part="card/marks">${content.marks.map(markMarkup).join("")}</span>`
@@ -198,7 +207,7 @@ export function cardMarkup(content: CardMarkupContent): string {
         .join("")}</div>`
     : "";
   const act = content.stripAct;
-  const row = `${cells}<span class="${cardFraction()}" aria-hidden="true">${escapeMarkup(content.fraction ?? "")}</span>`;
+  const row = `${onRule ? progress : ""}${cells}<span class="${cardFraction()}" aria-hidden="true">${escapeMarkup(content.fraction ?? "")}</span>`;
   const strip = !ladderFigure ? cells
     : act === undefined ? `<div class="${cardStripRow()}" data-part="card/strip-row">${row}</div>`
     : `<button class="${cardStripRow({ pressable: true })}" data-part="card/strip-row" aria-label="${escapeMarkup(act.label)}"${attributesMarkup(act.attributes)}>${row}${iconMarkup(act.icon, 2)}</button>`;
@@ -207,12 +216,15 @@ export function cardMarkup(content: CardMarkupContent): string {
     .map((one) => `<button class="${actionButton({ kind: "cardFoot", tone: one.solid ? "solid" : "plain" })}" data-part="card/foot"${one.solid ? ' data-solid=""' : ""}${attributesMarkup(one.attributes)}>${escapeMarkup(one.label)}</button>`)
     .join("");
   // ONE FOOT AND A REQUESTER: the line goes beside the foot, not under the reason.
-  const shared = Boolean(content.originRow && options.length === 1 && content.requester);
+  const shared = Boolean(content.originRow && (content.steady || options.length === 1) && content.requester);
   const requester = content.requester
     ? `<span class="${cardCaption()}" data-part="card/requester" title="${escapeMarkup(content.requester)}">${escapeMarkup(content.requester)}</span>`
     : "";
-  const footLine = shared
-    ? `<div class="${content.originRow}">${requester}${foot}</div>`
+  const reason = content.steady
+    ? `<span class="${cardReasonRoom()}" data-part="card/reason">${content.reason ?? ""}</span>`
+    : content.reason ? `<span class="${cardReason()}" data-part="card/reason">${content.reason}</span>` : "";
+  const footLine = content.steady && !shared ? `<div class="${content.footRow ?? ""} ${cardFootRoom()}">${foot}</div>` : shared
+    ? `<div class="${content.originRow}${content.steady ? ` ${cardFootRoom()}` : ""}">${requester}${foot}</div>`
     : content.footRow && options.length > 1 ? `<div class="${content.footRow}">${foot}</div>` : foot;
   return `<div class="${card()}${content.fresh ? " fresh" : ""}" data-part="card"${attributesMarkup(content.attributes ?? {})}>
     ${sideMarkup(content.side)}
@@ -221,10 +233,11 @@ export function cardMarkup(content: CardMarkupContent): string {
       <button class="${cardBody()}" data-part="card/body"${attributesMarkup(content.body)}>
         <span class="${cardTitle()}" data-part="card/title" title="${escapeMarkup(content.title)}">${breakableMarkup(content.title)}</span>
         ${content.subtitle ? `<span class="${cardSubtitle()}" data-part="card/subtitle">${escapeMarkup(content.subtitle)}</span>` : ""}
-        ${content.reason ? `<span class="${cardReason()}" data-part="card/reason">${content.reason}</span>` : ""}
+        ${content.steady ? "" : reason}
         ${content.overview ? `<span class="${cardOverview()}" data-part="card/overview">${escapeMarkup(content.overview)}</span>` : ""}
         ${state ? `<span class="${cardMeta()}" data-part="card/meta">${state}</span>` : ""}
-        ${progress}
+        ${content.steady ? reason : ""}
+        ${onRule ? "" : progress}
         ${annotations ? `<span class="${cardAnnotations()}">${annotations}</span>` : ""}
         ${marks}
         ${shared ? "" : requester}
