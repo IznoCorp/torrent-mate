@@ -16,7 +16,7 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import closing
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -541,6 +541,35 @@ class TestNextSearch:
         (view,) = world.follows.read_follows(actor(ALICE))
 
         assert view.next_search_at == NOW - 3_600 + 7 * 86_400 - EARLY
+
+    def test_a_film_just_out_is_named_for_the_day_after_its_last_search(self, world: FollowWorld) -> None:
+        """Whatever its own cadence: the queue's card reads the same two facts, and says the same date."""
+        world.follows.create(actor(ALICE), FILM, title="Matrix", kind="movie", year=1999)
+        (film,) = world.store.follow.find_all_by_ref(FILM.ref(), kind="movie")
+        row = film.id
+        assert row is not None
+        weekly = Cadence(tiers=(CadenceTier(86_400 * 30, 7 * 86_400),), cutoff_s=86_400 * 30)
+        world.store._ensure_open().execute(  # noqa: SLF001 — no store verb writes a follow's cadence
+            "UPDATE followed_series SET cadence_json = ? WHERE id = ?", (cadence_json(weekly), row)
+        )
+        world.store._ensure_open().execute("DELETE FROM wanted WHERE followed_id = ?", (row,))  # noqa: SLF001 — idem
+        world.store.follow.set_release(
+            row, release_date=(TODAY - timedelta(days=40)).isoformat(), unreleased=False, read_at=NOW
+        )
+        world.store.wanted.add(
+            WantedItem(
+                media_ref=world.row(row).media_ref,
+                kind="movie",
+                status="pending",
+                enqueued_at=NOW - 100 * 86_400,
+                last_search_at=NOW - 3_600,
+                followed_id=row,
+            )
+        )
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.next_search_at == NOW - 3_600 + 86_400 - EARLY
 
     def test_a_row_an_outage_left_unsearched_is_named_one_hot_interval_later(self, world: FollowWorld) -> None:
         """The served hour says the truth: an outage is retried an hour later here, not a day."""

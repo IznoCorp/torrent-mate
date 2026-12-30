@@ -431,7 +431,9 @@ acquisition lane (`personalscraper grab` runs the same code by hand).
 **Search pass** (`AcquisitionService.run_search`): read the pending and stale-searching wanted rows → apply the cadence
 gates (tier interval, 30-day cutoff) → `claim_for_search` → resolve the quality profile → search the trackers → hard
 filters → dedup → rank → persist the verdict (`available`, `pending` or `abandoned`). It never touches the torrent
-client.
+client. An episode searched twice in vain (nothing found, or every release of it refused) asks its season once per pass:
+a usable pack turns the request into the season's, and reopens a season that had been split into its episodes, unless
+the library holds more than half of it, one of its episodes is under way, or the pack is one it already took.
 
 **Grab pass** (`AcquisitionService.run`): read the `available` rows → cutoff gate only (no cadence, no attempts cap)
 → claim → search again → resolve the best candidate's source (fetch the `.torrent`) → write the intent and the seeding
