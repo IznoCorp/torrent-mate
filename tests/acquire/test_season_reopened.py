@@ -16,13 +16,25 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from personalscraper.acquire.desired import QualityProfile
-from personalscraper.acquire.domain import FollowedSeries, WantedItem
+from personalscraper.acquire.domain import (
+    CHOSEN_RELEASE_FAILED,
+    CHOSEN_RELEASE_GONE,
+    CHOSEN_RELEASE_NOT_BETTER,
+    CHOSEN_RELEASE_NOT_FREELEECH,
+    CHOSEN_RELEASE_OFF_PROFILE,
+    CHOSEN_RELEASE_OVER_SIZE,
+    HOLD_REASONS,
+    FollowedSeries,
+    WantedItem,
+)
 from personalscraper.acquire.orchestrator import SearchVerdict
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.ownership import OwnershipUnknown
+from personalscraper.core.units import ByteSize
 
 _NOW = 1_700_003_600
 _DAY = 86_400
@@ -32,16 +44,32 @@ _LONG_AGO = _NOW - 60 * _DAY
 
 _NOTHING = SearchVerdict(disposition="not_found", outcome="no_candidates", found=0)
 _REFUSED = SearchVerdict(disposition="not_found", outcome="all_filtered", found=0)
-_FOUND = SearchVerdict(disposition="available", outcome="available", found=1)
+
+
+def _release(name: str, info_hash: str | None) -> TrackerResult:
+    """Build a pack as a tracker offers it; digitalcore publishes no hash."""
+    return TrackerResult(
+        provider="c411" if info_hash else "digitalcore",
+        tracker_id="77",
+        title=name,
+        size=ByteSize(8_000_000_000),
+        seeders=12,
+        leechers=0,
+        info_hash=info_hash,
+        download_url="/api/77",
+    )
 
 
 class _Trackers:
-    """The search chain: one verdict for every episode, and the packs of a season by their hash."""
+    """The search chain: one verdict for every episode, and the packs of a season by their hash, or by name alone."""
 
-    def __init__(self, episode: SearchVerdict = _NOTHING, packs: Collection[str] = ()) -> None:
+    def __init__(
+        self, episode: SearchVerdict = _NOTHING, packs: Collection[str] = (), hashless: Collection[str] = ()
+    ) -> None:
         """Bind the answers."""
         self._episode = episode
         self._packs = set(packs)
+        self._hashless = hashless
         self.seasons_asked: list[int | None] = []
 
     def search(
@@ -51,7 +79,14 @@ class _Trackers:
         if item.kind != "season":
             return self._episode
         self.seasons_asked.append(item.season)
-        return _FOUND if self._packs - exclude_hashes else _REFUSED
+        left = [_release(f"Test.Show.S03.{one}", one) for one in sorted(self._packs - exclude_hashes)]
+        left += [_release(name, None) for name in self._hashless]
+        if not left:
+            return _REFUSED
+        ranked = tuple((one, 1) for one in left)
+        return SearchVerdict(
+            disposition="available", outcome="available", found=len(left), ranked=ranked, chosen=left[0]
+        )
 
 
 class _Library:
@@ -209,8 +244,12 @@ def test_a_pack_seen_by_its_name_alone_does_not_reopen_the_season(store: Concret
     from tests.acquire.test_starvation_escalation import _season_pack_result
 
     season_id, _episodes = _split_season(store)
+    named = _season_pack_result("Test Show S03 COMPLETE 1080p")
     seen = SearchVerdict(
-        disposition="not_found", outcome="no_matching_episode", found=0, raw_results=(_season_pack_result(),)
+        disposition="not_found",
+        outcome="no_matching_episode",
+        found=0,
+        raw_results=(named,),
     )
 
     _search(store, _Trackers(episode=seen))
@@ -226,3 +265,73 @@ def test_a_season_with_an_episode_set_aside_by_hand_stays_split(store: ConcreteA
     _search(store, _Trackers(packs={"fresh"}))
 
     assert store.wanted.get(season_id).status == "fallback_episodes"
+
+
+def test_a_season_whose_picked_pack_is_gone_is_reopened_and_then_taken(store: ConcreteAcquireStore) -> None:
+    """The mark speaks of a pack no longer offered: left on the row, every grab pass set the new one aside."""
+    season_id, _episodes = _split_season(store)
+    store.wanted.record_grab_failure(season_id, CHOSEN_RELEASE_GONE, _LONG_AGO)
+
+    _search(store, _Trackers(packs={"fresh"}))
+    _search(store, _Trackers(packs={"fresh"}), now=_NOW + _DAY)
+
+    assert store.wanted.get(season_id).status == "available"  # type: ignore[union-attr]
+    assert season_id not in store.wanted.ids_with_grab_reason(HOLD_REASONS), "every grab pass would leave it"
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        CHOSEN_RELEASE_FAILED,
+        CHOSEN_RELEASE_OVER_SIZE,
+        CHOSEN_RELEASE_NOT_FREELEECH,
+        CHOSEN_RELEASE_NOT_BETTER,
+        CHOSEN_RELEASE_OFF_PROFILE,
+    ],
+)
+def test_a_season_waiting_for_a_person_s_answer_stays_split(store: ConcreteAcquireStore, reason: str) -> None:
+    """Their pick may still be offered, and is theirs to make again; the episodes go on being searched meanwhile."""
+    season_id, episodes = _split_season(store)
+    store.wanted.record_grab_failure(season_id, reason, _LONG_AGO)
+
+    _search(store, _Trackers(packs={"fresh"}))
+
+    assert store.wanted.get(season_id).status == "fallback_episodes"  # type: ignore[union-attr]
+    assert season_id in store.wanted.ids_with_grab_reason({reason})
+    rows = [store.wanted.get(one) for one in episodes]
+    assert {(row.status, row.last_search_at) for row in rows if row is not None} == {("pending", _NOW)}
+
+
+@pytest.mark.parametrize(
+    ("known_as", "offered", "reopened"),
+    [
+        ("Test.Show.S03.MULTi.1080p-GRP", "Test Show S03 MULTi 1080p-GRP", False),
+        ("Test.Show.S03.MULTi.1080p-GRP", "Test.Show.S03.FRENCH.720p-OTHER", True),
+        (None, "Test.Show.S03.FRENCH.720p-OTHER", False),
+    ],
+    ids=["the one it took", "another one", "nobody knows"],
+)
+def test_a_pack_with_no_hash_is_told_from_the_one_taken_by_its_name(
+    store: ConcreteAcquireStore, known_as: str | None, offered: str, reopened: bool
+) -> None:
+    """Digitalcore publishes no hash: the pack taken there reopened its season, and the grab refused it each time."""
+    season_id, _episodes = _split_season(store, held="short")
+    store.provenance.upsert_grab(
+        "short", followed_id=1, media_ref=_REF, kind="season", grabbed_at=_LONG_AGO, release_name=known_as
+    )
+    store._conn.execute("UPDATE staging_provenance SET dispatched_at = ?", (_LONG_AGO,))
+    store._conn.commit()
+
+    _search(store, _Trackers(hashless=[offered]))
+
+    row = store.wanted.get(season_id)
+    assert row is not None and (row.status == "pending") is reopened
+
+
+def test_a_pack_with_no_hash_reopens_a_season_that_never_took_one(store: ConcreteAcquireStore) -> None:
+    """Nothing was tried: there is nothing to mistake it for."""
+    season_id, _episodes = _split_season(store)
+
+    _search(store, _Trackers(hashless=["Test.Show.S03.MULTi.1080p-GRP"]))
+
+    assert store.wanted.get(season_id).status == "pending"  # type: ignore[union-attr]

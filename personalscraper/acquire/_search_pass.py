@@ -22,9 +22,11 @@ from typing import TYPE_CHECKING, Literal
 from personalscraper.acquire._pass_gates import MOST_PROFILE_MOVES, PassGatesMixin
 from personalscraper.acquire._search_record import SearchRecordMixin, refusals_of, set_aside_of
 from personalscraper.acquire.domain import (
+    CHOSEN_RELEASE_GONE,
     HOLD_REASONS,
     OPEN_WANTED_STATUSES,
     WantedItem,
+    is_unhashable_token,
 )
 from personalscraper.acquire.events import (
     SeasonAbsorbedEpisodes,
@@ -37,6 +39,7 @@ from personalscraper.acquire.reconcile import season_ownership
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.core.ownership import OwnershipUnknown, reason_of
 from personalscraper.logger import get_logger
+from personalscraper.naming_patterns import release_key
 
 if TYPE_CHECKING:
     from collections import Counter
@@ -376,6 +379,9 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         Only a season split into its episodes (``fallback_episodes``) may: its request goes on through them.
         One abandoned or acquired stays ended. The pack must bring back nothing the season has or is getting:
 
+        - no person's answer is awaited on it: a pick of theirs that was not taken and may still be offered is
+          theirs to make again (``HOLD_REASONS``). The mark of a pack GONE awaits nothing more: it says nothing
+          of the pack found now, and the reopening clears it;
         - no episode of it is under way, and no pack of it is still being filed;
         - the library answers, and holds half of the aired episodes at most, the rule by which the detection
           asks a season whole (:meth:`~personalscraper.acquire.detect.DetectService._detect_seasons`).
@@ -390,6 +396,8 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         refused = None
         if any(row.status != _SPLIT_SEASON for row in ended):
             refused = "ended"
+        elif ended[-1].id in self._store.wanted.ids_with_grab_reason(HOLD_REASONS - {CHOSEN_RELEASE_GONE}):
+            refused = "choice_awaited"
         elif any(
             row.season == item.season and row.grabbed_hash is not None and row.status in OPEN_WANTED_STATUSES
             for row in self._store.wanted.list_for_followed(item.followed_id, kind="episode")
@@ -806,7 +814,8 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
 
         Returns:
             True iff the season search concluded ``available`` — at least one pack
-            survived coverage verification, hard filters and ranking.
+            survived coverage verification, hard filters and ranking — with a pack
+            that is surely none of *tried* (:meth:`_surely_untried`).
         """
         probe = WantedItem(
             media_ref=episode_item.media_ref,
@@ -818,7 +827,36 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
             episode=None,
         )
         verdict = self._orchestrator.search(probe, profile, exclude_hashes=tried)
-        return verdict.outcome == "available"
+        if verdict.outcome != "available":
+            return False
+        return not tried or self._surely_untried([one for one, _score in verdict.ranked], tried)
+
+    def _surely_untried(self, offered: list[TrackerResult], tried: frozenset[str]) -> bool:
+        """Tell whether one of the packs offered is surely none of those a season already took.
+
+        The search left out the ones it knows by their hash, or by their tracker's own id. A tracker that
+        publishes no hash (digitalcore) offers the pack taken there as a new one, which the grab refuses once it
+        reads its payload: such a pack is told by the release name its journey kept, on any tracker. When a pack
+        taken has no name left, one with no hash proves nothing.
+
+        Args:
+            offered: The packs the search kept.
+            tried: What the season took: info-hashes, and the tokens of the packs that have none.
+
+        Returns:
+            Whether a new pack is there.
+        """
+        if any(one.info_hash for one in offered):
+            return True
+        names: set[str] = set()
+        for one in tried:
+            if is_unhashable_token(one):
+                continue
+            journey = self._store.provenance.by_hash(one)
+            if journey is None or not journey.release_name:
+                return False
+            names.add(release_key(journey.release_name))
+        return any(release_key(one.title) not in names for one in offered)
 
 
 def _chosen_summary(chosen: TrackerResult | None) -> dict[str, object] | None:

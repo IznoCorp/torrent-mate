@@ -1031,7 +1031,8 @@ class _WantedSubStore:
 
         The clock restarts as :meth:`requeue_for_reswitch` restarts it: on the old one the next pass would split
         the season again before it could take the pack. The packs it took are remembered in the same write as
-        the one it held is let go, so none of them is taken twice.
+        the one it held is let go, so none of them is taken twice. The last grab's reason goes with them: it
+        speaks of a pack left behind, and a hold among them would keep every grab pass off the new one.
 
         Args:
             season_wanted_id: Rowid of the season ``wanted`` row.
@@ -1053,7 +1054,8 @@ class _WantedSubStore:
             cur = self._conn.execute(
                 "UPDATE wanted SET status = 'pending', grabbed_hash = NULL, tried_hashes_json = ?, "
                 "enqueued_at = ?, attempts = 0, last_search_at = NULL, last_search_outcome = NULL, "
-                "last_search_found = NULL, last_search_refusals_json = NULL, outage_streak = 0 "
+                "last_search_found = NULL, last_search_refusals_json = NULL, outage_streak = 0, "
+                "last_grab_reason = NULL, last_grab_at = NULL "
                 "WHERE id = ? AND kind = 'season' AND status = 'fallback_episodes'",
                 (json.dumps(kept), now, season_wanted_id),
             )
