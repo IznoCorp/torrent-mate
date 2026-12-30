@@ -16,11 +16,13 @@ Mapping notes (from docs/reference/tvdb-api.md):
 
 from __future__ import annotations
 
+import hashlib
 import os
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
+from itertools import islice
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Final, cast
@@ -55,9 +57,10 @@ from personalscraper.core.path_forms import one_spelling
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.indexer.outbox._disk import disk_id_for_path
 from personalscraper.indexer.outbox._publish import publish_event
+from personalscraper.lock import FolderBusy
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import PATTERNS, SEASON_DIR_RE, NamingPatterns, season_number_from_dir
-from personalscraper.owed import POSTER_UNTOLD, note_owed
+from personalscraper.owed import POSTER_UNTOLD, OwedKindId, note_owed
 from personalscraper.process._journal import JournalUnreachable, journaled
 from personalscraper.reports.reasons import MissingPart, ReasonParam, StepReason, StepReasonCode
 from personalscraper.scraper._shared import _find_video_file, unwritten_cause
@@ -210,6 +213,8 @@ def select_best_image(
 _MOST_TRIED: Final = 4
 #: What the destructive journal says of an image written over.
 _OVERWRITTEN: Final = "image taken from the video, broken or misshapen, replaced"
+#: The same of a poster in another language, filed while the providers did not answer.
+_LANGUAGE_FOUND: Final = "poster in another language, filed for want of an answer, replaced by one in the medium's own"
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,6 +228,7 @@ class _Place:
         season: Its season, if it has one.
         episode: Its episode, if it has one.
         frame: Where an image of the video goes, when not in its place.
+        details: What the medium's details say of its season.
     """
 
     part: MissingPart
@@ -231,6 +237,7 @@ class _Place:
     season: int | None = None
     episode: int | None = None
     frame: Path | None = None
+    details: Mapping[str, Any] = field(default_factory=dict)
 
     @property
     def upright(self) -> bool:
@@ -262,6 +269,43 @@ class _Place:
         if error_class is not None:
             facts["errorClass"] = error_class
         return StepReason(code, facts)
+
+
+#: Posters filed in another language than their medium's: by its name, what tells each one, and its season.
+type _Noted = dict[str, tuple[str, int | None]]
+
+
+def content_mark(path: Path) -> str | None:
+    """What tells an image from any other put in its place since.
+
+    Args:
+        path: The image.
+
+    Returns:
+        Its SHA-256; ``None`` when it is not there.
+
+    Raises:
+        OSError: It cannot be read: nothing says what is there.
+    """
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
+def _followed(addresses: Iterable[str], tried: list[str]) -> Iterator[str]:
+    """Give addresses on, keeping those asked for.
+
+    Args:
+        addresses: Them.
+        tried: Receives each, the last being the one that served.
+
+    Yields:
+        Each.
+    """
+    for address in addresses:
+        tried.append(address)
+        yield address
 
 
 def _refused_by(exc: OSError) -> str:
@@ -364,6 +408,7 @@ class ArtworkDownloader:
         self._lang_priority = build_lang_priority(artwork_language)
         self._own_language_first = artwork_language == ORIGINAL_ARTWORK
         self._session = requests.Session()
+        self._put_marks: dict[Path, str] = {}
         self._db_path = db_path
         self._registry = registry
 
@@ -472,15 +517,18 @@ class ArtworkDownloader:
                 only_free=not sure,
                 over=lambda act: self._journaled(dest, act),
             )
+            # Told from what was written: the disk may not answer when it is asked for.
+            self._put_marks[dest] = hashlib.sha256(content).hexdigest()
             self._written.note(dest)
             self._tell_index(dest)
 
-    def _journaled(self, dest: Path, act: Callable[[], None]) -> None:
+    def _journaled(self, dest: Path, act: Callable[[], None], *, detail: str = _OVERWRITTEN) -> None:
         """Write over an image, with its lines in the destructive journal.
 
         Args:
             dest: The image.
             act: What writes over it.
+            detail: Why, for the journal.
 
         Raises:
             JournalUnreachable: The journal does not answer: nothing is written over.
@@ -488,7 +536,7 @@ class ArtworkDownloader:
         """
         if self._journal is None:
             raise JournalUnreachable("no destructive journal is wired: an image is not written over untraced")
-        journaled(self._journal, op=OP_OVERWRITE, path=dest, actor="scrape", detail=_OVERWRITTEN, act=act)
+        journaled(self._journal, op=OP_OVERWRITE, path=dest, actor="scrape", detail=detail, act=act)
 
     def _tell_index(self, dest: Path) -> None:
         """Tell the index of an image written, best-effort.
@@ -567,6 +615,8 @@ class ArtworkDownloader:
         if self.dry_run:
             return False, []
         failed += images.unanswered
+        if isinstance(images, MediumImages) and images.carried_unanswered:
+            failed.append(images.carried_unanswered)
         log.warning("artwork_not_obtained", part=place.part.value, filename=place.dest.name, failed=failed)
         return False, self._stand_in(place, before, failed, images.answered)
 
@@ -702,6 +752,7 @@ class ArtworkDownloader:
             self._lang_priority,
             one_language(details.get("original_language")) if self._own_language_first else None,
             answered=not details.get(UNREAD_DETAILS),
+            carried_unanswered=carried.get("unanswered"),
         )
 
     def _obtain_each(
@@ -725,11 +776,21 @@ class ArtworkDownloader:
         """
         downloaded: list[Path] = []
         told: list[StepReason] = []
+        otherwise: dict[Path, dict[str, list[str | int | None]]] = {}
         for place, addresses in places:
-            done, said = self._obtain(place, addresses, images)
+            tried: list[str] = []
+            done, said = self._obtain(place, _followed(addresses, tried), images)
             if done:
                 downloaded.append(place.dest)
+                mark = self._put_marks.get(place.dest)
+                if mark and place.upright and images.misses_own_language(tried[-1], place.season, place.details):
+                    kept = [mark, place.season]
+                    otherwise.setdefault(place.dest.parent, {})[place.dest.name] = kept
             told += said
+        for folder, posters in otherwise.items():
+            for medium in sorted(media_named_by(folder), key=_remembered_first)[:1]:
+                detail = "the providers did not give a poster in the medium's own language"
+                note_owed(self._written.app_db, medium, OwedKindId.POSTER_LANGUAGE, detail, told=posters)
         for place, exc in refused:
             here = (place.part.value, place.season)
             if place.dest in downloaded or here in {(one.params["part"], one.params.get("season")) for one in told}:
@@ -939,12 +1000,149 @@ class ArtworkDownloader:
                 # The specials' under its other name, a person's or a tool's: it is the one judged, never doubled.
                 dest = numbered
             addresses = images.season_addresses(number, listed.get(number) or {})
-            place = _Place(MissingPart.SEASON_POSTER, dest, folder, number)
+            place = _Place(MissingPart.SEASON_POSTER, dest, folder, number, details=listed.get(number) or {})
             # One another tool wrote (``season-specials-poster.jpg``) is the season's own: no second one is fetched.
             if self._held_otherwise(place) is not ImageState.REAL:
                 places.append((place, addresses))
         came = self._obtain_each(self._to_fill(places, only), images, reasons, refused)
         return [*(one for one in found if one not in came), *came]
+
+    def give_own_language(
+        self, details: dict[str, Any], media_type: MediaType, folder: Path, noted: Mapping[str, tuple[str, int | None]]
+    ) -> tuple[list[Path], dict[str, tuple[str, int | None]]]:
+        """Replace the posters filed in another language for want of an answer by one in the medium's own.
+
+        ONLY THE VERY FILE THAT WAS NOTED GIVES WAY: one a person chose since, or that was in place before, stays.
+
+        Args:
+            details: The medium's details.
+            media_type: What it is.
+            folder: Its folder.
+            noted: Each such poster by its name: what tells its content, and its season.
+
+        Returns:
+            The posters replaced, and what is still to be asked for; one that has none in its language is neither.
+
+        Raises:
+            FolderBusy: The folder could not be taken.
+            JournalUnreachable: The destructive journal does not answer.
+            OSError: The disk refused: what was there stays.
+        """
+        images = self._images_of(details, media_type)
+        still, waiting = self.noted_posters(folder, noted)
+        if images.own_language is None:
+            # The filing knew the language: details that lack it answer nothing, unless the settings ask it no more.
+            return [], {**still, **waiting} if self._own_language_first else {}
+        listed = {one.get("season_number", 0): one for one in details.get("seasons") or []}
+        given: list[Path] = []
+        for name, (_, season) in list(still.items()):
+            addresses = images.own_language_posters(season, listed.get(season) or {})
+            try:
+                left = self._give_noted(folder, name, still[name], addresses)
+            except (FolderBusy, OSError) as exc:
+                if not given:
+                    raise
+                # What was given is to be told; the rest waits.
+                log.warning("own_language_poster_waits", filename=name, error=type(exc).__name__)
+                break
+            if left is None:
+                given.append(folder / name)
+            if left is None or (not left and not images.own_language_untold(season)):
+                still.pop(name)
+        return given, {**still, **waiting}
+
+    def _give_noted(
+        self, folder: Path, name: str, noted: tuple[str, int | None], addresses: Iterable[str]
+    ) -> bool | None:
+        """Put the first of some posters that comes in the place of the one noted.
+
+        Args:
+            folder: The medium's folder.
+            name: The name of the one noted.
+            noted: What tells it, and its season.
+            addresses: Theirs, the best first.
+
+        Returns:
+            ``None`` once one is in place; else whether it is still to be asked for: one did not come, or the one noted
+            left its place meanwhile. ``False`` when there is none, or a person's image is there.
+
+        Raises:
+            FolderBusy: The folder could not be taken.
+            OSError: The disk or the destructive journal refused, or does not say what is there.
+        """
+        failed = False
+        for address in islice(dict.fromkeys(addresses), _MOST_TRIED):
+            try:
+                if self._replace_noted(_absolute(address), folder / name, noted[0]):
+                    return None
+            except (requests.exceptions.RequestException, UndecodableImage) as exc:
+                log.warning("own_language_poster_not_obtained", filename=name, error=type(exc).__name__)
+                failed = True
+                continue
+            return any(self.noted_posters(folder, {name: noted}))
+        return failed
+
+    def noted_posters(self, folder: Path, noted: Mapping[str, tuple[str, int | None]]) -> tuple[_Noted, _Noted]:
+        """Tell the posters noted that are in place from those not filed yet, and leave out those replaced since.
+
+        Args:
+            folder: The medium's folder.
+            noted: Each by its name, as :meth:`give_own_language` takes them.
+
+        Returns:
+            Those in place, then those still to come: a pass may run before the filing, over an empty place or an image
+            that gives way to the filing's. A real image of another content is a choice, and in neither.
+
+        Raises:
+            OSError: The disk does not say what is there.
+        """
+        there: _Noted = {}
+        waiting: _Noted = {}
+        for name, one in noted.items():
+            mark = content_mark(folder / name)
+            if mark == one[0]:
+                there[name] = one
+            elif mark is None or self._state_of(folder / name, True).replaceable:
+                waiting[name] = one
+        return there, waiting
+
+    def _replace_noted(self, url: str, dest: Path, mark: str) -> bool:
+        """Download an image over the one noted, unless another took its place.
+
+        Args:
+            url: Its address.
+            dest: Its place.
+            mark: What tells the one noted.
+
+        Returns:
+            Whether it was put in place; ``False`` when another image is there, or in a trial.
+
+        Raises:
+            requests.exceptions.RequestException: It did not come.
+            UndecodableImage: What came is no whole upright image, or nothing here can say it is.
+            FolderBusy: The folder could not be taken.
+            OSError: The disk or the destructive journal refused: what was there stays.
+        """
+        if self.dry_run:
+            return False
+        response = self._session.get(url, timeout=30)
+        response.raise_for_status()
+        if not fits(response.content, upright=True) or not whole_image(dest.name, response.content):
+            raise UndecodableImage(f"{dest.name}: no whole poster")
+
+        def judge(place: Path) -> ImageState:
+            return ImageState.STAND_IN if content_mark(place) == mark else ImageState.REAL
+
+        try:
+            with self._holding():
+                over = partial(self._journaled, dest, detail=_LANGUAGE_FOUND)
+                place_image(dest, response.content, judge=judge, known=judged(dest, judge), over=over)
+                self._written.note(dest)
+                self._tell_index(dest)
+        except PlaceKept:
+            return False
+        log.info("poster_given_in_own_language", filename=dest.name)
+        return True
 
     def download_episode_image(
         self,

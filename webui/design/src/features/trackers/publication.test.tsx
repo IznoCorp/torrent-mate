@@ -632,6 +632,20 @@ describe("what a row says of a draft (K7-G15)", () => {
       expect(read(block(origin([drafted(status)])))).not.toContain(panel.draftCorrected);
     });
 
+  it.each(["pending", "listed", "unanswered"] as const)(
+    "says a %s publication written before a correction describes the former title", (status) => {
+      const online = { ...publicationOf(status), draftAt: null, draftUrl: null, discardable: false };
+      const stale = { ...drafted("draft"), publication: { ...online, correctedSince: true } };
+
+      const html = read(block(origin([stale])));
+
+      expect(html).toContain('data-part="torrents/cross-seed-publication-corrected"');
+      expect(html).toContain(named(panel.publicationCorrected));
+      expect(html).not.toContain(panel.draftCorrected);
+      const right = { ...stale, publication: { ...online, correctedSince: false } };
+      expect(read(block(origin([right])))).not.toContain("cross-seed-publication-corrected");
+    });
+
   it("asks what became of a draft no longer found, with both answers", () => {
     const html = read(block(origin([drafted("draft_missing")])));
 
