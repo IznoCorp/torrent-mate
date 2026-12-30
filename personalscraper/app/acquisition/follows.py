@@ -79,7 +79,7 @@ from personalscraper.app.accounts.events import AccountRightsChanged
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.model import RemovedAccount
 from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
-from personalscraper.app.accounts.rights import Right
+from personalscraper.app.accounts.rights import Right, holds
 from personalscraper.app.acquisition.completeness import OwnershipReader, episode_states
 from personalscraper.app.acquisition.follow_poster_asks import PERSON_WAIT_S, FollowPosterAsks, answer_by
 from personalscraper.app.acquisition.follow_repository import FollowAmbiguous, FollowRepository
@@ -126,7 +126,7 @@ from personalscraper.app.acquisition.states import (
     season_ahead,
     select_wanted_facts,
 )
-from personalscraper.app.errors import AppBadRequest, AppNotFound, AppUnavailable, RefusalCode
+from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.library.one_title import NO_LIBRARY_TITLES, OneTitle, TitleBook
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RequestState, RunTrigger
 from personalscraper.app.tunnels.on_its_way import NOTHING_COMING, Coming
@@ -917,8 +917,7 @@ class FollowService:
             The follow as the actor reads it, ``replacing`` true.
 
         Raises:
-            AppBadRequest: ``request.invalid`` naming ``resolution`` when an actor that may not delete from the
-                library asks no quality.
+            AppForbidden: ``right.missing`` when an actor that may not delete from the library asks no quality.
             AppConflict: ``replacement.not_held`` when the library holds no live film under the key;
                 ``replacement.not_better`` for a quality that is not above the copy's;
                 ``replacement.quality_unknown`` for one asked over a copy whose quality nothing says;
@@ -995,20 +994,18 @@ class FollowService:
             asked: The quality asked, if any.
 
         Raises:
-            AppForbidden: ``right.missing`` when the actor may neither delete from the library nor ask for a medium.
-            AppBadRequest: ``request.invalid`` naming ``resolution``.
+            AppForbidden: ``right.missing`` when no quality is asked by an actor that may not delete from the library,
+                or one is by an actor that may not ask for a medium; ``instance.forbidden_write`` where the instance
+                forbids the deletion.
             AppConflict: ``replacement.quality_unknown`` or ``replacement.not_better``.
         """
-        if not actor.holds(Right.LIBRARY_DELETE):
-            authorise(actor, OPERATION_RIGHTS["createFollow"])
-            if asked is None:
-                raise AppBadRequest(
-                    "The quality asked is missing.",
-                    code=RefusalCode.REQUEST_INVALID,
-                    params={"fields": ["resolution"]},
-                )
+        if asked is None or Right.LIBRARY_DELETE in actor.ceiling.forbidden:
+            # Any copy of one's choice; or an instance where nobody replaces what the library holds.
+            authorise(actor, holds(Right.LIBRARY_DELETE))
         if asked is None:
             return
+        if not actor.holds(Right.LIBRARY_DELETE):
+            authorise(actor, OPERATION_RIGHTS["createFollow"])
         copy = lines_held(held)
         if copy is None:
             raise refuse_quality_unknown(key)
@@ -1030,7 +1027,7 @@ class FollowService:
         Returns:
             How many films were asked again.
         """
-        if self._held is None:
+        if self._held is None or not self._system().holds(Right.LIBRARY_DELETE):
             return 0
         asked: list[FollowId] = []
         try:
@@ -2265,6 +2262,12 @@ class FollowService:
         requesters = follow.requesters_or_owner(owner)
         own = next((one for one in requesters if one.account_id == actor.account_id), None)
         in_force: InForce = follow.in_force(holds)
+        if own is not None and not actor.holds(Right.ACQUISITION_SEE_OTHERS):
+            # AN ACCOUNT THAT READS ITS OWN FOLLOWS ALONE FOLLOWS AS IF IT WERE ALONE (the operator, 2026-12-31): no
+            # name, no count, its own quality, and its own pause is the follow's, though the searches go on for others.
+            requesters = (own,)
+            in_force = replace(follow, requesters=requesters).in_force(holds)
+            row = replace(row, active=row.active and not in_force.paused)
         card = self._card(store, row, until)
         awaited = self._awaited(row, card)
         status, aired, owned, on_its_way, next_air = self._status(store, ownership, row, card, awaited, coming)

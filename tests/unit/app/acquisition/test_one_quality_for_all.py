@@ -23,9 +23,10 @@ from personalscraper.acquire._filters import apply_hard_filters
 from personalscraper.acquire._pass_gates import resolve_effective_profile
 from personalscraper.acquire.desired import Resolution, source_criteria_from_json
 from personalscraper.acquire.detect import DetectService
-from personalscraper.acquire.domain import AiredEpisodeRow, WantedCandidate, WantedItem
+from personalscraper.acquire.domain import WantedCandidate, WantedItem
 from personalscraper.acquire.reconcile import owned_for, reconcile_wanted
 from personalscraper.api.tracker._base import TrackerResult
+from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.events import AccountRightsChanged, RightsChangeCause
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
@@ -35,7 +36,7 @@ from personalscraper.app.acquisition.model import AcquisitionKey, QualityFloor
 from personalscraper.app.acquisition.releases import release_handle
 from personalscraper.app.acquisition.seasons import HeldShow
 from personalscraper.app.acquisition.triggers import AcquisitionRuns
-from personalscraper.app.errors import AppBadRequest, AppConflict, AppForbidden, AppNotFound, RefusalCode
+from personalscraper.app.errors import AppConflict, AppForbidden, AppNotFound, RefusalCode
 from personalscraper.conf.models.acquire import CadenceConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
@@ -236,13 +237,7 @@ def _catalogued(world: FollowWorld, followed_id: int, episodes: int) -> None:
         episodes: How many.
     """
     world.store.aired.replace_for_followed(
-        followed_id,
-        [
-            AiredEpisodeRow(
-                followed_id=followed_id, season=1, episode=one, title="Ep", air_date="2020-01-01", updated_at=1
-            )
-            for one in range(1, episodes + 1)
-        ],
+        followed_id, [(1, one, "Ep", "2000-01-01") for one in range(1, episodes + 1)], now=NOW
     )
 
 
@@ -445,7 +440,7 @@ class TestAStrictlyBetterCopy:
             ("1080p", QualityFloor.P1080, RefusalCode.REPLACEMENT_NOT_BETTER),
             ("2160p", QualityFloor.P1080, RefusalCode.REPLACEMENT_NOT_BETTER),
             (None, QualityFloor.P2160, RefusalCode.REPLACEMENT_QUALITY_UNKNOWN),
-            ("1080p", None, RefusalCode.REQUEST_INVALID),
+            ("1080p", None, RefusalCode.RIGHT_MISSING),
         ],
     )
     def test_never_the_same_nor_lower_nor_over_an_unknown_one(
@@ -454,7 +449,7 @@ class TestAStrictlyBetterCopy:
         """Refused, nothing written."""
         _held(world, quality)
 
-        with pytest.raises((AppConflict, AppBadRequest)) as refusal:
+        with pytest.raises((AppConflict, AppForbidden)) as refusal:
             world.follows.ask_replacement(actor(BOB), FILM, title="Film", year=1999, asked=asked)
 
         assert refusal.value.code is code
@@ -466,6 +461,17 @@ class TestAStrictlyBetterCopy:
 
         with pytest.raises(AppForbidden):
             world.follows.ask_replacement(actor(FRANK), FILM, title="Film", year=1999, asked=QualityFloor.P2160)
+
+    def test_an_instance_that_forbids_the_deletion_replaces_nothing(self, world: FollowWorld) -> None:
+        """The filing would delete the copy in place: the ceiling on ``library.delete`` holds for a better copy too."""
+        _held(world, "1080p")
+        ceiling = InstanceCeiling(forbidden=frozenset({Right.LIBRARY_DELETE}), read_only=False)
+
+        for account in (BOB, GRACE):
+            with pytest.raises(AppForbidden):
+                world.follows.ask_replacement(
+                    actor(account, ceiling=ceiling), FILM, title="Film", year=1999, asked=QualityFloor.P2160
+                )
 
     def test_who_deletes_from_the_library_keeps_what_they_had(self, world: FollowWorld) -> None:
         """No quality given, over a copy nothing says the quality of: asked, as before."""

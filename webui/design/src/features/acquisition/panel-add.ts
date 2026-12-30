@@ -70,7 +70,7 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
       // delete from the library. In « identify » mode the result is being ATTACHED to a folder
       // already in hand, so nothing is withheld.
       held ? { type: "note", text: translate("panels.add.ownedFilm") } : null,
-      ...(theirs === null ? [] : [{ type: "note" as const, text: joinNote(theirs.follow, theirs.names) }]),
+      ...(theirs === null ? [] : [{ type: "note" as const, text: held ? translate("panels.follow.followedBy", { names: theirs.names }) : joinNote(theirs.follow, theirs.names) }]),
       // A SERIES THE LIBRARY HOLDS IS SAID HELD TOO, and followed all the same: its follow brings what is missing.
       !identifyingFolder && theirs === null && result.owned && result.kind !== "movie"
         ? { type: "note", text: translate(followed || isAdded(result) ? "panels.add.ownedShowFollowed" : "panels.add.ownedShow") } : null,

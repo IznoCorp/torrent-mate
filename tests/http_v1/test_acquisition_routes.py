@@ -1367,6 +1367,18 @@ def test_a_film_the_library_does_not_hold_is_a_409(v1_client: ClientFactory) -> 
     assert _titles(client) == []
 
 
+def test_a_better_copy_is_asked_over_the_wire_and_a_held_film_is_not_followed(v1_client: ClientFactory) -> None:
+    """``resolution`` is read: not above the 2160p in place, it is refused; ``createFollow`` is ``acquisition.held``."""
+    client = _holding_heat(v1_client(rights=MEMBER_WITH_QUALITY))
+
+    better = client.post("/acquisition/replacements", json={**HEAT_REPLACEMENT, "resolution": "2160p"})
+    followed = client.post("/acquisition/followed", json=HEAT_REPLACEMENT)
+
+    assert (better.status_code, better.json()["code"]) == (409, "replacement.not_better")
+    assert better.json()["params"]["held"] == "2160p"
+    assert (followed.status_code, followed.json()["code"]) == (409, "acquisition.held")
+
+
 def test_a_replacement_asked_twice_is_a_409_already_asked(v1_client: ClientFactory) -> None:
     """One replacement of a film at a time: the second ask is 409 ``replacement.already_asked``, one follow stands."""
     client = _holding_heat(v1_client(rights=MEMBER_WITH_QUALITY | {Right.LIBRARY_DELETE}))

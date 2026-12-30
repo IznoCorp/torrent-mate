@@ -1276,6 +1276,8 @@ class FollowRules:
         except Exception as exc:
             # THE TITLES ALREADY ASKED FOR ARE TOLD, whatever this one ran into; and this one is asked for when its
             # follow was committed, though reading it back failed.
+            if isinstance(exc, AppRefusal) and exc.code is RefusalCode.ACQUISITION_HELD:
+                return "held"  # filed since the proposals were read
             expected = isinstance(exc, (AppRefusal, FollowAmbiguous))
             log.warning(
                 "app.follow_rules.request_failed",

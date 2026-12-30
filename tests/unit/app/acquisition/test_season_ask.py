@@ -519,9 +519,10 @@ def test_a_requester_joining_an_open_season_is_announced_once(world: FollowWorld
     world.bus.subscribe(AcquisitionChanged, changed.append)
 
     first = world.seasons.ask(actor(BOB), SHOW, 2)
-    world.seasons.ask(actor(BOB), SHOW, 2)
+    again = world.seasons.ask(actor(BOB), SHOW, 2)
 
-    assert first.reused
+    # Bob does not see that Alice asked first: his ask is answered as one it opened, then as his own.
+    assert (first.reused, again.reused) == (False, True)
     assert [one.media_ref for one in changed] == [SHOW.ref()]
 
 
