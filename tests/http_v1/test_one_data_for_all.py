@@ -332,6 +332,21 @@ def test_a_closure_settled_by_one_is_gone_for_all(house: dict[str, TestClient], 
     assert house[ADMIN].post(f"/acquisition/journeys/{journey}/closure/seen").status_code == 200
 
 
+def test_a_decision_settled_by_one_is_gone_for_all(house: dict[str, TestClient]) -> None:
+    """It stands on one shared row: every account that read it waiting reads it settled."""
+
+    def waiting(client: TestClient) -> bool:
+        answered = client.get("/decisions/")
+        return answered.status_code == 200 and bool(answered.json()["pending"])
+
+    readers = [one for one in _ACCOUNTS if waiting(house[one])]
+    assert ADMIN in readers and len(readers) > 1
+
+    assert house[ADMIN].post("/decisions/1/dismiss").status_code < 300
+
+    assert [waiting(house[one]) for one in readers] == [False] * len(readers)
+
+
 @pytest.mark.parametrize(
     ("asked", "by"),
     [("hers", SEER), ("his", SEER), ("shared", SEER), ("direct", SEER), ("his", MEMBER), ("direct", MEMBER)],
