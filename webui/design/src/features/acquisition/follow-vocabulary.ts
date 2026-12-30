@@ -7,7 +7,7 @@
 // `i18n/fr.json` under `screens.acquisition`; this file decides only which one.
 import i18next from "i18next";
 import { escapeHtml } from "../../lib/markup-text";
-import { dateLabel, dayOf, isToday, timeOfDay } from "../../lib/clock";
+import { dateLabel, dayOf, isToday, timeOfDay, today } from "../../lib/clock";
 import { costDoor, filteredWord, refusalSentence } from "../../lib/follow-outcome";
 import { heldOverTotal } from "../../lib/season-rows";
 import type { Follow, FollowSubject } from "./types";
@@ -104,6 +104,20 @@ export function followStatusLabel(subject: FollowSubject): string {
   const firstAir = follow.status === "announced" ? dateLabel(follow.nextAirDate) : null;
   if (firstAir !== null) return i18next.t("screens.acquisition.announcedOn", { date: firstAir });
   return i18next.t(`screens.acquisition.status.${follow.status}`);
+}
+
+/**
+ * The day of a followed show's next episode, for the card and the panel to say.
+ *
+ * NOT OF AN ANNOUNCED SHOW, whose chip says it, nor of a film, whose release has its own words; nor of a day already
+ * gone: the catalogue is read once a day, and « prochain » over yesterday's date is false.
+ *
+ * @param follow The follow.
+ * @returns The date in words, or null when none is known.
+ */
+export function nextEpisodeDay(follow: FollowSubject): string | null {
+  if (follow.kind === "movie" || follow.status === "announced" || !follow.nextAirDate || follow.nextAirDate < today()) return null;
+  return dateLabel(follow.nextAirDate);
 }
 
 /**

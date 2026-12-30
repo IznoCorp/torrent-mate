@@ -51,7 +51,7 @@ fillLandingDoor((page, dial) => {
   store.write({ trackersTab: TABS.has(tab) ? tab : MEMORY.remembered() });
   // A LANDING THAT NAMES NO TRACKER LANDS UNFILTERED: a filter left from before
   // is not carried into an arrival that did not ask for it.
-  store.write({ trackersFilter: tracker || "" });
+  store.write({ trackersFilter: tracker || "", trackersObligation: "" });
   // A LANDING THAT NAMES A TRACKER ON « Trackers » OPENS ITS PANEL, once the
   // roster has answered — the row it names, open for the one who asked.
   if (tab === "trackers" && tracker) void openTrackerWhenRead(tracker);
@@ -118,7 +118,7 @@ function filterTo(tracker: string): void {
 registerVerb("trackers-see", (tracker) => {
   panel.close(true);
   MEMORY.remember("torrents");
-  store.write({ trackersTab: "torrents", trackersFilter: tracker });
+  store.write({ trackersTab: "torrents", trackersFilter: tracker, trackersObligation: "" });
   const port = document.getElementById("port");
   if (port !== null) port.scrollTop = 0;
   redraw();
@@ -132,6 +132,16 @@ registerVerb("trackers-selector", () => panel.produce("trackers-selector"));
    the filter's address replaces the page's own entry, never the panel's, and
    nothing is pushed. */
 registerVerb("trackers-choose", (tracker) => closeThenApply(() => filterTo(tracker)));
+
+/* THE OBLIGATION'S PILL raises its choices, and a choice filters as the tracker's does. */
+registerVerb("obligation-selector", () => panel.produce("obligation-selector"));
+registerVerb("obligation-choose", (obligation) => closeThenApply(() => {
+  store.write({ trackersObligation: obligation });
+  const port = document.getElementById("port");
+  if (port !== null) port.scrollTop = 0;
+  redraw();
+  replaceAddress?.();
+}));
 
 /* « VU » ON A BROKEN OBLIGATION, in its tracker's panel: the write marks it
    seen, then the summary is asked again — the row stays, saying it was seen, and

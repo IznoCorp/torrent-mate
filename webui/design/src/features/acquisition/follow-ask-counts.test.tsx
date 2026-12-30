@@ -131,6 +131,19 @@ describe("the Suivis card of a follow with no catalogue and concluded searches",
   });
 });
 
+describe("a followed show whose next episode is dated", () => {
+  const dated: Follow = { ...unknownSerialKillers, status: "up_to_date", nextAirDate: "2099-01-03" };
+
+  it("says the day on its card, after what the card already says", async () => {
+    const text = await tabText([dated], null);
+    expect(text).toContain("187 recherches · prochain épisode le 3 janv. 2099"); // french-ok: the rendered line the test asserts, from fr.json's words
+  });
+
+  it("says it on its sheet", () => {
+    expect(panelWords(dated, null)).toContain("Prochain épisode le 3 janv. 2099."); // french-ok: the rendered line the test asserts, from fr.json's words
+  });
+});
+
 describe("the follow sheet of the same follow", () => {
   it("adds the same line, with the next search", () => {
     const at = new Date(2026, 7, 10, 9, 45).toISOString();

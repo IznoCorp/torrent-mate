@@ -1240,7 +1240,7 @@ class SystemReads:
         """Read each scheduled job: its cadence, its last pass, its next time and whether it keeps it.
 
         Returns:
-            One fact per job, in the catalogue's order.
+            One fact per job this environment runs, in the catalogue's order.
 
         Raises:
             AppUnavailable: ``library.unavailable``.
@@ -1253,6 +1253,10 @@ class SystemReads:
         with self._reading_runs() as runs, self._reading() as reader:
             for job in JOBS:
                 timing = cadence(job, self._environment, schedules)
+                # A JOB THIS ENVIRONMENT NEVER RUNS is no schedule switched off: « désactivé » over the purge of the
+                # preprod's torrents offered production a switch its command refuses.
+                if not timing.enabled and self._environment not in JOBS[job].enabled_in:
+                    continue
                 fired = timing.enabled and schedules.enabled
                 state = states.get(job.value)
                 last_at, outcome, run_uid = _last_pass(runs, reader, job, state)
