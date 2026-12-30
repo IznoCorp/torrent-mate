@@ -37,9 +37,10 @@ import type { QueueCard } from "./engine-queue";
 import type { Schemas } from "./contract-schemas";
 import { store } from "./store-access";
 import { IDENTITY_ADDRESS, partlyCorrected, waitsItsTurn } from "./library-identity";
-import { aimOf, DECISIONS_KEY, decisionHeldWaits, NotAssociable, subjectName, type Aim, type Delivered, type Identity, type Subject } from "./decision-resolution";
+import { aimOf, decisionHeldWaits, NotAssociable, subjectName, type Aim, type Delivered, type Identity, type Subject } from "./decision-resolution";
 import { isSetAside, setAsideInQueue } from "./set-aside";
 import { acquisitionKey } from "./arrival-slots";
+import { DECISIONS_KEY } from "./query-keys";
 
 /** The staging queue, as Arrivées and the deck both read it. */
 export type Staging = {

@@ -27,9 +27,9 @@ import { bridge, icons, panel, toast } from "../../lib/shell-doors";
 import { STAGED_MEDIUM, carriedMedium, heldMediaIdOf, stagedMediaAddress, stagedMediumOf } from "../../lib/queue";
 import { store } from "../../lib/store-access";
 import { heldCards, searchesOn } from "./abandon-verb";
-import { DECISIONS_KEY } from "../../lib/decision-resolution";
 import { CHOICES_STAND, registerProducer, type PanelDescriptor } from "../../ui/panel/contract";
 import type { Schemas } from "../../lib/contract-schemas";
+import { DECISIONS_KEY, QUEUE_KEY, RELEASES_KEY, STAGING_KEY } from "../../lib/query-keys";
 
 type Destination = Schemas["StagingDestination"];
 
@@ -38,7 +38,7 @@ const DESTINATION_READ = ["/api/v1/staging/destinations"];
 
 /** The reads a reclassified folder moves: the queue, the staging area, its question, and its follow's releases. */
 const LEFT = [
-  ["/api/v1/acquisition/to-handle"], ["/api/v1/staging/media"], DECISIONS_KEY, ["/api/v1/acquisition/releases"],
+  QUEUE_KEY, STAGING_KEY, DECISIONS_KEY, RELEASES_KEY,
 ];
 
 // Between the folder and the destination in a choice's target: a folder name

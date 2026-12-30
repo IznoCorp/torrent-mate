@@ -52,6 +52,7 @@ import { notAskedSaid } from "../../lib/not-asked";
 import { wholeSeasonSaid } from "../../lib/whole-season";
 import { askAgainBlocks } from "./search-again-foot";
 import { tracksSaid } from "../../lib/real-tracks";
+import { JOURNEYS_KEY } from "../../lib/query-keys";
 
 
 /** One rung of a medium's ladder, as the contract answers it. */
@@ -303,7 +304,7 @@ function ladderCardOf(cards: readonly QueueCard[], ladderId: string): QueueCard 
  */
 function journeyQuery(ladderId: string): PanelNeed {
   return {
-    queryKey: ["/api/v1/acquisition/journeys", ladderId],
+    queryKey: [...JOURNEYS_KEY, ladderId],
     queryFn: async () => {
       const card = await servedCardWhere(ofLadder(ladderId));
       if (card !== undefined) return card.journeyId != null ? read<Stage[]>(journeyAddress(card.journeyId)) : card.ladder ?? [];

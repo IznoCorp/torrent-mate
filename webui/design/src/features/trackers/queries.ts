@@ -7,15 +7,10 @@ import { read, sharedQueryClient } from "../../lib/query-client";
 import type { Schemas } from "../../lib/contract-schemas";
 import { ratioOf } from "../../lib/tracker-figures";
 import { stateOf } from "./obligation-state";
+import { DOWNLOADS_KEY, LEDGER_KEY, OBLIGATIONS_KEY, TRACKERS_KEY } from "../../lib/query-keys";
 
 /** One configured tracker, in the contract's names. */
 export type Tracker = Schemas["Tracker"];
-
-// THE CACHE KEYS, SPELLED AS LITERALS AND EXPORTED: the live relay's rules and
-// the bar's badge key on them, and the relay's guard reads a key only where it
-// is written out.
-/** The key of the trackers' summary. */
-export const trackersKey = ["/api/v1/trackers"];
 
 /**
  * Every configured tracker, its ratio, volumes, trend and health.
@@ -24,13 +19,10 @@ export const trackersKey = ["/api/v1/trackers"];
  */
 export function useTrackers() {
   return useQuery({
-    queryKey: trackersKey,
-    queryFn: async () => read<Tracker[]>(trackersKey[0]),
+    queryKey: TRACKERS_KEY,
+    queryFn: async () => read<Tracker[]>(TRACKERS_KEY[0]),
   });
 }
-
-/** The key a tracker's ledger is cached under, one entry per tracker: a ratio measured anew refreshes them. */
-export const ledgerKey = ["/api/v1/trackers/ledger"];
 
 /**
  * What a tracker's account moved day by day, its rate, and its room before each threshold.
@@ -40,7 +32,7 @@ export const ledgerKey = ["/api/v1/trackers/ledger"];
  */
 export function useLedger(tracker: string) {
   return useQuery({
-    queryKey: [...ledgerKey, tracker],
+    queryKey: [...LEDGER_KEY, tracker],
     queryFn: async () => read<Schemas["TrackerLedger"]>(`/api/v1/trackers/${encodeURIComponent(tracker)}/ledger`),
   });
 }
@@ -75,18 +67,6 @@ export function bindsEntry(obligation: Obligation, entry: Download): boolean {
     && (entry.tracker === null || obligation.sourceTracker === entry.tracker);
 }
 
-/** The key of the download client's entries. */
-export const downloadsKey = ["/api/v1/acquisition/downloads"];
-
-/** The key of the seeding obligations. */
-export const obligationsKey = ["/api/v1/acquisition/obligations"];
-
-/**
- * The key a media sheet's cross-seed block is cached under — its own, one entry
- * per medium: the stream's cross-seed events and the cross-seed's gestures refresh it.
- */
-export const mediaCrossSeedKey = ["/api/v1/media/cross-seed"];
-
 /**
  * Every entry the download client holds, one per tracker it runs on.
  *
@@ -95,8 +75,8 @@ export const mediaCrossSeedKey = ["/api/v1/media/cross-seed"];
  */
 export function useDownloads(enabled = true) {
   return useQuery({
-    queryKey: downloadsKey,
-    queryFn: async () => read<Schemas["Downloads"]>(downloadsKey[0]),
+    queryKey: DOWNLOADS_KEY,
+    queryFn: async () => read<Schemas["Downloads"]>(DOWNLOADS_KEY[0]),
     enabled,
   });
 }
@@ -108,8 +88,8 @@ export function useDownloads(enabled = true) {
  */
 export function useObligations() {
   return useQuery({
-    queryKey: obligationsKey,
-    queryFn: async () => read<Schemas["Obligations"]>(obligationsKey[0]),
+    queryKey: OBLIGATIONS_KEY,
+    queryFn: async () => read<Schemas["Obligations"]>(OBLIGATIONS_KEY[0]),
   });
 }
 
@@ -220,9 +200,9 @@ export function alertOf(trackers: Tracker[], downloads: Download[], obligations:
  * @returns How many things are in alert, 0 before the reads have answered.
  */
 export function trackersBadge(): number {
-  const trackers = sharedQueryClient?.getQueryData<Tracker[]>(trackersKey) ?? [];
-  const downloads = sharedQueryClient?.getQueryData<Schemas["Downloads"]>(downloadsKey)?.downloads ?? [];
-  const obligations = sharedQueryClient?.getQueryData<Schemas["Obligations"]>(obligationsKey)?.items ?? [];
+  const trackers = sharedQueryClient?.getQueryData<Tracker[]>(TRACKERS_KEY) ?? [];
+  const downloads = sharedQueryClient?.getQueryData<Schemas["Downloads"]>(DOWNLOADS_KEY)?.downloads ?? [];
+  const obligations = sharedQueryClient?.getQueryData<Schemas["Obligations"]>(OBLIGATIONS_KEY)?.items ?? [];
   const alert = alertOf(trackers, downloads, obligations);
   const sum = (counts: Map<string, number>) => [...counts.values()].reduce((total, count) => total + count, 0);
   // THE CROSS-SEED'S FAILURES JOIN THE BADGE (ruling 12, OPEN 8 = A): failures only.

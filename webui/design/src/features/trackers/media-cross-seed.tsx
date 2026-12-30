@@ -23,7 +23,8 @@ import { SurfaceUnread } from "../../ui/state-surfaces";
 import { factDetail, factList, factName, factRow, factRowBody, optionKind, sectionHeading, sheetFacts } from "../../ui/variants";
 import { CROSS_SEED_TONE, refusalSaid, stateWord, type CrossSeedPair } from "./cross-seed-state";
 import { orderedPairs } from "./panel-cross-seed";
-import { mediaCrossSeedKey, trackersKey, type Tracker } from "./queries";
+import { type Tracker } from "./queries";
+import { MEDIA_CROSS_SEED_KEY, TRACKERS_KEY } from "../../lib/query-keys";
 
 /**
  * One medium's cross-seed, read once per visit of its sheet (R-L17-k): no
@@ -37,7 +38,7 @@ import { mediaCrossSeedKey, trackersKey, type Tracker } from "./queries";
  */
 function useMediaCrossSeed(provider: string, identifier: string, enabled: boolean, kind?: MediaKind) {
   return useQuery({
-    queryKey: [...mediaCrossSeedKey, provider, identifier, ...(kind ? [kind] : [])],
+    queryKey: [...MEDIA_CROSS_SEED_KEY, provider, identifier, ...(kind ? [kind] : [])],
     queryFn: async () => read<Schemas["MediaCrossSeed"]>(
       mediaReadPath({ provider, id: identifier, ...(kind ? { kind } : {}) }, "cross-seed")),
     enabled,
@@ -54,8 +55,8 @@ function useMediaCrossSeed(provider: string, identifier: string, enabled: boolea
  */
 function useEngineOff(enabled: boolean): boolean {
   const { data } = useQuery({
-    queryKey: trackersKey,
-    queryFn: async () => read<Tracker[]>(trackersKey[0]),
+    queryKey: TRACKERS_KEY,
+    queryFn: async () => read<Tracker[]>(TRACKERS_KEY[0]),
     enabled,
   });
   return Array.isArray(data) && data.some((one) => one.crossSeed?.engineEnabled === false);

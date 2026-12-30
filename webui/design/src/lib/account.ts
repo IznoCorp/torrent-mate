@@ -8,6 +8,7 @@ import { browserLanguage, speak } from "../i18n";
 import { read, sharedQueryClient } from "./query-client";
 import type { Schemas } from "./contract-schemas";
 import { rightsOf, type Rights } from "./rights";
+import { ACCOUNTS_KEY, ACCOUNT_KEY } from "./query-keys";
 
 /** Who is signed in, as `readAccount` answers it. */
 export type Account = Schemas["Account"];
@@ -23,7 +24,7 @@ export type Account = Schemas["Account"];
  * is what stops the two from drifting into two shapes of one answer (§13).
  */
 export const accountQuery = {
-  queryKey: ["/api/v1/auth/me"],
+  queryKey: ACCOUNT_KEY,
   queryFn: async () =>
     read<Account>("/api/v1/auth/me"),
 };
@@ -124,7 +125,7 @@ export function heldRights(): Rights {
 
 /** Every account and every role (demand F) — « Comptes » reads it, and the reassign chooser narrowly (F46). */
 export const accountsQuery = {
-  queryKey: ["/api/v1/accounts"],
+  queryKey: ACCOUNTS_KEY,
   queryFn: async () => read<Schemas["Roster"]>("/api/v1/accounts"),
 };
 

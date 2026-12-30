@@ -31,6 +31,7 @@ import { actionWords } from "./compose";
 import { launchedRunQuery, type LaunchedRun } from "./panel-outcome";
 import { maintenanceActionsQuery } from "./queries";
 import type { MaintenanceAction } from "./types";
+import { LOCKS_KEY, PIPELINE_KEY } from "../../lib/query-keys";
 
 /**
  * The name a command's ask flies under (`lib/acts-in-flight.ts`).
@@ -88,7 +89,7 @@ export async function sendRun(
     // A REAL RUN THAT GOT NO ANSWER may have started all the same: what shows the pipeline is marked
     // stale, so the next answer says what runs. Marked, not asked now — the network is down.
     if (!dry && typeof (failure as { status?: unknown } | null)?.status !== "number") {
-      for (const queryKey of [["/api/v1/pipeline/status"], ["/api/v1/maintenance/locks"]]) {
+      for (const queryKey of [PIPELINE_KEY, LOCKS_KEY]) {
         await client.invalidateQueries({ queryKey, refetchType: "none" });
       }
     }
@@ -111,8 +112,8 @@ export async function sendRun(
   // surface is worth exactly as much as proving the other. AND THE LOCKS: a
   // real run takes the pipeline's lock, and Système's « Verrou du pipeline »
   // read before the command went on saying « Libre » over it.
-  await client.refetchQueries({ queryKey: ["/api/v1/pipeline/status"] });
-  await client.refetchQueries({ queryKey: ["/api/v1/maintenance/locks"] });
+  await client.refetchQueries({ queryKey: PIPELINE_KEY });
+  await client.refetchQueries({ queryKey: LOCKS_KEY });
   panel?.redraw();
   return uid;
 }

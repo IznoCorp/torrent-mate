@@ -19,6 +19,7 @@ import { LONG_LIST_ROWS } from "../../ui/scroll-index";
 import { listingParameters, listingQueryKey, readListingPage, type LibraryQuestion } from "./queries";
 import { INDEXED_SORTS } from "./sorting";
 import type { LibraryRow } from "./types";
+import { LIBRARY_INDEX_KEY } from "../../lib/query-keys";
 
 /** How many rows a page of the listing carries — the server's own size. */
 export const ROWS_PER_PAGE = 24;
@@ -71,7 +72,7 @@ export function useLibraryIndex(question: LibraryQuestion, matching: number | un
 } {
   const wanted = (matching ?? 0) >= LONG_LIST_ROWS && INDEXED_SORTS.has(question.sort);
   const answer = useQuery({
-    queryKey: ["/api/v1/library/index", question.query, question.category, question.sort, question.reversed],
+    queryKey: [...LIBRARY_INDEX_KEY, question.query, question.category, question.sort, question.reversed],
     queryFn: () => read<Schemas["LibraryIndex"]>("/api/v1/library/index", listingParameters(question)),
     enabled: wanted,
   });

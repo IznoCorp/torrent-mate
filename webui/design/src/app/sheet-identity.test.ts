@@ -72,7 +72,7 @@ const { queueKey, stagingKey } = await import("../lib/queue");
 const { membershipByRefQuery } = await import("../lib/membership");
 const { libraryCardMarkup } = await import("../features/library/card-markup");
 const { torrentItemMarkup, torrentPanelAddress } = await import("../features/trackers/torrent-card");
-const { downloadsKey, obligationsKey } = await import("../features/trackers/queries");
+const { DOWNLOADS_KEY, OBLIGATIONS_KEY } = await import("../lib/query-keys");
 await import("../features/trackers/panel-torrent");
 await import("../features/acquisition/panel-follow");
 await import("../features/acquisition/panel-suggestion");
@@ -87,8 +87,8 @@ function cache(): PanelCache {
   held.setQueryData(queueKey(""), { takeable: [], inFlight: [], blocked: [], arrivals: [card(OTHER, "1"), card(MINE, "2")], outages: [] });
   held.setQueryData(stagingKey(""), { stuck: [], moving: [], settled: [] });
   held.setQueryData(incompleteShowsQuery.queryKey, []);
-  held.setQueryData(downloadsKey, { available: true, downloads: [torrent(OTHER, "a1"), torrent(MINE, "b2")] });
-  held.setQueryData(obligationsKey, []);
+  held.setQueryData(DOWNLOADS_KEY, { available: true, downloads: [torrent(OTHER, "a1"), torrent(MINE, "b2")] });
+  held.setQueryData(OBLIGATIONS_KEY, []);
   for (const providerId of ["1001", "2002"]) {
     held.setQueryData(membershipByRefQuery({ provider: "tmdb", providerId }).queryKey, { inLibrary: true, kind: "movie" } as never);
   }

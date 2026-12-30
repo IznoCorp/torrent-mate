@@ -15,13 +15,14 @@ import type { Schemas } from "../../lib/contract-schemas";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { sizeOf } from "../../lib/byte-size";
 import { standsOpen, stateOf } from "./obligation-state";
-import { bindsEntry, downloadsKey, entryKey, obligationsKey } from "./queries";
+import { bindsEntry, entryKey } from "./queries";
 import { deadlineReached, notAskedOf } from "./torrent-card";
 import { trackerName } from "../../lib/tracker-name";
 import { actIsTaken, takeAct, whileTaken } from "../../lib/act-taken";
+import { DOWNLOADS_KEY, OBLIGATIONS_KEY } from "../../lib/query-keys";
 
 /** The two reads a removal moves: the client's entries, and their obligations. */
-const REFRESHED = [downloadsKey, obligationsKey];
+const REFRESHED = [DOWNLOADS_KEY, OBLIGATIONS_KEY];
 
 /** Why the files deletion asked for stayed, in the order the answer says them. */
 type KeptBecause = "library" | "shared" | "outsideSandbox";

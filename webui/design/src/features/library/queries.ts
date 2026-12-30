@@ -21,6 +21,7 @@ import type { IncompleteShow, LibraryCategory, LibraryRow } from "./types";
 import type { Schemas } from "../../lib/contract-schemas";
 import { SORT_KEYS } from "./sorting";
 import { leavesOf, lensesOf, type LeafCategory } from "./lenses";
+import { CATEGORIES_KEY, INCOMPLETE_KEY, LIBRARY_INDEX_KEY, LIBRARY_ITEMS_KEY, MEMBERSHIP_KEY, SHEETS_KEY } from "../../lib/query-keys";
 
 /** The order the listing answers when none is named. */
 const RECENT = SORT_KEYS[0];
@@ -57,7 +58,7 @@ export type LibraryQuestion = {
  * @returns The key.
  */
 export function listingQueryKey({ query, category, sort, reversed }: LibraryQuestion) {
-  return ["/api/v1/library/items", query, category, sort, reversed];
+  return [...LIBRARY_ITEMS_KEY, query, category, sort, reversed];
 }
 
 /**
@@ -141,7 +142,7 @@ export function useLibraryListing(
 
 /** The engine's leaf categories with their counts, as a query a surface and a panel share. */
 export const libraryCategoriesQuery = {
-  queryKey: ["/api/v1/library/categories"],
+  queryKey: CATEGORIES_KEY,
   queryFn: async () => read<LeafCategory[]>("/api/v1/library/categories"),
 };
 
@@ -153,7 +154,7 @@ export function useLibraryCategories() {
 
 /** The shows the index knows are incomplete, as a query a surface and the removal dialog share. */
 export const libraryIncompleteQuery = {
-  queryKey: ["/api/v1/library/incomplete"],
+  queryKey: INCOMPLETE_KEY,
   queryFn: async () =>
     read<IncompleteShow[]>("/api/v1/library/incomplete"),
 };
@@ -220,7 +221,7 @@ export function installLibraryDelete(queryClient: QueryClient): void {
     // THE FILES READS OF WHAT IS BEING DELETED stop being asked from now: the server's
     // `LibraryItemsDeleted` event can reach the open sheet before the answer does, and
     // refetching the files of a folder that is gone is a 404 in the console (E6).
-    const held = queryClient.getQueryCache().findAll({ queryKey: ["/api/v1/media"] })
+    const held = queryClient.getQueryCache().findAll({ queryKey: SHEETS_KEY })
       .filter((query) => isFilesOf(queryClient, query, doomed.map((one) => one.ref)));
     for (const query of held) holdFilesRead(query.queryKey);
     // WHAT STAYED is asked again as before: nothing was deleted, or the event that was held back
@@ -248,11 +249,11 @@ export function installLibraryDelete(queryClient: QueryClient): void {
       // A BREAKDOWN, OR NO ANSWER AT ALL, is not a refusal: the delete may have been carried out. The words say
       // that it is not known and to look again, and everything there is to look at is read again.
       toast?.show({ message: deletionFailureWords(refusal, "verbs.library.deleteRefused") });
-      void queryClient.invalidateQueries({ queryKey: ["/api/v1/library/items"] });
-      void queryClient.invalidateQueries({ queryKey: ["/api/v1/library/index"] });
+      void queryClient.invalidateQueries({ queryKey: LIBRARY_ITEMS_KEY });
+      void queryClient.invalidateQueries({ queryKey: LIBRARY_INDEX_KEY });
       if (!isDeletionRefused(refusal)) {
-        void queryClient.invalidateQueries({ queryKey: ["/api/v1/media"] });
-        void queryClient.invalidateQueries({ queryKey: ["/api/v1/library/membership"] });
+        void queryClient.invalidateQueries({ queryKey: SHEETS_KEY });
+        void queryClient.invalidateQueries({ queryKey: MEMBERSHIP_KEY });
         void queryClient.invalidateQueries({ queryKey: libraryIncompleteQuery.queryKey });
       }
       letGo(held);
@@ -271,7 +272,7 @@ export function installLibraryDelete(queryClient: QueryClient): void {
     // every row of it, which is one row: a duplicate never reaches here (O-5 B).
     const carries = (row: LibraryRow, ref: MediaRef) =>
       String((row.ids as Record<string, string | number> | null)?.[ref.provider] ?? "") === ref.providerId;
-    for (const listing of queryClient.getQueryCache().findAll({ queryKey: ["/api/v1/library/items"] })) {
+    for (const listing of queryClient.getQueryCache().findAll({ queryKey: LIBRARY_ITEMS_KEY })) {
       const held = listing.state.data as { pages: LibraryPage[] } | undefined;
       if (held === undefined) continue;
       queryClient.setQueryData(listing.queryKey, {
@@ -282,8 +283,8 @@ export function installLibraryDelete(queryClient: QueryClient): void {
         })),
       });
     }
-    void queryClient.invalidateQueries({ queryKey: ["/api/v1/library/items"] });
-    void queryClient.invalidateQueries({ queryKey: ["/api/v1/library/index"] });
+    void queryClient.invalidateQueries({ queryKey: LIBRARY_ITEMS_KEY });
+    void queryClient.invalidateQueries({ queryKey: LIBRARY_INDEX_KEY });
     // AND THE SHEETS OF WHAT LEFT. The list is honest in the same task and
     // the SHEET was not: reopened after a confirmed delete it still read
     // « Possédés 24 » from its own cached answer and offered « Supprimer »
@@ -298,14 +299,14 @@ export function installLibraryDelete(queryClient: QueryClient): void {
     // healthy deletion. That read is left as it is: the sheet is about to leave, and a read
     // of the address opened afresh asks again.
     void queryClient.invalidateQueries({
-      queryKey: ["/api/v1/media"],
+      queryKey: SHEETS_KEY,
       predicate: (query) => !isFilesOf(queryClient, query, gone),
     });
     // AND WHAT THE LIBRARY SAYS IT HOLDS is REMOVED, not merely marked
     // stale: a producer reads the cache synchronously and would still see
     // the answer from before, so every panel opened about a removed title
     // afterwards has to ask again.
-    queryClient.removeQueries({ queryKey: ["/api/v1/library/membership"] });
+    queryClient.removeQueries({ queryKey: MEMBERSHIP_KEY });
     void queryClient.invalidateQueries({ queryKey: libraryIncompleteQuery.queryKey });
     return media;
   };

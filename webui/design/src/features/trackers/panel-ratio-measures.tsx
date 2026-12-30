@@ -6,7 +6,8 @@ import { Fragment, type ReactElement } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { read } from "../../lib/query-client";
 import { registerBlock, rendererFor, type PanelDescriptor } from "../../ui/panel/contract";
-import { countedBlocks, ratioCostsKey, torrentYieldsKey, yieldBlocks, type RatioCosts, type TorrentYield } from "./ratio-measures";
+import { countedBlocks, torrentYieldsKey, yieldBlocks, type RatioCosts, type TorrentYield } from "./ratio-measures";
+import { RATIO_COSTS_KEY } from "../../lib/query-keys";
 
 declare module "../../ui/panel/contract" {
   interface PanelBlockMap {
@@ -34,7 +35,7 @@ function Blocks({ blocks }: { blocks: NonNullable<PanelDescriptor["blocs"]> }): 
  * @returns The blocks; nothing while the read has not answered.
  */
 function CountedDownloadsBlock({ tracker }: { tracker: string }): ReactElement {
-  const { data } = useQuery({ queryKey: ratioCostsKey, queryFn: async () => read<RatioCosts>(ratioCostsKey[0]) });
+  const { data } = useQuery({ queryKey: RATIO_COSTS_KEY, queryFn: async () => read<RatioCosts>(RATIO_COSTS_KEY[0]) });
   return <Blocks blocks={countedBlocks(tracker, data)} />;
 }
 
