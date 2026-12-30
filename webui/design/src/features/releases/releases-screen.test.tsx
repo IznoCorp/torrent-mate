@@ -133,6 +133,27 @@ describe("the release list of a follow whose last search kept nothing", () => {
     const text = await screenText();
     expect(text).toContain("Aucune release trouvée sur les trackers"); // french-ok: the ruled sentence
     expect(text).not.toContain("0 candidat"); // french-ok: the count line it replaces
+    // NO PROFILE LISTS WHAT NO TRACKER HOLDS: the advice to widen it sent to a page that changes nothing.
+    expect(text).not.toContain("Élargir le profil"); // french-ok: the advice it must not give
+    expect(text).not.toContain("Ouvrir le profil de qualité"); // french-ok: the button it must not draw
+    expect(text).toContain("Prochaine recherche"); // french-ok: what it says instead
+  });
+
+  it("says the same of a follow carried from the version before, whose asks alone are served", async () => {
+    reads.title = REFUSED_FOLLOWS.nothingOnTrackers.title;
+    const asks = { foundNothing: 2, allFiltered: 0, inconclusive: 0, notSearched: 0 };
+    const { searchRefusals: unused, nextSearchAt: none, ...carried } = refusedFollow("nothingOnTrackers");
+    expect([unused, none]).not.toContain(undefined);
+    reads.follows = [{ ...carried, askCounts: asks }];
+    reads.releases = [];
+    const text = await screenText();
+    expect(text).toContain("Aucune release trouvée sur les trackers"); // french-ok: the ruled sentence
+    expect(text).not.toContain("Élargir le profil"); // french-ok: the advice it must not give
+    expect(text).not.toContain("Prochaine recherche"); // french-ok: a date the server does not give
+
+    // ONE ASK SET ASIDE BY THE PROFILE, and widening it may list a release: the advice stands.
+    reads.follows = [{ ...carried, askCounts: { ...asks, allFiltered: 1 } }];
+    expect(await screenText()).toContain("Élargir le profil"); // french-ok: the advice it keeps
   });
 });
 
