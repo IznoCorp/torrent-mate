@@ -4814,7 +4814,7 @@
       "none": "No journey under way any more."
     },
     "journey": {
-      "plexFine": "All is well, the file is in your library. {{check}}",
+      "plexFine": "All is well. {{check}}",
       "metaBefore": "Acquisition journey · release ",
       "metaAlone": "Acquisition journey",
       "yearLabel": "Release year of the film",

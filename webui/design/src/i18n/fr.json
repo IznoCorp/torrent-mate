@@ -4814,7 +4814,7 @@
       "none": "Plus aucun parcours en cours."
     },
     "journey": {
-      "plexFine": "Tout va bien, le fichier est dans votre médiathèque. {{check}}",
+      "plexFine": "Tout va bien. {{check}}",
       "metaBefore": "Parcours de l'acquisition · release ",
       "metaAlone": "Parcours de l'acquisition",
       "yearLabel": "Année de sortie du film",
