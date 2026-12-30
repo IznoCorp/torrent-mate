@@ -19,6 +19,7 @@ from personalscraper.acquire.catalogue import CatalogueRefreshReport
 from personalscraper.app.jobs import catalogue
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
+from personalscraper.indexer.events import LibraryEpisodesCorrected
 
 
 class _Row:
@@ -42,8 +43,10 @@ def _boundary(context: SimpleNamespace) -> Any:
     return opened
 
 
-def _run(test_config: Config, tmp_path: Path, report: CatalogueRefreshReport) -> tuple[Any, _Row]:
-    """Run the job over a refresh that answers *report*."""
+def _run(
+    test_config: Config, tmp_path: Path, report: CatalogueRefreshReport, bus: EventBus | None = None
+) -> tuple[Any, _Row]:
+    """Run the job over a refresh that answers *report*, *bus* hearing what it emits."""
     test_config.acquire.db_path = tmp_path / "acquire.db"
     test_config.indexer.db_path = tmp_path / "library.db"
     (tmp_path / "library.db").touch()
@@ -53,7 +56,7 @@ def _run(test_config: Config, tmp_path: Path, report: CatalogueRefreshReport) ->
         MagicMock(),
         event_bus=EventBus(),
         row=row,
-        step_boundary=_boundary(SimpleNamespace(provider_registry=MagicMock(), event_bus=EventBus())),
+        step_boundary=_boundary(SimpleNamespace(provider_registry=MagicMock(), event_bus=bus or EventBus())),
         refresh=MagicMock(return_value=report),
     )
     return result, row
@@ -84,3 +87,16 @@ def test_a_run_that_tried_nothing_or_refreshed_one_gives_0(
     result, _row = _run(test_config, tmp_path, report)
 
     assert result.code == 0
+
+
+@pytest.mark.parametrize(("refreshed", "told"), [(3, [3]), (0, [])])
+def test_what_misses_is_counted_again_once_a_catalogue_changed(
+    test_config: Config, tmp_path: Path, refreshed: int, told: list[int]
+) -> None:
+    """An episode aired since makes a season incomplete: the open page is told, and only when a show was refreshed."""
+    bus, said = EventBus(), list[int]()
+    bus.subscribe(LibraryEpisodesCorrected, lambda event: said.append(event.files))
+
+    _run(test_config, tmp_path, CatalogueRefreshReport(refreshed=refreshed, failed=0, skipped=0, remaining=0), bus)
+
+    assert said == told

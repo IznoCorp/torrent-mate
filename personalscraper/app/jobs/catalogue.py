@@ -20,6 +20,7 @@ from personalscraper.api.metadata.registry import ProviderRegistry, UnknownProvi
 from personalscraper.app.jobs.base import JobBoundary, JobResult, job_boundary
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite import apply_pragmas
+from personalscraper.indexer.events import LibraryEpisodesCorrected
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -166,6 +167,8 @@ def run(
         finally:
             index.close()
             store.close()
+        if report.refreshed:  # an episode aired since is missing, or no longer
+            app_context.event_bus.emit(LibraryEpisodesCorrected(source="app.jobs.catalogue", files=report.refreshed))
 
     counts = {
         "refreshed": report.refreshed,

@@ -99,7 +99,14 @@ describe("a re-scrape's settlement (row 534, D16)", () => {
     expect(refreshedBy("RunSettled", { kind: "rescrape" })).toContain(SHEETS);
   });
 
-  it.each(["pipeline", "job", "maintenance"])("leaves the sheets alone when the run that settled was a %s", (kind) => {
+  // Kept rows merged, a ghost retired, a sheet rewritten: a maintenance command says nothing else.
+  it.each(["rescrape", "maintenance"])("reads the sheets and the whole library again when it was a %s", (kind) => {
+    const library = ["items", "index", "categories", "incomplete", "membership", "duplicates"];
+    expect(refreshedBy("RunSettled", { kind }))
+      .toEqual(expect.arrayContaining([SHEETS, ...library.map((one) => `/api/v1/library/${one}`)]));
+  });
+
+  it.each(["pipeline", "job"])("leaves the sheets alone when the run that settled was a %s", (kind) => {
     expect(refreshedBy("RunSettled", { kind })).not.toContain(SHEETS);
   });
 });
