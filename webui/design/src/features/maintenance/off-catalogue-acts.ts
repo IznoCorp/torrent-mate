@@ -80,26 +80,41 @@ export function useCorrectionPreview(file: number, target: Target | null) {
 }
 
 /**
- * The shows of the library whose title answers what is typed: the library's own search.
+ * The shows whose title answers what is typed: the library's own search, then the providers' for one it does not hold.
  *
  * @param typed What is typed; under two letters nothing is asked.
  * @param own The show the file is filed under, left out.
- * @returns The shows.
+ * @param mayAsk Whether the account may search the providers: one that may not is offered the library's shows alone.
+ * @returns The shows, the library's first; undefined until the library has answered.
  */
-export function useOtherShows(typed: string, own: Schemas["MediaRef"]) {
+export function useOtherShows(typed: string, own: Schemas["MediaRef"], mayAsk: boolean): OtherShow[] | undefined {
   const query = typed.trim();
-  return useQuery({
+  const offered = (ids: Schemas["ProviderIds"] | null, kind: string): Schemas["MediaRef"] | null => {
+    const ref = kind === "show" && ids !== null ? mediaRefOf(ids, "show") : null;
+    return ref === null || (ref.provider === own.provider && ref.providerId === own.providerId) ? null : ref;
+  };
+  const named = (title: string, year: number | null) => (year === null ? title : `${title} (${year})`);
+  const library = useQuery({
     queryKey: ["/api/v1/library/items", "other-show", query],
-    queryFn: async (): Promise<OtherShow[]> => {
-      const answer = await read<{ items: Schemas["LibraryItem"][] }>("/api/v1/library/items", new URLSearchParams({ query }));
-      return answer.items.flatMap((one) => {
-        const ref = one.kind === "show" ? mediaRefOf(one.ids, one.kind) : null;
-        return ref === null || (ref.provider === own.provider && ref.providerId === own.providerId)
-          ? [] : [{ ref, title: one.year === null ? one.title : `${one.title} (${one.year})` }];
-      });
-    },
+    queryFn: async () => (await read<{ items: Schemas["LibraryItem"][] }>("/api/v1/library/items", new URLSearchParams({ query }))).items,
     enabled: query.length >= 2,
   });
+  const providers = useQuery({
+    queryKey: ["/api/v1/acquisition/search", "other-show", query],
+    queryFn: async () => (await read<Schemas["SearchResults"]>("/api/v1/acquisition/search", new URLSearchParams({ query, kind: "show" }))).results,
+    enabled: mayAsk && query.length >= 2,
+    retry: false,
+  });
+  if (library.data === undefined) return undefined;
+  const held = library.data.flatMap((one) => {
+    const ref = offered(one.ids, one.kind);
+    return ref === null ? [] : [{ ref, title: named(one.title, one.year) }];
+  });
+  const others = (providers.data ?? []).flatMap((one) => {
+    const ref = one.owned ? null : offered(one.ids, one.kind);
+    return ref === null ? [] : [{ ref, title: say("form.notHeld", { title: named(one.title, one.year) }) }];
+  });
+  return [...held, ...others];
 }
 
 /**

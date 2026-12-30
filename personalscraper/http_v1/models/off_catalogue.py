@@ -413,6 +413,8 @@ class EpisodeCorrectionPreview(ContractModel):
         seen: What ``correctEpisode`` gives back; empty when it cannot be done.
         holds: On ``episode_held``, the files that stand at that episode already.
         copies_to: The disk the files are copied to when it is not theirs; ``None`` otherwise.
+        new_folder: The folder made for a show the library does not hold; ``None`` when the folder is there.
+        new_folder_disk: The disk it is made on.
     """
 
     title: str
@@ -427,6 +429,8 @@ class EpisodeCorrectionPreview(ContractModel):
     seen: str
     holds: list[str]
     copies_to: str | None
+    new_folder: str | None
+    new_folder_disk: str | None
 
     @classmethod
     def of(cls, preview: CorrectionPreview) -> EpisodeCorrectionPreview:
@@ -451,6 +455,8 @@ class EpisodeCorrectionPreview(ContractModel):
             seen=preview.seen,
             holds=list(preview.holds),
             copies_to=preview.copies_to,
+            new_folder=preview.new_folder,
+            new_folder_disk=preview.new_folder_disk,
         )
 
 

@@ -22607,6 +22607,20 @@
               "null"
             ],
             "description": "the disk the files are copied to when it is not theirs, null otherwise"
+          },
+          "newFolder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the folder made for a show the library does not hold, null when the folder is there"
+          },
+          "newFolderDisk": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the disk that folder is made on, null when none is made"
           }
         },
         "required": [
@@ -22621,7 +22635,9 @@
           "takenBy",
           "replacesNfo",
           "holds",
-          "copiesTo"
+          "copiesTo",
+          "newFolder",
+          "newFolderDisk"
         ]
       },
       "EpisodeCorrected": {

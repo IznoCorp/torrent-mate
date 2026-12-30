@@ -3204,8 +3204,9 @@
           "act": "Renommer",
           "show": "Série",
           "showSame": "La même série : {{title}}",
-          "search": "Chercher une autre série de la médiathèque",
-          "searchNone": "Aucune série de la médiathèque ne porte ce titre. Une série que la médiathèque n'a pas ne peut pas encore être choisie ici."
+          "search": "Chercher une autre série",
+          "notHeld": "{{title}} (pas encore dans la médiathèque)",
+          "searchNone": "Aucune série ne porte ce titre."
         },
         "lately": "Corrections récentes",
         "was": "{{title}} · avant : {{name}}",
@@ -3231,7 +3232,7 @@
           "name_too_long": "Le nouveau nom est trop long pour un disque.",
           "number_unreadable": "Un numéro à partir de 1000 n'est pas relu dans un nom de fichier.",
           "unknown_show": "Cette série n'est pas dans la médiathèque avec son catalogue.",
-          "no_folder": "La médiathèque n'a aucun épisode de cette série sur un disque présent : on ne sait pas où ranger le fichier.",
+          "no_folder": "Le dossier de cette série ne peut pas être créé : le fournisseur ne répond pas, aucun disque n'a la place, ou un dossier porte déjà ce nom.",
           "no_space": "Le disque de cette série n'a pas la place nécessaire."
         },
         "left_one": "Reste sous son nom, car rien ne dit qu'il va avec cette vidéo : {{names}}.",
@@ -3258,6 +3259,7 @@
         "takenBy": "« {{name}} » porte déjà un de ces noms : ce fichier n'est jamais écrasé.",
         "replacesNfo": "La fiche (NFO) « {{name}} », laissée là par une correction précédente, est remplacée.",
         "stoppedNext": "Annulez-la pour tout remettre en place, puis corrigez de nouveau le fichier.",
+        "newFolder": "La médiathèque n'a pas cette série : son dossier « {{folder}} » est créé sur {{disk}}, avec sa fiche et ses images. Cela passe en file.",
         "copies": "La série est sur un autre disque ({{disk}}) : les fichiers y sont copiés, vérifiés, puis retirés d'ici. Cela prend le temps de la copie, en file.",
         "holds": "Déjà à cet épisode, et jamais remplacé : {{names}}."
       },

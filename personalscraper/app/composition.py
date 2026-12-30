@@ -744,7 +744,7 @@ def build_app_services(
     deletion.on_deleted = tunnels.decisions.library_folders_deleted
     same_id = _build_same_id(config, deletion, tunnels)
     identities = _build_identities(config, tunnels)
-    off_catalogue, corrections = _build_off_catalogue(config, view, deletion, app_store, event_bus)
+    off_catalogue, corrections = _build_off_catalogue(config, settings, view, deletion, app_store, event_bus)
     return AppServices(
         event_bus=event_bus,
         build_info=BUILD_INFO,
@@ -2121,12 +2121,18 @@ def _retry_passes(config: Config) -> Callable[[float], int | None]:
 
 
 def _build_off_catalogue(
-    config: Config, view: CatalogueView, deletion: LibraryDeletion, app_store: AppStore, event_bus: EventBus
+    config: Config,
+    settings: Settings,
+    view: CatalogueView,
+    deletion: LibraryDeletion,
+    app_store: AppStore,
+    event_bus: EventBus,
 ) -> tuple[OffCatalogue, EpisodeCorrections]:
     """Build the queue of the episodes the catalogue does not know, and what renames one as the episode it is.
 
     Args:
         config: The configuration, naming the stores and the torrent client.
+        settings: The env-var settings, the providers' keys among them.
         view: The catalogues.
         deletion: The library's deletion, whose locks, writer check, sandbox guard and Plex client serve a rename.
         app_store: The environment's ``app.db``.
@@ -2138,6 +2144,7 @@ def _build_off_catalogue(
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the library tree loads here
     from personalscraper.api.torrent import TorrentUnreachableError, list_whole  # noqa: PLC0415 — idem
     from personalscraper.app.library.episode_correction import EpisodeCorrections  # noqa: PLC0415 — idem
+    from personalscraper.app.library.new_show import NewShows  # noqa: PLC0415 — idem
     from personalscraper.app.library.off_catalogue import OffCatalogue  # noqa: PLC0415 — idem
     from personalscraper.app.torrent_session import shared_torrent_client  # noqa: PLC0415 — idem
     from personalscraper.indexer.destructive_journal import AppDestructionJournal  # noqa: PLC0415 — idem
@@ -2175,6 +2182,20 @@ def _build_off_catalogue(
                 raise TorrentUnreachableError(provider="torrent", http_status=0, message="the client gives no session")
             return list_whole(client)
 
+    @contextmanager
+    def providers() -> Iterator[ProviderRegistry]:
+        """Open the metadata providers for one reading.
+
+        Yields:
+            Them.
+        """
+        registry = _build_library_registry(config, settings, event_bus=event_bus)
+        try:
+            yield registry
+        finally:
+            registry.close()
+
+    written = WrittenFiles(config.app_db_path)
     index = LibraryIndex(index_db)
     queue = OffCatalogue(index=index, view=view, store=app_store, bus=event_bus)
     return queue, EpisodeCorrections(
@@ -2187,8 +2208,9 @@ def _build_off_catalogue(
         records=records,
         torrents=torrents,
         bus=event_bus,
-        written=WrittenFiles(config.app_db_path),
+        written=written,
         min_free_gb=float(config.thresholds.min_free_space_disk_gb),
+        shows=NewShows(config, settings, registry=providers, event_bus=event_bus, written=written),
     )
 
 

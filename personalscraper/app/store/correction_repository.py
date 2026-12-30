@@ -6,6 +6,7 @@ import hashlib
 import json
 import sqlite3
 import threading
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -36,6 +37,8 @@ class Correction:
             since, each by its place and its size: an undo puts it back beside them.
         to_disk_id: The disk the files went to; ``None`` when they stayed on theirs.
         to_root: Its root, which the new places are relative to; ``None`` likewise.
+        made: What it put in the folder it made for a show the library did not hold, each file by its place below that
+            folder and its digest; ``None`` when it made none.
     """
 
     id: int
@@ -53,6 +56,7 @@ class Correction:
     twins: frozenset[tuple[str, int]] = frozenset()
     to_disk_id: int | None = None
     to_root: Path | None = None
+    made: Mapping[str, str] | None = None
 
     @property
     def dest_root(self) -> Path:
@@ -95,7 +99,7 @@ class Correction:
 
 _COLUMNS = (
     "id, corrected_by, title, disk_id, root, moves, size_bytes, mtime_ns, nfo_before, begun_at, done_at, undo_begun_at,"
-    " twins, to_disk_id, to_root"
+    " twins, to_disk_id, to_root, made"
 )
 
 
@@ -125,6 +129,7 @@ def _correction(row: tuple[object, ...]) -> Correction:
     values[5] = tuple(FileMove(PurePosixPath(old), PurePosixPath(new)) for old, new in json.loads(str(row[5])))
     values[12] = frozenset((str(place), int(size)) for place, size in json.loads(str(row[12])))
     values[14] = None if row[14] is None else Path(str(row[14]))
+    values[15] = None if row[15] is None else dict(json.loads(str(row[15])))
     return Correction(*values)  # type: ignore[arg-type]
 
 
@@ -172,6 +177,19 @@ class CorrectionRepository:
         )
         assert cursor.lastrowid is not None
         return cursor.lastrowid
+
+    @serialised
+    def made(self, correction_id: int, holds: Mapping[str, str]) -> None:
+        """Keep what a correction puts in the folder it makes, before the folder is there.
+
+        Args:
+            correction_id: The correction.
+            holds: Each file and its digest.
+        """
+        self._conn.execute(
+            "UPDATE episode_correction SET made = ? WHERE id = ?",
+            (json.dumps(dict(holds), ensure_ascii=False), correction_id),
+        )
 
     @serialised
     def done(self, correction_id: int, now: float) -> None:

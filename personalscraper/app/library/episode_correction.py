@@ -132,6 +132,7 @@ from personalscraper.app.library.episode_moves import (
 )
 from personalscraper.app.library.identity import Provider, parse_media_ref
 from personalscraper.app.library.listing import deletable_folder, open_reader
+from personalscraper.app.library.new_show import DescribedShow, ShowFolders, take_back
 from personalscraper.app.library.off_catalogue import OffCatalogue, ShowOfFile
 from personalscraper.app.store.correction_repository import Correction
 from personalscraper.app.tunnels.model import TunnelState
@@ -144,7 +145,7 @@ from personalscraper.indexer.destructive_journal import OP_CLOSED, OP_DELETE, OP
 from personalscraper.indexer.episode_files import EpisodeFile, FileMove, RowTaken, follow_moves
 from personalscraper.indexer.events import LibraryEpisodesCorrected
 from personalscraper.indexer.folder_identity import names_another_medium
-from personalscraper.indexer.library_view import LibraryIndex, LibraryReader
+from personalscraper.indexer.library_view import IndexItem, LibraryIndex, LibraryReader
 from personalscraper.indexer.release_linker import parse_episode_span
 from personalscraper.lock import is_index_held, is_library_folder_held
 from personalscraper.logger import get_logger
@@ -285,6 +286,8 @@ class CorrectionPreview:
         replaces_nfo: The NFO an earlier correction wrote under the new name, which this one's replaces.
         holds: On ``episode_held``, the files that stand there already.
         copies_to: The disk the files are copied to when it is not theirs, by its label; ``None`` otherwise.
+        new_folder: The folder made for a show the library does not hold, ``<category>/<show>``; ``None`` otherwise.
+        new_folder_disk: The disk it is made on, by its label.
     """
 
     title: str
@@ -299,6 +302,8 @@ class CorrectionPreview:
     replaces_nfo: str | None = None
     holds: tuple[str, ...] = ()
     copies_to: str | None = None
+    new_folder: str | None = None
+    new_folder_disk: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -412,6 +417,7 @@ class _Plan:
         twins: The other files that bear the number it leaves, each by its place and its size.
         disk_id: The index's disk the files go to.
         disk: Its label.
+        new_show: The show whose folder is made for this file; ``None`` when the folder is there.
     """
 
     file: EpisodeFile
@@ -422,6 +428,7 @@ class _Plan:
     twins: frozenset[tuple[str, int]]
     disk_id: int
     disk: str
+    new_show: DescribedShow | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -434,6 +441,7 @@ class _Place:
         disk_id: The index's disk.
         disk: Its label.
         folder: ``<category>/<show>``.
+        new_show: The show whose folder is to be made; ``None`` when it is there.
     """
 
     show: ShowOfFile
@@ -441,6 +449,7 @@ class _Place:
     disk_id: int
     disk: str
     folder: str
+    new_show: DescribedShow | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -582,6 +591,7 @@ class EpisodeCorrections:
         written: WrittenFiles,
         min_free_gb: float,
         clock: Callable[[], float] = time.time,
+        shows: ShowFolders | None = None,
     ) -> None:
         """Hold what the acts go through; nothing is opened yet.
 
@@ -600,6 +610,7 @@ class EpisodeCorrections:
             written: The record of the files the application writes, which the corrected NFO enters.
             min_free_gb: The library disks' floor (``thresholds.min_free_space_disk_gb``), kept by a copy.
             clock: The epoch clock.
+            shows: What makes the folder of a show the library does not hold; ``None`` offers no such show.
         """
         self._queue = queue
         self._index = index
@@ -613,6 +624,7 @@ class EpisodeCorrections:
         self._torrents = torrents
         self._bus = bus
         self._clock = clock
+        self._shows = shows
 
     @requires("previewEpisodeCorrection")
     def preview(self, actor: Actor, file_id: int, target: EpisodeTarget) -> CorrectionPreview:
@@ -656,6 +668,8 @@ class EpisodeCorrections:
         return CorrectionPreview(
             title=plan.title,
             copies_to=None if plan.rename.to_root is None else plan.disk,
+            new_folder=None if plan.new_show is None else plan.new_show.folder,
+            new_folder_disk=None if plan.new_show is None else plan.disk,
             episodes=named,
             folder=str(plan.rename.video.new.parent),
             renames=tuple((move.old.name, move.new.name) for move in plan.rename.moves),
@@ -690,7 +704,8 @@ class EpisodeCorrections:
             AppUnavailable: ``library.unavailable``.
         """
         plan = self._as_shown(file_id, target, seen)
-        folders = self._folders(plan.rename.root, plan.rename.dest_root, plan.rename.video)
+        made = plan.new_show is not None
+        folders = self._folders(plan.rename.root, plan.rename.dest_root, plan.rename.video, made=made)
         with ExitStack() as locks:
             # BOTH FOLDERS AT ONCE: ``_hold`` takes them in the order of their keys, whichever way the file goes.
             self._deletion._hold(locks, folders, wait_s=wait_s)
@@ -721,6 +736,14 @@ class EpisodeCorrections:
             corrections = self._store.corrections
             corrections.expire(before=now - SHOWN_S)
             correction_id = corrections.begin(kept)
+            if plan.new_show is not None:
+                self._make_folder(plan.new_show, target, correction_id)
+
+            def unchanged() -> None:
+                """Leave nothing of the act: every file has the name it had."""
+                self._take_back(actor, corrections.correction(correction_id))
+                corrections.forget(correction_id)
+
             place, nfo, mark = plan.rename.nfo_place, plan.rename.nfo, ""
             if place is not None and nfo is not None:
                 mark = " " + nfo_mark(PurePosixPath(place.relative_to(plan.rename.dest_root)), nfo.encode())
@@ -729,7 +752,7 @@ class EpisodeCorrections:
                 plan.rename,
                 (plan.file.disk_id, plan.disk_id),
                 carries=_changes_show(plan.rename.video),
-                unchanged=lambda: corrections.forget(correction_id),
+                unchanged=unchanged,
                 mark=mark,
             )
             corrections.done(correction_id, self._clock())
@@ -739,6 +762,8 @@ class EpisodeCorrections:
             self._deletion._drain_outbox()
         log.info("app.library.episode_corrected", correction=correction_id, files=len(plan.rename.moves))
         self._told(plan.rename)
+        if plan.new_show is not None:
+            self._read_folder(plan.disk_id, plan.rename.dest_root / plan.new_show.folder)
         return CorrectionDone(correction_id, plan.title, plan.rename.video.new.name, len(plan.rename.moves))
 
     @requires("undoEpisodeCorrection")
@@ -790,11 +815,14 @@ class EpisodeCorrections:
                     corrections.not_undone(correction_id)
 
             self._carry_out(actor, rename, (correction.dest_disk_id, correction.disk_id), unchanged=unchanged)
+            self._take_back(actor, correction)
             corrections.forget(correction_id)
             self._journeys_follow(rename, journeys)
             self._deletion._drain_outbox()
         log.info("app.library.episode_correction_undone", correction=correction_id, files=len(rename.moves))
         self._told(rename)
+        if correction.made is not None:
+            self._read_folder(correction.dest_disk_id, _made_folder(correction))
         name = rename.video.new.name
         return CorrectionDone(correction_id, correction.title, name, len(rename.moves), back.leaves)
 
@@ -1008,6 +1036,7 @@ class EpisodeCorrections:
                 follow_moves(
                     self._index_db, now.dest_disk_id, now.dest_root, back, to_disk_id=now.disk_id, to_root=now.root
                 )
+                self._take_back(None, now)
                 self._store.corrections.forget(now.id)
         except Exception as exc:  # noqa: BLE001 — whatever cannot be read or written: nothing is said that was not seen
             log.warning("app.library.correction_not_settled", correction=one.id, error=type(exc).__name__)
@@ -1032,7 +1061,8 @@ class EpisodeCorrections:
             AppConflict: ``library.folders_changed`` or ``library.correction_refused``.
         """
         plan = self._as_shown(file_id, target, seen)
-        return self._going(plan.title, _ends_of(plan.rename.root, plan.rename.dest_root, plan.rename.video))
+        ends = _ends_of(plan.rename.root, plan.rename.dest_root, plan.rename.video)
+        return self._going(plan.title, ends, made=plan.new_show is not None)
 
     def going_back(self, correction_id: int, seen: str) -> GoingFile:
         """What an undo touches, for an act that waits its turn.
@@ -1068,12 +1098,13 @@ class EpisodeCorrections:
         folders = _ends_of(one.root, one.dest_root, one.moves[0])
         return GoingFile(one.title, tuple(str(root / folder) for root, folder in folders))
 
-    def _going(self, title: str, folders: Sequence[tuple[Path, str]]) -> GoingFile:
+    def _going(self, title: str, folders: Sequence[tuple[Path, str]], *, made: bool = False) -> GoingFile:
         """Name what is touched, in every spelling a dispatch may lock it by.
 
         Args:
             title: The show.
             folders: Each show folder touched: its disk's root, and its place below.
+            made: Whether the last one is not there yet, the act making it.
 
         Returns:
             Them.
@@ -1081,17 +1112,21 @@ class EpisodeCorrections:
         Raises:
             AppConflict: ``library.correction_refused`` when a folder is not reached.
         """
-        plans = [self._plan_of(root, folder) for root, folder in folders]
+        plans = [
+            self._plan_of(root, folder, made=made and at == len(folders) - 1)
+            for at, (root, folder) in enumerate(folders)
+        ]
         paths = [str(one) for plan in plans for one in (*(one for _root, one in plan.targets), *plan.spelled)]
         return GoingFile(title, tuple(dict.fromkeys(paths)))
 
-    def _folders(self, root: Path, dest_root: Path, video: FileMove) -> list[_DeletionPlan]:
+    def _folders(self, root: Path, dest_root: Path, video: FileMove, *, made: bool = False) -> list[_DeletionPlan]:
         """Name the show folders a move touches, to the locks and the sandbox guard.
 
         Args:
             root: The root the video's old place is below.
             dest_root: That of its new one.
             video: The video's move.
+            made: Whether the folder it enters is not there yet, the act making it.
 
         Returns:
             One, or two.
@@ -1099,7 +1134,8 @@ class EpisodeCorrections:
         Raises:
             AppConflict: ``library.correction_refused`` when a folder is not reached.
         """
-        return [self._plan_of(at, folder) for at, folder in _ends_of(root, dest_root, video)]
+        ends = _ends_of(root, dest_root, video)
+        return [self._plan_of(at, folder, made=made and n == len(ends) - 1) for n, (at, folder) in enumerate(ends)]
 
     def copies(self, file_id: int, target: EpisodeTarget, seen: str) -> bool:
         """Whether a correction copies files from a disk to another, which takes too long to be waited for.
@@ -1116,7 +1152,10 @@ class EpisodeCorrections:
             AppNotFound: ``library.file_not_waiting``.
             AppConflict: ``library.folders_changed`` or ``library.correction_refused``.
         """
-        return target.show is not None and self._as_shown(file_id, target, seen).rename.to_root is not None
+        if target.show is None:
+            return False
+        plan = self._as_shown(file_id, target, seen)
+        return plan.new_show is not None or plan.rename.to_root is not None
 
     def undo_copies(self, correction_id: int, seen: str) -> bool:
         """Whether an undo copies files back from another disk.
@@ -1131,7 +1170,8 @@ class EpisodeCorrections:
         Raises:
             AppNotFound: ``library.correction_gone``.
         """
-        return self._standing(correction_id, seen).to_root is not None
+        one = self._standing(correction_id, seen)
+        return one.to_root is not None or one.made is not None
 
     def _standing(self, correction_id: int, seen: str) -> Correction:
         """Read a correction that can still be undone or closed.
@@ -1199,7 +1239,8 @@ class EpisodeCorrections:
         other = self._other_show(reader, file, target)
         dest = show if other is None else other[0]
         if target.show is not None and other is None and not self._is_its_show(reader, file, target.show):
-            raise _Blocked(CorrectionBlock.UNKNOWN_SHOW)
+            unheld = self._shows is not None and not reader.holders(*target.show, "show")
+            raise _Blocked(CorrectionBlock.NO_FOLDER if unheld else CorrectionBlock.UNKNOWN_SHOW)
         if not target.first <= target.last <= target.first + _MAX_SPAN or not dest.knows(target.season, target.numbers):
             raise _Blocked(CorrectionBlock.UNKNOWN_EPISODE)
         if not file.mounted or file.mount_path is None:
@@ -1228,11 +1269,7 @@ class EpisodeCorrections:
                 raise _Blocked(CorrectionBlock.UNREADABLE)
             if names_another_medium(root / file.media_folder, "show", show.row.ids):
                 raise _Blocked(CorrectionBlock.OTHER_MEDIUM)
-            place = (
-                _Place(show, root, file.disk_id, file.disk, file.media_folder)
-                if other is None
-                else _other_folder(dest, rows, files, file, target.season)
-            )
+            place = _place_of(show, other, rows, files, file, target.season)
             return self._plan_on_disk(root, file, place, target, _HeldFiles.of(files))
         except (OSError, UnicodeDecodeError) as exc:
             log.warning("app.library.correction_unreadable", file_id=file.file_id, error=type(exc).__name__)
@@ -1240,7 +1277,7 @@ class EpisodeCorrections:
 
     def _other_show(
         self, reader: LibraryReader, file: EpisodeFile, target: EpisodeTarget
-    ) -> tuple[ShowOfFile, set[ItemId]] | None:
+    ) -> tuple[ShowOfFile, set[ItemId], DescribedShow | None] | None:
         """The other show a file is said to belong to.
 
         Args:
@@ -1249,11 +1286,41 @@ class EpisodeCorrections:
             target: What it is said to be.
 
         Returns:
-            It and its rows; ``None`` when the file stays in its show, or the show named is not held.
+            It, its rows, and what its folder would be when the library holds it not; ``None`` when the file stays in
+            its show, or the show named cannot be chosen.
         """
         if target.show is None or self._is_its_show(reader, file, target.show):
             return None
-        return self._queue.held_show(reader, *target.show)
+        held = self._queue.held_show(reader, *target.show)
+        if held is not None:
+            return (*held, None)
+        if self._shows is None or reader.holders(*target.show, "show"):
+            return None
+        try:
+            new = self._shows.describe(*target.show, file.size_bytes)
+        except Exception as exc:
+            log.warning("app.library.correction_show_not_described", error=type(exc).__name__, exc_info=True)
+            return None
+        if new is None:
+            return None
+        provider, provider_id = target.show
+        row = IndexItem(
+            item_id=ItemId(0),
+            kind="show",
+            title=new.title,
+            title_sort=new.title,
+            original_title=None,
+            year=None,
+            category_id="",
+            overview=None,
+            ids={provider: int(provider_id)},
+            canonical_provider=provider,
+            poster_url=None,
+            has_local_poster=False,
+            date_created=0,
+            date_provider_read=None,
+        )
+        return ShowOfFile(row, provider, provider_id, new.catalogue), set(), new
 
     def _is_its_show(self, reader: LibraryReader, file: EpisodeFile, show: tuple[str, str]) -> bool:
         """Whether an id names the show a file is filed under.
@@ -1330,13 +1397,15 @@ class EpisodeCorrections:
         if parse_episode_span(stem + video.suffix) != (target.first, target.last):
             raise _Blocked(CorrectionBlock.NUMBER_UNREADABLE)
         moves, left, ours = _named(root, dest, video, companions, season, stem, self._wrote)
-        if not same_disk(video.parent, dest / place.folder):
+        # A folder still to be made is on the disk of what is above it.
+        there = next(one for one in (dest / place.folder, *(dest / place.folder).parents) if one.is_dir())
+        if not same_disk(video.parent, there):
             # A copy is written under a longer name first.
             if any(len(os.fsencode(part_of(dest / move.new).name)) > _NAME_BYTES for move in moves):
                 raise _Blocked(CorrectionBlock.NAME_TOO_LONG)
             size = sum(os.lstat(root / move.old).st_size for move in moves)
             # The dispatch's own rule: the floor kept, and room for one and a half times what arrives.
-            if shutil.disk_usage(dest / place.folder).free < max(self._min_free_gb * _GIB, size * 1.5):
+            if shutil.disk_usage(there).free < max(self._min_free_gb * _GIB, size * 1.5):
                 raise _Blocked(CorrectionBlock.NO_SPACE)
         nfo = nfo_before = None
         nfo_new = nfo_of(moves[0].new, [move.new for move in moves])
@@ -1365,6 +1434,7 @@ class EpisodeCorrections:
             title=show.row.title,
             seen=hashlib.sha256(json.dumps(state, ensure_ascii=True).encode()).hexdigest()[:32],
             twins=_bearers(root, moves[0], files, at=moves[0].old),
+            new_show=place.new_show,
         )
 
     def _judged_back(self, correction_id: int, seen: str) -> tuple[Correction, _Back]:
@@ -1533,12 +1603,13 @@ class EpisodeCorrections:
         except _Blocked as exc:
             raise _refused(exc.block, exc.taken_by) from exc
 
-    def _plan_of(self, root: Path, folder: str) -> _DeletionPlan:
+    def _plan_of(self, root: Path, folder: str, *, made: bool = False) -> _DeletionPlan:
         """Name a show's folder to the deletion's locks and sandbox guard, in the disk's and the index's spelling.
 
         Args:
             root: The disk's root.
             folder: ``<category>/<show>``.
+            made: Whether it is not there yet: it is locked by the name it is to take.
 
         Returns:
             What :meth:`LibraryDeletion._hold` locks.
@@ -1548,6 +1619,8 @@ class EpisodeCorrections:
         """
         try:
             target = deletable_folder((str(root), folder))
+            if target is None and made and root.is_dir() and not os.path.lexists(root / folder):
+                target = (root.resolve(), root.resolve() / folder)
             there = target is not None or root.is_dir()
         except OSError as exc:  # a mount that is dead answers nothing
             raise _refused(CorrectionBlock.UNREADABLE) from exc
@@ -1591,6 +1664,66 @@ class EpisodeCorrections:
             OSError: The NFO cannot be read.
         """
         return self._journal.says(op=OP_MOVE, under=root, said=nfo_mark(place, (root / place).read_bytes()))
+
+    def _make_folder(self, show: DescribedShow, target: EpisodeTarget, correction_id: int) -> None:
+        """Make the folder of a show the library does not hold, the file proved and its new names free.
+
+        Args:
+            show: The show described.
+            target: What the file is said to be.
+            correction_id: The correction, kept already: it keeps what the folder holds before the folder is there.
+
+        Raises:
+            AppConflict: ``library.correction_refused``: nothing was made, and the correction is forgotten.
+        """
+        assert self._shows is not None and target.show is not None  # a described show comes from both
+        corrections = self._store.corrections
+        try:
+            self._shows.make(show, *target.show, target.season, partial(corrections.made, correction_id))
+        except Exception as exc:
+            log.warning("app.library.correction_folder_not_made", error=type(exc).__name__, exc_info=True)
+            corrections.forget(correction_id)
+            raise _refused(CorrectionBlock.FAILED) from exc
+
+    def _take_back(self, actor: Actor | None, correction: Correction | None) -> None:
+        """Remove the folder a correction made, its files gone back, when it holds nothing else. It never raises.
+
+        Args:
+            actor: Who asked; ``None`` for an act a crash stopped.
+            correction: The correction.
+        """
+        if correction is None or correction.made is None:
+            return
+        folder = _made_folder(correction)
+        by = "correction" if actor is None else f"web:{actor.account_id}"
+        try:
+            gone = take_back(
+                folder,
+                correction.made,
+                record=lambda path: self._journal.record_strict(
+                    op=OP_DELETE, path=path, actor=by, detail="made for a correction"
+                ),
+            )
+        except Exception as exc:
+            log.warning("app.library.correction_folder_left", error=type(exc).__name__, exc_info=True)
+            return
+        if not gone:
+            log.warning("app.library.correction_folder_left", error="holds more than the act put there")
+
+    def _read_folder(self, disk_id: int, folder: Path) -> None:
+        """Have the index read a folder a correction made or took back. It never raises.
+
+        Args:
+            disk_id: The index's disk.
+            folder: The folder.
+        """
+        if self._shows is None:
+            return
+        try:
+            self._shows.index(disk_id, folder)
+        except Exception:  # the files are where they are: the next scan reads them
+            log.warning("app.library.correction_folder_not_read", exc_info=True)
+        self._bus.emit(LibraryEpisodesCorrected(files=1))
 
     def _drop_twins(self, actor: Actor, correction: Correction) -> None:
         """Bring back to one each file a cut between two disks left in two copies, and drop the copies under way.
@@ -1901,6 +2034,18 @@ def _folder_of(correction: Correction) -> str:
     return "/".join(correction.moves[0].old.parts[:2])
 
 
+def _made_folder(correction: Correction) -> Path:
+    """The folder a correction made, whichever way its renames read now.
+
+    Args:
+        correction: The correction.
+
+    Returns:
+        It.
+    """
+    return correction.dest_root / "/".join(correction.moves[0].new.parts[:2])
+
+
 def _ends_of(root: Path, dest_root: Path, video: FileMove) -> list[tuple[Path, str]]:
     """The show folders a video's move touches.
 
@@ -1926,6 +2071,40 @@ def _changes_show(video: FileMove) -> bool:
         Whether it does.
     """
     return fold_text("/".join(video.old.parts[:2])) != fold_text("/".join(video.new.parts[:2]))
+
+
+def _place_of(
+    show: ShowOfFile,
+    other: tuple[ShowOfFile, set[ItemId], DescribedShow | None] | None,
+    rows: Collection[ItemId],
+    files: Sequence[EpisodeFile],
+    file: EpisodeFile,
+    season: int,
+) -> _Place:
+    """The folder a file goes to: its own, another show's, or one still to be made.
+
+    Args:
+        show: The file's show.
+        other: The other show it is said to belong to; ``None`` when it stays in its own.
+        rows: The rows of the show it goes to.
+        files: Every episode file of the index.
+        file: The file.
+        season: The season it enters.
+
+    Returns:
+        The folder.
+
+    Raises:
+        _Blocked: ``no_folder``, ``unreadable`` or ``other_medium``.
+        OSError: A sheet cannot be read.
+    """
+    if other is None:
+        assert file.mount_path is not None  # the caller refused an unmounted file
+        return _Place(show, Path(file.mount_path), file.disk_id, file.disk, file.media_folder)
+    dest, _, new = other
+    if new is not None:
+        return _Place(dest, new.root, new.disk_id, new.disk, new.folder, new_show=new)
+    return _other_folder(dest, rows, files, file, season)
 
 
 def _other_folder(
@@ -2284,9 +2463,8 @@ def _season_dir(root: Path, folder: str, season: int) -> PurePosixPath:
     Returns:
         Its place below the root.
     """
-    held = sorted(
-        one.name for one in os.scandir(root / folder) if season_number_from_dir(one.name) == season and one.is_dir()
-    )
+    entries = os.scandir(root / folder) if (root / folder).is_dir() else ()
+    held = sorted(one.name for one in entries if season_number_from_dir(one.name) == season and one.is_dir())
     return PurePosixPath(folder) / (held[0] if held else NamingPatterns().format("season_dir", Season=season))
 
 

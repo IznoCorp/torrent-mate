@@ -1,10 +1,11 @@
 // « C'est un autre épisode » — what the file is said to be, and every new name before anything is renamed.
 //
-// THE SHOW FIRST: its own, or another the library holds, found by the library's search. The seasons offered are that
+// THE SHOW FIRST: its own, or another, held by the library or found at the providers (its folder is then made). The seasons offered are that
 // show's, the specials among them. The names are read
 // from the server at each change, never composed here: what is shown is what is done.
 import { useEffect, useState, type ReactElement } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useRights } from "../../lib/account";
 import { useFlights } from "../../lib/acts-in-flight";
 import { correctionWords, failureWords } from "../../lib/refusal";
 import { actionButton, factDetail, fieldError, fieldHint, formControl, formField, creationForm } from "../../ui/variants";
@@ -89,6 +90,8 @@ export function PreviewLines({ preview }: { preview: CorrectionPreview }): React
       </ul>
       {preview.left.length > 0
         ? <p className="mt-3">{say("left", { count: preview.left.length, names: preview.left.join(", ") })}</p> : null}
+      {preview.newFolder === null ? null
+        : <p className="mt-3">{say("newFolder", { folder: preview.newFolder, disk: preview.newFolderDisk ?? "" })}</p>}
       {preview.copiesTo === null ? null : <p className="mt-3">{say("copies", { disk: preview.copiesTo })}</p>}
       {preview.rewritesNfo ? <p className="mt-3">{say("rewritesNfo")}</p> : null}
       {preview.replacesNfo === null ? null : <p className="mt-3">{say("replacesNfo", { name: preview.replacesNfo })}</p>}
@@ -110,12 +113,12 @@ export function CorrectionForm({ show, file }: { show: OffCatalogueShow; file: O
   const [typed, setTyped] = useState("");
   const [search, setSearch] = useState("");
   const [other, setOther] = useState<OtherShow | null>(null);
-  const found = useOtherShows(useSettled(search), show.ref);
+  const found = useOtherShows(useSettled(search), show.ref, useRights().holds("acquisition.request"));
   const seasons = useOtherSeasons(other);
   const offered = other === null
     ? show.seasons.map((one) => ({ season: one.season, name: say("form.seasonOption", { season: seasonNamed(one.season), last: one.last }) }))
     : (seasons.data?.seasons ?? []).map((one) => ({ season: one.number, name: seasonNamed(one.number) }));
-  const shows = [...(other === null || found.data?.some((one) => keyOf(one) === keyOf(other)) ? [] : [other]), ...(found.data ?? [])];
+  const shows = [...(other === null || found?.some((one) => keyOf(one) === keyOf(other)) ? [] : [other]), ...(found ?? [])];
   const held = useFlights().has(ANSWERING);
   const settled = useSettled(typed);
   const to = other === null ? {} : { to: other.ref };
@@ -134,7 +137,7 @@ export function CorrectionForm({ show, file }: { show: OffCatalogueShow; file: O
         <label htmlFor={`off-search-${file.id}`}>{say("form.search")}</label>
         <input id={`off-search-${file.id}`} className={formControl()} type="search" autoComplete="off" value={search}
           onChange={(event) => setSearch(event.currentTarget.value)} />
-        {found.data?.length === 0 ? <p className={fieldHint()}>{say("form.searchNone")}</p> : null}
+        {found?.length === 0 ? <p className={fieldHint()}>{say("form.searchNone")}</p> : null}
       </div>
       <div className={formField()}>
         <label htmlFor={`off-show-${file.id}`}>{say("form.show")}</label>

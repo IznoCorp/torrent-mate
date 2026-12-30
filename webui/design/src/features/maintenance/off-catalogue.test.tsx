@@ -259,7 +259,7 @@ describe("the correction of an episode", () => {
 
   it("shows every new name, or why there is none", () => {
     const preview: CorrectionPreview = {
-      title: "Demo", episodes: ["Five"], folder: "tv/Demo/Saison 01", rewritesNfo: true, seen: "s", block: null, takenBy: null, replacesNfo: null, holds: [], copiesTo: null, left: ["a.nfo"],
+      title: "Demo", episodes: ["Five"], folder: "tv/Demo/Saison 01", rewritesNfo: true, seen: "s", block: null, takenBy: null, replacesNfo: null, holds: [], copiesTo: null, newFolder: null, newFolderDisk: null, left: ["a.nfo"],
       renames: [{ before: "a.mkv", after: "b.mkv" }, { before: "a.srt", after: "b.srt" }],
     };
     const html = renderToStaticMarkup(createElement(PreviewLines, { preview }));
@@ -273,11 +273,23 @@ describe("the correction of an episode", () => {
       .toContain(written(say("replacesNfo", { name: "b.nfo" })));
   });
 
+  it("says the folder made for a show the library does not hold, and on which disk", () => {
+    const preview: CorrectionPreview = {
+      title: "Nova", episodes: ["Two"], folder: "tv/Nova (2022)/Saison 01", rewritesNfo: false, seen: "s", block: null, takenBy: null,
+      replacesNfo: null, holds: [], copiesTo: null, left: [], renames: [{ before: "a.mkv", after: "b.mkv" }],
+      newFolder: "tv/Nova (2022)", newFolderDisk: "Disk2",
+    };
+    const words = written(say("newFolder", { folder: "tv/Nova (2022)", disk: "Disk2" }));
+    expect(renderToStaticMarkup(createElement(PreviewLines, { preview }))).toContain(words);
+    expect(renderToStaticMarkup(createElement(PreviewLines, { preview: { ...preview, newFolder: null, newFolderDisk: null } })))
+      .not.toContain(words);
+  });
+
   it("names the file that bears the name, in the preview, in the refusal and on a blocked undo", async () => {
     const words = say("takenBy", { name: "b.nfo" });
     const preview: CorrectionPreview = {
       title: "Demo", episodes: ["Five"], folder: "", rewritesNfo: false, seen: "", block: "name_taken", takenBy: "b.nfo", replacesNfo: null,
-      left: [], renames: [], holds: [], copiesTo: null,
+      left: [], renames: [], holds: [], copiesTo: null, newFolder: null, newFolderDisk: null,
     };
     expect(renderToStaticMarkup(createElement(PreviewLines, { preview }))).toContain(written(words));
     expect(drawn([], { corrections: [{ ...CORRECTION, block: "name_taken", takenBy: "b.nfo", closable: true }] }))

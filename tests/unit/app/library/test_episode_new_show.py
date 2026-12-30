@@ -1,0 +1,297 @@
+"""An episode file that belongs to a show the library does not hold: its folder is made, and taken back.
+
+The folder's maker is a stand-in for the correction's own tests; the real one is run once against a stand-in
+provider, on temporary folders.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+
+from personalscraper.acquire.catalogue import CatalogueEpisode
+from personalscraper.app.errors import RefusalCode
+from personalscraper.app.library import episode_moves
+from personalscraper.app.library.episode_correction import CorrectionBlock, EpisodeTarget
+from personalscraper.app.library.new_show import DescribedShow, NewShows, ShowFolders
+from personalscraper.app.store.store import AppStore
+from personalscraper.conf.models.config import Config
+from personalscraper.config import Settings
+from personalscraper.core.event_bus import EventBus
+from personalscraper.scraper import tv_service_write
+from personalscraper.scraper.artwork import ArtworkDownloader
+from personalscraper.scraper.orchestrator import Scraper
+from personalscraper.written_files import WrittenFiles
+from tests.unit.app.library.test_delete_media import shelf
+from tests.unit.app.library.test_episode_correction import _SHOW, Desk, _refusal, desk, orbit
+
+__all__ = ["desk", "orbit", "shelf"]
+
+_NOVA = "series/Nova (2022)"
+_TARGET = EpisodeTarget(1, 2, 2, ("tvdb", "888"))
+_SHEET = "<tvshow><title>Nova</title><uniqueid type='tvdb' default='true'>888</uniqueid></tvshow>"
+
+
+class Folders(ShowFolders):
+    """« Nova », which the library does not hold: five episodes, a sheet and a poster."""
+
+    def __init__(self, root: Path) -> None:
+        """Stand on a disk.
+
+        Args:
+            root: Its root.
+        """
+        self.root = root
+        self.read: list[tuple[int, Path]] = []
+
+    def describe(self, provider: str, provider_id: str, size: int) -> DescribedShow | None:
+        """Say the folder, unless one bears its name.
+
+        Args:
+            provider: The provider.
+            provider_id: The id.
+            size: The bytes to arrive.
+
+        Returns:
+            It, for « Nova » alone.
+        """
+        if (provider, provider_id) != ("tvdb", "888") or (self.root / _NOVA).exists():
+            return None
+        catalogue = {(1, n): CatalogueEpisode(1, n, date(2022, 1, 1), f"N{n}") for n in range(1, 6)}
+        return DescribedShow("Nova", catalogue, self.root, 1, "Disk1", _NOVA)
+
+    def make(
+        self, show: DescribedShow, provider: str, provider_id: str, season: int, keep: Callable[[dict[str, str]], None]
+    ) -> None:
+        """Write the sheet and the poster.
+
+        Args:
+            show: The show.
+            provider: Its provider.
+            provider_id: Its id.
+            season: The season.
+            keep: Given what the folder holds.
+        """
+        files = {"tvshow.nfo": _SHEET.encode(), "poster.jpg": b"poster"}
+        keep({name: hashlib.sha256(data).hexdigest() for name, data in files.items()})
+        (show.root / show.folder).mkdir(parents=True)
+        for name, data in files.items():
+            (show.root / show.folder / name).write_bytes(data)
+
+    def index(self, disk_id: int, folder: Path) -> None:
+        """Note what was asked to be read.
+
+        Args:
+            disk_id: The disk.
+            folder: The folder.
+        """
+        self.read.append((disk_id, folder))
+
+
+@pytest.fixture
+def folders(desk: Desk) -> Folders:
+    """The maker, given to the corrections.
+
+    Args:
+        desk: The desk.
+
+    Returns:
+        It.
+    """
+    made = Folders(desk.shelf.root)
+    desk.corrections._shows = made
+    return made
+
+
+def _correct(desk: Desk, file_id: int) -> int:
+    """Move the file to « Nova », as the preview says.
+
+    Args:
+        desk: The desk.
+        file_id: The file.
+
+    Returns:
+        The correction.
+    """
+    seen = desk.preview(file_id, _TARGET).seen
+    return desk.corrections.correct(desk.shelf.actor, file_id, _TARGET, seen=seen).id
+
+
+def test_the_preview_says_the_folder_and_makes_nothing(desk: Desk, orbit: int, folders: Folders) -> None:
+    """The folder, its disk and the new names are said; the disk is untouched."""
+    before = desk.tree()
+
+    preview = desk.preview(orbit, _TARGET)
+
+    assert (preview.block, preview.new_folder, preview.new_folder_disk) == (None, _NOVA, "Disk1")
+    assert preview.renames[0][1] == "S01E02 - N2.mkv"
+    assert desk.tree() == before and not (desk.shelf.root / _NOVA).exists()
+    assert desk.corrections.copies(orbit, _TARGET, preview.seen)
+
+
+def test_the_folder_is_made_entered_and_taken_back(desk: Desk, orbit: int, folders: Folders) -> None:
+    """The file enters the new folder; the index is told to read it; the undo gives back all and removes it."""
+    before = desk.tree()
+
+    done = _correct(desk, orbit)
+
+    assert (desk.shelf.root / _NOVA / "Saison 01" / "S01E02 - N2.mkv").is_file()
+    assert (desk.shelf.root / _NOVA / "tvshow.nfo").is_file()
+    assert folders.read == [(1, desk.shelf.root / _NOVA)]
+
+    desk.undo(done)
+
+    assert desk.tree() == before
+    assert not (desk.shelf.root / _NOVA).exists()
+
+
+def test_a_folder_that_holds_something_else_stays_whole(desk: Desk, orbit: int, folders: Folders) -> None:
+    """What the act did not put there is never removed with it, nor what it did beside it."""
+    done = _correct(desk, orbit)
+    (desk.shelf.root / _NOVA / "mine.jpg").write_bytes(b"mine")
+
+    desk.undo(done)
+
+    assert {one.name for one in (desk.shelf.root / _NOVA).rglob("*") if one.is_file()} == {
+        "mine.jpg",
+        "poster.jpg",
+        "tvshow.nfo",
+    }
+
+
+def test_a_move_that_fails_leaves_no_folder(
+    desk: Desk, orbit: int, folders: Folders, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The folder made is taken back with the files put back."""
+    before = desk.tree()
+    seen = desk.preview(orbit, _TARGET).seen
+    real = episode_moves._rename_on_disk
+
+    def fails(source: Path, dest: Path) -> None:
+        """Refuse the NFO's rename."""
+        if dest.name == "S01E02 - N2.nfo":
+            raise OSError("no")
+        real(source, dest)
+
+    monkeypatch.setattr(episode_moves, "_rename_on_disk", fails)
+
+    code, reason = _refusal(lambda: desk.corrections.correct(desk.shelf.actor, orbit, _TARGET, seen=seen))
+
+    assert (code, reason) == (RefusalCode.LIBRARY_CORRECTION_REFUSED, "failed")
+    assert desk.tree() == before
+    assert not (desk.shelf.root / _NOVA).exists()
+
+
+@pytest.mark.parametrize("after", ["the_folder", "the_video"])
+def test_cut_on_the_way_the_undo_leaves_no_folder(
+    desk: Desk, orbit: int, folders: Folders, monkeypatch: pytest.MonkeyPatch, after: str
+) -> None:
+    """A process dead once the folder is there, or once the video is in it: the page brings everything back."""
+    before = desk.tree()
+    seen = desk.preview(orbit, _TARGET).seen
+    real = episode_moves._rename_on_disk
+
+    def dies(source: Path, dest: Path) -> None:
+        """Die before the first rename, or right after it."""
+        if after == "the_video":
+            real(source, dest)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as dying:
+        dying.setattr(episode_moves, "_rename_on_disk", dies)
+        with pytest.raises(KeyboardInterrupt):
+            desk.corrections.correct(desk.shelf.actor, orbit, _TARGET, seen=seen)
+
+    # The list settles an act whose files are all back; one half moved is undone from it.
+    for left in desk.corrections.lately(desk.shelf.actor):
+        desk.undo(left.id)
+
+    assert desk.tree() == before
+    assert not (desk.shelf.root / _NOVA).exists()
+
+
+def test_a_show_nothing_can_be_made_for_is_said(desk: Desk, orbit: int, folders: Folders) -> None:
+    """A folder of that name, a provider that answers nothing: no folder, and why."""
+    (desk.shelf.root / _NOVA).mkdir(parents=True)
+
+    assert desk.preview(orbit, _TARGET).block is CorrectionBlock.NO_FOLDER
+    assert (desk.shelf.root / _SHOW / "Saison 01" / "S01E12 - Wrong.mkv").is_file()
+
+
+def test_the_real_maker_writes_what_a_first_filing_writes(
+    test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The filing's naming, category, disk, sheet and season folder, over a stand-in provider."""
+    details = {
+        "name": "Nova",
+        "first_air_date": "2022-03-01",
+        "genres": [{"name": "Drama"}],
+        "seasons": [{"season_number": 1}],
+    }
+    monkeypatch.setattr(tv_service_write, "fetch_show_data", lambda *_a, **_k: (dict(details), 99))
+    monkeypatch.setattr(Scraper, "_apply_external_ids", lambda *_a: None)
+
+    def images(_self: object, _data: object, folder: Path, _patterns: object, **_kwargs: object) -> list[Path]:
+        """Stand for the download: one poster."""
+        (folder / "poster.jpg").write_bytes(b"poster")
+        return [folder / "poster.jpg"]
+
+    monkeypatch.setattr(ArtworkDownloader, "download_tvshow_artwork", images)
+
+    class Client:
+        """A provider that lists two episodes."""
+
+        def get_every_episode(self, _series_id: str, _seasons: list[int]) -> list[SimpleNamespace]:
+            """Answer them."""
+            return [
+                SimpleNamespace(season_number=1, episode_number=n, air_date="2022-03-01", title=f"N{n}") for n in (1, 2)
+            ]
+
+    registry = MagicMock()
+    registry.get.return_value = Client()
+    for disk in test_config.disks:
+        disk.path.mkdir(parents=True, exist_ok=True)
+    index_db = tmp_path / "library.db"
+    with closing(sqlite3.connect(index_db)) as conn, conn:
+        conn.execute("CREATE TABLE disk(id INTEGER PRIMARY KEY, label TEXT, mount_path TEXT)")
+        conn.executemany(
+            "INSERT INTO disk(label, mount_path) VALUES (?, ?)", [(d.id, str(d.path)) for d in test_config.disks]
+        )
+    test_config.indexer.db_path = index_db
+    test_config.thresholds.min_free_space_disk_gb = 0
+
+    @contextmanager
+    def providers() -> Iterator[MagicMock]:
+        """Open the stand-in."""
+        yield registry
+
+    AppStore(test_config.app_db_path).close()
+    shows = NewShows(
+        test_config,
+        Settings(_env_file=None),
+        registry=providers,
+        event_bus=EventBus(),
+        written=WrittenFiles(test_config.app_db_path),
+    )
+
+    described = shows.describe("tvdb", "888", 10)
+
+    assert described is not None
+    assert described.folder.endswith("/Nova (2022)") and sorted(described.catalogue) == [(1, 1), (1, 2)]
+    assert not (described.root / described.folder).exists()
+    kept: dict[str, str] = {}
+    shows.make(described, "tvdb", "888", 1, kept.update)
+    folder = described.root / described.folder
+    assert (folder / "Saison 01").is_dir()
+    assert set(kept) == {str(one.relative_to(folder)) for one in folder.rglob("*") if one.is_file()}
+    assert {"tvshow.nfo", "poster.jpg"} <= set(kept)
+    assert not list(described.root.glob(".tm-new-show-*"))
+    assert shows.describe("tvdb", "888", 10) is None

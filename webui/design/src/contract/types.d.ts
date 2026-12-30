@@ -5931,6 +5931,10 @@ export interface components {
             holds: string[];
             /** @description the disk the files are copied to when it is not theirs, null otherwise */
             copiesTo: string | null;
+            /** @description the folder made for a show the library does not hold, null when the folder is there */
+            newFolder: string | null;
+            /** @description the disk that folder is made on, null when none is made */
+            newFolderDisk: string | null;
         };
         /** @description what became of a correction, or of its undo */
         EpisodeCorrected: {

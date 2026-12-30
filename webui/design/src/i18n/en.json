@@ -3204,8 +3204,9 @@
           "act": "Rename",
           "show": "Show",
           "showSame": "The same show: {{title}}",
-          "search": "Search the library for another show",
-          "searchNone": "No show of the library bears this title. A show the library does not hold cannot be chosen here yet."
+          "search": "Search another show",
+          "notHeld": "{{title}} (not in the library yet)",
+          "searchNone": "No show bears that title."
         },
         "lately": "Recent corrections",
         "was": "{{title}} · before: {{name}}",
@@ -3231,7 +3232,7 @@
           "name_too_long": "The new name is too long for a disk.",
           "number_unreadable": "A number of 1000 or more is not read back from a file name.",
           "unknown_show": "That show is not held by the library with its catalogue.",
-          "no_folder": "The library holds no episode of that show on a mounted disk: where to put the file is not known.",
+          "no_folder": "That show's folder cannot be made: the provider does not answer, no disk has room, or a folder bears that name already.",
           "no_space": "That show's disk has not the room."
         },
         "left_one": "Keeps its name, since nothing says it goes with this video: {{names}}.",
@@ -3258,6 +3259,7 @@
         "takenBy": "“{{name}}” already bears one of these names: that file is never overwritten.",
         "replacesNfo": "The sheet (NFO) “{{name}}”, left there by an earlier correction, is replaced.",
         "stoppedNext": "Undo it to put everything back, then correct the file again.",
+        "newFolder": "The library does not hold that show: its folder “{{folder}}” is made on {{disk}}, with its sheet and images. It goes through the queue.",
         "copies": "That show is on another disk ({{disk}}): the files are copied there, checked, then removed from here. It takes the time of the copy, in the queue.",
         "holds": "Already at that episode, and never replaced: {{names}}."
       },
