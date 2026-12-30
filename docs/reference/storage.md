@@ -74,6 +74,7 @@ free_space_gb >= max(min_free_gb, item_size_gb * 1.5)
 `conf.resolver.pick_disk_for()` selects the target disk for a new item. A disk is eligible only when it is mounted (see
 [Mounted means a mounted volume](#mounted-means-a-mounted-volume)), accepts the item's category and satisfies the
 formula: the 1.5 factor leaves room for rsync's temporary and partial files, and `min_free_gb` is an absolute floor.
+What an interrupted filing already copied onto a disk counts as free there: the next attempt goes on from it.
 `get_disk_status()` returns a `DiskStatus` with the free space. Movie and TV routing is inline in the dispatcher:
 `dispatch_movie()` replaces, `dispatch_tvshow()` merges.
 

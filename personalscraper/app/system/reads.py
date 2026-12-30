@@ -52,6 +52,7 @@ from personalscraper.dispatch.crash_recovery import (
     DISPATCH_TMP_PREFIX,
     INGEST_TMP_PREFIX,
     LEGACY_DISPATCH_TMP_PREFIX,
+    MERGE_TMP_PREFIX,
     REPLACE_NEW_PREFIX,
     REPLACE_OLD_PREFIX,
     stage_medium_name,
@@ -139,11 +140,12 @@ _ORPHAN_PREFIXES: Final = (
     LEGACY_DISPATCH_TMP_PREFIX,
     REPLACE_NEW_PREFIX,
     REPLACE_OLD_PREFIX,
+    MERGE_TMP_PREFIX,
     INGEST_TMP_PREFIX,
 )
 
 #: The entries a dispatch writes on a disk while it files: in use while that disk is being filed onto.
-_DISPATCH_STAGES: Final = (DISPATCH_TMP_PREFIX, REPLACE_NEW_PREFIX, REPLACE_OLD_PREFIX)
+_DISPATCH_STAGES: Final = (DISPATCH_TMP_PREFIX, REPLACE_NEW_PREFIX, REPLACE_OLD_PREFIX, MERGE_TMP_PREFIX)
 
 #: The command each acquisition job records, as its pass records it.
 _PASS_KINDS: Final = {JobId.FOLLOW_DETECT: JobKind.DETECT, JobId.SEARCH: JobKind.SEARCH, JobId.GRAB: JobKind.GRAB}

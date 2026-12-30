@@ -17,6 +17,7 @@ from personalscraper.app.tunnels.video_owners import videos_brought
 from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
+from personalscraper.dispatch.commit_record import Commit, Filing
 from personalscraper.dispatch.copy_hold import copy_running, holding_copy
 from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir
 from personalscraper.dispatch.disk_scanner import DiskStatus
@@ -244,7 +245,7 @@ def test_what_was_begun_on_a_disk_away_goes_at_a_later_filing(
     assert not cut.exists() and _left(disk) == []
 
 
-@pytest.mark.parametrize("doubt", ["no-record", "another-release", "being-written"])
+@pytest.mark.parametrize("doubt", ["no-record", "another-release", "being-written", "being-placed"])
 def test_a_half_copy_nothing_proves_is_kept(
     cut: Path,
     disk: Path,
@@ -253,6 +254,7 @@ def test_a_half_copy_nothing_proves_is_kept(
     journal: list[tuple[str, str | None]],
     run: Callable[..., TunnelRunOutcome],
     config: Config,
+    tmp_path: Path,
     doubt: str,
 ) -> None:
     """Its name is the show's, and nothing else: it stays, and the show is filed on the other disk."""
@@ -266,9 +268,17 @@ def test_a_half_copy_nothing_proves_is_kept(
         video.write_bytes(b"1" * 1001)
 
     if doubt == "being-written":
-        with holding_copy(cut, resumes=True):
-            assert copy_running(cut, staged=True)
+        with holding_copy(cut):
+            assert copy_running(cut)
             assert run("a") is TunnelRunOutcome.DONE
+    elif doubt == "being-placed":
+        # Another worker, alive, has written down that it places its files from there.
+        placing = Filing(config.paths.data_dir, "another")
+        placing.write(Commit("new", tmp_path / "Drift", disk / "tv" / "Drift", cut, None, {_VIDEO: 500}))
+        try:
+            assert run("a") is TunnelRunOutcome.DONE
+        finally:
+            placing.forget()
     else:
         assert run("a") is TunnelRunOutcome.DONE
 

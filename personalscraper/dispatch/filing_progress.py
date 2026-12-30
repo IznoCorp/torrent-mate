@@ -50,6 +50,7 @@ __all__ = [
     "following_item",
     "reading_copy",
     "reporting_filings",
+    "rsync_appends",
 ]
 
 log = get_logger("dispatcher.filing_progress")
@@ -85,6 +86,8 @@ _PROGRESS: Final = re.compile(r"^[ \t]*(\d[\d.,'   ]*?)B?[ \t]+\d{1,3}%[ \t]"
 _VERSION: Final = re.compile(r"^rsync\s+version\s+v?(\d+)\.(\d+)")
 #: The first rsync with ``--info=progress2``.
 _FIRST_WITH_PROGRESS: Final = (3, 1)
+#: The first rsync with ``--append-verify``.
+_FIRST_WITH_APPEND: Final = (3, 0)
 
 
 class FilingState(StrEnum):
@@ -470,12 +473,34 @@ def _rsync_says_progress() -> bool:
     Returns:
         ``False`` for macOS's own openrsync, an older rsync, and one that does not say its version.
     """
+    return _rsync_is_at_least(_FIRST_WITH_PROGRESS) is True
+
+
+def rsync_appends() -> bool:
+    """Whether the ``rsync`` in use knows ``--append-verify``, which takes an interrupted copy up again.
+
+    Returns:
+        ``False`` for macOS's own openrsync and an older rsync; ``True`` when it did not answer: a copy is not started
+        over on a slow machine.
+    """
+    return _rsync_is_at_least(_FIRST_WITH_APPEND) is not False
+
+
+def _rsync_is_at_least(wanted: tuple[int, int]) -> bool | None:
+    """Whether the ``rsync`` in use is of a version, or a later one.
+
+    Args:
+        wanted: The version.
+
+    Returns:
+        ``False`` for macOS's own openrsync, and one that does not say its version; ``None`` when it did not answer.
+    """
     try:
         said = subprocess.run(["rsync", "--version"], capture_output=True, text=True, timeout=10).stdout
     except (OSError, subprocess.SubprocessError):
-        return False
+        return None
     version = _VERSION.match(said)
-    return version is not None and (int(version[1]), int(version[2])) >= _FIRST_WITH_PROGRESS
+    return version is not None and (int(version[1]), int(version[2])) >= wanted
 
 
 def _sizes(folder: Path) -> dict[str, int]:

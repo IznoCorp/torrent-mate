@@ -37,10 +37,10 @@ def _plain_copy(monkeypatch: pytest.MonkeyPatch) -> None:
     """
 
     def copy(source: Path, dest: Path, **_: object) -> bool:
-        """Copy a flat folder."""
-        dest.mkdir(parents=True, exist_ok=True)
-        for file in source.iterdir():
-            (dest / file.name).write_bytes(file.read_bytes())
+        """Copy a folder."""
+        for file in (one for one in source.rglob("*") if one.is_file()):
+            (dest / file.relative_to(source)).parent.mkdir(parents=True, exist_ok=True)
+            (dest / file.relative_to(source)).write_bytes(file.read_bytes())
         return True
 
     monkeypatch.setattr(_transfer, "rsync", copy)
