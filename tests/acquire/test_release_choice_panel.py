@@ -13,7 +13,7 @@ from dataclasses import replace
 import pytest
 
 from personalscraper.acquire._filters import Screened, screen, takeable_films
-from personalscraper.acquire.cost_limits import CostLimits
+from personalscraper.acquire.cost_limits import AskLimits
 from personalscraper.acquire.desired import QualityProfile
 from personalscraper.acquire.orchestrator import rank_candidates
 from personalscraper.acquire.refusals import RefusalCause
@@ -88,7 +88,7 @@ def _taken(offers: list[TrackerResult], *, kind: str = "movie", tried: frozenset
         exclude_hashes=tried,
         media_kind=kind,
         original_language="en",
-        cost_limits=CostLimits(max_size_gb=15),
+        cost_limits=AskLimits(max_size_gb=15),
     )
     return ranked[0][0].title if ranked else None
 

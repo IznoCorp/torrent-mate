@@ -15,7 +15,7 @@ says of the application is marked « played » only when a journey was run on th
 | --- | --- | --- | --- |
 | prod (`tm`) | `prod` at `6fddba725` | v0, the previous application | in service; its last two hotfixes (`e0fd6e8dd`, `6fddba725`, of 2026-12-24) are merged back into `develop`, whose own code guards both cases |
 | preprod (`tm-staging`) | `staging` | v1 | takes `develop` at each delivery; emptied on the operator's order on 2026-12-28, he fills it by his own requests |
-| dev (`tm-design`) | `develop` | v1 | follows `develop` at every merge; both cost limits are set in its overlay (a 1.5 GB ceiling; a list of trackers taken in freeleech only) |
+| dev (`tm-design`) | `develop` | v1 | follows `develop` at every merge; the size ceilings are the code's (3, 15 and 50 GB); a list of trackers taken in freeleech only is set in its overlay |
 
 The commit v1 serves is read on the environment itself, `buildCommit` of `/api/v1/health`; what waits for the next
 delivery is `git log origin/staging..origin/develop`.
@@ -158,7 +158,7 @@ moves to v1 on his word, once these are delivered:
    - the data take-over's run of the day (`docs/reference/operations.md`, « The data take-over »); it was
      rehearsed on copies of his real data on 2026-12-26;
 4. the measures of the ratio module's form B (§ 5, « The ratio module »): **merged**. The cost limits
-   (`acquire.max_release_size_gb`, `acquire.freeleech_only_trackers`, torrent-mate#1540), the ledger and
+   (the size ceilings, `acquire.freeleech_only_trackers`, torrent-mate#1540), the ledger and
    forecast per tracker (torrent-mate#1559), the cost of each release and the yield of each torrent
    (torrent-mate#1560). The switchover does not wait for the cost-aware ranking: his ruling of
    2026-12-26. It is turned on afterwards, tuned on production's real grabs.
@@ -302,8 +302,8 @@ avec les mesures néccéssaires ».
 What exists: the hourly reading of each account (ratio, volumes, bonus, hit-and-run count), a
 standing per tracker (under the floor, under the target, comfortable), freeleech first between two
 copies of one release, a ranking criterion on the tracker's standing that no configuration names.
-Two hard limits bound what a grab may cost, unset by default: a size ceiling
-(`acquire.max_release_size_gb`) and the trackers taken in freeleech only
+Two hard limits bound what a grab may cost: a size ceiling for an episode, a film and a season (3, 15 and 50 GB,
+[his ruling of 2026-12-30](docs/reference/rulings/size-ceilings-2026-12-30.md)) and the trackers taken in freeleech only
 (`acquire.freeleech_only_trackers`); the stored candidate keeps whether its tracker states it freeleech.
 These cost limits (torrent-mate#1540) are the module's first brick. The ceiling was seen at work on a
 real search on dev on 2026-12-26; the freeleech-only filter and the limits' refusal card were not.

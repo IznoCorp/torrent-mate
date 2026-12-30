@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 
     from personalscraper.acquire._filters import Screened
     from personalscraper.acquire.context import AcquireContext
-    from personalscraper.acquire.cost_limits import CostLimits
+    from personalscraper.acquire.cost_limits import AskLimits, CostLimits
     from personalscraper.acquire.service import AcquisitionService
     from personalscraper.api.tracker._base import TrackerResult
     from personalscraper.conf.models.api_config import TrackerProviderConfig
@@ -172,7 +172,7 @@ def grab(
                 redis_publisher.close()
 
 
-def _refused_line(screened: Screened, cost_limits: CostLimits) -> str | None:
+def _refused_line(screened: Screened, cost_limits: AskLimits) -> str | None:
     """Word what the hard filters refused, cause by cause, for the preview.
 
     Each cause is printed by its code and its count; the size cause adds the ceiling, the
@@ -180,7 +180,7 @@ def _refused_line(screened: Screened, cost_limits: CostLimits) -> str | None:
 
     Args:
         screened: The hard filters' answer over the releases the preview ranks.
-        cost_limits: The cost limits the preview ran under.
+        cost_limits: The cost limits of what is asked.
 
     Returns:
         ``language: 2, over_size: 1 (1.5 GB), not_freeleech: 1 (c411)``; ``None`` when no
@@ -191,7 +191,9 @@ def _refused_line(screened: Screened, cost_limits: CostLimits) -> str | None:
     if not screened.refusals:
         return None
     details = {
-        RefusalCause.OVER_SIZE: f"{cost_limits.max_size_gb:g} GB" if cost_limits.max_size_gb is not None else "",
+        RefusalCause.OVER_SIZE: ""
+        if cost_limits.max_size_gb is None
+        else t("cli_acquisition.grab.ceiling", size=f"{cost_limits.max_size_gb:g}"),
         RefusalCause.NOT_FREELEECH: ", ".join(sorted(screened.not_freeleech_on)),
     }
     parts: list[str] = []
@@ -232,7 +234,7 @@ def _run_dry(
             (F4). ``None`` or empty leaves every standing ``None``.
         accepted_audio: The overlay's ``acquire.accepted_audio``, as the real grab reads it
             (F4, row 857); ``None`` is French alone, the default.
-        cost_limits: The overlay's size ceiling and freeleech-only trackers, as the real grab
+        cost_limits: The overlay's size ceilings and freeleech-only trackers, as the real grab
             reads them (F4); ``None`` is no limit, the default.
     """
     from personalscraper.api._contracts import MediaType  # noqa: PLC0415
@@ -361,6 +363,7 @@ def _run_dry(
         # What this row's grab failed on before: the grab ranks without them, and searches on past them.
         tried = frozenset() if item.id is None else frozenset(store.wanted.list_tried_hashes(item.id))
         takeable = takeable_films(item.kind, registry.ranking.min_seeders, tried)
+        limits = cost_limits.asked(item.kind)
         served: set[str] = set()
         answered: set[str] = set()
         results: list[TrackerResult] | None = None
@@ -456,7 +459,7 @@ def _run_dry(
                         item.media_ref,
                         original_language=original_language,
                         accepted_audio=accepted,
-                        cost_limits=cost_limits,
+                        cost_limits=limits,
                         takeable=takeable,
                     ).survivors,
                     held_copy_of(item.criteria_json),
@@ -490,7 +493,7 @@ def _run_dry(
             seed_time_of=seed_time_resolver(economies),
             original_language=original_language,
             accepted_audio=accepted,
-            cost_limits=cost_limits,
+            cost_limits=limits,
         )
         screened = screen(
             results,
@@ -498,10 +501,10 @@ def _run_dry(
             item.media_ref,
             original_language=original_language,
             accepted_audio=accepted,
-            cost_limits=cost_limits,
+            cost_limits=limits,
             takeable=takeable,
         )
-        refused = _refused_line(screened, cost_limits)
+        refused = _refused_line(screened, limits)
         if refused is not None:
             console.print("  " + t("cli_acquisition.grab.refused_line", causes=refused))
         console.print("  " + t("cli_acquisition.grab.after_filter", candidates=len(representatives)))

@@ -22,10 +22,10 @@ type Refusals = NonNullable<Follow["searchRefusals"]>;
 const refusals = (causes: Record<string, number>): Refusals => ({
   rawCount: Object.values(causes).reduce((sum, count) => sum + count, 0),
   causes: Object.entries(causes).map(([cause, count]) => ({ cause, count })),
-  acceptedAudio: ["VF"], maxReleaseSizeGigabytes: 13.97, freeleechOnlyTrackers: ["c411"],
+  acceptedAudio: ["VF"], maxReleaseSizeDecimalGigabytes: 15, freeleechOnlyTrackers: ["c411"],
 }) as Refusals;
 
-const CEILING = "acquire.max_release_size_gb";
+const CEILING = "acquire.max_film_size_gb";
 const FREELEECH = "acquire.freeleech_only_trackers";
 
 beforeAll(async () => {
@@ -34,17 +34,41 @@ beforeAll(async () => {
 
 describe("the word of a search that kept nothing", () => {
   it.each([
-    [{ over_size: 3 }, "au-dessus de 13,97 Gio", CEILING], // french-ok: the rendered word, asserted
+    [{ over_size: 3 }, "au-dessus de 15 Go", CEILING], // french-ok: the rendered word, asserted
     [{ not_freeleech: 2 }, "hors freeleech", FREELEECH], // french-ok: the rendered word, asserted
     [{ over_size: 1, not_freeleech: 4 }, "hors freeleech", FREELEECH], // french-ok: the rendered word, asserted
-    [{ title: 6, over_size: 1 }, "au-dessus de 13,97 Gio", CEILING], // french-ok: the rendered word, asserted
+    [{ title: 6, over_size: 1 }, "au-dessus de 15 Go", CEILING], // french-ok: the rendered word, asserted
   ])("%j is worded by its limit, and opens it", (causes, word, setting) => {
     expect(filteredWord(refusals(causes), i18next.t)).toBe(word);
     expect(costDoor(refusals(causes), i18next.t)?.setting).toBe(setting);
   });
 
   it.each([
-    [{ over_size: 2, language: 1 }, "hors profil et au-dessus de 13,97 Gio", CEILING], // french-ok: the rendered word, asserted
+    ["fr", 15, "au-dessus de 15 Go"], // french-ok: the rendered word, asserted
+    ["fr", 1.5, "au-dessus de 1,5 Go"], // french-ok: the rendered word, asserted
+    ["en", 1.5, "above 1.5 GB"],
+  ])("tells the ceiling as it was set, in %s: %d", async (language, ceiling, word) => {
+    await i18next.changeLanguage(language);
+    try {
+      expect(filteredWord({ ...refusals({ over_size: 2 }), maxReleaseSizeDecimalGigabytes: ceiling }, i18next.t)).toBe(word);
+    } finally {
+      await i18next.changeLanguage("fr");
+    }
+  });
+
+  it.each([
+    ["episode", { maxReleaseSizeFor: "episode" }, "d'un épisode", "acquire.max_episode_size_gb"], // french-ok: the rendered word, asserted
+    ["movie", { maxReleaseSizeFor: "movie" }, "d'un film", CEILING], // french-ok: the rendered word, asserted
+    ["season", { maxReleaseSizeFor: "season" }, "d'une saison", "acquire.max_season_size_gb"], // french-ok: the rendered word, asserted
+    ["episode of a former search", { season: 1, episode: 2 }, "d'un épisode", "acquire.max_episode_size_gb"], // french-ok: the rendered word, asserted
+  ])("names the ceiling of what was asked, and opens that one: %s", (_asked, told, word, setting) => {
+    const held = { ...refusals({ over_size: 2 }), ...told } as Refusals;
+    expect(refusalVerdict(held, i18next.t)).toContain(word);
+    expect(costDoor(held, i18next.t)).toMatchObject({ setting, label: expect.stringContaining(word) });
+  });
+
+  it.each([
+    [{ over_size: 2, language: 1 }, "hors profil et au-dessus de 15 Go", CEILING], // french-ok: the rendered word, asserted
     [{ not_freeleech: 1, resolution: 4 }, "hors profil et hors freeleech", FREELEECH], // french-ok: the rendered word, asserted
     [{ over_size: 1, not_freeleech: 2, stereo_3d: 1 }, "hors profil et hors freeleech", FREELEECH], // french-ok: the rendered word, asserted
   ])("%j is worded by both, and the limit's door stands beside the profile's", (causes, word, setting) => {
@@ -76,9 +100,9 @@ describe("the word of a search that kept nothing", () => {
       foundNothing: true, allFiltered: true, searchRefusals: refusals({ over_size: 3 }),
     } as unknown as MediumCard;
     const chip = /data-part="chip"[^>]*>([^<]*)</.exec(mediumCardMarkup(card))?.[1];
-    expect(chip).toBe("au-dessus de 13,97 Gio"); // french-ok: the rendered word, asserted
+    expect(chip).toBe("au-dessus de 15 Go"); // french-ok: the rendered word, asserted
     const counts = { foundNothing: 0, allFiltered: 1, inconclusive: 0, notSearched: 0 };
-    expect(askLine(counts, refusals({ over_size: 3 }))).toContain("au-dessus de 13,97 Gio"); // french-ok: the rendered word, asserted
+    expect(askLine(counts, refusals({ over_size: 3 }))).toContain("au-dessus de 15 Go"); // french-ok: the rendered word, asserted
   });
 });
 
@@ -88,11 +112,11 @@ describe("a replacement's search that found the copy in place beside releases it
     // french-ok: the rendered sentence, asserted
     [{ seeders: 1, held_copy: 1 }, "La version déjà en place, et à côté\u00a0: 1 trouvée, sans assez de sources"],
     // french-ok: the rendered sentence, asserted
-    [{ over_size: 1, held_copy: 1 }, "La version déjà en place, et à côté\u00a0: 1 release au-dessus de la taille maximale (13,97 Gio)"],
+    [{ over_size: 1, held_copy: 1 }, "La version déjà en place, et à côté\u00a0: 1 release au-dessus de la taille maximale (15 Go)"],
     // french-ok: the rendered sentence, asserted
     [{ language: 2, title: 3, held_copy: 1 }, "La version déjà en place, et à côté\u00a0: 2 trouvées, aucune en français"],
     // french-ok: the rendered sentence, asserted
-    [{ seeders: 1, over_size: 1, held_copy: 1 }, "La version déjà en place, et à côté\u00a0: 1 sans assez de sources, 1 release au-dessus de la taille maximale (13,97 Gio)"],
+    [{ seeders: 1, over_size: 1, held_copy: 1 }, "La version déjà en place, et à côté\u00a0: 1 sans assez de sources, 1 release au-dessus de la taille maximale (15 Go)"],
     // french-ok: the rendered sentence, asserted
     [{ title: 3, held_copy: 1 }, "1 conforme au profil\u00a0: c'est la version déjà en place"],
   ])("%j says both", (causes, sentence) => {
@@ -102,7 +126,7 @@ describe("a replacement's search that found the copy in place beside releases it
   it("opens the way out of the other cause", () => {
     expect(costDoor(refusals({ over_size: 1, held_copy: 1 }), i18next.t)?.setting).toBe(CEILING);
     // french-ok: the rendered word, asserted
-    expect(filteredWord(refusals({ over_size: 1, held_copy: 1 }), i18next.t)).toBe("au-dessus de 13,97 Gio");
+    expect(filteredWord(refusals({ over_size: 1, held_copy: 1 }), i18next.t)).toBe("au-dessus de 15 Go");
     expect(refusedByProfile({ searchRefusals: refusals({ language: 1, held_copy: 1 }) })).toBe(true);
     expect(costDoor(refusals({ held_copy: 1 }), i18next.t)).toBeNull();
   });

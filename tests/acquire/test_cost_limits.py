@@ -1,10 +1,11 @@
-"""The hard cost limits of the acquisition: a size ceiling and freeleech-only trackers.
+"""The hard cost limits of the acquisition: a size ceiling for each thing asked, and freeleech-only trackers.
 
-The ranking only prefers; nothing could forbid a costly release. Two settings of ``acquire.json5`` now do:
-``max_release_size_gb`` (no release above it is taken) and ``freeleech_only_trackers`` (on a tracker listed
-there, only a release the tracker itself states freeleech is taken; a tracker that does not say is refused,
-unknown is never free). They are hard filters, in the chain every pick goes through: the search, the grab's
-own choice and the release a person names. A search they refuse whole names its cause and stays pending.
+The ranking only prefers; nothing could forbid a costly release. Settings of ``acquire.json5`` now do:
+``max_episode_size_gb``, ``max_film_size_gb`` and ``max_season_size_gb`` (no release above the one of what is asked is
+taken) and ``freeleech_only_trackers`` (on a tracker listed there, only a release the tracker itself states freeleech is
+taken; a tracker that does not say is refused, unknown is never free). They are hard filters, in the chain every pick
+goes through: the search, the grab's own choice and the release a person names. A search they refuse whole names its
+cause and stays pending.
 
 Every title, group and hash below is invented.
 """
@@ -21,12 +22,13 @@ from personalscraper.acquire._dedup import SearchOutcome
 from personalscraper.acquire._filters import refusal_of, screen
 from personalscraper.acquire.cost_limits import (
     BYTES_PER_GIGABYTE,
+    NO_ASK_LIMITS,
     NO_COST_LIMITS,
+    AskLimits,
     CostLimits,
-    binary_gigabytes,
     cost_limits_of,
 )
-from personalscraper.acquire.desired import QualityProfile, SourceCriteria, source_criteria_to_json
+from personalscraper.acquire.desired import QualityProfile, Resolution, SourceCriteria, source_criteria_to_json
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_NOT_FREELEECH,
     CHOSEN_RELEASE_OVER_SIZE,
@@ -35,7 +37,7 @@ from personalscraper.acquire.domain import (
 )
 from personalscraper.acquire.held_copy import HeldCopy
 from personalscraper.acquire.orchestrator import GrabOrchestrator, rank_candidates
-from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
+from personalscraper.acquire.refusals import RefusalCause, SearchRefusals, WantedKind
 from personalscraper.api.torrent._base import TorrentLimits, TorrentSource
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._ranking import RankingConfig, RankingCriterion
@@ -87,7 +89,7 @@ def _release(
     )
 
 
-def _cause(release: TrackerResult, limits: CostLimits) -> RefusalCause | None:
+def _cause(release: TrackerResult, limits: AskLimits) -> RefusalCause | None:
     """Name what refuses one release under *limits*.
 
     Args:
@@ -107,7 +109,7 @@ def _cause(release: TrackerResult, limits: CostLimits) -> RefusalCause | None:
 
 def test_a_release_above_the_ceiling_is_refused_for_its_size() -> None:
     """1.6 GB under a 1.5 GB ceiling is refused; 1.5 GB exactly is kept."""
-    limits = CostLimits(max_size_gb=1.5)
+    limits = AskLimits(max_size_gb=1.5)
 
     assert _cause(_release(size_gb=1.6), limits) is RefusalCause.OVER_SIZE
     assert _cause(_release(size_gb=1.5), limits) is None
@@ -119,36 +121,83 @@ def test_a_ceiling_typed_in_the_overlay_keeps_the_bytes_it_always_meant() -> Non
     The reading of torrent-mate#1552: the ceiling was moved to binary gigabytes with the overlays' values
     left as typed, so a ceiling of 15 became 16.1 GB and a 15.5 GB release it refused was taken.
     """
-    limits = CostLimits(max_size_gb=15)
+    limits = AskLimits(max_size_gb=15)
 
     assert BYTES_PER_GIGABYTE == 1_000_000_000
     assert _cause(_release(size_gb=15.5), limits) is RefusalCause.OVER_SIZE
     assert _cause(_release(size_gb=15.0), limits) is None
 
 
-def test_the_ceiling_is_told_in_the_unit_of_the_sizes_shown() -> None:
-    """The interface tells sizes in binary gigabytes: 15 GB is said 13.97, 1.5 GB is said 1.4."""
-    assert binary_gigabytes(15) == 13.97
-    assert binary_gigabytes(1.5) == 1.4
-
-
 def test_a_release_whose_size_the_tracker_does_not_state_is_refused_under_a_ceiling() -> None:
     """A size of zero is an unread size: under a ceiling it is refused, never taken for small."""
-    assert _cause(_release(size_gb=0), CostLimits(max_size_gb=1.5)) is RefusalCause.OVER_SIZE
-    assert _cause(_release(size_gb=0), NO_COST_LIMITS) is None
+    assert _cause(_release(size_gb=0), AskLimits(max_size_gb=1.5)) is RefusalCause.OVER_SIZE
+    assert _cause(_release(size_gb=0), NO_ASK_LIMITS) is None
+
+
+_ASKED = CostLimits(max_episode_gb=3, max_film_gb=15, max_season_gb=50)
+
+
+@pytest.mark.parametrize(("kind", "ceiling"), [("episode", 3), ("movie", 15), ("season", 50)])
+def test_what_is_asked_picks_the_ceiling(kind: WantedKind, ceiling: float) -> None:
+    """The operator, 2026-12-30: 3 for an episode, 15 for a film, 50 for a season."""
+    limits = _ASKED.asked(kind)
+
+    assert _cause(_release(size_gb=ceiling), limits) is None
+    assert _cause(_release(size_gb=ceiling + 0.1), limits) is RefusalCause.OVER_SIZE
+    assert _cause(_release(size_gb=0), limits) is RefusalCause.OVER_SIZE
+
+
+@pytest.mark.parametrize(
+    ("numbers", "allowed"),
+    [
+        ("S01E05", 3),
+        ("S01E05E06", 6),
+        ("S01E05-E06", 6),
+        ("S01E05-E07", 9),
+        ("S01E05.E06.E07", 9),
+        ("S01E01-E04", 3),
+        ("S01E01E02E03E04", 3),
+        ("S01E01-E12", 3),
+        ("S01E05-06", 3),
+        ("S01E05E09", 3),
+        ("S01E05-1080p", 3),
+    ],
+)
+def test_a_double_or_a_triple_episode_may_weigh_a_ceiling_for_each_it_names(numbers: str, allowed: float) -> None:
+    """More than three is a pack, held to one episode's in all, like a name that does not spell them."""
+    name, limits = f"Quiet.Harbour.{numbers}.MULTi.1080p.WEB.x264-SMALL", _ASKED.asked("episode")
+
+    assert _cause(_release(name, size_gb=allowed), limits) is None
+    assert _cause(_release(name, size_gb=allowed + 0.1), limits) is RefusalCause.OVER_SIZE
+
+
+def test_a_light_release_the_profile_refuses_stays_refused() -> None:
+    """A ceiling only refuses: it opens nothing of the quality profile."""
+    profile = QualityProfile(min_resolution=Resolution.R1080P)
+    light = replace(_release("Quiet.Harbour.S01E05.MULTi.720p.WEB.x264-SMALL", size_gb=0.5), resolution="720p")
+
+    refused = refusal_of(light, profile, _REF, original_language="en", cost_limits=_ASKED.asked("episode"))
+    assert refused is RefusalCause.RESOLUTION
+
+
+def test_a_search_is_due_again_when_the_ceiling_of_what_it_asks_is_higher() -> None:
+    """The former single ceiling of 15 refused a season: under 50 it is tried again; a film and an episode are not."""
+    refused = SearchRefusals(raw=1, causes={RefusalCause.OVER_SIZE: 1}, max_release_size_gb=15)
+
+    assert [_ASKED.raised_since(refused, kind) for kind in ("season", "movie", "episode")] == [True, False, False]
 
 
 @pytest.mark.parametrize("stated", [False, None], ids=["counted", "unknown"])
 def test_a_release_not_freeleech_on_a_freeleech_only_tracker_is_refused(stated: bool | None) -> None:
     """Counted, or not said by the tracker: both are refused (unknown is never free, ruling O-3 B)."""
-    limits = CostLimits(freeleech_only=frozenset({"c411"}))
+    limits = AskLimits(freeleech_only=frozenset({"c411"}))
 
     assert _cause(_release(freeleech=stated), limits) is RefusalCause.NOT_FREELEECH
 
 
 def test_a_freeleech_release_and_another_tracker_are_kept() -> None:
     """Freeleech on the listed tracker is taken; a tracker that is not listed is not judged on it."""
-    limits = CostLimits(freeleech_only=frozenset({"c411"}))
+    limits = AskLimits(freeleech_only=frozenset({"c411"}))
 
     assert _cause(_release(freeleech=True), limits) is None
     assert _cause(_release(provider="v3x", freeleech=False), limits) is None
@@ -156,7 +205,7 @@ def test_a_freeleech_release_and_another_tracker_are_kept() -> None:
 
 def test_screen_counts_each_cost_refusal_and_names_the_trackers() -> None:
     """The counts add up, and the freeleech refusal names the trackers it came from."""
-    limits = CostLimits(max_size_gb=1.5, freeleech_only=frozenset({"c411", "v3x"}))
+    limits = AskLimits(max_size_gb=1.5, freeleech_only=frozenset({"c411", "v3x"}))
     releases = [
         _release(_LARGE, size_gb=8.0, provider="draupnirr"),
         _release(_SMALL, provider="c411", freeleech=False),
@@ -170,17 +219,16 @@ def test_screen_counts_each_cost_refusal_and_names_the_trackers() -> None:
     assert screened.not_freeleech_on == frozenset({"c411"})
 
 
-def test_with_neither_setting_nothing_is_refused_for_its_cost() -> None:
-    """The defaults change nothing: a 60 GB counted release of any tracker is ranked as before."""
+def test_with_no_limit_nothing_is_refused_for_its_cost() -> None:
+    """A caller that states none refuses none: a 60 GB counted release of any tracker is ranked as before."""
     costly = [_release(_LARGE, size_gb=60.0, freeleech=False), _release(_SMALL, provider="v3x", freeleech=None)]
 
-    unset = cost_limits_of(AcquireConfig())
+    unset = NO_COST_LIMITS.asked("movie")
     _, ranked = rank_candidates(
         costly, QualityProfile(), _REF, RankingConfig(min_seeders=0), original_language="en", cost_limits=unset
     )
     _, before = rank_candidates(costly, QualityProfile(), _REF, RankingConfig(min_seeders=0), original_language="en")
 
-    assert unset == NO_COST_LIMITS
     assert [one.title for one, _ in ranked] == [one.title for one, _ in before]
     assert len(ranked) == 2
 
@@ -190,33 +238,31 @@ def test_with_neither_setting_nothing_is_refused_for_its_cost() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_the_settings_default_to_no_limit() -> None:
-    """An install that sets neither has no ceiling and no freeleech-only tracker."""
-    config = AcquireConfig()
+def test_the_settings_default_to_the_operator_s_ceilings() -> None:
+    """3 for an episode, 15 for a film, 50 for a season (2026-12-30), and no freeleech-only tracker.
 
-    assert config.max_release_size_gb is None
-    assert config.freeleech_only_trackers == []
+    An overlay that still holds the former single ceiling loads, and it bounds nothing.
+    """
+    for held in ({}, {"max_release_size_gb": 1.5}):
+        limits = cost_limits_of(AcquireConfig.model_validate(held))
+        assert limits == CostLimits(max_episode_gb=3, max_film_gb=15, max_season_gb=50)
 
 
 def test_the_settings_are_read_into_the_limits() -> None:
-    """The ceiling and the trackers are those the file holds, the names lowercased."""
-    config = AcquireConfig(max_release_size_gb=1.5, freeleech_only_trackers=["C411 "])
+    """The ceilings and the trackers are those the file holds, the names lowercased."""
+    config = AcquireConfig(
+        max_episode_size_gb=1.5, max_film_size_gb=2, max_season_size_gb=9, freeleech_only_trackers=["C411 "]
+    )
 
-    assert cost_limits_of(config) == CostLimits(max_size_gb=1.5, freeleech_only=frozenset({"c411"}))
-
-
-@pytest.mark.parametrize("ceiling", [0, -2])
-def test_a_ceiling_that_is_not_positive_is_refused(ceiling: float) -> None:
-    """Zero is not « no ceiling »: no ceiling is the key left out."""
-    with pytest.raises(ValueError, match="max_release_size_gb"):
-        AcquireConfig(max_release_size_gb=ceiling)
+    assert cost_limits_of(config) == CostLimits(1.5, 2, 9, freeleech_only=frozenset({"c411"}))
 
 
-@pytest.mark.parametrize("ceiling", [float("nan"), float("inf")], ids=["nan", "infinity"])
-def test_a_ceiling_that_is_not_a_finite_number_is_refused(ceiling: float) -> None:
+@pytest.mark.parametrize("ceiling", [0, -2, float("nan"), float("inf")])
+@pytest.mark.parametrize("key", ["max_episode_size_gb", "max_film_size_gb", "max_season_size_gb"])
+def test_a_ceiling_that_bounds_nothing_or_everything_is_refused(key: str, ceiling: float) -> None:
     """JSON5 writes ``NaN`` and ``Infinity``: an infinite ceiling forbids nothing, and NaN compares to nothing."""
-    with pytest.raises(ValueError, match="max_release_size_gb"):
-        AcquireConfig(max_release_size_gb=ceiling)
+    with pytest.raises(ValueError, match=key):
+        AcquireConfig.model_validate({key: ceiling})
 
 
 # ---------------------------------------------------------------------------
@@ -318,7 +364,7 @@ def test_a_search_whose_releases_are_all_above_the_ceiling_names_the_size() -> N
     """Two releases, both above 1.5 GB: the search keeps none, says why, and the row is searched again."""
     offered = [_release(_LARGE, size_gb=8.0), _release(_SMALL, size_gb=2.4)]
 
-    verdict = _orchestrator(offered, CostLimits(max_size_gb=1.5)).search(_item(), QualityProfile())
+    verdict = _orchestrator(offered, CostLimits(max_film_gb=1.5)).search(_item(), QualityProfile())
 
     assert (verdict.disposition, verdict.outcome) == ("not_found", "all_filtered")
     assert verdict.raw_count == 2
@@ -339,7 +385,7 @@ def test_another_episode_in_the_results_is_not_counted_against_this_one() -> Non
     ]
     episode = replace(_item(), media_ref=MediaRef(tvdb_id=9), kind="episode", season=1, episode=2)
 
-    verdict = _orchestrator(offered, CostLimits(max_size_gb=1.5)).search(episode, QualityProfile())
+    verdict = _orchestrator(offered, CostLimits(max_episode_gb=1.5, max_season_gb=50)).search(episode, QualityProfile())
 
     assert (verdict.outcome, verdict.raw_count) == ("all_filtered", 2)
     assert dict(verdict.refusals) == {RefusalCause.OVER_SIZE: 2}
@@ -361,7 +407,7 @@ def test_the_search_ranks_only_what_the_limits_allow() -> None:
     """The costly release never reaches the ranked set a candidate is stored from."""
     offered = [_release(_LARGE, size_gb=8.0, seeders=900), _release(_SMALL, size_gb=1.2, seeders=3)]
 
-    verdict = _orchestrator(offered, CostLimits(max_size_gb=1.5)).search(_item(), QualityProfile())
+    verdict = _orchestrator(offered, CostLimits(max_film_gb=1.5)).search(_item(), QualityProfile())
 
     assert verdict.outcome == "available"
     assert [one.title for one, _ in verdict.ranked] == [_SMALL]
@@ -373,7 +419,7 @@ def test_the_grabs_own_choice_takes_the_release_under_the_ceiling() -> None:
     client = _Client()
 
     with patch(_RESOLVE, side_effect=_fetch):
-        outcome = _orchestrator(offered, CostLimits(max_size_gb=1.5), client).grab(_item(), QualityProfile())
+        outcome = _orchestrator(offered, CostLimits(max_film_gb=1.5), client).grab(_item(), QualityProfile())
 
     assert outcome.disposition == "success"
     assert client.added == [offered[1].info_hash]
@@ -393,7 +439,7 @@ def test_a_release_a_person_picks_above_the_ceiling_is_not_added(by_handle: bool
     )
 
     with patch(_RESOLVE, side_effect=_fetch):
-        outcome = _orchestrator(offered, CostLimits(max_size_gb=1.5), client).grab(
+        outcome = _orchestrator(offered, CostLimits(max_film_gb=1.5), client).grab(
             _item(), QualityProfile(), release=_LARGE, release_id=handle if by_handle else None
         )
 
@@ -455,7 +501,7 @@ def test_a_replacement_search_refuses_the_better_release_above_the_ceiling() -> 
     """The only release better than the copy in place is above the ceiling: nothing is kept, both causes named."""
     offered = [_release(_LARGE, size_gb=8.0), _release(_SMALL, size_gb=1.2)]
 
-    verdict = _orchestrator(offered, CostLimits(max_size_gb=1.5), ranking=_BY_RESOLUTION).search(
+    verdict = _orchestrator(offered, CostLimits(max_film_gb=1.5), ranking=_BY_RESOLUTION).search(
         _replacement(), QualityProfile()
     )
 
@@ -483,7 +529,7 @@ def test_a_replacement_grab_never_adds_the_better_release_above_the_ceiling() ->
     client = _Client()
 
     with patch(_RESOLVE, side_effect=_fetch):
-        outcome = _orchestrator(offered, CostLimits(max_size_gb=1.5), client, _BY_RESOLUTION).grab(
+        outcome = _orchestrator(offered, CostLimits(max_film_gb=1.5), client, _BY_RESOLUTION).grab(
             _replacement(), QualityProfile()
         )
 
@@ -497,7 +543,7 @@ def test_a_replacement_grab_takes_the_better_release_the_limits_allow() -> None:
     client = _Client()
 
     with patch(_RESOLVE, side_effect=_fetch):
-        outcome = _orchestrator(offered, CostLimits(max_size_gb=1.5), client, _BY_RESOLUTION).grab(
+        outcome = _orchestrator(offered, CostLimits(max_film_gb=1.5), client, _BY_RESOLUTION).grab(
             _replacement(), QualityProfile()
         )
 
@@ -517,6 +563,7 @@ def test_the_stored_refusals_keep_the_ceiling_and_the_trackers() -> None:
         causes={RefusalCause.OVER_SIZE: 2, RefusalCause.NOT_FREELEECH: 1},
         accepted_audio=("VF",),
         max_release_size_gb=1.5,
+        max_release_size_for="episode",
         freeleech_only_trackers=("c411",),
     )
 

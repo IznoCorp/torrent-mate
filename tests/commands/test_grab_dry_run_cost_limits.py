@@ -116,7 +116,7 @@ def _preview(tmp_path: Path, limits: CostLimits | None) -> str:
 
 def test_the_preview_takes_what_the_limits_allow_and_prints_what_they_refuse(tmp_path: Path) -> None:
     """Under a 1.5 GB ceiling and c411 freeleech-only, the Top is the small release, and each refusal is counted."""
-    printed = _preview(tmp_path, CostLimits(max_size_gb=1.5, freeleech_only=frozenset({"c411"})))
+    printed = _preview(tmp_path, CostLimits(max_episode_gb=9, max_film_gb=1.5, freeleech_only=frozenset({"c411"})))
 
     top = next(line for line in printed.splitlines() if t("cli_acquisition.grab.top_label") in line)
     assert _SMALL in top

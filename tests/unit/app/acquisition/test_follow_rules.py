@@ -73,7 +73,8 @@ class RulesWorld(FollowWorld):
             actor_of=lambda account: self.actors.get(account),
             owner=lambda: OWNER,
             bus=self.bus,
-            max_release_bytes=5_000,
+            max_film_bytes=5_000,
+            max_episode_bytes=800,
             clock=lambda: self.clock,
         )
 
@@ -140,13 +141,13 @@ class TestStating:
         assert world.followed() == []
 
     def test_a_show_weighs_its_episodes_and_no_size_passes_the_ceiling(self, world: RulesWorld) -> None:
-        """An unreadable index gives no figure, said as unknown."""
+        """A film and an episode are each held under their own; an unreadable index gives no figure, said as unknown."""
         world.catalogue = PosedCatalogue(
             film(1), show(2), show(3), facts={2: ShowFacts({}, 10), 3: ShowFacts({}, None)}
         )
         world.sizes.sizes = (9_000, 1_000)
         read = world.rules.preview(actor(ALICE), RuleDraft("studio", "1"))
-        assert (read.estimate.bytes, read.estimate.unknown) == (5_000 + 10_000, 1)
+        assert (read.estimate.bytes, read.estimate.unknown) == (5_000 + 10 * 800, 1)
         world.sizes.sizes = None
         read = world.rules.preview(actor(ALICE), RuleDraft("studio", "1"))
         assert (read.estimate.bytes, read.estimate.unknown) == (0, 3)

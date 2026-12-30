@@ -17,7 +17,7 @@ import json5
 import pytest
 
 from personalscraper.acquire._filters import apply_hard_filters
-from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits, cost_limits_of
+from personalscraper.acquire.cost_limits import CostLimits, cost_limits_of
 from personalscraper.acquire.desired import QualityProfile
 from personalscraper.acquire.domain import CrossSeedPair, SeedObligation
 from personalscraper.acquire.events import SeedObligationReleased, TorrentRemoved, TrackerReenabled
@@ -1309,15 +1309,17 @@ def test_the_cost_limits_saved_are_what_the_search_filters_on(rig: Rig, writer: 
         return cost_limits_of(AcquireConfig.model_validate(rig.values("acquire")["acquire"]))
 
     def kept() -> list[TrackerResult]:
-        return apply_hard_filters([heavy], QualityProfile(), None, original_language="en", cost_limits=limits())
+        return apply_hard_filters(
+            [heavy], QualityProfile(), None, original_language="en", cost_limits=limits().asked("movie")
+        )
 
-    assert limits() == NO_COST_LIMITS
+    assert limits() == CostLimits(max_episode_gb=3, max_film_gb=15, max_season_gb=50)
     assert kept() == [heavy]
 
-    rig.save.update(writer, "acquire", {"acquire.max_release_size_gb": 1.5}, rig.digest("acquire"))
+    rig.save.update(writer, "acquire", {"acquire.max_film_size_gb": 1.5}, rig.digest("acquire"))
     assert kept() == []
 
-    rig.save.update(writer, "acquire", {"acquire.max_release_size_gb": 20}, rig.digest("acquire"))
+    rig.save.update(writer, "acquire", {"acquire.max_film_size_gb": 20}, rig.digest("acquire"))
     assert kept() == [heavy]
 
     rig.save.update(writer, "acquire", {"acquire.freeleech_only_trackers": ["C411"]}, rig.digest("acquire"))

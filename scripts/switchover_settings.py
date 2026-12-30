@@ -3,7 +3,7 @@
 Run with v1's venv (docs/reference/operations.md, « The day », step D3b)::
 
     ~/deploy/torrentmate-app-venv/bin/python scripts/switchover_settings.py
-    … scripts/switchover_settings.py --take tracker.providers.c411.cross_seed --leave acquire.max_release_size_gb
+    … scripts/switchover_settings.py --take tracker.providers.c411.cross_seed --leave acquire.freeleech_only_trackers
     … scripts/switchover_settings.py --apply --day 2026-12-30
     … scripts/switchover_settings.py --verify --leave tracker.providers.c411.cross_seed
 
@@ -12,7 +12,8 @@ Without ``--apply`` it reads and writes nothing. Each key whose value differs be
 - ``stays``: it says which environment this is (disks, folders, port, client's scope, alerts); never carried;
 - ``carried``: a setting; the ones the operator set in the interface are marked, read from the overlay's git history;
 - ``asked``: it spends or publishes on a tracker account; carried only when ``--take`` names it;
-- ``retired``: a tracker the engine has no client for; never carried.
+- ``retired``: a tracker the engine has no client for, or a key it reads no more (the former size ceiling, whose three
+  successors have their values in the code); never carried.
 
 ``--leave KEY`` keeps production's value of one key; a prefix names every key under it. It then checks production's
 secrets file by name: what the resulting settings need, present or missing. No value of it is ever printed.
@@ -58,6 +59,7 @@ from personalscraper.conf.environment import ENV_VAR, Environment
 from personalscraper.conf.envfile import write_env_keys
 from personalscraper.conf.json5_edit import Json5EditRefused, edit_json5
 from personalscraper.conf.loader import load_json5_file, validate_candidate
+from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.io_utils import atomic_write_text
 
@@ -219,6 +221,8 @@ def kind_of(key: str, staging: Any) -> str:
     if staging is not ABSENT and any(mark in json.dumps(staging) for mark in _PREPROD_MARKS):
         return "stays"
     if parts[:2] == ["tracker", "providers"] and parts[2] not in PROVIDER_CREDS:
+        return "retired"
+    if parts[0] == "acquire" and parts[-1] in AcquireConfig.retired_keys:
         return "retired"
     return "asked" if parts[-1] in _ASKED and staging is True else "carried"
 

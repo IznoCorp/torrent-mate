@@ -167,7 +167,9 @@
       "schedules.enabled": "Passages programmés par l'application",
       "acquire.db_path": "Emplacement de la base des acquisitions",
       "acquire.accepted_audio": "Langues de la bande son acceptées",
-      "acquire.max_release_size_gb": "Taille maximale d'une release (Go)",
+      "acquire.max_episode_size_gb": "Taille maximale d'un épisode (Go)",
+      "acquire.max_film_size_gb": "Taille maximale d'un film (Go)",
+      "acquire.max_season_size_gb": "Taille maximale d'une saison (Go)",
       "acquire.freeleech_only_trackers": "Trackers pris en freeleech seulement",
       "per_torrent_down": "Réception maximale par torrent (octets/s)",
       "per_torrent_up": "Envoi maximal par torrent (octets/s)",
@@ -461,7 +463,9 @@
       "scraper.artwork_language": "La langue des affiches des films, des séries et des saisons. « Langue d'origine du média » : une affiche française pour un film français, américaine pour un film américain ; à défaut, et pour les images de fond : anglais, puis français, puis sans texte. Une affiche déjà en place n'est pas remplacée.",
       "acquire.db_path": "La base des acquisitions. Vide : elle est placée dans le dossier des données.",
       "acquire.accepted_audio": "La bande son qu'une release doit porter pour être retenue, quand le profil de qualité n'en fixe aucune. Trois mots seulement sont acceptés : VF, piste française (VF, MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH, FRENCH) ; VOSTFR, sous-titres français ; VO, version originale.",
-      "acquire.max_release_size_gb": "Aucune release plus lourde n'est prise, ni par le moteur ni quand vous en choisissez une vous-même. Une release dont le tracker n'indique pas la taille est refusée aussi. En gigaoctets décimaux : 15 Go valent 13,97 Gio, l'unité des tailles affichées. Vide : aucune limite.",
+      "acquire.max_episode_size_gb": "Aucune release plus lourde n'est prise pour un épisode, ni par le moteur ni quand vous en choisissez une vous-même. Un double ou un triple épisode y a droit pour chacun de ses épisodes ; un lot de plus de trois épisodes est tenu à cette taille en tout. Une release dont le tracker n'indique pas la taille est refusée aussi. En gigaoctets décimaux : 3 Go valent 2,79 Gio, l'unité des tailles affichées.",
+      "acquire.max_film_size_gb": "Aucune release plus lourde n'est prise pour un film, ni par le moteur ni quand vous en choisissez une vous-même. Une release dont le tracker n'indique pas la taille est refusée aussi. En gigaoctets décimaux : 15 Go valent 13,97 Gio, l'unité des tailles affichées.",
+      "acquire.max_season_size_gb": "Aucune release plus lourde n'est prise pour une saison entière, ni par le moteur ni quand vous en choisissez une vous-même. Une release dont le tracker n'indique pas la taille est refusée aussi. En gigaoctets décimaux : 50 Go valent 46,57 Gio, l'unité des tailles affichées.",
       "acquire.freeleech_only_trackers": "Sur ces trackers, seule une release que le tracker annonce en freeleech est prise, par le moteur comme à la main. Si le tracker ne dit rien, la release est refusée. Écrivez le nom du tracker tel qu'il figure dans la configuration, par exemple c411. Vide : aucun tracker n'est limité.",
       "acquire.cadence.tiers": "Les paliers de relance d'une recherche, du plus fréquent au plus espacé.",
       "tracker.providers.*.enabled": "Ce tracker est interrogé par les recherches. Activé sans sa clé, il empêche le service de démarrer.",
@@ -2196,7 +2200,11 @@
       "blockedFoot": "Résoudre →",
       "notReleasedYet": "Pas encore sortis",
       "costDoor": {
-        "over_size": "Ouvrir le plafond de taille →",
+        "over_size": {
+          "episode": "Ouvrir la taille maximale d'un épisode →",
+          "movie": "Ouvrir la taille maximale d'un film →",
+          "season": "Ouvrir la taille maximale d'une saison →"
+        },
         "not_freeleech": "Ouvrir la règle freeleech →"
       },
       "inflight": "En vol",
@@ -2321,8 +2329,14 @@
           "besideSeveral_other": "La version déjà en place, et à côté : {{count}} releases écartées, pour plusieurs raisons"
         },
         "over_size": {
-          "aboveCeiling_one": "{{count}} release au-dessus de la taille maximale ({{size}} Gio)",
-          "aboveCeiling_other": "{{count}} releases au-dessus de la taille maximale ({{size}} Gio)"
+          "aboveCeiling_one": "{{count}} release au-dessus de la taille maximale ({{size}} Go)",
+          "aboveCeiling_other": "{{count}} releases au-dessus de la taille maximale ({{size}} Go)",
+          "episode_one": "{{count}} release au-dessus de la taille maximale d'un épisode ({{size}} Go)",
+          "episode_other": "{{count}} releases au-dessus de la taille maximale d'un épisode ({{size}} Go)",
+          "movie_one": "{{count}} release au-dessus de la taille maximale d'un film ({{size}} Go)",
+          "movie_other": "{{count}} releases au-dessus de la taille maximale d'un film ({{size}} Go)",
+          "season_one": "{{count}} release au-dessus de la taille maximale d'une saison ({{size}} Go)",
+          "season_other": "{{count}} releases au-dessus de la taille maximale d'une saison ({{size}} Go)"
         },
         "not_freeleech": {
           "onTrackers_one": "{{count}} release hors freeleech sur {{trackers}}",
@@ -2411,7 +2425,7 @@
         "failed": "Une release a été trouvée, mais elle n'a pas pu être prise."
       },
       "pickHeld": {
-        "over_size": "La release que vous avez choisie dépasse la taille maximale des réglages : elle n'a pas été prise. Choisissez-en une autre, ou relevez la limite.",
+        "over_size": "La release que vous avez choisie dépasse la taille maximale que les réglages fixent (épisode, film ou saison) : elle n'a pas été prise. Choisissez-en une autre, ou relevez la limite.",
         "not_freeleech": "La release que vous avez choisie n'est pas en freeleech sur un tracker réglé « freeleech uniquement » : elle n'a pas été prise. Choisissez-en une autre.",
         "not_better": "La release que vous avez choisie n'est pas meilleure que la version en place, ou c'est la même release : elle n'a pas été prise. Choisissez-en une autre.",
         "gone": "La release que vous avez choisie n'est plus proposée par les trackers : elle n'a pas été prise. Choisissez-en une autre.",
@@ -3970,7 +3984,7 @@
       },
       "foundNothing": "rien trouvé",
       "foundOthers": "rien qui corresponde",
-      "overSize": "au-dessus de {{size}} Gio",
+      "overSize": "au-dessus de {{size}} Go",
       "notFreeleech": "hors freeleech",
       "notReleased": "pas encore sorti",
       "allFiltered": "hors profil",
