@@ -82,6 +82,7 @@ from personalscraper.acquire._filters import (
     takeable_films,
     undersized,
     unmarked_language,
+    was_tried,
     without_shows,
 )
 from personalscraper.acquire._query import build_glued_search_query, build_search_query, search_spellings
@@ -100,6 +101,7 @@ from personalscraper.acquire.domain import (
 from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed
 from personalscraper.acquire.film_year import FilmYearUnresolved
 from personalscraper.acquire.held_copy import above_held, is_held_release, serving_trackers
+from personalscraper.acquire.namesake_shows import ShowJudge
 from personalscraper.acquire.profile_override import language_scored, ranking_for
 from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.api._contracts import ApiError, MediaType
@@ -1062,6 +1064,7 @@ class GrabOrchestrator:
         seed_time_resolver: Callable[[str], int | None] | None = None,
         other_film_resolver: Callable[[WantedItem], bool | None] | None = None,
         film_length_resolver: Callable[[WantedItem], int | None] | None = None,
+        namesake_shows_resolver: Callable[[WantedItem], tuple[int | None, ...] | None] | None = None,
     ) -> None:
         """Initialise the orchestrator with injected narrow deps.
 
@@ -1149,7 +1152,12 @@ class GrabOrchestrator:
             film_length_resolver: Reads how many minutes a claimed FILM ``WantedItem`` lasts, 0 when unknown. Asked
                 only when a release is light enough to be doubted; ``None`` (it could not be read) concludes nothing.
                 No resolver doubts none.
+            namesake_shows_resolver: Names, for a claimed EPISODE or SEASON ``WantedItem``, the years of the other
+                shows of its title that hold the season (:class:`~personalscraper.acquire.namesake_shows.ShowJudge`).
+                Asked only for a show whose title carries a year. ``None`` (the catalogue could not be read) concludes
+                nothing. No resolver asks nothing.
         """
+        self._namesake_shows_resolver = namesake_shows_resolver
         self._seed_time_resolver = seed_time_resolver
         self._other_film_resolver = other_film_resolver
         self._film_length_resolver = film_length_resolver
@@ -1370,6 +1378,7 @@ class GrabOrchestrator:
             else None
         )
         other_titles = self._other_titles_of(item)
+        judge = self._judge_of(item, title, original_title)
         if item.kind == "episode" and item.season is not None and item.episode is not None:
             results = filter_to_episode(
                 results,
@@ -1380,6 +1389,7 @@ class GrabOrchestrator:
                 other_series=other_series,
                 other_titles=other_titles,
             )
+            results = judge.without_another_s(results)
             if not results:
                 return _QueryAttempt(
                     empty_verdict=_SearchChainResult(
@@ -1406,6 +1416,7 @@ class GrabOrchestrator:
                 other_series=other_series,
                 other_titles=other_titles,
             )
+            results = judge.without_another_s(results)
             if not results:
                 # A SEASON row's fruitless search states its own outcome —
                 # 'no_matching_episode' on a season row would surface a lie in
@@ -1630,6 +1641,7 @@ class GrabOrchestrator:
         # --- First attempt: the display-title query. Hard failures (outage,
         # auth, circuit, degraded) state their verdict immediately — retrying
         # them with another spelling would muddle an honest diagnosis. ---
+        judge = self._judge_of(item, title, original_title)
         spellings = search_spellings(item, title, original_title, year, other_titles=self._other_titles_of(item))
         first_query = spellings[0][1]
         first = self._query_and_narrow(item, first_query, title, original_title, year)
@@ -1663,9 +1675,10 @@ class GrabOrchestrator:
         def _served(attempt: _QueryAttempt) -> frozenset[str]:
             # The trackers that hold a release this want could take. One whose every release is the copy in
             # place, was tried already or has too few seeders holds nothing: its next spelling may. Read before
-            # the dedup, which keeps one tracker's copy and would call the others unserved.
+            # the dedup, which keeps one tracker's copy and would call the others unserved. Nor does one that may be
+            # another show's of the title, unless a person named it.
             screened = screen(
-                attempt.results,
+                attempt.results if picked else judge.own(attempt.results),
                 profile,
                 media_ref,
                 original_language=original_language,
@@ -1685,7 +1698,7 @@ class GrabOrchestrator:
         # tracker answers another does not (« dAlfred »: c411 yes, v3x no), and a search that stopped at the
         # first takeable release never let the ranking see the copy of the tracker the operator prefers. A
         # tracker is sent the next spelling while it holds nothing to take, one that errored excepted once
-        # another answered: at most :func:`search_spellings`' four queries each, what a fruitless search
+        # another answered: at most :func:`search_spellings`' queries each, what a fruitless search
         # already sent. A failure of a later spelling never overwrites the first attempt's honest verdict.
         chosen = first
         served = _served(first)
@@ -1767,7 +1780,10 @@ class GrabOrchestrator:
             # releases the identity filter dropped for naming another film are the ``title`` cause,
             # present only when there was one (row 970).
             screened = self._screened(item, profile, results, original_language, exclude_hashes)
-            refusals = screened.refusals
+            refusals = dict(screened.refusals)
+            # What the hard filters kept, with nothing left to rank, was tried already and publishes no hash.
+            if unhashed := sum(was_tried(survivor, exclude_hashes) for survivor in screened.survivors):
+                refusals[RefusalCause.TRIED] = unhashed
             if chosen.identity_dropped:
                 refusals = {RefusalCause.TITLE: chosen.identity_dropped, **refusals}
             return _SearchChainResult(
@@ -1789,16 +1805,20 @@ class GrabOrchestrator:
             # the replacement's search said « no seeders » of a release eighty people shared.
             in_place = self._held_among(item, screened.survivors)
             others = [survivor for survivor in screened.survivors if survivor not in in_place]
-            starved = sum(1 for survivor in others if survivor.seeders < self._ranking.min_seeders)
+            dead_swarms = [survivor for survivor in others if survivor.seeders < self._ranking.min_seeders]
+            # Nor is one a former grab took: removed by hand and shared by fifty, it was said shared by nobody.
+            taken = sum(was_tried(survivor, exclude_hashes) for survivor in others if survivor not in dead_swarms)
             refusals = dict(screened.refusals)
-            if starved:
-                refusals[RefusalCause.SEEDERS] = starved
+            if dead_swarms:
+                refusals[RefusalCause.SEEDERS] = len(dead_swarms)
+            if taken:
+                refusals[RefusalCause.TRIED] = taken
             if in_place:
                 refusals[RefusalCause.HELD_COPY] = len(in_place)
             if chosen.identity_dropped:
                 refusals = {RefusalCause.TITLE: chosen.identity_dropped, **refusals}
             return _SearchChainResult(
-                exit_path="all_filtered" if in_place and not others else "no_seeders",
+                exit_path="all_filtered" if (in_place or taken) and not dead_swarms else "no_seeders",
                 ranked=[],
                 top=None,
                 raw_count=chosen.own_hits,
@@ -1863,7 +1883,13 @@ class GrabOrchestrator:
         # none, and keeps them for a person to pick from. Its outage is no answer: the row is searched again.
         ranked, sure = sure_first(ranked, item, (title, original_title))
         doubtful = 0
-        if not sure and not picked and not alone and self._other_film_resolver is not None:
+        # The same of a show whose title carries its year, others bearing it (« Doctor Who », 1963, 2005 or 2023).
+        if item.kind != "movie" and not picked:
+            ranked, sure, of_the_title = judge.own_first(ranked)
+            if of_the_title is None:
+                return _SearchChainResult(exit_path="search_api_error", ranked=[], top=None)
+            doubtful = len(ranked) if of_the_title else 0
+        if item.kind == "movie" and not sure and not picked and not alone and self._other_film_resolver is not None:
             namesake = self._other_film_resolver(item)
             if namesake is None:
                 return _SearchChainResult(exit_path="search_api_error", ranked=[], top=None)
@@ -2062,6 +2088,20 @@ class GrabOrchestrator:
         if held is None:
             return ranked, 0
         return above_held(ranked, held, self._ranking, media_kind=item.kind)
+
+    def _judge_of(self, item: WantedItem, title: str | None, original_title: str | None) -> ShowJudge:
+        """Tell the wanted show's releases from those of the other shows of its title.
+
+        Args:
+            item: The claimed wanted item.
+            title: The follow's title.
+            original_title: Its original title.
+
+        Returns:
+            The judge; every release is the show's when its title carries no year or no resolver is wired.
+        """
+        resolver = self._namesake_shows_resolver
+        return ShowJudge(item, (title, original_title), None if resolver is None else lambda: resolver(item))
 
     def _other_titles_of(self, item: WantedItem) -> Callable[[], tuple[str, ...]] | None:
         """Give the identity filters the reader of the medium's other titles, asked only when they need it.
@@ -2318,6 +2358,8 @@ class GrabOrchestrator:
                     return self._retryable(media_ref, refused_by)
                 if picked and not self._above_held(item, [(one, 0) for one in picked])[0]:
                     return self._retryable(media_ref, CHOSEN_RELEASE_NOT_BETTER)
+                if RefusalCause.TRIED in result.refusals:
+                    return self._retryable(media_ref, "all_filtered")  # still offered: the pick failed, it is not gone
             return self._not_found(media_ref, "all_filtered", self._verdict_of(item, result))
         if result.exit_path == "no_seeders":
             return self._retryable(media_ref, "no_seeders")

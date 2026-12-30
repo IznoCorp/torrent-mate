@@ -238,8 +238,8 @@ class MediaSheetFacts:
         runtime: Minutes, or ``None``.
         overview: The provider's synopsis in the configured language, else the library's NFO's, else the
             provider's default-language one; ``None`` when none.
-        director: The director's name, or ``None``.
-        creator: A show's creator, or ``None``.
+        directors: The directors' names, in alphabetical order; empty when unknown.
+        creators: A show's creators, likewise.
         cast: The provider's cast in its order (TMDB ``order``, TVDB ``sort``); empty when
             it lists none.
         cast_portraits: Each cast member's portrait URL keyed by name, only for members
@@ -283,8 +283,8 @@ class MediaSheetFacts:
     genres: tuple[GenreId, ...]
     runtime: int | None
     overview: str | None
-    director: str | None
-    creator: str | None
+    directors: tuple[str, ...]
+    creators: tuple[str, ...]
     cast: tuple[CastFact, ...]
     cast_portraits: Mapping[str, str]
     trailer_key: str | None
@@ -318,12 +318,12 @@ class ProviderSheet:
     Attributes:
         details: The provider's details.
         kind: ``"movie"`` or ``"show"`` — the call that answered.
-        creator: The show's creator, crossed from TMDB when TVDB names none.
+        creators: The show's creators, crossed from TMDB for a show TVDB answers.
     """
 
     details: MediaDetails
     kind: Literal["movie", "show"]
-    creator: str | None
+    creators: tuple[str, ...]
 
 
 def genres_of(details: MediaDetails) -> tuple[GenreId, ...]:

@@ -47,6 +47,7 @@ from personalscraper.core.media_types import (
 from personalscraper.core.path_forms import fold_text
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.core.title_search import best_rank, folded, says_something
+from personalscraper.core.track_titles import SaidLanguage, said_by_title
 from personalscraper.core.visible_text import visible
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy, find_provider_id_duplicates, item_copies
 from personalscraper.indexer.episode_files import EpisodeFile, UnplacedFile, episode_files, unplaced_files
@@ -77,6 +78,7 @@ __all__ = [
     "mounted_media_folders",
     "parse_ids",
     "read_holders",
+    "shown_language",
 ]
 
 #: Rows one page of the listing carries (the maquette's page size).
@@ -444,6 +446,25 @@ def audio_language(filename: str, lang: str | None) -> str | None:
     if lang == _DEFAULTED_LANGUAGE and Path(filename).suffix.lower() in _DEFAULTING_CONTAINERS:
         return None
     return language_code(lang)
+
+
+def shown_language(filename: str, lang: str | None, ietf: str | None, title: str | None) -> SaidLanguage:
+    """The language a track is SHOWN in: what its file writes, in one language field or the other, else its title.
+
+    FOR WHAT A PERSON READS, NEVER FOR WHAT DECIDES. A title is somebody's words: what keeps, deletes, refuses or
+    searches a file reads :func:`audio_language`, for which such a track still names nothing.
+
+    Args:
+        filename: The video's name.
+        lang: The track's language, as the index holds it.
+        ietf: Its newer language field, or ``None``.
+        title: Its title; ``None`` or empty when it has none.
+
+    Returns:
+        The language; a title is read only when neither field names one.
+    """
+    code = audio_language(filename, lang) or language_code(ietf)
+    return SaidLanguage(code) if code is not None else said_by_title(title)
 
 
 def _has_poster(artwork_json: str | None) -> bool:
@@ -1278,7 +1299,7 @@ class LibraryReader:
         THE LANGUAGES ARE FOLDED ONCE, over the few the index holds (``fre``, ``fr-CA``…), and the database's engine
         keeps the files without a French one: a library's tracks never all come up here.
 
-        What a track names is :func:`audio_language`'s to say, as the sheet reads it: an English nobody wrote is none.
+        What a track names is :func:`shown_language`'s to say, as the sheet reads it: an English nobody wrote is none.
 
         Returns:
             How many hold none for certain, and of how many it cannot be said, a track naming no language. A trailer, a
@@ -1287,18 +1308,21 @@ class LibraryReader:
         named = [row[0] for row in self._conn.execute("SELECT DISTINCT lang FROM media_stream WHERE kind = 'audio'")]
         french = [lang for lang in named if language_code(lang) == "fr"]
         rows = self._conn.execute(
-            "SELECT p.rel_path, f.filename, GROUP_CONCAT(COALESCE(s.lang, ''), char(10)) AS langs"
+            "SELECT p.rel_path, f.filename, json_group_array(json_array(s.lang, s.lang_ietf, s.title)) AS tracks"
             " FROM media_stream s JOIN media_file f ON f.id = s.file_id JOIN path p ON p.id = f.path_id"
             " WHERE s.kind = 'audio' AND f.deleted_at IS NULL GROUP BY s.file_id"
             f" HAVING SUM(COALESCE(s.lang IN ({_marks(french)}), 0)) = 0",
             french,
         )
         without = unsaid = 0
-        for folder, filename, langs in rows:
+        for folder, filename, tracks in rows:
             medium, file = media_folder_of(Path(folder)), Path(folder, filename)
             if is_trailer_path(medium, file) or is_sample_path(medium, file) or is_extras_path(medium, file):
                 continue
-            if any(audio_language(filename, lang or None) is None for lang in langs.split("\n")):
+            said = {shown_language(filename, *track).code for track in json.loads(tracks)}
+            if "fr" in said:
+                continue
+            if None in said:
                 unsaid += 1
             else:
                 without += 1

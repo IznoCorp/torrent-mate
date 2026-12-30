@@ -15,8 +15,8 @@ export type MediaSheetFields = {
   genres?: Schemas["GenreId"][] | null;
   runtime?: number | null;
   overview?: string | null;
-  director?: string | null;
-  creator?: string | null;
+  directors?: string[];
+  creators?: string[];
   cast?: { name: string; role?: string }[];
   ids?: Record<string, string | number>;
   /** Where the medium stands at its provider, a token the interface names. */

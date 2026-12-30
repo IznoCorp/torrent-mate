@@ -21,6 +21,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from personalscraper.api.torrent import TorrentAuthError
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.blocks import RungWithout
 from personalscraper.app.tunnels.kernels import (
@@ -199,6 +200,23 @@ def test_the_ingest_is_refused_when_the_torrent_is_not_completed(config: Config)
     """The tunnel's torrent missing from the client's completed ones refuses the ingest."""
     with pytest.raises(RungRefused, match="not completed"):
         _kernels(config, _client("b" * 40)).ingest(_tunnel(), None)
+
+
+@pytest.mark.parametrize("look", ["get_completed", "get_by_hashes"])
+@pytest.mark.parametrize(("status", "refusal"), [(401, "login"), (403, "banned")])
+def test_the_ingest_waits_for_a_client_that_refuses_the_engine(
+    config: Config, look: str, status: int, refusal: str
+) -> None:
+    """The stored password is refused, or the address banned: the journey waits for the client, the refusal said."""
+    client = MagicMock()
+    client.get_completed.return_value = []
+    getattr(client, look).side_effect = TorrentAuthError(provider="qbittorrent", http_status=status, message="no")
+
+    with pytest.raises(RungBlocked) as raised:
+        _kernels(config, client).ingest(_tunnel(), None)
+
+    assert raised.value.reason is BlockReason.CLIENT_UNREACHABLE
+    assert raised.value.details["client_refusal"] == refusal
 
 
 def test_the_ingest_runs_on_the_tunnels_own_torrent(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1616,7 +1634,7 @@ def test_the_kernels_open_over_the_step_boundary_and_close_with_it(
         assert set(kernels) == set(Rung) - {Rung.PLEX}
         assert closed == []
 
-    assert opened == [{"build_torrent_client": True, "stream_events": True}]
+    assert opened == [{"build_torrent_client": True, "torrent_client_awaited": True, "stream_events": True}]
     assert closed == [True]
 
 
@@ -1971,17 +1989,21 @@ def test_a_disk_pulled_out_in_the_middle_of_the_copy_is_waited_for(
     """The copy failed because its disk went: the journey waits for it by its name, and is not a person's to lift."""
     medium = _folder(config, "001-MOVIES", "Inception (2010)")
     _dispatching(monkeypatch, medium)
-    dest = Path("/Volumes/TMScratch-absent/films/Inception (2010)")
+    disk = config.disks[0]
+    dest = disk.path / "films" / "Inception (2010)"
+    monkeypatch.setattr("personalscraper.dispatch.disk_scanner._volume_is_mounted", lambda path: path != disk.path)
     monkeypatch.setattr(
         "personalscraper.dispatch.run.dispatch_one",
-        lambda verified, *args, **kwargs: DispatchResult(source=verified.media_path, destination=dest, action="error"),
+        lambda verified, *args, **kwargs: DispatchResult(
+            source=verified.media_path, destination=dest, disk=disk.id, action="error"
+        ),
     )
 
     with pytest.raises(RungBlocked) as blocked:
         _kernels(config).dispatch(_tunnel(), medium)
 
     assert blocked.value.reason is BlockReason.CONTENT_MISSING
-    assert blocked.value.details == {"path": str(dest), "volume": "/Volumes/TMScratch-absent"}
+    assert blocked.value.details == {"disk": disk.id, "disk_state": "absent", "failed_copies": 1}
 
 
 def test_a_filing_whose_disk_came_back_already_is_queued_again(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1991,7 +2013,9 @@ def test_a_filing_whose_disk_came_back_already_is_queued_again(config: Config, m
 
     medium = _folder(config, "001-MOVIES", "Inception (2010)")
     _dispatching(monkeypatch, medium)
+    monkeypatch.setattr("personalscraper.dispatch.disk_scanner._volume_is_mounted", lambda path: True)
     disk = config.disks[0].path
+    disk.mkdir(parents=True, exist_ok=True)
     dest = disk / "films" / "Inception (2010)"
 
     def failing(verified: object, *args: object, **kwargs: object) -> DispatchResult:

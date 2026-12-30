@@ -26,7 +26,7 @@ import pytest
 import typer
 
 from personalscraper.app.store.store import AppStore
-from personalscraper.cli_helpers import CommandContext, boundary
+from personalscraper.cli_helpers import CommandContext, boundary, per_step_boundary
 from personalscraper.cli_telemetry import cli_telemetry
 from personalscraper.core.event_bus import EventBus
 
@@ -170,6 +170,25 @@ def test_db_read_tier_missing_db_yields_none_conn(tmp_path, monkeypatch):
 
     cmd(_fake_ctx(_fake_config(data_dir=tmp_path / ".data", db_path=tmp_path / "absent.db")))
     assert captured["bundle"].indexer_conn is None
+
+
+def test_the_step_boundary_passes_on_that_the_client_is_awaited(monkeypatch):
+    """The engine starts while qBittorrent is down only if the composition is told not to reach it."""
+    asked = []
+
+    def build(config, settings, **kwargs):
+        asked.append(kwargs)
+        raise RuntimeError("composed")
+
+    monkeypatch.setattr("personalscraper.app.composition.build_app_context", build)
+    for awaited in (True, False):
+        with (
+            pytest.raises(RuntimeError, match="composed"),
+            per_step_boundary(object(), object(), build_torrent_client=True, torrent_client_awaited=awaited),
+        ):
+            pass
+
+    assert [one["torrent_client_awaited"] for one in asked] == [True, False]
 
 
 def test_app_tier_yields_app_context_and_forwards_flags(tmp_path, monkeypatch):

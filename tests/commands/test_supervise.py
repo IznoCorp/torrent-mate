@@ -51,7 +51,7 @@ from personalscraper.app.supervisor.model import (
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
 from personalscraper.app.system import components
 from personalscraper.app.system.events import ServiceState, ServiceStateChanged
-from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.cli import app as cli_app
 from personalscraper.commands import supervise as supervise_command
 from personalscraper.conf.isolation import ENVIRONMENT_MARKER
@@ -139,6 +139,27 @@ def _invoke(cli_runner: CliRunner, config: Config, leases: list[Lease | None], *
 
 class TestEnvironment:
     """The supervisor works in its environment's store, and only on its own data directory."""
+
+    def test_the_supervisor_asks_for_a_client_it_can_wait_for(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Its client down at the start, it runs all the same: what needs none goes on (journeys past their ingest)."""
+        config = _staging(test_config, monkeypatch, "staging")
+        asked: list[dict[str, object]] = []
+
+        def _context(*_: object, **kwargs: object) -> None:
+            asked.append(kwargs)
+            raise RuntimeError("seen")
+
+        with (
+            patch(_PATCH_RESOLVE_PATH, return_value=config.paths.data_dir / "fake.json5"),
+            patch(_PATCH_LOAD_CONFIG, return_value=config),
+            patch("personalscraper.cli.configure_logging"),
+            patch("personalscraper.commands.supervise.build_app_context", side_effect=_context),
+        ):
+            cli_runner.invoke(cli_app, ["supervise"])
+
+        assert [one["torrent_client_awaited"] for one in asked] == [True]
 
     def test_the_supervisor_records_what_it_loaded_at_its_start(
         self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
@@ -1426,7 +1447,7 @@ class TestLiftWatch:
         """The watch the command wires resumes, as the system, a tunnel whose client answers again."""
         from personalscraper.app.supervisor.model import RequestState, TunnelAction
         from personalscraper.app.tunnels.lifts import LiftWatch, SpaceReading
-        from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
+        from personalscraper.app.tunnels.model import BlockReason, Tunnel, TunnelId, TunnelState
 
         class _ClientBack:
             """Probes where the client answers and nothing else is read."""
@@ -1474,7 +1495,7 @@ class TestLiftWatch:
     ) -> None:
         """P25 D-2: a direct add's ingest ``step_error``, its torrent removed: the wired watch closes it."""
         from personalscraper.app.tunnels.lifts import LiftWatch, SpaceReading
-        from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId, TunnelState
+        from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Tunnel, TunnelId, TunnelState
 
         class _TorrentGone:
             """Probes where the client holds none of the torrents asked."""
@@ -1519,20 +1540,21 @@ class TestLiftWatch:
 
         assert seen == {"state": TunnelState.CLOSED, "closure": ClosureReason.TORRENT_REMOVED}
 
-    def test_the_booted_lift_watch_asks_a_tunnel_waiting_on_plex(
-        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize("rung", [Rung.PLEX, Rung.SCRAPE], ids=["on-plex", "on-a-sheet"])
+    def test_the_booted_lift_watch_asks_a_waiting_tunnel(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch, rung: Rung
     ) -> None:
-        """The watch the command wires asks, as the system, the run of a tunnel waiting inside its Plex check."""
+        """The watch the command wires asks, as the system, the run of a tunnel that waits inside its rung."""
         from personalscraper.app.supervisor.model import TunnelAction
         from personalscraper.app.tunnels.lifts import LiftWatch
-        from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId
+        from personalscraper.app.tunnels.model import Tunnel, TunnelId
 
         asks: list[object] = []
 
         def tick_one(supervisor: Supervisor) -> None:
             store = supervisor._store
             tunnel = Tunnel(id=TunnelId("tunnel-1"), created_at=900, updated_at=900, info_hash="a" * 40)
-            tunnel.advance(Rung.PLEX, 900)
+            tunnel.advance(rung, 900)
             tunnel.wait(900)
             store.tunnels.save(tunnel)
             lifts = supervisor._lifts

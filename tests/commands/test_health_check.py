@@ -52,7 +52,7 @@ class TestCheckDaemons:
         proc.stdout = "[]"
         with patch("subprocess.run", return_value=proc):
             out = hc._check_daemons()
-        assert len(out) == 1 and "not registered" in out[0]
+        assert len(out) == 1 and "not known" in out[0]
 
     @pytest.mark.parametrize(
         ("env", "own"),
@@ -84,7 +84,7 @@ class TestCheckDaemons:
         """A pm2 invocation failure is reported, never raised."""
         with patch("subprocess.run", side_effect=OSError("no pm2")):
             out = hc._check_daemons()
-        assert len(out) == 1 and "pm2 jlist failed" in out[0]
+        assert len(out) == 1 and "did not answer" in out[0]
 
 
 class TestCheckRecentErrors:

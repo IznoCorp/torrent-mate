@@ -498,6 +498,20 @@ def test_a_tunnel_refused_at_its_medium_s_lock_waits_on_its_sibling(
     assert (moving.state, moving.reason) == (StageState.NOW, None)
 
 
+def test_a_tunnel_waiting_inside_its_scrape_says_another_holds_its_medium(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """It holds no lock and asks for none: only its own mark says it waits for the sheet of the folder it joins."""
+    acquisitions.add(_acquisition(1, ALICE))
+    stays = [*_passed(Rung.INGEST, Rung.SORT), RungEntry(Rung.SCRAPE, RungState.RUNNING, 120, None)]
+    repository.save(_tunnel("t-joins", rung=Rung.SCRAPE, state=TunnelState.QUEUED, rungs=stays))
+
+    [card] = reads.queue(_actor(ALICE)).arrivals
+
+    identified = _rung(card.ladder, LadderRung.IDENTIFIED)
+    assert (identified.state, identified.reason) == (StageState.WAITING, StageWait.MEDIUM_HELD)
+
+
 @pytest.mark.parametrize(
     ("paused", "state", "expected"),
     [

@@ -146,6 +146,8 @@ def search(
                     skipped=summary.skipped,
                 )
                 console.print("[green]" + t("cli_acquisition.search.complete_label") + "[/green] " + counts)
+                if summary.waiting_tried:
+                    console.print(t("cli_acquisition.search.already_tried", number=summary.waiting_tried))
                 # §5 « résultat chiffré »: persist the run's numbers on its
                 # pipeline_run row (self-owned for cron/CLI; the web runner's row
                 # when spawned by a web-triggered search).

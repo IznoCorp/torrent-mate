@@ -35,7 +35,7 @@ MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "inde
 FIXTURES_DIR = Path(__file__).parent / "migration_fixtures"
 
 # The version the baseline stands at.
-_HEAD_VERSION = 21
+_HEAD_VERSION = 22
 
 # Expected tables of the baseline: the index alone.
 _EXPECTED_TABLES = {
@@ -130,6 +130,7 @@ class TestBaseline:
             "019_baseline.sql",
             "020_unidentified_folder.sql",
             "021_unread_video.sql",
+            "022_track_title.sql",
         ]
 
     def test_all_tables_present(self, tmp_path: Path) -> None:
@@ -239,16 +240,16 @@ class TestApplyMigrationsFailureRollback:
     """A failing migration script triggers IndexerMigrationError and restores DB state.
 
     Test setup:
-    - Apply the real scripts first (via MIGRATIONS_DIR) to reach version 21.
-    - Build a ``mig_dir`` with two scripts: ``022_noop.sql`` (valid) and ``999_bad.sql``
+    - Apply the real scripts first (via MIGRATIONS_DIR) to reach version 22.
+    - Build a ``mig_dir`` with two scripts: ``023_noop.sql`` (valid) and ``999_bad.sql``
       (malformed). Both are processed in a single ``apply_migrations(conn, mig_dir)``
-      call: ``022`` succeeds (version -> 22, ``noop`` table created), then the snapshot
+      call: ``023`` succeeds (version -> 23, ``noop`` table created), then the snapshot
       is taken just before ``999``, ``999`` fails, the DB is restored from that snapshot
       (preserving ``noop``), and ``IndexerMigrationError(999)`` is raised.
     """
 
     def _setup_db_and_mig_dir(self, tmp_path: Path) -> tuple[Path, sqlite3.Connection, Path]:
-        """Create a seeded DB at the head and a mig_dir with 022_noop + 999_bad.
+        """Create a seeded DB at the head and a mig_dir with 023_noop + 999_bad.
 
         Args:
             tmp_path: Pytest-provided temporary directory.
@@ -258,8 +259,8 @@ class TestApplyMigrationsFailureRollback:
         """
         mig_dir = tmp_path / "migrations"
         mig_dir.mkdir()
-        (mig_dir / "022_noop.sql").write_text(
-            "CREATE TABLE noop (id INTEGER PRIMARY KEY);\nPRAGMA user_version = 22;\n",
+        (mig_dir / "023_noop.sql").write_text(
+            "CREATE TABLE noop (id INTEGER PRIMARY KEY);\nPRAGMA user_version = 23;\n",
             encoding="utf-8",
         )
         (mig_dir / "999_bad.sql").write_text("CREATE TABLE foo (BAD SQL;", encoding="utf-8")
@@ -290,7 +291,7 @@ class TestApplyMigrationsFailureRollback:
     def test_db_restored_no_foo_table_after_rollback(self, tmp_path: Path) -> None:
         """After rollback, the ``foo`` table from the malformed migration does not exist.
 
-        The snapshot for version 999 is taken after 022 has been applied (``noop`` exists).
+        The snapshot for version 999 is taken after 023 has been applied (``noop`` exists).
         """
         db_path, conn, mig_dir = self._setup_db_and_mig_dir(tmp_path)
 

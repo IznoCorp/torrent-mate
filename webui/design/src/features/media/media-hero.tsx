@@ -14,6 +14,7 @@ import { heroImage, heroMeta, heroNote, heroText, heroTitle, heroWrap, noInfo, r
 import { chip } from "../../ui/variants";
 import { ratingOf } from "../../lib/byte-size";
 import { owedWords } from "../../lib/owed-words";
+import { marksUnbroken } from "../../lib/unbroken";
 
 /**
  * The wide visual the banner draws: the backdrop, unless its picture failed.
@@ -109,7 +110,7 @@ export function MediaHero({
           <h2 className={heroTitle()} data-part="hero/title">
             {/* A TYPED ADDRESS WHOSE READ FAILED has no title to print: it says the
                 title unread rather than an empty heading (B-508). */}
-            {title ? title.split(" (")[0] : inFlight ? <SkeletonLine width="half" />
+            {title ? marksUnbroken(title.split(" (")[0]) : inFlight ? <SkeletonLine width="half" />
               : failed ? t("screens.media.titleUnread") : null}
           </h2>
           <p className={heroMeta()}>

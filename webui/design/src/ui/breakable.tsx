@@ -1,6 +1,7 @@
 // Text that holds no space to wrap at, given the places it may wrap: a key, a path or an expression
 // breaks between its parts, never inside a word or a number.
 import { Fragment, type ReactElement } from "react";
+import { marksUnbroken } from "../lib/unbroken";
 import { escapeMarkup } from "./markup";
 
 // Where a release name may break: after each separator, never inside a word. A release's words are
@@ -8,7 +9,7 @@ import { escapeMarkup } from "./markup";
 export const RELEASE_SEPARATORS = /(?<=[._-])/;
 
 /**
- * A text as markup, with a break opportunity at every place `at` cuts it.
+ * A title as markup, its marks bound to their words, with a break opportunity at every place `at` cuts it.
  *
  * The text is escaped first, so the separators it is cut at are the ones the page shows.
  *
@@ -17,7 +18,7 @@ export const RELEASE_SEPARATORS = /(?<=[._-])/;
  * @returns The escaped text, its parts separated by `<wbr>`.
  */
 export function breakableMarkup(text: unknown, at: RegExp = RELEASE_SEPARATORS): string {
-  return escapeMarkup(text).split(at).join("<wbr>");
+  return escapeMarkup(marksUnbroken(String(text))).split(at).join("<wbr>");
 }
 
 /**

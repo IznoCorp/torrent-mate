@@ -136,15 +136,15 @@
   },
   "spine": {
     "rescrape": {
-      "help": "Re-scrape une capture précise / reprend les éléments bloqués, à partir du registre de provenance.",
-      "hash_help": "Re-scrape l'élément de cet info-hash de capture.",
-      "path_help": "Re-scrape l'élément de ce dossier de staging.",
-      "stuck_help": "Re-scrape TOUS les éléments en cours bloqués.",
+      "help": "Refait l'identification d'une capture précise / reprend les éléments bloqués, à partir du registre de provenance.",
+      "hash_help": "Refait l'identification de l'élément de cet info-hash de capture.",
+      "path_help": "Refait l'identification de l'élément de ce dossier de staging.",
+      "stuck_help": "Refait l'identification de TOUS les éléments en cours bloqués.",
       "older_than_help": "Horizon de blocage en secondes (avec --stuck).",
-      "dry_run_help": "Prévisualise les cibles sans scraper.",
-      "no_target": "Aucun élément de staging suivi à re-scraper.",
-      "dry_run_would": "re-scraperait {{items}} élément(s) :",
-      "done_label": "Re-scrape terminé :"
+      "dry_run_help": "Prévisualise les cibles sans rien identifier.",
+      "no_target": "Aucun élément de staging suivi à identifier à nouveau.",
+      "dry_run_would": "referait l'identification de {{items}} élément(s) :",
+      "done_label": "Identification refaite :"
     },
     "requeue": {
       "help": "Remet en file selon l'état du parcours : renvoie la ligne ``wanted`` de l'élément à ``pending``.",
@@ -158,7 +158,7 @@
     "requeue_no_provenance": "Aucune ligne de provenance pour la capture {{info_hash}}."
   },
   "scrape_resolve": {
-    "help": "Résout une décision de scrape en attente en récupérant les métadonnées par identifiant de fournisseur.\n\nRécupère les métadonnées d'un film ou d'une série directement auprès de TMDB (films) ou\nTMDB/TVDB (séries) à partir d'un identifiant de fournisseur connu, écrit le NFO et les\nvisuels dans le dossier de staging, et marque la ligne ``scrape_decision`` correspondante\ncomme ``resolved``.\n\nPrend le verrou de scrape PAR ÉLÉMENT de staging\n(:func:`~personalscraper.lock.acquire_scrape_resolve_lock`) pour toute sa durée —\nelle ne prend aucun verrou sur tout le staging. Des éléments de staging distincts se résolvent\nen PARALLÈLE (verrous par élément distincts), le MÊME élément bloque (garde d'idempotence),\net tout écrivain (une demande de la voie du pipeline, une commande à la main qui tient le bail)\nfait renoncer la résolution — le verrou d'élément échoue en mode fermé face à l'écrivain.\nSûre aussi bien en appel humain direct que comme sous-processus.\n\nCodes de sortie :\n    0 — succès (NFO écrit, visuels téléchargés, décision résolue).\n    1 — erreur de scrape (échec de l'API, échec d'écriture du NFO).\n    2 — mauvaise configuration (base absente, fournisseur inconnu, aucune ligne de\n        décision en attente correspondante, fournisseur invalide pour ce type de média).\n    3 — verrou occupé (le même élément se résout déjà, ou un écrivain est actif).\n        Distinct de 1 pour que le runner web de décisions puisse METTRE EN FILE\n        (relancer le lancement) lors d'une course de verrous sans jamais relancer un\n        vrai échec de scrape (directive de l'opérateur du 2026-07-15 : une résolution\n        ne doit jamais renvoyer un 409 pendant qu'une exécution du pipeline écrit).",
+    "help": "Résout une décision d'identification en attente en récupérant les métadonnées par identifiant de fournisseur.\n\nRécupère les métadonnées d'un film ou d'une série directement auprès de TMDB (films) ou\nTMDB/TVDB (séries) à partir d'un identifiant de fournisseur connu, écrit le NFO et les\nvisuels dans le dossier de staging, et marque la ligne ``scrape_decision`` correspondante\ncomme ``resolved``.\n\nPrend le verrou d'identification PAR ÉLÉMENT de staging\n(:func:`~personalscraper.lock.acquire_scrape_resolve_lock`) pour toute sa durée —\nelle ne prend aucun verrou sur tout le staging. Des éléments de staging distincts se résolvent\nen PARALLÈLE (verrous par élément distincts), le MÊME élément bloque (garde d'idempotence),\net tout écrivain (une demande de la voie du pipeline, une commande à la main qui tient le bail)\nfait renoncer la résolution — le verrou d'élément échoue en mode fermé face à l'écrivain.\nSûre aussi bien en appel humain direct que comme sous-processus.\n\nCodes de sortie :\n    0 — succès (NFO écrit, visuels téléchargés, décision résolue).\n    1 — erreur d'identification (échec de l'API, échec d'écriture du NFO).\n    2 — mauvaise configuration (base absente, fournisseur inconnu, aucune ligne de\n        décision en attente correspondante, fournisseur invalide pour ce type de média).\n    3 — verrou occupé (le même élément se résout déjà, ou un écrivain est actif).\n        Distinct de 1 pour que le runner web de décisions puisse METTRE EN FILE\n        (relancer le lancement) lors d'une course de verrous sans jamais relancer un\n        vrai échec d'identification (directive de l'opérateur du 2026-07-15 : une résolution\n        ne doit jamais renvoyer un 409 pendant qu'une exécution du pipeline écrit).",
     "staging_help": "Chemin du répertoire de staging de l'élément média.",
     "provider_help": "Fournisseur de métadonnées : « tmdb » ou « tvdb ».",
     "id_help": "Identifiant numérique attribué par le fournisseur.",
@@ -171,9 +171,9 @@
     "movie_provider": "Les films exigent le fournisseur « tmdb », reçu « {{provider}} ».",
     "lock_busy": "Verrou occupé (exécution du pipeline ou résolution du même élément en cours). Sortie.",
     "no_longer_pending": "La décision {{decision_id}} n'est plus « pending » (désormais « {{now_status}} »). Abandon.",
-    "resolving": "Résolution du scrape de « {{name}} » via {{provider}}:{{provider_id}}...",
-    "scrape_failed": "Échec du scrape de « {{name}} » : {{detail}}",
-    "no_nfo": "Aucun NFO sur le disque après le scrape de « {{name}} » — la décision {{decision_id}} n'est pas marquée résolue (elle reste en attente).",
+    "resolving": "Identification de « {{name}} » via {{provider}}:{{provider_id}}...",
+    "scrape_failed": "Échec de l'identification de « {{name}} » : {{detail}}",
+    "no_nfo": "Aucun NFO sur le disque après l'identification de « {{name}} » — la décision {{decision_id}} n'est pas marquée résolue (elle reste en attente).",
     "mark_failed": "NFO écrit mais échec du marquage de résolution pour la décision {{decision_id}} : {{error}}",
     "mark_lost": "NFO écrit mais la décision {{decision_id}} n'était plus en attente — non marquée résolue.",
     "resolved": "Décision {{decision_id}} résolue avec succès via {{provider}}:{{provider_id}}."
@@ -189,6 +189,7 @@
     "no_context": "AcquireContext indisponible.",
     "no_store": "Aucun magasin d'acquisition — impossible de lancer la recherche.",
     "complete_label": "Recherche terminée :",
+    "already_tried": "{{number}} recherche(s) n'ont trouvé que des releases déjà essayées : elles ne sont pas reprises automatiquement.",
     "complete_counts": "{{available}} disponible(s), {{waiting}} en attente, {{unverified}} non vérifié(s), {{abandoned}} abandonné(s), {{absorbed}} absorbé(s) par une saison, {{skipped}} ignoré(s).",
     "reconcile_label": "Réconciliation :",
     "reconcile_closed": "{{closed}} clos (déjà en médiathèque).",
@@ -257,6 +258,7 @@
     "circuit_open": "Circuit du tracker ouvert — élément ignoré.",
     "attempt_search": "Recherche",
     "attempt_retry": "Nouvel essai (titre d'origine)",
+    "attempt_retry_dated": "Nouvel essai (titre avec son année)",
     "attempt_retry_glued": "Nouvel essai (apostrophe retirée)",
     "attempt_line": "{{label}} : {{results}} résultat(s) ({{queried}} interrogé(s), {{errored}} en erreur)",
     "no_match": "Aucun résultat ne correspond à l'élément wanted (titre/épisode/année).",
@@ -264,11 +266,12 @@
     "refused_line": "Refusées : {{causes}}",
     "all_filtered": "Tout a été filtré.",
     "no_seeders": "Aucun candidat n'atteint le seuil minimal de seeders.",
+    "already_tried": "Chaque candidat a déjà été essayé : aucun n'est repris automatiquement.",
     "undersized": "Aucune prise seule : trop légère pour la durée du film à la qualité annoncée. À choisir à la main.",
     "length_unread": "Une release est petite, et TMDB n'a pas répondu : rien n'est pris sans connaître la durée du film.",
     "film_unread": "Le titre de la release est plus long que celui du film, et TMDB n'a pas répondu : rien n'est pris sans savoir si c'est un autre film.",
-    "no_year": "Aucune prise seule : aucun nom ne dit l'année, et un autre film porte ce titre. À choisir à la main.",
-    "namesake_unread": "Aucun nom ne dit l'année, et TMDB n'a pas répondu : rien n'est pris sans savoir si un autre film porte ce titre.",
+    "no_year": "Aucune prise seule : aucun nom ne dit l'année, et un autre film ou une autre série porte ce titre. À choisir à la main.",
+    "namesake_unread": "Aucun nom ne dit l'année, et le catalogue n'a pas répondu : rien n'est pris sans savoir si un autre film ou une autre série porte ce titre.",
     "top_label": "Meilleur :",
     "top_line": "[{{provider}}] {{title}} ({{seeders}} seeders, {{resolution}})"
   },

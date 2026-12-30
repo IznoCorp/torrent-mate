@@ -9,8 +9,10 @@
     ],
     "runtime": null,
     "overview": "Dans un monde futur dévasté et toxique, des milliers de survivants habitent un gigantesque silo souterrain. Après la transgression d'une règle d'or par leur shérif et la mort mystérieuse de plusieurs résidents, Juliette, une mécanicienne, perce peu à peu les terribles secrets du Silo.",
-    "director": null,
-    "creator": "Graham Yost",
+    "directors": [],
+    "creators": [
+      "Graham Yost"
+    ],
     "cast": [
       {
         "name": "Rebecca Ferguson",
@@ -303,8 +305,10 @@
     ],
     "runtime": null,
     "overview": "Dans un monde futur dévasté et toxique, des milliers de survivants habitent un gigantesque silo souterrain. Après la transgression d'une règle d'or par leur shérif et la mort mystérieuse de plusieurs résidents, Juliette, une mécanicienne, perce peu à peu les terribles secrets du Silo.",
-    "director": null,
-    "creator": "Graham Yost",
+    "directors": [],
+    "creators": [
+      "Graham Yost"
+    ],
     "cast": [
       {
         "name": "Rebecca Ferguson",
@@ -542,8 +546,10 @@
     ],
     "runtime": null,
     "overview": "Alice Black, agent du FBI, est à la poursuite d'une mystérieuse tueuse en série, d'un esprit calculateur. Chacune suit son propre chemin vers la justice, et à mesure que leurs vies commencent à s'entremêler, la frontière entre le bien et le mal s'estompe peu à peu.",
-    "director": null,
-    "creator": "Elizabeth Meriwether",
+    "directors": [],
+    "creators": [
+      "Elizabeth Meriwether"
+    ],
     "cast": [
       {
         "name": "Emmy Rossum",
@@ -642,8 +648,10 @@
     ],
     "runtime": null,
     "overview": "Alice Black, agent du FBI, est à la poursuite d'une mystérieuse tueuse en série, d'un esprit calculateur. Chacune suit son propre chemin vers la justice, et à mesure que leurs vies commencent à s'entremêler, la frontière entre le bien et le mal s'estompe peu à peu.",
-    "director": null,
-    "creator": "Elizabeth Meriwether",
+    "directors": [],
+    "creators": [
+      "Elizabeth Meriwether"
+    ],
     "cast": [
       {
         "name": "Emmy Rossum",
@@ -744,8 +752,10 @@
     ],
     "runtime": 101,
     "overview": "Quand une cheville ouvrière menace la ville de New York, un groupe de guerriers tortues mutés doit sortir de l'ombre pour protéger leur maison.",
-    "director": "Jonathan Liebesman",
-    "creator": null,
+    "directors": [
+      "Jonathan Liebesman"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Pete Ploszek",
@@ -792,8 +802,10 @@
     ],
     "runtime": 99,
     "overview": "Alors qu'elle sent sa dernière heure venir, la violoncelliste Marjorie achète les services d'une société permettant de recréer, via des hologrammes, les souvenirs passés...",
-    "director": "Michael Almereyda",
-    "creator": null,
+    "directors": [
+      "Michael Almereyda"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Geena Davis",
@@ -839,8 +851,12 @@
     ],
     "runtime": null,
     "overview": "Agent de la CIA, Stan Smith est aussi l'époux comblé de la douce Francine et le fier papa de Hayley et Steve. Le tableau est idyllique. Le problème c'est que Stan a une légère tendance à verser dans la paranoïa. Prêt à tout pour défendre son Amérique chérie et ses valeurs conservatrices, il n'hésiterait pas à tirer sur son grille-pain si celui-ci était suspecté de trahison... Rajoutez à cela la présence dans la maison des Smith de Roger, l'alien sarcastique, et de Klaus, le poisson rouge d'origine germanique, et vous aurez le portrait haut en couleurs de ce père américain si parfait !",
-    "director": null,
-    "creator": "Matt Weitzman, Seth MacFarlane, Mike Barker",
+    "directors": [],
+    "creators": [
+      "Matt Weitzman",
+      "Mike Barker",
+      "Seth MacFarlane"
+    ],
     "cast": [
       {
         "name": "Seth MacFarlane",
@@ -3061,8 +3077,8 @@
     ],
     "runtime": 22,
     "overview": "Grand reporter, Tintin, accompagné de son fidèle ami à quatre pattes Milou, enquête sur divers événements de par le monde. Ses reportages lui vaudront de rencontrer de fidèles amis : le colérique Capitaine Haddock, le talentueux (mais sourd) professeur Tournesol et les maladroits détectives Dupont et Dupond, qui l'accompagneront ensuite dans ses aventures...",
-    "director": null,
-    "creator": null,
+    "directors": [],
+    "creators": [],
     "cast": [
       {
         "name": "Thierry Wermuth",
@@ -3344,8 +3360,10 @@
     ],
     "runtime": 123,
     "overview": "Hanté par son passé après une vie de crimes et de violence, Robin des Bois est laissé pour mort à l’issue d’un combat qu’il pensait être le dernier. Recueilli par une femme mystérieuse, il se voit offrir une ultime chance de rédemption…",
-    "director": "Michael Sarnoski",
-    "creator": null,
+    "directors": [
+      "Michael Sarnoski"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Hugh Jackman",
@@ -3393,8 +3411,10 @@
     ],
     "runtime": null,
     "overview": "Bienvenue à Gotham City, où les criminels sévissent et les honnêtes citoyens vivent dans la peur. Forgé dans le feu de la tragédie, le riche mondain Bruce Wayne devient quelque chose d'à la fois plus et moins humain-BATMAN. Sa croisade solitaire pour la justice attire des alliés inattendus au sein de la police et de la mairie de Gotham, mais ses actions ont des conséquences imprévues.",
-    "director": null,
-    "creator": "Bruce Timm",
+    "directors": [],
+    "creators": [
+      "Bruce Timm"
+    ],
     "cast": [
       {
         "name": "Hamish Linklater",
@@ -3552,8 +3572,10 @@
     ],
     "runtime": null,
     "overview": "Bienvenue à Gotham City, où les criminels sévissent et les honnêtes citoyens vivent dans la peur. Forgé dans le feu de la tragédie, le riche mondain Bruce Wayne devient quelque chose d'à la fois plus et moins humain-BATMAN. Sa croisade solitaire pour la justice attire des alliés inattendus au sein de la police et de la mairie de Gotham, mais ses actions ont des conséquences imprévues.",
-    "director": null,
-    "creator": "Bruce Timm",
+    "directors": [],
+    "creators": [
+      "Bruce Timm"
+    ],
     "cast": [
       {
         "name": "Hamish Linklater",
@@ -3709,8 +3731,10 @@
     ],
     "runtime": null,
     "overview": "Le 21 décembre 1988, le vol Pan Am 103 explose au-dessus de la petite ville écossaise de Lockerbie, faisant 270 morts. S'ensuit la plus vaste enquête criminelle de l'histoire de la police écossaise, sur l'attentat terroriste le plus meurtrier jamais commis sur le sol britannique. À travers les témoignages de ceux qui l'ont vécu, voici l'histoire vraie de la collaboration entre la police écossaise et les forces de l'ordre américaines, et du combat des familles pour obtenir justice.",
-    "director": null,
-    "creator": "Jonathan Lee",
+    "directors": [],
+    "creators": [
+      "Jonathan Lee"
+    ],
     "cast": [
       {
         "name": "Connor Swindells",
@@ -3804,8 +3828,10 @@
     ],
     "runtime": 96,
     "overview": "L'humoriste Mo Gilligan s'alimente de poulet frit pendant 28 jours en parcourant le Royaume-Uni et les États-Unis pour révéler l'impact de cet engouement et de son industrie.",
-    "director": "Liana Stewart",
-    "creator": null,
+    "directors": [
+      "Liana Stewart"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Mo Gilligan",
@@ -3851,8 +3877,10 @@
     ],
     "runtime": 107,
     "overview": "Automne 2008. Expert en gestion de risque dans une banque d'investissement de Wall Street, Eric Dale est brutalement congédié, à l'instar de 80% des employés de son service. Avant de quitter l'immeuble, il remet à son protégé, le jeune Peter Sullivan, une clé USB contenant le dossier sur lequel il travaillait ce matin-là. Le soir venu, Peter examine ledit dossier et, à la suite de différents calculs, en déduit que la firme détient une quantité inquiétante de produits financiers toxiques, liés à la spéculation sur le marché immobilier. Peter fait alors venir d'urgence son superviseur, le fantasque Will Emerson. En voyant les conclusions obtenues par son jeune employé, le cadre s'empresse de contacter son directeur, Sam Rogers, qui a passé la soirée chez le vétérinaire auprès de son chien mourant. Ébranlé à son tour par les découvertes de Peter, Sam convoque une réunion exceptionnelle des cadres supérieurs de la firme.",
-    "director": "J.C. Chandor",
-    "creator": null,
+    "directors": [
+      "J.C. Chandor"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Kevin Spacey",
@@ -3914,8 +3942,11 @@
     ],
     "runtime": null,
     "overview": "Suivez le commandant en chef et son équipe excentrique alors qu'ils s'attaquent à des crises dont Rick Sanchez ne se soucierait jamais : de la diplomatie interdimensionnelle aux enquêtes sur le paranormal en passant par les phénomènes inexpliqués.",
-    "director": null,
-    "creator": "Dan Harmon, James Siciliano",
+    "directors": [],
+    "creators": [
+      "Dan Harmon",
+      "James Siciliano"
+    ],
     "cast": [
       {
         "name": "Keith David",
@@ -4022,8 +4053,11 @@
     ],
     "runtime": null,
     "overview": "Suivez le commandant en chef et son équipe excentrique alors qu'ils s'attaquent à des crises dont Rick Sanchez ne se soucierait jamais : de la diplomatie interdimensionnelle aux enquêtes sur le paranormal en passant par les phénomènes inexpliqués.",
-    "director": null,
-    "creator": "Dan Harmon, James Siciliano",
+    "directors": [],
+    "creators": [
+      "Dan Harmon",
+      "James Siciliano"
+    ],
     "cast": [
       {
         "name": "Keith David",
@@ -4131,8 +4165,10 @@
     ],
     "runtime": 72,
     "overview": "Alors même que Superman vient de sauver les habitants de Metropolis d'une menace plus dangereuse que jamais (Il doit contrer Lobo et Parasite qui s'en prennent à Metropolis), Superman garde un secret qui pourrait retourner la ville, et le monde entier, contre lui... A l'aube d'une nouvelle ère de super-héros, \"La ville de demain\" est sur le point de voir le jour.",
-    "director": "Chris Palmer",
-    "creator": null,
+    "directors": [
+      "Chris Palmer"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Darren Criss",
@@ -4179,8 +4215,10 @@
     ],
     "runtime": 122,
     "overview": "Au XXVIème siècle, lorsqu’Alita se réveille sans aucun souvenir de qui elle est, dans un futur qu’elle ne reconnaît pas, elle est accueillie par Ido, un médecin qui comprend que derrière ce corps de cyborg abandonné, se cache une jeune femme au passé extraordinaire. Ce n’est que lorsque les forces dangereuses et corrompues qui gèrent la ville d’Iron City se lancent à sa poursuite qu’Alita découvre la clé de son passé, elle a des capacités de combat uniques, que ceux qui détiennent le pouvoir veulent absolument maîtriser. Si elle réussit à leur échapper, elle pourrait sauver ses amis, sa famille, et le monde qu’elle a appris à aimer.",
-    "director": "Robert Rodriguez",
-    "creator": null,
+    "directors": [
+      "Robert Rodriguez"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Rosa Salazar",
@@ -4228,8 +4266,10 @@
     ],
     "runtime": 109,
     "overview": "Trois sont déjà morts. Qui sera le quatrième ? Un adolescent extraordinaire, John Smith, fuit devant des ennemis prêts à tout pour le détruire. Changeant perpétuellement d’identité, ne restant jamais longtemps dans la même ville, il est accompagné par Henri, qui veille sur lui. Partout où il va, John est le nouveau venu, celui qui n’a aucun passé. Dans la petite ville de l’Ohio où il s’est installé, il va vivre des événements inattendus qui vont changer sa vie. De son premier amour à la découverte de ses incroyables aptitudes, il va aussi se lier à des personnes qui partagent son fascinant destin…",
-    "director": "D.J. Caruso",
-    "creator": null,
+    "directors": [
+      "D.J. Caruso"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Alex Pettyfer",
@@ -4276,8 +4316,10 @@
     ],
     "runtime": 181,
     "overview": "Après leur défaite face au Titan Thanos qui dans le film précédent s'est approprié toutes les pierres du Gant de l'infini, les Avengers et les Gardiens de la Galaxie ayant survécu à son claquement de doigts qui a pulvérisé « la moitié de toute forme de vie dans l'Univers », Captain America, Thor, Bruce Banner, Natasha Romanoff, War Machine, Tony Stark, Nébula et Rocket, vont essayer de trouver une solution pour ramener leurs coéquipiers disparus et vaincre Thanos en se faisant aider par Ronin alias Clint Barton, Captain Marvel et Ant-Man.",
-    "director": "Joe Russo",
-    "creator": null,
+    "directors": [
+      "Joe Russo"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Robert Downey Jr.",
@@ -4324,8 +4366,10 @@
     ],
     "runtime": 112,
     "overview": "Le scientifique Bruce Banner cherche désespérément un antidote aux radiations gamma qui ont créé Hulk. Il vit dans l'ombre, toujours amoureux de la belle Betty Ross et parcourt la planète à la recherche d'un remède. La force destructrice de Hulk attire le Général Thunderbolt Ross et son bras droit Blonsky qui rêvent de l'utiliser à des fins militaires. Ils tentent de développer un sérum pour créer des soldats surpuissants. De retour aux États-Unis, Bruce Banner se découvre un nouvel ennemi. Après avoir essayé le sérum expérimental, Blonsky est devenu L'Abomination, un monstre incontrôlable dont la force pure est même supérieure à celle de Hulk. Devenu fou, il s'est transformé en plein cœur de New York. Pour sauver la ville de la destruction totale, Bruce Banner va devoir faire appel au monstre qui sommeille en lui...",
-    "director": "Louis Leterrier",
-    "creator": null,
+    "directors": [
+      "Louis Leterrier"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Edward Norton",
@@ -4372,8 +4416,10 @@
     ],
     "runtime": 143,
     "overview": "Un petit garçon découvre qu’il possède des pouvoirs surnaturels et qu’il n’est pas né sur Terre. Plus tard, il s’engage dans un périple afin de comprendre d’où il vient et pourquoi il a été envoyé sur notre planète. Mais il devra devenir un héros s’il veut sauver le monde de la destruction totale et incarner l’espoir pour toute l’humanité.",
-    "director": "Zack Snyder",
-    "creator": null,
+    "directors": [
+      "Zack Snyder"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Henry Cavill",
@@ -4420,8 +4466,10 @@
     ],
     "runtime": 113,
     "overview": "Lors d'une périlleuse mission spatiale, Jean est frappée par une force qui la change en l'un des mutants les plus puissants qui soient. En lutte contre elle-même, Jean Grey déchaîne ses pouvoirs, incapable de les comprendre ou de les maîtriser. Devenue incontrôlable et dangereuse pour ses proches, elle défait peu à peu les liens qui unissent les X-Men. Voici le point d'orgue de vingt années d'histoire des X-Men, et l'ultime confrontation entre la famille de mutants que nous avons appris à aimer et son pire ennemi : l'une des leurs.",
-    "director": "Simon Kinberg",
-    "creator": null,
+    "directors": [
+      "Simon Kinberg"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Sophie Turner",
@@ -4468,8 +4516,10 @@
     ],
     "runtime": 111,
     "overview": "Lorsque de mystérieux vaisseaux venus du fond de l’espace surgissent un peu partout sur Terre, une équipe d’experts est rassemblée sous la direction de la linguiste Louise Banks afin de tenter de comprendre leurs intentions.  Face à l’énigme que constituent leur présence et leurs messages mystérieux, les réactions dans le monde sont extrêmes et l’humanité se retrouve bientôt au bord d’une guerre absolue. Louise Banks et son équipe n’ont que très peu de temps pour trouver des réponses. Pour les obtenir, la jeune femme va prendre un risque qui pourrait non seulement lui coûter la vie, mais détruire le genre humain…",
-    "director": "Denis Villeneuve",
-    "creator": null,
+    "directors": [
+      "Denis Villeneuve"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Amy Adams",
@@ -4516,8 +4566,10 @@
     ],
     "runtime": 124,
     "overview": "Tout va pour le mieux : Scott a écrit un livre à succès tandis que Hope défend avec le plus grand dévouement des causes humanitaires. Leur famille - Janet van Dyne et Hank Pym (les parents de Hope) et Cassie, la fille de Scott - font enfin partie de leur quotidien. Cassie partage la passion de sa nouvelle famille pour la science et la technologie, notamment en ce qui concerne le domaine quantique. Mais sa curiosité les entraîne tous dans une odyssée imprévue et sans retour dans le vaste monde subatomique, un endroit mystérieux où ils rencontrent d’étranges nouvelles créatures, une société en crise et un impitoyable maître du temps dont l’ombre menaçante commence tout juste à s’étendre. Scott et Cassie sont soudainement happés dans une direction tandis que Hope, Janet et Hank se retrouvent propulsés dans une autre. Tous se perdent dans un monde en guerre, sans savoir comment ils pourront en sortir ni même s'ils retrouveront un jour le chemin de leur foyer...",
-    "director": "Peyton Reed",
-    "creator": null,
+    "directors": [
+      "Peyton Reed"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Paul Rudd",
@@ -4565,8 +4617,11 @@
     ],
     "runtime": 22,
     "overview": "La série raconte l'histoire de la famille Venture composée des frères adolescents Hank et Dean Venture, de leur père, le scientifique Docteur Thaddeus « Rusty » Venture, et, au début de la série, de l'agent secret Brock Samson. Celle-ci affronte sa némésis auto-proclamée, le Monarch, un papillon super-vilain.",
-    "director": null,
-    "creator": "Doc Hammer, Christopher McCulloch",
+    "directors": [],
+    "creators": [
+      "Christopher McCulloch",
+      "Doc Hammer"
+    ],
     "cast": [
       {
         "name": "Doc Hammer",
@@ -5068,8 +5123,10 @@
     ],
     "runtime": 90,
     "overview": "Lorsqu'un chef de la mafia vieillisant est éliminé, Charlie Swift (Pierce Brosnan), son ami fidèle et tueur à gages à sa solde, prendra tous les moyens imaginables afin de venger sa mort.",
-    "director": "Phillip Noyce",
-    "creator": null,
+    "directors": [
+      "Phillip Noyce"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Pierce Brosnan",
@@ -5116,8 +5173,11 @@
     ],
     "runtime": 22,
     "overview": "Marvin Flute, qui pourrait être le plus grand détective de tous les temps, a un mystère qu'il ne peut toujours pas percer : sa famille, il suivra toutes les pistes qu'il a pour se racheter avec l'ex-femme qu'il n'a jamais cessé d'aimer.",
-    "director": null,
-    "creator": "Matthew Schlissel, Catlan McClelland",
+    "directors": [],
+    "creators": [
+      "Catlan McClelland",
+      "Matthew Schlissel"
+    ],
     "cast": [
       {
         "name": "Jon Hamm",
@@ -5325,8 +5385,10 @@
     ],
     "runtime": 135,
     "overview": "Embarquez à bord du Faucon Millenium et partez à l’aventure en compagnie du plus célèbre vaurien de la galaxie. Au cours de périlleuses aventures dans les bas-fonds d’un monde criminel, Han Solo va faire la connaissance de son imposant futur copilote Chewbacca et croiser la route du charmant escroc Lando Calrissian… Ce voyage initiatique révèlera la personnalité d’un des héros les plus marquants de la saga Star Wars.",
-    "director": "Ron Howard",
-    "creator": null,
+    "directors": [
+      "Ron Howard"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Alden Ehrenreich",
@@ -5373,8 +5435,13 @@
     ],
     "runtime": null,
     "overview": "Une tueuse à gages retraitée retrouve son fils avec qui elle avait perdu contact, mais son passé dangereux les rattrape, les obligeant à fuir ensemble tout en découvrant une sombre conspiration qui menace leur relation.",
-    "director": "Sarah O'Gorman",
-    "creator": "Jack Williams, Harry Williams",
+    "directors": [
+      "Sarah O'Gorman"
+    ],
+    "creators": [
+      "Harry Williams",
+      "Jack Williams"
+    ],
     "cast": [
       {
         "name": "Keeley Hawes",
@@ -5463,8 +5530,10 @@
     ],
     "runtime": 124,
     "overview": "Cinq adolescents ordinaires doivent devenir extraordinaires quand ils apprennent que leur petite ville de Angel Grove, et le monde,  est sur le point d'être détruite par des extraterrestres. Choisis par le destin, ils découvrent rapidement qu'ils sont les seuls à pouvoir sauver la planète. Mais, pour ce faire, ils devront surmonter leurs problèmes personnels et, avant qu'il ne soit trop tard, s'allier afin de devenir les Power Rangers.",
-    "director": "Dean Israelite",
-    "creator": null,
+    "directors": [
+      "Dean Israelite"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Dacre Montgomery",
@@ -5511,8 +5580,11 @@
     ],
     "runtime": null,
     "overview": "Dans cette comédie d'animation pour adultes, Elvis troque ses habits de scène pour un réacteur dorsal et rejoint un programme d'espionnage secret pour combattre les forces du mal.",
-    "director": null,
-    "creator": "Priscilla Presley, John Eddie",
+    "directors": [],
+    "creators": [
+      "John Eddie",
+      "Priscilla Presley"
+    ],
     "cast": [
       {
         "name": "Matthew McConaughey",
@@ -5622,8 +5694,11 @@
     ],
     "runtime": 25,
     "overview": "Une série consacrée à l'emblématique super-vilain Marvel doté d’une intelligence supérieure et d’une cruauté sans bornes...",
-    "director": null,
-    "creator": "Patton Oswalt, Jordan Blum",
+    "directors": [],
+    "creators": [
+      "Jordan Blum",
+      "Patton Oswalt"
+    ],
     "cast": [
       {
         "name": "Patton Oswalt",
@@ -5730,8 +5805,10 @@
     ],
     "runtime": 89,
     "overview": "Jeunes mariés, Alex et Nancy trouvent enfin la maison de leur rêve : un superbe duplex en plein cœur de Brooklyn. Certes, il va falloir casser la tirelire mais comment résister à ce petit bijou, la seule chose qui manquait à leur bonheur. Ils achètent donc cette maison, la restaurent avec soin et l'aménagent avec goût. Mais ce nouveau nid d'amour abrite, au deuxième étage, une locataire qui fait partie des meubles : l'indélogeable madame Connelly. Son âge avancé et son apparente mauvaise santé laissent espérer à Alex et Nancy que la présence gênante de cette vieille dame ne durera qu'un temps. Hélas pour eux, madame Connelly est moins accommodante et fragile qu'escompté et ses continuelles exigences finissent par leur pourrir la vie. Alex et Nancy décident alors de réagir...",
-    "director": "Danny DeVito",
-    "creator": null,
+    "directors": [
+      "Danny DeVito"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Ben Stiller",
@@ -5776,8 +5853,10 @@
     ],
     "runtime": 92,
     "overview": "Alors qu'ils tentent de sauver leur orphelinat, les Trois Stooges se trouvent mêlés à une affaire d'homicide. Afin de se sortir de ce guêpier, les trois lurons sont contraints de participer à un jeu télévisé... L'adaptation du célèbre trio de comiques.",
-    "director": "Peter Farrelly",
-    "creator": null,
+    "directors": [
+      "Peter Farrelly"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Sean Hayes",
@@ -5822,8 +5901,10 @@
     ],
     "runtime": 110,
     "overview": "1931 à New York, Angelo Provolone dit « Snaps », gangster de profession, jure à son père mourant de redevenir honnête. Il s'y emploie. C'était sans compter sur le lieutenant Toomey qui le surveille, son ancien comptable qui l'escroque et sur sa fille, Lisa, amoureuse du même comptable.  Adaptation cinématographique de la pièce de théâtre Oscar (1958) de Claude Magnier, déjà adaptée au cinéma par Édouard Molinaro, Oscar (1967) avec Louis de Funès.",
-    "director": "John Landis",
-    "creator": null,
+    "directors": [
+      "John Landis"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Sylvester Stallone",
@@ -5870,8 +5951,10 @@
     ],
     "runtime": 95,
     "overview": "En 2075, les colonies humaines installées dans l'espace sont constamment attaquées par des extraterrestres. Une agence secrète du gouvernement travaille sans relâche à la construction d'une arme au pouvoir de destruction inégalé pour se débarrasser de ces hostiles aliens. À la tête de ce projet se trouve l'éminent scientifique Spencer Olham. Un matin, Spencer se rend à l'agence. Mais on lui refuse l'accès à son laboratoire et le dirigeant Hathaway lui annonce qu'il est arrêté pour haute trahison. Spencer se retrouve emprisonné avant même d'avoir eu le temps de réagir. Il est soupçonné d'être un extraterrestre imposteur qui a pris l'apparence physique d'un être humain. Spencer nie en bloc. Profitant d'un relâchement de la sécurité, il parvient à s'enfuir et se retrouve en cavale. Il ne peut faire confiance à personne.",
-    "director": "Gary Fleder",
-    "creator": null,
+    "directors": [
+      "Gary Fleder"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Gary Sinise",
@@ -5920,8 +6003,10 @@
     ],
     "runtime": 77,
     "overview": "Hal Jordan rejoint la prestigieuse corporation des Green Lantern, créée il y a bien longtemps par des gardiens immortels. Au service d’une cause interplanétaire, il doit désormais assurer la sauvegarde de l’ordre, et plus généralement de la paix. Sinestro est disposé à prendre la jeune recrue sous son aile. Contrairement à la plupart des gnomes, il apprécie la compagnie des humains, dont il admire l’esprit et le mépris naturel envers l’autorité. Les voici donc partis à la poursuite de l’assassin d’Abin Sur, l’ancien détenteur de l’anneau et véritable sommité chez les Green Lantern...",
-    "director": "Lauren Montgomery",
-    "creator": null,
+    "directors": [
+      "Lauren Montgomery"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Christopher Meloni",
@@ -5968,8 +6053,10 @@
     ],
     "runtime": 87,
     "overview": "Le tireur d’élite des Marines John Stewart, récemment libéré de ses fonctions, se trouve à un carrefour de sa vie, un carrefour qui se complique lorsqu’il reçoit un anneau extraterrestre qui lui confère les pouvoirs du Green Lantern de la Terre. Malheureusement, l’anneau n’est pas accompagné d’instructions – mais il est accompagné d’un bagage, comme une horde de tueurs interplanétaires déterminés à éliminer tous les Green Lantern de l’univers. Maintenant, avec l’aide de Green Arrow, Adam Strange et Hawkgirl, ce soldat réticent doit voyager au cœur d’une guerre galactique Rann/Thanagar et réussir là où tous les autres Green Lanterns ont échoué.",
-    "director": "Jeff Wamester",
-    "creator": null,
+    "directors": [
+      "Jeff Wamester"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Aldis Hodge",
@@ -6014,8 +6101,10 @@
     ],
     "runtime": 112,
     "overview": "Thomas Jefferson Johnson est un petit escroc qui devient vite un grand politicien, par des méthodes un peu douteuses. Il obtient donc un siège au congrès américain. C'est alors qu'il va dénoncer une intrigue politique et se faire énormément d'argent sans avoir besoin d'user de ses dons d'escrocs et uniquement grâce à son pouvoir nouvellement acquis !",
-    "director": "Jonathan Lynn",
-    "creator": null,
+    "directors": [
+      "Jonathan Lynn"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Eddie Murphy",
@@ -6061,8 +6150,10 @@
     ],
     "runtime": 95,
     "overview": "Dick Harper, cadre supérieur de l'industrie spatiale est brutalement licencié. Les allocations chomage lui sont bientot supprimées, et malgré une restriction de leur train de vie, Dick et sa femme Jane, se retrouvent vite sans ressources. Victimes d'un hold-up, après avoir emprunté dans une agence de crédit, ils décident de se lancer dans l'action illégale. Ils remportent bientôt de nombreux succès et vont jusqu'à dépouiller Charlie, l'ancien patron de Dick.",
-    "director": "Ted Kotcheff",
-    "creator": null,
+    "directors": [
+      "Ted Kotcheff"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "George Segal",
@@ -6107,8 +6198,10 @@
     ],
     "runtime": 105,
     "overview": "Anne profite enfin de sa liberté après le départ de ses enfants. Mais tout bascule quand sa fille Louise revient vivre chez elle après un échec professionnel et sentimental. Et comme une surprise n’arrive jamais seule, son fils Théo lui annonce qu’elle va devenir grand-mère ! Entre chocs générationnels, rêves en mutation et nouveaux élans amoureux … Anne comprend que la vie ne suit jamais tout à fait le plan prévu, et qu’à tout âge, on continue toujours d’apprendre à grandir.",
-    "director": "Lisa Azuelos",
-    "creator": null,
+    "directors": [
+      "Lisa Azuelos"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Sophie Marceau",
@@ -6154,8 +6247,10 @@
     ],
     "runtime": 94,
     "overview": "Brian, vraiment peu doué pour le basket, est porté sur la magie. C'est grâce à elle qu'il obtient tous les talents de son idole sportive, Kevin Durant. Brian devient bientôt l'idole de son lycée tandis que Kevin, dépossédé de tous ses talents, connaît de sérieuses difficultés professionnelles. Le jeune homme commence alors à comprendre qu'il doit développer ses propres dons pour le basket afin que son sportif préféré puisse retrouver sa gloire déchue...",
-    "director": "John Whitesell",
-    "creator": null,
+    "directors": [
+      "John Whitesell"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Kevin Durant",
@@ -6200,8 +6295,10 @@
     ],
     "runtime": 106,
     "overview": "Phil Loder est prof adjoint d'économie à Harvard. Son seul rêve est de posséder une maison mais cela semble hors de portée pour ce dernier. Une veuve solitaire offre à Phil son immense domaine pour quelques centimes mais Phil comprend rapidement que l'affaire est trop belle pour être vraie...",
-    "director": "Paul Dektor",
-    "creator": null,
+    "directors": [
+      "Paul Dektor"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Peter Dinklage",
@@ -6246,8 +6343,10 @@
     ],
     "runtime": 92,
     "overview": "Trois idiots maniaques; un avocat, un chauffeur de taxi et un bricoleur font équipe pour diriger une compagnie de ballet afin de répondre à la volonté d'un millionnaire. Stooge-comme des pitreries résultent en tant que trio essayent de déjouer la veuve riche et son avocat big-shot intrigant, qui veut également courir le ballet.",
-    "director": "Dennis Dugan",
-    "creator": null,
+    "directors": [
+      "Dennis Dugan"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Mel Smith",
@@ -6292,8 +6391,10 @@
     ],
     "runtime": 72,
     "overview": "L'humoriste Jim Gaffigan se lâche sur divers sujets, des vacances au catholicisme, en passant par son activité préférée : le farniente.",
-    "director": "Michael Drumm",
-    "creator": null,
+    "directors": [
+      "Michael Drumm"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Jim Gaffigan",
@@ -6318,8 +6419,10 @@
     ],
     "runtime": 87,
     "overview": null,
-    "director": "Manny Rodriguez",
-    "creator": null,
+    "directors": [
+      "Manny Rodriguez"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Gabriel Iglesias",
@@ -6348,8 +6451,10 @@
     ],
     "runtime": 69,
     "overview": "Dans ce one-man show des années 80, Eddie Murphy devient une star du petit écran avec ses parodies non-censurées et son humour décapant.",
-    "director": "Bruce Gowers",
-    "creator": null,
+    "directors": [
+      "Bruce Gowers"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Eddie Murphy",
@@ -6378,8 +6483,12 @@
     ],
     "runtime": 112,
     "overview": "Le SAV des émissions est un centre de réception d’appels pas comme les autres. Le principe de départ de cette émission humoristique est de commenter l'actualité des derniers jours dans un format court de deux minutes présentant de manière successive les différents personnages, récurrents ou non, du ",
-    "director": null,
-    "creator": "Fred Testot, Omar Sy, Bertrand Delaire",
+    "directors": [],
+    "creators": [
+      "Bertrand Delaire",
+      "Fred Testot",
+      "Omar Sy"
+    ],
     "cast": [
       {
         "name": "Omar Sy",
@@ -7267,8 +7376,10 @@
     ],
     "runtime": 121,
     "overview": "Il y a bien longtemps, dans une galaxie très lointaine... La guerre civile fait rage entre l'Empire galactique et l'Alliance rebelle. Capturée par les troupes de choc de l'Empereur menées par le sombre et impitoyable Dark Vador, la princesse Leia Organa dissimule les plans de l’Étoile Noire, une sta",
-    "director": "George Lucas",
-    "creator": null,
+    "directors": [
+      "George Lucas"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Mark Hamill",
@@ -7305,8 +7416,10 @@
     ],
     "runtime": 89,
     "overview": "Un soir, Drew Becker reçoit un appel anonyme d’un maniaque. Traquée dans sa maison, puis dans son jardin, elle finit par se faire tuer. Sa mort plonge ses camarades de lycée en plein cauchemar, d’autant qu'ils doivent désormais faire face à un tueur en série, caché parmi eux. Flairant le scoop, la j",
-    "director": "Keenen Ivory Wayans",
-    "creator": null,
+    "directors": [
+      "Keenen Ivory Wayans"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Anna Faris",
@@ -7345,8 +7458,10 @@
     ],
     "runtime": 102,
     "overview": "À l'aube de l'an 2000, Détroit est, comme toujours dans cette sorte d'histoire, la proie du crime et de la corruption. Pour pallier ce terrible état, les services de police inventent une nouvelle arme infaillible, Robocop, mi-homme, mi-robot, policier électronique de chair et d'acier qui a pour miss",
-    "director": "Paul Verhoeven",
-    "creator": null,
+    "directors": [
+      "Paul Verhoeven"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Peter Weller",
@@ -7385,8 +7500,10 @@
     ],
     "runtime": 118,
     "overview": "Détroit, 2028. Grièvement blessé dans un attentat, le policier Alex Murphy est sauvé par la multinationale OmniCorp, qui fait de lui un agent mi-homme, mi-machine.",
-    "director": "José Padilha",
-    "creator": null,
+    "directors": [
+      "José Padilha"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Joel Kinnaman",
@@ -7417,8 +7534,10 @@
     ],
     "runtime": 143,
     "overview": "Juste avant l’explosion de la planète Krypton, Jor‐El décide de sauver son fils en l’envoyant sur Terre. Le nourrisson est recueilli par le couple Kent qui décide de l’élever comme son propre fils. L’enfant se met à développer des pouvoirs hors du commun. Une fois adulte, Clark Kent, reporter au Dai",
-    "director": "Richard Donner",
-    "creator": null,
+    "directors": [
+      "Richard Donner"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Christopher Reeve",
@@ -7457,8 +7576,10 @@
     ],
     "runtime": 78,
     "overview": "Le dernier film auquel a participé Walt Disney est un joyeux festival musical d'amitié et d'aventure. Mowgli, un jeune garçon, doit traverser la jungle jusqu'à un village humain, guidé par la panthère Bagheera. En chemin, il rencontre le roi Louie, roi du jazz, l'hypnotique python Kaa et l'ours délu",
-    "director": "Wolfgang Reitherman",
-    "creator": null,
+    "directors": [
+      "Wolfgang Reitherman"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Bruce Reitherman",
@@ -7497,8 +7618,10 @@
     ],
     "runtime": 88,
     "overview": "L’histoire intemporelle de Pinocchio inspire une nouvelle génération avec sa musique et ses personnages inoubliables. Quand Gepetto crée une marionnette et qu’elle devient un petit garçon en bois, son vœu devient réalité. Avec sa conscience, Jiminy Cricket, Pinocchio embarque dans une aventure qui m",
-    "director": "Hamilton Luske",
-    "creator": null,
+    "directors": [
+      "Hamilton Luske"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Dickie Jones",
@@ -7537,8 +7660,10 @@
     ],
     "runtime": 78,
     "overview": "Lorsque sept archéologues découvrent un ancien temple inca, ils deviennent victimes d'une ancienne malédiction. Une fois de retour en Europe, ils tombent l'un après l'autre dans un profond sommeil et seulement une fois par jour, tous à la fois, ils se réveillent pendant quelques minutes et vivent de",
-    "director": "Raymond Leblanc",
-    "creator": null,
+    "directors": [
+      "Raymond Leblanc"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Philippe Ogouz",
@@ -7577,8 +7702,10 @@
     ],
     "runtime": 83,
     "overview": "Ariel, une sirène fascinée par l'univers des humains, défie l'interdiction de son père de rester sous la surface. Lors d'une tempête, elle sauve le prince de ses rêves. Elle conclut un pacte avec la sorcière des mers : des jambes en échange de sa queue de sirène et de sa jolie voix. Ariel entame une",
-    "director": "John Musker",
-    "creator": null,
+    "directors": [
+      "John Musker"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Jodi Benson",
@@ -7617,8 +7744,10 @@
     ],
     "runtime": 88,
     "overview": "Mulan, sous les traits du soldat « Ping », prend la place de son père dans l’armée impériale chinoise. Aidée par son dragon Mushu et un criquet appelé Cri-Kee, Mulan essaie de gagner le respect de ses camarades et du courageux Capitaine Shang. Ses aventures l’emmènent dans une bataille sur le toit d",
-    "director": "Tony Bancroft",
-    "creator": null,
+    "directors": [
+      "Tony Bancroft"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Ming-Na Wen",
@@ -7659,8 +7788,10 @@
     ],
     "runtime": 104,
     "overview": "Chassés de leur village par le méchant sorcier Gargamel, les Schtroumpfs sont soudainement propulsés à New-York au beau milieu de Central Park ! Hauts comme trois pommes, perdus dans un monde dont ils ne soupçonnaient pas l'existence, ils vont très vite devoir trouver un moyen de rentrer chez eux, a",
-    "director": "Raja Gosnell",
-    "creator": null,
+    "directors": [
+      "Raja Gosnell"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Hank Azaria",
@@ -7700,8 +7831,10 @@
     ],
     "runtime": 85,
     "overview": "Tenez-vous prêts à un atterrissage forcé avec Stitch, un petit animal fugitif venu d'une lointaine planète. Alors qu'il sème la panique dans l'archipel d'Hawaï, Lilo, une petite fille au caractère bien trempé, décide d'en faire son nouvel ami. Ensemble, ils vont apprendre ce que sont la loyauté, l'a",
-    "director": "Chris Sanders",
-    "creator": null,
+    "directors": [
+      "Chris Sanders"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Daveigh Chase",
@@ -7739,8 +7872,11 @@
     ],
     "runtime": 43,
     "overview": "Six personnes se réveillent à bord d'un vaisseau spatial livré à lui-même. Elles n'ont aucun souvenir de leur passé, ni de leur identité. Aidés par un androïde, ces six nouveaux membres d'équipage vont tenter de survivre à travers l'espace et de comprendre pourquoi ils sont là et surtout, connaître ",
-    "director": null,
-    "creator": "Joseph Mallozzi, Paul Mullie",
+    "directors": [],
+    "creators": [
+      "Joseph Mallozzi",
+      "Paul Mullie"
+    ],
     "cast": [
       {
         "name": "Melissa O'Neil",
@@ -7998,8 +8134,11 @@
     ],
     "runtime": null,
     "overview": "Les péripéties de 6 jeunes newyorkais liés par une profonde amitié. Entre amour, travail, famille, ils partagent leurs bonheurs et leurs soucis au Central Perk, leur café favori...",
-    "director": null,
-    "creator": "Marta Kauffman, David Crane",
+    "directors": [],
+    "creators": [
+      "David Crane",
+      "Marta Kauffman"
+    ],
     "cast": [
       {
         "name": "Jennifer Aniston",
@@ -9251,8 +9390,10 @@
     ],
     "runtime": null,
     "overview": "J.D. et Turk travaillent ensemble pour la première fois depuis longtemps. La médecine a changé, les internes ont changé, mais leur amitié a résisté à l'épreuve du temps. Les personnages, anciens et nouveaux, naviguent dans les eaux du Sacred Heart avec humour, émotion et quelques surprises en cours ",
-    "director": null,
-    "creator": "Bill Lawrence",
+    "directors": [],
+    "creators": [
+      "Bill Lawrence"
+    ],
     "cast": [
       {
         "name": "Zach Braff",
@@ -9365,8 +9506,12 @@
     ],
     "runtime": null,
     "overview": "Rappelé à la vie active pour identifier la source d'une cyberattaque meurtrière, un ancien président des États-Unis découvre un vaste réseau de mensonges et de complots.",
-    "director": null,
-    "creator": "Eric Newman, Noah Oppenheim, Michael S. Schmidt",
+    "directors": [],
+    "creators": [
+      "Eric Newman",
+      "Michael S. Schmidt",
+      "Noah Oppenheim"
+    ],
     "cast": [
       {
         "name": "Robert De Niro",
@@ -9446,8 +9591,12 @@
     ],
     "runtime": null,
     "overview": "Des événements étranges se déroulent dans la ville de Derry dans les années 1960 liés à Pennywise le clown, un personnage mystérieux qui hante Derry.",
-    "director": null,
-    "creator": "Andy Muschietti, Barbara Muschietti, Jason Fuchs",
+    "directors": [],
+    "creators": [
+      "Andy Muschietti",
+      "Barbara Muschietti",
+      "Jason Fuchs"
+    ],
     "cast": [
       {
         "name": "Taylour Paige",
@@ -9536,8 +9685,11 @@
     ],
     "runtime": 22,
     "overview": "Leonard et Sheldon pourraient vous dire tout ce que vous voudriez savoir à propos de la physique quantique. Mais ils seraient bien incapables de vous expliquer quoi que ce soit sur la vie « réelle », le quotidien ou les relations humaines… Mais tout va changer avec l'arrivée de la superbe Penny, leu",
-    "director": null,
-    "creator": "Chuck Lorre, Bill Prady",
+    "directors": [],
+    "creators": [
+      "Bill Prady",
+      "Chuck Lorre"
+    ],
     "cast": [
       {
         "name": "Johnny Galecki",
@@ -11059,8 +11211,10 @@
     ],
     "runtime": null,
     "overview": "Les habitants d'une petite ville voient leur vie transformée quand une mystérieuse machine apparaît et promet de révéler le véritable potentiel de vie de chacun. Ils commencent alors à changer de profession, à reconsidérer leurs relations avec les autres et à remettre en question leurs croyances. To",
-    "director": null,
-    "creator": "David West Read",
+    "directors": [],
+    "creators": [
+      "David West Read"
+    ],
     "cast": [
       {
         "name": "Chris O'Dowd",
@@ -11218,8 +11372,10 @@
     ],
     "runtime": 60,
     "overview": "À la frontière exacte entre la Suède et le Danemark, au beau milieu d'un pont qui relie les deux pays, après une coupure de l'éclarage électrique de 45 seconde, le corps d'une femme politique Suédoise est découvert, vraisemblablement assassinée. Le cadavre ayant été trouvé empiétant sur les deux pay",
-    "director": null,
-    "creator": "Hans Rosenfeldt",
+    "directors": [],
+    "creators": [
+      "Hans Rosenfeldt"
+    ],
     "cast": [
       {
         "name": "Sofia Helin",
@@ -11481,8 +11637,10 @@
     ],
     "runtime": null,
     "overview": "Dans ce thriller psychologique qui se déroule à Manhattan pendant l’été 1979, un jeune homme est arrêté pour un crime choquant – et une enquêtrice improbable doit résoudre le mystère qui l’entoure.",
-    "director": null,
-    "creator": "Akiva Goldsman",
+    "directors": [],
+    "creators": [
+      "Akiva Goldsman"
+    ],
     "cast": [
       {
         "name": "Tom Holland",
@@ -11582,8 +11740,13 @@
     ],
     "runtime": null,
     "overview": "Genève, avril 2015. Des négociations internationales sous haute tension s’ouvrent entre les USA et l’Iran, soupçonné de développer en secret l’arme atomique. Alexandra Weiss, cheffe de la mission diplomatique suisse, tente de maintenir un équilibre fragile entre les parties qui manœuvrent en couliss",
-    "director": "Jean-Stéphane Bron",
-    "creator": "Jean-Stéphane Bron, Alice Winocour",
+    "directors": [
+      "Jean-Stéphane Bron"
+    ],
+    "creators": [
+      "Alice Winocour",
+      "Jean-Stéphane Bron"
+    ],
     "cast": [
       {
         "name": "Veerle Baetens",
@@ -11663,8 +11826,10 @@
     ],
     "runtime": 57,
     "overview": "La série suit une enquête du Service de police d'Irlande du Nord (PSNI en anglais pour Police Service of Northern Ireland) sur une série de meurtres récents. Après 28 jours d'investigations sans résultats, la PSNI fait appel au Superintendant Stella Gibson de la Metropolitan Police Service pour réex",
-    "director": null,
-    "creator": "Allan Cubitt",
+    "directors": [],
+    "creators": [
+      "Allan Cubitt"
+    ],
     "cast": [
       {
         "name": "Gillian Anderson",
@@ -11814,8 +11979,10 @@
     ],
     "runtime": null,
     "overview": "Hôtesse de l'air, Cassandra se réveille un matin avec la gueule de bois dans une chambre d'hôtel à Bangkok, un corps mort à côté du sien. De peur d'être accusée de meurtre, elle n'appelle pas la police et tente de continuer sa vie comme si de rien n'était. Mais à peine de retour à New York, le FBI v",
-    "director": null,
-    "creator": "Steve Yockey",
+    "directors": [],
+    "creators": [
+      "Steve Yockey"
+    ],
     "cast": [
       {
         "name": "Kaley Cuoco",
@@ -11951,8 +12118,11 @@
     ],
     "runtime": 25,
     "overview": "Will McKenzie est dans une mauvaise passe. Ses parents viennent de divorcer et le pire, sa mère le transfert de son école privée chic pour un établissement public de base. Malgré sa situation de nouvel arrivant qui se promène avec une « véritable mallette », Will se fait rapidement des amis : Simon,",
-    "director": null,
-    "creator": "Damon Beesley, Iain Morris",
+    "directors": [],
+    "creators": [
+      "Damon Beesley",
+      "Iain Morris"
+    ],
     "cast": [
       {
         "name": "Simon Bird",
@@ -12106,8 +12276,10 @@
     ],
     "runtime": 50,
     "overview": "Kat Crichton, jeune agente de liaison familiale, est chargée d'enquêter sur le meurtre brutal de l'épouse d'un riche magnat local dans une luxueuse villa isolée sur une île. L'enquête se déroule sur l'île de Lewis et Harris, d'où Kat a mystérieusement fui dix ans auparavant.",
-    "director": null,
-    "creator": "Nick Osborne",
+    "directors": [],
+    "creators": [
+      "Nick Osborne"
+    ],
     "cast": [
       {
         "name": "Sorcha Groundsell",
@@ -12178,8 +12350,8 @@
     ],
     "runtime": 62,
     "overview": "Cette série documentaire enquête sur le meurtre de sœur Catherine Cesnik, assassinée il y a plus de 40 ans, et les indices accusant un prêtre soupçonné d'abus sexuels.",
-    "director": null,
-    "creator": null,
+    "directors": [],
+    "creators": [],
     "cast": [
       {
         "name": "Abbie Schaub",
@@ -12264,8 +12436,10 @@
     ],
     "runtime": null,
     "overview": "Pour vendre leur superbe maison, Paul et Lydia sont contraints d'affronter de douloureux secrets de famille, qu'ils dissimulent aux curieux et aux acheteurs sans pitié de Los Angeles.",
-    "director": null,
-    "creator": "Liz Feldman",
+    "directors": [],
+    "creators": [
+      "Liz Feldman"
+    ],
     "cast": [
       {
         "name": "Ray Romano",
@@ -12356,8 +12530,14 @@
     ],
     "runtime": 48,
     "overview": "Dans l'Ardenne belge, un couple surendetté monte une arnaque à l’assurance pour se tirer d’affaire. Mais rien ne va se passer comme prévu… Comédie à l’humour noir décapant, la série \"Des gens bien\" est servie par une savoureuse interprétation. Mention spéciale aux guest-stars François Damiens et Cor",
-    "director": "Stéphane Bergmans",
-    "creator": "Stéphane Bergmans, Benjamin d'Aoust, Matthieu Donck",
+    "directors": [
+      "Stéphane Bergmans"
+    ],
+    "creators": [
+      "Benjamin d'Aoust",
+      "Matthieu Donck",
+      "Stéphane Bergmans"
+    ],
     "cast": [
       {
         "name": "Lucas Meister",
@@ -12441,8 +12621,13 @@
     ],
     "runtime": 52,
     "overview": "Des vivants est la première série qui retrace l’histoire méconnue d’hommes et de femmes retenus en otages pendant plus de deux heures par les terroristes, dans un étroit couloir du Bataclan jusqu’à l’assaut de la BRI.  Ils étaient 11. Sept d’entre eux, Marie, Caroline, Sébastien, Arnaud, Grégory, St",
-    "director": "Jean-Xavier de Lestrade",
-    "creator": "Antoine Lacomblez, Jean-Xavier de Lestrade",
+    "directors": [
+      "Jean-Xavier de Lestrade"
+    ],
+    "creators": [
+      "Antoine Lacomblez",
+      "Jean-Xavier de Lestrade"
+    ],
     "cast": [
       {
         "name": "Alix Poisson",
@@ -12533,8 +12718,10 @@
     ],
     "runtime": 60,
     "overview": "Brillant expert scientifique du service médico-légal de la police de Miami, Dexter Morgan est spécialisé dans l'analyse de prélèvements et d'éclaboussures de sang. Mais Dexter cache un terrible secret : c'est également un tueur en série ! Un serial killer pas comme les autres, avec sa propre vision ",
-    "director": null,
-    "creator": "James Manos Jr.",
+    "directors": [],
+    "creators": [
+      "James Manos Jr."
+    ],
     "cast": [
       {
         "name": "Michael C. Hall",
@@ -13114,8 +13301,10 @@
     ],
     "runtime": null,
     "overview": "En 1991 à Miami, Dexter est un étudiant en passe de devenir un tueur en série. Lorsque ses pulsions sanguinaires ne peuvent plus être ignorées, le jeune homme trouve réconfort et compréhension auprès de Harry, son père adoptif. Celui-ci lui enseigne des règles pour l’aider à repérer et à tuer des pe",
-    "director": null,
-    "creator": "Clyde Phillips",
+    "directors": [],
+    "creators": [
+      "Clyde Phillips"
+    ],
     "cast": [
       {
         "name": "Patrick Gibson",
@@ -13216,8 +13405,10 @@
     ],
     "runtime": null,
     "overview": "Après avoir survécu à ses blessures, Dexter se retrouve à New York. Il tente de renouer une relation avec son fils mais des meurtres rituels ensanglantent Big Apple.",
-    "director": null,
-    "creator": "Clyde Phillips",
+    "directors": [],
+    "creators": [
+      "Clyde Phillips"
+    ],
     "cast": [
       {
         "name": "Michael C. Hall",
@@ -13322,8 +13513,11 @@
     ],
     "runtime": null,
     "overview": "À la fin de la Première Guerre mondiale, Kate Galloway, femme au foyer, ouvre une boîte de nuit à Soho pour subvenir aux besoins de ses filles. Cependant, Kate doit faire face à une dangereuse famille de gangsters et à la police pour survivre.",
-    "director": null,
-    "creator": "Alex Warren, Polly Stenham",
+    "directors": [],
+    "creators": [
+      "Alex Warren",
+      "Polly Stenham"
+    ],
     "cast": [
       {
         "name": "Julianne Nicholson",
@@ -13403,8 +13597,10 @@
     ],
     "runtime": null,
     "overview": "Deux amis de Philadelphie se font passer pour des agents de la DEA pour braquer des petits dealers. L’arnaque est parfaite, jusqu’à ce qu’ils visent la mauvaise personne et soient pris pour cible par un immense réseau de trafic de drogue.",
-    "director": null,
-    "creator": "Peter Craig",
+    "directors": [],
+    "creators": [
+      "Peter Craig"
+    ],
     "cast": [
       {
         "name": "Brian Tyree Henry",
@@ -13494,8 +13690,12 @@
     ],
     "runtime": 42,
     "overview": "Un journaliste vedette de la télévision est accusé d’avoir dit une blague sexiste lors d’une soirée. L’affaire s’amplifie sur les réseaux sociaux lorsque sa co-animatrice s’en mêle. C’est le début d’une descente aux enfers et d’une implacable vengeance.",
-    "director": "Ben Palmer",
-    "creator": "Steven Moffat",
+    "directors": [
+      "Ben Palmer"
+    ],
+    "creators": [
+      "Steven Moffat"
+    ],
     "cast": [
       {
         "name": "Hugh Bonneville",
@@ -13566,8 +13766,8 @@
     ],
     "runtime": null,
     "overview": "Lorsqu’une enfant disparaît après l’explosion d’une maison, une voisine inquiète et une détective privée font équipe pour la retrouver. À mesure que les masques tombent et qu’un complot militaire se dessine, c’est un véritable chaos qui s’abat sur la paisible banlieue d’Oxford.",
-    "director": null,
-    "creator": null,
+    "directors": [],
+    "creators": [],
     "cast": [
       {
         "name": "Emma Thompson",
@@ -13658,8 +13858,11 @@
     ],
     "runtime": null,
     "overview": "10 000 ans avant l'ascension de Paul Atreides, les Sœurs Harkonnen combattent des forces qui menacent l'avenir de l'humanité et établissent la secte légendaire connue sous le nom de Bene Gesserit.",
-    "director": null,
-    "creator": "Diane Ademu-John, Alison Schapker",
+    "directors": [],
+    "creators": [
+      "Alison Schapker",
+      "Diane Ademu-John"
+    ],
     "cast": [
       {
         "name": "Emily Watson",
@@ -13787,8 +13990,10 @@
     ],
     "runtime": null,
     "overview": "La vie d’une famille est à jamais bouleversée lorsque le fils est accusé du meutre d’un camarade de classe.",
-    "director": null,
-    "creator": "Mark Bomback",
+    "directors": [],
+    "creators": [
+      "Mark Bomback"
+    ],
     "cast": [
       {
         "name": "Chris Evans",
@@ -13879,8 +14084,13 @@
     ],
     "runtime": 52,
     "overview": "La disparition de Sarah Leroy, 15 ans, a bouleversé la petite bourgade de Bouville-sur-Mer et ému la France entière. Vingt ans plus tard, Fanny, journaliste, revient sur les lieux de ce drame qui a marqué sa jeunesse.",
-    "director": "David Hourrègue",
-    "creator": "Claire Kanny, Solenn le Priol",
+    "directors": [
+      "David Hourrègue"
+    ],
+    "creators": [
+      "Claire Kanny",
+      "Solenn le Priol"
+    ],
     "cast": [
       {
         "name": "Constance Labbé",
@@ -13949,8 +14159,10 @@
     ],
     "runtime": null,
     "overview": "Earl, un escroc à la petite semaine, gagne au loto. A partir de ce jour, il décide de racheter toutes les fautes qu'il a commises dans sa vie, une par une...",
-    "director": null,
-    "creator": "Greg Garcia",
+    "directors": [],
+    "creators": [
+      "Greg Garcia"
+    ],
     "cast": [
       {
         "name": "Jason Lee",
@@ -14480,8 +14692,12 @@
     ],
     "runtime": 42,
     "overview": "Après un drame qui l'a bouleversé, Suzanne Bien-Aimé, une ancienne criminologue, intègre l'institut psychiatrique Mont-Royal en tant que psychiatre.",
-    "director": "Guillaume Lonergan",
-    "creator": "Florence Longpré",
+    "directors": [
+      "Guillaume Lonergan"
+    ],
+    "creators": [
+      "Florence Longpré"
+    ],
     "cast": [
       {
         "name": "Florence Longpré",
@@ -14583,8 +14799,11 @@
     ],
     "runtime": 48,
     "overview": "Au travers d'un jeune procureur, d’un capitaine de police, d’un juge d'instruction et d'une avocate pénaliste, cette série décrit la vie du palais de justice de Paris, ses rouages, ses acteurs, ses petites combines.",
-    "director": null,
-    "creator": "Alexandra Clert, Guy-Patrick Sainderichin",
+    "directors": [],
+    "creators": [
+      "Alexandra Clert",
+      "Guy-Patrick Sainderichin"
+    ],
     "cast": [
       {
         "name": "Caroline Proust",
@@ -15112,8 +15331,14 @@
     ],
     "runtime": 25,
     "overview": "La veille de l’enterrement d’un de leur proche, cinq amis décident de passer la nuit ensemble pour ne pas rester seuls. D’abord réuni dans un bar de danseuses nues, notre groupe poursuit ses pérégrinations nocturnes jusqu'au cimetière pour faire ses adieux à l’ami disparu. Ce voyage sera l’occasion ",
-    "director": "Panayotis Pascot",
-    "creator": "Fary Lopes, Jason Brokerss, Adib Alkhalidey",
+    "directors": [
+      "Panayotis Pascot"
+    ],
+    "creators": [
+      "Adib Alkhalidey",
+      "Fary Lopes",
+      "Jason Brokerss"
+    ],
     "cast": [
       {
         "name": "Adib Alkhalidey",
@@ -15183,8 +15408,10 @@
     ],
     "runtime": null,
     "overview": "Un ancien professeur ayant le don de fouiner partout retrouve goût à la vie lorsqu'une détective privée le recrute pour résoudre une affaire en menant une enquête sous couverture.",
-    "director": null,
-    "creator": "Michael Schur",
+    "directors": [],
+    "creators": [
+      "Michael Schur"
+    ],
     "cast": [
       {
         "name": "Ted Danson",
@@ -15321,8 +15548,13 @@
     ],
     "runtime": null,
     "overview": "Italie, 16 mars 1978. Aldo Moro, président de la Démocratie chrétienne, le parti au pouvoir, est enlevé par le gang terroriste d'extrême gauche des Brigades rouges. Tandis que les criminels le jugent et le condamnent, le gouvernement italien et le pape Paul VI tirent leurs ficelles pour lui sauver l",
-    "director": null,
-    "creator": "Marco Bellocchio, Giovanni Bianconi, Nicola Lusuardi, Stefano Bises",
+    "directors": [],
+    "creators": [
+      "Giovanni Bianconi",
+      "Marco Bellocchio",
+      "Nicola Lusuardi",
+      "Stefano Bises"
+    ],
     "cast": [
       {
         "name": "Fabrizio Gifuni",
@@ -15402,8 +15634,13 @@
     ],
     "runtime": null,
     "overview": "Denise sait exactement ce que vous pensez. Et pour cause, Denise est télépathe. Elle connaît vos secrets les plus inavouables. Un super-pouvoir devenu peu à peu un super fardeau. Depuis un an, Denise vit recluse, loin des pensées du monde. Elle s’est réfugiée chez Joy, sa meilleure amie, gloire déch",
-    "director": "Bruno Merle",
-    "creator": "Emmanuelle Destremau, Bruno Merle",
+    "directors": [
+      "Bruno Merle"
+    ],
+    "creators": [
+      "Bruno Merle",
+      "Emmanuelle Destremau"
+    ],
     "cast": [
       {
         "name": "Camille Rutherford",
@@ -15479,8 +15716,10 @@
     ],
     "runtime": null,
     "overview": "Huit histoires interconnectées sur une période de 33 ans explorent la manière dont le changement climatique mondial affectera la famille, le travail, la foi et la survie.",
-    "director": null,
-    "creator": "Scott Z. Burns",
+    "directors": [],
+    "creators": [
+      "Scott Z. Burns"
+    ],
     "cast": [],
     "trailer": "EXTRAPOLATIONS Bande Annonce VF (2023)",
     "ids": {
@@ -15553,8 +15792,10 @@
     ],
     "runtime": 52,
     "overview": "Elsa Letellier, agent de la Police Scientifique de Lyon, a choisi sa carrière en hommage à son père, Josselin, assassiné mystérieusement il y a 30 ans. Alors que l’affaire va être prescrite, Elsa se retrouve propulsée en 1994 quelques mois avant le meurtre de son père. Elle va profiter de ce « voyag",
-    "director": null,
-    "creator": "Clélia Constantine",
+    "directors": [],
+    "creators": [
+      "Clélia Constantine"
+    ],
     "cast": [
       {
         "name": "Michaël Youn",
@@ -15672,8 +15913,12 @@
     ],
     "runtime": null,
     "overview": "Dans une mauvaise passe, un ex-flic est obligé de rentrer dans sa Floride natale pour retrouver la petite amie en fuite d'un mafieux de Philadelphie. Mais ce qui devait être un simple job se transforme en un périple infernal au pays des secrets de famille, là où toute initiative bien intentionnée s'",
-    "director": "Julian Farino",
-    "creator": "Donald Todd",
+    "directors": [
+      "Julian Farino"
+    ],
+    "creators": [
+      "Donald Todd"
+    ],
     "cast": [
       {
         "name": "Edgar Ramírez",
@@ -15757,8 +16002,11 @@
     ],
     "runtime": null,
     "overview": "Anthony, un véritable assistant intérimaire, est embauché par Mamie Rock'n'Roll (une entreprise fictive) pour son séminaire annuel, le dernier avant le départ du PDG Doug, à la retraite. Alors qu'un investisseur en capital courtise l'entreprise en vue de son rachat, Dougie Jr., le fils de Doug, pein",
-    "director": null,
-    "creator": "Gene Stupnitsky, Lee Eisenberg",
+    "directors": [],
+    "creators": [
+      "Gene Stupnitsky",
+      "Lee Eisenberg"
+    ],
     "cast": [
       {
         "name": "Anthony Norman",
@@ -15835,8 +16083,12 @@
     ],
     "runtime": null,
     "overview": "Imaginez un monde dans lequel la course à l'espace n'aurait jamais pris fin. Le programme spatial de la NASA est resté au cœur de la culture américaine et au plus proche des espoirs et des rêves de tout un chacun. Les astronautes de la NASA, véritables héros et rock-stars de leur époque, doivent gér",
-    "director": null,
-    "creator": "Matt Wolpert, Ronald D. Moore, Ben Nedivi",
+    "directors": [],
+    "creators": [
+      "Ben Nedivi",
+      "Matt Wolpert",
+      "Ronald D. Moore"
+    ],
     "cast": [
       {
         "name": "Toby Kebbell",
@@ -16164,8 +16416,11 @@
     ],
     "runtime": null,
     "overview": "Inspirée des romans primés d'Isaac Asimov, Foundation est la chronique de l'extraordinaire voyage d'une bande d'exilés pour sauver l'humanité et reconstruire la civilisation pendant la chute de l'Empire galactique.",
-    "director": null,
-    "creator": "David S. Goyer, Josh Friedman",
+    "directors": [],
+    "creators": [
+      "David S. Goyer",
+      "Josh Friedman"
+    ],
     "cast": [
       {
         "name": "Jared Harris",
@@ -16378,8 +16633,14 @@
     ],
     "runtime": 26,
     "overview": "Désespérée par un problème digestif chronique qui la fait souffrir, l'humoriste Blanche Gardin décide de consulter un naturopathe qui lui explique que l’autodérision dont elle fait preuve sur scène envoie à son cerveau un message négatif à propos d’elle-même. Blanche accueille ce diagnostic avec la ",
-    "director": "Blanche Gardin",
-    "creator": "Blanche Gardin, Noé Debré, Béatrice Fournera",
+    "directors": [
+      "Blanche Gardin"
+    ],
+    "creators": [
+      "Béatrice Fournera",
+      "Blanche Gardin",
+      "Noé Debré"
+    ],
     "cast": [
       {
         "name": "Blanche Gardin",
@@ -16475,8 +16736,11 @@
     ],
     "runtime": 45,
     "overview": "Lors d'une périlleuse mission de 24 heures sur la Lune, des explorateurs de l'espace tentent de récupérer des échantillons d'un ancien centre de recherches top secret.",
-    "director": null,
-    "creator": "박은교, Choi Hang-yong",
+    "directors": [],
+    "creators": [
+      "Choi Hang-yong",
+      "Park Eun-kyo"
+    ],
     "cast": [
       {
         "name": "Bae Doo-na",
@@ -16565,8 +16829,12 @@
     ],
     "runtime": 53,
     "overview": "Au début des années 1990, Mireille, son frère Julien et leur meilleur ami Laurier forment un trio inséparable. Les garçons viennent de remporter le championnat provincial de baseball et Mireille rêve de brûler les planches. Qui sait ce que l’avenir leur réserve ? Pourtant, une nuit d’octobre, en 199",
-    "director": "Xavier Dolan",
-    "creator": "Xavier Dolan",
+    "directors": [
+      "Xavier Dolan"
+    ],
+    "creators": [
+      "Xavier Dolan"
+    ],
     "cast": [
       {
         "name": "Julie Le Breton",
@@ -16641,8 +16909,10 @@
     ],
     "runtime": 36,
     "overview": "Après qu'une soirée calamiteuse à Philadelphie avec son frère menace de gâcher sa carrière et le reste, un humoriste mondialement connu cherche à rattraper la situation.",
-    "director": null,
-    "creator": "Eric Newman",
+    "directors": [],
+    "creators": [
+      "Eric Newman"
+    ],
     "cast": [
       {
         "name": "Kevin Hart",
@@ -16728,8 +16998,10 @@
     ],
     "runtime": null,
     "overview": "Une détective aussi brillante qu'excentrique doit élucider un meurtre commis au cœur de la Maison-Blanche. Tout le personnel et les convives d'un dîner d'état sont suspects !",
-    "director": null,
-    "creator": "Paul William Davies",
+    "directors": [],
+    "creators": [
+      "Paul William Davies"
+    ],
     "cast": [
       {
         "name": "Uzo Aduba",
@@ -16819,8 +17091,13 @@
     ],
     "runtime": 52,
     "overview": "Lorsque Ditte Jensen se retire avec les honneurs des services secrets danois, elle emménage dans un immeuble de Reykjavik où elle va pouvoir cultiver son jardin et vivre sa vie dans l’anonymat. Mais Ditte ne peut cesser d’être qui elle est. Un soldat d’élite et une guerrière. Et bientôt l’immeuble s",
-    "director": "Benedikt Erlingsson",
-    "creator": "Benedikt Erlingsson, Ólafur Egill Egilsson",
+    "directors": [
+      "Benedikt Erlingsson"
+    ],
+    "creators": [
+      "Benedikt Erlingsson",
+      "Ólafur Egill Egilsson"
+    ],
     "cast": [
       {
         "name": "Trine Dyrholm",
@@ -16899,8 +17176,11 @@
     ],
     "runtime": null,
     "overview": "Dans l'ouest du Texas, les champs pétrolifères peuplent le paysage et régissent l'économie locale et la géopolitique. Tommy Norris est un landman, un employé par une compagnie pétrolière chargé de régler les problèmes et de dénicher de futurs terrains. Tommy est épuisé par les épreuves de la vie et ",
-    "director": null,
-    "creator": "Taylor Sheridan, Christian Wallace",
+    "directors": [],
+    "creators": [
+      "Christian Wallace",
+      "Taylor Sheridan"
+    ],
     "cast": [
       {
         "name": "Billy Bob Thornton",
@@ -17062,8 +17342,10 @@
     ],
     "runtime": 38,
     "overview": "Un inspecteur et un généalogiste font équipe pour trouver le coupable d'un double homicide choquant commis 16 ans plus tôt, avant que l'affaire ne soit définitivement classée.",
-    "director": "Lisa Siwe",
-    "creator": null,
+    "directors": [
+      "Lisa Siwe"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Peter Eggers",
@@ -17134,8 +17416,10 @@
     ],
     "runtime": null,
     "overview": "Dans les années 80, un jeune garçon d'une banlieue de Brisbane est confronté aux dures réalités de la vie, ainsi qu'aux dangers imminents qui menacent sa famille.",
-    "director": null,
-    "creator": "John Collee",
+    "directors": [],
+    "creators": [
+      "John Collee"
+    ],
     "cast": [
       {
         "name": "Phoebe Tonkin",
@@ -17212,8 +17496,10 @@
     ],
     "runtime": null,
     "overview": "Après s’être hasardés dans les bas-fonds de la galaxie, le légendaire chasseur de primes et la mercenaire Fennec Shand reviennent au milieu des dunes de Tatooine pour y revendiquer le territoire autrefois dirigé par Jabba le Hutt et son syndicat du crime.",
-    "director": null,
-    "creator": "Jon Favreau",
+    "directors": [],
+    "creators": [
+      "Jon Favreau"
+    ],
     "cast": [
       {
         "name": "Temuera Morrison",
@@ -17290,8 +17576,10 @@
     ],
     "runtime": null,
     "overview": "Les Américains ont perdu la Seconde Guerre mondiale et l'Amérique est désormais partagée entre l'Empire du Japon et l'Allemagne Nazi. En 1962, un groupe de résistants cherche à envoyer de précieux vieux films dans la zone neutre, mais les transporter coûte la vie de beaucoup de monde. Après près de ",
-    "director": null,
-    "creator": "Frank Spotnitz",
+    "directors": [],
+    "creators": [
+      "Frank Spotnitz"
+    ],
     "cast": [
       {
         "name": "Alexa Davalos",
@@ -17563,8 +17851,12 @@
     ],
     "runtime": null,
     "overview": "Dans la Chine des années 60, une jeune femme prend une décision dont les répercussions à travers le temps et l'espace vont affecter le monde d'aujourd'hui. Lorsque les lois de la nature se délitent inexplicablement sous les yeux d'un groupe soudé de brillants scientifiques, ils unissent leurs forces",
-    "director": null,
-    "creator": "David Benioff, D. B. Weiss, Alexander Woo",
+    "directors": [],
+    "creators": [
+      "Alexander Woo",
+      "D. B. Weiss",
+      "David Benioff"
+    ],
     "cast": [
       {
         "name": "Jovan Adepo",
@@ -17654,8 +17946,10 @@
     ],
     "runtime": 53,
     "overview": "L'histoire de James Garfield, qui a émergé de l'ombre pour devenir le vingtième président des États-Unis, et de Charles Guiteau, l'homme qui l'a assassiné.",
-    "director": null,
-    "creator": "Mike Makowsky",
+    "directors": [],
+    "creators": [
+      "Mike Makowsky"
+    ],
     "cast": [
       {
         "name": "Michael Shannon",
@@ -17725,8 +18019,11 @@
     ],
     "runtime": null,
     "overview": "Suivez des policiers débutants travaillant à Belfast, une ville dans laquelle être flic d'intervention de première ligne s'accompagne de pressions et de dangers uniques.",
-    "director": null,
-    "creator": "Declan Lawn, Adam Patterson",
+    "directors": [],
+    "creators": [
+      "Adam Patterson",
+      "Declan Lawn"
+    ],
     "cast": [
       {
         "name": "Sian Brooke",
@@ -17919,8 +18216,10 @@
     ],
     "runtime": null,
     "overview": "Quatre détectives qui vivent à quatre époques différentes, 1890, 1941, 2023 et 2053, découvrent le même corps dans le district Whitechapel de Londres et tentent de résoudre l'affaire.",
-    "director": null,
-    "creator": "Paul Tomalin",
+    "directors": [],
+    "creators": [
+      "Paul Tomalin"
+    ],
     "cast": [
       {
         "name": "Jacob Fortune-Lloyd",
@@ -18010,8 +18309,12 @@
     ],
     "runtime": 45,
     "overview": "Irlande, dans une petite ville du comté de Donegal. Quinze ans après avoir été portée disparue, la mère du policier Conall O Suilleabhain est retrouvée enterrée dans une tourbière. Écarté de l’enquête, Conall se lance à la recherche de la vérité, tandis que Ciara Kate, une jeune journaliste, compte ",
-    "director": "Philip Doherty",
-    "creator": "Philip Doherty",
+    "directors": [
+      "Philip Doherty"
+    ],
+    "creators": [
+      "Philip Doherty"
+    ],
     "cast": [
       {
         "name": "Dónall Ó Héalai",
@@ -18092,8 +18395,10 @@
     ],
     "runtime": null,
     "overview": "Lorsqu'il rejoint les Marines sur un coup de tête, un ado harcelé trouve un nouveau sens à sa vie et noue une amitié inattendue avec une équipe hétéroclite de recrues.",
-    "director": null,
-    "creator": "Andy Parker",
+    "directors": [],
+    "creators": [
+      "Andy Parker"
+    ],
     "cast": [
       {
         "name": "Miles Heizer",
@@ -18183,8 +18488,11 @@
     ],
     "runtime": null,
     "overview": "Un trentenaire au chômage, obsédé par une fille rencontrée en soirée, fait part de ses états d'âme et de ses réflexions sur les problèmes du quotidien.",
-    "director": null,
-    "creator": "Kyan Khojandi, Bruno Muschio",
+    "directors": [],
+    "creators": [
+      "Bruno Muschio",
+      "Kyan Khojandi"
+    ],
     "cast": [
       {
         "name": "Kyan Khojandi",
@@ -18680,8 +18988,12 @@
     ],
     "runtime": null,
     "overview": "Une famille emménage dans une vieille maison connectée et découvre qu'elle est contrôlée par une assistante virtuelle… prête à tout pour les empêcher de sortir.",
-    "director": "Benjamin Gutsche",
-    "creator": "Benjamin Gutsche",
+    "directors": [
+      "Benjamin Gutsche"
+    ],
+    "creators": [
+      "Benjamin Gutsche"
+    ],
     "cast": [
       {
         "name": "Lavinia Wilson",
@@ -18760,8 +19072,11 @@
     ],
     "runtime": 3,
     "overview": "Casting(s) est une shortcom télévisée française créée par Pierre Niney et Ali Marhyar, écrite par Ali Marhyar, Igor Gotesman et Pierre Niney, produite par Hugo Gélin pour Zazi Films et diffusée depuis le 7 septembre 2013 sur Canal+ en clair.\n\nUn directeur de casting fait répéter des comédiens pour d",
-    "director": null,
-    "creator": "Pierre Niney, Ali Marhyar",
+    "directors": [],
+    "creators": [
+      "Ali Marhyar",
+      "Pierre Niney"
+    ],
     "cast": [
       {
         "name": "Pierre Niney",
@@ -19025,8 +19340,8 @@
     ],
     "runtime": null,
     "overview": "Dans la ville intemporelle de Macondo, sept générations de la famille Buendía naviguent entre l'amour, l'oubli et l'inéluctabilité de leur passé — et de leur destin.",
-    "director": null,
-    "creator": null,
+    "directors": [],
+    "creators": [],
     "cast": [
       {
         "name": "Claudio Cataño",
@@ -19164,8 +19479,10 @@
     ],
     "runtime": null,
     "overview": "Le Chacal, un assassin solitaire, insaisissable, et particulièrement doué, se fait payer grassement pour abattre ses cibles. Il se trouve confronté à un officier des renseignements britanniques, une femme aussi tenace que lui, qui va se mettre à le traquer. Une course passionnante à travers l'Europe",
-    "director": null,
-    "creator": "Ronan Bennett",
+    "directors": [],
+    "creators": [
+      "Ronan Bennett"
+    ],
     "cast": [
       {
         "name": "Eddie Redmayne",
@@ -19264,8 +19581,10 @@
     ],
     "runtime": 42,
     "overview": "A chaque saison, son histoire glauque et effrayante. Channel Zero est une série anthologique basée sur les \"creepypasta\", des légendes urbaines d'épouvante diffusées sur internet.",
-    "director": null,
-    "creator": "Nick Antosca",
+    "directors": [],
+    "creators": [
+      "Nick Antosca"
+    ],
     "cast": [
       {
         "name": "Brandon Scott",
@@ -19455,8 +19774,11 @@
     ],
     "runtime": null,
     "overview": "Comme les quatre royaumes d'Hawaiʻi sont déchirés par la guerre, le féroce guerrier Kaʻiana se lance dans une mission monumentale pour unir son peuple, alors qu'une sombre menace se rapproche.",
-    "director": null,
-    "creator": "Thomas Pa'a Sibbett, Jason Momoa",
+    "directors": [],
+    "creators": [
+      "Jason Momoa",
+      "Thomas Pa'a Sibbett"
+    ],
     "cast": [
       {
         "name": "Jason Momoa",
@@ -19552,8 +19874,13 @@
     ],
     "runtime": 48,
     "overview": "Une mystérieuse femme retenue captive parvient à échapper à son terrible ravisseur et réveille une enquête non résolue sur une sinistre disparition, treize ans plus tôt.",
-    "director": "Julian Pörksen",
-    "creator": "Isabel Kleefeld, Julian Pörksen",
+    "directors": [
+      "Julian Pörksen"
+    ],
+    "creators": [
+      "Isabel Kleefeld",
+      "Julian Pörksen"
+    ],
     "cast": [
       {
         "name": "Kim Riedle",
@@ -19632,8 +19959,12 @@
     ],
     "runtime": null,
     "overview": "La course contre la montre d’un homme pour déjouer un attentat, en France : qui est-il, pour qui travaille-t-il, jusqu’où ira-t-il ? Autour de lui - avec ou contre lui - les services secrets, les terroristes, une journaliste, un infiltré.",
-    "director": "Laetitia Masson",
-    "creator": "Laetitia Masson",
+    "directors": [
+      "Laetitia Masson"
+    ],
+    "creators": [
+      "Laetitia Masson"
+    ],
     "cast": [
       {
         "name": "Raphaël Quenard",
@@ -19703,8 +20034,11 @@
     ],
     "runtime": null,
     "overview": "Une étudiante se fait tirer dessus à Central Park le 4 juillet 2003. L'enquête établit un lien entre une série de mystérieux incendies, la scène musicale du centre-ville et une riche famille d'agents immobiliers des quartiers chics qui croule sous les secrets.",
-    "director": null,
-    "creator": "Stephanie Savage, Josh Schwartz",
+    "directors": [],
+    "creators": [
+      "Josh Schwartz",
+      "Stephanie Savage"
+    ],
     "cast": [
       {
         "name": "Jemima Kirke",
@@ -19795,8 +20129,11 @@
     ],
     "runtime": null,
     "overview": "Championnes de leurs villes jumelles et rivales, deux sœurs se battent dans une guerre où font rage des technologies magiques et des perspectives diamétralement opposées.",
-    "director": null,
-    "creator": "Christian Linke, Alex Yee",
+    "directors": [],
+    "creators": [
+      "Alex Yee",
+      "Christian Linke"
+    ],
     "cast": [
       {
         "name": "Hailee Steinfeld",
@@ -19936,8 +20273,10 @@
     ],
     "runtime": 22,
     "overview": "Au sein d'une agence d'espionnage international, des agents surentraînés n'ont de cesse de déstabiliser, humilier et tromper leurs collègues.",
-    "director": null,
-    "creator": "Adam Reed",
+    "directors": [],
+    "creators": [
+      "Adam Reed"
+    ],
     "cast": [
       {
         "name": "H. Jon Benjamin",
@@ -20780,8 +21119,10 @@
     ],
     "runtime": 11,
     "overview": "La série se focalise sur deux compères, un geai bleu nommé Mordecai et un raton-laveur nommé Rigby, tous deux employés dans un parc. Leurs tentatives pour s'amuser plutôt que de travailler les entraînent dans des mésaventures souvent surréalistes…",
-    "director": null,
-    "creator": "J.G. Quintel",
+    "directors": [],
+    "creators": [
+      "J.G. Quintel"
+    ],
     "cast": [
       {
         "name": "J.G. Quintel",
@@ -22105,8 +22446,12 @@
     ],
     "runtime": 49,
     "overview": "Ce documentaire raconte la fascinante histoire de Michael Peterson, un auteur de romans policiers accusé d’avoir tué sa femme Kathleen, après que son corps inanimé a été découvert au pied de leur escalier ainsi que la longue bataille judiciaire de 16 ans qui a suivi.",
-    "director": "Jean-Xavier de Lestrade",
-    "creator": "Jean-Xavier de Lestrade",
+    "directors": [
+      "Jean-Xavier de Lestrade"
+    ],
+    "creators": [
+      "Jean-Xavier de Lestrade"
+    ],
     "cast": [
       {
         "name": "Michael Peterson",
@@ -22224,8 +22569,10 @@
     ],
     "runtime": 26,
     "overview": "C'est en compagnie de son inséparable cheval, Jolly Jumper, que Lucky Luke, justicier au grand cœur, passe son temps à aider la veuve et à secourir l'orphelin. Il faut dire que le célèbre Poor Lonesome cow-boy a du fil à retordre; et ce ne sont pas les frères Dalton qui diront le contraire!",
-    "director": "Philippe Landrot",
-    "creator": null,
+    "directors": [
+      "Philippe Landrot"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Jacques Thébault",
@@ -22544,8 +22891,8 @@
     ],
     "runtime": null,
     "overview": "Yakko, Wakko et Dot sont les frères et sœur Warner, créés au début de l'âge d'or de l'animation américaine. Ces héros de cartoons loufoques s'avèrent rapidement incontrôlables, et sèment la panique dans les studios Warner Bros. Enfermés dans le château d'eau du studio, ils s'en échappent occasionnel",
-    "director": null,
-    "creator": null,
+    "directors": [],
+    "creators": [],
     "cast": [
       {
         "name": "Rob Paulsen",
@@ -23999,8 +24346,10 @@
     ],
     "runtime": 104,
     "overview": "Prenez garde ! Il est vert… il est méchant… et il déteste Noël ! Le Grinch est une créature aux longs poils, grincheuse, qui vit et épie les Choux, les habitants de Chouville, du haut du Mont Crumpit. Alors que les Choux redoublent d'activité à l'approche du 24 décembre, le Grinch décide de gâcher N",
-    "director": "Ron Howard",
-    "creator": null,
+    "directors": [
+      "Ron Howard"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Jim Carrey",
@@ -24037,8 +24386,11 @@
     ],
     "runtime": 22,
     "overview": "Le quotidien des employés du département des parcs et loisirs de la ville de Pawnee, dans l'État de l'Indiana, rythmé par les aventures et les mésaventures de leur directrice adjointe, Leslie Knope, qui a de grandes ambitions professionnelles et politiques... et des résultats pas toujours à la haute",
-    "director": null,
-    "creator": "Michael Schur, Greg Daniels",
+    "directors": [],
+    "creators": [
+      "Greg Daniels",
+      "Michael Schur"
+    ],
     "cast": [
       {
         "name": "Amy Poehler",
@@ -24740,8 +25092,10 @@
     ],
     "runtime": 101,
     "overview": "Paris, 1887. Les duels ont été officiellement proscrits, mais ils restent une pratique courante. Pour beaucoup, c'est le seul moyen de défendre leur honneur. Clément Lacaze, maître d'armes, tente en vain d'empêcher son neveu de s'engager dans un duel inégal avec le colonel Berchère, plus expérimenté",
-    "director": "Vincent Perez",
-    "creator": null,
+    "directors": [
+      "Vincent Perez"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Roschdy Zem",
@@ -24779,8 +25133,10 @@
     ],
     "runtime": 110,
     "overview": "D'après l'histoire vraie du britannique Nicholas Winton (1909-2015).  Avant le début de la Seconde Guerre mondiale, alors âgé de 29 ans, il sauve d'une mort certaine dans les camps d'extermination nazis 669 enfants tchécoslovaques dont beaucoup sont juifs",
-    "director": "James Hawes",
-    "creator": null,
+    "directors": [
+      "James Hawes"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Anthony Hopkins",
@@ -24818,8 +25174,10 @@
     ],
     "runtime": 106,
     "overview": "Kaleb est un jeune adulte qui vit de petits boulots. Fasciné par les animaux exotiques, il trouve une araignée venimeuse dans un bazar et la ramène dans son appartement. Il ne lui faut qu'un instant pour s'échapper et se reproduire, transformant l'endroit en un terrible piège en toile. La seule opti",
-    "director": "Sébastien Vaniček",
-    "creator": null,
+    "directors": [
+      "Sébastien Vaniček"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Théo Christine",
@@ -24859,8 +25217,10 @@
     ],
     "runtime": 89,
     "overview": "3 ans après avoir rétréci ses enfants, Wayne Szalinski a retrouvé un poste dans un laboratoire du Nevada, où il travaille sur un rayon de dilatation des molécules au Nième degré. Mais le projet lui est retiré. Frustré, il va expérimenter le rayon chez lui et, par mégarde, transformer accidentellemen",
-    "director": "Randal Kleiser",
-    "creator": null,
+    "directors": [
+      "Randal Kleiser"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Rick Moranis",
@@ -24900,8 +25260,10 @@
     ],
     "runtime": 94,
     "overview": "Le facétieux professeur Wayne Szalinski a encore transformé sa maison en un vaste laboratoire et sa famille en cobayes. Sa dernière trouvaille : un rayon laser, capable de rétrécir les objets. Ses enfants, Amy et Nick, ainsi que leurs copains, Ron et Russ, en font malencontreusement l’expérience. Le",
-    "director": "Joe Johnston",
-    "creator": null,
+    "directors": [
+      "Joe Johnston"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Rick Moranis",
@@ -24938,8 +25300,10 @@
     ],
     "runtime": 90,
     "overview": "Souleyman, 27 ans, champion de boxe en pleine préparation des J.O. avec l’équipe de France, voit son avenir s’écrouler lorsqu’il se fissure les os de la main, suite à une bagarre dans un bar. Souleyman se fait exclure de l’équipe et est envoyé au château de Chambord, où il doit effectuer ses 400 heu",
-    "director": "Ali Marhyar",
-    "creator": null,
+    "directors": [
+      "Ali Marhyar"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Ahmed Sylla",
@@ -24978,8 +25342,10 @@
     ],
     "runtime": 77,
     "overview": "Judith, une ex-pharmacienne qui s'est tournée vers le journalisme, vient d'obtenir une entrevue avec le grand peintre Salvador Dali. Ce dernier se présente au rendez-vous dans toute sa splendeur et son assurance, y allant de multiples exigences.",
-    "director": "Quentin Dupieux",
-    "creator": null,
+    "directors": [
+      "Quentin Dupieux"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Anaïs Demoustier",
@@ -25017,8 +25383,10 @@
     ],
     "runtime": 165,
     "overview": "Le voyage mythique de Paul Atreides qui s'allie à Chani et aux Fremen dans sa quête de vengeance envers les conspirateurs qui ont anéanti sa famille. Devant choisir entre l'amour de sa vie et le destin de l'univers, il fera tout pour éviter un terrible futur que lui seul peut prédire.",
-    "director": "Denis Villeneuve",
-    "creator": null,
+    "directors": [
+      "Denis Villeneuve"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Timothée Chalamet",
@@ -25058,8 +25426,10 @@
     ],
     "runtime": 93,
     "overview": "Maya et sa fille sont obligées de vivre sous terre après que la Terre ait été rendue inhabitable par un manque d'oxygène. Seuls de brefs voyages à la surface sont possibles grâce à une combinaison à oxygène ultramoderne fabriquée par le mari de Maya, Darius, qu'elle présume mort. Lorsqu'un couple my",
-    "director": "Stefon Bristol",
-    "creator": null,
+    "directors": [
+      "Stefon Bristol"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Jennifer Hudson",
@@ -25097,8 +25467,10 @@
     ],
     "runtime": 94,
     "overview": "Au début des années 60, deux voisines, Alice et Celine, par ailleurs meilleures amies, mènent une vie paisible et sans histoires entre leurs pelouses bien entretenues, leurs maris prospères et leurs deux fils du même âge. Cette harmonie parfaite se brise tout à coup suite à un tragique accident. La ",
-    "director": "Benoît Delhomme",
-    "creator": null,
+    "directors": [
+      "Benoît Delhomme"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Anne Hathaway",
@@ -25136,8 +25508,10 @@
     ],
     "runtime": 117,
     "overview": "Dans un avenir proche, un petit groupe de soldats se retrouve coincé en mer dans un avant-poste abandonné et attend l'arrivée de la relève ou l'invasion ennemie. Qui des deux arrivera en premier ?",
-    "director": "Tanel Toom",
-    "creator": null,
+    "directors": [
+      "Tanel Toom"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Kate Bosworth",
@@ -25177,8 +25551,10 @@
     ],
     "runtime": 116,
     "overview": "Un athlète de renom rentre chez lui à contrecœur pour reprendre le rôle d'Ultraman après son père et protéger Tokyo des monstres géants. Il va devenir un héros légendaire.",
-    "director": "Shannon Tindle",
-    "creator": null,
+    "directors": [
+      "Shannon Tindle"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Christopher Sean",
@@ -25216,8 +25592,8 @@
     ],
     "runtime": 81,
     "overview": "Un professeur voyage dans le temps pour essayer d'éviter le meurtre de JFK.",
-    "director": null,
-    "creator": null,
+    "directors": [],
+    "creators": [],
     "cast": [
       {
         "name": "James Franco",
@@ -25307,8 +25683,10 @@
     ],
     "runtime": 45,
     "overview": "3% nous plonge dans une société dystopique divisée en deux : d’un côté les riches (3% de la population) et de l’autre les pauvres. Pour pouvoir accéder à la plus haute strate, les participants n’auront le droit qu’à une seule chance et se départageront autour d’épreuves. Mais seulement 3% d’entre eu",
-    "director": null,
-    "creator": "Pedro Aguilera",
+    "directors": [],
+    "creators": [
+      "Pedro Aguilera"
+    ],
     "cast": [
       {
         "name": "Bianca Comparato",
@@ -25543,8 +25921,10 @@
     ],
     "runtime": 22,
     "overview": "Charlie est un thérapeute pas vraiment orthodoxe, spécialisé dans la gestion de la colère. Fort du succès de son cabinet privé, il organise chaque semaine des sessions de groupe et part également faire des consultations bénévoles aux détenus d'une prison d'Etat. Côté vie privée, il doit jongler entr",
-    "director": null,
-    "creator": "Bruce Helford",
+    "directors": [],
+    "creators": [
+      "Bruce Helford"
+    ],
     "cast": [
       {
         "name": "Charlie Sheen",
@@ -26101,8 +26481,8 @@
     ],
     "runtime": null,
     "overview": "Vivez la Seconde Guerre mondiale aux côtés de la Easy Company, un groupe de soldats américains. Suivez-les en tant que groupe, ou individuellement, depuis leur formation en 1942, jusqu'à la libération de l'Allemagne nazie en 1945, en passant par leur parachutage en Normandie le 6 juin 1944.",
-    "director": null,
-    "creator": null,
+    "directors": [],
+    "creators": [],
     "cast": [
       {
         "name": "Michael Cudlitz",
@@ -26203,8 +26583,11 @@
     ],
     "runtime": 44,
     "overview": "Puissants robots, les Cylons règnent en maître sur l'univers. À bord du dernier vaisseau de guerre, le Galactica, des humains tentent de survivre en entreprenant le voyage de la dernière chance : trouver une légendaire planète appelée la Terre.",
-    "director": null,
-    "creator": "Glen A. Larson, Ronald D. Moore",
+    "directors": [],
+    "creators": [
+      "Glen A. Larson",
+      "Ronald D. Moore"
+    ],
     "cast": [
       {
         "name": "Edward James Olmos",
@@ -26640,8 +27023,10 @@
     ],
     "runtime": null,
     "overview": "Aster Calyx et Halan Kai Nelson sont inévitablement attirés par Beacon 23. Naviguant d'une menace à l'autre, ils découvrent les mystères du phare, juste à temps pour affronter leur ennemi le plus puissant.",
-    "director": null,
-    "creator": "Zak Penn",
+    "directors": [],
+    "creators": [
+      "Zak Penn"
+    ],
     "cast": [
       {
         "name": "Stephan James",
@@ -26766,8 +27151,11 @@
     ],
     "runtime": null,
     "overview": "Six ans avant de croiser le chemin de Walter White, Saul Goodman, connu sous le nom de Jimmy McGill, est un avocat qui peine à joindre les deux bouts, à Albuquerque, au Nouveau-Mexique. Pour boucler ses fins de mois, il n'aura d'autres choix que se livrer à quelques petites escroqueries. Chemin fais",
-    "director": null,
-    "creator": "Vince Gilligan, Peter Gould",
+    "directors": [],
+    "creators": [
+      "Peter Gould",
+      "Vince Gilligan"
+    ],
     "cast": [
       {
         "name": "Bob Odenkirk",
@@ -27167,8 +27555,10 @@
     ],
     "runtime": null,
     "overview": "Une bande de podcasteurs décide d'enquêter sur d'anciennes disparitions mystérieuses dans une ville pittoresque d'Irlande qui cache de noirs et terribles secrets.",
-    "director": null,
-    "creator": "Jez Scharf",
+    "directors": [],
+    "creators": [
+      "Jez Scharf"
+    ],
     "cast": [
       {
         "name": "Siobhán Cullen",
@@ -27254,8 +27644,12 @@
     ],
     "runtime": null,
     "overview": "L’assassinat d'un jeune garçon, Danny Latimer, met sous le feu des projecteurs la communauté de Broadchurch, petite ville côtière du comté de Dorset. L'inspecteur principal Alec Hardy, récemment nommé à son poste, est chargé de l'enquête avec le lieutenant Ellie Miller, proche de la famille Latimer.",
-    "director": "James Strong",
-    "creator": "Chris Chibnall",
+    "directors": [
+      "James Strong"
+    ],
+    "creators": [
+      "Chris Chibnall"
+    ],
     "cast": [
       {
         "name": "David Tennant",
@@ -27438,8 +27832,12 @@
     ],
     "runtime": null,
     "overview": "Dans cette nouvelle adaptation du format court, Bertrand Usclat campe huit personnages complètement décalés, qui sont témoins de leur époque, entre drame et comédie.",
-    "director": "Guillaume Cremonese",
-    "creator": "Guillaume Cremonese",
+    "directors": [
+      "Guillaume Cremonese"
+    ],
+    "creators": [
+      "Guillaume Cremonese"
+    ],
     "cast": [
       {
         "name": "Bertrand Usclat",
@@ -27520,8 +27918,13 @@
     ],
     "runtime": null,
     "overview": "Sur le tournage de son premier film, un réalisateur voit l'expérience virer au cauchemar, et l'équipe du making-of enregistre tout : couacs, menaces et tentatives de sabordage...",
-    "director": "Igor Gotesman",
-    "creator": "Igor Gotesman, Pierre Niney",
+    "directors": [
+      "Igor Gotesman"
+    ],
+    "creators": [
+      "Igor Gotesman",
+      "Pierre Niney"
+    ],
     "cast": [
       {
         "name": "Pierre Niney",
@@ -27606,8 +28009,11 @@
     ],
     "runtime": null,
     "overview": "En quête de vengeance après la mort de son père, une jeune femme se retrouve prise dans la toile de la Furie, gardienne de l'ordre au sein du crime organisé parisien.",
-    "director": null,
-    "creator": "Jean-Yves Arnaud, Yoann Legave",
+    "directors": [],
+    "creators": [
+      "Jean-Yves Arnaud",
+      "Yoann Legave"
+    ],
     "cast": [],
     "trailer": "Furies : Résistance | Bande-annonce officielle VF | Netflix France",
     "ids": {
@@ -27718,8 +28124,11 @@
     ],
     "runtime": null,
     "overview": "Il y a très longtemps, à une époque oubliée, une force a détruit l'équilibre des saisons. Dans un pays où l'été peut durer plusieurs années et l'hiver toute une vie, des forces sinistres et surnaturelles se pressent aux portes du Royaume des Sept Couronnes. La confrérie de la Garde de Nuit, protégea",
-    "director": null,
-    "creator": "David Benioff, D. B. Weiss",
+    "directors": [],
+    "creators": [
+      "D. B. Weiss",
+      "David Benioff"
+    ],
     "cast": [
       {
         "name": "Peter Dinklage",
@@ -28183,8 +28592,10 @@
     ],
     "runtime": 22,
     "overview": "Irrévérencieux mais néanmoins charmant commentateur sportif, Ryan King tente de surmonter tant bien que mal sa peine après le décès de son épouse. Son patron l'oblige à intégrer un groupe de soutien. Guère habitué à travailler en équipe, celui-ci, plus troublé que jamais, va devoir se surpasser et s",
-    "director": null,
-    "creator": "Scott Silveri",
+    "directors": [],
+    "creators": [
+      "Scott Silveri"
+    ],
     "cast": [
       {
         "name": "Matthew Perry",
@@ -28344,8 +28755,12 @@
     ],
     "runtime": null,
     "overview": "À la tête d'une maison de courtisanes, la sournoise Mallikajaan voit son règne menacé par une nouvelle rivale alors que la rébellion couve dans l'Inde sous domination britannique.",
-    "director": "Sanjay Leela Bhansali",
-    "creator": "Sanjay Leela Bhansali",
+    "directors": [
+      "Sanjay Leela Bhansali"
+    ],
+    "creators": [
+      "Sanjay Leela Bhansali"
+    ],
     "cast": [
       {
         "name": "Manisha Koirala",
@@ -28441,8 +28856,11 @@
     ],
     "runtime": null,
     "overview": "À la suite de la guerre qui fit rage dans les années 80, l'agence Héro Corp. fut créée pour regrouper tous les superhéros et maintenir un climat de paix. Parmi eux, les retraités, les mis au rancart, les démissionnaires, les démasqués, les pas formés (en fait les héros hors norme) sont installés en ",
-    "director": null,
-    "creator": "Simon Astier, Sébastien Lalanne",
+    "directors": [],
+    "creators": [
+      "Sébastien Lalanne",
+      "Simon Astier"
+    ],
     "cast": [
       {
         "name": "François Podetti",
@@ -28984,8 +29402,11 @@
     ],
     "runtime": 22,
     "overview": "Spin-off de Friends qui suit les aventures de Joey Tribbiani. Il quitte New York pour Hollywood dans le but de faire monter d'un cran sa carrière d'acteur. Il y retrouve sa soeur Gina et son neveu Michael qui l'aident à s'adapter à cette nouvelle vie.",
-    "director": null,
-    "creator": "Shana Goldberg-Meehan, Scott Silveri",
+    "directors": [],
+    "creators": [
+      "Scott Silveri",
+      "Shana Goldberg-Meehan"
+    ],
     "cast": [
       {
         "name": "Matt LeBlanc",
@@ -29271,8 +29692,12 @@
     ],
     "runtime": 30,
     "overview": "Afghanistan 2005. Georges Bush est président des États-Unis, Jacques Chirac est président de la France et Jackie, patron du resto \"Kaboul Kitchen\". Tous les expats y viennent faire la fête. Quand sa fille débarque, Jacky ne la reconnaît pas. Et pour cause il ne l’a pas vue depuis 20 ans ! Elle est v",
-    "director": null,
-    "creator": "Allan Mauduit, Marc Victor, Jean-Patrick Benes",
+    "directors": [],
+    "creators": [
+      "Allan Mauduit",
+      "Jean-Patrick Benes",
+      "Marc Victor"
+    ],
     "cast": [
       {
         "name": "Stéphane De Groodt",
@@ -29515,8 +29940,10 @@
     ],
     "runtime": 21,
     "overview": "A la retraite depuis peu, un policier décide de passer plus de temps avec sa femme et ses trois enfants. Sauf qu'il réalise que ce qui l'attend à la maison est pire que ce qu'il a connu dans les rues.",
-    "director": null,
-    "creator": "Barton Dean",
+    "directors": [],
+    "creators": [
+      "Barton Dean"
+    ],
     "cast": [
       {
         "name": "Kevin James",
@@ -29814,8 +30241,10 @@
     ],
     "runtime": 45,
     "overview": "Lorsqu'un gouffre massif s'ouvre mystérieusement à Los Angeles, il déchire une famille en deux, séparant la mère et le fils du père et de la fille. Lorsqu'une partie de la famille se retrouve dans un monde primitif inexplicable, aux côtés d'un groupe disparate d'étrangers, ils doivent travailler pou",
-    "director": null,
-    "creator": "David Appelbaum",
+    "directors": [],
+    "creators": [
+      "David Appelbaum"
+    ],
     "cast": [
       {
         "name": "Eoin Macken",
@@ -30028,8 +30457,17 @@
     ],
     "runtime": null,
     "overview": "La série met en scène les aventures burlesques de personnages médiévaux inventés comme le roi, la reine, le valet…\n\nChaque épisode est présenté par un ménestrel chargé de lire le générique, et d'être le narrateur de l'épisode. Ce ménestrel est incarné par une célébrité différente à chaque épisode.",
-    "director": "Jean-Jacques Amsellem",
-    "creator": "Pierre-François Martin-Laval, Jean-Paul Rouve, Maurice Barthélemy, Marina Foïs, Pascal Vincent, Elise Larnicol",
+    "directors": [
+      "Jean-Jacques Amsellem"
+    ],
+    "creators": [
+      "Elise Larnicol",
+      "Jean-Paul Rouve",
+      "Marina Foïs",
+      "Maurice Barthélemy",
+      "Pascal Vincent",
+      "Pierre-François Martin-Laval"
+    ],
     "cast": [
       {
         "name": "Jean-Paul Rouve",
@@ -30207,8 +30645,10 @@
     ],
     "runtime": 25,
     "overview": "Nous sommes transportés dans une autre dimension, une dimension faite non seulement de paysages et de sons, mais surtout d'esprits. Un voyage dans une contrée sans fin dont les frontières sont notre imagination. Un voyage au bout des ténèbres où il n'y a qu'une destination : la Quatrième Dimension.",
-    "director": null,
-    "creator": "Rod Serling",
+    "directors": [],
+    "creators": [
+      "Rod Serling"
+    ],
     "cast": [
       {
         "name": "Rod Serling",
@@ -31054,8 +31494,11 @@
     ],
     "runtime": 23,
     "overview": "Les Winslow forment une famille comme les autres. Carl, policier, et sa femme, Harriette, ont trois enfants : Eddie, Laura et Judy. Estelle, la mère de Carl, et Rachel, la soeur d'Harriette, habitent également avec eux. Mais leurs petites vies tranquilles sont bouleversées le jour où ils font la con",
-    "director": null,
-    "creator": "Michael Warren, William Bickley",
+    "directors": [],
+    "creators": [
+      "Michael Warren",
+      "William Bickley"
+    ],
     "cast": [
       {
         "name": "Reginald VelJohnson",
@@ -32237,8 +32680,11 @@
     ],
     "runtime": 43,
     "overview": "Jarod est un caméléon humain qui peut devenir n'importe qui, et maîtriser sa profession. Lorsqu'il réalise qu'il est en fait un prisonnier, il s'échappe. Tout en essayant de trouver sa véritable identité, Jarod aide ceux qu'il rencontre.",
-    "director": null,
-    "creator": "Craig W. Van Sickle, Steven Long Mitchell",
+    "directors": [],
+    "creators": [
+      "Craig W. Van Sickle",
+      "Steven Long Mitchell"
+    ],
     "cast": [
       {
         "name": "Michael T. Weiss",
@@ -32739,8 +33185,10 @@
     ],
     "runtime": 50,
     "overview": "Histoire d'une année au cœur du palais d'un régime européen moderne dont la déchéance est amorcée.",
-    "director": null,
-    "creator": "Will Tracy",
+    "directors": [],
+    "creators": [
+      "Will Tracy"
+    ],
     "cast": [
       {
         "name": "Kate Winslet",
@@ -32820,8 +33268,12 @@
     ],
     "runtime": 10,
     "overview": "Raph est un jeune homme paisible et sans histoire, jusqu'à un jour de 2009 où, alors qu'il flâne avec ses deux amis Tim et Leo, un étrange personnage ensanglanté apparaît comme par magie devant lui. Prétendant venir du futur, celui-ci le met en garde à de multiples reprises sur les conséquences désa",
-    "director": "François Descraques",
-    "creator": "François Descraques",
+    "directors": [
+      "François Descraques"
+    ],
+    "creators": [
+      "François Descraques"
+    ],
     "cast": [
       {
         "name": "Florent Dorin",
@@ -33177,8 +33629,13 @@
     ],
     "runtime": 50,
     "overview": "Adrien, 40 ans, romancier tourmenté, écrit en attendant l’inspiration la vie d’illustres inconnus. Un vieil homme l’embauche pour lui raconter sa plus grande histoire d’amour : Solange, l’histoire d’une vie… Le récit d’Albert s’avèrera être en réalité les confessions d’un couple de tueurs en série d",
-    "director": "Olivier Abbou",
-    "creator": "Olivier Abbou, Bruno Merle",
+    "directors": [
+      "Olivier Abbou"
+    ],
+    "creators": [
+      "Bruno Merle",
+      "Olivier Abbou"
+    ],
     "cast": [
       {
         "name": "Nicolas Duvauchelle",
@@ -33259,8 +33716,10 @@
     ],
     "runtime": 45,
     "overview": "Travaillant pour la fondation Phoenix, MacGyver est appelé à l'aide dès qu'une situation périlleuse l'exige. Adepte de la non-violence, il n'utilise que son intelligence, sa malice et son couteau suisse pour venir à bout de complots, attentats et autres sinistres projets.",
-    "director": null,
-    "creator": "Lee David Zlotoff",
+    "directors": [],
+    "creators": [
+      "Lee David Zlotoff"
+    ],
     "cast": [
       {
         "name": "Richard Dean Anderson",
@@ -34038,8 +34497,11 @@
     ],
     "runtime": 22,
     "overview": "Après avoir été mère au foyer pendant 13 ans, Andi décide de retourner dans le monde du travail. C'est donc à son mari, Adam, d'être en charge de la maison, et surtout de leurs trois enfants, qui vont être plus compliqués à gérer qu'il ne le pensait.",
-    "director": null,
-    "creator": "Jackie Filgo, Jeff Filgo",
+    "directors": [],
+    "creators": [
+      "Jackie Filgo",
+      "Jeff Filgo"
+    ],
     "cast": [
       {
         "name": "Matt LeBlanc",
@@ -34455,8 +34917,10 @@
     ],
     "runtime": null,
     "overview": "Les conséquences du premier assassinat d'un président américain, Abraham Lincoln et le combat de ses proches pour préserver et protéger les idéaux de ce dernier.",
-    "director": null,
-    "creator": "Monica Beletsky",
+    "directors": [],
+    "creators": [
+      "Monica Beletsky"
+    ],
     "cast": [
       {
         "name": "Tobias Menzies",
@@ -34542,8 +35006,10 @@
     ],
     "runtime": 45,
     "overview": "Cinq jeunes marginaux qui n'ont rien en commun se retrouvent en même temps à devoir remplir des travaux d'intérêts généraux. Un jour, ils essuient un puissant et étrange orage et, au sortir, se retrouvent tous affublés de supers pouvoirs...",
-    "director": null,
-    "creator": "Howard Overman",
+    "directors": [],
+    "creators": [
+      "Howard Overman"
+    ],
     "cast": [
       {
         "name": "Joseph Gilgun",
@@ -34805,8 +35271,10 @@
     ],
     "runtime": null,
     "overview": "Quand un humoriste fauché manifeste un peu de gentillesse envers une femme fragile, il déclenche une obsession étouffante menaçant de détruire leur vie à tous les deux.",
-    "director": null,
-    "creator": "Richard Gadd",
+    "directors": [],
+    "creators": [
+      "Richard Gadd"
+    ],
     "cast": [
       {
         "name": "Richard Gadd",
@@ -34888,8 +35356,11 @@
     ],
     "runtime": null,
     "overview": "Rencontrez les Smith : John et Jane, deux étrangers qui changent de vie pour rejoindre le monde de l’espionnage et du mariage.",
-    "director": null,
-    "creator": "Donald Glover, Francesca Sloane",
+    "directors": [],
+    "creators": [
+      "Donald Glover",
+      "Francesca Sloane"
+    ],
     "cast": [
       {
         "name": "Donald Glover",
@@ -34975,8 +35446,11 @@
     ],
     "runtime": 25,
     "overview": "Mr. Bean doit faire face à des situations inattendues. Il a également un certain don pour rendre compliquées certaines choses pourtant simples.",
-    "director": null,
-    "creator": "Richard Curtis, Rowan Atkinson",
+    "directors": [],
+    "creators": [
+      "Richard Curtis",
+      "Rowan Atkinson"
+    ],
     "cast": [
       {
         "name": "Rowan Atkinson",
@@ -35085,8 +35559,11 @@
     ],
     "runtime": null,
     "overview": "Only Murders In The Building suit trois inconnus qui partagent une passion pour les faits divers et qui se retrouvent soudain mêlés à l'une de ces aventures, alors qu'ils enquêtent sur la mort mystérieuse d'un voisin dans leur immeuble de New York.",
-    "director": null,
-    "creator": "Steve Martin, John Hoffman",
+    "directors": [],
+    "creators": [
+      "John Hoffman",
+      "Steve Martin"
+    ],
     "cast": [
       {
         "name": "Steve Martin",
@@ -35414,8 +35891,11 @@
     ],
     "runtime": 50,
     "overview": "La série s'ouvre sur le meurtre de la maire d'un petit village. L'enquête devient une obsession pour Maite , la sergent enquêteur, qui va tenter de découvrir qui l'a tuée et pourquoi. Tomás, un enseignant frustré, est le seul témoin de l'événement et sera de la plus haute importance dans l'enquête s",
-    "director": null,
-    "creator": "Fran Araújo, Pepe Coira",
+    "directors": [],
+    "creators": [
+      "Fran Araújo",
+      "Pepe Coira"
+    ],
     "cast": [
       {
         "name": "Javier Cámara",
@@ -35569,8 +36049,11 @@
     ],
     "runtime": null,
     "overview": "Antonia Scott est la femme la plus intelligente du monde, ce qui fait d'elle la Reine Rouge des services secrets. Après avoir fait l'objet d'une sanction disciplinaire, le policier Jon Gutiérrez - costaud, basque, bouleverse sa vie et ses méthodes pour résoudre une affaire de meurtre et d'enlèvement",
-    "director": null,
-    "creator": "Amaya Muruzabal, Salvador Perpiñá",
+    "directors": [],
+    "creators": [
+      "Amaya Muruzabal",
+      "Salvador Perpiñá"
+    ],
     "cast": [
       {
         "name": "Victoria Luengo",
@@ -35666,8 +36149,10 @@
     ],
     "runtime": null,
     "overview": "Un escroc découvre un monde de luxe et de privilège après avoir accepté un job en Italie. Mais pour s'offrir cette vie de rêve, il va devoir inventer une série de mensonges.",
-    "director": null,
-    "creator": "Steven Zaillian",
+    "directors": [],
+    "creators": [
+      "Steven Zaillian"
+    ],
     "cast": [
       {
         "name": "Andrew Scott",
@@ -35753,8 +36238,10 @@
     ],
     "runtime": null,
     "overview": "Frank Gallagher est le père d'une famille dysfonctionnelle vivant dans un quartier défavorisé. Alcoolique, égoïste, il laisse la tâche difficile à sa fille Fiona, de gérer ses autres enfants tout en vivant sa propre vie.",
-    "director": null,
-    "creator": "Paul Abbott",
+    "directors": [],
+    "creators": [
+      "Paul Abbott"
+    ],
     "cast": [
       {
         "name": "David Threlfall",
@@ -36563,8 +37050,10 @@
     ],
     "runtime": null,
     "overview": "À Los Angeles, la famille Fisher est à la tête d'une société indépendante de pompes funèbres « Fisher & Fils », fondée par le père de famille, Nathaniel Samuel Fisher. À la mort accidentelle de ce dernier, ses deux fils, Nathaniel Jr. qui a toujours refusé de gérer cette activité funeste et s'était ",
-    "director": null,
-    "creator": "Alan Ball",
+    "directors": [],
+    "creators": [
+      "Alan Ball"
+    ],
     "cast": [
       {
         "name": "Peter Krause",
@@ -36958,8 +37447,11 @@
     ],
     "runtime": 45,
     "overview": "Une nouvelle porte des étoiles découverte au milieu des glaces de l'Antarctique devient la nouvelle base secrète de l'armée. L'équipe Stargate Atlantis a pour mission d'explorer la galaxie Pégase, où de nombreuses planètes ont été peuplées par la civilisation humaine qui vivait autrefois dans la cit",
-    "director": null,
-    "creator": "Robert C. Cooper, Brad Wright",
+    "directors": [],
+    "creators": [
+      "Brad Wright",
+      "Robert C. Cooper"
+    ],
     "cast": [
       {
         "name": "Joe Flanigan",
@@ -37537,8 +38029,11 @@
     ],
     "runtime": 42,
     "overview": "Suite à l'invasion de la base Stargate par des extraterrestres, le colonel en retraite, Jack O'Neill, est appelé à la rescousse. Il apprend ainsi l'existence de centaines de Portes des étoiles donnant sur autant de mondes différents. Un groupe d'explorateurs, Stargate SG-1, est alors constitué et en",
-    "director": null,
-    "creator": "Brad Wright, Jonathan Glassner",
+    "directors": [],
+    "creators": [
+      "Brad Wright",
+      "Jonathan Glassner"
+    ],
     "cast": [
       {
         "name": "Ben Browder",
@@ -38722,8 +39217,11 @@
     ],
     "runtime": 45,
     "overview": "Le secret du neuvième chevron est dévoilé et une équipe est envoyée pour explorer l'autre côté de cet horizon : un gigantesque vaisseau appelé le Destiny. Créée par les \"Anciens\" des millions d'années plus tôt, cette expérience sous forme de navire ne peut être contrôlée. Le Destiny doit exécuter sa",
-    "director": null,
-    "creator": "Robert C. Cooper, Brad Wright",
+    "directors": [],
+    "creators": [
+      "Brad Wright",
+      "Robert C. Cooper"
+    ],
     "cast": [
       {
         "name": "Robert Carlyle",
@@ -38980,8 +39478,10 @@
     ],
     "runtime": null,
     "overview": "John Sugar est un détective privé élégant qui arpente les coins sombres d'un L.A. ensoleillé. Bien qu'il ne voie que le bon côté de l'humanité, Sugar est hanté par un secret trop dangereux pour être révélé.",
-    "director": null,
-    "creator": "Mark Protosevich",
+    "directors": [],
+    "creators": [
+      "Mark Protosevich"
+    ],
     "cast": [
       {
         "name": "Colin Farrell",
@@ -39117,8 +39617,17 @@
     ],
     "runtime": 26,
     "overview": "Jack, commandant de bord pilotant aussi mal sa vie personnelle que son avion, et Charlie sa co-pilote, reléguée d’une compagnie prestigieuse à Flywingz, sont obligés de collaborer. Pour ce faire, ils seront épaulés par une équipe de PNC étonnante : la naïve Nelly, Nabil, le stewart le plus imprévisi",
-    "director": "Mohamed Hamidi",
-    "creator": "Andréas Georgiou, Azedine Bendjilali, Angela Soupe, Paul Mirabel, Xavier Lacaille, Giulio Callegari",
+    "directors": [
+      "Mohamed Hamidi"
+    ],
+    "creators": [
+      "Andréas Georgiou",
+      "Angela Soupe",
+      "Azedine Bendjilali",
+      "Giulio Callegari",
+      "Paul Mirabel",
+      "Xavier Lacaille"
+    ],
     "cast": [
       {
         "name": "Ramzy Bedia",
@@ -39229,8 +39738,10 @@
     ],
     "runtime": null,
     "overview": "Cent ans avant la naissance de l'Empire, l'Ordre Jedi et la République Galactique prospéraient depuis des siècles, sans la moindre guerre. Lors d'une enquête concernant un crime odieux, un Maître Jedi va devoir affronter un dangereux guerrier surgissant de son passé.",
-    "director": null,
-    "creator": "Leslye Headland",
+    "directors": [],
+    "creators": [
+      "Leslye Headland"
+    ],
     "cast": [
       {
         "name": "Amandla Stenberg",
@@ -39311,8 +39822,10 @@
     ],
     "runtime": null,
     "overview": "Le cofondateur du Black Panther Party Huey P. Newton fait appel à un allié insolite, le producteur hollywoodien Bert Schneider, afin d'échapper au FBI et se réfugier à Cuba.",
-    "director": null,
-    "creator": "Jim Hecht",
+    "directors": [],
+    "creators": [
+      "Jim Hecht"
+    ],
     "cast": [
       {
         "name": "André Holland",
@@ -39391,8 +39904,11 @@
     ],
     "runtime": 22,
     "overview": "Le Drew Carey Show est une série télévisée américaine en 233 épisodes de 22 minutes, créée par Drew Carey et Bruce Helford et diffusée du 13 septembre 1995 au 8 septembre 2004 sur le réseau ABC. En France, la série a été diffusée à partir de 1998 sur Comédie !.\n\nCette série met en scène le quotidien",
-    "director": null,
-    "creator": "Bruce Helford, Drew Carey",
+    "directors": [],
+    "creators": [
+      "Bruce Helford",
+      "Drew Carey"
+    ],
     "cast": [
       {
         "name": "Drew Carey",
@@ -40662,8 +41178,11 @@
     ],
     "runtime": 25,
     "overview": "Doug Heffernan, chauffeur-livreur, et son épouse Carrie, secrétaire dans un cabinet d'avocats, mènent une vie paisible dans le Queens (quartier de New York) jusqu'au jour où l'excentrique père de Carrie vient s'installer chez eux…",
-    "director": null,
-    "creator": "Michael J. Weithorn, David Litt",
+    "directors": [],
+    "creators": [
+      "David Litt",
+      "Michael J. Weithorn"
+    ],
     "cast": [
       {
         "name": "Kevin James",
@@ -41804,8 +42323,10 @@
     ],
     "runtime": 22,
     "overview": "En 2022, après un évènement inexpliqué, Phil Miller est le dernier homme sur Terre. Bien sûr, il y a des avantages à se retrouver seul. Décorer sa maison d'oeuvres d'art, emménager à la Maison Blanche, se balader en slip blanc tous les jours... Mais Phil est triste, et surtout très seul. Pourtant il",
-    "director": null,
-    "creator": "Will Forte",
+    "directors": [],
+    "creators": [
+      "Will Forte"
+    ],
     "cast": [
       {
         "name": "Will Forte",
@@ -42211,8 +42732,10 @@
     ],
     "runtime": 90,
     "overview": "Juste avant de mourir, un jeune homme confie à l'inspecteur Joe Miller la clé d'une chambre de l'hôtel Sunshine, situé aux abords de la mythique Route 66. Il ne sait pas encore qu'il vient d'entrer en possession d'un objet puissant et terriblement convoité, ouvrant une porte vers un univers parallèl",
-    "director": null,
-    "creator": "Christopher Leone",
+    "directors": [],
+    "creators": [
+      "Christopher Leone"
+    ],
     "cast": [
       {
         "name": "Peter Krause",
@@ -42276,8 +42799,11 @@
     ],
     "runtime": 25,
     "overview": "Mike Henry est un ancien animateur de télévision, aujourd'hui père de famille atteint de la maladie de Parkinson. Après la découverte d'un traitement, il décide de reprendre l'antenne. Il doit gérer ce nouveau challenge professionnel sans négliger sa vie de famille et son combat contre la maladie…",
-    "director": null,
-    "creator": "Will Gluck, Sam Laybourne",
+    "directors": [],
+    "creators": [
+      "Sam Laybourne",
+      "Will Gluck"
+    ],
     "cast": [
       {
         "name": "Michael J. Fox",
@@ -42438,8 +42964,11 @@
     ],
     "runtime": null,
     "overview": "Sept ans après avoir disparu de chez elle, une jeune femme revient avec de mystérieux pouvoirs et recrute cinq inconnus pour une mission secrète.",
-    "director": null,
-    "creator": "Brit Marling, Zal Batmanglij",
+    "directors": [],
+    "creators": [
+      "Brit Marling",
+      "Zal Batmanglij"
+    ],
     "cast": [
       {
         "name": "Brit Marling",
@@ -42576,8 +43105,12 @@
     ],
     "runtime": 22,
     "overview": "Oscar et Felix ont passé la quarantaine mais vivent pourtant en colocation. Il sont divorcés depuis peu de temps et ne s'en sont pas encore vraiment remis. En attendant de trouver les nouvelles femmes de leurs vies, ils se chamaillent à longueur de journée tant ils sont différents. Comme un vrai pet",
-    "director": null,
-    "creator": "Matthew Perry, Danny Jacobson, Joe Keenan",
+    "directors": [],
+    "creators": [
+      "Danny Jacobson",
+      "Joe Keenan",
+      "Matthew Perry"
+    ],
     "cast": [
       {
         "name": "Matthew Perry",
@@ -42830,8 +43363,11 @@
     ],
     "runtime": 30,
     "overview": "Comédie thriller sur deux idiots bien intentionnés qui se retrouvent immergés dans le monde horrible de la criminalité, du complot et de la corruption.",
-    "director": null,
-    "creator": "Mathew Baynton, James Corden",
+    "directors": [],
+    "creators": [
+      "James Corden",
+      "Mathew Baynton"
+    ],
     "cast": [
       {
         "name": "Mathew Baynton",
@@ -42919,8 +43455,10 @@
     ],
     "runtime": 23,
     "overview": "Sharee et Jeff sont cousins et découvrent un bong magique qui leur permet de voyager à travers le temps. Mais après la première utilisation, ils brisent l'objet et ne peuvent plus revenir au présent.",
-    "director": "Lucia Aniello",
-    "creator": null,
+    "directors": [
+      "Lucia Aniello"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Ilana Glazer",
@@ -42977,8 +43515,11 @@
     ],
     "runtime": null,
     "overview": "Un meurtre a été commis à Twin Peaks, une petite bourgade de l'État de Washington en apparence tranquille. La jeune Laura Palmer est retrouvée morte nue au bord d'un lac, enveloppée dans du plastique. L'agent spécial du FBI, Dale Cooper, envoyé sur place pour démasquer le coupable, mène l'enquête av",
-    "director": null,
-    "creator": "Mark Frost, David Lynch",
+    "directors": [],
+    "creators": [
+      "David Lynch",
+      "Mark Frost"
+    ],
     "cast": [
       {
         "name": "Kyle MacLachlan",
@@ -43270,8 +43811,10 @@
     ],
     "runtime": 59,
     "overview": "Angleterre, 1954. Le jeune et ambitieux Luke Fitzwilliam arrive du Nigeria avec la promesse d’un emploi à Whitehall. Dans un train pour Londres, il fait la connaissance de Miss Pinkerton, qui lui confie qu’un tueur sévit dans le village tranquille de Wychwood Under Ashe. Les habitants pensent qu’il ",
-    "director": null,
-    "creator": "Sian Ejiwunmi-Le Berre",
+    "directors": [],
+    "creators": [
+      "Sian Ejiwunmi-Le Berre"
+    ],
     "cast": [
       {
         "name": "David Jonsson",
@@ -43331,8 +43874,10 @@
     ],
     "runtime": null,
     "overview": "Alors qu'une jeune femme est accusée d'avoir menti au sujet d'un viol, deux policières enquêtent sur une vague d'agressions similaires.",
-    "director": null,
-    "creator": "Susannah Grant",
+    "directors": [],
+    "creators": [
+      "Susannah Grant"
+    ],
     "cast": [
       {
         "name": "Kaitlyn Dever",
@@ -43418,8 +43963,10 @@
     ],
     "runtime": 30,
     "overview": "Tara Gregson, mère de deux adolescents, souffre d'un trouble dissociatif de l'identité. Ayant décidé de faire une pause dans son traitement médical, les différentes personnalités ressurgissent : T, une adolescente difficile ; Alice, une ménagère des années 50 et Buck, un vétéran du Viêt Nam alcooliq",
-    "director": null,
-    "creator": "Diablo Cody",
+    "directors": [],
+    "creators": [
+      "Diablo Cody"
+    ],
     "cast": [
       {
         "name": "Toni Collette",
@@ -43662,8 +44209,10 @@
     ],
     "runtime": 22,
     "overview": "Les tribulations du personnel du service éditorial d'un magazine sur la mode dans lequel travaille la ravissante journaliste Maya Gallo. Entre son père Jack, directeur du magazine, Dennis Finch, l'assistant de celui-ci, Elliott, le photographe, et Nina Van Horn, l'ex-mannequin vieillissant, Maya est",
-    "director": null,
-    "creator": "Steven Levitan",
+    "directors": [],
+    "creators": [
+      "Steven Levitan"
+    ],
     "cast": [
       {
         "name": "Laura San Giacomo",
@@ -44496,8 +45045,10 @@
     ],
     "runtime": null,
     "overview": "Fox Mulder est un agent du FBI. Attiré par les phénomènes paranormaux et les croyances parfois irrationnelles, il s'intéresse aux affaires non classées, certaines relevant du paranormal. On lui adjoint une partenaire, Dana Scully, médecin et beaucoup plus adepte de la logique cartésienne. Mulder, ob",
-    "director": null,
-    "creator": "Chris Carter",
+    "directors": [],
+    "creators": [
+      "Chris Carter"
+    ],
     "cast": [
       {
         "name": "David Duchovny",
@@ -45703,8 +46254,11 @@
     ],
     "runtime": 52,
     "overview": "Le capitaine Frédéric Caïn est en fauteuil roulant depuis son accident de moto dont il est seul responsable (il était sous emprise de stupéfiants et en excès de vitesse). Avec son humour noir et grinçant, il est exécrable avec les « bipèdes » - comme il les appelle - qui vivent autour de lui, et la ",
-    "director": null,
-    "creator": "Alexis Le Sec, Bertrand Arthuys",
+    "directors": [],
+    "creators": [
+      "Alexis Le Sec",
+      "Bertrand Arthuys"
+    ],
     "cast": [
       {
         "name": "Davy Sanna",
@@ -46142,8 +46696,10 @@
     ],
     "runtime": null,
     "overview": "L'histoire vraie de la pire catastrophe causée par l'homme et de ceux qui ont sacrifié leur vie pour sauver l'Europe du drame.",
-    "director": null,
-    "creator": "Craig Mazin",
+    "directors": [],
+    "creators": [
+      "Craig Mazin"
+    ],
     "cast": [
       {
         "name": "Jared Harris",
@@ -46218,8 +46774,10 @@
     ],
     "runtime": 85,
     "overview": "En 2016, l'espace aérien terrien est envahi de vaisseaux extraterrestres. Ces aliens, qui préfèrent rester dans l'ombre, assurent être venus en paix pour aider les humains à évoluer et atteindre leur âge d'or. Ils choisissent un modeste fermier de l'Amérique profonde pour servir d'intermédiaire entr",
-    "director": null,
-    "creator": "Matthew Graham",
+    "directors": [],
+    "creators": [
+      "Matthew Graham"
+    ],
     "cast": [
       {
         "name": "Colm Meaney",
@@ -46283,8 +46841,12 @@
     ],
     "runtime": 30,
     "overview": "Les aventures débridées d'un groupe de six amis, trois garçons et trois filles, dont la principale préoccupation est le sexe...",
-    "director": "Martin Dennis",
-    "creator": "Steven Moffat",
+    "directors": [
+      "Martin Dennis"
+    ],
+    "creators": [
+      "Steven Moffat"
+    ],
     "cast": [
       {
         "name": "Jack Davenport",
@@ -46495,8 +47057,10 @@
     ],
     "runtime": null,
     "overview": "Dans un monde dystopique où les femmes détiennent le pouvoir, Romain, un étudiant en sociologie de 18 ans, est attiré par les projecteurs de l'industrie pornographique, qu'il voit comme un chemin vers l'émancipation et la réappropriation de son propre corps.",
-    "director": null,
-    "creator": "Ovidie",
+    "directors": [],
+    "creators": [
+      "Ovidie"
+    ],
     "cast": [
       {
         "name": "Jéremy Gillet",
@@ -46630,8 +47194,12 @@
     ],
     "runtime": null,
     "overview": "Dernier représentant des Seigneurs du temps et âgé de plus de 900 ans, Le Docteur parcourt l'espace et le temps dans son TARDIS. Amoureux de la race humaine, il se fait régulièrement accompagner par une femme ou un homme. Partagé entre folie et génie, insouciant mais conscient de ses responsabilités",
-    "director": null,
-    "creator": "Sydney Newman, C. E. Webber, Donald Wilson",
+    "directors": [],
+    "creators": [
+      "C. E. Webber",
+      "Donald Wilson",
+      "Sydney Newman"
+    ],
     "cast": [
       {
         "name": "Jodie Whittaker",
@@ -47526,8 +48094,10 @@
     ],
     "runtime": null,
     "overview": "New York, années 80. Un homme désespéré recherche son fils de 9 ans au côté d'un flic obstiné, tout en affrontant ses propres démons.",
-    "director": null,
-    "creator": "Abi Morgan",
+    "directors": [],
+    "creators": [
+      "Abi Morgan"
+    ],
     "cast": [
       {
         "name": "Benedict Cumberbatch",
@@ -47608,8 +48178,10 @@
     ],
     "runtime": 43,
     "overview": "Une anthologie horrifique qui explore la terreur aux États-Unis.",
-    "director": null,
-    "creator": "Little Marvin",
+    "directors": [],
+    "creators": [
+      "Little Marvin"
+    ],
     "cast": [
       {
         "name": "Deborah Ayorinde",
@@ -47757,8 +48329,11 @@
     ],
     "runtime": null,
     "overview": "Une terrible catastrophe nucléaire contraint les survivants \"privilégiés\" à se réfugier dans des Vaults, des bunkers anti-atomiques construits pour préserver l'humanité en cas d'apocalypse. 200 ans plus tard, une jeune femme quitte l'Abri 33 et s'aventure à la surface, à la recherche de son père, da",
-    "director": null,
-    "creator": "Graham Wagner, Geneva Robertson-Dworet",
+    "directors": [],
+    "creators": [
+      "Geneva Robertson-Dworet",
+      "Graham Wagner"
+    ],
     "cast": [
       {
         "name": "Ella Purnell",
@@ -47894,8 +48469,12 @@
     ],
     "runtime": 27,
     "overview": "Quand ils apprennent de source \"sûre\" que le cannabis va être légalisé, un entrepreneur et sa famille décident de transformer leur boucherie sur le déclin en coffee-shop.",
-    "director": "Igor Gotesman",
-    "creator": "Igor Gotesman",
+    "directors": [
+      "Igor Gotesman"
+    ],
+    "creators": [
+      "Igor Gotesman"
+    ],
     "cast": [
       {
         "name": "Jonathan Cohen",
@@ -48048,8 +48627,12 @@
     ],
     "runtime": 7,
     "overview": "La machine à café d'une petite entreprise est le théâtre de discussions entre employés. Vie privée, vie professionnelle, ragots, moqueries, … tout y passe !",
-    "director": null,
-    "creator": "Bruno Solo, Yvan Le Bolloc'h, Alain Kappauf",
+    "directors": [],
+    "creators": [
+      "Alain Kappauf",
+      "Bruno Solo",
+      "Yvan Le Bolloc'h"
+    ],
     "cast": [
       {
         "name": "Noémie Elbaz",
@@ -51362,8 +51945,10 @@
     ],
     "runtime": 60,
     "overview": "John Crichton est astronaute. Le jour où il part dans l'espace pour vérifier l'une de ses théories, son module est aspiré par un vortex et il se retrouve projeté dans une zone inconnue de l'univers où personne n'a jamais entendu parler ni de la terre ni des humains. Il est recueilli par un Léviathan",
-    "director": null,
-    "creator": "Rockne S. O'Bannon",
+    "directors": [],
+    "creators": [
+      "Rockne S. O'Bannon"
+    ],
     "cast": [
       {
         "name": "Ben Browder",
@@ -51875,8 +52460,12 @@
     ],
     "runtime": 25,
     "overview": "Point Place, petite ville imaginaire du Wisconsin. À la fin des années 1970, Donna Pinciotti est la voisine et petite amie d'Eric Forman ; Michael Kelso, le beau gosse un peu crétin ; Steven Hyde, le fan de rock révolté ; Jackie Burkhart, la minette et Fez, l'étranger d'origine indéfinie, squattent ",
-    "director": null,
-    "creator": "Mark Brazill, Bonnie Turner, Terry Turner",
+    "directors": [],
+    "creators": [
+      "Bonnie Turner",
+      "Mark Brazill",
+      "Terry Turner"
+    ],
     "cast": [
       {
         "name": "Mila Kunis",
@@ -52974,8 +53563,10 @@
     ],
     "runtime": 52,
     "overview": "Alors que 3000 exoplanètes ont déjà été identifiées, une extraordinaire épopée qui fera voyager l’Homme aux confins de l’Univers se prépare déjà.\n\nCette série déchiffre l'extraordinaire aventure que l'homme va vivre au cours du siècle : l'exploration de l'espace. A travers la galaxie, nous cherchons",
-    "director": "Vincent Amouroux",
-    "creator": null,
+    "directors": [
+      "Vincent Amouroux"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Lee Perry",
@@ -53042,8 +53633,10 @@
     ],
     "runtime": 134,
     "overview": "Un soir, dans un resto minable de Los Angeles, un homme étrange et débraillé débarque avec un détonateur à la main et affirme venir du futur. Ce serait la 117ème fois qu’il remonte le temps pour empêcher l’apocalypse déclenchée par une IA et sauver une humanité lobotomisée par les écrans. Son ultime",
-    "director": "Gore Verbinski",
-    "creator": null,
+    "directors": [
+      "Gore Verbinski"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Sam Rockwell",
@@ -53080,8 +53673,8 @@
     ],
     "runtime": null,
     "overview": null,
-    "director": null,
-    "creator": null,
+    "directors": [],
+    "creators": [],
     "cast": [
       {
         "name": "Andrew Mountbatten Windsor",
@@ -53131,8 +53724,10 @@
     ],
     "runtime": null,
     "overview": "Il est aussi ingénieux que névrosé et sujet à des troubles obsessionnels compulsifs. Tony Shalhoub, lauréat d’un Emmy et d’un Golden Globe, incarne le détective Adrian Monk, déclaré inapte à accomplir son devoir et cependant très demandé comme consultant de la police sur les cas les plus épineux. Et",
-    "director": null,
-    "creator": "Andy Breckman",
+    "directors": [],
+    "creators": [
+      "Andy Breckman"
+    ],
     "cast": [
       {
         "name": "Tony Shalhoub",
@@ -53852,8 +54447,10 @@
     ],
     "runtime": null,
     "overview": "Tentés par un prix alléchant en cas de victoire, des centaines de joueurs désargentés acceptent de s'affronter lors de jeux pour enfants aux enjeux mortels.",
-    "director": null,
-    "creator": "Hwang Dong-hyeok",
+    "directors": [],
+    "creators": [
+      "Hwang Dong-hyeok"
+    ],
     "cast": [
       {
         "name": "Lee Jung-jae",
@@ -54027,8 +54624,10 @@
     ],
     "runtime": 115,
     "overview": "Le dossier 137 est en apparence une affaire de plus pour Stéphanie, enquêtrice à l’IGPN, la police des polices. Une manifestation tendue, un jeune homme blessé par un tir de LBD, des circonstances à éclaircir pour établir une responsabilité. Mais un élément inattendu va troubler Stéphanie, pour qui ",
-    "director": "Dominik Moll",
-    "creator": null,
+    "directors": [
+      "Dominik Moll"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Léa Drucker",
@@ -54066,8 +54665,10 @@
     ],
     "runtime": 106,
     "overview": "Ian Gray, un jeune doctorant en biologie moléculaire, porte ses recherches sur l'évolution de l'œil et pour cela photographie les yeux des humains depuis des années. Il rencontre Sofi, une jeune fille énigmatique, et ont tous deux un coup de foudre et ce malgré leurs notions différentes de la vie : ",
-    "director": "Mike Cahill",
-    "creator": null,
+    "directors": [
+      "Mike Cahill"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Michael Pitt",
@@ -54105,8 +54706,10 @@
     ],
     "runtime": null,
     "overview": "Dix ans après sa disparition dans la tourmente de l'ouragan Laura, Dexter Morgan vit désormais loin de la Floride, sous une autre identité, dans la petite ville d'Iron Lake, dans l’État de New York. L'ex-expert médico-légal de la police de Miami voit son « Passager Noir » refaire surface, à la suite",
-    "director": null,
-    "creator": "Clyde Phillips",
+    "directors": [],
+    "creators": [
+      "Clyde Phillips"
+    ],
     "cast": [
       {
         "name": "Michael C. Hall",
@@ -54207,8 +54810,10 @@
     ],
     "runtime": null,
     "overview": "Alors qu’un meurtre fait voler en éclats la vie de trois amies, leur lien tissé depuis des décennies est mis à rude épreuve quand une enquête révèle des vérités choquantes.",
-    "director": null,
-    "creator": "Annie Weisman",
+    "directors": [],
+    "creators": [
+      "Annie Weisman"
+    ],
     "cast": [
       {
         "name": "Elisabeth Moss",
@@ -54297,8 +54902,10 @@
     ],
     "runtime": null,
     "overview": "Un maman récemment divorcée tombe dans une dangereuse spirale de chantage, meurtre et football pour les jeunes.",
-    "director": null,
-    "creator": "David Rosen",
+    "directors": [],
+    "creators": [
+      "David Rosen"
+    ],
     "cast": [
       {
         "name": "Tatiana Maslany",
@@ -54400,8 +55007,11 @@
     ],
     "runtime": null,
     "overview": "Hawkins, hiver 1985. Nous voilà de retour dans une ville qui regorge de secrets, où nos héros adorés affrontent de nouveaux mystères... et une nouvelle vague de phénomènes étranges.",
-    "director": null,
-    "creator": "Eric Robles, Jennifer Muro",
+    "directors": [],
+    "creators": [
+      "Eric Robles",
+      "Jennifer Muro"
+    ],
     "cast": [
       {
         "name": "Brooklyn Davey Norstedt",
@@ -54506,8 +55116,11 @@
     ],
     "runtime": null,
     "overview": "Dans une communauté de retraités en apparence parfaite, des héros improbables doivent empêcher une menace d'un autre monde de leur voler la seule chose qu'ils n'ont pas : le temps.",
-    "director": null,
-    "creator": "Jeffrey Addiss, Will Matthews",
+    "directors": [],
+    "creators": [
+      "Jeffrey Addiss",
+      "Will Matthews"
+    ],
     "cast": [
       {
         "name": "Alfred Molina",
@@ -54597,8 +55210,10 @@
     ],
     "runtime": 114,
     "overview": "Tova, une veuve âgée, se lie d'une amitié improbable avec Marcellus, une pieuvre géante et pacifique qui vit dans l'aquarium où elle travaille. Sans que Tova le sache, Marcellus s'est donné pour mission de résoudre un mystère qui guérira le cœur de la veuve et la mènera à une découverte qui changera",
-    "director": "Olivia Newman",
-    "creator": null,
+    "directors": [
+      "Olivia Newman"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Sally Field",
@@ -54636,8 +55251,10 @@
     ],
     "runtime": 155,
     "overview": "Le professeur de sciences Ryland Grace se réveille à bord d’un vaisseau spatial, à des années-lumière de la Terre, sans aucun souvenir de qui il est ni de la façon dont il est arrivé là. À mesure que sa mémoire lui revient, il commence à découvrir sa mission : résoudre l’énigme d’une mystérieuse sub",
-    "director": "Phil Lord",
-    "creator": null,
+    "directors": [
+      "Phil Lord"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Ryan Gosling",
@@ -54674,8 +55291,10 @@
     ],
     "runtime": 81,
     "overview": "Ce documentaire revient sur la controverse entourant l'équipe de France de football lors de la Coupe du monde 2010 et sur la grève qui a fait la une et indigné tout un pays.",
-    "director": "Jérôme Fritel",
-    "creator": null,
+    "directors": [
+      "Jérôme Fritel"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Raymond Domenech",
@@ -54714,8 +55333,10 @@
     ],
     "runtime": null,
     "overview": "Sarah Linden et Stephen Holder, deux détectives criminels de Seattle, doivent enquêter sur des meurtres qui les affectent profondément.",
-    "director": null,
-    "creator": "Veena Sud",
+    "directors": [],
+    "creators": [
+      "Veena Sud"
+    ],
     "cast": [
       {
         "name": "Mireille Enos",
@@ -55007,8 +55628,10 @@
     ],
     "runtime": 95,
     "overview": "Nancy, Kris, Quentin, Jesse et Dean habitent Elm Street, au cœur d'une banlieue résidentielle semblable à des milliers d'autres - paisible, proprette et sans histoire... Mais depuis quelques temps, ces cinq jeunes sont hantés chaque nuit par le même cauchemar oppressant : un homme à la voix caverneu",
-    "director": "Samuel Bayer",
-    "creator": null,
+    "directors": [
+      "Samuel Bayer"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Rooney Mara",
@@ -55048,8 +55671,10 @@
     ],
     "runtime": 82,
     "overview": "Nous sommes en 50 avant Jésus‐Christ ; toute la Gaule est occupée par les Romains… Toute ? Non ! Car un village peuplé d’irréductibles Gaulois résiste encore et toujours à l’envahisseur. Exaspéré par la situation, Jules César décide de changer de tactique : puisque ses armées sont incapables de s’im",
-    "director": "Louis Clichy",
-    "creator": null,
+    "directors": [
+      "Louis Clichy"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Roger Carel",
@@ -55090,8 +55715,10 @@
     ],
     "runtime": 93,
     "overview": "Tout baigne à Bikini Bottom pour Bob l’éponge, l’éternel optimiste et ses amis: Patrick l’étoile de mer fidèle, Carlo le calamar égoïste, Sandy l’écureuil et Monsieur Krabs, le crustacé obsédé par l’argent!  Cependant tout bascule quand la recette du pâté de crabe est volée par le diabolique pirate ",
-    "director": "Paul Tibbitt",
-    "creator": null,
+    "directors": [
+      "Paul Tibbitt"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Tom Kenny",
@@ -55131,8 +55758,10 @@
     ],
     "runtime": 88,
     "overview": "Manny, Diego et Sid se lancent dans leur plus grand périple après qu’un cataclysme a donné naissance à un continent en pleine dérive. Séparé de leurs amis, ils utilisent un iceberg comme navire de fortune et s’embarquent pour une quête maritime. S’ils veulent devenir des héros, Manny et sa bande von",
-    "director": "Michael Thurmeier",
-    "creator": null,
+    "directors": [
+      "Michael Thurmeier"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Ray Romano",
@@ -55170,8 +55799,10 @@
     ],
     "runtime": 126,
     "overview": "Matt est le coach en développement personnel le plus suivi de France. Dans une société en quête de sens où la réussite individuelle est devenue sacrée, il propose à ses adeptes une catharsis qui électrise les foules autant qu'elle inquiète les autorités. Sous le feu des critiques, Matt va s'engager ",
-    "director": "Yann Gozlan",
-    "creator": null,
+    "directors": [
+      "Yann Gozlan"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Pierre Niney",
@@ -55210,8 +55841,10 @@
     ],
     "runtime": null,
     "overview": "Quand un avocat de la mafia suit un cours de pleine conscience pour mieux équilibrer travail et vie privée, il découvre de nouvelles stratégies d'adaptation étonnantes, dont le meurtre.",
-    "director": null,
-    "creator": "Karsten Dusse",
+    "directors": [],
+    "creators": [
+      "Karsten Dusse"
+    ],
     "cast": [
       {
         "name": "Tom Schilling",
@@ -55336,8 +55969,10 @@
     ],
     "runtime": 58,
     "overview": "Des garçons échoués sur une île tropicale se retrouvent entièrement livrés à eux‑mêmes, sans la moindre présence adulte. D'abord décidés à instaurer des règles et à préserver un semblant de civilisation, ils se répartissent les rôles et organisent la vie du groupe. Mais très vite, les tensions, la v",
-    "director": null,
-    "creator": "Jack Thorne",
+    "directors": [],
+    "creators": [
+      "Jack Thorne"
+    ],
     "cast": [
       {
         "name": "Winston Sawyers",
@@ -55406,8 +56041,10 @@
     ],
     "runtime": 43,
     "overview": "Valérie Trudeau (Catherine Chabot), une mère combative propriétaire du motel familial situé près de la frontière américaine et du pénitencier régional. Son quotidien bascule lorsqu'elle découvre un cadavre sur son terrain. Épaulée par son fils travaillant au pénitencier, elle décide de mener sa prop",
-    "director": null,
-    "creator": "Julien Hurteau",
+    "directors": [],
+    "creators": [
+      "Julien Hurteau"
+    ],
     "cast": [
       {
         "name": "Catherine Chabot",
@@ -55506,8 +56143,8 @@
     ],
     "runtime": 53,
     "overview": "L'un des plus grands joueurs de tennis de tous les temps, Rafael Nadal, revient sur sa carrière, son héritage et sa dernière saison.",
-    "director": null,
-    "creator": null,
+    "directors": [],
+    "creators": [],
     "cast": [
       {
         "name": "Rafael Nadal",
@@ -55578,8 +56215,10 @@
     ],
     "runtime": null,
     "overview": "Ben Reilly, détective privé, est engagé pour enquêter sur ce qui semble être de banales affaires... jusqu'à ce que des gangsters, des monstres et une mystérieuse femme fatale tissent une toile qui va le confronter à son ancienne vie de seul et unique super-héros de New York : L'Araignée.",
-    "director": null,
-    "creator": "Oren Uziel",
+    "directors": [],
+    "creators": [
+      "Oren Uziel"
+    ],
     "cast": [
       {
         "name": "Nicolas Cage",
@@ -55670,8 +56309,10 @@
     ],
     "runtime": null,
     "overview": "Le maire d'une ville de Nouvelle-Angleterre souhaite en faire une destination touristique, malgré les avertissements sur le fait qu'elle est maudite.",
-    "director": null,
-    "creator": "Katie Dippold",
+    "directors": [],
+    "creators": [
+      "Katie Dippold"
+    ],
     "cast": [
       {
         "name": "Matthew Rhys",
@@ -55777,8 +56418,10 @@
     ],
     "runtime": null,
     "overview": "Le maire d'une ville de Nouvelle-Angleterre souhaite en faire une destination touristique, malgré les avertissements sur le fait qu'elle est maudite.",
-    "director": null,
-    "creator": "Katie Dippold",
+    "directors": [],
+    "creators": [
+      "Katie Dippold"
+    ],
     "cast": [
       {
         "name": "Matthew Rhys",
@@ -55883,8 +56526,10 @@
     ],
     "runtime": 110,
     "overview": "Un architecte médium arnaque les habitants de sa ville avec l'aide de ses amis revenants. Lorsque plusieurs habitants ont des infarctus, il est le coupable idéal aux yeux de la population. Il va devoir faire appel aux fantômes pour s'en sortir et affronter un véritable spectre-tueur.",
-    "director": "Peter Jackson",
-    "creator": null,
+    "directors": [
+      "Peter Jackson"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Michael J. Fox",
@@ -55923,8 +56568,10 @@
     ],
     "runtime": 113,
     "overview": "Seth est un ange des temps modernes : une créature céleste qui aspire à se rendre utile sur terre. Pour ce faire, il prend de temps en temps une apparence humaine, mais la mission exige le plus souvent qu'il reste invisible. Les êtres les plus sensibles soupçonnent de temps en temps sa présence lors",
-    "director": "Brad Silberling",
-    "creator": null,
+    "directors": [
+      "Brad Silberling"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Nicolas Cage",
@@ -55961,8 +56608,10 @@
     ],
     "runtime": 90,
     "overview": "Avec son gant aux griffes aiguisées, un assassin défiguré du nom de Freddy Krueger rôde dans la nuit, et transforme les pires cauchemars de ses victimes en réalité. Pour rester en vie, il faut rester éveillé…",
-    "director": "Wes Craven",
-    "creator": null,
+    "directors": [
+      "Wes Craven"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Heather Langenkamp",
@@ -56004,8 +56653,10 @@
     ],
     "runtime": 83,
     "overview": "Les Légendaires, intrépides aventuriers, étaient les plus grands héros de leur temps. Mais suite à une terrible malédiction, les voilà redevenus... des enfants de 10 ans ! Danaël, Jadina, Gryf, Shimy et Razzia vont unir leurs pouvoirs pour vaincre le sorcier Darkhell et libérer leur planète de l’enf",
-    "director": "Guillaume Ivernel",
-    "creator": null,
+    "directors": [
+      "Guillaume Ivernel"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Roman Doduik",
@@ -56042,8 +56693,11 @@
     ],
     "runtime": 150,
     "overview": "La plus grande compétition de cuisine ouverte aux professionnels qui vont devoir impressionner un jury de grands chefs en rivalisant de créativité et de technique autour d'épreuves toujours plus époustouflantes. Leur objectif : prouver qu'avec des produits du quotidien, on peut réaliser des plats d'",
-    "director": null,
-    "creator": "Pierre Leix Cote, Sébastien Zibi",
+    "directors": [],
+    "creators": [
+      "Pierre Leix Cote",
+      "Sébastien Zibi"
+    ],
     "cast": [
       {
         "name": "Stéphane Rotenberg",
@@ -57415,8 +58069,10 @@
     ],
     "runtime": null,
     "overview": "Lorsque les super-héros abusent de leurs super-pouvoirs au lieu de les utiliser pour faire le bien, les Boys se lancent dans une quête héroïque pour révéler la vérité sur Les Sept et Vought, le conglomérat qui couvre leurs sales secrets.",
-    "director": null,
-    "creator": "Eric Kripke",
+    "directors": [],
+    "creators": [
+      "Eric Kripke"
+    ],
     "cast": [
       {
         "name": "Karl Urban",
@@ -57695,8 +58351,10 @@
     ],
     "runtime": null,
     "overview": "Découvrez le mystère d'une ville cauchemardesque dans le centre des États-Unis qui piège tous ceux qui y entrent. Alors que les habitants réticents se battent pour garder un sentiment de normalité et cherchent une issue, ils doivent également survivre aux menaces de la forêt environnante, y compris ",
-    "director": null,
-    "creator": "John Griffin",
+    "directors": [],
+    "creators": [
+      "John Griffin"
+    ],
     "cast": [
       {
         "name": "Harold Perrineau",
@@ -57967,8 +58625,10 @@
     ],
     "runtime": 103,
     "overview": "Jack Ryan doit malgré lui replonger dans le monde de l'espionnage quand une opération secrète met au jour une conspiration mortelle. Tandis que chaque seconde compte, il est rejoint par Mike November et James Greer de la CIA, ainsi que par Emma Marlowe, agent chevronné du MI6. Ils affrontent une uni",
-    "director": "Andrew Bernstein",
-    "creator": null,
+    "directors": [
+      "Andrew Bernstein"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "John Krasinski",
@@ -58009,8 +58669,10 @@
     ],
     "runtime": 104,
     "overview": "Mabel, une amoureuse des animaux, utilise une nouvelle technologie pour \"transférer\" sa conscience dans un robot-castor réaliste et communiquer directement avec les animaux. Alors qu'elle découvre des mystères du monde animal dépassant tout ce qu'elle aurait pu imaginer, Mabel se lie d'amitié avec R",
-    "director": "Daniel Chong",
-    "creator": null,
+    "directors": [
+      "Daniel Chong"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Piper Curda",
@@ -58050,8 +58712,10 @@
     ],
     "runtime": 23,
     "overview": "Conçu en trois parties par quatre figures majeures de l'animation, Adult Swim's The Elephant raconte un voyage profondément humain vers la découverte de soi, à travers différents univers.",
-    "director": "Rebecca Sugar",
-    "creator": null,
+    "directors": [
+      "Rebecca Sugar"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Jordan Jensen",
@@ -58085,8 +58749,10 @@
     ],
     "runtime": 99,
     "overview": "Pour sauver son emploi, David accepte un plan foireux : ramener un mystérieux colis d’Amérique du Sud. Il se retrouve à bord d’une croisière avec son ex Tess, son fils Léo, et son collègue Stéphane, aussi benêt que maladroit, dont David se sert pour transporter le colis à sa place. Tout dérape lorsq",
-    "director": "Philippe Lacheau",
-    "creator": null,
+    "directors": [
+      "Philippe Lacheau"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Philippe Lacheau",
@@ -58124,8 +58790,10 @@
     ],
     "runtime": 150,
     "overview": "Marty Mauser, 23 ans, aspire à devenir le meilleur athlète sur la scène mondiale du tennis de table. Le sport est sous-représenté aux États-Unis, ce qui rend difficile le financement de ses compétitions à l'étranger. Il est toutefois prêt à tout pour arriver à ses fins, y compris nouer des liens ave",
-    "director": "Josh Safdie",
-    "creator": null,
+    "directors": [
+      "Josh Safdie"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Timothée Chalamet",
@@ -58163,8 +58831,10 @@
     ],
     "runtime": 127,
     "overview": "Michael dresse le portrait cinématographique de la vie et de l’héritage de l’un des artistes les plus influents de notre époque.  Le film raconte l’histoire de Michael Jackson au-delà de la musique, depuis la découverte d’un talent hors du commun en tant que leader des Jackson Five, jusqu’à l’artist",
-    "director": "Antoine Fuqua",
-    "creator": null,
+    "directors": [
+      "Antoine Fuqua"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Jaafar Jackson",
@@ -58203,8 +58873,10 @@
     ],
     "runtime": 116,
     "overview": "Les champions en arts martiaux de l'Earthrealm, secondés par le héros de films d'action Johnny Cage, s'affrontent dans un tournoi ultime. Leur but: renverser Shao Kahn, un tyran qui menace l'existence même de leur monde. L'arrivée fracassante de Kitana, princesse d'Outworld aux loyautés troubles, vi",
-    "director": "Simon McQuoid",
-    "creator": null,
+    "directors": [
+      "Simon McQuoid"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Karl Urban",
@@ -58243,8 +58915,10 @@
     ],
     "runtime": 105,
     "overview": "Over Your Dead Body est un thriller d'humour noir réalisé par Jorma Taccone, mettant en scène un couple marié dysfonctionnel, Dan et Lisa, qui se retirent dans un chalet isolé, chacun ayant secrètement l'intention d'assassiner l'autre. Leurs plans minutieux pour s'entre-tuer sont contrariés lorsque ",
-    "director": "Jorma Taccone",
-    "creator": null,
+    "directors": [
+      "Jorma Taccone"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Jason Segel",
@@ -58285,8 +58959,10 @@
     ],
     "runtime": 100,
     "overview": "Mario et Luigi gèrent les tracas du royaume Champignon, se lient d'amitié avec Yoshi, tentent de réhabiliter mini-Bowser et se préparent pour l'anniversaire de Peach. Mais quand un appel à l'aide arrive de l'autre bout de la galaxie, l'équipe part découvrir des mondes nouveaux, des menaces inattendu",
-    "director": "Michael Jelenic",
-    "creator": null,
+    "directors": [
+      "Michael Jelenic"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Chris Pratt",
@@ -58324,8 +59000,10 @@
     ],
     "runtime": 105,
     "overview": "« Une famille de bâtards » suit Mohamed Akrour, petit gars sans histoires qui hérite de l'affaire familiale et découvre qu'elle abrite machines à sous illégales et réseau de prostitution. Pris entre rivalités explosives, dettes menaçantes et appât du gain, il rencontre surtout demi-frère et sœur qu'",
-    "director": "Mourad Winter",
-    "creator": null,
+    "directors": [
+      "Mourad Winter"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Hakim Jemili",
@@ -58364,8 +59042,10 @@
     ],
     "runtime": 110,
     "overview": "Lors d'une dernière mission éprouvante pendant sa formation de Ranger, un ingénieur militaire doit mener son unité contre une gigantesque machine à tuer venue d'un autre monde.",
-    "director": "Patrick Hughes",
-    "creator": null,
+    "directors": [
+      "Patrick Hughes"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Alan Ritchson",
@@ -58405,8 +59085,10 @@
     ],
     "runtime": null,
     "overview": "Des membres de votre équipage ont été remplacés par un métamorphe extraterrestre déterminé à semer la confusion, à saboter le vaisseau et à tuer tout le monde. Éliminez l'imposteur ou devenez la victime de ses plans meurtriers.",
-    "director": null,
-    "creator": "Owen Dennis",
+    "directors": [],
+    "creators": [
+      "Owen Dennis"
+    ],
     "cast": [
       {
         "name": "Yvette Nicole Brown",
@@ -58506,8 +59188,12 @@
     ],
     "runtime": null,
     "overview": "Juan Pablo, le fils de Pablo Escobar, a une enfance atypique, entouré de tueurs à gages qui lui servent de nounous. Il idéalise son père, le considérant comme un bienfaiteur, mais en grandissant, il découvre que son père est en réalité un criminel.",
-    "director": null,
-    "creator": "Sebastian Marroquin, Pablo Farina, Sebastián Ortega",
+    "directors": [],
+    "creators": [
+      "Pablo Farina",
+      "Sebastian Marroquin",
+      "Sebastián Ortega"
+    ],
     "cast": [
       {
         "name": "Janer Villareal",
@@ -58599,8 +59285,12 @@
     ],
     "runtime": 290,
     "overview": "Quand leur ami Sanglier se retrouve dans le viseur du crime organisé, Zero et sa bande unissent leurs forces pour le sauver malgré leurs propres difficultés.",
-    "director": "Zerocalcare",
-    "creator": "Zerocalcare",
+    "directors": [
+      "Zerocalcare"
+    ],
+    "creators": [
+      "Zerocalcare"
+    ],
     "cast": [
       {
         "name": "Zerocalcare",
@@ -58681,8 +59371,10 @@
     ],
     "runtime": null,
     "overview": "Raconté par ceux qui y étaient, ce documentaire minutieux chronique le procès de Michael Jackson et examine l'héritage complexe de la star.",
-    "director": null,
-    "creator": "David Herman",
+    "directors": [],
+    "creators": [
+      "David Herman"
+    ],
     "cast": [
       {
         "name": "Michael Jackson",
@@ -58747,8 +59439,11 @@
     ],
     "runtime": null,
     "overview": "En 1977, à Moscou, deux « PONIES » (« personnes sans intérêt ») deviennent agents de la CIA et découvrent une conspiration de la guerre froide pour laquelle leurs maris ont été tués.",
-    "director": null,
-    "creator": "Susanna Fogel, David Iserson",
+    "directors": [],
+    "creators": [
+      "David Iserson",
+      "Susanna Fogel"
+    ],
     "cast": [
       {
         "name": "Emilia Clarke",
@@ -58839,8 +59534,12 @@
     ],
     "runtime": null,
     "overview": "Dans une réalité alternative dans laquelle l'Union soviétique est la première nation à mettre un pied sur la lune, la course à l'espace est retracée de derrière le rideau de fer, montrant la vie des cosmonautes, des ingénieurs et des officiers du renseignement du programme spatial soviétique, ainsi ",
-    "director": null,
-    "creator": "Ben Nedivi, Matt Wolpert, Ronald D. Moore",
+    "directors": [],
+    "creators": [
+      "Ben Nedivi",
+      "Matt Wolpert",
+      "Ronald D. Moore"
+    ],
     "cast": [
       {
         "name": "Rhys Ifans",
@@ -58930,8 +59629,12 @@
     ],
     "runtime": 50,
     "overview": "Se déroulant entre 2002 et 2012, ce drame entremêle habilement deux histoires vraies : la révélation des écoutes téléphoniques illégales pratiquées par le journal News of the World et, en parallèle, l'enquête sur le meurtre non élucidé du détective privé Daniel Morgan.",
-    "director": "Lewis Arnold",
-    "creator": "Jack Thorne",
+    "directors": [
+      "Lewis Arnold"
+    ],
+    "creators": [
+      "Jack Thorne"
+    ],
     "cast": [
       {
         "name": "David Tennant",
@@ -59017,8 +59720,10 @@
     ],
     "runtime": 109,
     "overview": "Lorsque son fermier bien-aimé est retrouvé mort dans des circonstances mystérieuses, un troupeau de moutons conclut qu'il devra résoudre le meurtre lui-même. Cette quête l'oblige à quitter son pâturage pour la première fois et à se confronter à une réalité brutale : le monde des humains est bien plu",
-    "director": "Kyle Balda",
-    "creator": null,
+    "directors": [
+      "Kyle Balda"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Hugh Jackman",
@@ -59056,8 +59761,11 @@
     ],
     "runtime": 25,
     "overview": "Alors qu’une équipe de journalistes fait un reportage sur la fin des vacances à L’escapade, petit camping des Landes, un cataclysme survient : tremblement de terre, colonnes de flammes au loin, objets non identifiés tombants du ciel et apparition d’un étrange et mortel brouillard isolant totalement ",
-    "director": null,
-    "creator": "François Descraques, François Uzan",
+    "directors": [],
+    "creators": [
+      "François Descraques",
+      "François Uzan"
+    ],
     "cast": [
       {
         "name": "Thomas VDB",
@@ -59158,8 +59866,10 @@
     ],
     "runtime": null,
     "overview": "Un père de famille innocent est condamné à perpétuité pour le meurtre de son propre fils. Lorsqu'il reçoit la preuve que son fils est peut-être encore en vie, celui-ci est plus que jamais déterminé à s'évader de prison pour découvrir la vérité.",
-    "director": null,
-    "creator": "Robert Hull",
+    "directors": [],
+    "creators": [
+      "Robert Hull"
+    ],
     "cast": [
       {
         "name": "Sam Worthington",
@@ -59249,8 +59959,10 @@
     ],
     "runtime": 5,
     "overview": "Suivez Adam et Seb, deux meilleurs potes, dans leurs aventures quotidiennes. Qu’ils soient sur le canapé, au boulot ou en soirée, avec ce duo irrésistible chaque petit moment de complicité devient une grande histoire d’amour.",
-    "director": null,
-    "creator": "David Mirailles",
+    "directors": [],
+    "creators": [
+      "David Mirailles"
+    ],
     "cast": [
       {
         "name": "David Mirailles",
@@ -59360,8 +60072,10 @@
     ],
     "runtime": null,
     "overview": "Quand Michael tombe amoureux de Diana, il entrevoit pour la première fois de sa vie un avenir au-delà de ses activités criminelles : il importe de la cocaïne avec son ami Ronnie en Angleterre depuis des années. Lorsqu'une cargaison disparaît, il comprend que leur empire est menacé. D’autant que Jami",
-    "director": null,
-    "creator": "Stephen Butchard",
+    "directors": [],
+    "creators": [
+      "Stephen Butchard"
+    ],
     "cast": [
       {
         "name": "James Nelson-Joyce",
@@ -59452,8 +60166,10 @@
     ],
     "runtime": 195,
     "overview": "Évocation des années de guerre d’Oskar Schindler, fils d’industriel d’origine autrichienne rentré à Cracovie en 1939 avec les troupes allemandes. Il va, tout au long de la guerre, protéger des juifs en les faisant travailler dans sa fabrique et en 1944 sauver 800 hommes et 300 femmes du camp d’exter",
-    "director": "Steven Spielberg",
-    "creator": null,
+    "directors": [
+      "Steven Spielberg"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Liam Neeson",
@@ -59488,8 +60204,10 @@
     "genres": [],
     "runtime": 38,
     "overview": "Que les enfants soient au bord de l’eau, sur la plage,\r la banquise ou les rives d’un étang, ils veulent jouer.\r Pour cela, il leur faut des partenaires, des complices,\r jeunes ou adultes, avec qui partager leurs\r fantaisies et jeux de rôles, avec sérieux ou légèreté.  Traverser la Terre par des tun",
-    "director": "Annechien Strouven",
-    "creator": null,
+    "directors": [
+      "Annechien Strouven"
+    ],
+    "creators": [],
     "cast": [],
     "trailer": null,
     "ids": {
@@ -59510,8 +60228,10 @@
     ],
     "runtime": 24,
     "overview": "Lorsque Marge Bouvier, une escroc sans le sou, est envoyée en Italie pour convaincre le riche et naïf Seymour Skinner de rentrer au pays, elle est tentée par les signes extérieurs de richesse. Mais un grain de sable vient enrayer la machine : Homer Simpsley, l'invité collant et idiot de Skinner. Men",
-    "director": "Debbie Bruce Mahan",
-    "creator": null,
+    "directors": [
+      "Debbie Bruce Mahan"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Dan Castellaneta",
@@ -59550,8 +60270,11 @@
     ],
     "runtime": null,
     "overview": "Smiling Friends Inc. est une petite entreprise dont le but principal est d'apporter du bonheur et de faire sourire les gens. La série suit la vie quotidienne et les mésaventures de ses représentants, le paresseux et cynique Charlie, et le joyeux et optimiste Pim, alors qu'ils tentent de remonter le ",
-    "director": null,
-    "creator": "Michael Cusack, Zach Hadel",
+    "directors": [],
+    "creators": [
+      "Michael Cusack",
+      "Zach Hadel"
+    ],
     "cast": [
       {
         "name": "Michael Cusack",
@@ -59745,8 +60468,10 @@
     ],
     "runtime": 70,
     "overview": "Philippe Recton et Tiffany Ledut ont l'honneur et la joie de vous convier à leur mariage. Rendez-vous à la mairie à 15h, suivi d'un vin d'honneur et d'un dîner au domaine du Château de Vieux-Sac. Les téléphones, les chiens et vos enfants pénibles ne sont pas admis à la cérémonie.",
-    "director": "Zaïd Sahebdin",
-    "creator": null,
+    "directors": [
+      "Zaïd Sahebdin"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Benjamin Tranié",
@@ -59771,8 +60496,8 @@
     ],
     "runtime": 94,
     "overview": "Dans son spectacle La formidable ascension sociale temporaire de G. Verstraeten, Guillermo Guiz, dont le véritable patronyme est Guy Verstraeten, revient à la fois sur son propre parcours et sur ce qui à ses yeux pose questions dans la société actuelle. Le thème principal de son one-man-show est l'e",
-    "director": null,
-    "creator": null,
+    "directors": [],
+    "creators": [],
     "cast": [
       {
         "name": "Guillermo Guiz",
@@ -59797,8 +60522,10 @@
     ],
     "runtime": 81,
     "overview": "Dans « On est toujours ensemble », capté dans l'écrin du mythique Grand Rex, Inès Reg livre un spectacle avec une énergie toujours aussi explosive, mais un regard plus intime, plus lucide et plus sincère sur sa vie, son parcours… et les liens qui nous unissent. Avec son sens unique du rythme, de l'a",
-    "director": "Clément Chabault",
-    "creator": null,
+    "directors": [
+      "Clément Chabault"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Inès Reg",
@@ -59823,8 +60550,10 @@
     ],
     "runtime": 133,
     "overview": "Une jeune fille disparue dans le désert égyptien réapparaît mystérieusement huit ans plus tard. Mais les retrouvailles tournent vite au cauchemar. Alors que son comportement devient de plus en plus inquiétant, sa famille se lance dans une course contre la montre pour comprendre l’origine du mal. Ce ",
-    "director": "Lee Cronin",
-    "creator": null,
+    "directors": [
+      "Lee Cronin"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Jack Reynor",
@@ -59862,8 +60591,10 @@
     ],
     "runtime": 108,
     "overview": "Et si vous pouviez réaliser votre rêve le plus fou ? Un jeune introverti met la main sur un objet magique capable d’exaucer n’importe quel souhait. Son crush de toujours tombe alors raide dingue de lui… jusqu’à l’obsession la plus totale. Faites attention à ce que vous souhaitez !",
-    "director": "Curry Barker",
-    "creator": null,
+    "directors": [
+      "Curry Barker"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Michael Johnston",
@@ -59900,8 +60631,8 @@
     ],
     "runtime": 120,
     "overview": "Avec Aymeric Lompret et Pierre-Emmanuel Barré aux commandes, c’est bien évidemment le progressisme qui sera le fil rouge de ce spectacle créé pour Lillarious. Progressisme fort logiquement incarné par deux mâles blancs cisgenres hétérosexuels de quarante ans… Heureusement, à leurs côtés, six humoris",
-    "director": null,
-    "creator": null,
+    "directors": [],
+    "creators": [],
     "cast": [
       {
         "name": "Aymeric Lompret",
@@ -59940,8 +60671,10 @@
     ],
     "runtime": 105,
     "overview": "Une étrange porte apparaît dans le sous-sol d'un magasin de meubles.",
-    "director": "Kane Parsons",
-    "creator": null,
+    "directors": [
+      "Kane Parsons"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Chiwetel Ejiofor",
@@ -59979,8 +60712,10 @@
     ],
     "runtime": null,
     "overview": "Quand un coup de plusieurs millions tourne mal, Lucky, escroc virtuose, prend la fuite pour échapper au FBI et à un trafiquant sans pitié. Elle doit lutter pour sa survie, et pour quitter le métier.",
-    "director": null,
-    "creator": "Jonathan Tropper",
+    "directors": [],
+    "creators": [
+      "Jonathan Tropper"
+    ],
     "cast": [
       {
         "name": "Anya Taylor-Joy",
@@ -60064,8 +60799,10 @@
     ],
     "runtime": 115,
     "overview": "Des détenus accomplissent l'impossible et révèlent une affaire dans l'un des systèmes pénitentiaires les plus meurtriers des États-Unis.",
-    "director": "Andrew Jarecki",
-    "creator": null,
+    "directors": [
+      "Andrew Jarecki"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Robert Earl Council",
@@ -60099,8 +60836,8 @@
     ],
     "runtime": null,
     "overview": "La mystérieuse disparition de Shannan Gilbert en 2010 provoque une réaction en chaîne macabre dans cette série sur les meurtres qui ont eu lieu à Gilgo Beach. Une série sous haute tension sur des crimes réels retrace la traque du tueur de Long Island vue par ses victimes, leurs proches et la police.",
-    "director": null,
-    "creator": null,
+    "directors": [],
+    "creators": [],
     "cast": [
       {
         "name": "Jaclyn Gallucci",
@@ -60152,8 +60889,10 @@
     ],
     "runtime": 112,
     "overview": "Dans la famille Duval, il y a Robert, le père chauffeur de taxi, Marie-Jeanne, la mère un peu perchée, et les enfants : Albert, brillant mais colérique, Raphaël, un jeune homme doux et rêveur, et Fleur, l'ado rebelle. Le portrait de leur famille s'esquisse sur une douzaine d'années, à travers cinq j",
-    "director": "Rémi Bezançon",
-    "creator": null,
+    "directors": [
+      "Rémi Bezançon"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Jacques Gamblin",
@@ -60193,8 +60932,11 @@
     ],
     "runtime": null,
     "overview": "Rick, un scientifique sociopathe, entraîne son nigaud de petit-fils Morty dans des aventures extrêmement périlleuses aux quatre coins de l’univers.",
-    "director": null,
-    "creator": "Dan Harmon, Justin Roiland",
+    "directors": [],
+    "creators": [
+      "Dan Harmon",
+      "Justin Roiland"
+    ],
     "cast": [
       {
         "name": "Chris Parnell",
@@ -60757,8 +61499,11 @@
     ],
     "runtime": null,
     "overview": "Rick, un scientifique sociopathe, entraîne son nigaud de petit-fils Morty dans des aventures extrêmement périlleuses aux quatre coins de l’univers.",
-    "director": null,
-    "creator": "Dan Harmon, Justin Roiland",
+    "directors": [],
+    "creators": [
+      "Dan Harmon",
+      "Justin Roiland"
+    ],
     "cast": [
       {
         "name": "Chris Parnell",
@@ -61320,8 +62065,10 @@
     ],
     "runtime": 132,
     "overview": "L'Empire maléfique est tombé et les seigneurs de guerre impériaux restent dispersés dans toute la galaxie. Alors que la nouvelle République naissante travaille pour protéger tout ce que la rébellion s'est battue, ils ont fait appel à Din Djarin et à son jeune apprenti Grogu.",
-    "director": "Jon Favreau",
-    "creator": null,
+    "directors": [
+      "Jon Favreau"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Pedro Pascal",
@@ -61359,8 +62106,10 @@
     ],
     "runtime": 145,
     "overview": "Si vous découvriez que nous ne sommes pas seuls, si quelqu'un vous le montrait, vous le prouvait, cela vous effraierait-il ?",
-    "director": "Steven Spielberg",
-    "creator": null,
+    "directors": [
+      "Steven Spielberg"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Emily Blunt",
@@ -61397,8 +62146,12 @@
     ],
     "runtime": null,
     "overview": "Lonnie Hawkins alias \"The Hawk\", légende du golf en fin de carrière, se lance à la conquête d'un ultime titre majeur, entraînant tous ses proches sur un parcours très chaotique.",
-    "director": null,
-    "creator": "Will Ferrell, Harper Steele, Chris Henchy",
+    "directors": [],
+    "creators": [
+      "Chris Henchy",
+      "Harper Steele",
+      "Will Ferrell"
+    ],
     "cast": [
       {
         "name": "Will Ferrell",
@@ -61499,8 +62252,10 @@
     ],
     "runtime": 140,
     "overview": "Lorsqu’un ennemi inattendu et impitoyable surgit, Kara Zor-El est forcée, malgré elle, de faire équipe avec un compagnon improbable. Ensemble, ils se lancent dans une épopée cosmique où la vengeance et la justice sont en jeu, et où Kara doit affronter ses origines pour trouver sa propre voie en tant",
-    "director": "Craig Gillespie",
-    "creator": null,
+    "directors": [
+      "Craig Gillespie"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Milly Alcock",
@@ -61537,8 +62292,10 @@
     ],
     "runtime": 105,
     "overview": "C'est un Polonais Tunisien né en Suisse : Ce pourrait être le début d'une blague, il a donc décidé d'en faire un spectacle. Alexandre Kominek avance sans chercher à arrondir les angles. Son humour frontal met à nu les contradictions contemporaines comme le désir, la masculinité ou les rapports socia",
-    "director": "Julien Faustino",
-    "creator": null,
+    "directors": [
+      "Julien Faustino"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Alexandre Kominek",
@@ -61562,8 +62319,10 @@
     ],
     "runtime": 87,
     "overview": "Son impertinence et sa singularité ont fait le sel de ses passages sur Canal+, France Inter et TMC dans \"Quotidien\". Aujourd'hui, Alison Wheeler monte sur scène pour la première fois. Son spectacle \"La promesse d'un soir\" est l'occasion de la découvrir de façon plus intime. Elle se livre avec un bri",
-    "director": "Xavier Maingon",
-    "creator": null,
+    "directors": [
+      "Xavier Maingon"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Alison Wheeler",
@@ -61589,8 +62348,10 @@
     ],
     "runtime": 105,
     "overview": "La relation entre deux personnes suscite l'indignation des habitants d'une petite ville conservatrice.",
-    "director": "Alex Huston Fischer",
-    "creator": null,
+    "directors": [
+      "Alex Huston Fischer"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Olivia Colman",
@@ -61629,8 +62390,10 @@
     ],
     "runtime": 150,
     "overview": "Quatre ans se sont écoulés, Peter, désormais adulte, vit seul, s'est volontairement effacé de la vie et des souvenirs de ses proches. Luttant contre le crime dans un New York qui ne le reconnaît plus, il se consacre entièrement à la protection de la ville - un Spider-Man à plein temps - mais à mesur",
-    "director": "Destin Daniel Cretton",
-    "creator": null,
+    "directors": [
+      "Destin Daniel Cretton"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Tom Holland",
@@ -61669,8 +62432,10 @@
     ],
     "runtime": 173,
     "overview": "Vingt ans après son départ pour la guerre de Troie, le roi Ulysse rentre enfin à Ithaque, mais son voyage est parsemé d'aventures et d'épreuves.",
-    "director": "Christopher Nolan",
-    "creator": null,
+    "directors": [
+      "Christopher Nolan"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Matt Damon",
@@ -61708,8 +62473,10 @@
     ],
     "runtime": null,
     "overview": "Tony, adolescent solitaire passionné par les animaux, voit son existence bouleversée lorsqu’il rencontre dans son petit village une créature mystérieuse : la Kyma, onde sonore vivante capable de briser la matière. Tony l’apprivoise, sans réaliser le danger qu’elle représente.",
-    "director": "Romain Daudet-Jahan",
-    "creator": null,
+    "directors": [
+      "Romain Daudet-Jahan"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Jules Lefebvre",
@@ -61746,8 +62513,10 @@
     ],
     "runtime": 22,
     "overview": "Mélodie, une éducatrice de la réputée Académie des ratons, a été poussée par un enfant du haut de l'escalier, la laissant avec un bras cassé et des séquelles psychologiques incalculables. Qui a fait le coup ? Mystère.",
-    "director": "Pascal L'Heureux",
-    "creator": null,
+    "directors": [
+      "Pascal L'Heureux"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Chantal Fontaine",
@@ -61845,8 +62614,11 @@
     ],
     "runtime": null,
     "overview": "Fatigué d'être l'acolyte comique, Kevin Hart réalise son vœu lorsqu'un célèbre réalisateur lui offre son rêve - être une star de l'action - mais il y a un hic : Kevin doit d'abord s'entraîner dans la plus grande école d'action star du monde, dirigée par un fou…",
-    "director": null,
-    "creator": "Tripper Clancy, Derek Kolstad",
+    "directors": [],
+    "creators": [
+      "Derek Kolstad",
+      "Tripper Clancy"
+    ],
     "cast": [
       {
         "name": "Kevin Hart",
@@ -62036,8 +62808,11 @@
     ],
     "runtime": null,
     "overview": "Près de 200 ans avant les évènements de Game of Thrones, le continent de Westeros est en proie à de nombreux dangers. Une guerre civile se prépare dans différents endroits du royaume : cette guerre sera appelée la Danse des Dragons. De son côté, la maison Targaryen se disloque peu à peu et le règne ",
-    "director": null,
-    "creator": "George R.R. Martin, Ryan J. Condal",
+    "directors": [],
+    "creators": [
+      "George R.R. Martin",
+      "Ryan J. Condal"
+    ],
     "cast": [
       {
         "name": "Matt Smith",
@@ -62231,8 +63006,12 @@
     ],
     "runtime": null,
     "overview": "Suivez Christopher Pike, Spock et le numéro un dans la décennie qui a précédé l'arrivée du capitaine Kirk à bord de l'Enterprise alors qu'ils explorent de nouveaux mondes autour de la galaxie.",
-    "director": null,
-    "creator": "Jenny Lumet, Alex Kurtzman, Akiva Goldsman",
+    "directors": [],
+    "creators": [
+      "Akiva Goldsman",
+      "Alex Kurtzman",
+      "Jenny Lumet"
+    ],
     "cast": [
       {
         "name": "Anson Mount",
@@ -62503,8 +63282,13 @@
     ],
     "runtime": null,
     "overview": "Ted Lasso, entraîneur de football américain, débarque à Londres pour coacher une équipe de football... pas américain. Face à une équipe et une ville dubitatives, arrivera-t-il à leur faire adopter la méthode Ted Lasso ?",
-    "director": null,
-    "creator": "Jason Sudeikis, Bill Lawrence, Brendan Hunt, Joe Kelly",
+    "directors": [],
+    "creators": [
+      "Bill Lawrence",
+      "Brendan Hunt",
+      "Jason Sudeikis",
+      "Joe Kelly"
+    ],
     "cast": [
       {
         "name": "Jason Sudeikis",
@@ -62794,8 +63578,10 @@
     ],
     "runtime": 79,
     "overview": null,
-    "director": "Marty Callner",
-    "creator": null,
+    "directors": [
+      "Marty Callner"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Chris Rock",
@@ -62822,8 +63608,10 @@
     ],
     "runtime": null,
     "overview": "L'équipe des profilers étudie les comportements et les esprits torturés des criminels les plus dangereux du pays, afin d'anticiper les crimes d'un éventuel tueur. Chaque membre de cette unité d'élite a sa personnalité, son histoire mais aussi sa spécialité. Ils sont tous dépendants les uns des autre",
-    "director": null,
-    "creator": "Jeff Davis",
+    "directors": [],
+    "creators": [
+      "Jeff Davis"
+    ],
     "cast": [
       {
         "name": "Joe Mantegna",
@@ -64820,8 +65608,10 @@
     ],
     "runtime": 149,
     "overview": "Les Avengers et leurs alliés devront être prêts à tout sacrifier pour neutraliser le redoutable Thanos avant que son attaque éclair ne conduise à la destruction complète de l’univers.",
-    "director": "Joe Russo",
-    "creator": null,
+    "directors": [
+      "Joe Russo"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Robert Downey Jr.",
@@ -64860,8 +65650,12 @@
     ],
     "runtime": null,
     "overview": "Les nouvelles aventures de Green Arrow/Oliver Queen, combattant ultra efficace issu de l'univers de DC Comics et surtout archer au talent fou, qui appartient notamment à la Justice League. Disparu en mer avec son père et sa petite amie, il est retrouvé vivant 5 ans plus tard sur une île près des côt",
-    "director": null,
-    "creator": "Andrew Kreisberg, Greg Berlanti, Marc Guggenheim",
+    "directors": [],
+    "creators": [
+      "Andrew Kreisberg",
+      "Greg Berlanti",
+      "Marc Guggenheim"
+    ],
     "cast": [
       {
         "name": "Stephen Amell",
@@ -65811,8 +66605,10 @@
     ],
     "runtime": 198,
     "overview": "Après la mort de Neteyam, Jake et Neytiri affrontent leur chagrin tout en faisant face au Peuple des Cendres, une tribu Na’vi redoutable menée par la fougueuse Varang, alors que le conflit sur Pandora s’intensifie et qu’une nouvelle quête morale s’amorce.",
-    "director": "James Cameron",
-    "creator": null,
+    "directors": [
+      "James Cameron"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Sam Worthington",
@@ -65850,8 +66646,10 @@
     ],
     "runtime": 120,
     "overview": "Le Cardinal Lawrence est chargé de gérer ce processus confidentiel après la mort inattendue du Pape bien-aimé. Lorsque tous les dirigeants les plus puissants de l’Église catholique sont réunis et enfermés dans le Vatican, Lawrence se retrouve au centre d’une conspiration et découvre un secret qui po",
-    "director": "Edward Berger",
-    "creator": null,
+    "directors": [
+      "Edward Berger"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Ralph Fiennes",
@@ -65891,8 +66689,13 @@
     ],
     "runtime": 13,
     "overview": "Coincés sur Terre après s'être écrasés en soucoupe volante, des extraterrestres emménagent dans le grenier d'une maison à louer. Malheureusement pour eux, les locataires humains rendent la cohabitation difficile. Aidés par le SMTV (Super-Méga-Trans-Volteur), machine pouvant leur donner une apparence",
-    "director": "Olivier Jean-Marie",
-    "creator": "Philippe Traversat, Jean-Yves Raimbaud",
+    "directors": [
+      "Olivier Jean-Marie"
+    ],
+    "creators": [
+      "Jean-Yves Raimbaud",
+      "Philippe Traversat"
+    ],
     "cast": [
       {
         "name": "Charlie Adler",
@@ -66460,8 +67263,11 @@
     ],
     "runtime": null,
     "overview": "Une bande d'enfants vivent des aventures folles dans la cour de récré de leur école !",
-    "director": null,
-    "creator": "Paul Germain, Joe Ansolabehere",
+    "directors": [],
+    "creators": [
+      "Joe Ansolabehere",
+      "Paul Germain"
+    ],
     "cast": [
       {
         "name": "Andrew Lawrence",
@@ -67182,8 +67988,10 @@
     ],
     "runtime": null,
     "overview": "La galaxie est en proie à la Guerre des Clones, un conflit à grande échelle qui oppose les maléfiques Séparatistes et leurs immenses armées d'androïdes à la République. Les Chevaliers Jedi, protecteurs de la République, luttent pour maintenir l'ordre et restaurer la paix tandis que de nouvelles plan",
-    "director": null,
-    "creator": "George Lucas",
+    "directors": [],
+    "creators": [
+      "George Lucas"
+    ],
     "cast": [
       {
         "name": "Ashley Eckstein",
@@ -67941,8 +68749,10 @@
     ],
     "runtime": 132,
     "overview": "L'Empire maléfique est tombé et les seigneurs de guerre impériaux restent dispersés dans toute la galaxie. Alors que la nouvelle République naissante travaille pour protéger tout ce que la rébellion s'est battue, ils ont fait appel à Din Djarin et à son jeune apprenti Grogu.",
-    "director": "Jon Favreau",
-    "creator": null,
+    "directors": [
+      "Jon Favreau"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Pedro Pascal",
@@ -67982,8 +68792,10 @@
     ],
     "runtime": 27,
     "overview": "L'incroyable parcours des Younglings, de jeunes recrues entamant un long cheminement dans l'espoir de devenir un jour des chevaliers Jedi dignes de ce nom. Leur formation va les amener à se confronter à de multiples épreuves et découvrir des valeurs indispensables comme la compassion, l’autodiscipli",
-    "director": null,
-    "creator": "Michael Olson",
+    "directors": [],
+    "creators": [
+      "Michael Olson"
+    ],
     "cast": [
       {
         "name": "JeCobi Swain",
@@ -68324,8 +69136,12 @@
     ],
     "runtime": 3,
     "overview": "Dans une galaxie très lointaine, se noue un drame. Le chaos règne et une guerre impitoyable se déclare entre la République et les forces séparatistes menées par les sinistres Sith du côté obscur de la Force. La Guerre des Clones bat son plein... Les chevaliers Jedi, garants de la paix et de la justi",
-    "director": null,
-    "creator": "George Lucas, Genndy Tartakovsky, Henry Gilroy",
+    "directors": [],
+    "creators": [
+      "Genndy Tartakovsky",
+      "George Lucas",
+      "Henry Gilroy"
+    ],
     "cast": [
       {
         "name": "James Arnold Taylor",
@@ -68505,8 +69321,10 @@
     ],
     "runtime": 77,
     "overview": "Dans ce spectacle enregistré en public à Washington, le comique Jim Gaffigan propose un regard très personnel sur absolument tout, de Disney World aux baleines obèses.",
-    "director": "Jay Karas",
-    "creator": null,
+    "directors": [
+      "Jay Karas"
+    ],
+    "creators": [],
     "cast": [
       {
         "name": "Jim Gaffigan",
@@ -68532,8 +69350,8 @@
     ],
     "runtime": null,
     "overview": "Deux flics intergalactiques, la nouvelle recrue John Stewart et le légendaire Hal Jordan, sont confrontés à un sombre mystère sur Terre alors qu’ils enquêtent sur un meurtre au fin fond de l’Amérique.",
-    "director": null,
-    "creator": null,
+    "directors": [],
+    "creators": [],
     "cast": [],
     "trailer": null,
     "ids": {
@@ -68601,8 +69419,8 @@
     ],
     "runtime": 45,
     "overview": "Une série documentaire revient sur des affaires de tueurs en série américains restées sans nom pendant des décennies.",
-    "director": null,
-    "creator": null,
+    "directors": [],
+    "creators": [],
     "cast": [
       {
         "name": "Jean Dupont",

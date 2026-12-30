@@ -71,7 +71,7 @@
     }
   },
   "supervise": {
-    "help": "Start the supervisor: the one process that starts the asked pipeline runs and rescrapes.\n\nHolds the environment's lease, starts the head of the queue in a detached worker when\nits lane has room and no item lock is held, settles each worker from its exit code or its\nheartbeat, and runs the watcher's poll, whose automatic runs join the same queue.\n\nRuns until SIGTERM or SIGINT; a clean stop releases the lease.",
+    "help": "Start the supervisor: the one process that starts the asked pipeline runs and metadata refreshes.\n\nHolds the environment's lease, starts the head of the queue in a detached worker when\nits lane has room and no item lock is held, settles each worker from its exit code or its\nheartbeat, and runs the watcher's poll, whose automatic runs join the same queue.\n\nRuns until SIGTERM or SIGINT; a clean stop releases the lease.",
     "started": "Supervisor started (pid {{pid}}).",
     "no_client": "No active torrent client: the watcher is idle, asked runs are still started.",
     "stopped": "Supervisor stopped; lease released.",
@@ -89,7 +89,7 @@
     "reaped_other": "health-check: closed {{count}} stale run rows (process gone)",
     "ok": "health-check: OK",
     "anomalies": "health-check: ANOMALIES\n{{anomalies}}",
-    "help": "Check daemon liveness + recent log errors + stuck lock; alert on anomalies.\n\nAlso closes the journal rows of runs whose process is gone (housekeeping, no alert).\n\nExits 0 when healthy, 1 when any anomaly is found (a push sent unless\n``--no-alert``). Intended to run under PM2 on an hourly cron.\n\nArgs:\n    ctx: Typer context carrying the loaded config on ``ctx.obj``.\n    lookback_minutes: Recent-error scan window.\n    max_run_minutes: Held-lock age beyond which the pipeline is stuck.\n    no_alert: Suppress the push (still logs + exits non-zero)."
+    "help": "Check daemon liveness + recent log errors + stuck lock; alert on anomalies.\n\nAlso closes the journal rows of runs whose process is gone (housekeeping, no alert).\n\nExits 0 when healthy, 1 when any anomaly is found (a push sent unless\n``--no-alert``). Intended to run under the service manager on an hourly cron.\n\nArgs:\n    ctx: Typer context carrying the loaded config on ``ctx.obj``.\n    lookback_minutes: Recent-error scan window.\n    max_run_minutes: Held-lock age beyond which the pipeline is stuck.\n    no_alert: Suppress the push (still logs + exits non-zero)."
   },
   "init_config": {
     "example_missing": "Example directory not found: {{example}}",
@@ -193,10 +193,10 @@
       "help": "Sort and clean media files."
     },
     "scrape": {
-      "help": "Scrape metadata and artwork from TMDB/TVDB."
+      "help": "Identify the media and get their metadata and artwork from TMDB/TVDB."
     },
     "verify": {
-      "help": "Verify and qualify scraped media before dispatch.\n\nThe ``--list-checks`` listing and the unknown-``--check`` validation run\n{{marker}}before{{marker}} any lock/journal scaffold — a pure listing or an argument error\nmust not hold the right to write nor write a ``pipeline_run`` row. Only once\nthe arguments are accepted does the real work run inside the shared\n:func:`~personalscraper.cli_helpers.boundary` scaffold via\n:func:`_verify_run`."
+      "help": "Verify and qualify identified media before dispatch.\n\nThe ``--list-checks`` listing and the unknown-``--check`` validation run\n{{marker}}before{{marker}} any lock/journal scaffold — a pure listing or an argument error\nmust not hold the right to write nor write a ``pipeline_run`` row. Only once\nthe arguments are accepted does the real work run inside the shared\n:func:`~personalscraper.cli_helpers.boundary` scaffold via\n:func:`_verify_run`."
     },
     "enforce": {
       "help": "Enforce staging conventions: sanitize filenames, validate structure, check coherence.\n\n``--list-checks`` and the unknown-``--check`` validation run {{marker}}before{{marker}} the\nlock/journal scaffold (they must not hold the right to write nor journal a\nrun); the accepted-argument path runs the real work inside the shared\n:func:`~personalscraper.cli_helpers.boundary` scaffold via :func:`_enforce_run`."
@@ -211,7 +211,7 @@
       "help": "Run empty-directory cleanup only (process sub-step, SH-21 / AR-C).\n\nStandalone CLI surface around :func:`personalscraper.process.run.run_cleanup`.\nRemoves empty directories left behind by previous steps. Distinct from\n``clean`` (which performs reclean + dedup of polluted folder names); this\ncommand only operates on empty directories. Useful for tidying staging\nbetween manual operator interventions. The full pipeline still invokes\n``run_cleanup`` internally via ``run_process`` — this command does not\nalter that flow."
     },
     "process": {
-      "help": "Run process phase only (reclean + dedup + scrape + cleanup)."
+      "help": "Run process phase only (reclean + dedup + identification + cleanup)."
     }
   },
   "run": {
@@ -227,7 +227,7 @@
     "detached": "Detached from run {{uid}}; it keeps going.",
     "lease_lost_queued": "The supervisor stopped: run {{uid}} stays queued until a supervisor runs again.",
     "lease_lost_running": "The supervisor stopped while run {{uid}} was running: the run was interrupted.",
-    "interactive_needs_direct": "--interactive needs the direct path: a supervisor is running, so the run is queued. Use `personalscraper scrape -i` for an interactive scrape.",
+    "interactive_needs_direct": "--interactive needs the direct path: a supervisor is running, so the run is queued. Use `personalscraper scrape -i` for an interactive identification.",
     "detach_needs_supervisor": "--detach needs a running supervisor: none is running, so the run goes on here.",
     "supervisor_state_unreadable": "The supervisor's state cannot be read right now: nothing was started. Retry in a moment."
   },

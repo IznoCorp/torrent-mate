@@ -70,6 +70,7 @@ from personalscraper.app.tunnels.blocks import (
     RungWithout,
     step_reason_json,
 )
+from personalscraper.app.tunnels.disk_waits import staging_wait
 from personalscraper.app.tunnels.events import (
     TunnelAdmitted,
     TunnelBlocked,
@@ -191,6 +192,23 @@ class RungSuperseded(Exception):
 
 class RungWaiting(Exception):
     """What the rung waits for is not here yet: the execution ends, the tunnel waits inside the rung."""
+
+
+class SheetAwaited(RungWaiting):
+    """The medium joins a staged folder whose sheet another journey is still to write.
+
+    Attributes:
+        folder: That folder.
+    """
+
+    def __init__(self, folder: Path) -> None:
+        """Name the folder waited on.
+
+        Args:
+            folder: It.
+        """
+        super().__init__(f"the sheet of {folder} is still to be written")
+        self.folder = folder
 
 
 class PlacementChanged(FolderBusy):
@@ -537,11 +555,22 @@ def _refused(tunnel: Tunnel, rung: Rung, folder: Path, ctx: TunnelRunContext) ->
         ``locked``.
     """
     log.warning("tunnel.medium_lock_refused", tunnel_id=tunnel.id, rung=rung, medium=str(folder))
+    _record_wait(tunnel, folder, ctx)
+    return TunnelRunOutcome.LOCKED
+
+
+def _record_wait(tunnel: Tunnel, folder: Path, ctx: TunnelRunContext) -> None:
+    """Record the folder a tunnel waits on; a failure is logged.
+
+    Args:
+        tunnel: The tunnel.
+        folder: The folder.
+        ctx: The run's context.
+    """
     try:
         record_tunnel_wait(tunnel.id, folder, tunnel_locks_dir_for(ctx.data_dir))
-    except OSError:  # advisory: unrecorded, the tunnel is only tried again at the next admission
+    except OSError:  # advisory: unrecorded, the tunnel is only tried again at the next admission, or watch cycle
         log.warning("tunnel.wait_unrecorded", tunnel_id=tunnel.id, medium=str(folder), exc_info=True)
-    return TunnelRunOutcome.LOCKED
 
 
 def _at_boundary(
@@ -736,6 +765,8 @@ def _leave_inside(
     if isinstance(early, FilingStopped):
         log.info("tunnel.killed", tunnel_id=tunnel.id, rung=rung)
         return TunnelRunOutcome.KILLED
+    if isinstance(early, SheetAwaited):
+        _record_wait(tunnel, early.folder, ctx)
     tunnel.wait(ctx.now())
     ctx.tunnels.save(tunnel)
     log.info("tunnel.waiting", tunnel_id=tunnel.id, rung=rung, why=str(early))
@@ -994,6 +1025,9 @@ def _stopped(tunnel: Tunnel, rung: Rung, raised: Exception, ctx: TunnelRunContex
             log.info("tunnel.blocked", tunnel_id=tunnel.id, rung=rung, reason=raised.reason)
             return _block(tunnel, raised.reason, raised.details, ctx)
         case _:  # a step's failure blocks its tunnel, never the worker
+            gone = staging_wait(tunnel, rung, raised)
+            if gone is not None:
+                return _stopped(tunnel, rung, gone, ctx)
             log.warning("tunnel.step_error", tunnel_id=tunnel.id, rung=rung, exc_info=raised)
             return _block(tunnel, BlockReason.STEP_ERROR, _step_error_details(raised), ctx)
 

@@ -44,7 +44,7 @@
   "media": {
     "not_found": "Aucun média ne répond à cet identifiant de fournisseur.",
     "ambiguous": "Plusieurs lignes ou dossiers de la médiathèque portent cet identifiant de fournisseur : réglez le doublon avant de supprimer ; rien n'a été supprimé.",
-    "outside_sandbox": "Re-scrape refusé : les dossiers de ce média sont hors des dossiers de cet environnement ; rien n'a été demandé."
+    "outside_sandbox": "Actualisation refusée : les dossiers de ce média sont hors des dossiers de cet environnement ; rien n'a été demandé."
   },
   "acquisition": {
     "not_found": "Cette acquisition est inconnue : rien n'est suivi ni demandé sous cet identifiant, et la médiathèque ne le possède pas.",
@@ -154,7 +154,7 @@
   },
   "journey": {
     "ended": "Ce parcours est terminé : rien ne peut plus le relancer.",
-    "filed": "Ce média est déjà rangé dans la bibliothèque : il n'est pas re-scrapé ici.",
+    "filed": "Ce média est déjà rangé dans la bibliothèque : il n'est pas identifié à nouveau ici.",
     "not_at_plex": "Ce parcours n'attend plus de réponse sur le match Plex.",
     "not_closed": "Ce parcours n'est pas clos : il n'y a rien à marquer comme vu.",
     "running": "Ce parcours est en cours : il s'abandonne une fois arrêté.",
@@ -170,7 +170,7 @@
     "not_found": "Aucune décision ne porte cet identifiant.",
     "not_pending": "Cette décision est déjà réglée.",
     "not_settled": "Cette décision n'est pas réglée ainsi : aucun opérateur ne l'a résolue, ou elle attend encore.",
-    "started": "Le tunnel qui porte le média de cette décision a commencé son scrape.",
+    "started": "Le tunnel qui porte le média de cette décision a commencé son identification.",
     "filing": "Le média est en cours de rangement : il se corrige une fois dans la bibliothèque.",
     "folder_taken": "Le dossier du média dans la bibliothèque est celui d'une autre décision.",
     "medium_gone": "Aucun tunnel ni dossier du staging ne porte le média de cette décision."

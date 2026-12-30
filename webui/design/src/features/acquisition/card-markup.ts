@@ -58,6 +58,11 @@ type Rung = {
   /** For an unreachable provider, its name; for a full library, the bytes needed. */
   provider?: string | null;
   size?: number | null;
+  /** For a disk waited on, its name (several, separated by a comma), and what is wrong with it. */
+  disk?: string | null;
+  diskState?: Schemas["JourneyStage"]["diskState"];
+  /** For a torrent client that answers and refuses the engine: its sign-in, or its address, banned for a while. */
+  clientRefusal?: Schemas["JourneyStage"]["clientRefusal"];
   /** Who lifts a stopped rung: the engine (`auto`) or his hand — the engine's word (BK1). */
   resumes?: "auto" | "hand" | null;
   /** On « téléchargement », why and since when the reswitch holds the dead download's replacement back (row 954). */
@@ -337,6 +342,22 @@ export function blockDoor(medium: Pick<MediumCard, "ladder" | "foundNothing">, r
 }
 
 /**
+ * What a rung waiting on a disk says: the disk by its name, what is wrong with it, then what lifts it.
+ *
+ * @param disk The disk, or several separated by a comma.
+ * @param state What is wrong with it.
+ * @returns The two sentences.
+ */
+function diskSentence(disk: string, state: NonNullable<Rung["diskState"]>): string {
+  const names = disk.split(",").map((name) => name.trim());
+  const values = {
+    disk: new Intl.ListFormat(i18next.language, { type: "conjunction" }).format(names),
+    count: names.length,
+  };
+  return `${i18next.t(`surfaces.ladder.diskReasons.${state}`, values)} ${i18next.t(`surfaces.ladder.diskLifts.${state}`, values)}`;
+}
+
+/**
  * What a stopped rung says (Q7, « chaque carte dit sa cause, ce qui la lève »):
  * its cause, then — for a block the ENGINE lifts on its own — what lifts it.
  *
@@ -368,6 +389,8 @@ function causeSentence(rung: Rung): string {
     ? i18next.t(figured ? "surfaces.ladder.ratioUnderFilingFloor" : "surfaces.ladder.ratioWithoutThreshold", values)
     : i18next.t(searched ? `surfaces.ladder.searchReasons.${reason}` : `surfaces.ladder.reasons.${reason}`, values);
   if (rung.resumes !== "auto") return cause;
+  if (rung.clientRefusal != null) return i18next.t(`surfaces.ladder.clientRefusals.${rung.clientRefusal}`);
+  if (rung.disk != null && rung.diskState != null) return diskSentence(rung.disk, rung.diskState);
   const liftUnset = figured ? "surfaces.ladder.liftAtFilingFloor" : "surfaces.ladder.liftWithoutThreshold";
   const resume = unset ? liftUnset : `surfaces.ladder.lifts.${reason}`;
   return i18next.exists(resume, values) ? `${cause} ${i18next.t(resume, values)}` : cause;

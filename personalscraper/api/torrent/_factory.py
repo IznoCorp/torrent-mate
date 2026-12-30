@@ -33,6 +33,8 @@ _CLIENT_IMPL: dict[str, str] = {
 def build_active_torrent_client(
     cfg: TorrentConfig,
     env: Mapping[str, str] | None = None,
+    *,
+    connect: bool = True,
 ) -> QBitClient | TransmissionClient:
     """Read cfg.active, validate creds, return concrete torrent client instance.
 
@@ -46,6 +48,8 @@ def build_active_torrent_client(
     Args:
         cfg: Parsed torrent.json5 configuration.
         env: Credential source (defaults to os.environ for testability).
+        connect: Reach the client and sign in now. ``False`` returns it unreached: each call raises a
+            ``TorrentClientError`` while it does not answer, and works once it does.
 
     Returns:
         A concrete ``QBitClient`` or ``TransmissionClient`` for the active provider.
@@ -86,4 +90,7 @@ def build_active_torrent_client(
     mod = importlib.import_module(module_path)
     # mod.build_client() returns Any (dynamic import); cast to the declared
     # union so mypy can verify capability calls at all call sites (DEV #38).
-    return cast("QBitClient | TransmissionClient", mod.build_client(cfg.active, cfg.clients[cfg.active], env))
+    unreached = {} if connect else {"connect": False}
+    return cast(
+        "QBitClient | TransmissionClient", mod.build_client(cfg.active, cfg.clients[cfg.active], env, **unreached)
+    )

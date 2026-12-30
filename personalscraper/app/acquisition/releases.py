@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, get_args
 
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedKind
 from personalscraper.acquire.domain import release_handle as identity_handle
+from personalscraper.acquire.namesake_shows import leaves_the_year_unsaid
 from personalscraper.acquire.orchestrator import filter_to_movie, states_a_year, without_shows
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.acquisition.follow_repository import FollowRepository
@@ -70,8 +71,8 @@ class ReleaseOffer:
     Attributes:
         wanted_id: The wanted row.
         candidate: The candidate.
-        year_unsaid: Whether it is a film's and its name states no year: which film of the title it is, the name
-            does not tell.
+        year_unsaid: Whether its name states no year, for a film or a show whose title carries its year: which one
+            of the title it is, the name does not tell.
     """
 
     wanted_id: int
@@ -238,10 +239,13 @@ class ReleaseReads:
             return ()
         wanted_id = row.id
         candidates = self._store.candidates.list_for(wanted_id)
-        if row.kind != "movie":
-            return tuple(ReleaseOffer(wanted_id, candidate) for candidate in candidates)
         film = self._store.follow.get(row.followed_id)
         titles = () if film is None else (film.title, film.original_title)
+        if row.kind != "movie":
+            return tuple(
+                ReleaseOffer(wanted_id, candidate, year_unsaid=leaves_the_year_unsaid(candidate.title, titles))
+                for candidate in candidates
+            )
         return tuple(
             ReleaseOffer(wanted_id, candidate, year_unsaid=not states_a_year(candidate.title, titles))
             for candidate in self._of_the_film(film, candidates)

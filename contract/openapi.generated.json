@@ -485,7 +485,7 @@
       },
       "AudioTrackModel": {
         "additionalProperties": false,
-        "description": "The contract's ``AudioTrack``: one audio track of a video.\n\nAttributes:\n    language: Its language's code; ``None`` when the file names none.\n    codec: Its codec.\n    channels: How many channels it has.\n    atmos: Whether it carries Dolby Atmos.",
+        "description": "The contract's ``AudioTrack``: one audio track of a video.\n\nAttributes:\n    language: Its language's code; ``None`` when the file names none.\n    codec: Its codec.\n    channels: How many channels it has.\n    atmos: Whether it carries Dolby Atmos.\n    original: Whether its file says it is the original version without saying in which language.",
         "properties": {
           "atmos": {
             "title": "Atmos",
@@ -523,13 +523,18 @@
               }
             ],
             "title": "Language"
+          },
+          "original": {
+            "title": "Original",
+            "type": "boolean"
           }
         },
         "required": [
           "language",
           "codec",
           "channels",
-          "atmos"
+          "atmos",
+          "original"
         ],
         "title": "AudioTrackModel",
         "type": "object"
@@ -5124,7 +5129,7 @@
       },
       "JourneyStageModel": {
         "additionalProperties": false,
-        "description": "The contract's ``JourneyStage``: one rung of a ladder, or one step a rung carries.\n\nAttributes:\n    rung: Which rung.\n    state: How it stands.\n    at: When it was passed, or since when it runs; ``None`` when unknown or not reached.\n    reason: Why it is blocked, while it is.\n    tracker: For a ratio block, the tracker under its own threshold; ``None`` since the ingest defers\n        under the global floor alone (rows 826, 832).\n    minimum_ratio: For a ratio block, the floor the torrent's ratio was compared with.\n    ratio: For a ratio block, the torrent's ratio as the deferral read it (row 849).\n    provider: For ``provider_unreachable``, the provider that does not answer.\n    size: For ``library_full``, the bytes the medium needs.\n    resumes: Who lifts the block; ``None`` on a rung not stopped.\n    blocked_since: When it stopped.\n    blocks: The blocks the engine lifted on it, oldest first.\n    kept_newer: On \u00ab rang\u00e9 \u00bb, the episodes a pack's filing left to a later choice (``S03E07``).\n    unanswered_trackers: On \u00ab searched \u00bb, or on \u00ab grabbed \u00bb once its release is taken, the trackers that did\n        not answer the search that chose it.\n    steps: The steps it carries, in order.\n    replacement_withheld: On \u00ab downloading \u00bb while it runs: why the replacement of this dead download is held\n        back, and since when (row 954); ``None`` otherwise.\n    filing: On \u00ab rang\u00e9 \u00bb while its dispatch runs: where the copy stands; ``None`` otherwise.",
+        "description": "The contract's ``JourneyStage``: one rung of a ladder, or one step a rung carries.\n\nAttributes:\n    rung: Which rung.\n    state: How it stands.\n    at: When it was passed, or since when it runs; ``None`` when unknown or not reached.\n    reason: Why it is blocked, while it is.\n    tracker: For a ratio block, the tracker under its own threshold; ``None`` since the ingest defers\n        under the global floor alone (rows 826, 832).\n    minimum_ratio: For a ratio block, the floor the torrent's ratio was compared with.\n    ratio: For a ratio block, the torrent's ratio as the deferral read it (row 849).\n    provider: For ``provider_unreachable``, the provider that does not answer.\n    size: For ``library_full``, the bytes the medium needs.\n    disk: For ``content_missing``, the disk waited on, by its name; several are separated by a comma.\n    disk_state: For ``content_missing``, what is wrong with it.\n    client_refusal: For ``client_unreachable``, how a client that answers refuses the engine: its sign-in, or\n        its address, banned for a while; ``None`` when it does not answer.\n    resumes: Who lifts the block; ``None`` on a rung not stopped.\n    blocked_since: When it stopped.\n    blocks: The blocks the engine lifted on it, oldest first.\n    kept_newer: On \u00ab rang\u00e9 \u00bb, the episodes a pack's filing left to a later choice (``S03E07``).\n    unanswered_trackers: On \u00ab searched \u00bb, or on \u00ab grabbed \u00bb once its release is taken, the trackers that did\n        not answer the search that chose it.\n    steps: The steps it carries, in order.\n    replacement_withheld: On \u00ab downloading \u00bb while it runs: why the replacement of this dead download is held\n        back, and since when (row 954); ``None`` otherwise.\n    filing: On \u00ab rang\u00e9 \u00bb while its dispatch runs: where the copy stands; ``None`` otherwise.",
         "properties": {
           "at": {
             "anyOf": [
@@ -5161,6 +5166,42 @@
               }
             ],
             "title": "Blocks"
+          },
+          "clientRefusal": {
+            "enum": [
+              "login",
+              "banned",
+              null
+            ],
+            "title": "Clientrefusal",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "disk": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk"
+          },
+          "diskState": {
+            "enum": [
+              "absent",
+              "unreadable",
+              "read_only",
+              null
+            ],
+            "title": "Diskstate",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "filing": {
             "anyOf": [
@@ -6082,8 +6123,24 @@
       },
       "LiftedBlockModel": {
         "additionalProperties": false,
-        "description": "The contract's ``LiftedBlock``: a block the engine lifted.\n\nAttributes:\n    reason: Why it was blocked.\n    since: When it was blocked, epoch seconds.\n    resumed_at: When it was resumed, epoch seconds.\n    stopped: Whether it was stopped on purpose: nothing had failed. Left out of any other block.\n    search: What the search its answer asked was answered. Left out of a block whose answer asked none.",
+        "description": "The contract's ``LiftedBlock``: a block the engine lifted.\n\nAttributes:\n    reason: Why it was blocked.\n    since: When it was blocked, epoch seconds.\n    resumed_at: When it was resumed, epoch seconds.\n    stopped: Whether it was stopped on purpose: nothing had failed. Left out of any other block.\n    disk_state: For ``content_missing``, what was wrong with the disk waited on. Left out of any other block.\n    search: What the search its answer asked was answered. Left out of a block whose answer asked none.",
         "properties": {
+          "diskState": {
+            "anyOf": [
+              {
+                "enum": [
+                  "absent",
+                  "unreadable",
+                  "read_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diskstate"
+          },
           "reason": {
             "enum": [
               "ratio_below_threshold",
@@ -6587,7 +6644,7 @@
       },
       "MediaSheet": {
         "additionalProperties": false,
-        "description": "The contract's ``MediaSheet``: one medium's sheet, film or show.\n\nAttributes:\n    title: The title the sheet is filed under.\n    kind: ``movie`` or ``show``.\n    year: The year, or ``None``.\n    rating: The provider's average, or ``None``.\n    genres: The genre tokens, in the provider's order.\n    runtime: Minutes, or ``None``.\n    overview: The synopsis, or ``None``.\n    director: The director, or ``None``.\n    creator: A show's creator, or ``None``.\n    cast: The cast, in the provider's order.\n    cast_portraits: The cast's portrait URLs, keyed by name.\n    trailer: The trailer's title (the provider's first trailer), or ``None``.\n    trailer_video: The trailer's key and name, or ``None`` unless all three are known.\n    ids: Every provider id known.\n    status: Where the medium stands at its provider, or ``None``.\n    owned: Whether the library holds it.\n    episodes: A show's catalogue by season number; unassigned on a film.\n    seasons: A show's seasons as the provider knows them; unassigned on a film.\n    tmdb_television_id: A show's TMDB id; unassigned on a film and on a show without one.\n    poster: The poster's provider URL, or ``None``.\n    poster_high_definition: The poster at gallery definition, or ``None``.\n    hero: The wide visual's URL, or ``None``.\n    metadata_refreshed_at: The date the library last read the provider data, or ``None``.\n    trailer_filed: Whether the library folder holds a trailer while no provider trailer\n        is served; unassigned when it holds none.\n    provider_refusal: Why the provider gave nothing of a medium the library holds; unassigned\n        when it answered.\n    owed: What the filed medium still misses; unassigned when nothing.\n    lacks: What the library folder still lacks, or holds for want of better; unassigned when nothing lacks.\n    folder_being_read: Whether the library folder is still being read, so ``lacks`` is not known yet; unassigned\n        once it is.\n    answered_by: The film this film's request brought in its place; unassigned otherwise.",
+        "description": "The contract's ``MediaSheet``: one medium's sheet, film or show.\n\nAttributes:\n    title: The title the sheet is filed under.\n    kind: ``movie`` or ``show``.\n    year: The year, or ``None``.\n    rating: The provider's average, or ``None``.\n    genres: The genre tokens, in the provider's order.\n    runtime: Minutes, or ``None``.\n    overview: The synopsis, or ``None``.\n    directors: Every director, in alphabetical order; empty when unknown.\n    creators: Every creator of a show, likewise.\n    cast: The cast, in the provider's order.\n    cast_portraits: The cast's portrait URLs, keyed by name.\n    trailer: The trailer's title (the provider's first trailer), or ``None``.\n    trailer_video: The trailer's key and name, or ``None`` unless all three are known.\n    ids: Every provider id known.\n    status: Where the medium stands at its provider, or ``None``.\n    owned: Whether the library holds it.\n    episodes: A show's catalogue by season number; unassigned on a film.\n    seasons: A show's seasons as the provider knows them; unassigned on a film.\n    tmdb_television_id: A show's TMDB id; unassigned on a film and on a show without one.\n    poster: The poster's provider URL, or ``None``.\n    poster_high_definition: The poster at gallery definition, or ``None``.\n    hero: The wide visual's URL, or ``None``.\n    metadata_refreshed_at: The date the library last read the provider data, or ``None``.\n    trailer_filed: Whether the library folder holds a trailer while no provider trailer\n        is served; unassigned when it holds none.\n    provider_refusal: Why the provider gave nothing of a medium the library holds; unassigned\n        when it answered.\n    owed: What the filed medium still misses; unassigned when nothing.\n    lacks: What the library folder still lacks, or holds for want of better; unassigned when nothing lacks.\n    folder_being_read: Whether the library folder is still being read, so ``lacks`` is not known yet; unassigned\n        once it is.\n    answered_by: The film this film's request brought in its place; unassigned otherwise.",
         "properties": {
           "answeredBy": {
             "anyOf": [
@@ -6614,27 +6671,19 @@
             "title": "Castportraits",
             "type": "object"
           },
-          "creator": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Creator"
+          "creators": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Creators",
+            "type": "array"
           },
-          "director": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Director"
+          "directors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Directors",
+            "type": "array"
           },
           "episodes": {
             "anyOf": [
@@ -6894,8 +6943,8 @@
           "genres",
           "runtime",
           "overview",
-          "director",
-          "creator",
+          "directors",
+          "creators",
           "cast",
           "trailer",
           "ids",
@@ -10602,6 +10651,7 @@
           "not_better",
           "better_off_profile",
           "held_copy",
+          "tried",
           "year"
         ],
         "title": "RefusalCause",
@@ -10850,7 +10900,7 @@
       },
       "ReleaseModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Release``: one candidate the picker offers.\n\nAttributes:\n    id: The candidate's handle, which a grab chooses it by.\n    name: The release name, as the tracker publishes it.\n    resolution: Its resolution, ``\"\"`` when unknown.\n    source: Its source, ``\"\"`` when unknown.\n    language: Its language tag, ``\"\"`` when unknown.\n    seeders: Its seeders when searched.\n    size_gigabytes: Its size in binary gigabytes (2**30 bytes), rounded to the hundredth.\n    score: The ranking score.\n    tracker: The tracker that offers it: a criterion of the score, and whose ratio a grab spends.\n    freeleech: What its tracker said when searched: ``True`` free, ``False`` counted, ``None``\n        when the tracker did not say (unknown is never free).\n    ratio_cost: What taking it would add to the account's counted download, as its search read it.\n    season: The season it numbers, ``None`` for a film.\n    episode: The episode it numbers, ``None`` for a season and for a film.\n    year_unsaid: Whether it is a film's and its name states no year.",
+        "description": "The contract's ``Release``: one candidate the picker offers.\n\nAttributes:\n    id: The candidate's handle, which a grab chooses it by.\n    name: The release name, as the tracker publishes it.\n    resolution: Its resolution, ``\"\"`` when unknown.\n    source: Its source, ``\"\"`` when unknown.\n    language: Its language tag, ``\"\"`` when unknown.\n    seeders: Its seeders when searched.\n    size_gigabytes: Its size in binary gigabytes (2**30 bytes), rounded to the hundredth.\n    score: The ranking score.\n    tracker: The tracker that offers it: a criterion of the score, and whose ratio a grab spends.\n    freeleech: What its tracker said when searched: ``True`` free, ``False`` counted, ``None``\n        when the tracker did not say (unknown is never free).\n    ratio_cost: What taking it would add to the account's counted download, as its search read it.\n    season: The season it numbers, ``None`` for a film.\n    episode: The episode it numbers, ``None`` for a season and for a film.\n    year_unsaid: Whether its name states no year, for a film or a show whose title carries its year.",
         "properties": {
           "episode": {
             "anyOf": [
@@ -14214,6 +14264,7 @@
           "step.dispatch.merge_landing_kept",
           "step.dispatch.folder_unlisted",
           "step.dispatch.existing_copy_unknown",
+          "step.dispatch.disk_failing",
           "step.dispatch.seed_obligations_unknown",
           "step.dispatch.seed_owed",
           "step.dispatch.seed_rules_unwritten",
@@ -14430,7 +14481,7 @@
       },
       "SubtitleTrackModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SubtitleTrack``: one subtitle of a video.\n\nAttributes:\n    language: Its language's code; ``None`` when nothing names it.\n    forced: Whether it holds the forced lines only.\n    external: Whether it is a file beside the video.",
+        "description": "The contract's ``SubtitleTrack``: one subtitle of a video.\n\nAttributes:\n    language: Its language's code; ``None`` when nothing names it.\n    forced: Whether it holds the forced lines only.\n    external: Whether it is a file beside the video.\n    original: Whether its file says it is in the original language without saying which.",
         "properties": {
           "external": {
             "title": "External",
@@ -14450,12 +14501,17 @@
               }
             ],
             "title": "Language"
+          },
+          "original": {
+            "title": "Original",
+            "type": "boolean"
           }
         },
         "required": [
           "language",
           "forced",
-          "external"
+          "external",
+          "original"
         ],
         "title": "SubtitleTrackModel",
         "type": "object"

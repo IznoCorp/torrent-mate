@@ -52,8 +52,10 @@ from personalscraper.app.tunnels.blocks import (
     volume_of,
 )
 from personalscraper.app.tunnels.corrected_index import owe_corrected, refresh_corrected
+from personalscraper.app.tunnels.disk_waits import library_away, library_wait
 from personalscraper.app.tunnels.events import StagingChanged
 from personalscraper.app.tunnels.filed_torrents import FiledTorrentsRecorder
+from personalscraper.app.tunnels.first_folder import sheet_awaited
 from personalscraper.app.tunnels.folder_mark import (
     bears,
     find_marked,
@@ -62,6 +64,7 @@ from personalscraper.app.tunnels.folder_mark import (
     interrupted_marks,
 )
 from personalscraper.app.tunnels.model import (
+    BlockDetails,
     BlockReason,
     ClosureReason,
     EpisodeOwner,
@@ -92,7 +95,7 @@ from personalscraper.app.tunnels.staged_contents import (
     on_its_folder,
     surely_filed,
 )
-from personalscraper.app.tunnels.steps import RungSuperseded, RungWaiting
+from personalscraper.app.tunnels.steps import RungSuperseded, RungWaiting, SheetAwaited
 from personalscraper.app.tunnels.typed_year import (
     MISSING_YEAR,
     PARAM_MISSING,
@@ -642,7 +645,7 @@ class EngineKernels:
             SandboxGuardError: In a sandbox, the ingest directory is outside its marked, mounted
                 roots; nothing is created. A no-op in prod.
         """
-        from personalscraper.api.torrent import TorrentUnreachableError, scoped  # noqa: PLC0415
+        from personalscraper.api.torrent import TorrentClientError, scoped  # noqa: PLC0415
         from personalscraper.conf.sandbox_guard import assert_within_sandbox  # noqa: PLC0415
         from personalscraper.conf.staging import find_ingest_dir, staging_path  # noqa: PLC0415
         from personalscraper.ingest.ingest import (  # noqa: PLC0415
@@ -659,7 +662,7 @@ class EngineKernels:
         scope = self.config.torrent.active_scope()
         try:
             completed = self.torrent_client.get_completed()
-        except TorrentUnreachableError as exc:
+        except TorrentClientError as exc:
             raise self._client_unreachable(exc) from exc
         torrent = next((t for t in scoped(completed, scope) if t.hash == tunnel.info_hash), None)
         ingest_dir = staging_path(self.config, find_ingest_dir(self.config))
@@ -681,7 +684,7 @@ class EngineKernels:
         try:
             outcome = None if torrent is None else ingest_one(torrent, context)
             landed = medium or _landed(tunnel.info_hash, torrent, outcome, context)
-        except TorrentUnreachableError as exc:
+        except TorrentClientError as exc:
             raise self._client_unreachable(exc) from exc
         if outcome is None:
             return (None if medium else landed) or self._not_completed(self.torrent_client, tunnel)
@@ -726,7 +729,7 @@ class EngineKernels:
         )
 
     def _client_unreachable(self, error: Exception) -> RungBlocked:
-        """The block of a torrent client that did not answer.
+        """The block of a torrent client that did not answer, or refused the sign-in.
 
         Args:
             error: What the client raised.
@@ -734,9 +737,14 @@ class EngineKernels:
         Returns:
             The ``client_unreachable`` block, naming the active client.
         """
-        return RungBlocked(
-            BlockReason.CLIENT_UNREACHABLE, {"client": self.config.torrent.active}, f"client unreachable: {error}"
-        )
+        from personalscraper.api.torrent import TorrentAuthError  # noqa: PLC0415
+
+        details: BlockDetails = {"client": self.config.torrent.active}
+        if isinstance(error, TorrentAuthError):
+            # It answers, and refuses the engine: said so, or the person looks for a client that is not down. A 403
+            # is its ban of the engine's address, which ends on its own and says nothing of the stored password.
+            details["client_refusal"] = "banned" if error.http_status == _ADDRESS_BANNED else "login"
+        return RungBlocked(BlockReason.CLIENT_UNREACHABLE, details, f"client unreachable: {error}")
 
     def _raise_removed(self, client: QBitClient | TransmissionClient, tunnel: Tunnel) -> None:
         """Close on a torrent the client holds nowhere, whatever its category: it was removed.
@@ -755,12 +763,12 @@ class EngineKernels:
             RungWaiting: The torrent is gone and the library could not say whether it owns the medium
                 (``ownership_unknown``): the tunnel stays as it is.
         """
-        from personalscraper.api.torrent import TorrentUnreachableError  # noqa: PLC0415
+        from personalscraper.api.torrent import TorrentClientError  # noqa: PLC0415
 
         info_hash = tunnel.info_hash
         try:
             held = client.get_by_hashes({info_hash} if info_hash is not None else set())
-        except TorrentUnreachableError as exc:
+        except TorrentClientError as exc:
             raise self._client_unreachable(exc) from exc
         if any(item.hash == info_hash for item in held):
             return
@@ -1074,6 +1082,7 @@ class EngineKernels:
 
         Raises:
             PlacementChanged: Another journey works on the staged folder the medium joins; nothing moved.
+            SheetAwaited: Another journey is still to write the sheet of that folder; nothing moved.
             RungBlocked: The scrape failed with every provider of a chain unreachable
                 (``provider_unreachable``, the first of them named), or the medium awaits a decision
                 (``identity_pending``, by hand).
@@ -1113,6 +1122,7 @@ class EngineKernels:
             # Nothing was written: passed, it would say the film is the one chosen.
             result.action, result.error = "error", "no category of the library fits the medium chosen"
         if result.action == "error":
+            self._wait_for_the_sheet(tunnel, folder, result)
             self._refused(tunnel, folder, result, exhausted)
         if result.question_unwritten:
             # Waiting for an answer to a question nobody sees would be for ever: a relaunch asks it again.
@@ -1141,6 +1151,24 @@ class EngineKernels:
             if "part" in one.params  # what names no image nor sheet is a remark, said beside
         )
         return result.media_path
+
+    def _wait_for_the_sheet(self, tunnel: Tunnel, folder: Path, result: ScrapeResult) -> None:
+        """Wait, asking nobody, when the staged folder the medium was refused to join is still to have its sheet.
+
+        Args:
+            tunnel: The tunnel.
+            folder: Its folder.
+            result: What the scrape answered.
+
+        Raises:
+            SheetAwaited: It is; nothing moved.
+        """
+        refusal = result.refusal
+        if refusal is None or refusal.code is not StepReasonCode.SCRAPE_MERGE_IDENTITY_UNVERIFIED:
+            return
+        first = folder.with_name(str(refusal.params["newName"]))
+        if self._journeys is not None and sheet_awaited(first, tunnel, self._journeys):
+            raise SheetAwaited(first)
 
     def _told_as_it_is(self, tunnel: Tunnel, folder: Path, *, at_once: bool = True) -> None:
         """Tell the index the medium a filed folder now is, when a correction stopped once its new sheet was written.
@@ -1253,7 +1281,7 @@ class EngineKernels:
             exhausted: The providers' chains that ran out during it.
 
         Raises:
-            RungBlocked: Every provider of a chain was unreachable.
+            RungBlocked: Every provider of a chain was unreachable, or answered an error of its own.
             RungRefused: It failed otherwise.
         """
         self._told_as_it_is(tunnel, folder)
@@ -1267,12 +1295,12 @@ class EngineKernels:
             (event for event in exhausted if event.attempted and all(map(_unanswered, event.attempted))),
             None,
         )
-        if unanswered is not None:
-            raise RungBlocked(
-                BlockReason.PROVIDER_UNREACHABLE,
-                {"provider": str(unanswered.attempted[0].provider)},
-                f"scrape failed: {result.error}",
-            )
+        errors = 0 if unanswered is None else _errors_in_a_row(tunnel, unanswered)
+        if unanswered is not None and errors <= _MAX_ERRORS_IN_A_ROW:
+            waited: BlockDetails = {"provider": str(unanswered.attempted[0].provider)}
+            if errors:
+                waited[_ERROR_ANSWERS] = errors
+            raise RungBlocked(BlockReason.PROVIDER_UNREACHABLE, waited, f"scrape failed: {result.error}")
         refused = next(
             (event for event in exhausted if event.attempted and all(map(_key_refused, event.attempted))),
             None,
@@ -1991,6 +2019,10 @@ class EngineKernels:
                 if result.action == _SUPERSEDED and result.winner is not None:
                     raise RungSuperseded(result.winner)
                 if result.action not in _FILED:
+                    self._raise_client_unread(result)
+                    waits = library_wait(self.config, tunnel, verified.media_path, result, verified.category)
+                    if waits is not None:
+                        raise waits
                     self._refuse_unfinished(tunnel, result, again=cut is not None)
                     _raise_lack_of_room(result, verified.category)
                     params = {"action": result.action, "reason": result.reason or _NO_REASON}
@@ -2038,6 +2070,26 @@ class EngineKernels:
                 reconcile.close()
         return None
 
+    def _raise_client_unread(self, result: DispatchResult) -> None:
+        """Block on the torrent client for a filing that waits to know what it seeds, while it does not answer.
+
+        Args:
+            result: The dispatch's result, not filed.
+
+        Raises:
+            RungBlocked: ``client_unreachable``. A client that answers, and does not know the torrent, is a
+                person's to look at.
+        """
+        from personalscraper.api.torrent import TorrentClientError  # noqa: PLC0415
+
+        said = result.step_reason.code if result.step_reason is not None else None
+        if said is not StepReasonCode.DISPATCH_SEED_CLIENT_UNREAD or self.torrent_client is None:
+            return
+        try:
+            self.torrent_client.get_all_hashes()
+        except TorrentClientError as exc:
+            raise self._client_unreachable(exc) from exc
+
     def _cut_filing(self, tunnel: Tunnel, medium: Path | None) -> VerifyResult | None:
         """The medium of a tunnel whose dispatch was cut once its files were in the library.
 
@@ -2076,7 +2128,9 @@ class EngineKernels:
         )
 
     def _refuse_unfinished(self, tunnel: Tunnel, result: DispatchResult, *, again: bool) -> None:
-        """Have a tunnel whose filing failed wait for what will finish it: its disk, or its own next execution.
+        """Have a tunnel whose filing was cut wait for what will finish it: its own next execution.
+
+        A disk that is away was said before, by :func:`.disk_waits.library_wait`.
 
         Args:
             tunnel: The tunnel, inside its dispatch.
@@ -2084,14 +2138,12 @@ class EngineKernels:
             again: Whether this execution already took up a filing cut short.
 
         Raises:
-            RungBlocked: The disk it was filed onto is not mounted (``content_missing``).
             CutFilingWaits: The disk refused a rename and its undoing, and answers again: the record finishes it.
         """
         from personalscraper.dispatch.commit_record import CutFilingWaits, is_to_take_up  # noqa: PLC0415
 
         if result.destination is None:
             return
-        self._refuse_disk_away(result.destination)
         if not again and is_to_take_up(self.config.paths.data_dir, tunnel.id):
             raise CutFilingWaits(result.destination)
 
@@ -2130,29 +2182,14 @@ class EngineKernels:
             The execution's end, the tunnel queued again: it is never closed while the record of its filing is there.
 
         Raises:
-            RungBlocked: Its disk is not mounted (``content_missing``).
+            RungBlocked: Its disk is absent, or takes no write (``content_missing``).
         """
         from personalscraper.app.tunnels.steps import PlacementChanged  # noqa: PLC0415
 
-        self._refuse_disk_away(folder)
+        away = library_away(self.config, folder, self.mounted)
+        if away is not None:
+            raise away
         return PlacementChanged(folder)
-
-    def _refuse_disk_away(self, folder: Path) -> None:
-        """Have the tunnel wait for the disk of a library folder, when it is not mounted.
-
-        Args:
-            folder: The library folder.
-
-        Raises:
-            RungBlocked: ``content_missing``: the lift watch resumes the tunnel once the disk is back.
-        """
-        volume = volume_of(str(folder))
-        if volume is not None and not self.mounted(volume):
-            raise RungBlocked(
-                BlockReason.CONTENT_MISSING,
-                {"path": str(folder), "volume": volume},
-                f"the destination's volume is not mounted: {volume}",
-            )
 
     def _verified_to_file(self, tunnel: Tunnel, medium: Path | None) -> VerifyResult:
         """Verify again the staged medium a dispatch is about to file.
@@ -2545,17 +2582,31 @@ def _raise_lack_of_room(result: DispatchResult, category: str | None) -> None:
     )
 
 
+#: The first of the statuses by which a server says it fails itself, and the one by which it asks to be left alone.
+_SERVER_ERRORS: Final = 500
+_TOO_MANY_REQUESTS: Final = 429
+
+#: The exception of a body that is not the JSON promised: a web page, an answer cut short.
+_UNREADABLE_BODY: Final = "JSONDecodeError"
+
+#: How many scrapes in a row may meet a provider's error before the journey waits for a person, and the detail
+#: counting them from a block to the next.
+_MAX_ERRORS_IN_A_ROW: Final = 3
+_ERROR_ANSWERS: Final = "error_answers"
+
+#: The status by which qBittorrent answers an address it has banned, whatever it is asked.
+_ADDRESS_BANNED: Final = 403
+
 #: The statuses by which a provider refuses the key it is given.
 _KEY_REFUSED_STATUSES: Final = frozenset({401, 403})
 
 
 def _unanswered(outcome: AttemptOutcome) -> bool:
-    """Say whether a provider's failed attempt got no response at all.
+    """Say whether a provider's failed attempt got no answer to what was asked: a cause to wait out.
 
-    Its circuit open, or a ``network`` attempt whose exception is a transport failure (a refused
-    connection, a timeout, a name not resolved). An error the provider answered with — an
-    ``ApiError`` carrying its HTTP status, a body that does not parse — is never one: a probe would
-    see the same answer, so the scrape is refused, not blocked on a cause to wait out.
+    Its circuit open, a transport failure (a refused connection, a timeout, a name not resolved), or an answer that
+    says the provider itself is not working (:func:`_answered_an_error`). The lift watch's probe reads each of these
+    as a provider that does not answer. Any other status (a refused key, a 404) is an answer.
 
     Args:
         outcome: One attempt of an exhausted chain.
@@ -2563,9 +2614,41 @@ def _unanswered(outcome: AttemptOutcome) -> bool:
     Returns:
         Whether the provider did not answer.
     """
-    if outcome.reason == "circuit_open":
+    if outcome.reason == "circuit_open" or _answered_an_error(outcome):
         return True
     return outcome.reason == "network" and outcome.detail in _no_response_names()
+
+
+def _answered_an_error(outcome: AttemptOutcome) -> bool:
+    """Say whether a provider answered an error of its own: a 5xx, a 429, a body that cannot be read.
+
+    Args:
+        outcome: One attempt of an exhausted chain.
+
+    Returns:
+        Whether it did.
+    """
+    status = outcome.http_status or 0
+    return outcome.detail == _UNREADABLE_BODY or status >= _SERVER_ERRORS or status == _TOO_MANY_REQUESTS
+
+
+def _errors_in_a_row(tunnel: Tunnel, event: ProviderExhaustedEvent) -> int:
+    """How many scrapes of this journey met a provider's error in a row, this one included.
+
+    The probe asks another title: a provider that fails on this one alone would lift the wait for ever.
+
+    Args:
+        tunnel: The tunnel, inside its scrape.
+        event: The chain that ran out.
+
+    Returns:
+        The count; 0 when no provider answered an error, which the probe tells from an outage.
+    """
+    if not any(map(_answered_an_error, event.attempted)):
+        return 0
+    last = tunnel.blocks[-1] if tunnel.blocks else None
+    before = last.details.get(_ERROR_ANSWERS) if last is not None and last.rung is Rung.SCRAPE else None
+    return (before if isinstance(before, int) else 0) + 1
 
 
 def _key_refused(outcome: AttemptOutcome) -> bool:
@@ -2771,7 +2854,10 @@ def open_engine_kernels(
     with (
         # The outermost: a filing's record goes once Plex was asked and the pushes were sent, by the two below.
         keeping_until_told(filed_in if isinstance(filings, TunnelsById) else None) as raised,
-        per_step_boundary(config, settings, build_torrent_client=True, stream_events=True) as app,
+        # Only the ingest needs the torrent client: a journey past it is filed while the client is down.
+        per_step_boundary(
+            config, settings, build_torrent_client=True, torrent_client_awaited=True, stream_events=True
+        ) as app,
         # The dispatch rung's breaches are pushed to the accounts that receive them (K5).
         closing(attach_push_relay(config, settings, app.event_bus, torrent_client=app.torrent_client)),
     ):

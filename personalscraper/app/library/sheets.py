@@ -340,7 +340,7 @@ class MediaSheets:
                 raise
             refusal = refused.code
             silent = MediaDetails(provider=provider, provider_id=provider_id)
-            answer = ProviderSheet(details=silent, kind=held.kind, creator=None)
+            answer = ProviderSheet(details=silent, kind=held.kind, creators=())
         details = answer.details
         ids = _sheet_ids(held, details.external_ids, provider, provider_id)
         is_show = answer.kind == "show"
@@ -366,8 +366,8 @@ class MediaSheets:
             genres=genres_of(details),
             runtime=details.runtime_minutes,
             overview=_synopsis(held, details, self._language_synopses),
-            director=details.director,
-            creator=answer.creator,
+            directors=tuple(details.directors),
+            creators=answer.creators,
             cast=cast_of(details),
             cast_portraits=cast_portraits_of(details),
             trailer_key=trailer_key,
@@ -497,7 +497,7 @@ class MediaSheets:
         """Read a provider's answer, through the five-minute cache.
 
         A TVDB show is crossed with TMDB through its TMDB id for what TVDB does not give:
-        the creator when it names none (operator ruling 2026-08-04), the trailer and the
+        the creators, whom it never names (operator ruling 2026-08-04), the trailer and the
         rating (TVDB has neither, and the interface opens a show at TVDB first). Fail-soft:
         a failed cross leaves those facts unknown and the sheet answers from TVDB alone.
 
@@ -515,10 +515,10 @@ class MediaSheets:
             if cached is not None:
                 return cached
         details, answered = fetch_details(self._providers.get(provider), provider, provider_id, kind)
-        creator = details.creator
+        creators = tuple(details.creators)
         tmdb_id = details.external_ids.get("tmdb", "").strip()
         tmdb = self._providers.get("tmdb")
-        lacking = not creator or not details.trailer_url or details.rating is None
+        lacking = not creators or not details.trailer_url or details.rating is None
         if answered == "show" and lacking and provider == "tvdb" and tmdb_id not in ("", "0"):
             if isinstance(tmdb, SheetClient):
                 try:
@@ -526,9 +526,9 @@ class MediaSheets:
                 except Exception as exc:  # noqa: BLE001 — fail-soft: the crossed facts stay unknown
                     log.debug("app.library.creator_cross_failed", tmdb_id=tmdb_id, error=str(exc))
                 else:
-                    creator = creator or crossed.creator
+                    creators = creators or tuple(crossed.creators)
                     details = _crossed_trailer_and_rating(details, crossed)
-        answer = ProviderSheet(details=details, kind=answered, creator=creator)
+        answer = ProviderSheet(details=details, kind=answered, creators=creators)
         self._sheets.put((provider, provider_id, answered), answer)
         return answer
 

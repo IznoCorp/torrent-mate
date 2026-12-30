@@ -37,7 +37,8 @@ library) nothing is left to judge, and the watch closes the tunnel ``files_absen
 a Plex check that waits for a Plex that does not answer: nothing is left to check, whenever Plex comes back.
 
 Each cycle also asks the run of the tunnels waiting inside their Plex check (DESIGN § 2.11), through
-``TunnelService.recheck``, which asks nothing while a request of the tunnel is open.
+``TunnelService.recheck``, which asks nothing while a request of the tunnel is open, and of those waiting inside
+their scrape for the sheet of the staged folder they join, once nothing is left to wait for.
 """
 
 from __future__ import annotations
@@ -49,6 +50,7 @@ from functools import partial
 from typing import Final, Protocol
 
 from personalscraper.app.tunnels.closures import carries_its_medium, held_folder
+from personalscraper.app.tunnels.disk_waits import names_library_disks
 from personalscraper.app.tunnels.model import BlockReason, Resumes, Tunnel, TunnelId
 from personalscraper.logger import get_logger
 
@@ -124,6 +126,17 @@ class LiftProbes(Protocol):
         """
         ...
 
+    def receives(self, disk: str) -> bool:
+        """Say whether a library disk can be read and written.
+
+        Args:
+            disk: The disk's id.
+
+        Returns:
+            Whether it can; ``True`` for a disk no longer configured, which nothing waits for.
+        """
+        ...
+
     def space(self) -> SpaceReading:
         """Read the room in the staging and on the disks.
 
@@ -185,6 +198,14 @@ class BlockedTunnels(Protocol):
         """
         ...
 
+    def waiting_on_sheet(self) -> list[Tunnel]:
+        """Read the tunnels waiting inside their scrape for the sheet of the staged folder they join.
+
+        Returns:
+            The tunnels, the longest waiting first.
+        """
+        ...
+
     def blocked_by_hand(self) -> list[Tunnel]:
         """Read the tunnels blocked on a judgement (``resumes`` hand).
 
@@ -206,6 +227,7 @@ class LiftWatch:
         vanish: Callable[[Tunnel], object] | None = None,
         gone: Callable[[Tunnel], object] | None = None,
         sweep: Callable[[], object] | None = None,
+        sheet_settled: Callable[[Tunnel], bool] | None = None,
     ) -> None:
         """Hold where the blocked tunnels are read and how one is resumed.
 
@@ -222,6 +244,8 @@ class LiftWatch:
                 (``VanishedTunnels.folder_gone``); ``None`` reads no such folder.
             sweep: Supersedes the decisions pending on a folder that is gone
                 (``DecisionWriter.mark_superseded_orphans``); ``None`` sweeps none.
+            sheet_settled: Whether one tunnel waiting for another folder's sheet has nothing left to wait for
+                (:func:`~personalscraper.app.tunnels.first_folder.sheet_settled`); ``None`` asks none of them.
         """
         self._tunnels = tunnels
         self._resume = resume
@@ -229,6 +253,7 @@ class LiftWatch:
         self._vanish = vanish
         self._gone = gone
         self._sweep = sweep
+        self._sheet_settled = sheet_settled
         # How many reads of the client in a row did not list a hand-blocked tunnel's torrent.
         self._absent_reads: dict[TunnelId, int] = {}
 
@@ -251,9 +276,7 @@ class LiftWatch:
             for subject, held in _by_subject(by_reason.get(reason, []), key).items():
                 if _probed(reason, subject, partial(probes.answering, reason, subject)) is True:
                     lifted += held
-        for volume, held in _by_subject(by_reason.get(BlockReason.CONTENT_MISSING, []), "volume").items():
-            if volume is not None and _probed(BlockReason.CONTENT_MISSING, volume, partial(probes.mounted, volume)):
-                lifted += held
+        lifted += _by_disk(by_reason.get(BlockReason.CONTENT_MISSING, []), probes)
         lifted += _by_ratio(by_reason.get(BlockReason.RATIO_BELOW_THRESHOLD, []), probes)
         lifted += _by_room([t for r in _ROOM for t in by_reason.get(r, [])], probes)
         resumed: list[TunnelId] = []
@@ -333,11 +356,17 @@ class LiftWatch:
             log.warning("tunnel.decision_sweep_failed", exc_info=True)
 
     def _recheck_waiting(self) -> None:
-        """Ask the run of each tunnel waiting inside its Plex check; a refusal is logged, the others go on."""
+        """Ask the run of each tunnel waiting inside its Plex check, or for a sheet now settled.
+
+        A refusal is logged, the others go on.
+        """
         if self._recheck is None:
             return
-        for tunnel in self._tunnels.waiting_on_plex():
+        on_sheet = [] if self._sheet_settled is None else self._tunnels.waiting_on_sheet()
+        for tunnel in (*self._tunnels.waiting_on_plex(), *on_sheet):
             try:
+                if tunnel in on_sheet and self._sheet_settled is not None and not self._sheet_settled(tunnel):
+                    continue  # its run would only find the sheet missing again
                 self._recheck(tunnel)
             except Exception:  # one tunnel moved or refused meanwhile: the others are asked
                 log.warning("tunnel.recheck_failed", tunnel_id=tunnel.id, exc_info=True)
@@ -384,6 +413,42 @@ def _probed[T](reason: BlockReason | None, subject: object, probe: Callable[[], 
     except Exception:  # a probe that fails proves nothing lifted
         log.warning("tunnel.lift_probe_failed", reason=reason, subject=subject, exc_info=True)
         return None
+
+
+def _by_disk(tunnels: list[Tunnel], probes: LiftProbes) -> list[Tunnel]:
+    """Probe once each library disk, and each volume, that some journeys wait for.
+
+    Args:
+        tunnels: The tunnels blocked ``content_missing``.
+        probes: The probes.
+
+    Returns:
+        Those whose disk is back.
+    """
+    lifted: list[Tunnel] = []
+    on_library = [tunnel for tunnel in tunnels if names_library_disks(tunnel.block_details)]
+    for disks, held in _by_subject(on_library, "disk").items():
+        names = names_library_disks(held[0].block_details)
+        if _probed(BlockReason.CONTENT_MISSING, disks, partial(_all_receive, probes, names)):
+            lifted += held
+    elsewhere = [tunnel for tunnel in tunnels if not names_library_disks(tunnel.block_details)]
+    for volume, held in _by_subject(elsewhere, "volume").items():
+        if volume is not None and _probed(BlockReason.CONTENT_MISSING, volume, partial(probes.mounted, volume)):
+            lifted += held
+    return lifted
+
+
+def _all_receive(probes: LiftProbes, disks: list[str]) -> bool:
+    """Say whether every one of some library disks can receive a filing.
+
+    Args:
+        probes: The probes.
+        disks: The disks' ids.
+
+    Returns:
+        Whether all can.
+    """
+    return all(probes.receives(disk) for disk in disks)
 
 
 def _by_subject(tunnels: list[Tunnel], key: str | None) -> dict[str | None, list[Tunnel]]:

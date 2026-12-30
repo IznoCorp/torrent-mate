@@ -13,6 +13,7 @@ import { Disclosure } from "../../ui/disclosure";
 import { SurfaceError } from "../../ui/state-surfaces";
 import { actionButton, factActions, factDetail, factList, factName, factRow, factRowBody } from "../../ui/variants";
 import { useOwedMedia } from "./queries";
+import { marksUnbroken } from "../../lib/unbroken";
 
 /**
  * The two folded lists.
@@ -50,7 +51,7 @@ function OwedMedia({ media }: { media: Schemas["OwedMedium"][] }): ReactElement 
           <li className={factRow()} data-part="maintenance/owed-medium" key={`${medium.kind}:${medium.ref.provider}:${medium.ref.providerId}`}>
             <div className={factRowBody()}>
               <span className={factName({ wraps: true })}>
-                {medium.year === null ? medium.title : `${medium.title} (${medium.year})`}
+                {marksUnbroken(medium.year === null ? medium.title : `${medium.title} (${medium.year})`)}
               </span>
               {medium.things.map((thing) => <span className={factDetail()} key={thing.kind}>{owedWords(thing)}</span>)}
               <SheetButton title={medium.title} medium={medium} />

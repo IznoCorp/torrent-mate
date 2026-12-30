@@ -159,9 +159,9 @@
       "session_idle_days": "Durée d'une session sans utilisation",
       "cookie_secure": "Cookie réservé aux connexions sûres",
       "config_version": "Version du format de configuration",
-      "scraper.language": "Langue visée par le scrapage",
-      "scraper.fallback_language": "Langue de repli du scrapage",
-      "scraper.prefer_local_title": "Préférer le titre local au scrapage",
+      "scraper.language": "Langue visée par l'identification",
+      "scraper.fallback_language": "Langue de repli de l'identification",
+      "scraper.prefer_local_title": "Préférer le titre local lors de l'identification",
       "web.enabled": "Serveur web activé",
       "cron": "Horaire",
       "schedules.enabled": "Passages programmés par l'application",
@@ -241,8 +241,8 @@
       "standup": "Spectacles",
       "theater": "Théâtre",
       "audiobooks": "Livres audio",
-      "episode_scraping": "Scrapage des épisodes",
-      "episode_scraping_policy": "Politique de scrapage des épisodes",
+      "episode_scraping": "Identification des épisodes",
+      "episode_scraping_policy": "Politique d'identification des épisodes",
       "season_pack_policy": "Saisons en un seul fichier",
       "anime_rule": "Règle des animés",
       "drift": "Dérive",
@@ -386,7 +386,7 @@
       },
       "identite": {
         "title": "Ce qu'on en sait",
-        "line": "Les fournisseurs de métadonnées, le scrapage et les bandes-annonces."
+        "line": "Les fournisseurs de métadonnées, l'identification et les bandes-annonces."
       },
       "service": {
         "title": "Ce qui tourne",
@@ -1005,7 +1005,7 @@
       "notReleasedUndated": "Pas encore cherché : le film est annoncé sans date de sortie, et rien n'est cherché automatiquement avant.",
       "neverSearched": "Pas encore cherché : aucune recherche n'a eu lieu pour ce titre.",
       "yearUnsaid": "le nom ne dit pas l'année",
-      "yearUnsaidAll": "Aucune n'est prise automatiquement : un autre film porte ce titre, et aucun de ces noms ne dit l'année. C'est à vous de choisir.",
+      "yearUnsaidAll": "Aucune n'est prise automatiquement : un autre film ou une autre série porte ce titre, et aucun de ces noms ne dit l'année. C'est à vous de choisir.",
       "pickThis": "Prendre celle-ci",
       "undersizedAll": "Aucune n'est prise automatiquement : chacune est trop légère pour la durée du film à la qualité annoncée, ce peut être un faux. C'est à vous de choisir."
     },
@@ -1061,8 +1061,24 @@
       "synopsisUnknown": "Synopsis inconnu — le fournisseur n'en fournit pas.",
       "castHeadingFilm": "Réalisation et distribution",
       "castHeadingSeries": "Création et distribution",
-      "director": "Réalisateur",
-      "creator": "Créateur",
+      "directors_one": "Réalisateur",
+      "directors_other": "Réalisateurs",
+      "creators_one": "Créateur",
+      "creators_other": "Créateurs",
+      "roleMarks": {
+        "voice": "voix",
+        "singing_voice": "chant",
+        "uncredited": "hors générique",
+        "archive_footage": "images d'archives",
+        "archive_sound": "archives sonores"
+      },
+      "roleSelf": "Dans son propre rôle",
+      "roleSelfAs": "Dans son propre rôle - {{as}}",
+      "roleSelfParts": {
+        "host": "présentation",
+        "guest": "participation",
+        "narrator": "narration"
+      },
       "unknown": "inconnu",
       "unknownFeminine": "inconnue",
       "roleUnknown": "rôle inconnu",
@@ -1081,6 +1097,7 @@
         "audio": "Audio",
         "subtitles": "Sous-titres",
         "noLanguage": "langue non précisée",
+        "originalVersion": "version originale",
         "forced": "forcés",
         "external": "fichier à part",
         "noAudio": "aucun",
@@ -1148,7 +1165,7 @@
       },
       "genreNames": {
         "action": "Action",
-        "action_adventure": "Action & Adventure",
+        "action_adventure": "Action & Aventure",
         "adventure": "Aventure",
         "animation": "Animation",
         "comedy": "Comédie",
@@ -1159,17 +1176,17 @@
         "fantasy": "Fantastique",
         "history": "Histoire",
         "horror": "Horreur",
-        "kids": "Kids",
+        "kids": "Jeunesse",
         "music": "Musique",
         "mystery": "Mystère",
-        "reality": "Reality",
+        "reality": "Téléréalité",
         "romance": "Romance",
         "science_fiction": "Science-Fiction",
         "sci_fi_fantasy": "Science-Fiction & Fantastique",
         "thriller": "Thriller",
         "tv_movie": "Téléfilm",
         "war": "Guerre",
-        "war_politics": "War & Politics",
+        "war_politics": "Guerre & Politique",
         "western": "Western"
       },
       "statusNames": {
@@ -1631,7 +1648,9 @@
         "qbittorrent": "qBittorrent",
         "plex": "Plex",
         "tmdb": "TMDB",
-        "tvdb": "TVDB"
+        "tvdb": "TVDB",
+        "app.db": "la base de l'application",
+        "PM2": "le gestionnaire de services"
       },
       "since": "depuis {{time}}",
       "unknownSeen": "dernière vérification : {{time}}",
@@ -1902,6 +1921,7 @@
         "skipped_covered": "couverts par une saison demandée",
         "unverified": "recherches non abouties",
         "unverified_no_seeders": "recherches sans aucune source pour les releases trouvées",
+        "waiting_tried": "recherches avec seulement des releases déjà essayées",
         "unverified_key_refused": "recherches refusées, clé du tracker à remplacer",
         "unverified_not_asked": "recherches sans aucun tracker à interroger",
         "unverified_silent": "recherches restées sans réponse des trackers",
@@ -2242,6 +2262,10 @@
           "tooFew_one": "{{count}} trouvée, sans assez de sources",
           "tooFew_other": "{{count}} trouvées, aucune avec assez de sources"
         },
+        "tried": {
+          "only_one": "{{count}} trouvée, déjà essayée : elle n'est pas reprise automatiquement",
+          "only_other": "{{count}} trouvées, toutes déjà essayées : elles ne sont pas reprises automatiquement"
+        },
         "not_video": {
           "only_one": "{{count}} trouvée, qui n'est pas une vidéo",
           "only_other": "{{count}} trouvées, aucune n'est une vidéo"
@@ -2300,8 +2324,8 @@
           "onTrackers_other": "{{count}} releases hors freeleech sur {{trackers}}"
         },
         "year": {
-          "notStated_one": "{{count}} conforme au profil, mais son nom ne dit pas l'année et un autre film porte ce titre",
-          "notStated_other": "{{count}} conformes au profil, mais aucun nom ne dit l'année et un autre film porte ce titre"
+          "notStated_one": "{{count}} conforme au profil, mais son nom ne dit pas l'année et un autre film ou une autre série porte ce titre",
+          "notStated_other": "{{count}} conformes au profil, mais aucun nom ne dit l'année et un autre film ou une autre série porte ce titre"
         },
         "source": {
           "notKept_one": "{{count}} trouvée, pas d'une source gardée pour ce titre",
@@ -2335,6 +2359,8 @@
           "stereo_3d_other": "{{count}} en 3D",
           "seeders_one": "{{count}} sans assez de sources",
           "seeders_other": "{{count}} sans assez de sources",
+          "tried_one": "{{count}} déjà essayée",
+          "tried_other": "{{count}} déjà essayées",
           "not_video_one": "{{count}} qui n'est pas une vidéo",
           "not_video_other": "{{count}} qui ne sont pas des vidéos",
           "disc_one": "{{count}} copie de disque que Plex ne lit pas",
@@ -3855,7 +3881,7 @@
         "pris",
         "téléch.",
         "ingéré",
-        "scrapé",
+        "identifié",
         "rangé"
       ],
       "searchVerdict": "Cherché, rien trouvé — prochaine recherche le {{day}}.",
@@ -3943,6 +3969,7 @@
       "allFiltered": "hors profil",
       "nothingBetter": "rien de mieux",
       "tooFewSources": "pas assez de sources",
+      "alreadyTried": "déjà essayée",
       "filteredAndLimit": "hors profil et {{limit}}",
       "searchAwaited": "en attente d'une recherche",
       "rungsInProgress": {
@@ -3999,7 +4026,7 @@
         "tracker_unreachable_other": "{{tracker}} ne répondent pas : le torrent ne peut pas être récupéré.",
         "provider_unreachable": "{{provider}} ne répond pas : l'identification attend.",
         "plex_unreachable": "Plex ne répond pas : le match ne peut pas être vérifié.",
-        "client_unreachable": "qBittorrent ne répond pas : le téléchargement n'est plus suivi.",
+        "client_unreachable": "qBittorrent ne répond pas : ce parcours attend.",
         "identity_pending": "L'identification attend votre choix.",
         "step_error": "Une étape a échoué : seule une relance ou un abandon la débloque.",
         "kept_for_seeding": "Téléchargé, mais gardé pour le partage seul : il ne sera pas rangé tant que son torrent porte cette étiquette dans qBittorrent.",
@@ -4016,7 +4043,32 @@
         "tracker_unreachable_other": "Il repart seul dès que {{tracker}} répondent.",
         "provider_unreachable": "Elle reprend seule dès que {{provider}} répond.",
         "plex_unreachable": "La vérification reprend seule dès que Plex répond.",
-        "client_unreachable": "Le suivi reprend seul dès que qBittorrent répond."
+        "client_unreachable": "Il reprend seul dès que qBittorrent répond."
+      },
+      "diskReasons": {
+        "absent_one": "Différé : le disque {{disk}} est absent.",
+        "absent_other": "Différé : les disques {{disk}} sont absents.",
+        "unreadable_one": "Différé : le disque {{disk}} ne peut pas être lu.",
+        "unreadable_other": "Différé : les disques {{disk}} ne peuvent pas être lus.",
+        "read_only_one": "Différé : le disque {{disk}} est en lecture seule, rien ne peut y être écrit.",
+        "read_only_other": "Différé : les disques {{disk}} sont en lecture seule, rien ne peut y être écrit."
+      },
+      "diskLifts": {
+        "absent_one": "Il repart seul dès que ce disque est de retour.",
+        "absent_other": "Il repart seul dès que ces disques sont de retour.",
+        "unreadable_one": "Il repart seul dès que ce disque est de nouveau lisible.",
+        "unreadable_other": "Il repart seul dès que ces disques sont de nouveau lisibles.",
+        "read_only_one": "Il repart seul dès que ce disque accepte l'écriture.",
+        "read_only_other": "Il repart seul dès que ces disques acceptent l'écriture."
+      },
+      "clientRefusals": {
+        "banned": "qBittorrent bloque pour un temps l'adresse de TorrentMate, après trop de connexions refusées : ce parcours attend. Il reprend seul une fois ce blocage levé.",
+        "login": "qBittorrent refuse l'identifiant ou le mot de passe enregistré : ce parcours attend. Il reprend seul une fois la connexion acceptée, au plus une heure après la correction."
+      },
+      "diskShort": {
+        "absent": "disque absent",
+        "read_only": "disque en lecture seule",
+        "unreadable": "disque illisible"
       },
       "searchReasons": {
         "tracker_unreachable_one": "{{tracker}} ne répond pas : la recherche attend.",
@@ -4028,7 +4080,7 @@
       "causeShort": {
         "ratio_below_threshold": "ratio trop bas",
         "insufficient_space": "disque de la zone de tri plein",
-        "content_missing": "disque de qBittorrent illisible",
+        "content_missing": "disque indisponible",
         "library_full": "médiathèque pleine",
         "tracker_unreachable": "tracker injoignable",
         "provider_unreachable": "fournisseur injoignable",
@@ -4997,6 +5049,8 @@
       "searchQueued": "« {{title}} » : recherche en file — le résultat arrivera sur la fiche et dans le choix des sorties.",
       "searchDone_one": "« {{title}} » : {{count}} recherche faite, {{found}} avec une sortie à récupérer.",
       "searchDone_other": "« {{title}} » : {{count}} recherches faites, {{found}} avec une sortie à récupérer.",
+      "searchOnlyTried_one": "« {{title}} » : {{count}} recherche n'a trouvé que des sorties déjà essayées, qui ne sont pas reprises automatiquement.",
+      "searchOnlyTried_other": "« {{title}} » : {{count}} recherches n'ont trouvé que des sorties déjà essayées, qui ne sont pas reprises automatiquement.",
       "searchNoSeeders_one": "« {{title}} » : {{count}} recherche n'a trouvé que des sorties que plus personne ne partage.",
       "searchNoSeeders_other": "« {{title}} » : {{count}} recherches n'ont trouvé que des sorties que plus personne ne partage.",
       "searchKeyRefused_one": "« {{title}} » : {{count}} recherche n'a pas abouti, les trackers ont refusé leur clé.",
@@ -6613,6 +6667,7 @@
         "merge_landing_kept": "{{name}} : pas rangé, {{path}} contient un reste d'une fusion interrompue, peut-être la seule copie : à vérifier à la main",
         "folder_unlisted": "{{name}} : pas rangé, {{path}} n'a pas pu être lu en entier : ce qu'il contient est inconnu",
         "existing_copy_unknown": "{{name}} : pas rangé, le disque {{disk}} n'a pas pu être lu et une copie existante s'y trouve peut-être",
+        "disk_failing": "{{name}} : pas rangé, {{count}} copies de suite ont échoué sur le disque {{disk}} ; vérifiez ce disque, puis relancez",
         "seed_obligations_unknown": "{{name}} : pas rangé, l'obligation de partage du dossier en place n'a pas pu être lue",
         "seed_owed": "{{name}} : pas encore rangé, le dossier en place sert encore au partage dû d'un torrent ; il sera rangé une fois ce partage terminé",
         "seed_rules_unwritten": "{{name}} : pas rangé, le dossier en place sert au partage d'un torrent dont les règles de partage du tracker ne sont pas renseignées ; renseignez-les dans Réglages ou retirez le torrent",

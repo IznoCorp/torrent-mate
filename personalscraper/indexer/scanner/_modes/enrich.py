@@ -404,8 +404,8 @@ def _enrich_one_file(
                 """
                 INSERT INTO media_stream (file_id, idx, kind, codec, lang,
                     channels, width, height, duration_ms, bitrate,
-                    hdr_format, is_atmos, is_default, forced, format)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    hdr_format, is_atmos, is_default, forced, format, title, lang_ietf)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -424,6 +424,8 @@ def _enrich_one_file(
                         None if row.is_default is None else int(row.is_default),
                         None if row.forced is None else int(row.forced),
                         row.format,
+                        row.title or "",  # NULL is a title nobody looked for
+                        row.lang_ietf,
                     )
                     for global_idx, row in enumerate(stream_rows)
                 ],
@@ -549,7 +551,8 @@ def _scan_disk_enrich(
 
     Iterates ``media_file`` rows on this disk where ``enriched_at IS NULL`` or
     ``enriched_at < (mtime_ns / 1_000_000_000)`` (file has been modified since
-    last enrichment), and the videos with no track known whatever their stamp says
+    last enrichment), and the videos with no track known, or an unnamed one whose title was never
+    looked for, whatever their stamp says
     (:data:`~personalscraper.indexer.unread_videos.ENRICH_DUE_SQL`), in priority
     order: files whose owning ``media_item`` was
     most recently modified first (``media_item.date_modified DESC``), with

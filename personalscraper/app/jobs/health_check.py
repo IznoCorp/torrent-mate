@@ -111,13 +111,13 @@ def check_daemons() -> list[str]:
         )
         apps = {a.get("name"): a for a in json.loads(raw.stdout or "[]")}
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        line = f"pm2 jlist failed ({type(exc).__name__}: {exc}) — cannot verify daemons"
+        line = f"the service manager did not answer ({type(exc).__name__}: {exc}) — cannot verify daemons"
         return [_Anomaly(line, _SERVICE_DOWN, service="PM2")]
 
     for name in _REQUIRED_DAEMONS[current_environment()]:
         app_entry = apps.get(name)
         if app_entry is None:
-            anomalies.append(_Anomaly(f"{name}: not registered in PM2", _SERVICE_DOWN, service=name))
+            anomalies.append(_Anomaly(f"{name}: not known to the service manager", _SERVICE_DOWN, service=name))
             continue
         status = app_entry.get("pm2_env", {}).get("status")
         pid = app_entry.get("pid")

@@ -83,7 +83,7 @@ def test_a_film_just_filed_says_its_trailer_is_to_come_and_not_that_none_exists(
     index.mount(1, disk)
     index.movie_file(index.item("Solaris", tmdb="593", created=filed), "films/Solaris")
     (disk / "films" / "Solaris").mkdir(parents=True)
-    answer = ProviderSheet(MediaDetails(provider="tmdb", provider_id="593", title="Solaris", year=1972), "movie", None)
+    answer = ProviderSheet(MediaDetails(provider="tmdb", provider_id="593", title="Solaris", year=1972), "movie", ())
     monkeypatch.setattr(MediaSheets, "provider_sheet", lambda *_args: answer)
 
     body = v1_client(rights=frozenset({Right.LIBRARY_READ})).get("/media/tmdb/593?kind=movie").json()

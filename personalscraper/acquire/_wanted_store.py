@@ -18,12 +18,16 @@ from personalscraper.acquire._set_aside_store import COVERED_BY_A_MARK
 from personalscraper.acquire._store_rows import (
     _media_ref_to_json,
     _row_to_wanted,
+    decode_tried_entries,
     decode_tried_hashes,
+    holds_removed_mark,
+    removed_mark,
 )
 from personalscraper.acquire.cadence import OUTAGE_OUTCOMES
 from personalscraper.acquire.domain import (
     HOLD_REASONS,
     OPEN_WANTED_STATUSES,
+    TORRENT_GONE,
     SeasonReason,
     WantedItem,
     WantedKind,
@@ -691,7 +695,7 @@ class _WantedSubStore:
         ).fetchone()
         return decode_tried_hashes(row["tried_hashes_json"]) if row is not None else ()
 
-    def append_tried_hash(self, wanted_id: int, info_hash: str) -> None:
+    def append_tried_hash(self, wanted_id: int, info_hash: str, *, removed: bool = False) -> None:
         """Remember *info_hash* as a release already grabbed-and-failed for this item.
 
         Idempotent: a hash already recorded is not duplicated. Hashes are stored
@@ -700,6 +704,8 @@ class _WantedSubStore:
         Args:
             wanted_id: Rowid of the ``wanted`` row.
             info_hash: The failed release's info-hash.
+            removed: Its torrent left the client, or its files the disk, with no act of the engine: the row keeps
+                that beside the hash (:meth:`tried_a_removed`).
         """
         normalized = info_hash.strip().lower()
         if not normalized:
@@ -712,13 +718,30 @@ class _WantedSubStore:
             ).fetchone()
             if row is None:
                 return
-            existing = decode_tried_hashes(row["tried_hashes_json"])
-            if normalized in existing:
+            existing = decode_tried_entries(row["tried_hashes_json"])
+            entries = [normalized, removed_mark(normalized)] if removed else [normalized]
+            added = [one for one in entries if one not in existing]
+            if not added:
                 return
             self._conn.execute(
                 "UPDATE wanted SET tried_hashes_json = ? WHERE id = ?",
-                (json.dumps([*existing, normalized]), wanted_id),
+                (json.dumps([*existing, *added]), wanted_id),
             )
+
+    def tried_a_removed(self, wanted_id: int) -> bool:
+        """Tell whether a torrent this item took was removed, rather than given up by the engine as failed.
+
+        Args:
+            wanted_id: Rowid of the ``wanted`` row.
+
+        Returns:
+            ``True`` when one was, by the mark kept beside its hash or, for a row requeued before that mark
+            existed, by the reason its last download left.
+        """
+        row = self._conn.execute(
+            "SELECT tried_hashes_json, last_grab_reason FROM wanted WHERE id = ?", (wanted_id,)
+        ).fetchone()
+        return row is not None and (holds_removed_mark(row[0]) or row[1] == TORRENT_GONE)
 
     def set_criteria(self, wanted_id: int, criteria_json: str | None) -> None:
         """Write a row's search criteria (``criteria_json``), whole.
@@ -794,7 +817,7 @@ class _WantedSubStore:
             ).fetchone()
             if row is None:
                 return False
-            existing = decode_tried_hashes(row["tried_hashes_json"])
+            existing = decode_tried_entries(row["tried_hashes_json"])
             merged = existing if (not normalized or normalized in existing) else (*existing, normalized)
             cur = self._conn.execute(
                 f"UPDATE wanted SET status = 'pending', grabbed_hash = NULL, tried_hashes_json = ?, "  # noqa: S608
@@ -1123,7 +1146,7 @@ class _WantedSubStore:
             if row is None:
                 return False
             held = [row[1]] if row[1] else []
-            known = [*decode_tried_hashes(row[0]), *held, *sorted(tried)]
+            known = [*decode_tried_entries(row[0]), *held, *sorted(tried)]
             kept = list(dict.fromkeys(one.strip().lower() for one in known))
             cur = self._conn.execute(
                 "UPDATE wanted SET status = 'pending', grabbed_hash = NULL, tried_hashes_json = ?, "

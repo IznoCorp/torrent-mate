@@ -13,7 +13,7 @@ function leaves(node: unknown, path = ""): [string, string][] {
 
 describe("the French catalogue", () => {
   it.each([
-    [/re-?scrap/i], // french-ok: a word looked for
+    [/scrap/i], // french-ok: a word looked for
     [/superviseur/i], // french-ok: a word looked for
     [/aucun suivi créé|→ Acquisitions/], // french-ok: words looked for
     [/n'insiste plus|l'arrêt des recherches/], // french-ok: words looked for

@@ -180,8 +180,8 @@ class MediaSheet(ContractModel):
         genres: The genre tokens, in the provider's order.
         runtime: Minutes, or ``None``.
         overview: The synopsis, or ``None``.
-        director: The director, or ``None``.
-        creator: A show's creator, or ``None``.
+        directors: Every director, in alphabetical order; empty when unknown.
+        creators: Every creator of a show, likewise.
         cast: The cast, in the provider's order.
         cast_portraits: The cast's portrait URLs, keyed by name.
         trailer: The trailer's title (the provider's first trailer), or ``None``.
@@ -214,8 +214,8 @@ class MediaSheet(ContractModel):
     genres: list[GenreId]
     runtime: int | None
     overview: str | None
-    director: str | None
-    creator: str | None
+    directors: list[str]
+    creators: list[str]
     cast: list[CastMemberModel]
     cast_portraits: dict[str, str] = Field(default_factory=dict)
     trailer: str | None
@@ -290,8 +290,8 @@ class MediaSheet(ContractModel):
             genres=list(facts.genres),
             runtime=facts.runtime,
             overview=facts.overview,
-            director=facts.director,
-            creator=facts.creator,
+            directors=list(facts.directors),
+            creators=list(facts.creators),
             cast=[CastMemberModel.from_fact(member) for member in facts.cast],
             cast_portraits=dict(facts.cast_portraits),
             trailer=facts.trailer_name,
@@ -407,12 +407,14 @@ class AudioTrackModel(ContractModel):
         codec: Its codec.
         channels: How many channels it has.
         atmos: Whether it carries Dolby Atmos.
+        original: Whether its file says it is the original version without saying in which language.
     """
 
     language: str | None
     codec: str | None
     channels: int | None
     atmos: bool
+    original: bool
 
     @classmethod
     def from_track(cls, track: AudioTrack) -> AudioTrackModel:
@@ -424,7 +426,13 @@ class AudioTrackModel(ContractModel):
         Returns:
             The body.
         """
-        return cls(language=track.language, codec=track.codec, channels=track.channels, atmos=track.atmos)
+        return cls(
+            language=track.language,
+            codec=track.codec,
+            channels=track.channels,
+            atmos=track.atmos,
+            original=track.original,
+        )
 
 
 class SubtitleTrackModel(ContractModel):
@@ -434,11 +442,13 @@ class SubtitleTrackModel(ContractModel):
         language: Its language's code; ``None`` when nothing names it.
         forced: Whether it holds the forced lines only.
         external: Whether it is a file beside the video.
+        original: Whether its file says it is in the original language without saying which.
     """
 
     language: str | None
     forced: bool
     external: bool
+    original: bool
 
     @classmethod
     def from_track(cls, track: SubtitleTrack) -> SubtitleTrackModel:
@@ -450,7 +460,7 @@ class SubtitleTrackModel(ContractModel):
         Returns:
             The body.
         """
-        return cls(language=track.language, forced=track.forced, external=track.external)
+        return cls(language=track.language, forced=track.forced, external=track.external, original=track.original)
 
 
 class VideoTracksModel(ContractModel):

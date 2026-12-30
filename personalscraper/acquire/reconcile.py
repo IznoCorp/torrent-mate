@@ -979,7 +979,7 @@ def reconcile_wanted(
                     continue
                 # A 'searching' row's hash is an intent whose add may never have reached the client.
                 if row.status != "searching":
-                    store.wanted.append_tried_hash(row.id, row_hash)
+                    store.wanted.append_tried_hash(row.id, row_hash, removed=True)
             if store.wanted.requeue_missing(row.id):
                 requeued += 1
                 if row.status == "searching" and row_hash in unadded:
@@ -1031,7 +1031,7 @@ def reconcile_wanted(
         # ``files_absent``, so nothing will file this release; it is tried and another one sought.
         # Its hash cleared, the next pass leaves the row to the search.
         if vanished is not None and client_hashes is not None and _files_absent(vanished, row, row_hash):
-            store.wanted.append_tried_hash(row.id, row_hash)
+            store.wanted.append_tried_hash(row.id, row_hash, removed=True)
             if store.wanted.requeue_missing(row.id):
                 requeued += 1
                 store.wanted.record_grab_failure(row.id, TORRENT_GONE, now)
