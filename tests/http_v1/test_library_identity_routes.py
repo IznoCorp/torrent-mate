@@ -57,6 +57,7 @@ _SHOWN = IdentityShown(
     ),
     seen="shown-state",
     candidates=(DecisionCandidate(provider="tmdb", provider_id=7, title="Winter Harbour", year=2021, score=0.5),),
+    current=(("tmdb", 3),),
 )
 
 
@@ -123,6 +124,7 @@ def test_the_files_are_served_by_name_before_a_choice(
         {"path": "/away/Autumn Quarry", "disk": "Disk2", "files": [], "standing": "disk_away"},
     ]
     assert [(one["provider"], one["id"]) for one in served["candidates"]] == [("tmdb", 7)]
+    assert served["current"] == [{"provider": "tmdb", "id": 3}]
     assert served["providersAnswered"] is True
 
 

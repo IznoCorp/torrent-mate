@@ -200,6 +200,7 @@ def test_a_filed_film_keeps_its_follow_until_plex_agrees(
     ended = acquire.follow.get(followed)
     assert ended is not None and ended.removed_at is not None
     assert [event.followed_id for event in said] == [followed]
+    assert [event.title for event in said] == [ended.shown_title]
     [kept] = follow_remark_of(tmp_path, tunnel.id)
     assert kept.code is StepReasonCode.FOLLOW_FILM_ENDED
 

@@ -396,6 +396,15 @@ class FollowedSeries:
             raise ValueError(f'Invalid FollowedSeries.scope={self.scope!r}; must be "follow" or "request"')
 
     @property
+    def shown_title(self) -> str:
+        """What the medium is called where a person reads it: never blank, an old follow holding no title.
+
+        Returns:
+            Its title, else its original one, else its id at its provider (``tvdb:81189``).
+        """
+        return self.title.strip() or (self.original_title or "").strip() or self.media_ref.name
+
+    @property
     def is_following(self) -> bool:
         """Whether this row is a standing follow: active, of scope ``follow`` and not removed.
 

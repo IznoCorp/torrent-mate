@@ -69,6 +69,18 @@ export function followsInView(follows: readonly Follow[], search: string): Follo
 }
 
 /**
+ * The paused follows the fold under the list holds, looked among with the same search: the pill's filter and sort
+ * apply to them next, so the fold's figure is of what is asked for.
+ *
+ * @param follows Every follow, as read.
+ * @param search The search typed, or empty.
+ * @returns The paused follows looked among.
+ */
+export function pausedInView(follows: readonly Follow[], search: string): Follow[] {
+  return follows.filter((follow) => follow.status === "disabled" && titleMatches(follow.title, search));
+}
+
+/**
  * Compares two titles as a French shelf files them, their article aside.
  *
  * @param left One follow.

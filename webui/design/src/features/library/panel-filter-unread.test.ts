@@ -4,9 +4,9 @@ import { expect, it, vi } from "vitest";
 import "../../i18n";
 import type { PanelCache } from "../../ui/panel/contract";
 
-const ui = vi.hoisted(() => ({ lens: "inc" }));
+const ui = vi.hoisted(() => ({ lens: "inc", q: "" }));
 vi.mock("../../lib/store-access", () => ({
-  store: { read: () => ({ state: { libLens: ui.lens, libCat: "all", q: "", sortKey: "recent", sortReversed: false } }) },
+  store: { read: () => ({ state: { libLens: ui.lens, libCat: "all", q: ui.q, sortKey: "recent", sortReversed: false } }) },
 }));
 
 await import("./panel-filter");
@@ -27,5 +27,12 @@ it.each(["inc", "rec"])("says no count before the lens is read, and its count on
   ui.lens = lens;
   expect(hints(false).length).toBeGreaterThan(0);
   expect(hints(false).every((hint) => hint === undefined)).toBe(true);
+  expect(hints(true).every((hint) => hint !== undefined)).toBe(true);
+});
+
+it("says no count beside a category of « Médias » under a search: its own count ignores what is searched", () => {
+  Object.assign(ui, { lens: "cat", q: "silo" });
+  expect(hints(true).every((hint) => hint === undefined)).toBe(true);
+  ui.q = "";
   expect(hints(true).every((hint) => hint !== undefined)).toBe(true);
 });

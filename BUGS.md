@@ -31,16 +31,6 @@ Nothing known.
 
 Nothing is lost by it: it comes late, or shows nowhere.
 
-- The card of what a partly placed pack left in the staging comes about a minute late: the filing ends the pack's
-  journey, and the files left get a new one from the arrivals watch, once their folder has been still for the settling
-  time. Seen on dev, 2026-12-28.
-- A binary frame sent on `/api/v1/events` would end the socket with a `KeyError` logged as a server error: the route
-  reads text frames alone. The interface sends none. Read in the code, not reproduced.
-- A sheet left open is not redrawn when the retry of what a filed medium misses fails, or puts an image in place: only a
-  trailer that comes sends an event (`TrailerDownloaded`). The new date, or the image, shows at the next read. It takes one
-  event sent by the retry after each try, with the medium's id and the kind, its line in `http_v1/event_rights.py` and one
-  rule in `features/media/live.ts`.
-
 - A season whose every episode is undated at TVDB is never asked, though its show ended: the catalogue keeps no number
   for an undated episode, so nothing could say what is held nor when the request is met. 21 seasons in 6 of 421 shows:
   Père Castor S2 to S9, « SAV des émissions » (6, no date in the whole show), T'choupi et Doudou S2 to S4, T'Choupi et
