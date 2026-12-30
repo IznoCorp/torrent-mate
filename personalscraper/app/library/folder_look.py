@@ -12,7 +12,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable, Sequence
-from concurrent.futures import Future
+from concurrent.futures import Future, wait
 from contextvars import copy_context
 from pathlib import Path
 from typing import Final, Literal, Protocol
@@ -92,19 +92,11 @@ class FolderLook:
                 threading.Thread(
                     target=copy_context().run, args=(self._read, key, *look), name="folder-look", daemon=True
                 ).start()
-        try:
-            found = look[0].result(timeout=self._wait_s)
-        except TimeoutError:
-            if not look[0].done():
-                return False, None
-            self._forget(key, look)
-            raise
-        except Exception:
-            self._forget(key, look)
-            raise
+        if not wait([look[0]], timeout=self._wait_s).done:
+            return False, None
         # Told: the next sheet reads the folder as it is then.
         self._forget(key, look)
-        return True, found
+        return True, look[0].result()
 
     def _forget(self, key: _Folder, look: tuple[Future[_Lacks], list[float]]) -> None:
         """Let go of a reading that was told.
