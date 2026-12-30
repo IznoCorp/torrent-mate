@@ -3134,6 +3134,56 @@
         "title": "DownloadModel",
         "type": "object"
       },
+      "DownloadStandingModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``DownloadStanding``: where a download under way stands in the torrent client.\n\nAttributes:\n    state: How it stands; ``removed`` once two answers of the client in a row lacked it.\n    progress: The share downloaded, ``0`` to ``1``.\n    since: Since when it stands still, is broken or was removed; ``None`` when no reading dated it.\n    known_at: While the client does not answer, when it last said this state; ``None`` while it answers.",
+        "properties": {
+          "knownAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Knownat"
+          },
+          "progress": {
+            "title": "Progress",
+            "type": "number"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "paused",
+              "queued",
+              "still",
+              "broken",
+              "removed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "progress"
+        ],
+        "title": "DownloadStandingModel",
+        "type": "object"
+      },
       "DownloadState": {
         "description": "The client's state, in the backend's own tokens (the contract's ``Download.state``).",
         "enum": [
@@ -5226,7 +5276,7 @@
       },
       "JourneyStageModel": {
         "additionalProperties": false,
-        "description": "The contract's ``JourneyStage``: one rung of a ladder, or one step a rung carries.\n\nAttributes:\n    rung: Which rung.\n    state: How it stands.\n    at: When it was passed, or since when it runs; ``None`` when unknown or not reached.\n    reason: Why it is blocked, while it is.\n    tracker: For a ratio block, the tracker under its own threshold; ``None`` since the ingest defers\n        under the global floor alone (rows 826, 832).\n    minimum_ratio: For a ratio block, the floor the torrent's ratio was compared with.\n    ratio: For a ratio block, the torrent's ratio as the deferral read it (row 849).\n    provider: For ``provider_unreachable``, the provider that does not answer.\n    size: For ``library_full``, the bytes the medium needs.\n    disk: For ``content_missing``, the disk waited on, by its name; several are separated by a comma.\n    disk_state: For ``content_missing``, what is wrong with it.\n    client_refusal: For ``client_unreachable``, how a client that answers refuses the engine: its sign-in, or\n        its address, banned for a while; ``None`` when it does not answer.\n    resumes: Who lifts the block; ``None`` on a rung not stopped.\n    blocked_since: When it stopped.\n    blocks: The blocks the engine lifted on it, oldest first.\n    kept_newer: On \u00ab rang\u00e9 \u00bb, the episodes a pack's filing left to a later choice (``S03E07``).\n    unanswered_trackers: On \u00ab searched \u00bb, or on \u00ab grabbed \u00bb once its release is taken, the trackers that did\n        not answer the search that chose it.\n    steps: The steps it carries, in order.\n    replacement_withheld: On \u00ab downloading \u00bb while it runs: why the replacement of this dead download is held\n        back, and since when (row 954); ``None`` otherwise.\n    filing: On \u00ab rang\u00e9 \u00bb while its dispatch runs: where the copy stands; ``None`` otherwise.",
+        "description": "The contract's ``JourneyStage``: one rung of a ladder, or one step a rung carries.\n\nAttributes:\n    rung: Which rung.\n    state: How it stands.\n    at: When it was passed, or since when it runs; ``None`` when unknown or not reached.\n    reason: Why it is blocked, while it is.\n    tracker: For a ratio block, the tracker under its own threshold; ``None`` since the ingest defers\n        under the global floor alone (rows 826, 832).\n    minimum_ratio: For a ratio block, the floor the torrent's ratio was compared with.\n    ratio: For a ratio block, the torrent's ratio as the deferral read it (row 849).\n    provider: For ``provider_unreachable``, the provider that does not answer.\n    size: For ``library_full``, the bytes the medium needs.\n    disk: For ``content_missing``, the disk waited on, by its name; several are separated by a comma.\n    disk_state: For ``content_missing``, what is wrong with it.\n    client_refusal: For ``client_unreachable``, how a client that answers refuses the engine: its sign-in, or\n        its address, banned for a while; ``None`` when it does not answer.\n    resumes: Who lifts the block; ``None`` on a rung not stopped.\n    blocked_since: When it stopped.\n    blocks: The blocks the engine lifted on it, oldest first.\n    kept_newer: On \u00ab rang\u00e9 \u00bb, the episodes a pack's filing left to a later choice (``S03E07``).\n    unanswered_trackers: On \u00ab searched \u00bb, or on \u00ab grabbed \u00bb once its release is taken, the trackers that did\n        not answer the search that chose it.\n    steps: The steps it carries, in order.\n    replacement_withheld: On \u00ab downloading \u00bb while it runs: why the replacement of this dead download is held\n        back, and since when (row 954); ``None`` otherwise.\n    filing: On \u00ab rang\u00e9 \u00bb while its dispatch runs: where the copy stands; ``None`` otherwise.\n    download: On \u00ab downloading \u00bb while it is not done: where the download stands; ``None`` otherwise.",
         "properties": {
           "at": {
             "anyOf": [
@@ -5298,6 +5348,16 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "download": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DownloadStandingModel"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "filing": {

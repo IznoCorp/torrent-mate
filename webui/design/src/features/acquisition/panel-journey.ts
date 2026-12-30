@@ -37,6 +37,7 @@ import type { Schemas } from "../../lib/contract-schemas";
 import type { QueueCard } from "../../lib/engine-queue";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
 import { identityTarget } from "../../lib/held-identity";
+import { downloadChip, downloadSentences, downloadShare } from "../../lib/download-standing";
 import { filingDetails, filingLine } from "../../lib/filing-progress";
 import { withheldSentences } from "../../lib/replacement-withheld";
 import { causeSentence, plexCheckSaid } from "./card-markup";
@@ -103,6 +104,8 @@ const WITHOUT_TIME: Partial<Record<Stage["state"], string>> = {
  * @returns The words.
  */
 function timeWords(stage: Stage, lived: boolean, closed = false): string {
+  // A DOWNLOAD UNDER WAY SAYS HOW FAR IT IS, or that it was stopped or removed: « en cours » said none of it.
+  if (stage.download != null) return downloadChip(stage.download) ?? downloadShare(stage.download)?.label ?? NO_TIME;
   if (stage.at != null) {
     // A DAY, NEVER AN HOUR, where the line only ever said the day: a follow's « demandé » is dated
     // by the day it was added, and a folder set aside by the day he did it.
@@ -565,6 +568,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
         // progress is the season's to say.
         lignes: stages.flatMap((stage, index) => [
           stageLine(stage, stageName(stage.rung, own), index >= standing, closed),
+          // WHY A DOWNLOAD DOES NOT MOVE, since when, and what will happen.
+          ...(stage.download ? downloadSentences(stage.download, stage.replacementWithheld != null).map((sentence) => ({
+            c: sentence, v: "", pip: STAGE_PIP.waiting, terne: false,
+          })) : []),
           // A DEAD DOWNLOAD WHOSE REPLACEMENT IS HELD BACK says since when and why — two lines under its rung (row 954).
           ...(stage.replacementWithheld ? withheldSentences(stage.replacementWithheld, stampOf).map((sentence) => ({
             c: sentence, v: "", pip: TRACE_PIP, terne: false,

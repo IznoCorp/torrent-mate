@@ -15317,6 +15317,10 @@
           "filing": {
             "$ref": "#/components/schemas/FilingProgress",
             "description": "on « rangé » while its dispatch runs: where the copy stands. Absent on every other rung, and before the destination is known"
+          },
+          "download": {
+            "$ref": "#/components/schemas/DownloadStanding",
+            "description": "on « downloading » while it is not done: where the download stands. Absent on every other rung"
           }
         },
         "required": [
@@ -21341,6 +21345,46 @@
           "emptyEntries",
           "folders",
           "seen"
+        ]
+      },
+      "DownloadStanding": {
+        "type": "object",
+        "description": "WHERE A DOWNLOAD UNDER WAY STANDS in the torrent client, read every ten seconds while one is under way and served again after each `DownloadsMoved`. Facts: the interface words them and draws the bar",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "running",
+              "paused",
+              "queued",
+              "still",
+              "broken",
+              "removed"
+            ],
+            "description": "`paused`, by somebody in the client; `queued`, the client holds it back or checks it; `still`, nobody to download from; `broken`, the client reports an error; `removed`, the client answered twice in a row without it"
+          },
+          "progress": {
+            "type": "number",
+            "description": "the share downloaded, 0 to 1"
+          },
+          "since": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "for `still`, `broken` and `removed`, since when, epoch seconds; null when no reading dated it"
+          },
+          "knownAt": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "when the client last said this state, epoch seconds, while it does not answer; null for a state it says now"
+          }
+        },
+        "required": [
+          "state",
+          "progress"
         ]
       },
       "FilingProgress": {
