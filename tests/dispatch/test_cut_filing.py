@@ -614,10 +614,18 @@ def test_a_filing_whose_record_cannot_be_read_yet_waits_and_is_never_said_absent
 
 
 @pytest.mark.parametrize("name", ["a new film", "a film replaced", "the next episode", "a season pack"])
-def test_a_medium_deleted_from_the_library_before_the_relaunch_is_filed_again(world: World, name: str) -> None:
+@pytest.mark.parametrize("settled", [False, True], ids=["not settled", "settled by another dispatch"])
+def test_a_medium_deleted_from_the_library_before_the_relaunch_is_filed_again(
+    world: World, name: str, settled: bool
+) -> None:
     """The staged copy is then the last one: it is never removed on the word of a record."""
     case = CASES[name]
     source, filed = _cut_when(world, case, staged=True)
+    if settled:
+        other = world.stage(CID.MOVIES, "Un autre film (2005)", {"other.mkv": _video("other")}, where="two")
+        assert world.file(other, CID.MOVIES, journey="journey-2") == 0
+        assert len(world.records()) == 1 and world.told("result") == ["moved"]
+        world.said.unlink()
     for rel in case.staged:
         (filed / rel).unlink()
 

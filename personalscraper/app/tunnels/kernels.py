@@ -2536,7 +2536,7 @@ def open_engine_kernels(
 
     with (
         # The outermost: a filing's record goes once Plex was asked and the pushes were sent, by the two below.
-        keeping_until_told(),
+        keeping_until_told(filed_in if isinstance(filings, TunnelsById) else None) as raised,
         per_step_boundary(config, settings, build_torrent_client=True, stream_events=True) as app,
         # The dispatch rung's breaches are pushed to the accounts that receive them (K5).
         closing(attach_push_relay(config, settings, app.event_bus, torrent_client=app.torrent_client)),
@@ -2556,4 +2556,8 @@ def open_engine_kernels(
         log.info("tunnel.kernels_opened", torrent_client=app.torrent_client is not None)
         if isinstance(config.paths.data_dir, Path):
             tell_untold_filings(config.paths.data_dir, app.event_bus, filed_in)
-        yield kernels.by_rung()
+        try:
+            yield kernels.by_rung()
+        except BaseException as exc:
+            raised.append(exc)
+            raise

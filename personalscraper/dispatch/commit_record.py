@@ -480,26 +480,57 @@ _KEPT: ContextVar[list[tuple[int, Path]] | None] = ContextVar("commit_kept", def
 
 
 @contextmanager
-def keeping_until_told() -> Iterator[None]:
+def keeping_until_told(filed_in: Callable[[str], str | None] | None = None) -> Iterator[list[BaseException]]:
     """Keep the record of each filing of the block until its end, which comes once the notices are sent.
 
-    A block that raises leaves them: the journey may not have been saved, and the next worker says the filing again.
+    A record goes when both are true: its journey saved its folder, and the block ended by itself or on what its body
+    raised, the notices being sent on the way out. Any other end, a stop in the middle of the sending among them,
+    leaves the record: the next worker takes the filing up, or says it again.
+
+    Args:
+        filed_in: The library folder a journey saved, by its id; ``None`` when nothing tells.
 
     Yields:
-        Once.
+        Where the block writes what its body raised, before the notices are sent.
     """
     kept: list[tuple[int, Path]] = []
+    of_the_body: list[BaseException] = []
+    ended_on: BaseException | None = None
     token = _KEPT.set(kept)
     try:
-        yield
-    except Exception:
-        while kept:
-            os.close(kept.pop()[0])
+        yield of_the_body
+    except BaseException as exc:
+        ended_on = exc
         raise
     finally:
         _KEPT.reset(token)
+        told = ended_on is None or any(ended_on is one for one in of_the_body)
         for fd, record in kept:
-            _drop(fd, record)
+            if told and _is_saved(fd, filed_in):
+                _drop(fd, record)
+            else:
+                log.warning("filing_record_kept", record=str(record))
+                os.close(fd)
+
+
+def _is_saved(fd: int, filed_in: Callable[[str], str | None] | None) -> bool:
+    """Whether the journey of a record saved the folder it was filed into.
+
+    Args:
+        fd: The record's descriptor.
+        filed_in: The library folder a journey saved, by its id; ``None`` when nothing tells: taken as saved.
+
+    Returns:
+        Whether it did; ``False`` when that cannot be read.
+    """
+    if filed_in is None:
+        return True
+    try:
+        commit = Commit.read(os.pread(fd, os.fstat(fd).st_size, 0))
+        return commit is None or commit.journey is None or filed_in(commit.journey) == str(commit.dest)
+    except Exception:  # the journeys' database is held: the next worker reads it
+        log.warning("filing_record_save_unread", exc_info=True)
+        return False
 
 
 def _untold_filings(data_dir: Path, filed_in: Callable[[str], str | None]) -> Iterator[Commit]:

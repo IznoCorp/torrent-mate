@@ -8,7 +8,7 @@ relay, none after the process is done (the relay was closed).
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -264,6 +264,56 @@ def test_a_filing_cut_before_its_notice_was_sent_is_said_by_the_next_worker(
         saved["tunnel-1"] = str(dest)  # left to its own dispatch until then
 
     assert told == [[], ["acquisition.arrived.episode"], ["acquisition.arrived.episode"]]
+
+
+@pytest.mark.parametrize(
+    ("body", "closing", "saved", "left"),
+    [
+        (SystemExit, None, True, 0),
+        (SystemExit, None, False, 1),
+        (RuntimeError, None, False, 1),
+        (None, KeyboardInterrupt, True, 1),
+        (SystemExit, KeyboardInterrupt, True, 1),
+        (None, RuntimeError, True, 1),
+        (None, None, False, 1),
+        (None, None, True, 0),
+    ],
+)
+def test_the_record_of_a_filing_goes_only_once_it_was_told_and_saved(
+    test_config: Config,
+    tmp_path: Any,
+    body: type[BaseException] | None,
+    closing: type[BaseException] | None,
+    saved: bool,
+    left: int,
+) -> None:
+    """A stop held until the save is told on the way out; one that comes while the pushes are sent leaves the record."""
+    from personalscraper.dispatch.commit_record import Commit, filing_for_journey, following_commit
+
+    dest = tmp_path / "disk" / "films" / "Silo (2023)"
+    data_dir = test_config.paths.data_dir
+    tunnels: Any = SimpleNamespace(get=lambda _one: SimpleNamespace(filed_path=str(dest) if saved else None))
+
+    def close() -> None:
+        """Send the pushes, or be stopped there."""
+        if closing is not None:
+            raise closing
+
+    expected = closing or body
+    with (
+        patch(_BUILD, return_value=_context()),
+        patch("personalscraper.app.notifications.wiring.attach_push_relay", return_value=SimpleNamespace(close=close)),
+        nullcontext() if expected is None else pytest.raises(expected),
+        open_engine_kernels(test_config, Settings(), filings=tunnels),
+    ):
+        with filing_for_journey("tunnel-1"), following_commit(data_dir) as filing:
+            filing.write(Commit("new", tmp_path / "staging" / dest.name, dest, tmp_path / ".stage", None, {}))
+            filing.ending()
+            filing.known()
+        if body is not None:
+            raise body
+
+    assert len(list((data_dir / "filings").iterdir())) == left
 
 
 def test_the_seed_sweep_pushes_once(tmp_path: Any, test_config: Config, push: _Push) -> None:
