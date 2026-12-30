@@ -22,7 +22,9 @@ from typing import TYPE_CHECKING, Final, cast
 from personalscraper.acquire.catalogue import CatalogueEpisode, ProviderLookup
 from personalscraper.app.library.provider_episodes import ProviderEpisodes
 from personalscraper.conf import resolver
+from personalscraper.core.identity import ItemId
 from personalscraper.core.sqlite import connect_read_only
+from personalscraper.indexer.repos.item_repo import _ATTR_DISPATCH_PATH
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
 
@@ -281,6 +283,49 @@ class NewShows(ShowFolders):
         for name in holds:
             self._written.note(final / name)
 
+    def _enter(self, disk: str, folder: Path) -> None:
+        """Give the index the medium's row, as a filing does; a scan's refresh then links its files.
+
+        Args:
+            disk: The disk's label.
+            folder: The folder.
+        """
+        from personalscraper.dispatch.media_index import IndexEntry, MediaIndex  # noqa: PLC0415 — the indexer loads here
+
+        category = next(
+            one
+            for one in sorted(self._config.all_category_ids)
+            if self._config.category(one).folder_name == folder.parent.name
+        )
+        db_path = self._config.indexer.db_path
+        assert db_path is not None  # resolved by the config loader
+        with MediaIndex(db_path, config=self._config, auto_rebuild=False, event_bus=self._bus) as index:
+            index.add(IndexEntry(folder.name, disk, category, str(folder), "tvshow"))
+
+    def _forget(self, folder: Path) -> None:
+        """Remove the row of a folder taken back, when no file is filed under it any more.
+
+        Args:
+            folder: The folder, gone.
+        """
+        from personalscraper.indexer.deletion import remove_items  # noqa: PLC0415 — the indexer loads here
+
+        db_path = self._config.indexer.db_path
+        assert db_path is not None  # resolved by the config loader
+        with closing(connect_read_only(db_path)) as conn:
+            # The rows of what was in the folder stay until a scan strikes them: only a file filed elsewhere counts.
+            below = f"{folder}/"
+            rows = conn.execute(
+                "SELECT a.item_id FROM item_attribute a WHERE a.key = ? AND a.value = ? AND NOT EXISTS"
+                " (SELECT 1 FROM media_release r JOIN media_file f ON f.release_id = r.id"
+                " JOIN path p ON p.id = f.path_id JOIN disk d ON d.id = p.disk_id"
+                " LEFT JOIN episode e ON e.id = r.episode_id LEFT JOIN season s ON s.id = e.season_id"
+                " WHERE f.deleted_at IS NULL AND (r.item_id = a.item_id OR s.item_id = a.item_id)"
+                " AND substr(d.mount_path || '/' || p.rel_path || '/', 1, ?) != ?)",
+                (_ATTR_DISPATCH_PATH, str(folder), len(below), below),
+            ).fetchall()
+        remove_items(db_path, [ItemId(row[0]) for row in rows], journal=None, actor="correction", reason="user_removed")
+
     def index(self, disk_id: int, folder: Path) -> None:
         """Run the maintenance a filing runs over the folder (:meth:`ShowFolders.index`).
 
@@ -296,6 +341,10 @@ class NewShows(ShowFolders):
         assert db_path is not None  # resolved by the config loader
         with closing(connect_read_only(db_path)) as conn:
             [disk] = conn.execute("SELECT label FROM disk WHERE id = ?", (disk_id,)).fetchone()
+        if folder.is_dir():
+            self._enter(disk, folder)
+        else:
+            self._forget(folder)
         run_post_dispatch_maintenance(
             self._config,
             {disk},

@@ -26,6 +26,7 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
+from personalscraper.lock import library_folder_lock
 from personalscraper.scraper import tv_service_write
 from personalscraper.scraper.artwork import ArtworkDownloader
 from personalscraper.scraper.orchestrator import Scraper
@@ -218,6 +219,29 @@ def test_cut_on_the_way_the_undo_leaves_no_folder(
     assert not (desk.shelf.root / _NOVA).exists()
 
 
+def test_the_page_read_removes_no_folder_that_is_held(
+    desk: Desk, orbit: int, folders: Folders, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Something files into the folder the act made: reading the page leaves it, and settles once it is free."""
+    seen = desk.preview(orbit, _TARGET).seen
+
+    def dies(_source: Path, _dest: Path) -> None:
+        """Stop the process before the first rename."""
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as dying:
+        dying.setattr(episode_moves, "_rename_on_disk", dies)
+        with pytest.raises(KeyboardInterrupt):
+            desk.corrections.correct(desk.shelf.actor, orbit, _TARGET, seen=seen)
+
+    with library_folder_lock(desk.shelf.root / _NOVA, desk.shelf.deletion._data_dir, timeout=0):
+        desk.corrections.lately(desk.shelf.actor)
+        assert (desk.shelf.root / _NOVA / "tvshow.nfo").is_file()
+
+    desk.corrections.lately(desk.shelf.actor)
+    assert not (desk.shelf.root / _NOVA).exists()
+
+
 def test_a_show_nothing_can_be_made_for_is_said(desk: Desk, orbit: int, folders: Folders) -> None:
     """A folder of that name, a provider that answers nothing: no folder, and why."""
     (desk.shelf.root / _NOVA).mkdir(parents=True)
@@ -232,6 +256,8 @@ def test_the_real_maker_writes_what_a_first_filing_writes(
     """The filing's naming, category, disk, sheet and season folder, over a stand-in provider."""
     details = {
         "name": "Nova",
+        "id": 99,
+        "external_ids": {"tvdb_id": 888},
         "first_air_date": "2022-03-01",
         "genres": [{"name": "Drama"}],
         "seasons": [{"season_number": 1}],

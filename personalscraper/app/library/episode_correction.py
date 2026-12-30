@@ -751,7 +751,7 @@ class EpisodeCorrections:
                 actor,
                 plan.rename,
                 (plan.file.disk_id, plan.disk_id),
-                carries=_changes_show(plan.rename.video),
+                carries=_leaves_folder(plan.rename.root, plan.rename.dest_root, plan.rename.video),
                 unchanged=unchanged,
                 mark=mark,
             )
@@ -796,13 +796,15 @@ class EpisodeCorrections:
             self._hold_index(locks, wait_s)
             correction, back = self._judged_back(correction_id, seen)
             self._inside_sandbox(folders)
-            if correction.to_root is not None:
+            if back.rename.moves:
+                self._judge_torrents(back.rename)
+            # A COPY IS REMOVED ONLY NOW, when nothing can refuse the act any more. Only a cut leaves two copies of a
+            # file: what stands at the old place of a whole correction was put there since.
+            if correction.to_root is not None and not correction.whole:
                 self._drop_twins(actor, correction)
                 correction, back = self._judged_back(correction_id, seen)
             rename = back.rename
             journeys = self._brought_alone(rename, correction.size_bytes, correction.mtime_ns)
-            if rename.moves:
-                self._judge_torrents(rename)
             corrections = self._store.corrections
             came = tuple(one for move in rename.moves if (one := move.reversed()) not in correction.moves)
             # KNOWN BEFORE THE FIRST RENAME: cut from here on, the undo is listed as stopped, and taken up again.
@@ -890,7 +892,16 @@ class EpisodeCorrections:
                 # Another video took the name: what is owed is owed by the one that was corrected.
                 continue
             followed.append(way)
+        video = one.moves[0]
         try:
+            # WHERE THE VIDEO MAY LIE, what was owed of it holds: a doubt on which file is there keeps the claim.
+            with (
+                self._records() as records,
+                records.carrying_filed(one.root / video.old, one.dest_root / video.new)
+                if _leaves_folder(one.root, one.dest_root, video)
+                else nullcontext(),
+            ):
+                pass
             self._records_follow(source, dest, followed)
         except Exception as exc:  # nothing was written, and the act stands
             log.warning("app.library.correction_records_unwritten", error=type(exc).__name__, exc_info=True)
@@ -1023,11 +1034,15 @@ class EpisodeCorrections:
             if not _as_before(one, disk):
                 return False
             with ExitStack() as locks:
+                if one.made is not None:
+                    # FOLDER THEN INDEX, as every act takes them: one that is held is left, and settled later.
+                    folder = "/".join(one.moves[0].new.parts[:2])
+                    self._deletion._hold(locks, [self._plan_of(one.dest_root, folder, made=True)], wait_s=0)
                 self._hold_index(locks, 0)
                 now = self._store.corrections.correction(one.id)
                 if now is None:
                     return True
-                if now.whole or not _as_before(now, _Ends.of(now)):
+                if now.whole or not _as_before(now, _Ends.of(now)) or (now.made is None) != (one.made is None):
                     return False
                 if now.to_root is not None:
                     _drop_parts(now)
@@ -1509,7 +1524,7 @@ class EpisodeCorrections:
                 raise _Blocked(CorrectionBlock.REPLACED)
             came, leaves = _came_since(correction)
             there += came
-            twins = correction.to_root is not None
+            twins = correction.to_root is not None and not correction.whole
             _names_free(dest, root, (move.reversed() for move in there), twins=twins)
             if video in there:
                 # One whose video is back already goes to its end: its files are half under one number, half the other.
@@ -1764,7 +1779,7 @@ class EpisodeCorrections:
         Returns:
             Those filed into the folder the video leaves for another show's; none when it stays in its show.
         """
-        if not _changes_show(rename.video):
+        if not _leaves_folder(rename.root, rename.dest_root, rename.video):
             return []
         folder = rename.root / "/".join(rename.video.old.parts[:2])
         proof = (size, mtime_ns // 1_000_000_000)
@@ -2058,19 +2073,21 @@ def _ends_of(root: Path, dest_root: Path, video: FileMove) -> list[tuple[Path, s
         Each folder's disk root and ``<category>/<show>``; one when the video stays in its show.
     """
     ends = [(root, "/".join(video.old.parts[:2])), (dest_root, "/".join(video.new.parts[:2]))]
-    return ends if root != dest_root or _changes_show(video) else ends[:1]
+    return ends if _leaves_folder(root, dest_root, video) else ends[:1]
 
 
-def _changes_show(video: FileMove) -> bool:
-    """Whether a move takes its video out of its show's folder.
+def _leaves_folder(root: Path, dest_root: Path, video: FileMove) -> bool:
+    """Whether a move takes its video out of its show's folder: another name, or one name on another disk.
 
     Args:
+        root: The root its old place is below.
+        dest_root: That of its new one.
         video: The video's move.
 
     Returns:
         Whether it does.
     """
-    return fold_text("/".join(video.old.parts[:2])) != fold_text("/".join(video.new.parts[:2]))
+    return root != dest_root or fold_text("/".join(video.old.parts[:2])) != fold_text("/".join(video.new.parts[:2]))
 
 
 def _place_of(

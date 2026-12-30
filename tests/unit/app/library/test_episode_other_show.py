@@ -402,3 +402,68 @@ def test_a_cut_between_two_disks_leaves_one_file_after_the_undo(
 
     assert desk.tree() == before and _files(second) == there
     assert desk.corrections.lately(desk.shelf.actor) == ()
+
+
+def _dies_after_the_video(desk: Desk, file_id: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Carry the move out up to the video's own rename, then die.
+
+    Args:
+        desk: The desk.
+        file_id: The file.
+        monkeypatch: Pytest's patcher.
+    """
+    seen = desk.preview(file_id, _TARGET).seen
+    real = episode_moves._rename_on_disk
+
+    def dies(source: Path, dest: Path) -> None:
+        """Rename, then stop the process."""
+        real(source, dest)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as dying:
+        dying.setattr(episode_moves, "_rename_on_disk", dies)
+        with pytest.raises(KeyboardInterrupt):
+            desk.corrections.correct(desk.shelf.actor, file_id, _TARGET, seen=seen)
+
+
+def test_closing_a_stopped_move_still_protects_the_video_where_it_is(
+    desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The old name is taken again: the correction is closed as it is, and what was owed holds the video still."""
+    _comet(desk, desk.shelf.root)
+    may = _owe(desk, desk.shelf.root / _SHOW)
+    _dies_after_the_video(desk, orbit, monkeypatch)
+    (desk.shelf.root / _SHOW / "Saison 01" / "S01E12 - Wrong.mkv").write_bytes(b"another one")
+    moved = desk.shelf.root / _OTHER / "Saison 01" / "S01E02 - S1E2.mkv"
+    assert moved.is_file()
+    [left] = desk.corrections.lately(desk.shelf.actor)
+
+    desk.corrections.dismiss(desk.shelf.actor, left.id, seen=left.seen)
+
+    assert not may(moved)
+
+
+def test_two_folders_of_one_name_on_two_disks_carry_what_is_owed(desk: Desk, orbit: int, second: Path) -> None:
+    """A folder of the same name on another disk is another folder: the video is protected there."""
+    shutil.move(second / _OTHER, second / _SHOW)
+    conn = desk.shelf.index.conn
+    conn.execute("UPDATE path SET rel_path = replace(rel_path, ?, ?) WHERE disk_id = 2", (_OTHER, _SHOW))
+    may = _owe(desk, desk.shelf.root / _SHOW)
+
+    _correct(desk, orbit)
+
+    assert not may(second / _SHOW / "Saison 01" / "S01E02 - S1E2.mkv")
+
+
+def test_a_refused_undo_removes_nothing_when_the_old_place_holds_a_copy_again(
+    desk: Desk, orbit: int, second: Path
+) -> None:
+    """A whole correction whose file was copied back by hand: the undo refuses and both stay."""
+    video = desk.shelf.root / _SHOW / "Saison 01" / "S01E12 - Wrong.mkv"
+    done = _correct(desk, orbit)
+    filed = second / _OTHER / "Saison 01" / "S01E02 - S1E2.mkv"
+    shutil.copy2(filed, video)
+
+    _refusal(lambda: desk.undo(done))
+
+    assert filed.is_file() and video.is_file()
