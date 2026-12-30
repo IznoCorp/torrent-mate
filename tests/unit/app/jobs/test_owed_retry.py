@@ -15,12 +15,14 @@ from personalscraper.app.jobs import owed_retry
 from personalscraper.app.library.plex_gone import PlexGone
 from personalscraper.app.owed import kinds
 from personalscraper.app.owed.episode_images import EpisodeImages
-from personalscraper.app.owed.model import Attempt, Outcome
+from personalscraper.app.owed.model import Attempt, Outcome, OwedMedium
 from personalscraper.app.tunnels.model import Rung, RungEntry, RungState, Tunnel, TunnelId, TunnelState
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
-from personalscraper.indexer.library_view import IndexItem
+from personalscraper.indexer.events import LibraryEpisodesCorrected
+from personalscraper.indexer.library_view import IndexItem, LibraryIndex
+from personalscraper.indexer.outbox._publish import publish_event
 from tests._images import jpeg
 from tests.unit.app.owed.conftest import DAY, Library, library  # noqa: F401 — the fixture
 
@@ -63,16 +65,17 @@ def test_an_instance_without_an_index_has_nothing_to_do(test_config: Config) -> 
     assert (result.code, result.counts) == (0, {})
 
 
-def _pass(library: Library) -> dict[str, int]:  # noqa: F811 — the fixture
+def _pass(library: Library, bus: EventBus | None = None) -> dict[str, int]:  # noqa: F811 — the fixture
     """One pass of the job.
 
     Args:
         library: The library.
+        bus: Hears what it emits.
 
     Returns:
         Its figures.
     """
-    bus = EventBus()
+    bus = bus or EventBus()
     return owed_retry.run(
         library.config,
         Settings(_env_file=None),  # type: ignore[call-arg]
@@ -254,3 +257,43 @@ def test_the_images_of_the_episodes_are_given_where_there_is_a_plex(
     _with_plex(library, monkeypatch)
     assert _pass(library)["episode_images_for_plex"] == 3
     assert seen == ["Show"]
+
+
+def test_a_poster_obtained_is_in_the_index_when_the_pages_are_told(
+    library: Library,  # noqa: F811 — the fixture
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The list draws the folder's poster once the index knows of it, which took the supervisor's next hour, unsaid.
+
+    A pass that obtains nothing tells nobody.
+    """
+    _item, folder = library.movie("Solaris", "593", age=30 * DAY)
+    index_db = library.config.indexer.db_path
+    assert index_db is not None
+
+    def obtain(_context: object, medium: OwedMedium) -> Attempt:
+        """Put the poster in the folder, as the images' kind does: the index is told beside it."""
+        (medium.folder / "Solaris-trailer.mp4").write_bytes(b"trailer")
+        disk, rel_path = library.index.conn.execute(
+            "SELECT p.disk_id, p.rel_path FROM path p WHERE p.rel_path LIKE '%Solaris'"
+        ).fetchone()
+        payload = {"rel_path": f"{rel_path}/Solaris-poster.jpg", "kind": "poster"}
+        publish_event(disk, op="artwork_write", payload=payload, db_path=index_db, source="scraper")
+        return Attempt(Outcome.OBTAINED)
+
+    monkeypatch.setattr(kinds, "KINDS", (library.kind(obtain=obtain),))
+    bus, shown = EventBus(), list[bool]()
+
+    def read(_event: LibraryEpisodesCorrected) -> None:
+        """Read the list as the open page does."""
+        with LibraryIndex(index_db).reader() as reader:
+            shown.extend(item.has_local_poster for item in reader.live_items())
+
+    bus.subscribe(LibraryEpisodesCorrected, read)
+
+    _pass(library, bus)
+    assert shown == [True]
+    _pass(library, bus)
+
+    assert shown == [True]
+    assert (folder / "Solaris-trailer.mp4").exists()

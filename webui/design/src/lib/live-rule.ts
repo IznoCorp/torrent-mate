@@ -58,6 +58,12 @@ export type LiveRule = {
   because: string;
 };
 
+/**
+ * The least time between two reads of what the index holds. A filing tells the index in three steps, each with its
+ * event, and a scrolled listing reads every page it holds again: twenty media filed in a row asked for it each time.
+ */
+export const LIBRARY_EVERY_MS = 10_000;
+
 /** The event types a feature sees and deliberately ignores, and why. */
 export type LiveExemptions = {
   types: readonly string[];

@@ -2,7 +2,7 @@
 //
 // The map is domain knowledge and lives with the domain (invariant 10,
 // D-L10-1). `app/live-updates.ts` names this feature and nothing more.
-import type { LiveRule } from "../../lib/live-rule";
+import { LIBRARY_EVERY_MS, type LiveRule } from "../../lib/live-rule";
 
 /** The listing. Its query, category, sort and reversal follow in the key. */
 const ITEMS_KEY = ["/api/v1/library/items"];
@@ -18,21 +18,15 @@ const MEMBERSHIP_KEY = ["/api/v1/library/membership"];
 /** The identifiers several folders hold. */
 const SAME_ID_KEY = ["/api/v1/library/duplicates"];
 
-/*
- * THE LEAST TIME BETWEEN TWO READS OF THE SAME PAGE. A filing tells the index in three steps, each with its event, and
- * a scrolled listing reads every page it holds again: twenty media filed in a row asked for it at each one.
- */
-const LIBRARY_EVERY_MS = 10_000;
-
 /** What a server event refreshes on the library. */
 export const libraryLiveRules: readonly LiveRule[] = [
   {
-    types: ["LibraryScanCompleted", "LibraryEpisodesCorrected"],
+    types: ["LibraryScanCompleted", "LibraryEpisodesCorrected", "BackfillCompleted"],
     keys: [ITEMS_KEY, INDEX_KEY, CATEGORIES_KEY, INCOMPLETE_KEY, MEMBERSHIP_KEY, SAME_ID_KEY],
     everyMs: LIBRARY_EVERY_MS,
     because:
-      "the index holds something new: a scan ended, a medium was filed, corrected into another, given its images or "
-      + "its catalogue. `ItemDispatched` is not here: it comes before the index is told, and a page that reads it "
+      "the index holds something new: a scan ended, a medium was filed, corrected into another, given its images, "
+      + "its catalogue or its ids. `ItemDispatched` is not here: it comes before the index is told, and a page that reads it "
       + "then draws the former state",
   },
   {

@@ -39,6 +39,7 @@ from personalscraper.core.identity import MediaRef
 from personalscraper.core.media_types import find_trailer, is_trailer_filename
 from personalscraper.former_files import KEPT_DIR, GivenBack, LeftKept
 from personalscraper.indexer.destructive_journal import list_recent, read_page
+from personalscraper.indexer.events import LibraryEpisodesCorrected
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.lock import library_folder_lock
 from personalscraper.naming_patterns import CASE_RENAME_MARK, PATTERNS
@@ -132,12 +133,13 @@ class _Unrecorded:
             mounted=lambda _disk: self.mounted,
         )
         self.plex: list[Path] = []
+        self.bus = EventBus()
         self.quarantine = Quarantine(
             config=self.config,
             store=medium.store,
             journal=LibraryJournal(self.config.app_db_path),
             torrents=None,
-            bus=EventBus(),
+            bus=self.bus,
             folder_now=self.decisions.folder_now,
             mounted=lambda _disk: self.mounted,
             told_plex=self.plex.append,
@@ -785,9 +787,14 @@ class TestTheWayBack:
         (medium.folder / "Autumn Quarry-poster.jpg").write_bytes(poster)
         medium.correct()
         medium.run()
+        shown: list[bytes] = []
+        medium.bus.subscribe(
+            LibraryEpisodesCorrected, lambda _: shown.append((medium.now / "Winter Harbour-poster.jpg").read_bytes())
+        )
 
         done = medium.give_back()
 
+        assert shown == [poster], "the open pages of the medium are told, once its files are back"
         assert set(done.back) == {
             "Winter Harbour-poster.jpg",
             "fanart.jpg",

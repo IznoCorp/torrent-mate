@@ -1,6 +1,6 @@
 // A write made elsewhere moves the reads it changed, and those alone: the writes no earlier event named.
 import type { QueryClient } from "@tanstack/react-query";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { announce } from "../lib/relay-events";
 import { installLiveUpdates } from "./live-updates";
 
@@ -16,6 +16,11 @@ const LIBRARY = ["items", "index", "categories", "incomplete", "membership"].map
 const JOURNAL = "/api/v1/maintenance/destructive-log";
 
 describe("what each of these events refreshes", () => {
+  // Each event long after the one before: two reads of the library are held apart (`LIBRARY_EVERY_MS`).
+  let now = Date.now();
+  beforeEach(() => { now += 60_000; vi.useFakeTimers({ now }); });
+  afterEach(() => { vi.useRealTimers(); });
+
   it.each([
     ["AcquisitionChanged", ["/api/v1/acquisition/followed", "/api/v1/acquisition/to-handle"]],
     ["SeriesUnfollowed",

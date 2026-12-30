@@ -1075,7 +1075,7 @@ def test_a_file_a_filing_replaced_leaves_the_index_with_it(library, monkeypatch)
     conn = sqlite3.connect(db_path)
     assert conn.execute("SELECT reason FROM deleted_item").fetchall() == [("dispatch_replaced",)]
     conn.close()
-    assert _filed(cfg, label, show, monkeypatch) == [], "nothing left: no page is told to read again"
+    assert _filed(cfg, label, show, monkeypatch) == [0], "a filing is told to the pages, and nothing more left the index"
 
 
 def test_a_disk_that_dropped_retires_nothing_after_a_filing(library, monkeypatch) -> None:
@@ -1086,7 +1086,7 @@ def test_a_disk_that_dropped_retires_nothing_after_a_filing(library, monkeypatch
     run_scoped_refresh(cfg, label, [show])
     (show / "Season 01" / names[1]).unlink()
 
-    assert _filed(cfg, label, show, monkeypatch, mounted=False) == []
+    assert _filed(cfg, label, show, monkeypatch, mounted=False) == [0]
 
     assert set(_releases(db_path)) == set(names)
 
@@ -1099,7 +1099,7 @@ def test_a_file_moved_by_hand_is_followed_not_retired_by_a_filing(library, monke
     before = {name.rsplit("/", 1)[1]: row for name, row in _file_ids(db_path, "series/%").items()}
     (show / "Season 01" / "S01E02 - Gala.mkv").rename(show / "Season 01" / "S01E02 - Ball.mkv")
 
-    assert _filed(cfg, label, show, monkeypatch) == []
+    assert _filed(cfg, label, show, monkeypatch) == [0]
 
     after = {name.rsplit("/", 1)[1]: row for name, row in _file_ids(db_path, "series/%").items()}
     assert after["S01E02 - Ball.mkv"] == before["S01E02 - Gala.mkv"]
