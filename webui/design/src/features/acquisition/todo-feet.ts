@@ -12,7 +12,7 @@ import { costDoor, waitsForAPick } from "../../lib/follow-outcome";
 import { ladderIdOf } from "../../lib/arrival-slots";
 import { removalMedium } from "../../lib/staged-removal";
 import { STAGED_MEDIUM, carriedMedium } from "../../lib/queue";
-import { abandonedInPlace, asksAudio, asksYear } from "../../lib/reasons";
+import { abandonedInPlace, asksAudio, asksYear, tooShort } from "../../lib/reasons";
 import { actOffered, offeredFeet } from "./act-rights";
 import {
   blockDoor, plexFoundNothing, plexNoSection, plexTitleSuspect, readUnless, type MediumCardFoot,
@@ -48,11 +48,13 @@ export function todoFeet(card: QueueCard, rights: Rights): MediumCardFoot | Medi
     return offeredFeet([
       // A FILM NO SOURCE DATES is unblocked by its year, typed in its journey: relaunched as it is, it is refused again.
       // THE AUDIO ASKED IS NOT THERE: the two answers are in its journey, under the sentence that says what the file holds.
-      ...ofJourney<MediumCardFoot>(card, asksAudio(card.failedReason) && actOffered("audio-keep", card, rights)
+      // A FILE TOO SHORT IS REFUSED AGAIN as it is: its relaunch stands in the panel alone, never as what settles the
+      // card. No other release is offered here either: its request holds the one that came, and takes no pick.
+      ...(tooShort(card.failedReason) ? [] : ofJourney<MediumCardFoot>(card, asksAudio(card.failedReason) && actOffered("audio-keep", card, rights)
         ? { label: i18next.t("screens.acquisition.todoAudioFoot"), solid: true, attributes: { "data-journey": ladderIdOf(card) ?? "" } }
         : asksYear(card.failedReason) && actOffered("journey-year", card, rights)
         ? { label: i18next.t("screens.acquisition.todoYearFoot"), solid: true, attributes: { "data-journey": ladderIdOf(card) ?? "" } }
-        : { label: i18next.t("screens.acquisition.todoRequeueFoot"), attributes: { "data-journey-requeue": card.title, ...onJourney(card) } }),
+        : { label: i18next.t("screens.acquisition.todoRequeueFoot"), attributes: { "data-journey-requeue": card.title, ...onJourney(card) } })),
       // THE CARD KEEPS TWO FEET (row 949): a third, « Re-scraper ce passage », made the card of a folder to file with no
       // readable id taller than R47 allows its poster, and at 390 px beside the two others it wrapped. The journey's
       // own rescrape stands in its panel, under the whole sentence that names it.

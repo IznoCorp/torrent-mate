@@ -41,7 +41,8 @@ const IMAGES: readonly string[] = ["step.scrape.image_missing", "step.scrape.ima
 
 /** The codes that say how long a file is, beside the work it was taken for. */
 const SHORTER_KEPT = "step.dispatch.shorter_kept";
-const LENGTHS: readonly string[] = ["step.scrape.piece_held", SHORTER_KEPT];
+const PIECE_HELD = "step.scrape.piece_held";
+const LENGTHS: readonly string[] = [PIECE_HELD, SHORTER_KEPT];
 
 /** The code of a copy whose length nothing could read: its `cause` says which copy, the arriving one or the one held. */
 const LENGTH_UNREAD = "step.dispatch.length_unread";
@@ -217,6 +218,16 @@ const MISSING_YEAR = "year";
  */
 export function asksYear(reason: StepReason | null | undefined): boolean {
   return reason?.params?.missing === MISSING_YEAR;
+}
+
+/**
+ * Whether a step refused a file far too short for its work: the same file is refused again, a relaunch changes nothing.
+ *
+ * @param reason The step's own reason, if it served one.
+ * @returns True where the file is too short.
+ */
+export function tooShort(reason: StepReason | null | undefined): boolean {
+  return reason?.code === PIECE_HELD && reason.params.cause === "short";
 }
 
 /** What a verification asks when the files hold, for certain, none of the audio their request accepts. */
