@@ -91,6 +91,9 @@ gone. The supervisor at each watch cycle, and the web process as it starts, take
 - « garder ce dossier » is one line over all its index rows: what it had not begun on is said to remain, and its act
   names the folder kept, never a deletion of the medium;
 - `library-keep-best-copy` run from Maintenance keeps its own end: what remains is told by an act of whoever asked it;
+- a deletion that ran under an act keeps its line until the act has said its end: a process that dies in between is read
+  back, nothing touched. The act is done when the journal's last line of each folder says it whole and neither the disks
+  nor the index hold a former file; else it stays `interrupted`, with what remains or `library.deletion_unproven`;
 - a disk away or a folder that cannot be read settles nothing; a file that came since leaves the folder as it is, and
   the former videos still beside it are said.
 

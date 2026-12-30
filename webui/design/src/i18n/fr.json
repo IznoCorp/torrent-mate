@@ -5656,6 +5656,7 @@
       "refusedPlain": "Le serveur l'a refusée à son tour.",
       "changed": "Son contenu n'est plus celui que vous aviez confirmé : relisez-le, puis décidez.",
       "interrupted": "« {{title}} » : demande interrompue en cours de route, sans fin connue. Regardez ce média avant de recommencer.",
+      "unproven": "« {{title}} » : la suppression s'est arrêtée avant de dire comment elle a fini, et rien ne prouve qu'elle est complète. Regardez ce qu'il en reste dans la Médiathèque.",
       "cutShort": {
         "delete_library_one": "« {{title}} » : la suppression a été coupée en route. {{count}} vidéo sur {{before}} est toujours là. Supprimez ce média de nouveau pour finir.",
         "delete_library_other": "« {{title}} » : la suppression a été coupée en route. {{count}} vidéos sur {{before}} sont toujours là. Supprimez ce média de nouveau pour finir.",
@@ -5746,7 +5747,6 @@
     "airedOn": "Diffusé le {{date}}"
   },
   "access": {
-    "reservedTag": "Réservé",
     "reservedTitle": "{{page}} — réservé.",
     "reservedBody": "Ce compte n'a pas le droit de {{right}}.",
     "rights": {

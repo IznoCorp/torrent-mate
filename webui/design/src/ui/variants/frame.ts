@@ -394,22 +394,13 @@ export const drawerEntry = cva(
         true: CURRENT_PLACE,
         false: "",
       },
-      // A PLACE THIS ACCOUNT DOES NOT HOLD is drawn, MARKED, never hidden
-      // (OPEN 3 = B): muted, with its lock and its word, and no count.
-      reserved: { true: "text-muted-foreground", false: "" },
       // FOLDED TO ITS ICON on a desktop: the row centres it, and its count rides the icon's
       // corner (`drawerEntryCountFolded`).
       collapsed: { true: "desk:relative desk:justify-center desk:px-0", false: "" },
     },
-    defaultVariants: { current: false, reserved: false, collapsed: false },
+    defaultVariants: { current: false, collapsed: false },
   },
 );
-
-/** The mark a reserved entry carries at its end: the lock and « Réservé ». */
-export const drawerEntryReserved = cva("ml-auto inline-flex items-center gap-2 text-2", {
-  variants: { collapsed: { true: "desk:sr-only", false: "" } },
-  defaultVariants: { collapsed: false },
-});
 
 /** Where the count sits when the bar is folded: the icon's corner, as on the tab bar. */
 export const drawerEntryCountCollapsed = cva("desk:absolute desk:top-[2px] desk:right-[4px] desk:ml-0");

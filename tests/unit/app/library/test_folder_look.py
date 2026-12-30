@@ -162,11 +162,28 @@ def test_a_thread_that_does_not_start_leaves_no_reading_behind(
 def test_a_folder_never_read_in_time_is_said_after_a_few_tries(
     disk: _Disk, show: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Every reading outlasts every wait: the page is told so, and stops asking."""
+    """Every reading outlasts every wait, held until its sheet gave up: the page is told so, and stops asking."""
     ask = _asker(FolderLook(lambda: disk, wait_s=0.01, again_wait_s=0.01), tmp_path)
-    monkeypatch.setattr(disk, "state", lambda _path: time.sleep(0.05) or ImageState.REAL)
+    readings: list[threading.Thread] = []
 
-    assert _told(ask) == _UNREAD
+    def held(_path: Path) -> ImageState:
+        """Judge once the sheet gave up: a time slept would race a sheet that wakes late."""
+        readings.append(threading.current_thread())
+        disk.reached.set()
+        assert disk.free.wait(10)
+        return ImageState.REAL
+
+    monkeypatch.setattr(disk, "state", held)
+    for _ in range(3):
+        disk.free.clear()
+        disk.reached.clear()
+        assert ask() is None
+        assert disk.reached.wait(10)
+        disk.free.set()
+        readings[-1].join(10)
+
+    assert ask() == _UNREAD
+    assert len(set(readings)) == 3
 
 
 def test_the_sheet_asked_again_waits_for_the_reading_that_only_lists(

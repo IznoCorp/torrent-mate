@@ -5656,6 +5656,7 @@
       "refusedPlain": "The server refused it when its turn came.",
       "changed": "Its content is no longer what you confirmed: read it again, then decide.",
       "interrupted": "“{{title}}”: request interrupted part-way, with no known end. Look at this medium before trying again.",
+      "unproven": "“{{title}}”: the deletion stopped before it said how it ended, and nothing proves that it is complete. Look at what is left of it in the Library.",
       "cutShort": {
         "delete_library_one": "“{{title}}”: the deletion was cut short. {{count}} video of {{before}} is still there. Delete this medium again to finish.",
         "delete_library_other": "“{{title}}”: the deletion was cut short. {{count}} videos of {{before}} are still there. Delete this medium again to finish.",
@@ -5746,7 +5747,6 @@
     "airedOn": "Aired on {{date}}"
   },
   "access": {
-    "reservedTag": "Reserved",
     "reservedTitle": "{{page}} — reserved.",
     "reservedBody": "This account is not allowed to {{right}}.",
     "rights": {

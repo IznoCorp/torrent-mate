@@ -726,7 +726,39 @@ def _apart(tunnel: Tunnel, folder: Path) -> Path:
     return folder / name.replace("/", "_")
 
 
-def unplace(tunnel: Tunnel, folder: Path, videos: Iterable[Path]) -> None:
+def _home(folder: Path, apart: Path, video: Path) -> Path:
+    """The folder a video has in its show, whether it lies there or apart.
+
+    Args:
+        folder: The show's staged folder.
+        apart: Where the journey's episodes wait.
+        video: The video, by path below the show's folder.
+
+    Returns:
+        Its folder.
+    """
+    lies = folder / video
+    return (folder / lies.relative_to(apart) if lies.is_relative_to(apart) else lies).parent
+
+
+def _drop_emptied(folder: Path, home: Path) -> None:
+    """Remove a folder of a show that holds nothing any more, and those above it left as empty; never the show's own.
+
+    Args:
+        folder: The show's staged folder.
+        home: The folder.
+    """
+    while home != folder and home.is_relative_to(folder):
+        try:
+            os.rmdir(home)  # refuses a folder that still holds anything
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return
+        home = home.parent
+
+
+def unplace(tunnel: Tunnel, folder: Path, videos: Sequence[Path]) -> None:
     """Put a journey's placed episodes apart in its staged show, under its release's name.
 
     A filing takes the placed episodes alone (:mod:`personalscraper.verify.unplaced`): the others of the show are filed,
@@ -747,6 +779,10 @@ def unplace(tunnel: Tunnel, folder: Path, videos: Iterable[Path]) -> None:
         for one in with_companions(folder, video):
             _move_inside(folder / one, apart / one)
         log.info("tunnel.episode_parted", tunnel_id=tunnel.id, video=str(video), to=str(apart))
+    # THE SEASON FOLDER THIS EMPTIED goes too, one an earlier pass cut short left included: the verification refuses a
+    # show holding an empty folder, and a sound season was refused for the broken one beside it.
+    for home in {_home(folder, apart, video) for video in videos}:
+        _drop_emptied(folder, home)
 
 
 def place_back(tunnel: Tunnel, folder: Path) -> None:
