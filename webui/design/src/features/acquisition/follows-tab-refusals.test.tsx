@@ -81,6 +81,7 @@ describe("a film's request another film came for", () => {
     expect(markup).toContain(`data-follow="${strayed.title}"`);
     expect(markup).toContain("data-follow-ids=");
     expect(markup).not.toContain("data-profile=");
+    expect(await textOf(strayed)).toContain("Non recherché"); // french-ok: the card's status word
   });
 });
 

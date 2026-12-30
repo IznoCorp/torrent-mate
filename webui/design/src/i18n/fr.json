@@ -2433,6 +2433,7 @@
       "noSearchWhilePaused": "Aucune recherche pendant la pause.",
       "noSearchBeforeRelease": "Pas de recherche automatique avant la sortie.",
       "movieStatus": {
+        "answered": "Non recherché",
         "up_to_date": "Acquis",
         "ended": "Acquis",
         "disabled": "Recherche arrêtée"
