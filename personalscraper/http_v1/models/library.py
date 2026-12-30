@@ -33,7 +33,7 @@ from personalscraper.app.library.reads import (
 from personalscraper.app.library.same_id import FolderBlock, SameIdMedium
 from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.contract import ContractModel
-from personalscraper.http_v1.models.decisions import DecisionCandidateModel
+from personalscraper.http_v1.models.decisions import DecisionCandidateModel, HeldIdentityModel
 from personalscraper.http_v1.models.media import ProviderIdValue, poster_of_medium
 
 #: The contract's ``LibraryIds``: its ``ProviderIds`` (a map of ids, each an integer or a
@@ -227,6 +227,7 @@ class FolderIdentity(ContractModel):
         folders: The folders that hold it.
         seen: Their state, given back by ``correctFolderIdentity``.
         candidates: What the providers offer for that title.
+        current: The medium the folders are filed as, by its number at each provider, whoever chose it.
         providers_answered: Whether they answered: ``False`` when they were asked and could not be heard, which is not
             that they have none.
     """
@@ -237,6 +238,7 @@ class FolderIdentity(ContractModel):
     folders: list[IdentityFolder]
     seen: str
     candidates: list[DecisionCandidateModel]
+    current: list[HeldIdentityModel]
     providers_answered: bool
 
     @classmethod
@@ -264,6 +266,7 @@ class FolderIdentity(ContractModel):
             ],
             seen=shown.seen,
             candidates=[DecisionCandidateModel.from_candidate(one) for one in shown.candidates],
+            current=[HeldIdentityModel(provider=provider, id=held) for provider, held in shown.current],
             providers_answered=shown.answered,
         )
 

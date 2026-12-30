@@ -17,11 +17,14 @@ invisible to the all-mock tests.
 from __future__ import annotations
 
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 from personalscraper.acquire.context import AcquireContext
 from personalscraper.acquire.domain import AiredEpisode, FollowedSeries, SeriesCatalog, WantedItem
@@ -706,6 +709,38 @@ def test_a_preview_names_the_follows_that_would_end(monkeypatch) -> None:  # noq
     store.follow.delete.assert_not_called()
     store.wanted.set_status.assert_not_called()
     bus.emit.assert_not_called()
+
+
+def test_a_follow_with_no_title_is_named_by_its_id(monkeypatch) -> None:  # noqa: ANN001
+    """An old follow holds no title: the preview printed a blank name, so which one would leave was not known."""
+    import io
+
+    from rich.console import Console
+
+    from personalscraper.cli_state import state
+    from personalscraper.i18n import t
+
+    out = io.StringIO()
+    monkeypatch.setitem(state, "console", Console(file=out, width=200))
+    untitled = [replace(_movie_fs(), title=""), replace(_fs(), title="")]
+    app_context, _store, _bus = _make_ctx(untitled, owned=True, existing=None)
+
+    _run_detect(app_context, [_ep()], dry_run=True)
+
+    said = out.getvalue()
+    assert t("cli_acquisition.follow.detect.would_leave", total=1, names="tmdb:1184918") in said
+    assert "tvdb:99" in said
+
+
+@pytest.mark.parametrize(
+    ("title", "original", "shown"),
+    [("Silo", "Wool", "Silo"), ("  ", "Wool", "Wool"), ("", None, "tvdb:99"), ("", " ", "tvdb:99")],
+)
+def test_a_follow_is_called_by_its_title_its_original_one_or_its_id(
+    title: str, original: str | None, shown: str
+) -> None:
+    """Whatever an old row holds, a person reads a name."""
+    assert replace(_fs(), title=title, original_title=original).shown_title == shown
 
 
 def test_detect_says_ownership_unknown_in_its_table_and_its_summary(monkeypatch) -> None:  # noqa: ANN001

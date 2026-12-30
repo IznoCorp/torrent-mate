@@ -13,7 +13,7 @@ import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { LIBRARY_WINDOW } from "./types";
 import { reach, ROWS_PER_PAGE, useFarRows, useLibraryIndex, useReached } from "./listing-reach";
 import { useLibraryCategories, useLibraryListing } from "./queries";
-import { rowsIn } from "./category-filter";
+import { isWholeLibrary, rowsIn } from "./category-filter";
 import { listingOrder } from "./sorting";
 import { useStoreContent, useUiState } from "../../lib/store-access";
 import { EmptyLibrary } from "./library-empty";
@@ -310,7 +310,7 @@ export function LibraryList(): ReactElement {
   // next page each time it nears the screen — reached after the whole library, so in practice
   // never. Over the whole library only: a search, a category and « Récents » each narrow the
   // identified rows, and none of them is a question about these folders.
-  const whole = !recent && String(state.q ?? "") === "" && ["", "all"].includes(String(state.libCat ?? ""));
+  const whole = !recent && isWholeLibrary(state);
 
   return (
     <>

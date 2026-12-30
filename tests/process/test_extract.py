@@ -248,10 +248,51 @@ class TestFindRarEntrypoints:
         names = [e.name for e in entries]
         assert names == ["release.rar"]
 
+    def test_the_only_archive_of_a_release_is_taken_whatever_its_name(self, tmp_path: Path) -> None:
+        """A release packed in ``sample.rar`` alone, its volumes beside it, stopped its journey for ever."""
+        rel = tmp_path / "Movie (2026)"
+        _write(rel / "sample.rar", b"x")
+        _write(rel / "sample.r00", b"x")
+        _write(rel / "movie.nfo", b"x")
+
+        assert [entry.name for entry in _find_rar_entrypoints(tmp_path)] == ["sample.rar"]
+
+    @pytest.mark.parametrize(
+        ("archive", "beside"),
+        [
+            ("sample.rar", "movie.mkv"),
+            ("sample.rar", "CD1/movie.avi"),
+            ("sample.rar", "release.rar"),
+            ("sample.rar", "movie.zip"),
+            ("sample.rar", "Sample/clip.mkv"),
+            ("Sample/x.rar", "movie.nfo"),
+            ("Proof/x-sample.rar", "movie.nfo"),
+        ],
+    )
+    def test_a_real_sample_stays_packed(self, tmp_path: Path, archive: str, beside: str) -> None:
+        """Beside a video or another archive, or in a sample's folder, the archive is the sample its name says."""
+        rel = tmp_path / "Movie (2026)"
+        _write(rel / archive, b"x")
+        _write(rel / beside, b"x")
+
+        assert archive.rpartition("/")[2] not in [entry.name for entry in _find_rar_entrypoints(tmp_path)]
+
 
 @_needs_rar_toolchain
 class TestExtractMultiSetAndPartial:
     """Review-hardened real-RAR cases: multiple sets per dir, partial sets."""
+
+    def test_a_release_packed_in_an_archive_named_sample_is_extracted(self, tmp_path: Path) -> None:
+        """Its film comes out and every volume goes."""
+        rel = tmp_path / "Movie (2026)"
+        payload = b"REAL" * 60_000
+        _make_rar(rel, "movie.2026.mkv", video_bytes=payload, volume_kb=100, arc_name="sample.rar")
+
+        report = extract_release_archives(tmp_path, dry_run=False, journal=RecordingJournal())
+
+        assert (rel / "movie.2026.mkv").read_bytes() == payload
+        assert [one.name for one in rel.iterdir()] == ["movie.2026.mkv"]
+        assert (report.success_count, report.error_count) == (1, 0)
 
     def test_two_independent_sets_both_survive(self, tmp_path: Path) -> None:
         """Two independent RAR sets in ONE dir: both videos extracted (BUG-1).

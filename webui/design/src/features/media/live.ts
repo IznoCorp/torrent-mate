@@ -42,6 +42,14 @@ export const mediaLiveRules: readonly LiveRule[] = [
       "the retry of what a filed medium misses obtained its trailer: a sheet left open says it was still to come",
   },
   {
+    types: ["OwedTried"],
+    keys: [SHEETS_KEY],
+    everyMs: LIBRARY_EVERY_MS,
+    because:
+      "the retry of what a filed medium misses made one try: the sheet left open says the image that came, or when it is "
+      + "asked for again",
+  },
+  {
     types: ["LibraryEpisodesCorrected", "LibraryScanCompleted", "BackfillCompleted"],
     keys: [SHEETS_KEY],
     everyMs: LIBRARY_EVERY_MS,

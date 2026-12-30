@@ -48,19 +48,9 @@ What is done, read or attached less than the person was given to expect, however
 
 Nothing is lost by it: it comes late, or shows nowhere.
 
-- The card of what a partly placed pack left in the staging comes about a minute late: the filing ends the pack's
-  journey, and the files left get a new one from the arrivals watch, once their folder has been still for the settling
-  time. Seen on dev, 2026-12-28.
 - A release that names its show before a special's number (`Show.S00E03…`) is given the provider's title of that
   number, which may be another special's: its words, in the release's language, tell nothing for sure. At the
   filing it then replaces the special of that title in the library, as the same one.
-- A binary frame sent on `/api/v1/events` would end the socket with a `KeyError` logged as a server error: the route
-  reads text frames alone. The interface sends none. Read in the code, not reproduced.
-- A sheet left open is not redrawn when the retry of what a filed medium misses fails, or puts an image in place: only a
-  trailer that comes sends an event (`TrailerDownloaded`). The new date, or the image, shows at the next read. It takes one
-  event sent by the retry after each try, with the medium's id and the kind, its line in `http_v1/event_rights.py` and one
-  rule in `features/media/live.ts`.
-
 - The title search misses a film TMDB does not return under the words typed, when it returns a lesser one called so:
   « les intouchables » gives a namesake and not « Intouchables », « le problème à trois corps » the Chinese show and not
   « Le Problème à 3 corps ». A provider that lists one show twice, each entry with a text, shows it twice, which is

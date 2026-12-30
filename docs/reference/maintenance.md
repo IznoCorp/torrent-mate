@@ -357,8 +357,8 @@ asked; it renames the episodes of a show owed its titles, which no other rescrap
 by its size and date. One never seen is judged by its two ends (128 bytes) and read whole only when they do not settle it; one
 that changed is read whole.
 
-**An open sheet** is read again when a trailer comes (`TrailerDownloaded`, relayed without its fields). A try that gave nothing
-says nothing on the stream: the new date shows at the next read.
+**An open sheet** is read again when a trailer comes (`TrailerDownloaded`) and after each try, whatever it gave (`OwedTried`),
+both relayed without their fields: the image that came shows, or the date of the next try.
 
 The images (`images.py`): one kind a part (poster, landscape, seasons' posters, episodes' images), over the reading the
 sheet shows (`scraper/lacks.py`) and the scraper's own repair (`scraper/missing_images.py`). An image of the video that

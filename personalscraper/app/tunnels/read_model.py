@@ -8,8 +8,10 @@ card's section: it serves the ladder and the closure; the interface sections the
 **The ladder** is the contract's ``JourneyStage``: eight rungs, « rangé » (``shelved``) carrying the
 steps ``sorted``, ``enriched``, ``shelved``, and « enrichi » carrying ``metadata``, ``posters``,
 ``trailer`` (L24 OPEN 5 = B). The rungs before « arrivé » are read from the acquisition and the
-client, the rest from the tunnel's rungs, each mapped by its MEANING, not by the engine's order
-(O-16 A): ``sorted`` reads done as soon as the tunnel's sort passed, which is before « identifié ».
+client, the rest from the tunnel's rungs. **A journey stands on the first rung not done** (the operator,
+2026-12-30: the card tells the truth): the sort and the clean run before the identification, so a
+journey that waits, runs or stops on either stands on « identifié », never on « rangé » past it.
+Their outcome keeps its own line under « rangé »: ``sorted`` reads done as soon as the sort passed.
 
 **The buckets** (``AcquisitionQueue``): ``arrivals`` holds a card per tunnel still on its way or
 closed and not yet seen by the reader; ``takeable``, ``blocked`` and ``inFlight`` hold K3's
@@ -778,10 +780,17 @@ class StagingBuckets:
 #: The rungs before « arrivé »: the acquisition's and the client's, never the tunnel's.
 _BEFORE_ARRIVAL: Final = (LadderRung.REQUESTED, LadderRung.SEARCHED, LadderRung.GRABBED, LadderRung.DOWNLOADING)
 
-#: The tunnel's rungs each ladder element reads, by meaning (DESIGN § 2.9, O-16 A).
+#: The tunnel's rungs, in the order the engine climbs them.
+_ENGINE_ORDER: Final = tuple(Rung)
+
+#: The tunnel's rungs each ladder element stands on, in the engine's order.
 _ARRIVED: Final = frozenset({Rung.INGEST})
+#: What runs before the medium is known stands on « identifié », which only the scrape passes.
+_IDENTIFYING: Final = frozenset({Rung.SORT, Rung.CLEAN, Rung.SCRAPE})
 _IDENTIFIED: Final = frozenset({Rung.SCRAPE})
-_SORTED: Final = frozenset({Rung.SORT, Rung.CLEAN, Rung.CLEANUP, Rung.ENFORCE})
+#: « trié » stands on what tidies the folder once identified; the sort passes it from before.
+_TIDYING: Final = frozenset({Rung.CLEANUP, Rung.ENFORCE})
+_SORTED: Final = frozenset({Rung.SORT}) | _TIDYING
 _TRAILER: Final = frozenset({Rung.TRAILERS})
 _FILED: Final = frozenset({Rung.VERIFY, Rung.DISPATCH})
 #: « rangé » › ``shelved`` is the filing: done only once the dispatch passed, never on verify alone.
@@ -1104,6 +1113,24 @@ def _entered(tunnel: Tunnel) -> int | None:
     return None
 
 
+def _stands_on(tunnel: Tunnel) -> Rung | None:
+    """The rung a tunnel stands on: the first one not done.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        Its rung, or the next one when it left that rung done and has not entered the next yet (paused, or
+        waiting its turn, between two rungs); ``None`` for a tunnel on none.
+    """
+    last = tunnel.rungs[-1] if tunnel.rungs else None
+    if tunnel.rung is None or tunnel.state not in (TunnelState.QUEUED, TunnelState.RUNNING) or last is None:
+        return tunnel.rung
+    if last.rung is not tunnel.rung or last.state is not RungState.DONE or last.left_at is None:
+        return tunnel.rung
+    return next(iter(_ENGINE_ORDER[_ENGINE_ORDER.index(tunnel.rung) + 1 :]), tunnel.rung)
+
+
 def _laid(
     token: LadderRung, tunnel: Tunnel, rungs: frozenset[Rung], *, done_on: frozenset[Rung] | None = None
 ) -> Stage:
@@ -1133,13 +1160,13 @@ def _laid(
         if tunnel.filed_path is not None and finished <= _FILING:
             return Stage(token, StageState.DONE, at=left, blocks=lifted)
         # Ended standing on a rung of this element, its stay not left done: the element is not passed,
-        # whichever of its other rungs passed before (« trié » stands on sort, clean, cleanup, enforce).
+        # whichever of its other rungs passed before (« identifié » stands on sort, clean, scrape).
         if tunnel.rung in rungs and not (tunnel.rungs and tunnel.rungs[-1].state is RungState.DONE):
             return Stage(token, StageState.ASIDE, at=tunnel.updated_at, blocks=lifted)
         if left is not None:
             return Stage(token, StageState.DONE, at=left, blocks=lifted)
         return Stage(token, StageState.PENDING, blocks=lifted)
-    if tunnel.rung in rungs:
+    if _stands_on(tunnel) in rungs:
         if tunnel.state is TunnelState.RUNNING:
             return Stage(token, StageState.NOW, at=_entered(tunnel), blocks=lifted)
         if tunnel.state is TunnelState.QUEUED:
@@ -2428,7 +2455,8 @@ class CardReads:
     def _parked_card(self, parked: ParkedFolder) -> Card:
         """Build the card of a film the sorter parked and that is still beside its place (row 694).
 
-        No tunnel carries it and none will: it stands blocked at the sort, by a hand's answer alone. Its
+        No tunnel carries it and none will: the sort left it aside, so it stands blocked before
+        its identification, until a hand answers. Its
         ``media_id`` is the parked folder's own, so « Abandonner » moves that folder, and no other, to the
         quarantine; the film in place has its own card.
 
@@ -2436,11 +2464,8 @@ class CardReads:
             parked: The parked folder.
 
         Returns:
-            Its card: the owner's, a film, blocked at « trié » with the reason that names the folder.
+            Its card: the owner's, a film, blocked at « identifié » with the reason that names the folder.
         """
-        sorting = Stage(LadderRung.SORTED, StageState.BLOCKED, reason=BlockReason.STEP_ERROR, resumes=Resumes.HAND)
-        pending = _pending_shelf()
-        steps = (sorting, *pending.steps[1:])
         return Card(
             journey_id=None,
             title=parked.name,
@@ -2450,8 +2475,8 @@ class CardReads:
             ladder=(
                 *(Stage(token, StageState.SKIPPED) for token in _BEFORE_ARRIVAL),
                 Stage(LadderRung.ARRIVED, StageState.DONE),
-                Stage(LadderRung.IDENTIFIED, StageState.PENDING),
-                _carrying(LadderRung.SHELVED, steps),
+                Stage(LadderRung.IDENTIFIED, StageState.BLOCKED, reason=BlockReason.STEP_ERROR, resumes=Resumes.HAND),
+                _pending_shelf(),
                 Stage(LadderRung.VERIFIED, StageState.PENDING),
             ),
             requesters=(),
@@ -2610,14 +2635,14 @@ class CardReads:
             passed = _carrying(LadderRung.ENRICHED, enriched.steps[:-1])
             enriched = replace(passed, steps=(*passed.steps, Stage(LadderRung.TRAILER, StageState.WAITING)))
         steps = (
-            _laid(LadderRung.SORTED, tunnel, _SORTED),
+            _laid(LadderRung.SORTED, tunnel, _TIDYING, done_on=_SORTED),
             enriched,
             _laid(LadderRung.SHELVED, tunnel, _FILED, done_on=_DISPATCHED),
         )
         ladder = (
             *before,
             _arrived(tunnel),
-            _laid(LadderRung.IDENTIFIED, tunnel, _IDENTIFIED),
+            _laid(LadderRung.IDENTIFIED, tunnel, _IDENTIFYING, done_on=_IDENTIFIED),
             replace(_carrying(LadderRung.SHELVED, steps, self._kept_newer(tunnel)), filing=self._filing_of(tunnel)),
             _laid(LadderRung.VERIFIED, tunnel, _VERIFIED),
         )

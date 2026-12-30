@@ -25,7 +25,7 @@ import { useRights } from "../../lib/account";
 import { blockDoor, lostSeedCardMarkup, mediumCardMarkup, onSchedule, outageCardMarkup, plexFoundNothing, plexNoSection, plexTitleSuspect, triggerHoldCardMarkup } from "./card-markup";
 import { closureFoot } from "./closure-markup";
 import { lostSeedCards, outageCards, setAsideCards, todoCards, ladderIdOf } from "../../lib/arrival-slots";
-import { causeOf, opensProfile, orderTodoItems, todoMarks } from "./todo-order";
+import { causeOf, opensProfile, orderTodo, orderTodoItems, todoMarks } from "./todo-order";
 import { TODO_SEARCH_KEY, TodoPills, todoFilterInForce, todoSortInForce } from "./todo-pills";
 import { useResumedMessage } from "./resumed";
 import { useGrabNextSearch, useTriggerOff } from "./queries";
@@ -92,7 +92,6 @@ export function TodoTab(): ReactElement {
   // A TRACKER THAT DOES NOT ANSWER IS ONE CARD (ruling A of 2026-12-10), ordered and filtered with the rest;
   // the media its outage holds stay in « En cours », the reason on their card.
   const outages = queue ? outageCards(queue) : [];
-  const setAside = queue ? setAsideCards(queue) : [];
   // THE TRIGGER OFF HOLDING DOWNLOADS IS ONE CARD (row 403), as an outage is; its downloads stay in « En cours ».
   const holds = triggerHolds(queue, off);
   // A TORRENT WHOSE FILES LEFT THE DISK while it was owed: its card says it, and nothing is removed for him.
@@ -100,6 +99,8 @@ export function TodoTab(): ReactElement {
   const filter = todoFilterInForce(state);
   const drawn = orderTodoItems(blocked, outages, filter, todoSortInForce(state), String(state[TODO_SEARCH_KEY] ?? ""),
     holds, lost);
+  // THE FOLD UNDER THE LIST HOLDS WHAT IS ASKED FOR, as the list does: its figure is the filter's and the search's.
+  const setAside = orderTodo(setAsideCards(queue), filter, todoSortInForce(state), String(state[TODO_SEARCH_KEY] ?? ""));
   // AN ACT ON THE CARD'S FOLDER CARRIES THE CARD'S OWN STAGED MEDIUM beside its verb (row 106): two
   // cards share a title, and a verb re-finding its card by title could reach the other's folder.
   const onFolder = (card: QueueCard) => ({ [`data-${STAGED_MEDIUM}`]: carriedMedium(card.mediaId) });

@@ -120,7 +120,8 @@ async def _serve(websocket: WebSocket, last_id: str | None) -> None:
             floor = str(message["id"])
         await guard.open_live(floor)
         while True:
-            # A client's frames are its pongs: read and ignored.
-            await websocket.receive_text()
+            # A client's frames are its pongs: read and ignored, text or binary.
+            if (await websocket.receive())["type"] == "websocket.disconnect":
+                return
     finally:
         registry.discard(websocket)

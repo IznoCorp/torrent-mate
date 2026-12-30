@@ -22,6 +22,7 @@ from typing import Final
 
 from personalscraper.app.library.listing import resolve_media_folder
 from personalscraper.app.owed.episode_images import EpisodeImages
+from personalscraper.app.owed.events import OwedTried
 from personalscraper.app.owed.model import (
     DAY_S,
     HOUR_S,
@@ -470,6 +471,10 @@ class OwedWork:
             tally["tried"] += 1
             tally["obtained"] += attempt.outcome is Outcome.OBTAINED
             self._settle(kind, row, attempt)
+            # A sheet left open says what is there now, or when it is asked for again.
+            self._context.event_bus.emit(
+                OwedTried(medium=row.medium, kind=kind.id.value, outcome=attempt.outcome.value)
+            )
             if attempt.outcome is Outcome.REFUSED:
                 return
 

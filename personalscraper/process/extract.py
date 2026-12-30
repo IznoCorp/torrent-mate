@@ -463,6 +463,8 @@ def _medium_of(path: Path, category_dir: Path, holds_media: bool) -> Path:
 def _find_rar_entrypoints(category_dir: Path, *, holds_media: bool = True) -> list[Path]:
     """Find first-volume ``.rar`` files under a category directory (recursive).
 
+    One named as a sample is a sample's, but for the one a medium holds alone (:func:`_holds_nothing_else`).
+
     Args:
         category_dir: Movies or TV-shows staging directory.
         holds_media: ``category_dir`` is a category; False for one medium's folder, or one inside it.
@@ -470,10 +472,50 @@ def _find_rar_entrypoints(category_dir: Path, *, holds_media: bool = True) -> li
     Returns:
         Sorted list of entry-volume ``.rar`` paths (deterministic order).
     """
-    return sorted(
-        f
-        for f in category_dir.rglob("*.rar")
-        if f.is_file() and not is_sample_path(_medium_of(f, category_dir, holds_media), f) and _is_first_volume(f.name)
+    found: list[Path] = []
+    for f in category_dir.rglob("*.rar"):
+        if not f.is_file() or not _is_first_volume(f.name):
+            continue
+        medium = _medium_of(f, category_dir, holds_media)
+        if not is_sample_path(medium, f) or _holds_nothing_else(medium, f):
+            found.append(f)
+    return sorted(found)
+
+
+def _holds_nothing_else(medium: Path, archive: Path) -> bool:
+    """Say whether an archive named as a sample is all its medium holds: it is then the release itself.
+
+    BESIDE A VIDEO OR ANOTHER ARCHIVE it is the sample its name says, and stays packed; so does one in a ``Sample/``
+    folder.
+
+    Args:
+        medium: The medium's folder.
+        archive: The archive's first volume.
+
+    Returns:
+        True when no video, and no archive but its own volumes, is anywhere in the folder; False when the folder
+        cannot be read whole.
+    """
+    if any(part.casefold() in SAMPLE_DIR_NAMES for part in archive.relative_to(medium).parts[:-1]):
+        return False
+    base = _archive_set_base(archive.name)
+    others: list[Path] = []
+
+    def _unread(error: OSError) -> None:
+        raise error
+
+    try:
+        for folder, _folders, names in os.walk(medium, onerror=_unread):
+            others += [Path(folder) / name for name in names]
+    except OSError:
+        return False
+    return not any(
+        other.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
+        or (
+            is_archive_filename(other.name)
+            and not (other.parent == archive.parent and _archive_set_base(other.name) == base)
+        )
+        for other in others
     )
 
 

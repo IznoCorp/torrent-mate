@@ -35,7 +35,9 @@ is tunnelled only once it is still: the same size and the same newest modificati
 settle (the torrents' own), measured in time from the tick that first read that footprint, however
 many ticks read it meanwhile (a sweep asked right after a watcher tick is no second proof), so a copy
 still coming in from outside the engine (Finder, SMB, rsync) or stalled for an instant is not taken
-half-written.
+half-written. What a filing left there is still at once: the engine wrote it, and nothing in it changed
+since that filing passed. The supervisor asks a tick of the folders alone when a tunnel's worker ends, so
+the journey of what a partly placed pack left opens right behind the pack's.
 
 A folder a reclassification moved a medium into is no release either, while its record stands: a
 tunnel there could not pass its scrape, and would refuse the restore that puts the folder back.
@@ -72,6 +74,8 @@ from personalscraper.app.tunnels.folder_mark import bears, interrupted_marks
 from personalscraper.app.tunnels.model import (
     ClosureReason,
     Reclassification,
+    Rung,
+    RungState,
     Tunnel,
     TunnelId,
     TunnelKind,
@@ -109,6 +113,7 @@ __all__ = [
     "TunnelLookup",
     "footprint",
     "settle_of",
+    "untouched_since",
 ]
 
 log = get_logger("app.tunnels.arrivals")
@@ -300,6 +305,25 @@ def footprint(path: str) -> Footprint:
     return size, newest
 
 
+def untouched_since(path: str, instant: int) -> bool:
+    """Whether nothing in a staged folder was written, moved or renamed after an instant.
+
+    The change time is read, never the modification's: a copy made from outside keeps the latter as it was.
+
+    Args:
+        path: The folder.
+        instant: Epoch seconds.
+
+    Returns:
+        Whether it is; False when any part of it cannot be read.
+    """
+    root = Path(path)
+    try:
+        return all(int(entry.lstat().st_ctime) <= instant for entry in (root, *root.rglob("*")))
+    except OSError:
+        return False
+
+
 def _gone(folder: Path) -> bool:
     """Whether a folder is positively gone: missing from a directory that is still there.
 
@@ -367,6 +391,25 @@ def _free(tunnel: Tunnel | None, torrent: TorrentItem) -> bool:
         return False
 
 
+def _dispatched_at(tunnel: Tunnel) -> int | None:
+    """When a tunnel's filing passed.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        When it left its dispatch done; ``None`` while it did not.
+    """
+    return max(
+        (
+            stay.left_at
+            for stay in tunnel.rungs
+            if stay.rung is Rung.DISPATCH and stay.state is RungState.DONE and stay.left_at is not None
+        ),
+        default=None,
+    )
+
+
 def settle_of(config: Config) -> int:
     """How long a completed release stays still before its tunnel starts.
 
@@ -407,6 +450,7 @@ class ArrivalWatch:
         quiet: Callable[[], bool],
         new_id: Callable[[], TunnelId] = _new_tunnel_id,
         footprint_of: Callable[[str], Footprint] = footprint,
+        untouched: Callable[[str, int], bool] = untouched_since,
         links: GrabLinks | None = None,
     ) -> None:
         """Hold what a tick reads; nothing is read until the first.
@@ -426,6 +470,7 @@ class ArrivalWatch:
                 no pipeline-lane writer, no scrape resolve); the folders are read only then.
             new_id: Makes a tunnel's id.
             footprint_of: Reads a staged folder's footprint, compared from one tick to the next.
+            untouched: Says whether nothing in a staged folder changed since an instant.
             links: Which acquisition grabbed a torrent; ``None`` knows none, every torrent a direct add.
         """
         self._tunnels = tunnels
@@ -440,6 +485,7 @@ class ArrivalWatch:
         self._quiet = quiet
         self._new_id = new_id
         self._footprint_of = footprint_of
+        self._untouched = untouched
         self._links: GrabLinks = links if links is not None else _NoLinks()
         # By mediaId, the footprint each folder in no tunnel had at the last tick it was read, and the
         # epoch of the tick that first read that footprint unchanged.
@@ -561,7 +607,7 @@ class ArrivalWatch:
             arrived.append(torrent)
         return arrived
 
-    def _holders(self) -> tuple[set[str], dict[str, Tunnel], list[Tunnel], list[Tunnel]]:
+    def _holders(self) -> tuple[set[str], dict[str, Tunnel], list[Tunnel], list[Tunnel], dict[str, int]]:
         """The tunnels that carry a folder: the open ones not yet filed, and a folder's latest that ended holding it.
 
         A tunnel open on its Plex check has filed its medium: its folder left the staging, so a folder
@@ -570,8 +616,9 @@ class ArrivalWatch:
         Returns:
             The ``mediaId`` an open tunnel carries; and, by ``mediaId``, the latest tunnel of each
             folder it still holds, closed ``superseded`` or left as it is by a person (not seen gone since);
-            every tunnel a person left on its folder, the latest there or not; and the open ones whose last step
-            was cut short, which may have renamed their folder.
+            every tunnel a person left on its folder, the latest there or not; the open ones whose last step
+            was cut short, which may have renamed their folder; and, by ``mediaId`` of the folder they were
+            filed from, when the last filing from it passed.
         """
         tunnels = self._tunnels.listed()
         open_on = {
@@ -581,7 +628,12 @@ class ArrivalWatch:
         }
         left = [one for one in tunnels if one.holds_set_aside]
         cut_short = [one for one in tunnels if one.folder_mark is not None and one.carries_staged_folder]
-        return open_on, ended_holds(tunnels, self._staging_root), left, cut_short
+        filed_at: dict[str, int] = {}
+        for tunnel in tunnels:
+            if tunnel.staging_path is not None and (passed := _dispatched_at(tunnel)) is not None:
+                media_id = staging_media_id(tunnel.staging_path, self._staging_root)
+                filed_at[media_id] = max(passed, filed_at.get(media_id, passed))
+        return open_on, ended_holds(tunnels, self._staging_root), left, cut_short, filed_at
 
     def _release_gone(self, held: dict[str, Tunnel], left: list[Tunnel], listed: set[str], now: float) -> None:
         """Record each held folder now gone from the staging: its tunnel holds that name no longer.
@@ -629,7 +681,8 @@ class ArrivalWatch:
         before the tunnels and the quiet after them: a folder a worker moved while they were read is
         then either on its tunnel's row, or the worker still runs. A folder is still when its
         footprint has not changed for the settle, timed from the tick that first read it: the first
-        tick that sees it only notes it, and a changed footprint starts over.
+        tick that sees it only notes it, and a changed footprint starts over. What a filing left, unchanged
+        since, is still at the first tick.
 
         Args:
             now: The tick's epoch.
@@ -638,7 +691,7 @@ class ArrivalWatch:
             Them; none while a worker, a pipeline-lane writer or a resolve may be moving a folder.
         """
         folders = self._folders.staged_folders()
-        open_on, held, left, cut_short = self._holders()
+        open_on, held, left, cut_short, filed_at = self._holders()
         if not self._quiet():
             return []
         # A step cut short may have renamed the folder others were left on: it is not known to be gone.
@@ -658,6 +711,9 @@ class ArrivalWatch:
                 continue
             if any(bears(Path(self._staging_root) / folder.path, mark) for mark in marks):
                 continue  # the medium of a journey cut short, under the name its step gave it: not a new one
+            if media_id in filed_at and self._untouched(folder.path, filed_at[media_id]):
+                still.append(folder)
+                continue
             current = self._footprint_of(folder.path)
             last = self._footprints.get(media_id)
             if last is None or last[0] != current:

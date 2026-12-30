@@ -36,6 +36,7 @@ function mediumOf(request: MockRequest): DecidedMedium | ReturnType<typeof refus
   if (row === undefined) return refused(404, "the library holds no folder of it", "media.not_found");
   return {
     folder: `${DISK}/${row.category}/${row.title}${row.year ? ` (${row.year})` : ""}`,
+    current: [{ provider: ref.provider, id: Number(ref.providerId) }],
     kind: words(request, "kind") === "show" ? "show" : "movie", title: row.title, year: row.year, candidates: [],
   };
 }
@@ -65,7 +66,7 @@ export function identityRoutes(): MockRoute[] {
       if (!("folder" in medium)) return medium;
       return {
         kind: medium.kind, title: medium.title, year: medium.year ?? null, seen: medium.folder, candidates: medium.candidates,
-        providersAnswered: true, folders: [{ path: medium.folder, disk: "disk1", files: filesOf(medium), standing: null }],
+        providersAnswered: true, current: medium.current ?? [], folders: [{ path: medium.folder, disk: "disk1", files: filesOf(medium), standing: null }],
       };
     }),
     route("correctFolderIdentity", POST, "/library/identity", (request) => {
