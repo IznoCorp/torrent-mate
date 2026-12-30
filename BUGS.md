@@ -25,12 +25,7 @@ Nothing known.
 
 What is done, read or attached less than the person was given to expect, however rare.
 
-- A subtitle of a film or a show filed before its release's folders were read stays in its `Subs/` folder in the library,
-  or beside its video without its language: only the staging is read (`scraper/_loose_subtitles.py`). Moving a filed file
-  asks the index and Plex to follow.
-- Plex drops the SDH mark of a subtitle when the film's title has an accent; the subtitle and its language are read. The
-  name the application gives is right. Plex keeps the video's name composed and the library's disks list every name
-  decomposed (`docs/reference/plex-api.md`, « A name with an accent »): that this is the cause here too is not proved.
+Nothing known.
 
 ## 5. Late or cosmetic — fixed in groups by module, after the journeys
 
@@ -39,9 +34,6 @@ Nothing is lost by it: it comes late, or shows nowhere.
 - The card of what a partly placed pack left in the staging comes about a minute late: the filing ends the pack's
   journey, and the files left get a new one from the arrivals watch, once their folder has been still for the settling
   time. Seen on dev, 2026-12-28.
-- A release that names its show before a special's number (`Show.S00E03…`) is given the provider's title of that
-  number, which may be another special's: its words, in the release's language, tell nothing for sure. At the
-  filing it then replaces the special of that title in the library, as the same one.
 - A binary frame sent on `/api/v1/events` would end the socket with a `KeyError` logged as a server error: the route
   reads text frames alone. The interface sends none. Read in the code, not reproduced.
 - A sheet left open is not redrawn when the retry of what a filed medium misses fails, or puts an image in place: only a
@@ -49,6 +41,9 @@ Nothing is lost by it: it comes late, or shows nowhere.
   event sent by the retry after each try, with the medium's id and the kind, its line in `http_v1/event_rights.py` and one
   rule in `features/media/live.ts`.
 
+- A staged special scraped before its release's name was kept in its sheet still replaces the special of that title in
+  place, as it always did: nothing says what it was released as. A new scrape does not find the name again; only those
+  waiting in the staging at the update are concerned (2026-12-30).
 - A film a provider lists twice with another first day and another text is shown twice in the title search (« Les
   Misérables », 1992): nothing says for sure that the two are one (2026-12-30).
 - A fake of 450 to 600 MB of a film of an hour and a half in 1080p whose name states no codec passes when it is alone:

@@ -107,6 +107,14 @@ language are numbered. Two outcomes are said, as reasons of the scrape:
 - `step.scrape.subtitle_left`: whose it is cannot be told, or it is another cut's or another year's. It stays where it is.
 - `step.scrape.subtitle_language_unknown`: beside its video, without a language (images, or too short a text).
 
+**Those already filed** are read by `library-name-subtitles` (`maintenance/subtitle_names.py`), with the same rules: it
+proposes the names, and gives them when a person runs it for real. It is never run by itself: a torrent may seed from the
+library's own files, and one renamed no longer seeds. A subtitle a torrent still owed its seeding seeds from keeps its
+name, and so does one whose seeding cannot be read; nothing is renamed over a file, and no video is touched. The index and
+Plex are told of each folder, and the outcome names a medium Plex could not be told of. A film's folder of two videos, and
+a release's name of another year beside the video, are left as they are. The outcome says each subtitle left (its video is
+not known, its language could not be read) and each folder that could not be listed, whose medium is not counted as read.
+
 A featurette's and a sample's are not the medium's, and one beside a video the scrape did not place, under its name, waits
 with it.
 Before the scrape, the cleaning extracts the archives of a `Subs/` folder, and the archive of images one often holds.

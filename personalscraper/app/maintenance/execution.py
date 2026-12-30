@@ -209,6 +209,7 @@ _DRY_RUN_STYLE: dict[str, str] = {
     "library-remove-phantom-rows": "apply",
     "library-idless": "apply",
     "library-keep-best-copy": "apply",
+    "library-name-subtitles": "apply",
 }
 
 

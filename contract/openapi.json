@@ -20807,6 +20807,7 @@
           "step.dispatch.moved",
           "step.dispatch.merged",
           "step.dispatch.special_kept",
+          "step.dispatch.special_not_renamed",
           "step.dispatch.replaced",
           "step.dispatch.no_category",
           "step.dispatch.illegal_names",
