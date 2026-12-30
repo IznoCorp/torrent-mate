@@ -29,7 +29,7 @@ from personalscraper.http_v1.models.media import ProviderIdValue
 from personalscraper.http_v1.models.ratio_measures import RatioCostModel
 
 #: Bytes in the binary gigabyte (2**30, the interface's « Gio ») a release's size is told in: the unit of every
-#: other size the interface tells, the size ceiling of a search among them (``cost_limits.binary_gigabytes``).
+#: other size the interface tells, save a size ceiling, told as it was set (``acquire/cost_limits.py``).
 _BYTES_PER_GIGABYTE = 2**30
 
 #: The contract's nullable ``ProviderIds``: a map of ids, each an integer or a string, or ``null``.

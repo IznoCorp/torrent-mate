@@ -2329,14 +2329,14 @@
           "besideSeveral_other": "La version déjà en place, et à côté : {{count}} releases écartées, pour plusieurs raisons"
         },
         "over_size": {
-          "aboveCeiling_one": "{{count}} release au-dessus de la taille maximale ({{size}} Gio)",
-          "aboveCeiling_other": "{{count}} releases au-dessus de la taille maximale ({{size}} Gio)",
-          "episode_one": "{{count}} release au-dessus de la taille maximale d'un épisode ({{size}} Gio)",
-          "episode_other": "{{count}} releases au-dessus de la taille maximale d'un épisode ({{size}} Gio)",
-          "movie_one": "{{count}} release au-dessus de la taille maximale d'un film ({{size}} Gio)",
-          "movie_other": "{{count}} releases au-dessus de la taille maximale d'un film ({{size}} Gio)",
-          "season_one": "{{count}} release au-dessus de la taille maximale d'une saison ({{size}} Gio)",
-          "season_other": "{{count}} releases au-dessus de la taille maximale d'une saison ({{size}} Gio)"
+          "aboveCeiling_one": "{{count}} release au-dessus de la taille maximale ({{size}} Go)",
+          "aboveCeiling_other": "{{count}} releases au-dessus de la taille maximale ({{size}} Go)",
+          "episode_one": "{{count}} release au-dessus de la taille maximale d'un épisode ({{size}} Go)",
+          "episode_other": "{{count}} releases au-dessus de la taille maximale d'un épisode ({{size}} Go)",
+          "movie_one": "{{count}} release au-dessus de la taille maximale d'un film ({{size}} Go)",
+          "movie_other": "{{count}} releases au-dessus de la taille maximale d'un film ({{size}} Go)",
+          "season_one": "{{count}} release au-dessus de la taille maximale d'une saison ({{size}} Go)",
+          "season_other": "{{count}} releases au-dessus de la taille maximale d'une saison ({{size}} Go)"
         },
         "not_freeleech": {
           "onTrackers_one": "{{count}} release hors freeleech sur {{trackers}}",
@@ -3984,7 +3984,7 @@
       },
       "foundNothing": "rien trouvé",
       "foundOthers": "rien qui corresponde",
-      "overSize": "au-dessus de {{size}} Gio",
+      "overSize": "au-dessus de {{size}} Go",
       "notFreeleech": "hors freeleech",
       "notReleased": "pas encore sorti",
       "allFiltered": "hors profil",

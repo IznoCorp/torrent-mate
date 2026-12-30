@@ -32,27 +32,9 @@ if TYPE_CHECKING:
     from personalscraper.api.tracker._base import TrackerResult
     from personalscraper.conf.models.acquire import AcquireConfig
 
-#: The bytes of one decimal gigabyte, the unit the ceiling is typed and stored in. It stays decimal: the overlays
-#: hold ceilings typed under that unit, and reading them in binary gigabytes would raise every one of them by
-#: 7.4 % with no word to the person who set it. The interface tells sizes in binary gigabytes (« Gio »), so the
-#: ceiling is converted where it is told (:func:`binary_gigabytes`), never where it is compared.
+#: The bytes of one decimal gigabyte, the unit a ceiling is typed, stored, compared and TOLD in: the person who set
+#: 15 GB reads 15 GB in a refusal. The interface tells a release's own size in binary gigabytes (« Gio »).
 BYTES_PER_GIGABYTE: Final = 1_000_000_000
-
-#: The bytes of one binary gigabyte (2**30, the interface's « Gio »): the unit every size is told in.
-BYTES_PER_BINARY_GIGABYTE: Final = 2**30
-
-
-def binary_gigabytes(decimal_gigabytes: float) -> float:
-    """Tell a ceiling in the unit of the sizes the interface shows.
-
-    Args:
-        decimal_gigabytes: The ceiling as the overlay holds it, in decimal gigabytes.
-
-    Returns:
-        The same size in binary gigabytes, rounded to the hundredth as a release's size is.
-    """
-    return round(decimal_gigabytes * BYTES_PER_GIGABYTE / BYTES_PER_BINARY_GIGABYTE, 2)
-
 
 #: The episodes a name spells one by one or as a range, each with its own ``E``: ``S01E05E06``, ``S01E05-E06``.
 _EPISODES_SPELLED: Final = re.compile(r"(?<![0-9])s\d{1,3}(e\d{1,4}(?:[-._ ]{0,3}e\d{1,4})+)(?![0-9])", re.IGNORECASE)
@@ -204,13 +186,11 @@ def cost_limits_of(acquire: AcquireConfig) -> CostLimits:
 
 
 __all__ = [
-    "BYTES_PER_BINARY_GIGABYTE",
     "BYTES_PER_GIGABYTE",
     "NO_ASK_LIMITS",
     "NO_COST_LIMITS",
     "AskLimits",
     "CostLimits",
-    "binary_gigabytes",
     "cost_limits_of",
     "episodes_named",
 ]

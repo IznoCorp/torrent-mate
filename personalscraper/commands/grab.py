@@ -191,7 +191,9 @@ def _refused_line(screened: Screened, cost_limits: AskLimits) -> str | None:
     if not screened.refusals:
         return None
     details = {
-        RefusalCause.OVER_SIZE: f"{cost_limits.max_size_gb:g} GB" if cost_limits.max_size_gb is not None else "",
+        RefusalCause.OVER_SIZE: ""
+        if cost_limits.max_size_gb is None
+        else t("cli_acquisition.grab.ceiling", size=f"{cost_limits.max_size_gb:g}"),
         RefusalCause.NOT_FREELEECH: ", ".join(sorted(screened.not_freeleech_on)),
     }
     parts: list[str] = []

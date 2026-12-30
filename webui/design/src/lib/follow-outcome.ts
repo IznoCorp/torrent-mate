@@ -6,6 +6,7 @@
 // what the profile or the general setting accepts.
 import type { TFunction } from "i18next";
 import type { components } from "../contract/types";
+import { written } from "./byte-size";
 import { dayOf, isToday, momentOf, timeOfDay } from "./clock";
 
 type Follow = components["schemas"]["Follow"];
@@ -90,6 +91,10 @@ const KNOWN_CAUSES: ReadonlySet<string> =
 const countOf = (refusals: SearchRefusals, cause: string): number =>
   refusals.causes.find((one) => one.cause === cause)?.count ?? 0;
 
+/** A size ceiling as it was set, spelled as the interface's language does. */
+const ceilingFigure = (ceiling: number): string =>
+  written(ceiling, String(ceiling).split(".")[1]?.length ?? 0);
+
 /** What a request asks: each has its own size ceiling. */
 type AskedKind = NonNullable<SearchRefusals["maxReleaseSizeFor"]>;
 
@@ -119,9 +124,9 @@ function askedKind(refusals: SearchRefusals): AskedKind | null {
  */
 function costSentence(refusals: SearchRefusals, cause: string, count: number, t: TFunction): string | null {
   if (cause === OVER_SIZE_CAUSE) {
-    const ceiling = refusals.maxReleaseSizeGigabytes;
+    const ceiling = refusals.maxReleaseSizeDecimalGigabytes;
     if (ceiling === undefined) return null;
-    const said = { count, size: String(ceiling).replace(".", ",") };
+    const said = { count, size: ceilingFigure(ceiling) };
     const kind = askedKind(refusals);
     return t(kind === null ? "screens.acquisition.refused.over_size.aboveCeiling" : `screens.acquisition.refused.over_size.${kind}`, said);
   }
@@ -300,7 +305,7 @@ type Reason = {
  * The reason that matters of a search that took nothing: THE ONE CHOICE its short word, its sentence and its door follow.
  *
  * Each picked by itself, a card said « pas meilleure que la version en place » beside « hors profil et au-dessus de
- * 0,18 Gio » (dev, 2026-12-30).
+ * 0,18 Go » (dev, 2026-12-30).
  *
  * A better release the title's profile set aside speaks first: « none better » beside it is false, and hides the way
  * out. Then a release that passed every demand and is no better than the copy in place: that is why nothing was taken,
@@ -386,8 +391,8 @@ export function nothingToTakeWord(
 
 /** The word of a cost limit; null without one, or where the ceiling it names is not served. */
 function limitWord(cause: string | null, refusals: SearchRefusals | null | undefined, t: TFunction): string | null {
-  if (cause === OVER_SIZE_CAUSE && refusals?.maxReleaseSizeGigabytes !== undefined)
-    return t("surfaces.ladder.overSize", { size: String(refusals.maxReleaseSizeGigabytes).replace(".", ",") });
+  if (cause === OVER_SIZE_CAUSE && refusals?.maxReleaseSizeDecimalGigabytes !== undefined)
+    return t("surfaces.ladder.overSize", { size: ceilingFigure(refusals.maxReleaseSizeDecimalGigabytes) });
   return cause === NOT_FREELEECH_CAUSE ? t("surfaces.ladder.notFreeleech") : null;
 }
 

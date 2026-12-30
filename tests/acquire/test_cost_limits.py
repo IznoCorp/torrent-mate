@@ -26,7 +26,6 @@ from personalscraper.acquire.cost_limits import (
     NO_COST_LIMITS,
     AskLimits,
     CostLimits,
-    binary_gigabytes,
     cost_limits_of,
 )
 from personalscraper.acquire.desired import QualityProfile, Resolution, SourceCriteria, source_criteria_to_json
@@ -127,12 +126,6 @@ def test_a_ceiling_typed_in_the_overlay_keeps_the_bytes_it_always_meant() -> Non
     assert BYTES_PER_GIGABYTE == 1_000_000_000
     assert _cause(_release(size_gb=15.5), limits) is RefusalCause.OVER_SIZE
     assert _cause(_release(size_gb=15.0), limits) is None
-
-
-def test_the_ceiling_is_told_in_the_unit_of_the_sizes_shown() -> None:
-    """The interface tells sizes in binary gigabytes: 15 GB is said 13.97, 1.5 GB is said 1.4."""
-    assert binary_gigabytes(15) == 13.97
-    assert binary_gigabytes(1.5) == 1.4
 
 
 def test_a_release_whose_size_the_tracker_does_not_state_is_refused_under_a_ceiling() -> None:

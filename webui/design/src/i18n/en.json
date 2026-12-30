@@ -2329,14 +2329,14 @@
           "besideSeveral_other": "The version already in place, and beside it: {{count}} releases set aside, for several reasons"
         },
         "over_size": {
-          "aboveCeiling_one": "{{count}} release above the maximum size ({{size}} GiB)",
-          "aboveCeiling_other": "{{count}} releases above the maximum size ({{size}} GiB)",
-          "episode_one": "{{count}} release above the maximum size of an episode ({{size}} GiB)",
-          "episode_other": "{{count}} releases above the maximum size of an episode ({{size}} GiB)",
-          "movie_one": "{{count}} release above the maximum size of a film ({{size}} GiB)",
-          "movie_other": "{{count}} releases above the maximum size of a film ({{size}} GiB)",
-          "season_one": "{{count}} release above the maximum size of a season ({{size}} GiB)",
-          "season_other": "{{count}} releases above the maximum size of a season ({{size}} GiB)"
+          "aboveCeiling_one": "{{count}} release above the maximum size ({{size}} GB)",
+          "aboveCeiling_other": "{{count}} releases above the maximum size ({{size}} GB)",
+          "episode_one": "{{count}} release above the maximum size of an episode ({{size}} GB)",
+          "episode_other": "{{count}} releases above the maximum size of an episode ({{size}} GB)",
+          "movie_one": "{{count}} release above the maximum size of a film ({{size}} GB)",
+          "movie_other": "{{count}} releases above the maximum size of a film ({{size}} GB)",
+          "season_one": "{{count}} release above the maximum size of a season ({{size}} GB)",
+          "season_other": "{{count}} releases above the maximum size of a season ({{size}} GB)"
         },
         "not_freeleech": {
           "onTrackers_one": "{{count}} release not freeleech on {{trackers}}",
@@ -3984,7 +3984,7 @@
       },
       "foundNothing": "nothing found",
       "foundOthers": "nothing matching",
-      "overSize": "above {{size}} GiB",
+      "overSize": "above {{size}} GB",
       "notFreeleech": "not freeleech",
       "notReleased": "not released yet",
       "allFiltered": "off profile",

@@ -4730,8 +4730,8 @@ export interface components {
             causes: components["schemas"]["RefusalCount"][];
             /** @description the audio the search accepted: VF (French audio), VOSTFR (French subtitles), VO (original version) */
             acceptedAudio: ("VF" | "VOSTFR" | "VO")[];
-            /** @description the size ceiling the search ran under, in binary gigabytes (2^30 bytes, the interface's « Gio »): what the `over_size` sentence names; left out when no release was refused for its size */
-            maxReleaseSizeGigabytes?: number;
+            /** @description the size ceiling the search ran under, as the person who set it typed it, in DECIMAL gigabytes (10^9 bytes, « Go »), where a release's own size is served in binary ones: what the `over_size` sentence names; left out when no release was refused for its size */
+            maxReleaseSizeDecimalGigabytes?: number;
             /**
              * @description what that ceiling is the ceiling of: an episode, a film and a season each have their own; left out with it, and for a search of before the three ceilings
              * @enum {string}
