@@ -147,6 +147,20 @@ in the log says which folders ran and why, or `whole suite: <path>`.
 of a branch; `durations --out scripts/test-durations.json junit-*.xml` rewrites the table from a whole
 run's junit artefacts.
 
+## On this machine: the tests of a diff
+
+`python3 scripts/choose-tests.py near [--base origin/develop] [--run]` lists the few tests truly related to this checkout's
+diff, uncommitted files included: the tests it changes, the test files importing a changed module (past 6 importers, only
+the ones named after it), and a changed script's namesake test. `--run` runs them, through `scripts/heavy.sh` as soon as
+there is more than one short file. It is no gate: what it leaves out, CI runs.
+
+`python3 scripts/check-no-french.py --base origin/develop` reads only what changed since the fork (the whole package for
+the backend's counts, when a module changed; everything, when the guard itself changed). CI runs it whole.
+
+The shards are balanced on `scripts/test-durations.json`. When more than a tenth of the test files have no time in it,
+the `test-plan` job warns: rewrite it from a whole run (`gh run download <run> -p 'junit-*'`, then
+`python3 scripts/choose-tests.py durations --out scripts/test-durations.json junit-*/junit.xml`).
+
 ## The screen lane's list
 
 `.github/screen-lane.txt` lists, one glob per line, every file of `webui/design/src` (tests, mocks
