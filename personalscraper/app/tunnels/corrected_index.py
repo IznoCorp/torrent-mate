@@ -30,6 +30,7 @@ from personalscraper.app.tunnels import filed_index
 from personalscraper.core.sqlite import apply_pragmas, is_mounted, refuse_newer_schema
 from personalscraper.core.sqlite.errors import SqliteLockError
 from personalscraper.indexer.destructive_journal import OP_MOVE, record_destruction
+from personalscraper.indexer.events import LibraryEpisodesCorrected
 from personalscraper.indexer.migrations import MIGRATIONS_DIR
 from personalscraper.io_utils import atomic_write_json
 from personalscraper.logger import get_logger
@@ -327,6 +328,8 @@ def _tell(
     if not staged:
         return replace(owed, failed=owed.failed + 1)
     _say_renamed(config, folder, scraped)
+    # NOW, not once its files are read: that takes minutes, and says nothing when none was left to read.
+    event_bus.emit(LibraryEpisodesCorrected(source="app.tunnels.corrected_index", files=1))
     read_filed_files(config, {disk.id: {scraped}}, event_bus=event_bus)
     return None
 
@@ -401,7 +404,7 @@ class OwedIndex:
         if now >= self._look_at:
             self._look_at = now + _LOOK_S
             try:
-                _settle_gone(self._config)
+                _settle_gone(self._config, self._event_bus)
             except (SqliteLockError, sqlite3.OperationalError):
                 self._look_at = now  # a scan holds the index: the next cycle looks again
             except Exception:
@@ -423,7 +426,7 @@ class OwedIndex:
         if not waiting:
             return
         try:
-            self._looked |= _retire_moved(self._config, waiting)
+            self._looked |= _retire_moved(self._config, waiting, self._event_bus)
         except (SqliteLockError, sqlite3.OperationalError):
             log.debug("tunnel.correction_index_sweep_waits")  # a scan holds the index: the next cycle looks again
         except Exception:
@@ -446,7 +449,7 @@ def _disk_rows(conn: sqlite3.Connection) -> list[DiskRow]:
     return [DiskRow(**dict(zip(columns, row, strict=True))) for row in conn.execute(_DISKS_SQL)]
 
 
-def _settle_gone(config: Config) -> None:
+def _settle_gone(config: Config, event_bus: EventBus) -> None:
     """Take out of the index the folders gone that hold no live file, then apply the changes that waited.
 
     A deletion or a correction leaves a folder's row, which only a full scan took out: ``library-doctor`` counted it
@@ -454,12 +457,13 @@ def _settle_gone(config: Config) -> None:
 
     Args:
         config: The configuration.
+        event_bus: Where the pages that show the library are told to read it again.
 
     Raises:
         SqliteLockError: A scan holds the index.
         sqlite3.Error: The index cannot be read or written.
     """
-    from personalscraper.dispatch.post_maintenance import drain_outbox  # noqa: PLC0415 — the engine loads here
+    from personalscraper.dispatch.post_maintenance import drain_and_tell  # noqa: PLC0415 — the engine loads here
     from personalscraper.indexer import merkle  # noqa: PLC0415 — idem
     from personalscraper.indexer.db import indexer_lock  # noqa: PLC0415 — idem
     from personalscraper.indexer.ghost_items import configured_disks, retire_ghost_items  # noqa: PLC0415 — idem
@@ -477,15 +481,16 @@ def _settle_gone(config: Config) -> None:
                 continue
             if not retire_ghost_items(conn, disk, merkle.verify_disk_mounted(disk), dry_run=True).capped:
                 settle_gone_folders(conn, disk)
-    drain_outbox(config)
+    drain_and_tell(config, event_bus)
 
 
-def _retire_moved(config: Config, labels: list[str]) -> set[str]:
+def _retire_moved(config: Config, labels: list[str], event_bus: EventBus) -> set[str]:
     """Retire the media whose folder became another's, on some disks.
 
     Args:
         config: The configuration.
         labels: The disks.
+        event_bus: Where the pages that show the library are told to read it again.
 
     Returns:
         Those that were judged: one that is away is not.
@@ -503,12 +508,17 @@ def _retire_moved(config: Config, labels: list[str]) -> set[str]:
     if not db_path.exists():
         return set(labels)
     judged: set[str] = set()
+    retired = 0
     with indexer_lock(db_path, timeout=0), closing(sqlite3.connect(str(db_path), isolation_level=None)) as conn:
         refuse_newer_schema(conn, MIGRATIONS_DIR)
         apply_pragmas(conn)
         rows = _disk_rows(conn)
         known = [disk for disk in configured_disks(rows, config) if disk.label in labels]
         for disk in known:
-            if retire_moved_items(conn, disk, merkle.verify_disk_mounted(disk)) is not None:
+            moved = retire_moved_items(conn, disk, merkle.verify_disk_mounted(disk))
+            if moved is not None:
                 judged.add(disk.label)
+                retired += moved
+    if retired:
+        event_bus.emit(LibraryEpisodesCorrected(source="app.tunnels.corrected_index", files=retired))
     return judged | (set(labels) - {disk.label for disk in known})

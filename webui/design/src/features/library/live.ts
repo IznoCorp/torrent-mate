@@ -2,7 +2,7 @@
 //
 // The map is domain knowledge and lives with the domain (invariant 10,
 // D-L10-1). `app/live-updates.ts` names this feature and nothing more.
-import type { LiveRule } from "../../lib/live-rule";
+import { LIBRARY_EVERY_MS, type LiveRule } from "../../lib/live-rule";
 
 /** The listing. Its query, category, sort and reversal follow in the key. */
 const ITEMS_KEY = ["/api/v1/library/items"];
@@ -21,18 +21,13 @@ const SAME_ID_KEY = ["/api/v1/library/duplicates"];
 /** What a server event refreshes on the library. */
 export const libraryLiveRules: readonly LiveRule[] = [
   {
-    types: ["ItemDispatched", "LibraryScanCompleted"],
+    types: ["LibraryScanCompleted", "LibraryEpisodesCorrected", "BackfillCompleted"],
     keys: [ITEMS_KEY, INDEX_KEY, CATEGORIES_KEY, INCOMPLETE_KEY, MEMBERSHIP_KEY, SAME_ID_KEY],
+    everyMs: LIBRARY_EVERY_MS,
     because:
-      "a dispatched item and a finished scan both change WHAT IS OWNED, which "
-      + "is the one thing all these reads are about: the listing gains a row, a "
-      + "category's count moves, and a season that was missing may not be any "
-      + "more. ⚠ THE ORDER MATTERS AND THE SENTENCE USED TO HIDE IT: "
-      + "`ItemDispatched` is emitted per item, and the post-dispatch scan that "
-      + "puts the row into the index runs afterwards — so `LibraryScanCompleted` "
-      + "is the event that carries the change today, and the first is kept "
-      + "because it is where the change belongs once the read is served from "
-      + "what the dispatcher writes (D7)",
+      "the index holds something new: a scan ended, a medium was filed, corrected into another, given its images, "
+      + "its catalogue or its ids. `ItemDispatched` is not here: it comes before the index is told, and a page that reads it "
+      + "then draws the former state",
   },
   {
     types: ["LibraryItemsDeleted"],
@@ -42,9 +37,13 @@ export const libraryLiveRules: readonly LiveRule[] = [
       + "owned, with no scan to say so",
   },
   {
-    types: ["LibraryEpisodesCorrected"],
-    keys: [INCOMPLETE_KEY],
-    because: "a file renamed as another episode fills a hole of a season, or opens one",
+    types: ["RunSettled"],
+    keys: [ITEMS_KEY, INDEX_KEY, CATEGORIES_KEY, INCOMPLETE_KEY, MEMBERSHIP_KEY, SAME_ID_KEY],
+    when: (data) => data.kind === "rescrape" || data.kind === "maintenance",
+    sample: { kind: "rescrape" },
+    because:
+      "a rescrape rewrites a title, its poster and its text; a maintenance command merges, retires or cleans rows. "
+      + "Neither says anything else, and the index holds what each wrote once it ends",
   },
   {
     types: ["FilmAcquired"],

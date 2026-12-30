@@ -28,6 +28,7 @@ from uuid import uuid4
 from personalscraper.core.listed_absent import listed_absent
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.core.sqlite.errors import SqliteLockError
+from personalscraper.indexer.events import LibraryEpisodesCorrected
 from personalscraper.io_utils import atomic_write_json
 from personalscraper.logger import get_logger
 from personalscraper.run_reaper import pid_alive
@@ -209,7 +210,7 @@ def settle_filing(
         )
 
     def _catalogue() -> bool:
-        return _filled(catalogue.fill_after_dispatch(config, registry, results, dry_run=dry_run))
+        return _filled(catalogue.fill_after_dispatch(config, registry, results, dry_run=dry_run), event_bus)
 
     def _quality() -> bool:
         # Last: nothing waits on the quality of what was filed.
@@ -350,7 +351,7 @@ def _try_again(
         if registry is None:
             return True
         filed = DispatchResult(source=folder, destination=folder, disk=owed.disk, action="moved")
-        return _filled(catalogue.fill_after_dispatch(config, registry, [filed], dry_run=False))
+        return _filled(catalogue.fill_after_dispatch(config, registry, [filed], dry_run=False), event_bus)
 
     steps: dict[str, Callable[[], bool] | None] = {
         INDEX: lambda: _index_folder(config, owed.disk, folder, event_bus),
@@ -382,7 +383,6 @@ def _index_folder(config: Config, label: str, folder: Path, event_bus: EventBus)
         Exception: Whatever the refresh raised.
     """
     from personalscraper.dispatch.post_maintenance import drain_outbox, run_scoped_refresh  # noqa: PLC0415
-    from personalscraper.indexer.events import LibraryEpisodesCorrected  # noqa: PLC0415
     from personalscraper.indexer.reidentify import stage_unknown_folder  # noqa: PLC0415
 
     disk = next(one for one in config.disks if one.id == label)
@@ -425,18 +425,23 @@ def _done(part: str, step: Callable[[], bool] | None, destinations: dict[str, se
         return False
 
 
-def _filled(report: object) -> bool:
-    """Whether a catalogue fill left no show without its catalogue.
+def _filled(report: object, event_bus: EventBus) -> bool:
+    """Whether a catalogue fill left no show without its catalogue; the pages that count what misses are told of it.
 
     Args:
         report: What it answered; ``None`` when it had nothing to fill.
+        event_bus: Where the pages that show the library are told to read it again.
 
     Returns:
         ``False`` when a provider failed or shows remain.
     """
     from personalscraper.acquire.catalogue import CatalogueRefreshReport  # noqa: PLC0415 — the engine loads here
 
-    return not isinstance(report, CatalogueRefreshReport) or not (report.failed or report.remaining)
+    if not isinstance(report, CatalogueRefreshReport):
+        return True
+    if report.refreshed:
+        event_bus.emit(LibraryEpisodesCorrected(source="app.tunnels.filed_index", files=report.refreshed))
+    return not (report.failed or report.remaining)
 
 
 def _new_record(config: Config) -> Path:

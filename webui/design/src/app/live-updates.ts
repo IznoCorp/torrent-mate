@@ -89,8 +89,22 @@ export function installLiveUpdates(queryClient: QueryClient): void {
    * server, no answer ever landed, and the card stayed up to 18 s behind (dev, 2026-12-28).
    */
   const reading = new Map<string, { since: number; again: boolean }>();
-  const ask = (key: readonly unknown[]): void => {
+  // WHEN EACH KEY WAS LAST ASKED, and those whose next read waits for its time (`LiveRule.everyMs`).
+  const asked = new Map<string, number>();
+  const waiting = new Set<string>();
+  const ask = (key: readonly unknown[], everyMs = 0): void => {
     const hash = hashKey(key);
+    const early = (asked.get(hash) ?? -Infinity) + everyMs - Date.now();
+    // PAST THE WHOLE TIME, the clock went back: the key would wait for as long as it did.
+    if (early > 0 && early <= everyMs) {
+      if (waiting.has(hash)) return;
+      waiting.add(hash);
+      setTimeout(() => {
+        waiting.delete(hash);
+        ask(key);
+      }, early);
+      return;
+    }
     const under = reading.get(hash);
     if (under !== undefined && Date.now() - under.since < READ_WAIT_MS) {
       under.again = true;
@@ -98,10 +112,11 @@ export function installLiveUpdates(queryClient: QueryClient): void {
     }
     const mine = { since: Date.now(), again: false };
     reading.set(hash, mine);
+    asked.set(hash, mine.since);
     void queryClient.invalidateQueries({ queryKey: key }).catch(() => undefined).then(() => {
       if (reading.get(hash) !== mine) return;
       reading.delete(hash);
-      if (mine.again) ask(key);
+      if (mine.again) ask(key, everyMs);
     });
   };
 
@@ -111,14 +126,14 @@ export function installLiveUpdates(queryClient: QueryClient): void {
   // minutes, until the request budget ran out). A replayed event is idempotent
   // work — what it changed is already on the server — so the burst is answered
   // once, when it is over.
-  const replayed = new Map<string, readonly unknown[]>();
+  const replayed = new Map<string, { key: readonly unknown[]; everyMs?: number }>();
   let quiet: ReturnType<typeof setTimeout> | null = null;
   const settleReplay = (): void => {
     if (quiet !== null) clearTimeout(quiet);
     quiet = null;
-    const keys = [...replayed.values()];
+    const asks = [...replayed.values()];
     replayed.clear();
-    for (const key of keys) ask(key);
+    for (const { key, everyMs } of asks) ask(key, everyMs);
   };
 
   subscribeToEvents((event: RelayEvent) => {
@@ -132,8 +147,8 @@ export function installLiveUpdates(queryClient: QueryClient): void {
       if (rule.when !== undefined && !rule.when(event.data)) continue;
       claimed = true;
       for (const key of rule.keys) {
-        if (event.replay === true) replayed.set(hashKey(key), key);
-        else ask(key);
+        if (event.replay === true) replayed.set(hashKey(key), { key, everyMs: rule.everyMs });
+        else ask(key, rule.everyMs);
       }
     }
     if (event.replay === true && replayed.size > 0) {

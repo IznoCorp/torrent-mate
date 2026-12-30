@@ -6,7 +6,7 @@
 // A key one element short (`["/api/v1/media"]`) would refresh every sheet the
 // cache holds: it compiles, its types agree, and only a measurement against the
 // cache tells the difference.
-import type { LiveRule } from "../../lib/live-rule";
+import { LIBRARY_EVERY_MS, type LiveRule } from "../../lib/live-rule";
 
 /**
  * The sheets. THE PREFIX IS THE ADDRESS, and the reason first written here was
@@ -42,20 +42,21 @@ export const mediaLiveRules: readonly LiveRule[] = [
       "the retry of what a filed medium misses obtained its trailer: a sheet left open says it was still to come",
   },
   {
-    types: ["LibraryEpisodesCorrected"],
+    types: ["LibraryEpisodesCorrected", "LibraryScanCompleted", "BackfillCompleted"],
     keys: [SHEETS_KEY],
+    everyMs: LIBRARY_EVERY_MS,
     because:
-      "a file renamed as another episode moves what the sheet says is owned, and one said right changes nothing here: "
-      + "the event does not say which it was",
+      "the index holds something new of a medium: a file renamed as another episode, a folder corrected into another "
+      + "medium, one given its images or its files back. The event does not say which medium it was",
   },
   {
     types: ["RunSettled"],
     keys: [SHEETS_KEY],
     // A RE-SCRAPE IS ASKED AND ANSWERED 202, AND ENDS LATER: the verb re-reads the
     // sheet when it is accepted, before the worker has written anything. The
-    // settlement is the moment the index holds the new read; the other kinds of
-    // run (a pipeline, a job) move no sheet that a dispatch's own event does not.
-    when: (data) => data.kind === "rescrape",
+    // settlement is the moment the index holds the new read. A maintenance command
+    // moves sheets too, and says nothing else; a pipeline and a job have their own events.
+    when: (data) => data.kind === "rescrape" || data.kind === "maintenance",
     sample: { kind: "rescrape" },
     because:
       "a re-scrape ends after its request was answered, and the sheet's "
