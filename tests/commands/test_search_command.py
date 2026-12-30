@@ -107,7 +107,7 @@ def test_search_dry_run_no_pending_items(tmp_path: Path, monkeypatch) -> None:
     mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False, stream_events=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, stream_events=False, trial=False):
         yield mock_app_ctx
 
     monkeypatch.setattr("personalscraper.commands.search.per_step_boundary", _fake_boundary)
@@ -152,7 +152,7 @@ def test_search_dry_run_shows_queue(tmp_path: Path, monkeypatch) -> None:
     mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False, stream_events=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, stream_events=False, trial=False):
         yield mock_app_ctx
 
     monkeypatch.setattr("personalscraper.commands.search.per_step_boundary", _fake_boundary)
@@ -204,7 +204,7 @@ def test_search_dry_run_writes_nothing(tmp_path: Path, monkeypatch) -> None:
     mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False, stream_events=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, stream_events=False, trial=False):
         yield mock_app_ctx
 
     monkeypatch.setattr("personalscraper.commands.search.per_step_boundary", _fake_boundary)
@@ -240,7 +240,7 @@ def test_search_dry_run_no_tracker_calls(tmp_path: Path, monkeypatch) -> None:
     mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False, stream_events=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, stream_events=False, trial=False):
         yield mock_app_ctx
 
     monkeypatch.setattr("personalscraper.commands.search.per_step_boundary", _fake_boundary)
@@ -277,7 +277,7 @@ def test_search_dry_run_respects_limit(tmp_path: Path, monkeypatch) -> None:
     mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False, stream_events=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, stream_events=False, trial=False):
         yield mock_app_ctx
 
     monkeypatch.setattr("personalscraper.commands.search.per_step_boundary", _fake_boundary)
@@ -430,7 +430,7 @@ def test_search_reports_summary_counts(tmp_path: Path, monkeypatch) -> None:
     mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False, stream_events=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, stream_events=False, trial=False):
         yield mock_app_ctx
 
     monkeypatch.setattr("personalscraper.commands.search.per_step_boundary", _fake_boundary)
@@ -510,8 +510,8 @@ def test_search_forwards_limit_and_followed_id_to_service(
 # ── 5. RedisEventPublisher wiring ──────────────────────────────────────────────
 
 
-def test_search_dry_run_wires_publisher_and_closes(tmp_path: Path, monkeypatch) -> None:
-    """``build_redis_publisher`` is called and its result is closed after search --dry-run."""
+def test_search_wires_publisher_and_closes(tmp_path: Path, monkeypatch) -> None:
+    """A search tells the open interfaces what it does, then closes its publisher; a dry run tells nobody."""
     from personalscraper.acquire.context import AcquireContext
     from personalscraper.core.app_context import AppContext
     from personalscraper.core.event_bus import EventBus
@@ -535,7 +535,7 @@ def test_search_dry_run_wires_publisher_and_closes(tmp_path: Path, monkeypatch) 
     mock_publisher = MagicMock()
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False, stream_events=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, stream_events=False, trial=False):
         yield app_ctx
 
     monkeypatch.setattr("personalscraper.commands.search.per_step_boundary", _fake_boundary)
@@ -544,7 +544,9 @@ def test_search_dry_run_wires_publisher_and_closes(tmp_path: Path, monkeypatch) 
         "personalscraper.commands.search.build_redis_publisher",
         return_value=mock_publisher,
     ) as mock_build:
-        result = runner.invoke(app, ["search", "--dry-run"])
+        assert runner.invoke(app, ["search", "--dry-run"]).exit_code == 0
+        mock_build.assert_not_called()
+        result = runner.invoke(app, ["search"])
 
     assert result.exit_code == 0, f"Expected exit 0; got:\n{result.output}"
     mock_build.assert_called_once()
@@ -563,7 +565,7 @@ def test_search_no_close_when_publisher_is_none(tmp_path: Path, monkeypatch) -> 
         "personalscraper.commands.search.build_redis_publisher",
         return_value=None,
     ) as mock_build:
-        result = runner.invoke(app, ["search", "--dry-run"])
+        result = runner.invoke(app, ["search"])
 
     assert result.exit_code == 0, f"Expected exit 0; got:\n{result.output}"
     mock_build.assert_called_once()

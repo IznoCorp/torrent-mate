@@ -90,7 +90,9 @@ def test_the_suggestions_job_asks_the_listed_recommender(
     monkeypatch.setattr(suggestions, "refresh_suggestions", refresh)
 
     @contextmanager
-    def boundary(_config: object, _settings: object, *, build_torrent_client: bool = False) -> Iterator[Any]:
+    def boundary(
+        _config: object, _settings: object, *, build_torrent_client: bool = False, trial: bool = False
+    ) -> Iterator[Any]:
         registry = _full_registry(config)
         try:
             yield SimpleNamespace(provider_registry=registry, event_bus=EventBus())
@@ -137,7 +139,9 @@ def test_the_job_hands_both_sources_in_order_and_tmdb_to_read_the_cards(
     monkeypatch.setattr(suggestions, "refresh_suggestions", refresh)
 
     @contextmanager
-    def boundary(_config: object, _settings: object, *, build_torrent_client: bool = False) -> Iterator[Any]:
+    def boundary(
+        _config: object, _settings: object, *, build_torrent_client: bool = False, trial: bool = False
+    ) -> Iterator[Any]:
         registry = _full_registry(config)
         try:
             yield SimpleNamespace(provider_registry=registry, event_bus=EventBus())

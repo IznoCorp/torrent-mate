@@ -190,7 +190,7 @@ class SeasonEscalatedAfterEpisodeFailures(Event):
         media_ref: Provider-ID key of the parent series.
         season: Season number that was escalated.
         trigger_outcome: The episode verdict that armed the escalation —
-            ``'no_candidates'`` or ``'no_matching_episode'``.
+            ``'no_candidates'``, ``'no_matching_episode'`` or ``'all_filtered'``.
         starved_episode_ids: Rowids of the episode rows whose repeated concluded
             failure motivated the escalation.
     """

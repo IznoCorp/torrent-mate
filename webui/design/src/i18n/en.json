@@ -943,10 +943,12 @@
       "selectorMeta": "Each tracker with the number of its torrents in the client.",
       "obligationFilter": {
         "title": "Show the torrents by their obligation",
-        "meta": "The number of torrents and the room they take.",
+        "meta": "The number of torrents and the room they take, or give back once the obligation is fulfilled.",
         "all": "All obligations",
         "done": "Obligation fulfilled",
         "open": "Obligation not fulfilled",
+        "owedElsewhere_one": "{{count}} still owed to another tracker",
+        "owedElsewhere_other": "{{count}} still owed to another tracker",
         "empty": "No torrent in this case.",
         "emptyBody": "“All obligations” lifts the filter."
       },
@@ -1410,7 +1412,7 @@
       "former": {
         "heading_one": "{{count}} file will be set aside",
         "heading_other": "{{count}} files will be set aside",
-        "note": "They bear names the application gives itself, and nothing says whether they come from it or from you. Your choice takes them out of the folder and deletes none: the Maintenance page gives them back.",
+        "note": "These are the former medium's sheet, images, tune or trailers, and nothing says whether they come from the application or from you. Your choice takes them out of the folder and deletes none: the Maintenance page gives them back.",
         "none": "The choice writes the sheet and the images again, and renames the folder and its files after the new title. No video and no subtitle is deleted.",
         "several_one": "This medium is in {{count}} folder.",
         "several_other": "This medium is in {{count}} folders: your choice corrects them all.",

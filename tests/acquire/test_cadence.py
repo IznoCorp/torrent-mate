@@ -8,6 +8,8 @@ import pytest
 HOT_S = 2 * 3600
 WARM_S = 24 * 3600
 COLD_S = 7 * 24 * 3600
+#: How long before a day's or a week's gap has passed a row is due.
+EARLY = 3600
 HOT_MAX = 72 * 3600
 WARM_MAX = 14 * 24 * 3600
 COLD_MAX = 30 * 24 * 3600
@@ -465,7 +467,7 @@ def test_next_search_at_is_the_first_instant_the_gate_says_yes():
 
     due = next_search_at(_canon(), now=NOW, **facts)
 
-    assert due == NOW - 60 + WARM_S
+    assert due == NOW - 60 + WARM_S - EARLY
     assert is_due_by_cadence(_canon(), now=due, **facts)
     assert not is_due_by_cadence(_canon(), now=due - 1, **facts)
 
@@ -475,7 +477,9 @@ def test_next_search_at_past_cutoff_uses_the_cold_interval():
     from personalscraper.acquire.cadence import next_search_at
 
     enqueued = NOW - COLD_MAX  # age = cutoff
-    assert next_search_at(_canon(), now=NOW, enqueued_at=enqueued, last_search_at=NOW - 100) == NOW - 100 + COLD_S
+    assert (
+        next_search_at(_canon(), now=NOW, enqueued_at=enqueued, last_search_at=NOW - 100) == NOW - 100 + COLD_S - EARLY
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -508,7 +512,9 @@ def test_an_outage_is_not_hammered_inside_the_hot_interval() -> None:
     )
 
 
-@pytest.mark.parametrize(("streak", "gap"), [(1, HOT_S), (2, HOT_S), (3, HOT_S), (4, COLD_S), (60, COLD_S)])
+@pytest.mark.parametrize(
+    ("streak", "gap"), [(1, HOT_S), (2, HOT_S), (3, HOT_S), (4, COLD_S - EARLY), (60, COLD_S - EARLY)]
+)
 def test_an_outage_that_lasts_is_retried_soon_three_times_then_at_its_tier(streak: int, gap: int) -> None:
     """The outage retry is bounded in number: past three in a row the row waits its tier until a search concludes."""
     from personalscraper.acquire.cadence import MAX_OUTAGE_RETRIES, is_due_by_cadence, next_search_at
@@ -535,7 +541,7 @@ def test_a_tracker_down_beside_a_healthy_one_is_asked_again_soon_and_not_for_eve
     facts = {"now": NOW, "enqueued_at": enqueued, "last_search_at": last, "last_outcome": "trackers_degraded"}
 
     assert next_search_at(_canon(), outage_streak=1, **facts) == last + HOT_S
-    assert next_search_at(_canon(), outage_streak=MAX_OUTAGE_RETRIES + 1, **facts) == last + COLD_S
+    assert next_search_at(_canon(), outage_streak=MAX_OUTAGE_RETRIES + 1, **facts) == last + COLD_S - EARLY
 
 
 @pytest.mark.parametrize("outcome", [None, "no_candidates", "all_filtered", "no_seeders", "tracker_auth"])
@@ -549,7 +555,7 @@ def test_a_concluded_or_refused_search_keeps_its_tier(outcome: str | None) -> No
     assert not is_due_by_cadence(_canon(), now=NOW, enqueued_at=enqueued, last_search_at=last, last_outcome=outcome)
     assert (
         next_search_at(_canon(), now=NOW, enqueued_at=enqueued, last_search_at=last, last_outcome=outcome)
-        == last + COLD_S
+        == last + COLD_S - EARLY
     )
 
 

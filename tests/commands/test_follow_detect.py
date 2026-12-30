@@ -169,7 +169,7 @@ def _run_detect(
     from personalscraper.commands.follow import follow_detect
 
     @contextmanager
-    def _boundary(config: Any, settings: Any, *, build_torrent_client: bool = False) -> Any:
+    def _boundary(config: Any, settings: Any, *, build_torrent_client: bool = False, trial: bool = False) -> Any:
         yield app_context
 
     with (
@@ -458,7 +458,7 @@ def test_detect_integration_enqueues_into_real_store(tmp_path: Path) -> None:
         from personalscraper.commands.follow import follow_detect
 
         @contextmanager
-        def _boundary(config: Any, settings: Any, *, build_torrent_client: bool = False) -> Any:
+        def _boundary(config: Any, settings: Any, *, build_torrent_client: bool = False, trial: bool = False) -> Any:
             yield app_context
 
         poll_spy = MagicMock(return_value=_catalogs([aired]))
@@ -590,7 +590,7 @@ def test_detect_resurrects_wrongfully_abandoned_episode() -> None:
     from personalscraper.commands.follow import follow_detect
 
     @contextmanager
-    def _boundary(config: Any, settings: Any, *, build_torrent_client: bool = False) -> Any:
+    def _boundary(config: Any, settings: Any, *, build_torrent_client: bool = False, trial: bool = False) -> Any:
         yield app_context
 
     ctx = MagicMock()
@@ -634,7 +634,7 @@ def test_detect_past_cutoff_abandoned_is_resurrected() -> None:
     from personalscraper.commands.follow import follow_detect
 
     @contextmanager
-    def _boundary(config: Any, settings: Any, *, build_torrent_client: bool = False) -> Any:
+    def _boundary(config: Any, settings: Any, *, build_torrent_client: bool = False, trial: bool = False) -> Any:
         yield app_context
 
     ctx = MagicMock()

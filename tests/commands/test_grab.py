@@ -60,9 +60,9 @@ def _make_mock_app_context(*, acquire):
 def test_grab_dry_run_prints_top_candidate(tmp_path: Path, monkeypatch) -> None:
     """E2E: --dry-run prints top candidate without side effects.
 
-    Seeded wanted item stays 'pending' — no state change, no add call.
+    Seeded wanted item stays 'available' — no state change, no add call.
     """
-    # 1. Seed a real acquire.db with one pending item.
+    # 1. Seed a real acquire.db with one item a search found a release for.
     db_path = tmp_path / "acquire.db"
     cfg = AcquireConfig(db_path=db_path)
     seed_store = seeded(build_acquire_store(cfg), "Movie", 2020)
@@ -70,7 +70,7 @@ def test_grab_dry_run_prints_top_candidate(tmp_path: Path, monkeypatch) -> None:
         WantedItem(
             media_ref=MediaRef(tvdb_id=12345),
             kind="movie",
-            status="pending",
+            status="available",
             enqueued_at=int(time.time()),
             followed_id=1,
         )
@@ -111,7 +111,7 @@ def test_grab_dry_run_prints_top_candidate(tmp_path: Path, monkeypatch) -> None:
     mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, trial=False):
         yield mock_app_ctx
 
     monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
@@ -123,23 +123,76 @@ def test_grab_dry_run_prints_top_candidate(tmp_path: Path, monkeypatch) -> None:
     assert result.exit_code == 0, f"Expected exit 0; got {result.exit_code}:\n{result.output}"
     assert "Movie 2020" in result.output, f"Expected 'Movie 2020' in dry-run output; got:\n{result.output}"
 
-    # 5. Side-effect-free: the wanted item must still be 'pending'.
+    # 5. Side-effect-free: the wanted item must still be 'available'.
     test_store2 = build_acquire_store(cfg)
-    pending = test_store2.wanted.list_pending()
-    assert len(pending) == 1, f"Expected 1 pending item; got {len(pending)}"
-    assert pending[0].status == "pending", (
-        f"Expected status='pending' (side-effect-free dry-run); got status={pending[0].status!r}"
-    )
+    pending = test_store2.wanted.list_available()
+    assert len(pending) == 1, f"Expected 1 available item; got {len(pending)}"
     assert pending[0].grabbed_hash is None, f"Expected grabbed_hash=None (no add); got {pending[0].grabbed_hash!r}"
     test_store2.close()
     test_store.close()
 
 
-def test_grab_dry_run_no_pending_items(tmp_path: Path, monkeypatch) -> None:
-    """--dry-run with no pending items prints a friendly message, exits 0."""
+def test_grab_dry_run_asks_for_what_the_grab_would_take(tmp_path: Path, monkeypatch) -> None:
+    """Only a request a search found a release for is asked: the others wait for their search, as in a real grab.
+
+    The trial of the switchover's rehearsal searched the trackers for every request waiting, which a grab never does.
+    """
+    from personalscraper.acquire.context import AcquireContext
+
+    cfg = AcquireConfig(db_path=tmp_path / "acquire.db")
+    store = seeded(build_acquire_store(cfg), "Show", 2020)
+    now = int(time.time())
+
+    def ask(kind: str, status: str, season: int | None = None, episode: int | None = None, age: int = 0) -> int:
+        """Write one request of the follow."""
+        return store.wanted.add(
+            WantedItem(
+                media_ref=MediaRef(tvdb_id=1),
+                kind=kind,
+                status=status,
+                season=season,
+                episode=episode,
+                enqueued_at=now - age,
+                followed_id=1,
+            )
+        )
+
+    ask("episode", "pending", 1, 1)
+    ask("episode", "available", 1, 2)
+    ask("season", "available", 2, age=400 * 86400)
+    ask("season", "pending", 3)
+    ask("episode", "available", 3, 1)
+    held = ask("episode", "available", 1, 3)
+    store.wanted.record_grab_failure(held, "chosen_release_gone", now)
+    registry = MagicMock()
+    registry.search_candidates.return_value = SearchOutcome(results=[], trackers_queried=1, trackers_errored=0)
+    registry.ranking = RankingConfig()
+    context = _make_mock_app_context(acquire=AcquireContext(tracker_registry=registry, store=store, grab=None))
+
+    @contextmanager
+    def _fake_boundary(config, settings, *, build_torrent_client=False, trial=False):
+        yield context
+
+    monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
+
+    result = runner.invoke(app, ["grab", "--dry-run"])
+
+    assert result.exit_code == 0, result.output
+    asked = {call.args[0] for call in registry.search_candidates.call_args_list}
+    assert asked == {"Show S01E02"}
+    assert "Would fall back to episodes:" in result.output
+    assert "Would be left to its season's request:" in result.output
+    store.close()
+
+
+def test_grab_dry_run_nothing_to_take(tmp_path: Path, monkeypatch) -> None:
+    """--dry-run with nothing found by a search says so, and how many requests still wait for one."""
     db_path = tmp_path / "acquire.db"
     cfg = AcquireConfig(db_path=db_path)
-    empty_store = build_acquire_store(cfg)
+    empty_store = seeded(build_acquire_store(cfg), "Movie", 2020)
+    empty_store.wanted.add(
+        WantedItem(media_ref=MediaRef(tvdb_id=1), kind="movie", status="pending", enqueued_at=1, followed_id=1)
+    )
 
     from personalscraper.acquire.context import AcquireContext
 
@@ -151,7 +204,7 @@ def test_grab_dry_run_no_pending_items(tmp_path: Path, monkeypatch) -> None:
     mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, trial=False):
         yield mock_app_ctx
 
     monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
@@ -159,7 +212,7 @@ def test_grab_dry_run_no_pending_items(tmp_path: Path, monkeypatch) -> None:
     result = runner.invoke(app, ["grab", "--dry-run"])
 
     assert result.exit_code == 0, result.output
-    assert "No pending wanted items" in result.output
+    assert "no request has a found release (1 still to be searched)" in " ".join(result.output.split())
     empty_store.close()
 
 
@@ -178,7 +231,7 @@ def test_grab_fails_loud_when_no_torrent_client(monkeypatch) -> None:
     mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, trial=False):
         yield mock_app_ctx
 
     monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
@@ -194,16 +247,18 @@ def test_grab_fails_loud_when_no_torrent_client(monkeypatch) -> None:
 
 
 def test_grab_dry_run_respects_limit(tmp_path: Path, monkeypatch) -> None:
-    """--limit 1 over 2 pending items processes only the first."""
+    """--limit 1 over 2 takeable items processes only the first."""
     db_path = tmp_path / "acquire.db"
     cfg = AcquireConfig(db_path=db_path)
     seed_store = seeded(build_acquire_store(cfg), "Movie", 2020)
     now = int(time.time())
     seed_store.wanted.add(
-        WantedItem(media_ref=MediaRef(tvdb_id=111), kind="movie", status="pending", enqueued_at=now, followed_id=1)
+        WantedItem(media_ref=MediaRef(tvdb_id=111), kind="movie", status="available", enqueued_at=now, followed_id=1)
     )
     seed_store.wanted.add(
-        WantedItem(media_ref=MediaRef(tvdb_id=222), kind="movie", status="pending", enqueued_at=now + 1, followed_id=1)
+        WantedItem(
+            media_ref=MediaRef(tvdb_id=222), kind="movie", status="available", enqueued_at=now + 1, followed_id=1
+        )
     )
     seed_store.close()
 
@@ -237,7 +292,7 @@ def test_grab_dry_run_respects_limit(tmp_path: Path, monkeypatch) -> None:
     mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, trial=False):
         yield mock_app_ctx
 
     monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
@@ -255,8 +310,8 @@ def test_grab_dry_run_respects_limit(tmp_path: Path, monkeypatch) -> None:
 # ── RedisEventPublisher wiring (F3 / F12 / F29 — tm-shell dispatch C) ──────
 
 
-def test_grab_dry_run_wires_publisher_and_closes(tmp_path: Path, monkeypatch) -> None:
-    """``build_redis_publisher`` is called and its result is closed after grab --dry-run."""
+def test_grab_wires_publisher_and_closes(tmp_path: Path, monkeypatch) -> None:
+    """A grab tells the open interfaces what it does, then closes its publisher; a dry run tells nobody."""
     from unittest.mock import patch
 
     from personalscraper.acquire.context import AcquireContext
@@ -279,7 +334,7 @@ def test_grab_dry_run_wires_publisher_and_closes(tmp_path: Path, monkeypatch) ->
     mock_publisher = MagicMock()
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, trial=False):
         yield app_ctx
 
     monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
@@ -288,16 +343,18 @@ def test_grab_dry_run_wires_publisher_and_closes(tmp_path: Path, monkeypatch) ->
         "personalscraper.commands.grab.build_redis_publisher",
         return_value=mock_publisher,
     ) as mock_build:
-        result = runner.invoke(app, ["grab", "--dry-run"])
+        assert runner.invoke(app, ["grab", "--dry-run"]).exit_code == 0
+        mock_build.assert_not_called()
+        result = runner.invoke(app, ["grab"])
 
-    assert result.exit_code == 0, f"Expected exit 0; got:\n{result.output}"
+    assert result.exit_code == 1, "no torrent client here: the grab stops there"
     mock_build.assert_called_once()
     # The event_bus argument must be the same instance we wired.
     assert mock_build.call_args[0][0] is app_ctx.event_bus
     mock_publisher.close.assert_called_once()
 
 
-def test_grab_dry_run_no_close_when_publisher_is_none(tmp_path: Path, monkeypatch) -> None:
+def test_grab_no_close_when_publisher_is_none(tmp_path: Path, monkeypatch) -> None:
     """When ``build_redis_publisher`` returns None, no .close() is attempted."""
     from unittest.mock import patch
 
@@ -320,7 +377,7 @@ def test_grab_dry_run_no_close_when_publisher_is_none(tmp_path: Path, monkeypatc
     )
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, trial=False):
         yield app_ctx
 
     monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
@@ -329,9 +386,9 @@ def test_grab_dry_run_no_close_when_publisher_is_none(tmp_path: Path, monkeypatc
         "personalscraper.commands.grab.build_redis_publisher",
         return_value=None,
     ) as mock_build:
-        result = runner.invoke(app, ["grab", "--dry-run"])
+        result = runner.invoke(app, ["grab"])
 
-    assert result.exit_code == 0, f"Expected exit 0; got:\n{result.output}"
+    assert isinstance(result.exception, SystemExit) and result.exit_code == 1, "no torrent client: it stops there"
     mock_build.assert_called_once()
     # No .close() on a None return — the guard must prevent it.
 
@@ -366,7 +423,7 @@ def test_grab_hands_the_environment_s_tunnels_to_the_reconcile(monkeypatch) -> N
     app_ctx = _make_mock_app_context(acquire=AcquireContext(tracker_registry=MagicMock(), store=None, grab=grab_core))
 
     @contextmanager
-    def _fake_boundary(config, settings, *, build_torrent_client=False):
+    def _fake_boundary(config, settings, *, build_torrent_client=False, trial=False):
         yield app_ctx
 
     monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)

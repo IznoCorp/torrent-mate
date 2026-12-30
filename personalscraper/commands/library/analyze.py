@@ -477,7 +477,7 @@ def _rescrape(
     # maintenance) carries its numeric result, incl. how many items got
     # their artwork back (« Posters récupérés »). Dry-runs stay silent.
     run_row_cm = cli_run_row(config, command) if not dry_run else nullcontext(None)
-    with run_row_cm as run_rec, per_step_boundary(config, settings) as app_context:
+    with run_row_cm as run_rec, per_step_boundary(config, settings, trial=dry_run) as app_context:
         # Open the indexer DB connection when item_id is provided so that
         # _collect_rescrape_candidates can look up the item by id.  The
         # connection is closed in the finally block below to avoid leaks.

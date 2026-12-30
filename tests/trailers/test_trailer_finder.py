@@ -45,6 +45,7 @@ class _Sources:
         self.tmdb._fetch_videos_strict.side_effect = self._videos
         self.tmdb.get_movie.return_value = SimpleNamespace(original_language="fr", original_title="Fight Club")
         self.tmdb.get_tv.return_value = SimpleNamespace(original_language="en", original_title="Show")
+        self.tmdb.titles_of.return_value = ("Fight Club",)
         self.registry = MagicMock()
         self.registry.get.return_value = self.tmdb
         self.registry.locked.return_value = SimpleNamespace(provider=self.tmdb, bound_id="550")
@@ -252,3 +253,39 @@ class TestAnOutageIsNotNoTrailer:
         sources.tmdb.get_movie.side_effect = ApiError(provider="tmdb", http_status=503)
         sources.videos = {"fr-FR": [_video("fr")]}
         assert sources.candidates() == [_YT + "fr"]
+
+
+def test_what_tmdb_lists_is_judged_and_what_the_search_answered_is_not_again(sources: _Sources) -> None:
+    """TMDB lists a meme as the French teaser: refused once its title is read; the search has its own judge."""
+    sources.videos = {"fr-FR": [_video("meme", "teaser")], "en-US": [_video("good")]}
+    sources.search.search.return_value = [Upload("searched", "Fight Club (1999) - Trailer", 100)]
+    assert sources.candidates() == [_YT + "meme", _YT + "good", _YT + "searched"]
+
+    assert sources.finder.refusal(_YT + "meme", "Ha ha ha", 27) is not None
+    assert sources.finder.refusal(_YT + "good", "Fight Club - Trailer", 150) is None
+    assert sources.finder.refusal(_YT + "searched", "Ha ha ha", 27) is None
+
+
+@pytest.mark.parametrize("title", ["War Witch (2012)", "Kapringen, a scene of war"])
+def test_any_title_the_medium_is_known_by_is_enough(sources: _Sources, title: str) -> None:
+    """The library's title is French; the video bears another. They are asked once, and only in doubt."""
+    sources.videos = {"fr-FR": [_video("one")]}
+    sources.tmdb.titles_of.return_value = ("War Witch", "Kapringen, a scene of war")
+    sources.candidates(title="Rebelle")
+
+    assert sources.finder.refusal(_YT + "one", "Rebelle - bande-annonce", 106) is None
+    sources.tmdb.titles_of.assert_not_called()
+    assert sources.finder.refusal(_YT + "one", title, 106) is None
+    assert sources.finder.refusal(_YT + "one", "Ha ha ha", 106) is not None
+    sources.tmdb.titles_of.assert_called_once_with("movie", 550)
+
+
+def test_titles_unread_refuse_nothing(sources: _Sources) -> None:
+    """TMDB does not answer: no refusal comes of it. It does not know the medium: that is an answer."""
+    sources.videos = {"fr-FR": [_video("one")]}
+    sources.candidates(title="Rebelle")
+    sources.tmdb.titles_of.side_effect = ApiError(provider="tmdb", http_status=503)
+    with pytest.raises(ApiError):
+        sources.finder.refusal(_YT + "one", "War Witch (2012)", 106)
+    sources.tmdb.titles_of.side_effect = ApiError(provider="tmdb", http_status=404)
+    assert sources.finder.refusal(_YT + "one", "War Witch (2012)", 106) is not None
