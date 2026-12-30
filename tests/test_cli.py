@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+import structlog
 from typer.testing import CliRunner
 
 from personalscraper.cli import AppCtx, app
@@ -446,6 +447,21 @@ def test_run_pings_healthcheck_fail_on_exception(mock_pipeline_run, _hc_for_run,
     _hc_for_run.start.assert_called_once()
     _hc_for_run.fail.assert_called_once()
     _hc_for_run.ok.assert_not_called()
+
+
+def test_a_stop_while_the_pushes_are_sent_still_pings_and_leaves_no_run_id(_hc_for_run):
+    """The run ended: the monitoring hears of it, and the process's next records do not carry its id."""
+    relay = MagicMock()
+    relay.close.side_effect = KeyboardInterrupt
+    try:
+        with patch("personalscraper.app.notifications.wiring.attach_push_relay", return_value=relay):
+            runner.invoke(app, ["run"])
+
+        relay.close.assert_called_once()
+        _hc_for_run.ok.assert_called_once()
+        assert "run_id" not in structlog.contextvars.get_contextvars()
+    finally:
+        structlog.contextvars.unbind_contextvars("run_id")
 
 
 @patch(_PATCH_PIPELINE_RUN)

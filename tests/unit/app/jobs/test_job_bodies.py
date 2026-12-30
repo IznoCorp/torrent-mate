@@ -173,6 +173,25 @@ def test_backfill_ids_gives_its_counts(test_config: Config, tmp_path: Path) -> N
     assert [type(event) for event in heard] == [DiskFullWarning]
 
 
+def test_a_stop_while_the_pushes_of_a_backfill_are_sent_closes_its_index(test_config: Config, tmp_path: Path) -> None:
+    """A connection left open keeps the index's write lock from the next writer of the process."""
+    test_config.indexer.db_path = tmp_path / "library.db"
+    relay = MagicMock()
+    relay.close.side_effect = KeyboardInterrupt
+    context = SimpleNamespace(event_bus=EventBus(), provider_registry=MagicMock())
+    with (
+        patch("personalscraper.app.composition.build_app_context", return_value=context),
+        patch("personalscraper.indexer.db.open_db") as opened,
+        patch("personalscraper.indexer.db.apply_migrations"),
+        patch("personalscraper.indexer.scanner._modes.backfill_ids.run_backfill_ids", return_value=BackfillStats()),
+        patch("personalscraper.app.notifications.wiring.attach_push_relay", return_value=relay),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        backfill_ids.run(test_config, MagicMock(), event_bus=EventBus(), row=None)
+
+    opened.return_value.close.assert_called_once()
+
+
 def test_backfill_ids_without_an_index_gives_1(test_config: Config) -> None:
     """No ``indexer.db_path``: nothing is built."""
     test_config.indexer.db_path = None

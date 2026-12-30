@@ -289,9 +289,7 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
             return False
         if verdict.outcome not in _STARVATION_OUTCOMES:
             return False
-        if TAKEN_CAUSES & verdict.refusals.keys() and (
-            item.id is None or self._store.wanted.tried_a_removed(item.id)
-        ):
+        if TAKEN_CAUSES & verdict.refusals.keys() and (item.id is None or self._store.wanted.tried_a_removed(item.id)):
             return False
         if item.attempts < _STARVATION_THRESHOLD:
             return False

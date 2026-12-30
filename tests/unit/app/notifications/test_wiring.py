@@ -195,6 +195,21 @@ def test_attaching_and_closing_open_nothing(test_config: Config, push: _Push) ->
     assert list(test_config.paths.data_dir.glob("app*.db")) == []
 
 
+def test_a_stop_while_the_relay_drains_closes_its_store(
+    test_config: Config, push: _Push, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The pushes left are cut short by the stop; the store they are read from is closed all the same."""
+    store, relay = MagicMock(), MagicMock()
+    relay.close.side_effect = KeyboardInterrupt
+    monkeypatch.setattr(wiring, "build_app_store", lambda _config: store)
+    monkeypatch.setattr(wiring, "build_push_relay", lambda *_args, **_kwargs: relay)
+
+    with pytest.raises(KeyboardInterrupt):
+        wiring.attach_push_relay(test_config, _settings(), EventBus()).close()
+
+    store.close.assert_called_once()
+
+
 def test_a_relay_that_cannot_be_built_never_fails_its_process(push: _Push) -> None:
     """Fail-soft: a broken configuration costs the pushes, not the run."""
     handle = wiring.attach_push_relay(None, None, EventBus())  # type: ignore[arg-type]

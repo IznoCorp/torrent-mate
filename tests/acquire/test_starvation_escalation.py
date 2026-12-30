@@ -204,8 +204,9 @@ class TestEscalatesOnConcludedFailures:
         if lost.endswith("failed"):
             store.wanted.append_tried_hash(episode, "bb")
             store.wanted.record_grab_failure(episode, DOWNLOAD_SWITCHED, 1_700_000_000)
+        cause = RefusalCause.REMOVED if lost == "removed" else RefusalCause.TRIED
         tried = SearchVerdict(
-            disposition="not_found", outcome="all_filtered", found=0, raw_count=1, refusals={RefusalCause.TRIED: 1}
+            disposition="not_found", outcome="all_filtered", found=0, raw_count=1, refusals={cause: 1}
         )
 
         _run(store, [tried, _PACK_AVAILABLE, _PACK_AVAILABLE])
