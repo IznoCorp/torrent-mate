@@ -1,0 +1,326 @@
+"""The handover: what was asked since the cut leaves the preprod for production, and nothing is lost."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from personalscraper.app.handover import carry
+from personalscraper.app.handover.selection import HandoverRefused
+from personalscraper.conf.models.config import Config
+from personalscraper.dispatch import _transfer
+from tests.unit.app.handover.world import AFTER, BEFORE, World, build, film, show
+
+SHOW = '{"tvdb_id": 101, "tmdb_id": null, "imdb_id": null}'
+FILM = '{"tvdb_id": null, "tmdb_id": 202, "imdb_id": null}'
+OLD = '{"tvdb_id": null, "tmdb_id": 303, "imdb_id": null}'
+
+
+@pytest.fixture
+def world(tmp_path: Path, test_config: Config, monkeypatch: pytest.MonkeyPatch) -> World:
+    """Production and the preprod, run as production."""
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "prod")
+    return build(tmp_path, test_config)
+
+
+def _videos(folder: Path) -> list[str]:
+    return sorted(str(one.relative_to(folder)) for one in folder.rglob("*.mkv"))
+
+
+def _populate(world: World) -> None:
+    """A show production holds too, a film it holds in an older copy, a film that is new, and an old trial."""
+    show(world.prod_disk, "Kitchen (2022)", 101, [(1, 1)])
+    season = show(world.pre_disk, "Kitchen (2022)", 101, [(2, 1), (2, 2)])
+    film(world.prod_disk, "Sight (2021)", 202, size=100)
+    newer = film(world.pre_disk, "Sight (2021)", 202)
+    film(world.pre_disk, "Alone (2019)", 404)
+    film(world.pre_disk, "Trial (2001)", 303)
+    world.follow(1, "Trial", OLD, added_at=BEFORE, kind="movie", removed=True)
+    world.follow(2, "Kitchen", SHOW)
+    world.follow(3, "Sight", FILM, kind="movie", removed=True)  # retired once filed
+    world.follow(4, "Alone", '{"tvdb_id": null, "tmdb_id": 404, "imdb_id": null}', kind="movie", asks=(), removed=True)
+    world.filed("aaaa1111", season, 2)
+    world.filed("bbbb2222", newer, 3)
+    world.sql(
+        world.preprod,
+        "acquire",
+        "INSERT INTO wanted (followed_id, media_ref_json, kind, season, episode, status, enqueued_at)"
+        " VALUES (2, ?, 'episode', 2, 3, 'abandoned', ?), (2, ?, 'episode', 2, 1, 'done', ?)",
+        SHOW,
+        AFTER,
+        SHOW,
+        AFTER,
+    )
+    world.index()
+
+
+def test_a_handover_carries_what_was_asked_since_the_cut_and_nothing_else(world: World) -> None:
+    """The show merges, the film replaces, the film with no follow left goes too; the old trial stays."""
+    _populate(world)
+    inodes = {p.stat().st_ino for p in world.pre_disk.rglob("*.mkv") if "Trial" not in str(p)}
+
+    report = world.run()
+
+    assert report.problems == []
+    merged = world.prod_disk / "cat_tv_shows" / "Kitchen (2022)"
+    assert _videos(merged) == [
+        "Saison 01/S01E01 - Episode.mkv",
+        "Saison 02/S02E01 - Episode.mkv",
+        "Saison 02/S02E02 - Episode.mkv",
+    ]
+    replaced = world.prod_disk / "cat_movies" / "Sight (2021)"
+    assert (replaced / "Sight (2021).mkv").stat().st_size == 4096
+    assert (replaced / "Sight (2021).fr.srt").is_file()
+    assert (world.prod_disk / "cat_movies" / "Alone (2019)" / "poster.jpg").is_file()
+    # Filed by name, not by copy: the very same files.
+    assert {p.stat().st_ino for p in world.prod_disk.rglob("*.mkv") if p.stat().st_size == 4096} >= inodes
+    assert [p.name for p in (world.pre_disk / "cat_movies").iterdir()] == ["Trial (2001)"]
+    assert not (world.pre_disk / "cat_tv_shows" / "Kitchen (2022)").exists()
+    assert world.verify() == []
+
+
+def test_the_standing_follow_its_requester_and_what_it_still_wants_are_carried_once(world: World) -> None:
+    """Production gets the show's follow with its owner's ask; the preprod's one is paused, its history stays."""
+    _populate(world)
+
+    world.run()
+    world.run()
+
+    assert world.sql(world.prod, "acquire", "SELECT title, active FROM followed_series") == [("Kitchen", 1)]
+    assert world.sql(world.prod, "acquire", "SELECT account_id, floor FROM acquisition_requester") == [
+        ("account-prod-owner", 1080)
+    ]
+    assert world.sql(world.prod, "acquire", "SELECT season, episode, status FROM wanted") == [(2, 3, "abandoned")]
+    assert world.sql(world.preprod, "acquire", "SELECT active FROM followed_series WHERE id = 2") == [(0,)]
+
+
+def test_a_follow_production_holds_is_merged_and_keeps_its_own_values(world: World) -> None:
+    """Production's row is not doubled nor rewritten: the preprod's requester is added to it."""
+    _populate(world)
+    world.sql(
+        world.prod,
+        "acquire",
+        "INSERT INTO followed_series (id, media_ref_json, title, active, added_at, kind) VALUES (7, ?, 'K', 0, 5, 'show')",
+        SHOW,
+    )
+
+    world.run()
+
+    assert world.sql(world.prod, "acquire", "SELECT id, title, active FROM followed_series") == [(7, "K", 0)]
+    assert world.sql(world.prod, "acquire", "SELECT followed_id FROM acquisition_requester") == [(7,)]
+
+
+def test_each_torrent_moves_keeps_its_whole_debt_and_becomes_productions(world: World) -> None:
+    """Files under production's folder, obligation with what was served, ingest tracker told, marks changed."""
+    _populate(world)
+
+    world.run()
+
+    item = world.client.items["aaaa1111"]
+    assert (item.category, sorted(item.tags)) == ("", ["c411", "tm-prod"])
+    assert item.content_path == world.prod.config.paths.torrent_complete_dir / "aaaa1111.mkv"
+    assert item.content_path.is_file()
+    assert world.sql(
+        world.prod,
+        "acquire",
+        "SELECT added_at, observed_ratio, observed_seed_time_s, seeding_since, dispatched_path FROM seed_obligation"
+        " WHERE info_hash = 'aaaa1111'",
+    ) == [(AFTER, 0.4, 3600, AFTER, str(world.prod_disk / "cat_tv_shows" / "Kitchen (2022)"))]
+    assert "aaaa1111" in json.loads(world.prod.stores.tracker.read_text())
+
+
+def test_a_second_run_changes_nothing(world: World) -> None:
+    """No second move, no doubled row, the same files."""
+    _populate(world)
+    world.run()
+    before = sorted(str(p) for p in world.prod_disk.rglob("*"))
+    moves = list(world.client.moves)
+
+    report = world.run()
+
+    assert report.problems == []
+    assert sorted(str(p) for p in world.prod_disk.rglob("*")) == before
+    assert world.client.moves == moves
+    assert world.sql(world.prod, "acquire", "SELECT COUNT(*) FROM seed_obligation") == [(2,)]
+
+
+def test_an_account_not_signed_in_to_production_holds_its_follow_not_its_media(world: World) -> None:
+    """The follow is named and waits; the media leave; a later run, once signed in, carries it."""
+    folder = show(world.pre_disk, "Kitchen (2022)", 101, [(1, 1)])
+    world.follow(2, "Kitchen", SHOW, asks=("account-guest",))
+    world.filed("aaaa1111", folder, 2)
+    world.index()
+
+    selection = world.select()
+    world.run(selection)
+
+    assert "not signed in" in selection.held[0].doubts[0]
+    assert world.sql(world.prod, "acquire", "SELECT COUNT(*) FROM followed_series") == [(0,)]
+    assert (world.prod_disk / "cat_tv_shows" / "Kitchen (2022)").is_dir()
+    assert world.sql(world.preprod, "acquire", "SELECT active FROM followed_series") == [(0,)]
+
+
+def test_a_journey_still_running_refuses_the_run(world: World) -> None:
+    """A torrent still downloading: nothing is written anywhere."""
+    _populate(world)
+    world.client.add("cccc3333", world.downloads / "cccc3333.mkv", progress=0.5)
+    world.sql(
+        world.preprod,
+        "acquire",
+        "INSERT INTO staging_provenance (info_hash, followed_id, grabbed_at, status) VALUES ('cccc3333', 2, ?, 'grabbed')",
+        AFTER,
+    )
+
+    with pytest.raises(HandoverRefused, match="still running"):
+        world.run()
+
+    assert not (world.prod.config.paths.data_dir / "handover.json").exists()
+    assert (world.pre_disk / "cat_tv_shows" / "Kitchen (2022)").is_dir()
+
+
+def test_the_dry_run_writes_nothing_and_says_where_each_goes(world: World) -> None:
+    """Every folder's destination and how, the ones that stay, and no file or row changed."""
+    _populate(world)
+    files = sorted(str(p) for p in world.pre_disk.parent.parent.rglob("*") if "data" not in p.parts)
+
+    report = world.preview()
+
+    assert report.problems == []
+    assert sorted(str(p) for p in world.pre_disk.parent.parent.rglob("*") if "data" not in p.parts) == files
+    assert not (world.prod.config.paths.data_dir / "handover.json").exists()
+    said = "\n".join(world.lines)
+    assert "by hard link, no byte copied" in said
+    assert "carried without a follow" in said
+    assert "Trial (2001): asked before the cut" in said
+
+
+def test_a_refused_move_leaves_the_torrent_and_its_debt_to_the_preprod(world: World) -> None:
+    """Said, resumable: nothing of it is written in production; the next run takes it."""
+    _populate(world)
+    world.client.refuse_move = True
+
+    report = world.run()
+
+    assert len(report.problems) == 2
+    assert world.client.items["aaaa1111"].category == "tm-preprod"
+    assert world.sql(world.prod, "acquire", "SELECT COUNT(*) FROM seed_obligation") == [(0,)]
+
+    world.client.refuse_move = False
+    assert world.run().problems == []
+    assert world.verify() == []
+
+
+@pytest.mark.parametrize("stop_after", ["follows", "predict", "linked", "filed", "moved", "records"])
+def test_a_run_cut_at_any_stage_is_finished_by_the_next(
+    world: World, monkeypatch: pytest.MonkeyPatch, stop_after: str
+) -> None:
+    """Killed there, run again: the same end as one uncut run."""
+    _populate(world)
+
+    class Cut(BaseException):
+        pass
+
+    owner, name, before = {
+        "follows": (carry, "_carry_follow", False),
+        "predict": (carry, "_file", True),
+        "linked": (os, "link", False),
+        "filed": (carry, "_file", False),
+        "moved": (world.client, "set_location", False),
+        "records": (carry, "_carry_records", False),
+    }[stop_after]
+    real = getattr(owner, name)
+
+    def cut(*args: object, **kwargs: object) -> object:
+        if not before:
+            real(*args, **kwargs)
+        raise Cut
+
+    selection = world.select()
+    with monkeypatch.context() as patched:
+        patched.setattr(owner, name, cut)
+        with pytest.raises(Cut):
+            world.run(selection)
+
+    report = world.run()
+
+    assert report.problems == []
+    assert world.verify() == []
+    assert _videos(world.prod_disk / "cat_tv_shows" / "Kitchen (2022)") == [
+        "Saison 01/S01E01 - Episode.mkv",
+        "Saison 02/S02E01 - Episode.mkv",
+        "Saison 02/S02E02 - Episode.mkv",
+    ]
+    assert (world.prod_disk / "cat_movies" / "Sight (2021)" / "Sight (2021).mkv").stat().st_size == 4096
+    assert world.sql(world.prod, "acquire", "SELECT COUNT(*) FROM seed_obligation") == [(2,)]
+    assert world.sql(world.prod, "acquire", "SELECT COUNT(*) FROM followed_series") == [(1,)]
+
+
+def test_a_volume_that_cannot_link_is_copied_only_when_asked(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No silent copy: without the option nothing moves; with it the folder is copied."""
+    _populate(world)
+    monkeypatch.setattr(carry, "can_link", lambda _source, _dest: False)
+
+    report = world.run()
+
+    assert any("--allow-copy" in one for one in report.problems)
+    # Its torrent waits with it: the debt follows the media, never ahead of it.
+    assert world.client.items["bbbb2222"].category == "tm-preprod"
+    assert world.sql(world.prod, "acquire", "SELECT COUNT(*) FROM seed_obligation") == [(0,)]
+    assert (world.pre_disk / "cat_movies" / "Sight (2021)" / "Sight (2021).mkv").is_file()
+    assert (world.prod_disk / "cat_movies" / "Sight (2021)" / "Sight (2021).mkv").stat().st_size == 100
+
+    assert world.run(allow_copy=True).problems == []
+    assert world.verify() == []
+
+
+def test_a_link_the_disk_refuses_moves_nothing(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A filesystem that answers no to link(2): the folder stays, the library keeps its copy, it is said."""
+    _populate(world)
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise OSError(45, "Operation not supported")
+
+    monkeypatch.setattr(os, "link", refuse)
+
+    report = world.run()
+
+    assert len(report.problems) >= 3
+    assert (world.prod_disk / "cat_movies" / "Sight (2021)" / "Sight (2021).mkv").stat().st_size == 100
+    assert (world.pre_disk / "cat_movies" / "Sight (2021)" / "Sight (2021).mkv").stat().st_size == 4096
+
+
+@pytest.mark.parametrize("gone", [".mkv", ".nfo"])
+def test_a_run_cut_while_it_emptied_a_folder_never_files_the_leftover(
+    world: World, monkeypatch: pytest.MonkeyPatch, gone: str
+) -> None:
+    """Half a source folder is not the film: the whole one production received stays whole."""
+    folder = film(world.pre_disk, "Sight (2021)", 202)
+    film(world.prod_disk, "Sight (2021)", 202, size=100)
+    world.follow(3, "Sight", FILM, kind="movie", removed=True)
+    world.filed("bbbb2222", folder, 3)
+    world.index()
+    remove = _transfer.force_rmtree
+
+    class Cut(BaseException):
+        pass
+
+    def die_half_way(path: Path) -> None:
+        if path != folder:
+            return remove(path)
+        (path / f"Sight (2021){gone}").unlink()
+        raise Cut
+
+    with monkeypatch.context() as patched:
+        patched.setattr(_transfer, "force_rmtree", die_half_way)
+        with pytest.raises(Cut):
+            world.run()
+
+    assert world.run().problems == []
+    filed = world.prod_disk / "cat_movies" / "Sight (2021)"
+    assert (filed / "Sight (2021).mkv").stat().st_size == 4096
+    assert (filed / "Sight (2021).nfo").is_file()
+    assert not folder.exists()
+    assert world.verify() == []
