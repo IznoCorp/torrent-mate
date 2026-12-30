@@ -37,6 +37,9 @@ const PICK_CAUSES: readonly string[] = [YEAR_CAUSE, UNDERSIZED_CAUSE];
 /** The cause a search names for a release too few people share. */
 const SEEDERS_CAUSE = "seeders";
 
+/** The cause a search names for a release a former grab of the request took already: it is not taken again. */
+const TRIED_CAUSE = "tried";
+
 /**
  * The sentence of each cause that says one thing whatever the profile accepts, by its cause as the server names it.
  * The language is worded apart (its sentence names the accepted set), and so is the title (it is set aside first).
@@ -48,6 +51,7 @@ const CAUSE_SENTENCES: Readonly<Record<string, string>> = {
   track: "screens.acquisition.refused.track.notKept",
   stereo_3d: "screens.acquisition.refused.stereo_3d.only",
   seeders: "screens.acquisition.refused.seeders.tooFew",
+  tried: "screens.acquisition.refused.tried.only",
   not_video: "screens.acquisition.refused.not_video.only",
   disc: "screens.acquisition.refused.disc.only",
   extras: "screens.acquisition.refused.extras.only",
@@ -262,7 +266,7 @@ export function costDoor(
 
 /** Why a search that found releases took none, with the cost limit it names, if any. */
 type Reason = {
-  is: "betterSetAside" | "noneBetter" | "yearUnsaid" | "undersized" | "copyInPlace" | "limit" | "limitAndProfile" | "profile" | "sources" | "others";
+  is: "betterSetAside" | "noneBetter" | "yearUnsaid" | "undersized" | "copyInPlace" | "limit" | "limitAndProfile" | "profile" | "sources" | "tried" | "others";
   limit?: string;
 };
 
@@ -294,7 +298,8 @@ function reasonOf(refusals: SearchRefusals): Reason {
   // A CAUSE THIS CLIENT DOES NOT KNOW, and none at all, say what a filtered search has always said.
   const known = beside.causes.length > 0 && beside.causes.every(({ cause }) => KNOWN_CAUSES.has(cause));
   if (!known || offProfile(beside) > 0) return { is: "profile" };
-  return { is: soleCause(beside) === SEEDERS_CAUSE ? "sources" : "others" };
+  const sole = soleCause(beside);
+  return { is: sole === SEEDERS_CAUSE ? "sources" : sole === TRIED_CAUSE ? "tried" : "others" };
 }
 
 /** The short word of each reason that names no cost limit. */
@@ -306,6 +311,7 @@ const REASON_WORDS: Readonly<Record<Exclude<Reason["is"], "limit" | "limitAndPro
   copyInPlace: "surfaces.ladder.nothingBetter",
   profile: "surfaces.ladder.allFiltered",
   sources: "surfaces.ladder.tooFewSources",
+  tried: "surfaces.ladder.alreadyTried",
   others: "surfaces.ladder.foundOthers",
 };
 

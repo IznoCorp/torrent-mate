@@ -173,7 +173,9 @@ def test_extract_via_enzyme_keeps_each_track_s_title(tmp_path: Path, monkeypatch
     import personalscraper.indexer._container_fastpath as fastpath
 
     def track(name: str | None, **fields: object) -> SimpleNamespace:
-        return SimpleNamespace(codec_id="A_EAC3", language="fre", name=name, default=False, forced=False, **fields)
+        return SimpleNamespace(
+            codec_id="A_EAC3", number=1, language="fre", name=name, default=False, forced=False, **fields
+        )
 
     mkv = SimpleNamespace(
         info=None,
@@ -193,6 +195,50 @@ def test_extract_via_enzyme_keeps_each_track_s_title(tmp_path: Path, monkeypatch
         ("audio", "French (France)"),
         ("audio", "French (France) AD"),
         ("subtitle", None),
+    ]
+
+
+def _element(tag: str, content: bytes | str | int) -> bytes:
+    """One EBML element: its id in hexadecimal, its size on eight bytes, its content."""
+    data = content.encode() if isinstance(content, str) else content
+    data = data.to_bytes(1, "big") if isinstance(data, int) else data
+    return bytes.fromhex(tag) + b"\x01" + len(data).to_bytes(7, "big") + data
+
+
+def _track(number: int, kind: int, codec: str, *said: bytes) -> bytes:
+    """One ``TrackEntry``."""
+    sound = _element("E1", _element("9F", 6)) if kind == 2 else b""
+    return _element(
+        "AE", _element("D7", number) + _element("83", kind) + _element("86", codec) + sound + b"".join(said)
+    )
+
+
+def test_the_newer_language_field_is_read_where_the_older_one_is_left_out(tmp_path: Path) -> None:
+    """On 751 real files, 413 of 757 unnamed audio tracks hold « en » in ``LanguageIETF`` alone: enzyme skips it."""
+    language, ietf = "22B59C", "22B59D"
+    tracks = _element(
+        "1654AE6B",
+        _track(1, 2, "A_AC3", _element(language, "fre"), _element(ietf, "fr-CA"))
+        + _track(2, 2, "A_AC3", _element(ietf, "en-US"))
+        + _track(3, 2, "A_AC3", _element("536E", "Anglais"))
+        + _track(4, 17, "S_TEXT/UTF8", _element(ietf, "en"))
+        + _track(5, 2, "A_AC3", _element(language, "en")),
+    )
+    seek = _element("53AB", bytes.fromhex("1654AE6B"))
+    at = len(_element("114D9B74", _element("4DBB", seek + _element("53AC", 0))))
+    head = _element("114D9B74", _element("4DBB", seek + _element("53AC", at)))
+    path = tmp_path / "film.mkv"
+    path.write_bytes(_element("1A45DFA3", _element("4282", "matroska")) + _element("18538067", head + tracks))
+
+    rows = extract_via_enzyme(path)
+
+    assert rows is not None
+    assert [(row.kind, row.lang, row.lang_ietf, row.title) for row in rows] == [
+        ("audio", "fre", None, None),
+        ("audio", None, "en-US", None),
+        ("audio", None, None, "Anglais"),
+        ("audio", "en", "en", None),  # written, where MediaInfo makes the same one up
+        ("subtitle", None, "en", None),
     ]
 
 

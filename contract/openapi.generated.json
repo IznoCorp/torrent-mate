@@ -485,7 +485,7 @@
       },
       "AudioTrackModel": {
         "additionalProperties": false,
-        "description": "The contract's ``AudioTrack``: one audio track of a video.\n\nAttributes:\n    language: Its language's code; ``None`` when the file names none.\n    codec: Its codec.\n    channels: How many channels it has.\n    atmos: Whether it carries Dolby Atmos.",
+        "description": "The contract's ``AudioTrack``: one audio track of a video.\n\nAttributes:\n    language: Its language's code; ``None`` when the file names none.\n    codec: Its codec.\n    channels: How many channels it has.\n    atmos: Whether it carries Dolby Atmos.\n    original: Whether its file says it is the original version without saying in which language.",
         "properties": {
           "atmos": {
             "title": "Atmos",
@@ -523,13 +523,18 @@
               }
             ],
             "title": "Language"
+          },
+          "original": {
+            "title": "Original",
+            "type": "boolean"
           }
         },
         "required": [
           "language",
           "codec",
           "channels",
-          "atmos"
+          "atmos",
+          "original"
         ],
         "title": "AudioTrackModel",
         "type": "object"
@@ -6587,7 +6592,7 @@
       },
       "MediaSheet": {
         "additionalProperties": false,
-        "description": "The contract's ``MediaSheet``: one medium's sheet, film or show.\n\nAttributes:\n    title: The title the sheet is filed under.\n    kind: ``movie`` or ``show``.\n    year: The year, or ``None``.\n    rating: The provider's average, or ``None``.\n    genres: The genre tokens, in the provider's order.\n    runtime: Minutes, or ``None``.\n    overview: The synopsis, or ``None``.\n    director: The director, or ``None``.\n    creator: A show's creator, or ``None``.\n    cast: The cast, in the provider's order.\n    cast_portraits: The cast's portrait URLs, keyed by name.\n    trailer: The trailer's title (the provider's first trailer), or ``None``.\n    trailer_video: The trailer's key and name, or ``None`` unless all three are known.\n    ids: Every provider id known.\n    status: Where the medium stands at its provider, or ``None``.\n    owned: Whether the library holds it.\n    episodes: A show's catalogue by season number; unassigned on a film.\n    seasons: A show's seasons as the provider knows them; unassigned on a film.\n    tmdb_television_id: A show's TMDB id; unassigned on a film and on a show without one.\n    poster: The poster's provider URL, or ``None``.\n    poster_high_definition: The poster at gallery definition, or ``None``.\n    hero: The wide visual's URL, or ``None``.\n    metadata_refreshed_at: The date the library last read the provider data, or ``None``.\n    trailer_filed: Whether the library folder holds a trailer while no provider trailer\n        is served; unassigned when it holds none.\n    provider_refusal: Why the provider gave nothing of a medium the library holds; unassigned\n        when it answered.\n    owed: What the filed medium still misses; unassigned when nothing.\n    lacks: What the library folder still lacks, or holds for want of better; unassigned when nothing lacks.\n    answered_by: The film this film's request brought in its place; unassigned otherwise.",
+        "description": "The contract's ``MediaSheet``: one medium's sheet, film or show.\n\nAttributes:\n    title: The title the sheet is filed under.\n    kind: ``movie`` or ``show``.\n    year: The year, or ``None``.\n    rating: The provider's average, or ``None``.\n    genres: The genre tokens, in the provider's order.\n    runtime: Minutes, or ``None``.\n    overview: The synopsis, or ``None``.\n    directors: Every director, in alphabetical order; empty when unknown.\n    creators: Every creator of a show, likewise.\n    cast: The cast, in the provider's order.\n    cast_portraits: The cast's portrait URLs, keyed by name.\n    trailer: The trailer's title (the provider's first trailer), or ``None``.\n    trailer_video: The trailer's key and name, or ``None`` unless all three are known.\n    ids: Every provider id known.\n    status: Where the medium stands at its provider, or ``None``.\n    owned: Whether the library holds it.\n    episodes: A show's catalogue by season number; unassigned on a film.\n    seasons: A show's seasons as the provider knows them; unassigned on a film.\n    tmdb_television_id: A show's TMDB id; unassigned on a film and on a show without one.\n    poster: The poster's provider URL, or ``None``.\n    poster_high_definition: The poster at gallery definition, or ``None``.\n    hero: The wide visual's URL, or ``None``.\n    metadata_refreshed_at: The date the library last read the provider data, or ``None``.\n    trailer_filed: Whether the library folder holds a trailer while no provider trailer\n        is served; unassigned when it holds none.\n    provider_refusal: Why the provider gave nothing of a medium the library holds; unassigned\n        when it answered.\n    owed: What the filed medium still misses; unassigned when nothing.\n    lacks: What the library folder still lacks, or holds for want of better; unassigned when nothing lacks.\n    answered_by: The film this film's request brought in its place; unassigned otherwise.",
         "properties": {
           "answeredBy": {
             "anyOf": [
@@ -6614,27 +6619,19 @@
             "title": "Castportraits",
             "type": "object"
           },
-          "creator": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Creator"
+          "creators": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Creators",
+            "type": "array"
           },
-          "director": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Director"
+          "directors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Directors",
+            "type": "array"
           },
           "episodes": {
             "anyOf": [
@@ -6889,8 +6886,8 @@
           "genres",
           "runtime",
           "overview",
-          "director",
-          "creator",
+          "directors",
+          "creators",
           "cast",
           "trailer",
           "ids",
@@ -10597,6 +10594,7 @@
           "not_better",
           "better_off_profile",
           "held_copy",
+          "tried",
           "year"
         ],
         "title": "RefusalCause",
@@ -10845,7 +10843,7 @@
       },
       "ReleaseModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Release``: one candidate the picker offers.\n\nAttributes:\n    id: The candidate's handle, which a grab chooses it by.\n    name: The release name, as the tracker publishes it.\n    resolution: Its resolution, ``\"\"`` when unknown.\n    source: Its source, ``\"\"`` when unknown.\n    language: Its language tag, ``\"\"`` when unknown.\n    seeders: Its seeders when searched.\n    size_gigabytes: Its size in binary gigabytes (2**30 bytes), rounded to the hundredth.\n    score: The ranking score.\n    tracker: The tracker that offers it: a criterion of the score, and whose ratio a grab spends.\n    freeleech: What its tracker said when searched: ``True`` free, ``False`` counted, ``None``\n        when the tracker did not say (unknown is never free).\n    ratio_cost: What taking it would add to the account's counted download, as its search read it.\n    season: The season it numbers, ``None`` for a film.\n    episode: The episode it numbers, ``None`` for a season and for a film.\n    year_unsaid: Whether it is a film's and its name states no year.",
+        "description": "The contract's ``Release``: one candidate the picker offers.\n\nAttributes:\n    id: The candidate's handle, which a grab chooses it by.\n    name: The release name, as the tracker publishes it.\n    resolution: Its resolution, ``\"\"`` when unknown.\n    source: Its source, ``\"\"`` when unknown.\n    language: Its language tag, ``\"\"`` when unknown.\n    seeders: Its seeders when searched.\n    size_gigabytes: Its size in binary gigabytes (2**30 bytes), rounded to the hundredth.\n    score: The ranking score.\n    tracker: The tracker that offers it: a criterion of the score, and whose ratio a grab spends.\n    freeleech: What its tracker said when searched: ``True`` free, ``False`` counted, ``None``\n        when the tracker did not say (unknown is never free).\n    ratio_cost: What taking it would add to the account's counted download, as its search read it.\n    season: The season it numbers, ``None`` for a film.\n    episode: The episode it numbers, ``None`` for a season and for a film.\n    year_unsaid: Whether its name states no year, for a film or a show whose title carries its year.",
         "properties": {
           "episode": {
             "anyOf": [
@@ -14425,7 +14423,7 @@
       },
       "SubtitleTrackModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SubtitleTrack``: one subtitle of a video.\n\nAttributes:\n    language: Its language's code; ``None`` when nothing names it.\n    forced: Whether it holds the forced lines only.\n    external: Whether it is a file beside the video.",
+        "description": "The contract's ``SubtitleTrack``: one subtitle of a video.\n\nAttributes:\n    language: Its language's code; ``None`` when nothing names it.\n    forced: Whether it holds the forced lines only.\n    external: Whether it is a file beside the video.\n    original: Whether its file says it is in the original language without saying which.",
         "properties": {
           "external": {
             "title": "External",
@@ -14445,12 +14443,17 @@
               }
             ],
             "title": "Language"
+          },
+          "original": {
+            "title": "Original",
+            "type": "boolean"
           }
         },
         "required": [
           "language",
           "forced",
-          "external"
+          "external",
+          "original"
         ],
         "title": "SubtitleTrackModel",
         "type": "object"

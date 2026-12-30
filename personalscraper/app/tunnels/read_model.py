@@ -151,7 +151,8 @@ class StageWait(StrEnum):
     """Why a rung waits its turn, never a block: nothing stopped it, nobody lifts it (the contract's ``BlockReason``).
 
     ``medium_held``: the tunnel was refused at its media folder's lock, which a sibling tunnel holds while
-    it files the same medium (a season of the same show); it climbs again once that filing ends.
+    it files the same medium (a season of the same show), or waits for the sheet of the staged folder it joins; it
+    climbs again once that filing ends, or that sheet is written.
 
     ``pipeline_paused``: the pipeline is paused and the tunnel waits in the queue; it climbs on at the resume.
 
@@ -2721,9 +2722,11 @@ class CardReads:
             tunnel: The tunnel.
 
         Returns:
-            Whether its last execution was refused at a lock still held; ``False`` for a tunnel
-            blocked or at its end, or with no wait wired.
+            Whether its last execution was refused at a lock still held, or it waits inside its scrape for the
+            sheet of the folder it joins; ``False`` for a tunnel blocked or at its end, or with no wait wired.
         """
+        if tunnel.waiting and tunnel.rung is Rung.SCRAPE:
+            return True
         moving = tunnel.state in (TunnelState.QUEUED, TunnelState.RUNNING)
         return moving and self._medium_waits is not None and self._medium_waits(tunnel.id)
 

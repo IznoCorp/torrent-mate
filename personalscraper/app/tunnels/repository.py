@@ -516,11 +516,31 @@ class TunnelRepository:
         Returns:
             Them, the longest waiting first.
         """
+        return self._waiting_inside(Rung.PLEX)
+
+    @serialised
+    def waiting_on_sheet(self) -> list[Tunnel]:
+        """Read the tunnels waiting inside their scrape for the sheet of the staged folder they join.
+
+        Returns:
+            Them, the longest waiting first.
+        """
+        return self._waiting_inside(Rung.SCRAPE)
+
+    def _waiting_inside(self, rung: Rung) -> list[Tunnel]:
+        """Read the tunnels waiting inside a rung: queued, their stay on it still open.
+
+        Args:
+            rung: The rung.
+
+        Returns:
+            Them, the longest waiting first.
+        """
         rows = self._conn.execute(
             f"{_SELECT} WHERE state = ? AND rung = ? AND EXISTS (SELECT 1 FROM tunnel_rung"  # noqa: S608 — fixed names
             " WHERE tunnel_rung.tunnel_id = tunnel.id AND tunnel_rung.rung = tunnel.rung AND left_at IS NULL)"
             " ORDER BY updated_at, rowid",
-            (TunnelState.QUEUED, Rung.PLEX),
+            (TunnelState.QUEUED, rung),
         ).fetchall()
         return [tunnel for tunnel in (self._tunnel(row) for row in rows) if tunnel is not None]
 

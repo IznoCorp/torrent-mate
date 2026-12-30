@@ -46,7 +46,7 @@ def _movie_details() -> MediaDetails:
             ArtworkItem(type="backdrop", url="https://image.tmdb.org/backdrop.jpg"),
         ],
         external_ids={"imdb": "tt0113277"},
-        director="Michael Mann",
+        directors=["Michael Mann"],
         trailer_url="https://www.youtube.com/watch?v=0xbBLJ1WGwQ",
         trailer_name="Heat - Bande-annonce VF",
         trailer_language="fr",
@@ -72,7 +72,7 @@ def _show_details() -> MediaDetails:
         seasons=[SeasonInfo(season_number=1, episode_count=8), SeasonInfo(season_number=2, episode_count=0)],
         external_ids={"tmdb": "113985", "imdb": "tt11685912"},
         series_status="Ended",
-        creator="Brian Watkins",
+        creators=["Brian Watkins"],
     )
 
 
@@ -91,7 +91,7 @@ def test_a_held_movie(world: World) -> None:
     assert sheet.genres == (GenreId.ACTION, GenreId.CRIME, GenreId.DRAMA)
     assert sheet.runtime == 170
     assert sheet.overview == "Library synopsis."
-    assert sheet.director == "Michael Mann"
+    assert sheet.directors == ("Michael Mann",)
     assert sheet.trailer_key == "0xbBLJ1WGwQ"
     assert dict(sheet.ids) == {"tmdb": 949, "imdb": "tt0113277"}
     assert sheet.owned is True
@@ -156,7 +156,7 @@ def test_a_held_show(world: World) -> None:
     assert sheet.kind == "show"
     assert sheet.status is MediaStatus.ENDED
     assert sheet.genres == (GenreId.DRAMA, GenreId.SCIENCE_FICTION, GenreId.WESTERN)
-    assert sheet.creator == "Brian Watkins"
+    assert sheet.creators == ("Brian Watkins",)
     assert sheet.owned is True
     assert sheet.tmdb_television_id == "113985"
     assert dict(sheet.ids) == {"tvdb": 391101, "tmdb": 113985, "imdb": "tt11685912"}
@@ -248,7 +248,7 @@ def test_a_medium_followed_and_not_held_draws_its_follow_s_poster(world: World) 
 def _show_sharing_the_number() -> MediaDetails:
     """TMDB's TV answer for the number « Heat » (movie 949) shares: another medium altogether."""
     return MediaDetails(
-        provider="tmdb", provider_id="949", title="Chiec non ky dieu", year=1984, creator="Merv Griffin"
+        provider="tmdb", provider_id="949", title="Chiec non ky dieu", year=1984, creators=["Merv Griffin"]
     )
 
 
@@ -539,7 +539,7 @@ def _tmdb_show_details() -> MediaDetails:
         trailer_url="https://www.youtube.com/watch?v=4G1gEQsc0Cc",
         trailer_name="Outer Range - Official Trailer",
         trailer_language="en",
-        creator="Someone Else",
+        creators=["Someone Else"],
     )
 
 
@@ -558,7 +558,7 @@ def test_a_show_read_at_tvdb_takes_its_trailer_and_rating_from_tmdb(world: World
         "en",
     )
     assert sheet.rating == 7.2
-    assert sheet.creator == "Brian Watkins"
+    assert sheet.creators == ("Brian Watkins",)
     assert world.tmdb.calls == [("tv", "113985")]
 
 

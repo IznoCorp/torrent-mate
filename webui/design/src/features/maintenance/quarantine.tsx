@@ -20,6 +20,7 @@ import { actionButton, option, optionLabel, optionList, optionMark, section, sec
 import { guidance, ruleNote } from "../../ui/variants/layout";
 import { askToEmpty, askToReturn, type QuarantinedEntry } from "./quarantine-act";
 import { useQuarantine } from "./queries";
+import { marksUnbroken } from "../../lib/unbroken";
 
 /** The acts asked from this list. */
 const VERBS = ["delete_quarantined", "return_quarantined"] as const;
@@ -128,7 +129,7 @@ export function QuarantineSection(): ReactElement {
             >
               <span className={optionMark({ kind: "check" })} />
               <span className={optionLabel({ wraps: true })}>
-                {entry.title}
+                {marksUnbroken(entry.title)}
                 <small>{entryLine(entry, t)}</small>
                 <Standing entry={entry} ofLibrary={ofLibrary} />
               </span>

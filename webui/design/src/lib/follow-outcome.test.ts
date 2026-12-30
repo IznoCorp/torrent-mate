@@ -17,7 +17,7 @@ const NOT_THE_MEDIUM = [
   "not_video", "disc", "extras", "recorded", "too_small", "adult", "identity", "not_the_season", "not_the_episode",
 ];
 const CAUSES = [
-  "better_off_profile", "not_better", "year", "undersized", "held_copy", "title", "seeders", ...PROFILE, ...LIMITS, ...NOT_THE_MEDIUM,
+  "better_off_profile", "not_better", "year", "undersized", "held_copy", "title", "seeders", "tried", ...PROFILE, ...LIMITS, ...NOT_THE_MEDIUM,
 ];
 const PAIRS = CAUSES.flatMap((one, at) => CAUSES.slice(at).map((other) => [one, other] as const));
 
@@ -57,6 +57,8 @@ function expected(pair: readonly string[]): Said {
   if (off) return { word: "hors profil", says: /profil|en français|gardée? pour ce titre|en 3D/ };
   // french-ok: idem
   if (left.every((cause) => cause === "seeders")) return { word: "pas assez de sources", says: /assez de sources/, never: /profil/ };
+  // french-ok: idem
+  if (left.every((cause) => cause === "tried")) return { word: "déjà essayée", says: /déjà essayées?/, never: /profil|sources/ };
   return { word: "rien qui corresponde", says: /./, never: /profil/ }; // french-ok: idem
 }
 

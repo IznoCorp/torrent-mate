@@ -50,6 +50,7 @@ import { leftByTheTriage } from "../../lib/arrival-slots";
 import type { Unread } from "../../lib/unread";
 import type { Action } from "../../ui/panel/contract";
 import { SheetUnread } from "./sheet-unread";
+import { marksUnbroken } from "../../lib/unbroken";
 
 /**
  * What the route hands the screen, owned by other features, so they compose in
@@ -296,7 +297,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
           {t("screens.media.back")}
         </button>{" "}
         <span className={screenBarNote()}>
-          {barName}
+          {marksUnbroken(barName)}
         </span>
       </div>
       <div className={scrollport()} data-part="viewport">

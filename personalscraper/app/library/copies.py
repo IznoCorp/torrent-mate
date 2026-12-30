@@ -32,10 +32,11 @@ from personalscraper.core.media_types import (
     is_sample_path,
     is_trailer_path,
 )
+from personalscraper.core.track_titles import SaidLanguage
 from personalscraper.core.units import ByteSize
 from personalscraper.core.video_codecs import written_codec
-from personalscraper.indexer.duplicates import IndexCopy, IndexFile
-from personalscraper.indexer.library_view import audio_language
+from personalscraper.indexer.duplicates import IndexCopy, IndexFile, IndexStream
+from personalscraper.indexer.library_view import audio_language, shown_language
 from personalscraper.indexer.release_linker import parse_episode_span
 from personalscraper.scraper.episode_manager import is_untitled_special, may_be_another_special
 
@@ -749,12 +750,14 @@ class AudioTrack:
         codec: Its codec's release token, the file's own id when it is unknown, ``None`` when it has none.
         channels: Its channels, or ``None``.
         atmos: Whether it carries Dolby Atmos.
+        original: Its file says it is the original version, and nothing says in which language.
     """
 
     language: str | None
     codec: str | None
     channels: int | None
     atmos: bool
+    original: bool = False
 
 
 @dataclass(frozen=True)
@@ -765,11 +768,13 @@ class SubtitleTrack:
         language: Its language's code, ``None`` when nothing names it.
         forced: Whether it is the forced one.
         external: Whether it is a file beside the video.
+        original: Its file says it is in the original language, and nothing says which.
     """
 
     language: str | None
     forced: bool
     external: bool
+    original: bool = False
 
 
 @dataclass(frozen=True)
@@ -789,13 +794,31 @@ class VideoTracks:
     subtitles: tuple[SubtitleTrack, ...]
 
 
-def tracks_of(copy: IndexCopy, content: FolderContent, kind: str) -> dict[str, VideoTracks]:
+def _shown(name: str, track: IndexStream, original_language: str | None) -> SaidLanguage:
+    """The language a person reads of a track, « VO » given the medium's own when it is recorded.
+
+    Args:
+        name: The video's name.
+        track: The track.
+        original_language: The medium's original language, or ``None`` when nothing records it.
+
+    Returns:
+        It.
+    """
+    said = shown_language(name, track.lang, track.lang_ietf, track.title)
+    return SaidLanguage(original_language) if said.original and original_language is not None else said
+
+
+def tracks_of(
+    copy: IndexCopy, content: FolderContent, kind: str, original_language: str | None = None
+) -> dict[str, VideoTracks]:
     """What each video of a copy holds: what a person reads of its quality.
 
     Args:
         copy: The copy.
         content: Its folder on disk.
         kind: ``"movie"`` or ``"show"``.
+        original_language: The medium's original language, or ``None`` when nothing records it.
 
     Returns:
         ``{the video's path below the folder: its tracks}``. A video no pass has read, or replaced since, is left out.
@@ -808,23 +831,25 @@ def tracks_of(copy: IndexCopy, content: FolderContent, kind: str) -> dict[str, V
             continue
         video = next((one for one in file.streams if one.kind == "video"), None)
         resolution, codecs, _missing = _video_facts(file)
+        spoken = [(one, _shown(file.name, one, original_language)) for one in file.streams]
         found[file.name] = VideoTracks(
             resolution=resolution,
             codec=codecs[0] if codecs else (written_codec(video.codec) if video is not None else None),
             audio=tuple(
                 AudioTrack(
-                    language=audio_language(file.name, one.lang),
+                    language=said.code,
                     codec=_shown_audio(one.codec),
                     channels=one.channels,
                     atmos=one.is_atmos,
+                    original=said.original,
                 )
-                for one in file.streams
+                for one, said in spoken
                 if one.kind == "audio"
             ),
             subtitles=(
                 *(
-                    SubtitleTrack(language_code(one.lang), one.forced, external=False)
-                    for one in file.streams
+                    SubtitleTrack(said.code, one.forced, external=False, original=said.original)
+                    for one, said in spoken
                     if one.kind == "subtitle"
                 ),
                 # A stray of a show's folder may be any episode's: :func:`unplaced_subtitles` says it.
