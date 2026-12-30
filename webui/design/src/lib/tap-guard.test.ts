@@ -396,3 +396,68 @@ describe("a gesture that is no tap", () => {
     expect(taps.landed(AT)).toBe(true);
   });
 });
+
+describe("what is drawn held", () => {
+  /** What the guard says would refuse a tap at the last place, and for how long. */
+  const drawn = (taps: ReturnType<typeof guard>) => {
+    const refusing = taps.refusing();
+    return refusing === null ? null : [refusing.control.subject, refusing.milliseconds];
+  };
+
+  // « Relancer » back where another card had been stood ready and dropped a tap for 450 ms (dev, 2026-12-30).
+  it("is a control come back where another had been, until a tap on it is taken", () => {
+    const taps = guard();
+    taps.landed(AT);
+    page.control = SECOND;
+    page.now += 50;
+    taps.look();
+    page.now += CHAIN_MILLISECONDS + 500;
+    expect(drawn(taps)).toBeNull();
+    page.control = { ...FIRST, element: "back" };
+    expect(drawn(taps)).toEqual([FIRST.subject, SETTLE_MILLISECONDS]);
+    page.now += SETTLE_MILLISECONDS - 1;
+    expect(drawn(taps)).toEqual([FIRST.subject, 1]);
+    page.now += 1;
+    expect(drawn(taps)).toBeNull();
+    expect(taps.landed(AT)).toBe(true);
+  });
+
+  it("is refused for as long as it is drawn, and no longer, on what took the place of what was acted on", () => {
+    const taps = guard();
+    taps.landed(AT);
+    page.control = SECOND;
+    page.now += 50;
+    const [, milliseconds] = drawn(taps) as [string, number];
+    page.now += milliseconds - 1;
+    expect(drawn(taps)).toEqual([SECOND.subject, 1]);
+    page.now += 1;
+    expect(drawn(taps)).toBeNull();
+    expect(taps.landed(AT)).toBe(true);
+  });
+
+  it("is neither what only shows something, nor a panel's button its slide alone holds", () => {
+    const taps = guard();
+    taps.landed(AT);
+    page.control = { ...SECOND, acts: false };
+    page.now += 50;
+    expect(drawn(taps)).toBeNull();
+
+    page.now += CHAIN_MILLISECONDS + 500;
+    page.control = { ...FIRST, acts: false };
+    taps.landed(AT);
+    taps.layerMoves(450, true);
+    page.control = SECOND;
+    page.now += 50;
+    expect(drawn(taps)).toBeNull();
+  });
+
+  it("is what a message offers, until it takes a tap", () => {
+    const taps = guard();
+    expect(taps.messageRefuses()).toBe(0);
+    taps.messageAppears();
+    page.now += SETTLE_MILLISECONDS - 1;
+    expect(taps.messageRefuses()).toBe(1);
+    page.now += 1;
+    expect(taps.messageRefuses()).toBe(0);
+  });
+});

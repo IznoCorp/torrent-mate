@@ -1061,9 +1061,9 @@ input[type="search"]::-webkit-search-decoration {
 
    ONLY A PRESS THAT WILL ACT IS WORN. A tap the guard refuses
    (`lib/tap-guard.ts`, which marks the root for its whole length) and a control
-   that takes no tap — disabled, or busy with the last one — are not dimmed:
+   that takes no tap — disabled, held, or busy with the last one — are not dimmed:
    the sign said « taken » and nothing had been. */
-:where(:root:not([data-tap-refused])) :where(button, a, [role="button"], [data-panel], summary):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"])):active {
+:where(:root:not([data-tap-refused])) :where(button, a, [role="button"], [data-panel], summary):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"], [data-gesture-held])):active {
   opacity: 0.7;
 }
 
@@ -1075,7 +1075,7 @@ input[type="search"]::-webkit-search-decoration {
    ONLY A CONTROL THAT TAKES A TAP ANSWERS THE POINTER: this rule is unlayered,
    so on a disabled one it won over its fading and lit it up. */
 @media (hover: hover) {
-  :where(button, a, [role="button"], summary):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"])):hover {
+  :where(button, a, [role="button"], summary):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"], [data-gesture-held])):hover {
     opacity: 0.85;
   }
 }
@@ -1099,7 +1099,7 @@ input[type="search"]::-webkit-search-decoration {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-feedback] {
+  [data-feedback]:not([data-gesture-held]) {
     opacity: 0.82;
   }
 }
