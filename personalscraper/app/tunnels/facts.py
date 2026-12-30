@@ -174,6 +174,64 @@ def searches_under_way(runs: QueueRepository) -> dict[int, float]:
     return found
 
 
+def is_searched_now(item: WantedItem, since: float | None) -> bool:
+    """Whether a request is being searched: its row is taken, or the search asked since has not reached it yet.
+
+    Args:
+        item: The wanted row.
+        since: The instant its follow's rows are searched since (:func:`searches_under_way`); ``None`` for no search.
+
+    Returns:
+        Whether it is.
+    """
+    if since is None or item.grabbed_hash is not None:
+        return False
+    return item.status == _SEARCHING_ROW or (
+        item.status == _PENDING_ROW and (item.last_search_at is None or item.last_search_at < since)
+    )
+
+
+def next_search_of(
+    items: Sequence[WantedItem],
+    follow: FollowedSeries | None,
+    card: FollowCard | None,
+    *,
+    cadence: Cadence | None,
+    search_fire: Callable[[float], int | None] | None,
+    now: float,
+) -> int | None:
+    """When the search pass takes some waiting rows of a follow again: THE ONE DATE of « Suivis » and of each card.
+
+    The pass gates every row by its own tier, the follow's cadence override first, so the scheduler's next fire is
+    not the date a row is searched: a row searched an hour ago is skipped by the pass that fires next (row 611).
+
+    Args:
+        items: The rows, ``pending``.
+        follow: Their follow, if any.
+        card: The follow's card facts: a film's release, which it is searched every day after.
+        cadence: The global cadence policy.
+        search_fire: The search pass that fires at or after a due instant.
+        now: The epoch.
+
+    Returns:
+        The instant of the first pass that finds one due, epoch seconds; ``None`` with no row, when one was never
+        searched (the next pass takes it), when the follow is paused (no pass does), with no cadence policy, or where
+        no pass is scheduled.
+    """
+    if cadence is None or not items or not all(item.searched for item in items):
+        return None
+    if follow is not None and not follow.active:
+        return None
+    override = cadence_from_json(follow.cadence_json) if follow is not None and follow.cadence_json else None
+    return next_search(
+        items,
+        effective_cadence(override, cadence),
+        now=int(now),
+        search_fire=search_fire,
+        released_at=released_at(card) if items[0].kind == "movie" else None,
+    )
+
+
 class AcquireFacts:
     """K3's acquisitions as the card reads them (an ``AcquisitionFacts``), the store opened per call."""
 
@@ -438,15 +496,7 @@ class AcquireFacts:
             title = book.of(item.media_ref, follow_kind, title)
             poster = book.poster(item.media_ref, follow_kind) or poster
         since = searches.get(item.followed_id)
-        under_way = (
-            since is not None
-            and awaited is None
-            and item.grabbed_hash is None
-            and (
-                item.status == _SEARCHING_ROW
-                or (item.status == _PENDING_ROW and (item.last_search_at is None or item.last_search_at < since))
-            )
-        )
+        under_way = awaited is None and is_searched_now(item, since)
         return Acquisition(
             wanted_id=item.id,
             title=title,
@@ -462,7 +512,11 @@ class AcquireFacts:
             last_search_outcome=item.last_search_outcome,
             last_search_found=item.last_search_found,
             # NO SEARCH IS PROMISED BEFORE THE RELEASE (row 813): the pass leaves the film alone until its date.
-            next_search_at=None if awaited is not None else self._next_search_at(item, follow, card),
+            next_search_at=None
+            if awaited is not None or item.status != _PENDING_ROW
+            else next_search_of(
+                (item,), follow, card, cadence=self._cadence, search_fire=self._search_fire, now=self._clock()
+            ),
             release_date=awaited.release_date if awaited is not None else None,
             release_undated=awaited is not None and awaited.release_date is None,
             release_unread=awaited is not None and awaited.release_date is None and not awaited.read,
@@ -543,35 +597,6 @@ class AcquireFacts:
         if item.status != "grabbed" or item.grabbed_hash is None:
             return None
         return store.stall_watch.withheld([item.grabbed_hash]).get(item.grabbed_hash.lower())
-
-    def _next_search_at(self, item: WantedItem, follow: FollowedSeries | None, card: FollowCard | None) -> int | None:
-        """When the search pass takes a waiting row again: the first pass at or after its own cadence's date.
-
-        The follow's cadence override comes first. « Suivis » reads the same two facts the same way
-        (``FollowService``), so a film says one date everywhere.
-
-        Args:
-            item: The wanted row.
-            follow: Its follow, if any.
-            card: The follow's card facts: a film's release, which it is searched every day after.
-
-        Returns:
-            The instant, epoch seconds; ``None`` for a row not ``pending``, never searched (the next pass
-            takes it), whose follow is paused (no pass takes it), read with no cadence policy or where no pass is
-            scheduled.
-        """
-        if self._cadence is None or item.status != "pending" or not item.searched:
-            return None
-        if follow is not None and not follow.active:
-            return None
-        override = cadence_from_json(follow.cadence_json) if follow is not None and follow.cadence_json else None
-        return next_search(
-            (item,),
-            effective_cadence(override, self._cadence),
-            now=int(self._clock()),
-            search_fire=self._search_fire,
-            released_at=released_at(card) if item.kind == "movie" else None,
-        )
 
     def _requesters(self, store: AcquireStore, follow: FollowedSeries | None) -> tuple[CardRequester, ...]:
         """Name who asked for a follow; the owner for a follow nobody asked for through the model.
