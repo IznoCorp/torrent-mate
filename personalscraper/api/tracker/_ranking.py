@@ -205,13 +205,12 @@ def _lightest_first(
 
     The operator's ruling of 2026-12-30 (``docs/reference/rulings/lightest-same-quality-2026-12-30.md``). A quality is
     a picture (resolution, codec, container, source), a language, a freeleech state (a free one costs no ratio) and a
-    sound. The releases of one picture, one language and one freeleech state stand together, at the place of their
-    first one, the release they put forward: one that is not never lifts a picture by the many who share it. Among them
-    :func:`_sound_place` decides first, then the ranking's points for the audio codec, then the weight, then the
-    ranking. The points are the codec's own, never the total of the release that carries it: the
-    order of two releases owes nothing to a third, nor to who shares them. Two codecs of the same points are one
-    quality, and so are all of them for a ranking that marks none; a codec it does not know, and none stated, have no
-    point, as in the score.
+    sound. The releases of one picture, one language and one freeleech state stand together. Among them
+    :func:`_sound_place` decides first, then the weight, then the ranking: the audio codec tells no two of them apart.
+
+    It still helps place the picture among the others, for which the operator's ranking stands: a picture is at the
+    place of its release of the best codec, the lightest of those, never of one lifted by the many who share it. So the
+    release taken is of the picture the ranking puts first, and never heavier than the one of its best codec.
 
     Args:
         scored: The releases and their scores, best first.
@@ -221,7 +220,7 @@ def _lightest_first(
     Returns:
         The same pairs, reordered.
     """
-    pictures: dict[object, list[tuple[tuple[int, int, bool, int, int], tuple[TrackerResult, int]]]] = {}
+    pictures: dict[object, list[tuple[tuple[int, bool, int, int], int, tuple[TrackerResult, int]]]] = {}
     for place, (release, score) in enumerate(scored):
         picture = (
             *(_mark(release, field) for field in ("resolution", "codec", "format", "source")),
@@ -234,18 +233,24 @@ def _lightest_first(
         size = release.size.bytes
         key = (
             _sound_place(release),
-            -audio_points(release),
             # A size the tracker does not state is never a light one.
             size <= 0,
             size,
             # At one weight the ranking decides, its seeders and its tracker counted: their place says it.
             place,
         )
-        pictures.setdefault(picture, []).append((key, (release, score)))
-    standing = [sorted(one, key=lambda keyed: keyed[0]) for one in pictures.values()]
-    # Each picture at the place its first release has in the ranking, the last part of its key.
-    standing.sort(key=lambda one: one[0][0][-1])
-    return [pair for one in standing for _key, pair in one]
+        pictures.setdefault(picture, []).append((key, audio_points(release), (release, score)))
+
+    def standing(releases: list[tuple[tuple[int, bool, int, int], int, tuple[TrackerResult, int]]]) -> int:
+        """The place in the ranking of a picture's release of the best codec, the lightest of those."""
+        (_sound, *_weight, place), _points, _pair = min(releases, key=lambda one: (one[0][0], -one[1], one[0]))
+        return place
+
+    return [
+        pair
+        for one in sorted(pictures.values(), key=standing)
+        for _key, _points, pair in sorted(one, key=lambda keyed: keyed[0])
+    ]
 
 
 def rank(
