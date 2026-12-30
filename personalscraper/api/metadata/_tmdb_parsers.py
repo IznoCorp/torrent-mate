@@ -182,6 +182,7 @@ def parse_search_result(raw: dict[str, Any], provider: str) -> SearchResult:
         original_title=original_title or "",
         popularity=_optional_float(raw.get("popularity")),
         vote_count=_optional_int(raw.get("vote_count")),
+        released=date_str or "",
     )
 
 

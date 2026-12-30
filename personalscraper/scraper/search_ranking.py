@@ -84,6 +84,10 @@ VOTES_TOP = 20_000
 WEEK_SHARE = 0.55
 #: Below this closeness by the letters, what a shortened text found is another title than the one typed.
 NEAR_LETTERS = 0.8
+#: How alike the texts of two entries of one name and one year are, for the two to be one show.
+SAME_TEXT = 95.0
+#: The shortest text that says so: two short ones are alike by chance.
+SAME_TEXT_FROM = 40
 #: The votes under which an entry without text is a double of the show of its name and year.
 DOUBLE_VOTES = 10
 #: The shortest text searched in place of another: below, everything answers it.
@@ -115,6 +119,35 @@ _DISAMBIGUATOR = re.compile(r"\s*\((?:\d{4}|[A-Z]{2,3})\)\s*$")
 _ARTICLE = re.compile(r"^(?:the|le|la|les|l|un|une)\s+(?=\S)")  # french-ok: the articles of the titles typed
 #: The roman numbers of sequels, « 3 » being typed for « III ». Those of one letter are letters too often.
 _ROMAN = {"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9"}
+#: The numbers of a title, in figures or in words: « le problème à trois corps » is « Le Problème à 3 corps ». « un » and
+#: « one » are left out, an article and a pronoun first. The French word comes first: it is the one searched for a figure.
+_NUMBER_WORDS = {  # french-ok: the numbers of the titles typed
+    "2": ("deux", "two"),
+    "3": ("trois", "three"),
+    "4": ("quatre", "four"),
+    "5": ("cinq", "five"),
+    "6": ("six",),
+    "7": ("sept", "seven"),
+    "8": ("huit", "eight"),
+    "9": ("neuf", "nine"),
+    "10": ("dix", "ten"),
+    "11": ("onze", "eleven"),
+    "12": ("douze", "twelve"),
+    "13": ("treize", "thirteen"),
+}
+_FIGURES = {word: figure for figure, words in _NUMBER_WORDS.items() for word in words}
+_HUNDREDS = frozenset({"cent", "cents", "hundred"})
+#: What makes one larger number of several words, which is not read.
+_LARGER_NUMBER = frozenset(  # french-ok: the numbers of the titles typed
+    {"vingt", "vingts", "trente", "quarante", "cinquante", "soixante", "cent", "cents", "mille", "hundred", "thousand"}
+)
+#: How alike a word typed and a word of the titles answered are, for the first to be the second misspelt.
+MISSPELT_LETTERS = 85.0
+#: The shortest word read as misspelt: two short words are alike by chance.
+MISSPELT_FROM = 5
+#: How many times the votes of a medium called as typed the first part of a better known saga has, to come with it:
+#: « le seigneur des anneaux » is the trilogy, not the cartoon of 1978.
+SAGA_TIMES = 10
 #: Where a title is cut into parts.
 _PARTS = re.compile(r"\s*[:,–—]\s*|\s+-\s+")
 
@@ -149,7 +182,7 @@ def _own_titles(result: SearchResult) -> list[str]:
 
 
 def _words(title: str) -> list[str]:
-    """The words of a title as they are compared: no accent nor punctuation, « & » read « et », « III » read « 3 ».
+    """The words of a title as they are compared: no accent nor punctuation, « & » read « et », « III » and « trois » read « 3 ».
 
     Args:
         title: The title.
@@ -158,7 +191,26 @@ def _words(title: str) -> list[str]:
         Its words, in order.
     """
     words = media_processor(title.replace("&", " et ").replace("œ", "oe").replace("Œ", "oe")).split()
-    return [_ROMAN.get(word, word) if place else word for place, word in enumerate(words)]
+    words = [_ROMAN.get(word, word) if place else word for place, word in enumerate(words)]
+    # « quatre cents » is « 400 », as « Les Quatre Cents Coups » is typed.
+    for place in range(len(words) - 2, -1, -1):
+        if words[place] in _FIGURES and words[place + 1] in _HUNDREDS:
+            words[place : place + 2] = [f"{_FIGURES[words[place]]}00"]
+    return [_FIGURES.get(word, word) if _is_alone(words, place) else word for place, word in enumerate(words)]
+
+
+def _is_alone(words: list[str], place: int) -> bool:
+    """Whether a number written in words is whole, and not a part of a larger one.
+
+    Args:
+        words: The words of a title.
+        place: The number's place among them.
+
+    Returns:
+        ``False`` for the « quatre » of « quatre cents ».
+    """
+    beside = {*words[max(0, place - 1) : place], *words[place + 1 : place + 2]}
+    return beside.isdisjoint(_LARGER_NUMBER | _FIGURES.keys())
 
 
 def _closeness(asked: list[str], title: str) -> float:
@@ -452,6 +504,14 @@ def rank_search_results(
     leading = [lost is not None and _known(result, popularity_max) for result, lost in zip(results, named, strict=True)]
     unseen = not mistyped and not any(leading)
     if any(leading):
+        # The first part of a saga that far more people voted for is what the words typed mean too.
+        most = SAGA_TIMES * max(one.vote_count or 0 for one, leads in zip(results, leading, strict=True) if leads)
+        asked = _words(query)
+        for place, one in enumerate(results):
+            if named[place] is None and (one.vote_count or 0) >= max(most, EXACT_KNOWN_VOTES):
+                if max(_closeness(asked, title) for title in _own_titles(one) or [""]) == CLOSE_PART:
+                    named[place], leading[place] = EXACT_BUT_FOR, True
+    if any(leading):
         # The words typed ARE a title: a show no provider measures and that is called so comes after its known
         # namesakes, before what only holds the words (« Tom et Jerry », 1940, which TMDB does not hold).
         leading = [
@@ -532,6 +592,75 @@ def shorter_texts(query: str) -> list[str]:
         half = (len(words) + 1) // 2
         cuts = [" ".join(words[-half:]), " ".join(words[:half])]
     return [cut for cut in dict.fromkeys(cuts) if len(cut) >= SHORTEST_TEXT and cut != query]
+
+
+def is_known_by_name(query: str, results: list[SearchResult]) -> bool:
+    """Tell whether a lot holds a known medium called what was typed, on its own titles or its aliases.
+
+    Args:
+        query: The title typed.
+        results: The candidates.
+
+    Returns:
+        ``False`` when what was answered is an obscure namesake, or a known medium of another name.
+    """
+    return any(
+        (one.vote_count or 0) >= EXACT_KNOWN_VOTES
+        and _title_similarity(query, one, unseen=False) >= ALIAS_ONLY * CLOSE_BEGUN
+        for one in results
+    )
+
+
+def other_writing(query: str, results: list[SearchResult]) -> str | None:
+    """How else a title may be written, when what was answered is not a known medium of that name.
+
+    TMDB wants the very words of one of the titles it holds: « les intouchables » is not « Intouchables », nor « trois
+    corps » « 3 corps ». And it may answer a known medium one of whose names holds the mistake typed (« jurasic park »).
+
+    Args:
+        query: The title typed.
+        results: What was answered.
+
+    Returns:
+        The title with the word misspelt as the titles answered write it, else with its numbers in figures (or its
+        figures in words), else without its article; ``None`` when none of the three applies.
+    """
+    from rapidfuzz import fuzz, process
+
+    words = query.lower().split()
+    held = {word for one in results for title in _own_titles(one) for word in media_processor(title).split()}
+    right = []
+    for word in words:
+        plain = media_processor(word)
+        near = None
+        if len(plain) >= MISSPELT_FROM and plain.isalpha() and plain not in held:
+            near = process.extractOne(plain, held, scorer=fuzz.ratio, score_cutoff=MISSPELT_LETTERS)
+        right.append(near[0] if near is not None else word)
+    if right != words:
+        return " ".join(right)
+    plain_words = [media_processor(word) for word in words]
+    in_words = {figure: written[0] for figure, written in _NUMBER_WORDS.items()}
+    swapped = [
+        (_FIGURES.get(plain) or in_words.get(plain) or word) if _is_alone(plain_words, place) else word
+        for place, (word, plain) in enumerate(zip(words, plain_words, strict=True))
+    ]
+    if swapped != words:
+        return " ".join(swapped)
+    bare = _ARTICLE.sub("", " ".join(words))
+    return bare if bare != " ".join(words) and len(bare) >= SHORTEST_TEXT else None
+
+
+def is_named(query: str, result: SearchResult) -> bool:
+    """Tell whether a candidate another text found is called what was typed, or almost.
+
+    Args:
+        query: The title typed.
+        result: The candidate.
+
+    Returns:
+        ``True`` when it is, its article aside.
+    """
+    return _named_exactly(query, result) is not None or is_near(query, result)
 
 
 def is_near(query: str, result: SearchResult) -> bool:
@@ -736,11 +865,59 @@ def merge_tv_results(
         )
     consumed = {match.provider_id for match in found.values()}
     joined = {key for row in tvdb_results if row.provider_id in found for key in _correlation_keys(row)}
-    merged.extend(row for row in tmdb_results if row.provider_id not in consumed and not _is_empty_double(row, joined))
-    return merged
+    undated = {name for row in tvdb_results if row.year is None for name in plain_names(_own_titles(row))}
+    merged.extend(
+        row for row in tmdb_results if row.provider_id not in consumed and not _is_empty_double(row, joined, undated)
+    )
+    return _without_doubles(merged)
 
 
-def _is_empty_double(row: SearchResult, joined: set[tuple[str, int]]) -> bool:
+def _without_doubles(shows: list[SearchResult]) -> list[SearchResult]:
+    """Leave out the second entry a provider holds of one show.
+
+    TVDB holds « Vikings : La saga des Bluetooth » twice, with one text. The name and the year are not enough: two
+    « Sherlock Holmes » began in 1984, the one of Granada and the one of the dogs.
+
+    Args:
+        shows: The shows of a search, those the two providers share joined.
+
+    Returns:
+        The shows, in their order, each once. Of two entries, the one the other provider knows is kept.
+    """
+    left_out: set[int] = set()
+    for rows in shows_by_name(shows).values():
+        kept: list[SearchResult] = []
+        for one in sorted(rows, key=lambda row: (not _measured(row), -(row.vote_count or 0))):
+            if any(_is_the_same_entry(other, one) for other in kept):
+                left_out.add(id(one))
+            else:
+                kept.append(one)
+    return [one for one in shows if id(one) not in left_out]
+
+
+def _is_the_same_entry(kept: SearchResult, other: SearchResult) -> bool:
+    """Tell whether two entries of one name and one year are one show: the same first day, or the same text.
+
+    Args:
+        kept: The entry kept.
+        other: The other entry.
+
+    Returns:
+        ``True`` when they are. Two entries of two providers are read so only when the first was joined to its other
+        entry: joining them is :func:`_correlated`'s.
+    """
+    from rapidfuzz import fuzz
+
+    if kept.provider != other.provider and "tmdb" not in kept.external_ids:
+        return False
+    if kept.released and kept.released == other.released:
+        return True
+    return min(len(kept.overview), len(other.overview)) >= SAME_TEXT_FROM and (
+        fuzz.ratio(kept.overview, other.overview) >= SAME_TEXT
+    )
+
+
+def _is_empty_double(row: SearchResult, joined: set[tuple[str, int]], undated: set[str]) -> bool:
     """Whether a TMDB row is a second, empty entry of a show the two providers already share.
 
     « La casa de papel » (2017) is twice at TMDB: the show, and an entry with no text that two people voted for.
@@ -748,11 +925,17 @@ def _is_empty_double(row: SearchResult, joined: set[tuple[str, int]]) -> bool:
     Args:
         row: The TMDB row, which no TVDB row was joined to.
         joined: The names and years of the shows the two providers share.
+        undated: The names of the shows TVDB announces without a date, which no year can join.
 
     Returns:
-        ``True`` when it has one of these names that year, no text and hardly a vote.
+        ``True`` when it has one of these names that year, or one announced and no year either, no text and hardly a
+        vote.
     """
-    return not row.overview and (row.vote_count or 0) < DOUBLE_VOTES and not joined.isdisjoint(_correlation_keys(row))
+    if row.overview or (row.vote_count or 0) >= DOUBLE_VOTES:
+        return False
+    if row.year is None:
+        return not undated.isdisjoint(plain_names(_own_titles(row)))
+    return not joined.isdisjoint(_correlation_keys(row))
 
 
 #: The television providers :func:`gather_tv_candidates` asks.

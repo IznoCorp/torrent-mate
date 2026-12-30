@@ -20,6 +20,7 @@ from typing import Any
 
 import pytest
 
+from personalscraper.api._contracts import MediaType
 from personalscraper.api.metadata._base import SearchResult
 from personalscraper.api.metadata._tmdb_parsers import parse_search_result as parse_tmdb
 from personalscraper.api.metadata._tvdb_parsers import parse_search_result as parse_tvdb
@@ -668,6 +669,68 @@ class TestNamesJoinOneShowOnly:
             [
                 self._row("tmdb", "10", "Heist", 2017),
                 self._row("tmdb", "11", title, 2017, vote_count=votes, overview=overview),
+            ],
+        )
+        assert len(merged) == left
+
+
+class TestOneProviderListsAShowTwice:
+    """TVDB and TMDB hold some shows twice, each entry with a text: a person is offered one."""
+
+    TEXT = "Le Xe siècle marque un véritable tournant dans l'histoire de la Scandinavie, et de ses rois."
+
+    @staticmethod
+    def _tvdb(provider_id: str, title: str, year: int | None = 2025, **more: Any) -> SearchResult:
+        """A TVDB row."""
+        return SearchResult(
+            provider="tvdb", provider_id=provider_id, title=title, year=year, media_type=MediaType.TV, **more
+        )
+
+    def test_the_same_text_is_the_same_show(self) -> None:
+        """« Vikings : La saga des Bluetooth », a letter apart: the entry TMDB knows is kept."""
+        merged = merge_tv_results(
+            [
+                self._tvdb("1", "Bluetooth", overview=self.TEXT[1:]),
+                self._tvdb("2", "Bluetooth", overview=self.TEXT, external_ids={"tmdb": "10"}),
+            ],
+            [
+                SearchResult(
+                    provider="tmdb", provider_id="10", title="x", year=2025, media_type=MediaType.TV, popularity=1.0
+                )
+            ],
+        )
+        assert [one.provider_id for one in merged] == ["2"]
+
+    def test_the_same_first_day_is_the_same_show(self) -> None:
+        """« The Brave of Gold Goldran », 4 February 1995, under two texts."""
+        rows = [
+            self._tvdb("1", "Goldran", overview="One text of it.", released="1995-02-04"),
+            self._tvdb("2", "Goldran", overview="Another text.", released="1995-02-04"),
+        ]
+        assert [one.provider_id for one in merge_tv_results(rows, [])] == ["1"]
+
+    def test_two_shows_of_one_name_and_one_year_are_two(self) -> None:
+        """Two « Sherlock Holmes » began in 1984: the one of Granada, and the one of the dogs."""
+        rows = [
+            self._tvdb("77728", "Sherlock Holmes (1984)", 1984, overview=self.TEXT, released="1984-04-24"),
+            self._tvdb("73082", "Sherlock Holmes", 1984, overview="Des chiens. " * 6, released="1984-11-06"),
+        ]
+        assert len(merge_tv_results(rows, [])) == 2
+
+    @pytest.mark.parametrize(("overview", "left"), [("", 1), ("A prison.", 2)])
+    def test_a_show_announced_without_a_date(self, overview: str, left: int) -> None:
+        """No year joins the two entries: the empty one says nothing more."""
+        merged = merge_tv_results(
+            [self._tvdb("1", "Black Creek", None, overview="An ex-soldier.")],
+            [
+                SearchResult(
+                    provider="tmdb",
+                    provider_id="10",
+                    title="Black Creek",
+                    media_type=MediaType.TV,
+                    vote_count=0,
+                    overview=overview,
+                )
             ],
         )
         assert len(merged) == left

@@ -343,6 +343,54 @@ class TestASecondAttempt:
         assert _found("zzz qqq", _Failing()) == ()
 
 
+class TestAnotherWriting:
+    """A title only a namesake answers is searched once more, written another way, and only then."""
+
+    @pytest.mark.parametrize(
+        ("query", "again"),
+        [
+            ("les intouchables", ["intouchables"]),
+            ("le problème à trois corps", ["le problème à 3 corps"]),
+            ("jurasic park", ["jurassic park"]),
+            ("les evades", []),
+            ("spirited away", []),
+            ("12 hommes en colere", []),
+        ],
+    )
+    def test_one_call_more_at_most(self, query: str, again: list[str]) -> None:
+        """The article left out, the number in figures, or the word as the titles answered write it."""
+        client = _Recorded()
+        _found(query, client)
+        assert [one.partition("|")[2] for one in client.asked if one.startswith("tmdb/search/multi")] == again
+        assert len(client.asked) == 3 + len(again)
+
+    def test_a_second_call_that_fails_leaves_the_answer(self) -> None:
+        """The namesake stays: the search itself was answered."""
+
+        class _Failing(_Alone):
+            """TMDB stops answering."""
+
+            def search_multi(self, query: str) -> list[SearchResult]:
+                """Down."""
+                raise ApiError("tmdb", 503, "down")
+
+        found = _found("les heritiers", _Failing(_on_tmdb("9", "Les Héritiers", 1996, votes=40)))
+        assert [one.title for one in found] == ["Les Héritiers"]
+
+    def test_a_second_call_brings_only_what_is_called_so(self) -> None:
+        """« heritiers » finds other titles: they are not what was asked."""
+
+        class _More(_Alone):
+            """The other text finds two shows."""
+
+            def search_multi(self, query: str) -> list[SearchResult]:
+                """One of that name, one not."""
+                return [_on_tmdb("1", "Héritiers", 2024), _on_tmdb("2", "Riches héritiers du golfe", 2020)]
+
+        found = _found("les heritiers", _More(_on_tmdb("9", "Les Héritiers", 1996, votes=40)))
+        assert [one.title for one in found] == ["Héritiers", "Les Héritiers"]
+
+
 class _ById:
     """TMDB, that knows one film and one show under two IMDb ids."""
 
