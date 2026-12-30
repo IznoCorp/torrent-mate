@@ -75,8 +75,8 @@ class SeasonGrabbed(ContractModel):
         queued: The ask is WAITING on the pipeline. Never here: a prime runs in the supervisor's
             acquisition lane, which takes no pipeline lock.
         run_uid: That request's uid; ``None`` when none was asked (a season already being recovered
-            that the ask did not turn on, or an ask the supervisor refused).
-        reused: Whether the season was already being recovered (a 200); false on a 201.
+            that the ask did not turn on, one the library holds whole, or an ask the supervisor refused).
+        reused: Whether the season was already being recovered, its Plex check included (a 200); false on a 201.
     """
 
     season: int

@@ -9,11 +9,12 @@ import i18next from "../../lib/unit-words";
 
 const shown: string[] = [];
 let followed: string[] = [];
+let absorbed = 23;
 
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol("held"),
   isRequestFailure: () => false,
-  send: async () => ({ season: 5, absorbedCount: 23, queued: false, reused: false, runUid: null }),
+  send: async () => ({ season: 5, absorbedCount: absorbed, queued: false, reused: false, runUid: null }),
 }));
 
 // THE KEY CROSSING is the module `lib/follow-key.test.ts` proves; here it answers a key, so the verb's own words are what is read.
@@ -34,6 +35,14 @@ const { grabSeason } = await import("./season-grab");
 describe("grabSeason's sentence", () => {
   beforeEach(() => {
     shown.length = 0;
+    absorbed = 23;
+  });
+
+  it("says nothing was left to take of a season held whole, and points nowhere", async () => {
+    followed = [];
+    absorbed = 0;
+    await grabSeason("Silo", 5, "tvdb:1");
+    expect(shown).toEqual([i18next.t("verbs.media.seasonAskedNone", { season: 5, title: "Silo" })]);
   });
 
   it("says a one-off season ask went to « En cours », with its own words", async () => {

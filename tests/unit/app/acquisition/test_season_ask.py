@@ -10,6 +10,7 @@ request whose season neither the catalogue nor an aired cache knows is ``acquisi
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from unittest.mock import patch
@@ -26,6 +27,7 @@ from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.acquisition.seasons import HeldShow, IndexedShows
 from personalscraper.app.errors import AppBadRequest, AppConflict, AppForbidden, AppNotFound, RefusalCode
 from personalscraper.app.library.completeness import CatalogueView
+from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.indexer.ownership import IndexerOwnershipChecker
@@ -569,3 +571,81 @@ def test_a_season_left_waiting_under_a_removed_follow_is_not_already_asked(world
     seasons = world.store.wanted.list_for_followed(row, kind="season")
     assert [one.status for one in seasons if one.id != left] == ["pending"]
     assert world.status(left) == "abandoned"
+
+
+@pytest.mark.parametrize("followed", [True, False], ids=["the follow's journey", "a release added by hand"])
+@pytest.mark.parametrize("state", [TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED])
+def test_a_season_a_journey_carries_is_not_taken_a_second_time(
+    world: FollowWorld, state: TunnelState, followed: bool
+) -> None:
+    """Filed, its row closed, its journey on its Plex check: « already asked », no row, no search. Another season is."""
+    row = _followed(world)
+    world.season_row(row, 1, status="done")
+    blocked = state is TunnelState.BLOCKED
+    world.app_store.tunnels.save(
+        Tunnel(
+            id=TunnelId("t"),
+            created_at=NOW,
+            updated_at=NOW,
+            followed_id=row if followed else None,
+            media_key=SHOW.wire,
+            season=1,
+            rung=Rung.PLEX,
+            state=state,
+            block_reason=BlockReason.PLEX_MATCH if blocked else None,
+            resumes=Resumes.HAND if blocked else None,
+            blocked_since=NOW if blocked else None,
+        )
+    )
+
+    again = world.seasons.ask(actor(ALICE), SHOW, 1)
+
+    assert (again.reused, again.queued, again.run_uid) == (True, False, None)
+    assert [one.status for one in world.store.wanted.list_for_followed(row, kind="season")] == ["done"]
+    assert world.primes() == []
+    assert world.seasons.ask(actor(ALICE), SHOW, 2).reused is False
+
+
+def test_a_season_its_journey_ended_without_is_asked_again(world: FollowWorld) -> None:
+    """A journey closed carries nothing any more: the season is searched again."""
+    row = _followed(world)
+    world.app_store.tunnels.save(
+        Tunnel(
+            id=TunnelId("t"),
+            created_at=NOW,
+            updated_at=NOW,
+            followed_id=row,
+            media_key=SHOW.wire,
+            season=1,
+            state=TunnelState.CLOSED,
+        )
+    )
+
+    assert world.seasons.ask(actor(ALICE), SHOW, 1).reused is False
+    assert world.primes() == [row]
+
+
+def test_a_followed_season_held_whole_is_not_taken(world: FollowWorld) -> None:
+    """A screen left behind asks a season just counted: nothing is written nor searched."""
+    row = _followed(world)
+    world.aired(row, [(1, 1, "2026-01-01"), (1, 2, "2026-01-08")])
+    world.ownership.pairs = {(1, 1), (1, 2)}
+
+    asked = world.seasons.ask(actor(ALICE), SHOW, 1)
+
+    assert (asked.reused, asked.absorbed_count, asked.run_uid) == (False, 0, None)
+    assert world.store.wanted.list_for_followed(row, kind="season") == []
+    assert world.primes() == []
+
+
+def test_a_season_held_whole_of_a_show_nobody_follows_opens_no_request(world: FollowWorld) -> None:
+    """The same tap on a show nobody follows leaves no request row behind."""
+    _hold_owned(world)
+    held = world.shows.shows["tvdb:4242"]
+    world.shows.shows["tvdb:4242"] = replace(held, owned=frozenset({(1, 1), (1, 2), (1, 3)}))
+
+    asked = world.seasons.ask(actor(ALICE), OWNED, 1)
+
+    assert (asked.reused, asked.absorbed_count, asked.run_uid) == (False, 0, None)
+    assert world.store.follow.list_all() == []
+    assert world.primes() == []

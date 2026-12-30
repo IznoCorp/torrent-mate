@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
@@ -571,6 +571,27 @@ class TunnelRepository:
         """
         rows = self._conn.execute(f"{_SELECT} ORDER BY created_at, rowid").fetchall()
         return [tunnel for tunnel in (self._tunnel(row) for row in rows) if tunnel is not None]
+
+    @serialised
+    def carries_season(self, followed_id: int, media_keys: Collection[str], season: int) -> bool:
+        """Whether a journey not ended carries a whole season of a show, its Plex check included.
+
+        Args:
+            followed_id: The show's follow or request.
+            media_keys: The show's keys: a release added by hand belongs to no follow.
+            season: The season.
+
+        Returns:
+            True while one is on its way, or stopped waiting for an answer.
+        """
+        live = (TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED)
+        found = self._conn.execute(
+            "SELECT 1 FROM tunnel WHERE season = ? AND episode IS NULL"  # noqa: S608 — placeholders only
+            f" AND state IN ({', '.join('?' * len(live))})"
+            f" AND (followed_id = ? OR media_key IN ({', '.join('?' * len(media_keys))})) LIMIT 1",
+            (season, *live, followed_id, *media_keys),
+        ).fetchone()
+        return found is not None
 
     @serialised
     def save(self, tunnel: Tunnel) -> None:
