@@ -1139,6 +1139,7 @@ class TestAFolderLeftAsItIsUnderAnAct:
     def _third(self, left: _LeftFolder) -> Tunnel:
         """A third episode sorted into the folder since, waiting for its scrape."""
         third = Tunnel(id=TunnelId("episode-3"), created_at=1500, updated_at=1500, staging_path=str(left.folder))
+        third.release_name = "Silo.S01E03.1080p.WEB-GRP"
         left.store.tunnels.save(third)
         return third
 

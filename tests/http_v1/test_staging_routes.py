@@ -101,7 +101,7 @@ def _dir(config: Config, file_type: str | None, *, role: str | None = None) -> s
 
 #: What the copies read says of the folder ``_folder`` lays, and the ask that takes it whole.
 _VIDEOS: Final = [{"name": "video.mkv", "sizeBytes": 1}]
-_SHOWN: Final = {"label": "Dune", "videos": _VIDEOS, "holdsOthers": False}
+_SHOWN: Final = {"label": "Dune", "videos": _VIDEOS, "holdsOthers": False, "staying": None}
 _WHOLE: Final[dict[str, Any]] = {"videos": _VIDEOS}
 
 

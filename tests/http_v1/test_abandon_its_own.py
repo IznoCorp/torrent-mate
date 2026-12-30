@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import time
 from collections.abc import Callable
@@ -11,17 +12,18 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.services import AppServices
 from personalscraper.app.supervisor.model import Settlement
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
-from personalscraper.app.tunnels.read_model import media_id_for
+from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia, media_id_for
 from personalscraper.app.tunnels.staged_contents import Confirmed, StagedVideo
 from personalscraper.app.tunnels.video_owners import videos_brought
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import folder_name
 from personalscraper.core.app_store import ensure_app_schema
+from tests.http_v1.conftest import LISTED_ROLE_ID
 
 _CONTROL = frozenset(
     {Right.PIPELINE_CONTROL, Right.ACQUISITION_PILOT_ANY, Right.ACQUISITION_SEE_OTHERS, Right.SYSTEM_VIEW}
@@ -216,6 +218,7 @@ def test_a_video_two_journeys_may_have_brought_stays_and_is_named(show: _Show, m
     for season in (4, 5):
         journey = show.journey(season)
         journey.brought_files = ()
+        journey.carried = ((4, 1), (4, 2)) if season == 4 else ()
         journey.release_name = "Owl.S04.1080p.WEB-GRP" if season == 4 else "Owl.S04E02.1080p.WEB-OTHER"
         store.save(journey)
     shown = show.shown(4)
@@ -369,7 +372,7 @@ def test_both_cards_name_the_folder_their_removal_takes_from(show: _Show) -> Non
     assert alike == [show.media_id] * 2
 
     journey = show.journey(4)
-    journey.block(BlockReason.STEP_ERROR, {"error": "another"}, 1300)
+    journey.block_details = {"error": "another"}
     show.services.app_store.tunnels.save(journey)
     cards = {one["journeyId"]: one for one in show.client.get("/staging/media").json()["stuck"]}
     assert [cards["season-4"].get(one) for one in ("mediaId", "removalMediaId")] == [None, show.media_id]
@@ -385,3 +388,31 @@ def test_abandoned_twice_each_entry_of_the_quarantine_says_where_it_came_from(sh
 
     assert len(entries) == 2
     assert {one["origin"] for one in entries} == {f"{show.folder.parent.name}/{show.folder.name}"}
+
+
+@_ACTS
+def test_an_account_removes_its_own_season_beside_one_it_does_not_see(
+    show: _Show, monkeypatch: pytest.MonkeyPatch, method: str, suffix: str
+) -> None:
+    """The act takes nothing of the other account's, so it needs no right over it: that season is never named."""
+    me = show.client.get("/auth/me").json()["id"]
+    fewer = frozenset({Right.PIPELINE_CONTROL, Right.ACQUISITION_REQUEST})
+    show.services.app_store.roles.update_role(RoleId(LISTED_ROLE_ID), name=None, rights=fewer, now=2.0)
+    build = CardReads._tunnel_card
+
+    def card(self: CardReads, tunnel: Tunnel, *args: Any, **kwargs: Any) -> Any:
+        """The card, season 4 asked for by the reader and season 5 by somebody else."""
+        asker = CardRequester(
+            AccountId(me if tunnel.id == "season-4" else "account-9"), "Someone", RequesterVia.REQUEST
+        )
+        return dataclasses.replace(build(self, tunnel, *args, **kwargs), requesters=(asker,))
+
+    monkeypatch.setattr(CardReads, "_tunnel_card", card)
+    (show.folder / "Bonus.mkv").write_bytes(b"xyz")
+    held, shown = show.files(), show.shown(4)
+    assert [one["name"] for one in shown["videos"]] == sorted(one for one in _OWN if one.endswith(".mkv"))
+    assert (shown["staying"], show.shown(5)["holdsOthers"]) == ([], True)
+
+    assert _ask(show, method, suffix, 5, shown).status_code == 403
+    assert _ask(show, method, suffix, 4, shown).status_code == 200
+    assert show.files() == held - _OWN
