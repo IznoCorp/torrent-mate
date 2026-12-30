@@ -1284,6 +1284,225 @@ def test_a_special_without_a_title_is_the_one_of_its_very_name(
     assert result.remarks() == []
 
 
+def _released(name: str) -> bytes:
+    """A special's sheet as the scrape writes it, with the name it was released under.
+
+    Args:
+        name: The release's name.
+
+    Returns:
+        The sheet.
+    """
+    said = f"<title>The Bride</title><original_filename>{name}</original_filename>"
+    return f"<episodedetails>{said}</episodedetails>".encode()
+
+
+@pytest.mark.parametrize("precedence", [False, True], ids=["by-hand", "by-a-journey"])
+@pytest.mark.parametrize(
+    ("released", "filed_as"),
+    [
+        ("Silo.S00E02.1080p.WEB.H264-GRP.mkv", "S00E02 - The Bride (2)"),
+        ("Silo.S00E02.The.Making.Of.MULTi.1080p.WEB.H264-GRP.mkv", "S00E02 - The Making Of"),
+    ],
+    ids=["number-alone", "other-words"],
+)
+def test_a_special_named_after_its_number_alone_never_replaces_the_one_of_that_title(
+    config: Config, disk: Path, tmp_path: Path, precedence: bool, released: str, filed_as: str
+) -> None:
+    """The provider's title of a number was given to a release that never said it: it replaced the special in place."""
+    beside = {f"{_SPECIALS}/{_BRIDE}{end}": end.encode() for end in (".mkv", ".nfo", ".fr.srt", "-thumb.jpg")}
+    in_place = _on_disk(config, disk, CID.TV_SHOWS, "Silo (2023)", {"tvshow.nfo": b"<tvshow/>", **beside})
+    staged = {".mkv": b"staged", ".nfo": _released(released), ".fr.srt": b"text", "-thumb.jpg": b"image"}
+    files = {f"{_SPECIALS}/{_BRIDE}{end}": content for end, content in staged.items()}
+
+    result = _dispatch(
+        config,
+        _folder(tmp_path / "staging", "Silo (2023)", files),
+        CID.TV_SHOWS,
+        _precedence(_SHOW, 100) if precedence else None,
+    )
+
+    assert result.action == "merged"
+    assert all((in_place / name).read_bytes() == content for name, content in beside.items())
+    assert {end: (in_place / _SPECIALS / f"{filed_as}{end}").read_bytes() for end in staged} == staged
+    [said] = result.remarks()
+    assert said.code is StepReasonCode.DISPATCH_SPECIAL_KEPT
+    assert (said.params["file"], said.params["files"]) == (f"{filed_as}.mkv", [f"{_BRIDE}.mkv"])
+
+
+@pytest.mark.parametrize(
+    ("released", "in_place_as"),
+    [
+        ("Silo.S00E02.The.Bride.MULTi.2160p.WEB.H265-GRP.mkv", None),
+        ("Silo.S00E02.1080p.WEB.H264-GRP.mkv", "Silo.S00E02.1080p.WEB.H264-GRP.mkv"),
+    ],
+    ids=["its-release-says-the-title", "the-same-release"],
+)
+def test_a_special_proved_to_be_the_one_in_place_replaces_it(
+    config: Config, disk: Path, tmp_path: Path, released: str, in_place_as: str | None
+) -> None:
+    """« Last arrival replaces » stays for a special known to be the same one."""
+    sheet = _released(in_place_as) if in_place_as else b"<episodedetails/>"
+    held = {f"{_SPECIALS}/{_BRIDE}.mkv": b"old", f"{_SPECIALS}/{_BRIDE}.nfo": sheet}
+    in_place = _on_disk(config, disk, CID.TV_SHOWS, "Silo (2023)", {"tvshow.nfo": b"<tvshow/>", **held})
+    files = {f"{_SPECIALS}/{_BRIDE}.mkv": b"arrived", f"{_SPECIALS}/{_BRIDE}.nfo": _released(released)}
+
+    result = _dispatch(config, _folder(tmp_path / "staging", "Silo (2023)", files), CID.TV_SHOWS, None)
+
+    assert result.action == "merged"
+    assert _specials_in(in_place) == {f"{_BRIDE}.mkv": b"arrived"}
+    assert result.remarks() == []
+
+
+def test_a_release_come_again_replaces_its_own_special_not_the_other(
+    config: Config, disk: Path, tmp_path: Path
+) -> None:
+    """Kept beside under a number of its own, it is found again by the name it was released under: no third copy."""
+    released = "Silo.S00E02.1080p.WEB.H264-GRP.mkv"
+    held = {
+        f"{_SPECIALS}/{_BRIDE}.mkv": b"bride",
+        f"{_SPECIALS}/{_BRIDE} (2).mkv": b"doubt",
+        f"{_SPECIALS}/{_BRIDE} (2).nfo": _released(released),
+    }
+    in_place = _on_disk(config, disk, CID.TV_SHOWS, "Silo (2023)", {"tvshow.nfo": b"<tvshow/>", **held})
+    files = {f"{_SPECIALS}/{_BRIDE}.mkv": b"come again", f"{_SPECIALS}/{_BRIDE}.nfo": _released(released)}
+
+    _dispatch(config, _folder(tmp_path / "staging", "Silo (2023)", files), CID.TV_SHOWS, None)
+
+    assert _specials_in(in_place) == {f"{_BRIDE}.mkv": b"bride", f"{_BRIDE} (2).mkv": b"come again"}
+
+
+def test_a_doubtful_special_that_cannot_be_renamed_is_not_filed(
+    config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its name kept, it would replace the one in place: the show waits, whole, under its former names."""
+    held = {f"{_SPECIALS}/{_BRIDE}.mkv": b"bride"}
+    in_place = _on_disk(config, disk, CID.TV_SHOWS, "Silo (2023)", {"tvshow.nfo": b"<tvshow/>", **held})
+    files = {f"{_SPECIALS}/{_BRIDE}.mkv": b"staged", f"{_SPECIALS}/{_BRIDE}.nfo": _released("Silo.S00E02.1080p.mkv")}
+    source = _folder(tmp_path / "staging", "Silo (2023)", files)
+    real = Path.rename
+
+    def refuse(self: Path, target: Path) -> Path:
+        """Refuse the sheet's new name.
+
+        Args:
+            self: The file.
+            target: Its new name.
+
+        Returns:
+            The new path.
+
+        Raises:
+            OSError: For the sheet given a number.
+        """
+        if str(target).endswith("(2).nfo"):
+            raise OSError("refused")
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "rename", refuse)
+
+    result = _dispatch(config, source, CID.TV_SHOWS, None)
+
+    assert (result.action, result.step_reason and result.step_reason.code) == (
+        "skipped",
+        StepReasonCode.DISPATCH_SPECIAL_NOT_RENAMED,
+    )
+    assert _specials_in(in_place) == {f"{_BRIDE}.mkv": b"bride"}
+    assert {str(one.relative_to(source)) for one in (source / _SPECIALS).iterdir()} == set(files)
+
+
+def _met(config: Config, disk: Path, tmp_path: Path, held: dict[str, bytes], staged: dict[str, bytes]) -> Path:
+    """File specials over a show that holds some.
+
+    Args:
+        config: The config.
+        disk: The disk.
+        tmp_path: The test's directory.
+        held: The files of the library's specials, by name.
+        staged: Those of the staging's.
+
+    Returns:
+        The show's library folder.
+    """
+    place = {f"{_SPECIALS}/{name}": content for name, content in held.items()}
+    in_place = _on_disk(config, disk, CID.TV_SHOWS, "Silo (2023)", {"tvshow.nfo": b"<tvshow/>", **place})
+    files = {f"{_SPECIALS}/{name}": content for name, content in staged.items()}
+    result = _dispatch(config, _folder(tmp_path / "staging", "Silo (2023)", files), CID.TV_SHOWS, None)
+    assert result.action == "merged", result.reason
+    return in_place
+
+
+@pytest.mark.parametrize("sheet", [b"<episodedetails><title>The Bri", b"", b"\x00\x01"], ids=["cut", "empty", "binary"])
+def test_a_special_whose_sheet_cannot_be_read_replaces_nothing(
+    config: Config, disk: Path, tmp_path: Path, sheet: bytes
+) -> None:
+    """Read as one that says nothing, the sheet let the merge write over the special in place."""
+    held = {f"{_BRIDE}.mkv": b"bride", f"{_BRIDE}.nfo": b"<episodedetails/>"}
+
+    in_place = _met(config, disk, tmp_path, held, {f"{_BRIDE}.mkv": b"staged", f"{_BRIDE}.nfo": sheet})
+
+    assert _specials_in(in_place) == {f"{_BRIDE}.mkv": b"bride", f"{_BRIDE} (2).mkv": b"staged"}
+
+
+@pytest.mark.parametrize(
+    "sheet",
+    [b"<episodedetails><tit", _released("Silo.S00E02.The.Making.Of.1080p.mkv"), _released("Silo.S00E02.1080p.mkv")],
+    ids=["unreadable", "another-title", "a-number-alone"],
+)
+def test_the_special_in_place_must_be_known_too(config: Config, disk: Path, tmp_path: Path, sheet: bytes) -> None:
+    """The staged release says the title both bear; what the one in place was released as does not."""
+    held = {f"{_BRIDE}.mkv": b"bride", f"{_BRIDE}.nfo": sheet}
+    staged = {f"{_BRIDE}.mkv": b"staged", f"{_BRIDE}.nfo": _released("Silo.S00E02.The.Bride.1080p.mkv")}
+
+    in_place = _met(config, disk, tmp_path, held, staged)
+
+    assert _specials_in(in_place) == {f"{_BRIDE}.mkv": b"bride", f"{_BRIDE} (2).mkv": b"staged"}
+
+
+def test_a_new_version_of_the_same_special_replaces_it(config: Config, disk: Path, tmp_path: Path) -> None:
+    """Two releases, one title in the same words: the last arrival replaces, whatever the provider's title is."""
+    filed_as = "S00E02 - Les coulisses"
+    held = {f"{filed_as}.mkv": b"old", f"{filed_as}.nfo": _released("Silo.S00E02.The.Making.Of.1080p.WEB-GRP.mkv")}
+    again = _released("Silo.S00E02.the.making.of.MULTi.2160p.WEB.H265-OTHER.mkv")
+
+    in_place = _met(config, disk, tmp_path, held, {f"{filed_as}.mkv": b"arrived", f"{filed_as}.nfo": again})
+
+    assert _specials_in(in_place) == {f"{filed_as}.mkv": b"arrived"}
+
+
+@pytest.mark.parametrize("released", ["Silo.S00E02.2160p.WEB-OTHER.mkv", "S00E02.mkv"], ids=["release", "number"])
+def test_two_releases_that_give_no_title_stay_a_doubt(
+    config: Config, disk: Path, tmp_path: Path, released: str
+) -> None:
+    """Neither says which special it is, even under one bare name « S00E02 »: both are kept."""
+    theirs = "S00E02.mkv" if released == "S00E02.mkv" else "Silo.S00E02.1080p.WEB-GRP.mkv"
+    held = {f"{_BRIDE}.mkv": b"bride", f"{_BRIDE}.nfo": _released(theirs)}
+
+    in_place = _met(config, disk, tmp_path, held, {f"{_BRIDE}.mkv": b"staged", f"{_BRIDE}.nfo": _released(released)})
+
+    assert _specials_in(in_place) == {f"{_BRIDE}.mkv": b"bride", f"{_BRIDE} (2).mkv": b"staged"}
+
+
+@pytest.mark.parametrize(
+    ("released", "taken", "filed_as"),
+    [
+        ("Silo.S00E02.The.Making.Of.1080p.mkv", "S00E02 - The Making Of.fr.srt", "S00E02 - The Bride (2)"),
+        ("Silo.S00E02.1080p.mkv", "S00E02 - The Bride (2).fr.srt", "S00E02 - The Bride (3)"),
+    ],
+)
+def test_a_name_taken_in_the_staging_does_not_hold_the_show(
+    config: Config, disk: Path, tmp_path: Path, released: str, taken: str, filed_as: str
+) -> None:
+    """A file left there held it at every pass, under the reason of a folder nobody could read: the next name serves."""
+    staged = {f"{_BRIDE}.mkv": b"staged", f"{_BRIDE}.fr.srt": b"text", f"{_BRIDE}.nfo": _released(released)}
+
+    in_place = _met(config, disk, tmp_path, {f"{_BRIDE}.mkv": b"bride"}, {**staged, taken: b"left there"})
+
+    assert _specials_in(in_place) == {f"{_BRIDE}.mkv": b"bride", f"{filed_as}.mkv": b"staged"}
+    assert (in_place / _SPECIALS / f"{filed_as}.fr.srt").read_bytes() == b"text"
+    assert (in_place / _SPECIALS / taken).read_bytes() == b"left there"
+
+
 def test_a_special_is_filed_where_its_show_s_folder_is_gone(config: Config, disk: Path, tmp_path: Path) -> None:
     """A later choice held its number in a folder nobody finds any more: the staged one is the only copy."""
     source = _folder(tmp_path / "staging", "Silo (2023)", {f"{_SPECIALS}/{_OPENING}.mkv": b"opening"})
