@@ -194,6 +194,17 @@ def test_the_purge_reads_the_film_bearing_its_folders_name_as_the_medium(tmp_pat
     assert film.exists() and trailer.exists()
 
 
+def test_the_purge_reads_a_full_size_film_named_as_a_sample(tmp_path: Path) -> None:
+    """« …-sample » from 100 MB up is no extract: its folder is indexed again, and its trailer stays."""
+    cfg, films = _library(tmp_path)
+    _put(films / "Lune de miel (1954)", "Free-sample.mkv", _BIG)
+    _put(films / "Lune de miel (1954)", "Lune de miel (1954)-trailer.mp4")
+
+    said = _purge(cfg, "--dry-run")
+
+    assert "Would purge 0 orphan" in said and "re-index 1" in said
+
+
 def _row(tmp_path: Path, trailer: Path) -> TrailerState:
     """A row of the former ledger: a trailer written for a folder that is gone."""
     return TrailerState(
