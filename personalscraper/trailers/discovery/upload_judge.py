@@ -115,7 +115,7 @@ _CALLS_ITSELF: Final = tuple(
     "".join(_tokens(word))
     for word in (
         *("trailer", "teaser", "annonce", "zwiastun", "fragman", "upoutavka", "elozetes", "forhandsvisning"),
-        *("трейлер", "тизер", "τρέιλερ", "טריילר", "تريلر", "إعلان", "ट्रेलर", "ตัวอย่าง"),  # french-ok: other alphabets, no French
+        *("трейлер", "тизер", "τρέιλερ", "טריילר", "تريلر", "إعلان", "ट्रेलर", "ตัวอย่าง"),  # french-ok: other alphabets
         *("予告", "特報", "预告", "預告", "예고"),
     )
 )
