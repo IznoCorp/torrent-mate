@@ -130,14 +130,13 @@ def test_another_show_of_the_title_is_never_taken() -> None:
     assert _names(_search(_Tracker(*others, own), _wanted(1, 1), ())[0]) == [own]
 
 
-def test_the_namesake_a_year_apart_is_told_by_the_year_it_began() -> None:
+@pytest.mark.parametrize(("item", "marker"), [(_wanted(1, 1), "S01E01"), (_wanted(1), "S01")], ids=["episode", "pack"])
+def test_the_namesake_a_year_apart_is_told_by_the_year_it_began(item: WantedItem, marker: str) -> None:
     """« Catastrophe » is British in 2015 and French in 2016: one year is what a release's year may be off by."""
-    french = "Catastrophe.2016.S01.FRENCH.1080p.WEB.x264-RPL"
-    british = "Catastrophe.2015.S01.MULTI.1080p.WEBRip.x265-LOLOPC"
+    french = f"Catastrophe.2016.{marker}.FRENCH.1080p.WEB.x264-RPL"
+    british = f"Catastrophe.2015.{marker}.MULTI.1080p.WEBRip.x265-LOLOPC"
     seconds = "Catastrophe.2016.S02.MULTI.1080p.WEBRip.x265-LOLOPC"
-    verdict, _ = _search(
-        _Tracker(french, british), _wanted(1), (2016,), title="Catastrophe (2015)", window=(2015, 2015)
-    )
+    verdict, _ = _search(_Tracker(french, british), item, (2016,), title="Catastrophe (2015)", window=(2015, 2015))
     assert _names(verdict) == [british]
 
     # The French one had no second season: that year is the British season's own.

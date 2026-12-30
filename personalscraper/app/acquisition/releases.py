@@ -18,10 +18,9 @@ from contextlib import closing
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, get_args
 
-from personalscraper.acquire._filters import release_year
-from personalscraper.acquire._query import show_year_of
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedKind
 from personalscraper.acquire.domain import release_handle as identity_handle
+from personalscraper.acquire.namesake_shows import leaves_the_year_unsaid
 from personalscraper.acquire.orchestrator import filter_to_movie, states_a_year, without_shows
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.acquisition.follow_repository import FollowRepository
@@ -243,10 +242,8 @@ class ReleaseReads:
         film = self._store.follow.get(row.followed_id)
         titles = () if film is None else (film.title, film.original_title)
         if row.kind != "movie":
-            # Of a show, only one whose title carries its year has namesakes a name must be told from.
-            dated = show_year_of(titles) is not None
             return tuple(
-                ReleaseOffer(wanted_id, candidate, year_unsaid=dated and release_year(candidate.title) is None)
+                ReleaseOffer(wanted_id, candidate, year_unsaid=leaves_the_year_unsaid(candidate.title, titles))
                 for candidate in candidates
             )
         return tuple(

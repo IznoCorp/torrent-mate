@@ -116,4 +116,17 @@ class ShowJudge:
         return [*sure, *rest], len(sure), namesake
 
 
-__all__ = ["Namesakes", "ShowJudge", "Whose"]
+def leaves_the_year_unsaid(release_name: str, titles: Sequence[str | None]) -> bool:
+    """Whether a release of a show whose title carries its year states none: its name does not tell which show it is.
+
+    Args:
+        release_name: The release's name.
+        titles: The show's titles.
+
+    Returns:
+        Whether it does; ``False`` for a show whose title carries no year, which has no namesake to be told from.
+    """
+    return show_year_of(titles) is not None and release_year(release_name) is None
+
+
+__all__ = ["Namesakes", "ShowJudge", "Whose", "leaves_the_year_unsaid"]
