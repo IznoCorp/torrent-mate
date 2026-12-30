@@ -47,6 +47,7 @@ PRINTED = [
     LIBRARY / "audit.py",
     LIBRARY / "maintenance.py",
     LIBRARY / "keep_best_copy.py",
+    LIBRARY / "name_subtitles.py",
     LIBRARY / "doctor.py",
     ROOT / "personalscraper" / "commands" / "follow_duplicates.py",
     ROOT / "personalscraper" / "commands" / "follows_reproject.py",

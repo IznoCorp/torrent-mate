@@ -216,6 +216,14 @@
     "unavailable": null
   },
   {
+    "id": "library-name-subtitles",
+    "group": "fix",
+    "risk": "write",
+    "long": true,
+    "dryRun": true,
+    "unavailable": null
+  },
+  {
     "id": "library-remove-phantom-rows",
     "group": "fix",
     "risk": "destructive",

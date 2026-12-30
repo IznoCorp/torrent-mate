@@ -588,6 +588,10 @@ class NFOGenerator:
         # --- Aired date ---
         _sub(root, "aired", episode_data.get("air_date", episode_data.get("aired", "")))
 
+        # --- The name a special was released under, which its title may not say (``episode_manager.released_as``) ---
+        if released := episode_data.get("original_filename"):
+            _sub(root, "original_filename", released)
+
         # --- Studio (inherited from show) ---
         _sub(root, "studio", episode_data.get("studio", ""))
 
