@@ -746,16 +746,18 @@ async function failureOf(answer: Response, request: string): Promise<RequestFail
  *
  * @param path The contract address, parameters already substituted.
  * @param query What to append, if anything.
+ * @param init How the browser asks, where it matters: a read nobody waits for goes last.
  * @returns The parsed body.
  * @throws RequestFailure When the layer refuses, carrying its real reason.
  */
 export async function read<Result>(
   path: ContractPath | (string & {}),
   query?: URLSearchParams,
+  init?: RequestInit,
 ): Promise<Result> {
   if (nobodyReads) throw NOBODY;
   const address = query && [...query.keys()].length ? `${path}?${query}` : path;
-  const answer = await globalThis.fetch(address);
+  const answer = await (init === undefined ? globalThis.fetch(address) : globalThis.fetch(address, init));
   noticeSession(answer);
   // NOR DOES THE PAGE BEING LEFT DRAW IT: what it read stays until the gate covers it.
   if (answer.status === NO_SESSION && sessionClosing()) throw new CancelledError({ silent: true });

@@ -6,7 +6,7 @@
 // été récupéré » beside a sheet that said « Catalogue connu 2 saisons · 16 épisodes » read two sources for
 // one fact (row 786).
 import i18next from "i18next";
-import { mediaReadPath, type MediaKind } from "./held-identity";
+import { mediaReadPath, type MediaKind, type ProviderAddress } from "./held-identity";
 import { read } from "./query-client";
 
 /** One sheet, as the layer composes it. */
@@ -25,6 +25,28 @@ export function mediaSheetQuery(provider: string, identifier: string, kind?: Med
     queryKey: ["/api/v1/media", provider, identifier, kind ?? null] as const,
     queryFn: async (): Promise<MediaSheetAnswer | null> =>
       read<MediaSheetAnswer | null>(mediaReadPath({ provider, id: identifier, ...(kind ? { kind } : {}) })),
+  };
+}
+
+/**
+ * The same sheet, read before anyone opens it.
+ *
+ * NO DISK IS OPENED FOR IT: the server leaves out what a held medium's folder lacks, and the answer is marked so that
+ * the sheet, once opened, asks for that part (`features/media/queries.ts`).
+ *
+ * @param address The medium's address.
+ * @param init How the browser asks: after everything else.
+ * @returns The query, under the key the opened sheet reads.
+ */
+export function mediaSheetAheadQuery(address: ProviderAddress, init: RequestInit) {
+  return {
+    queryKey: mediaSheetQuery(address.provider, address.id, address.kind).queryKey,
+    queryFn: async (): Promise<MediaSheetAnswer | null> => {
+      const query = new URLSearchParams({ ...(address.kind ? { kind: address.kind } : {}), ahead: "true" });
+      const answered = await read<MediaSheetAnswer | null>(
+        mediaReadPath({ provider: address.provider, id: address.id }), query, init);
+      return answered?.folderBeingRead === true ? { ...answered, folderAwaited: true } : answered;
+    },
   };
 }
 
