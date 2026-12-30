@@ -144,6 +144,39 @@ def test_a_refused_password_is_sent_once_by_clients_that_ask_at_once(server: _Se
     assert server.logins == 1
 
 
+def test_a_sign_in_that_hangs_elsewhere_is_waited_for_a_while_only(
+    server: _Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another process signs in to a client that accepts and never answers: this one says « does not answer ».
+
+    It sends nothing, and goes through once the other has let go.
+    """
+    server.up = server.accepts = True
+    monkeypatch.setattr(qbit, "_SIGN_IN_WAIT_SECONDS", 0.3)
+    client = _late()
+    with qbit._one_sign_in_at_a_time(), ThreadPoolExecutor(1) as elsewhere:
+        look = elsewhere.submit(client.get_all_hashes)
+        with pytest.raises(TorrentUnreachableError):
+            look.result(timeout=5)
+    assert server.logins == 0
+
+    assert client.get_all_hashes() == set()
+
+
+def test_two_threads_of_one_process_sign_in_one_after_the_other(server: _Server) -> None:
+    """The process holding the lock is no pass for its other thread: only the thread that holds it goes on."""
+    server.up = True
+    with ThreadPoolExecutor(1) as other, qbit._one_sign_in_at_a_time():
+        look = other.submit(_late().get_all_hashes)
+        time.sleep(0.4)
+        assert (look.done(), server.logins) == (False, 0)
+        # The refusal the holder would write, before it lets go.
+        qbit._set_lockout("login_failed")
+    with pytest.raises(TorrentAuthError):
+        look.result(timeout=5)
+    assert server.logins == 0
+
+
 def test_an_open_session_goes_on_while_another_process_is_locked_out(server: _Server) -> None:
     """The lockout forbids sign-ins, not the calls of a session qBittorrent accepts."""
     server.up = server.accepts = True

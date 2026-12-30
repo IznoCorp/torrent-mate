@@ -65,6 +65,12 @@ log = get_logger("api.torrent.qbittorrent")
 
 _LOCKOUT_DURATION_SECONDS = 3600
 
+# How long a sign-in waits for the one under way: what a request waits for its answer. A client that accepts the
+# connection and never answers holds the first; the others then say it does not answer.
+_REQUEST_TIMEOUT_SECONDS: Final = 30
+_SIGN_IN_WAIT_SECONDS = _REQUEST_TIMEOUT_SECONDS
+_SIGN_IN_LOOK_SECONDS: Final = 0.1
+
 # The categories of the dev and preprod sandboxes that share prod's qBittorrent (their
 # ``torrent.clients.qbittorrent.scope``). An instance with no scope of its own (prod) never lists
 # them, whatever its config says: a sandbox's download must not hold prod's quiescence gate, nor
@@ -183,7 +189,7 @@ class QBitClient(
             port=port,
             username=username,
             password=password,
-            REQUESTS_ARGS={"timeout": 30},
+            REQUESTS_ARGS={"timeout": _REQUEST_TIMEOUT_SECONDS},
             VERIFY_WEBUI_CERTIFICATE=False,
         )
         # The library signs in by itself on any call whose session is not open (a client taken up late, a session
@@ -1385,6 +1391,9 @@ def _one_sign_in_at_a_time() -> Iterator[None]:
     Yields:
         Nothing. The sign-in goes on unheld when the lock's file cannot be opened, and when this thread already holds
         the others: it would wait for itself, for ever.
+
+    Raises:
+        APIConnectionError: The sign-in under way was not answered in time: the client does not answer.
     """
     if getattr(_SIGNING_IN, "held", False):
         yield
@@ -1398,12 +1407,33 @@ def _one_sign_in_at_a_time() -> Iterator[None]:
         yield
         return
     try:
-        fcntl.flock(held, fcntl.LOCK_EX)
+        _hold(held)
         _SIGNING_IN.held = True
         yield
     finally:
         _SIGNING_IN.held = False
         os.close(held)
+
+
+def _hold(lock: int) -> None:
+    """Take the sign-ins' lock, waiting for the one under way no longer than for an answer.
+
+    Args:
+        lock: The lock's file.
+
+    Raises:
+        APIConnectionError: It was not given back in time.
+    """
+    until = time.monotonic() + _SIGN_IN_WAIT_SECONDS
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if time.monotonic() >= until:
+                raise qbittorrentapi.APIConnectionError("another sign-in is still waiting for its answer") from None
+            time.sleep(_SIGN_IN_LOOK_SECONDS)
+        else:
+            return
 
 
 def _lockout_left() -> int | None:
