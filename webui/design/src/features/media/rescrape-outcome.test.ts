@@ -109,7 +109,7 @@ describe("what an accepted rescrape came to", () => {
 
     const said = world.said.at(-1)?.replace(/\u00a0/g, " ");
     // french-ok: the rendered words
-    expect(said).toBe(`Re-scrape de « ${TITLE} » terminé, rien n'a été modifié : ${words}.`);
+    expect(said).toBe(`Actualisation de « ${TITLE} » terminée, rien n'a été modifié : ${words}.`);
   });
 
   it("says the medium left the library when it was deleted while its rescrape waited", async () => {
@@ -177,7 +177,7 @@ describe("what an accepted rescrape came to", () => {
 
     await rescrape();
 
-    expect(world.said.at(-1)?.replace(/\u00a0/g, " ")).toBe(`Le re-scrape de « ${TITLE} » ${words}`); // french-ok: rendered
+    expect(world.said.at(-1)?.replace(/\u00a0/g, " ")).toBe(`L'actualisation de « ${TITLE} » ${words}`); // french-ok: rendered
   });
 });
 

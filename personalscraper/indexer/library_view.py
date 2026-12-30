@@ -917,6 +917,35 @@ class LibraryReader:
         ).fetchall()
         return [_to_item(row) for row in rows]
 
+    def title_of(self, item_id: ItemId) -> str | None:
+        """The title every screen says of one row.
+
+        Args:
+            item_id: Its primary key.
+
+        Returns:
+            It; ``None`` when no row has that key.
+        """
+        row = self._conn.execute(f"SELECT {_TITLE_SQL} FROM media_item m WHERE m.id = ?", (item_id,)).fetchone()
+        return None if row is None else str(row[0])
+
+    def nfo_to_review(self, limit: int) -> list[str]:
+        """The titles whose sheet is invalid, then those that have none: what the NFO figures count.
+
+        Args:
+            limit: How many to name.
+
+        Returns:
+            Their titles.
+        """
+        rows = self._conn.execute(
+            f"SELECT {_TITLE_SQL} FROM media_item m"
+            " WHERE m.nfo_status IN ('invalid', 'missing') OR m.nfo_status IS NULL"
+            " ORDER BY COALESCE(m.nfo_status, 'missing'), COALESCE(m.title_sort, m.title), m.id LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return [str(row[0]) for row in rows]
+
     def items_removed(self) -> list[tuple[str, dict[str, str], float]]:
         """The media whose row left the index, as their tombstones keep them.
 

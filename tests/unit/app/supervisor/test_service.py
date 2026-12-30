@@ -362,6 +362,22 @@ class TestAskRescrape:
         assert stored.trigger is RunTrigger.WEB
         assert stored.options.item_id == _ITEM
 
+    def test_a_repair_the_application_asks_is_nobody_s_until_a_person_asks_it_too(
+        self, service: RunService, store: AppStore
+    ) -> None:
+        """The trigger signs the journal: a person who joins a repair still queued makes it theirs."""
+        repair = service.ask_rescrape(_admin(), item_id=_ITEM, trigger=RunTrigger.SYSTEM)
+        stored = store.runs.get(repair.uid)
+        assert stored is not None and stored.trigger is RunTrigger.SYSTEM
+
+        assert service.ask_rescrape(_admin(), item_id=_ITEM).uid == repair.uid
+        stored = store.runs.get(repair.uid)
+        assert stored is not None and stored.trigger is RunTrigger.WEB
+
+        service.ask_rescrape(_admin(), item_id=_ITEM, trigger=RunTrigger.SYSTEM)
+        stored = store.runs.get(repair.uid)
+        assert stored is not None and stored.trigger is RunTrigger.WEB
+
     def test_a_second_rescrape_of_the_item_joins_the_queued_one(self, service: RunService, store: AppStore) -> None:
         """Same item, still queued: same uid, ``queued``."""
         first = service.ask_rescrape(_admin(), item_id=_ITEM)

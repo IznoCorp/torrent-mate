@@ -175,6 +175,24 @@ class QueueView:
     acquisition_queued: tuple[RunRequest, ...] = ()
 
 
+def _takes(joined: RunRequest, asked: RunRequest, *, promised: bool) -> bool:
+    """Give a request what an ask that joins it changes in it: its rank, its asker or its confirmation.
+
+    Args:
+        joined: The request already queued or running.
+        asked: The ask, of the same kind.
+        promised: Whether the ask's uid was supplied by its caller.
+
+    Returns:
+        ``True`` when the request changed and is to be written.
+    """
+    if asked.kind is RunKind.CROSS_SEED:
+        return not promised and joined.promote(asked)
+    if asked.kind is RunKind.ACT:
+        return joined.state is RequestState.QUEUED and joined.confirm_again(asked)
+    return joined.taken_up(asked)
+
+
 class RunService:
     """Asks runs and rescrapes into the queue, and reads it."""
 
@@ -228,12 +246,14 @@ class RunService:
         return self._ask(asked, promised=uid is not None)
 
     @requires("rescrapeMedia")
-    def ask_rescrape(self, actor: Actor, *, item_id: ItemId) -> RunAsked:
+    def ask_rescrape(self, actor: Actor, *, item_id: ItemId, trigger: RunTrigger = RunTrigger.WEB) -> RunAsked:
         """Ask the rescrape of one item: join the request of that item waiting or running, else queue it.
 
         Args:
             actor: Who asks; needs the right to rescrape media.
             item_id: The ``media_item`` row to rescrape.
+            trigger: What the ask comes from: a person on the interface, or :attr:`RunTrigger.SYSTEM` for a repair
+                the application makes by itself, whose journal rows are then not signed as a person's.
 
         Returns:
             The request answering the ask; ``running`` when it joined one already running.
@@ -242,9 +262,7 @@ class RunService:
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``,
                 before anything is written.
         """
-        asked = RunRequest.ask(
-            RunKind.RESCRAPE, RunTrigger.WEB, RunOptions(item_id=item_id), actor.account_id, self._clock()
-        )
+        asked = RunRequest.ask(RunKind.RESCRAPE, trigger, RunOptions(item_id=item_id), actor.account_id, self._clock())
         return self._ask(asked)
 
     # ``dismissClosure`` stands only for « a session write »: a signed-in actor, refused on a read-only
@@ -637,13 +655,7 @@ class RunService:
                 if joinable is not None and not asked.joins(joinable):
                     joinable = None
             if joinable is not None:
-                if asked.kind is RunKind.CROSS_SEED and not promised and joinable.promote(asked):
-                    runs.save(joinable)
-                if (
-                    asked.kind is RunKind.ACT
-                    and joinable.state is RequestState.QUEUED
-                    and joinable.confirm_again(asked)
-                ):
+                if _takes(joinable, asked, promised=promised):
                     runs.save(joinable)
                 answer = RunAsked(uid=joinable.uid, state=ANSWERS[joinable.state], joined=True)
             else:

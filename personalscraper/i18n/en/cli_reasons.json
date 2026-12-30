@@ -227,7 +227,7 @@
     "nothing": "nothing new to write"
   },
   "identityCause": {
-    "old_style_nfo": "the NFO file of the folder already in the library is in an old format, with no readable id. Open its sheet in the library and tap « Rescrape the metadata »; the filing can then be run again.",
+    "old_style_nfo": "the NFO file of the folder already in the library is in an old format, with no readable id. Open its sheet in the library and tap « Refresh the metadata »; the filing can then be run again.",
     "no_id": "the folder already in the library has no readable NFO file with an id (missing or malformed). Nothing was touched.",
     "unreadable": "an NFO file could not be read (the one of the folder to file or the one of the folder already in place). Nothing was touched; what prevents it is settled outside the application.",
     "staged_no_id": "the NFO file of the folder to file has no readable id. Nothing was touched; its identification must be redone before the filing.",

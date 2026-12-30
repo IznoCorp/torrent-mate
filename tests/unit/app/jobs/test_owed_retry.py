@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Iterable
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -16,11 +17,13 @@ from personalscraper.app.library.plex_gone import PlexGone
 from personalscraper.app.owed import kinds
 from personalscraper.app.owed.episode_images import EpisodeImages
 from personalscraper.app.owed.model import Attempt, Outcome, OwedMedium
+from personalscraper.app.owed.work import OwedContext
 from personalscraper.app.tunnels.filed_index import settle_owed
 from personalscraper.app.tunnels.model import Rung, RungEntry, RungState, Tunnel, TunnelId, TunnelState
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.identity import ItemId
 from personalscraper.indexer.events import LibraryEpisodesCorrected
 from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 from personalscraper.indexer.outbox._publish import publish_event
@@ -52,6 +55,31 @@ def test_a_pass_obtains_what_a_film_misses_and_counts_it(
     assert (folder / "Solaris-trailer.mp4").exists()
     assert (result.code, result.counts) == (0, {"found": 1, "tried": 1, "obtained": 1, "still_owed": 0})
     row.record_counts.assert_called_once_with(result.counts)
+
+
+def test_a_rescrape_the_pass_asks_is_no_person_s(
+    library: Library,  # noqa: F811 — the fixture
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Maintenance journal said « depuis l'interface » of a repair nobody had asked: its trigger was the web's."""
+
+    class _Asks:
+        """An owed work that asks one rescrape and does nothing else."""
+
+        def __init__(self, *, context: OwedContext, **_given: object) -> None:
+            self.context = context
+
+        def run(self) -> dict[str, int]:
+            """Ask."""
+            self.context.ask_rescrape(ItemId(42))
+            return {"obtained": 0}
+
+    monkeypatch.setattr("personalscraper.app.owed.work.OwedWork", _Asks)
+
+    _pass(library)
+
+    with closing(sqlite3.connect(library.config.app_db_path)) as conn:
+        assert conn.execute("SELECT kind, trigger FROM run_request").fetchall() == [("rescrape", "system")]
 
 
 def test_an_instance_without_an_index_has_nothing_to_do(test_config: Config) -> None:
