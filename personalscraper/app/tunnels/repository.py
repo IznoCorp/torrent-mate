@@ -545,6 +545,24 @@ class TunnelRepository:
         return [tunnel for tunnel in (self._tunnel(row) for row in rows) if tunnel is not None]
 
     @serialised
+    def left_unasked(self) -> list[Tunnel]:
+        """Read the tunnels on their way that no request of the queue, waiting or running, will ever run.
+
+        Every ask is saved with its tunnel, in one transaction: one with none was left by a worker that ended before
+        its work, its request settled over it.
+
+        Returns:
+            Them, the longest left first.
+        """
+        rows = self._conn.execute(
+            f"{_SELECT} WHERE state IN (?, ?) AND NOT EXISTS (SELECT 1 FROM run_request"  # noqa: S608 — fixed names
+            " WHERE run_request.kind = 'tunnel' AND run_request.state IN ('queued', 'running')"
+            " AND json_extract(run_request.options_json, '$.tunnel_id') = tunnel.id) ORDER BY updated_at, rowid",
+            (TunnelState.QUEUED, TunnelState.RUNNING),
+        ).fetchall()
+        return [tunnel for tunnel in map(self._tunnel, rows) if tunnel is not None]
+
+    @serialised
     def listed(self) -> list[Tunnel]:
         """Read every tunnel, whatever its state: the card reads' one walk (DESIGN § 2.9).
 

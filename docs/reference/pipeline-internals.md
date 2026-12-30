@@ -163,6 +163,26 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   holds now; the rest is removed, and a stage without a record starts again. That costs one `lstat` per file, never a
   read. A merge holds the same lock on its show, and waits for a leftover instead of stopping it: it writes into the
   library itself. The sweep leaves a stage, or a `.merge_backup/`, that a living rsync writes.
+- **A new medium's copy goes on where it was begun (`begun_copies.py`).** Before the disk with the most room is picked, a
+  disk that holds a stage whose record names this very medium's videos is taken, when what is copied there and what is
+  free make the room needed. Otherwise the medium is copied whole to the disk picked, and once a tunnel has filed it the
+  stage left behind is removed, journalled, intent first. The proof is the record: every video it names is one a filing
+  just took out of the staging, or one a filed journey brought (`Tunnel.brought_files`: inode, size, date) and whose
+  size a file of its library folder still has, so a disk that was away is cleaned at the first filing after its return. A stage with no record, one being written, or one with
+  a video nobody filed stays, counted in System.
+- **A journey cut in its ingest or its sort goes on.** The ingest's copy keeps a note beside its temporary place,
+  `.ingest_copy_<digest>`, locked while it runs: the next copy removes the place the note names and starts again, and
+  leaves any other leftover, copying beside it. Killed after the ingest was recorded, the journey takes the folder
+  recorded once it matches the torrent's files path by path, or, those moved away, once the provenance names it too
+  (`landed_before`). Killed after the sort's rename, it finds its medium in the category folders by the mark it kept
+  before the move (`folder_mark.py`), and the provenance and the ingest's record follow it (`follow_sorted`).
+  A sibling's step on the same show's folder first says where such an episode is, on its journey and in the provenance
+  (`_take_in_cut_sorts`), before it puts it in its season's folder or files it.
+- **A tunnel's worker that ends before its work** (a settings file cut while it was written: each worker reads them
+  again) is started again, each try waiting longer than the last (five minutes at most), for an hour; then its
+  journey is blocked by hand, once, with the reason
+  (`step.settings_unread`, `step.not_started`). A journey on its way that no request will run, left so by an earlier
+  version, is asked again at the engine's start and at each look of the watcher (`ask_left_behind`).
 - **TV merge (`_tv.merge`).** First the episode conflicts are resolved on the `(season, episode)` key, not the file
   name: a re-scrape can change the title part of a name, and plain rsync would keep two copies of an episode; the
   destination's copy under another name goes to the backup, only when the staged files cover every episode it covers
