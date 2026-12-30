@@ -770,12 +770,8 @@ def test_a_save_that_names_no_switch_probes_nothing(rig: Rig, writer: Actor) -> 
         ({"ranking.criteria": [{"field": "codec", "wieght": 2}]}, "ranking.criteria.0.wieght"),
         ({"ranking.bonuses": {"freeleeech": 5}}, "ranking.bonuses.freeleeech"),
         (
-            {"ranking.criteria": [{"field": "size", "thresholds": [{"at": 0, "score": 0, "scroe": 1}]}]},
+            {"ranking.criteria": [{"field": "seeders", "thresholds": [{"at": 0, "score": 0, "scroe": 1}]}]},
             "ranking.criteria.0.thresholds.0.scroe",
-        ),
-        (
-            {"ranking.size_thresholds_by_type": {"movie": [{"at": 0, "score": 0, "att": 1}]}},
-            "ranking.size_thresholds_by_type.movie.0.att",
         ),
     ],
 )

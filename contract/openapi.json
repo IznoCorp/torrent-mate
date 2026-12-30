@@ -17590,7 +17590,7 @@
         "properties": {
           "field": {
             "type": "string",
-            "description": "the release field it scores — `resolution`, `codec`, `language`, `source`, `provider`, `seeders`, `sizeBytes`, or `trackerRatioState`"
+            "description": "the release field it scores — `resolution`, `codec`, `language`, `source`, `provider`, `seeders`, or `trackerRatioState`; the size scores nothing, the lightest release of one quality goes first"
           },
           "weight": {
             "type": "number",

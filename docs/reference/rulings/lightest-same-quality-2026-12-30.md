@@ -1,0 +1,27 @@
+# The lightest release of one quality, a 5.1 before a stereo (2026-12-30)
+
+- **2026-12-30, 18:37 Paris**, with the three maximum sizes ([`size-ceilings-2026-12-30.md`](size-ceilings-2026-12-30.md)),
+  verbatim: « On privilégie toujours les releases les plus légère pour la même qualité, et on respecte toujours le
+  profil qualité ».
+- **2026-12-30, 18:41 Paris**, asked « À image et langue égales, l'application doit-elle préférer une version 5.1 à une
+  version stéréo plus légère ? », verbatim: « A : Oui, la 5.1 est une meilleure qualité : elle passe devant, et la plus
+  légère est choisie parmi les 5.1. Gain : un son complet sur une barre de son ou un home cinéma. Coût : quelques
+  centaines de Mo de plus par film. Une version stéréo reste prise s'il n'y a rien d'autre. »
+
+How it is read:
+
+- The size gives no point. A `size` criterion an older `ranking.json5` still holds is left out when the file is read.
+- Releases stand together when they have the same picture (resolution, codec, container, source), the same language and
+  the same freeleech state: a free one costs no ratio, and keeps its bonus. These groups are in the order of his ranking.
+- Inside a group, in this order: a release that states more than two channels, one that states none, one that states a
+  stereo; the audio codecs in the order of his ranking, two it gives the same points being one quality; the lightest; at
+  one weight, his ranking, where the seeders and the tracker count.
+- A 7.1 is no better than a 5.1. A name that states no channels is taken for neither a 5.1 nor a stereo. Nothing is
+  refused.
+- A size the tracker does not state is never a light one: it comes after the known ones.
+- Two trackers' copies of ONE release have the same size: his ranking picks the tracker, as before.
+- The rule chooses among what a search found. It never replaces a copy held by a lighter one of the same quality.
+- What refuses still refuses, before: the quality profile, the minimum of seeders, the maximum sizes, a film too light for
+  its length.
+
+The code: `personalscraper/api/tracker/_ranking.py` (`_lightest_first`, `_sound_place`).

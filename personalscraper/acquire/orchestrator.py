@@ -607,10 +607,8 @@ def rank_candidates(
         exclude_hashes: Lowercase info-hashes to exclude from ranking — releases
             already grabbed-and-failed for this item (reswitch #342). Empty by
             default, so the ordinary grab and the dry-run preview are unchanged.
-        media_kind: The wanted item's kind (``"movie"`` or ``"episode"``) for
-            per-media-type size thresholds (#376). ``None`` (default) keeps the
-            current byte-identical behaviour; passed by the orchestrator's
-            ``_search_chain`` from the wanted item's ``.kind`` field.
+        media_kind: The wanted item's kind (``"movie"``, ``"episode"``, ``"season"``): the fakes are told
+            among a film's releases alone. ``None`` (default) judges none.
         tracker_ratio_state_of: Resolves a tracker's name to its ratio standing
             (:class:`personalscraper.acquire.standing.RatioStanding`), or ``None``
             for no standing. When set, every hard-filter survivor carries its
@@ -630,8 +628,8 @@ def rank_candidates(
 
     Returns:
         ``(representatives, ranked)`` — the deduped post-hard-filter survivors
-        and the scored, sub-``min_seeders``-dropped, descending
-        ``(result, score)`` list (highest score first).
+        and the scored, sub-``min_seeders``-dropped ``(result, score)`` list, the one to
+        take first: the best quality, the lightest of it (``rank()``).
     """
     survivors = apply_hard_filters(
         results,
@@ -672,7 +670,6 @@ def rank_candidates(
             releases,
             ranking,
             exclude_hashes=exclude_hashes,
-            media_kind=media_kind,
             language_of=lambda result: language_scored(
                 result, profile.override, result.language or unmarked_language(result, original_language)
             ),
@@ -1711,7 +1708,6 @@ class GrabOrchestrator:
                 held_copy_of(item.criteria_json),
                 self._ranking,
                 exclude_hashes=exclude_hashes,
-                media_kind=item.kind,
             )
 
         # EVERY TRACKER HAS ITS CHANCE BEFORE THE SEARCH CONCLUDES (the replay of 2026-12-28). A spelling one
@@ -2015,7 +2011,7 @@ class GrabOrchestrator:
             return screened
         # Screened together: a fake is told by the other releases, whatever the profile refuses of it.
         set_aside = [one for one in screened_under(plain).survivors if cause_of(one) in _OFF_PROFILE]
-        takeable = rank(set_aside, self._ranking, exclude_hashes=exclude_hashes, media_kind=item.kind)
+        takeable = rank(set_aside, self._ranking, exclude_hashes=exclude_hashes)
         better = [one for one, _score in self._above_held(item, takeable)[0]]
         if not better:
             return screened
@@ -2105,7 +2101,7 @@ class GrabOrchestrator:
         held = held_copy_of(item.criteria_json)
         if held is None:
             return ranked, 0
-        return above_held(ranked, held, self._ranking, media_kind=item.kind)
+        return above_held(ranked, held, self._ranking)
 
     def _judge_of(self, item: WantedItem, title: str | None, original_title: str | None) -> ShowJudge:
         """Tell the wanted show's releases from those of the other shows of its title.

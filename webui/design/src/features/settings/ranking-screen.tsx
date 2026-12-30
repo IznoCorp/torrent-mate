@@ -78,6 +78,12 @@ function scoring(
 /** The criterion whose values are trackers' names. */
 const TRACKER_CRITERION = "provider";
 
+/**
+ * The criterion a file written before 2026-12-30 still holds: the size gives no point any more. It is not listed, and the
+ * next save leaves it out of the file.
+ */
+const SIZE_CRITERION = "size";
+
 /** The key of the configured trackers, the one the « Trackers » page reads them under. */
 const configuredTrackersKey = ["/api/v1/trackers"];
 
@@ -92,6 +98,16 @@ function useConfiguredTrackers(): ReadonlySet<string> | undefined {
     queryFn: async () => read<Schemas["Tracker"][]>(configuredTrackersKey[0]),
   });
   return data === undefined ? undefined : new Set(data.map((tracker) => tracker.name));
+}
+
+/**
+ * The criteria that give points.
+ *
+ * @param criteria The file's criteria.
+ * @returns Them, the size left out.
+ */
+function scored(criteria: readonly Criterion[]): Criterion[] {
+  return criteria.filter((criterion) => criterion.field !== SIZE_CRITERION);
 }
 
 /** The weights the operator typed, by criterion, as typed. */
@@ -122,7 +138,7 @@ function isWeight(typed: string): boolean {
  */
 function withTyped(values: Record<string, unknown>, typed: TypedByCriterion): Record<string, unknown> {
   const ranking = values.ranking as { criteria?: Criterion[] } | undefined;
-  const criteria = (ranking?.criteria ?? []).map((criterion) =>
+  const criteria = scored(ranking?.criteria ?? []).map((criterion) =>
     criterion.field in typed ? { ...criterion, weight: Number(typed[criterion.field]) } : criterion);
   return { ...values, ranking: { ...ranking, criteria } };
 }
@@ -151,7 +167,7 @@ export function RankingScreen(): ReactElement {
   const ranking = (file?.values as { ranking?: { criteria?: Criterion[] } } | undefined)?.ranking;
   const values = file === undefined || held === undefined ? file?.values
     : { ...file.values, ranking: { ...ranking, criteria: held } };
-  const criteria = held ?? ranking?.criteria ?? [];
+  const criteria = scored(held ?? ranking?.criteria ?? []);
   const saveOpen = Object.keys(typed).length > 0 && Object.values(typed).every(isWeight) && !saving;
   // A CRITERION IS NAMED IN WORDS; one nobody worded keeps its key.
   const criterionName = (field: string) => t(`screens.ranking.criteria.${field}`, { defaultValue: field });
@@ -224,6 +240,7 @@ export function RankingScreen(): ReactElement {
       <div className={scrollport()} data-part="viewport">
         <div className={body()} data-part="surface/body">
           <h1 className={factName()}>{t("screens.ranking.title")}</h1>
+          <p className={ruleNote()} data-part="ranking/lightest-first">{t("screens.ranking.lightestFirst")}</p>
           {/* THE READ IN FLIGHT, OR FAILED, IS SAID — never an empty list standing for either. */}
           {isPending ? <Skeletons count={4} shape="card" /> : null}
           {isError ? <SurfaceError subject={t("screens.ranking.errorSubject")} failure={error ?? undefined} /> : null}

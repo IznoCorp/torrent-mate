@@ -169,7 +169,7 @@ def _pin_service_clock() -> Iterator[None]:
 
 
 def _result(title: str, *, seeders: int, provider: str = _PROVIDER) -> TrackerResult:
-    """Build a takeable tracker result (the default ranking scores them alike: the offered order is the rank).
+    """Build a takeable tracker result (the default ranking scores them alike: the most seeded, the lightest, is first).
 
     Args:
         title: The release's name.
@@ -184,7 +184,7 @@ def _result(title: str, *, seeders: int, provider: str = _PROVIDER) -> TrackerRe
         provider=provider,
         tracker_id=f"t-{seeders}-{title[-3:]}{suffix}",
         title=title,
-        size=ByteSize(5_000_000_000 + seeders),
+        size=ByteSize(5_000_000_000 - seeders),
         seeders=seeders,
         leechers=0,
         resolution="1080p",
@@ -399,7 +399,8 @@ def test_a_named_release_a_cost_limit_refuses_is_not_said_gone(store: ConcreteAc
     """Still offered and above the size ceiling: nothing is added, the row is held, and it is not counted gone."""
     wanted_id = _available(store, 5, candidates=[_BEST, _SECOND])
     client = _Client()
-    best, second = _result(_BEST, seeders=90), _result(_SECOND, seeders=40)
+    second = _result(_SECOND, seeders=40)
+    best = dataclasses.replace(_result(_BEST, seeders=90), size=ByteSize(second.size.bytes + 50))
     ceiling = CostLimits(max_size_gb=(second.size.bytes + 10) / 1_000_000_000)
 
     summary, _ = _grab(
@@ -1294,7 +1295,7 @@ def test_the_ranking_not_the_offered_order_picks_the_best(store: ConcreteAcquire
     summary, _ = _grab(
         store,
         client,
-        [_result(_BEST, seeders=90), _result(_SECOND, seeders=40, provider="draupnirr")],
+        [_result(_BEST, seeders=90), _result(_SECOND, seeders=90, provider="draupnirr")],
         ranking=_PREFER_DRAUPNIRR,
     )
 
@@ -1312,7 +1313,7 @@ def test_an_engine_choice_that_is_gone_is_rechosen_by_the_ranking_not_the_offere
     summary, _ = _grab(
         store,
         client,
-        [_result(_BEST, seeders=90), _result(_SECOND, seeders=40, provider="draupnirr")],
+        [_result(_BEST, seeders=90), _result(_SECOND, seeders=90, provider="draupnirr")],
         ranking=_PREFER_DRAUPNIRR,
     )
 

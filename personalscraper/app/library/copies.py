@@ -621,16 +621,14 @@ def _language_token(audio_languages: frozenset[str], holds_french_subtitle: bool
 
 def _score(
     ranking: RankingConfig,
-    kind: str,
     *,
-    size_bytes: int,
     extension: str,
     resolution: str,
     codecs: Sequence[str],
     audios: Sequence[str],
     language: str,
 ) -> int:
-    """The best score ``rank()`` gives any spelling of one file's facts."""
+    """The best score ``rank()`` gives any spelling of one file's facts; its weight says nothing of its quality."""
     resolutions = ("2160p", "4k", "uhd") if resolution == "2160p" else (resolution,)
     languages = ("VOSTFR", "SUBFRENCH") if language == "VOSTFR" else (language,)
     candidates = [
@@ -638,7 +636,7 @@ def _score(
             provider="",
             tracker_id="",
             title="",
-            size=ByteSize(size_bytes),
+            size=ByteSize(0),
             # No swarm to speak of: every copy gets the same, so it never decides.
             seeders=ranking.min_seeders,
             leechers=0,
@@ -650,7 +648,7 @@ def _score(
         )
         for one_resolution, one_codec, one_audio, one_language in product(resolutions, codecs, audios, languages)
     ]
-    return rank(candidates, ranking, media_kind="movie" if kind == "movie" else "episode")[0][1]
+    return max(score for _spelled, score in rank(candidates, ranking))
 
 
 def _translate(file: IndexFile, sidecars: Sequence[_Subtitle], ranking: RankingConfig, kind: str) -> FileFacts:
@@ -685,8 +683,6 @@ def _translate(file: IndexFile, sidecars: Sequence[_Subtitle], ranking: RankingC
     if not missing and resolution is not None and language_token is not None:
         score = _score(
             ranking,
-            kind,
-            size_bytes=file.size_bytes,
             extension=extension,
             resolution=resolution,
             codecs=codecs,

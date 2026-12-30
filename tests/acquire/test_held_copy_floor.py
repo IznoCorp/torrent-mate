@@ -40,19 +40,13 @@ from personalscraper.core.units import ByteSize
 _NAME = "Quiet.Harbour.2021.MULTi.{res}.{source}.x264-NOGRP"
 _GB = 1_000_000_000
 
-#: The operator's ranking: the resolution first, then the source, then the size; seeders and a freeleech
-#: bonus beside, which say nothing of the film's quality.
+#: The operator's ranking: the resolution first, then the source; seeders and a freeleech bonus
+#: beside, which say nothing of the film's quality.
 RANKING = RankingConfig(
     min_seeders=0,
     criteria=[
         RankingCriterion(field="resolution", weight=4, values={"2160p": 20, "1080p": 15, "720p": 10}),
         RankingCriterion(field="source", weight=2, values={"BluRay": 15, "WEB-DL": 10}),
-        RankingCriterion(
-            field="size",
-            weight=1,
-            prefer="higher",
-            thresholds=[ThresholdEntry(at=0, score=0), ThresholdEntry(at=5 * _GB, score=10)],
-        ),
         RankingCriterion(
             field="seeders",
             weight=2,
@@ -203,7 +197,7 @@ class TestAboveHeld:
         Returns:
             ``(tracker ids kept, refused count)``.
         """
-        kept, refused = above_held([(one, 0) for one in releases], held, RANKING, media_kind="movie")
+        kept, refused = above_held([(one, 0) for one in releases], held, RANKING)
         return [one.tracker_id for one, _score in kept], refused
 
     def test_a_higher_resolution_is_kept(self) -> None:
@@ -215,8 +209,15 @@ class TestAboveHeld:
         assert self._kept(HELD_1080_WEB, _release("720p", "BluRay")) == ([], 1)
 
     def test_an_identical_release_is_refused(self) -> None:
-        """The same resolution, source and size tier: not strictly above."""
+        """The same resolution and source: not strictly above."""
         assert self._kept(HELD_1080_WEB, _release("1080p")) == ([], 1)
+
+    @pytest.mark.parametrize("size_gb", [2, 14])
+    def test_the_same_quality_at_another_weight_is_refused(self, size_gb: int) -> None:
+        """A held copy is replaced neither by a lighter release of its quality nor by a heavier one."""
+        held = HeldCopy(resolution="1080p", source="WEB-DL", size_bytes=4 * _GB)
+
+        assert self._kept(held, _release("1080p", size_gb=size_gb)) == ([], 1)
 
     def test_a_better_source_at_the_same_resolution_is_kept(self) -> None:
         """BluRay over a WEB-DL copy of the same resolution scores above it."""
@@ -227,7 +228,7 @@ class TestAboveHeld:
         assert self._kept(HELD_1080_WEB, _release("1080p", seeders=500, freeleech=True)) == ([], 1)
 
     def test_a_fact_the_copy_lacks_is_not_compared(self) -> None:
-        """A copy whose source no name tells is compared on its resolution and size alone."""
+        """A copy whose source no name tells is compared on its resolution alone."""
         held = HeldCopy(resolution="1080p", source=None, size_bytes=8 * _GB)
 
         assert self._kept(held, _release("1080p", "BluRay"), _release("2160p")) == (["2160p-WEB-DL-8-20"], 1)

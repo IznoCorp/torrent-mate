@@ -4464,7 +4464,7 @@ export interface components {
         };
         /** @description ONE criterion of the acquisition ranking: the field it scores, its weight, and either a score per value (a categorical field) or thresholds (a numeric one) */
         RankingCriterion: {
-            /** @description the release field it scores — `resolution`, `codec`, `language`, `source`, `provider`, `seeders`, `sizeBytes`, or `trackerRatioState` */
+            /** @description the release field it scores — `resolution`, `codec`, `language`, `source`, `provider`, `seeders`, or `trackerRatioState`; the size scores nothing, the lightest release of one quality goes first */
             field: string;
             /** @description the multiplier applied to its score */
             weight: number;

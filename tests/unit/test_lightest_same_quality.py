@@ -1,0 +1,206 @@
+"""The lightest release of one quality is the one taken, a 5.1 before a stereo.
+
+The operator's rulings of 2026-12-30 (``docs/reference/rulings/lightest-same-quality-2026-12-30.md``). The releases are
+invented, named as release groups write them, and read by the parser every tracker's answer goes through; the ranking is
+the shipped template's.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import json5
+import pytest
+
+from personalscraper.acquire.desired import QualityProfile
+from personalscraper.acquire.orchestrator import rank_candidates
+from personalscraper.api.tracker._base import TrackerResult
+from personalscraper.api.tracker._quality import channels_stated, parse_title_quality
+from personalscraper.api.tracker._ranking import RankingConfig, categorical_points, rank
+from personalscraper.core.units import ByteSize
+
+_TEMPLATE = Path(__file__).parents[2] / "config.example" / "ranking.json5"
+RANKING = RankingConfig.model_validate(json5.loads(_TEMPLATE.read_text(encoding="utf-8"))["ranking"])
+#: The template as every environment's overlay still holds it: the heaviest gets the most points.
+OLDER = RankingConfig.model_validate(
+    {
+        **RANKING.model_dump(),
+        "criteria": [
+            *RANKING.model_dump()["criteria"],
+            {
+                "field": "size",
+                "prefer": "higher",
+                "thresholds": [{"at": "5GB", "score": 10}],
+            },
+        ],
+    }
+)
+
+
+def _release(marks: str, gigabytes: float, seeders: int = 20, **facts: Any) -> TrackerResult:
+    """Build one release of an invented film.
+
+    Args:
+        marks: What its name states after the title, the group left out.
+        gigabytes: Its size, 0 when the tracker states none.
+        seeders: Its seeders.
+        **facts: Any other field of the release.
+
+    Returns:
+        The release, its marks read from its name; its id is its size and its seeders.
+    """
+    title = f"Quiet.Harbour.2021.{marks}-{facts.pop('group', 'NOGRP')}"
+    quality: dict[str, Any] = parse_title_quality(title)
+    return TrackerResult(
+        **{
+            "provider": "c411",
+            "tracker_id": f"{gigabytes}GB/{seeders}",
+            "title": title,
+            "size": ByteSize(int(gigabytes * 1_000_000_000)),
+            "seeders": seeders,
+            "leechers": 0,
+            "download_url": "https://tracker.invalid/1",
+            **quality,
+            **facts,
+        }
+    )
+
+
+def _order(*releases: TrackerResult, ranking: RankingConfig = RANKING) -> list[str]:
+    """Rank releases and name them by their ids, the one to take first."""
+    return [one.tracker_id for one, _score in rank(list(releases), ranking)]
+
+
+@pytest.mark.parametrize("ranking", [RANKING, OLDER], ids=["today's file", "a file that still scores the size"])
+def test_the_lightest_of_one_quality_goes_before_the_most_seeded(ranking: RankingConfig) -> None:
+    """Three WEB x265 E-AC3 5.1, written three ways: the weight alone decides."""
+    order = _order(
+        _release("MULTi.VFF.1080p.WEB-DL.DDP5.1.H.265", 6, 500),
+        _release("MULTI.VFF.1080p.WEB.EAC3.5.1.x265", 3, 2),
+        _release("MULTi.VFF.1080p.WEBDL.DDP.5.1.HEVC", 4, 90),
+        ranking=ranking,
+    )
+
+    assert order == ["3GB/2", "4GB/90", "6GB/500"]
+
+
+def test_at_one_weight_the_ranking_decides() -> None:
+    """Same quality, same size: the points of the seeders and of the tracker, as before."""
+    marks = "MULTi.VFF.1080p.WEB.EAC3.5.1.x265"
+    few, many = _release(marks, 3, 5, group="AAA"), _release(marks, 3, 50, group="BBB")
+    preferred = _release(marks, 3, 5, group="CCC", provider="draupnirr", tracker_id="preferred")
+
+    assert _order(few, preferred, many) == ["3GB/50", "preferred", "3GB/5"]
+
+
+@pytest.mark.parametrize(
+    "lighter",
+    [
+        "MULTi.VFF.720p.WEB.EAC3.5.1.x265",
+        "MULTi.VFF.1080p.WEB.EAC3.5.1.x264",
+        "MULTi.VFF.1080p.HDTV.EAC3.5.1.x265",
+        "MULTi.VFQ.1080p.WEB.EAC3.5.1.x265",
+        "VOSTFR.1080p.WEB.EAC3.5.1.x265",
+    ],
+)
+def test_another_quality_never_gains_by_its_weight(lighter: str) -> None:
+    """A resolution, a codec, a source or a language apart: the ranking alone decides, as before."""
+    better = _release("MULTi.VFF.1080p.WEB.EAC3.5.1.x265", 9)
+
+    assert _order(_release(lighter, 1), better) == ["9GB/20", "1GB/20"]
+
+
+def test_a_free_release_is_never_passed_by_a_lighter_one_that_costs_ratio() -> None:
+    """A freeleech one costs him no ratio: it keeps its bonus."""
+    marks = "MULTi.VFF.1080p.WEB.EAC3.5.1.x265"
+
+    assert _order(_release(marks, 2), _release(marks, 6, is_freeleech=True)) == ["6GB/20", "2GB/20"]
+
+
+def test_an_unstated_size_is_never_a_light_one() -> None:
+    """A tracker that states no size gives 0: it comes after the known ones."""
+    marks = "MULTi.VFF.1080p.WEB.EAC3.5.1.x265"
+
+    assert _order(_release(marks, 0, 900), _release(marks, 6, 3)) == ["6GB/3", "0GB/900"]
+
+
+def test_a_surround_sound_goes_before_a_lighter_stereo_whatever_its_codec() -> None:
+    """His ruling of 18:41: the audio codec he marks best, then the lightest; a 7.1 is no better."""
+    order = _order(
+        _release("MULTi.VFF.1080p.WEB.EAC3.2.0.x265", 1, 900),
+        _release("MULTi.VFF.1080p.WEB.EAC3.7.1.x265", 5),
+        _release("MULTi.VFF.1080p.WEB.EAC3.5.1.x265", 4),
+        _release("MULTi.VFF.1080p.WEB.EAC3.x265", 2),
+        _release("MULTi.VFF.1080p.WEB.DTS.5.1.x265", 6),
+    )
+
+    assert order == ["6GB/20", "4GB/20", "5GB/20", "2GB/20", "1GB/900"]
+
+
+def test_two_codecs_the_ranking_marks_alike_are_told_apart_by_the_weight() -> None:
+    """An AAC and an E-AC3 score as the AC3 the map names: among the 5.1 of one mark, the lightest."""
+    order = _order(_release("MULTi.1080p.WEB.EAC3.5.1.x265", 4, 90), _release("MULTi.1080p.WEB.AAC.5.1.x265", 3, 5))
+
+    assert order == ["3GB/5", "4GB/90"]
+
+
+def test_a_stereo_is_taken_when_nothing_else_is_there() -> None:
+    """Nothing is refused for its sound."""
+    assert _order(_release("MULTi.VFF.1080p.WEB.AAC2.0.x265", 1)) == ["1GB/20"]
+
+
+@pytest.mark.parametrize(
+    ("name", "channels"),
+    [
+        ("Film.2021.MULTi.1080p.WEB.DDP5.1.x265-G", 6),
+        ("Film 2021 MULTi 1080p WEB EAC3 5 1 x265-G", 6),
+        ("Film.2021.1080p.BluRay.TrueHD.7.1.Atmos.x265-G", 8),
+        ("Film.2021.1080p.WEB.AAC2.0.H.264-G", 2),
+        ("Film.2021.1080p.WEB.AAC.2.1.x264-G", 3),
+        ("Film.1950.1080p.BluRay.FLAC.1.0.x264-G", 1),
+        ("Film.2021.1080p.BluRay.6CH.x265-G", 6),
+        ("Film.2021.1080p.WEB.Stereo.x265-G", 2),
+        ("Film.2021.1080p.BluRay.DTS.5.1.AC3.2.0.x264-G", 6),
+        ("Show.S05.1080p.WEB.EAC3.x265-G", None),
+        ("Robot.2.0.2018.1080p.BluRay.x265-G", None),
+        ("Film.2021.2160p.WEB.DV.8.1.HDR10.x265-G", None),
+        ("Film.2021.1080p.WEB.v2.0.x265-G", None),
+    ],
+)
+def test_the_channels_a_name_states(name: str, channels: int | None) -> None:
+    """The layout, glued or not, or a count; never a season, a title's number, a Dolby Vision profile, a version."""
+    assert channels_stated(name) == channels
+
+
+@pytest.mark.parametrize("token", ["DDP.7.1", "DD+ 5.1", "DD+7.1", "DDP7.1"])
+def test_an_eac3_scores_as_one_whatever_channels_its_name_carries(token: str) -> None:
+    """« DDP.7.1 » matched no spelling and scored 0, as if the release had no sound."""
+    assert categorical_points("audio", token.casefold(), {"eac3": 6}) == 6
+
+
+class TestTheWholeChain:
+    """What a grab, a search and ``grab --dry-run`` read: the filters, the dedup, the ranking."""
+
+    def _taken(self, *releases: TrackerResult) -> list[str]:
+        """Run the chain and name what it ranks, the one to take first."""
+        _kept, ranked = rank_candidates(list(releases), QualityProfile(), None, RANKING, media_kind="movie")
+        return [one.tracker_id for one, _score in ranked]
+
+    def test_of_two_copies_of_one_release_the_ranking_picks_the_tracker(self) -> None:
+        """His ruling A of 2026-12-23 stays: a copy a hair lighter on another tracker does not win by its weight."""
+        marks = "MULTi.VFF.1080p.WEB.EAC3.5.1.x265"
+        lighter = _release(marks, 3.98, 20, info_hash="a" * 40)
+        preferred = _release(marks, 4.0, 20, info_hash="b" * 40, provider="draupnirr", tracker_id="preferred")
+
+        assert self._taken(lighter, preferred) == ["preferred"]
+
+    def test_a_french_version_stays_before_a_lighter_subtitled_one(self) -> None:
+        """The language never gives way to the weight."""
+        french = _release("MULTi.VFF.1080p.WEB.EAC3.5.1.x265", 6)
+        subtitled = _release("VOSTFR.1080p.WEB.EAC3.5.1.x265", 1, 900)
+        profile = QualityProfile(required_audio=frozenset({"VF", "VOSTFR"}))
+
+        _kept, ranked = rank_candidates([subtitled, french], profile, None, RANKING, media_kind="movie")
+
+        assert ranked[0][0].tracker_id == "6GB/20"

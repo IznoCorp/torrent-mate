@@ -83,6 +83,7 @@ _CANDIDATE_A = TrackerResult(
     seeders=5,
     leechers=0,
     resolution="1080p",
+    source="WEB-DL",
     info_hash="a1a1a1",
     download_url="https://c411.test/t/a",
 )
@@ -98,6 +99,7 @@ _CANDIDATE_B = TrackerResult(
     seeders=800,
     leechers=0,
     resolution="1080p",
+    source="BluRay",
     info_hash="b2b2b2",
     download_url="https://c411.test/t/b",
 )

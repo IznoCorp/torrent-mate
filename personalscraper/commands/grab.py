@@ -462,7 +462,6 @@ def _run_dry(
                     held_copy_of(item.criteria_json),
                     registry.ranking,
                     exclude_hashes=tried,
-                    media_kind=item.kind,
                 )
         if circuit_open:
             continue
