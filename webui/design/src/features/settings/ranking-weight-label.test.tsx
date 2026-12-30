@@ -44,3 +44,21 @@ it("says a weight that cannot be read, where it is typed", async () => {
   expect(html.split('data-part="ranking/weight-refused"')).toHaveLength(2);
   expect(html).toContain(i18next.t("screens.ranking.weightRefused").replace(/'/g, "&#x27;"));
 });
+
+it("says the score of the trackers the application has, not of one taken out", async () => {
+  await i18next.changeLanguage("fr");
+  const client = new QueryClient();
+  client.setQueryData(rankingFileKey, {
+    name: "ranking.json5", digest: "d",
+    values: { ranking: { criteria: [
+      { field: "provider", weight: 1, values: { kept: 12, gone: 10 } }, { field: "source", weight: 1, values: { gone: 3 } },
+    ] } },
+  });
+  const said = () => [...renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(RankingScreen)))
+    .matchAll(/data-part="ranking\/scoring">([^<]*)</g)].map(([, words]) => words);
+  // THE TRACKERS UNREAD, nothing is known taken out.
+  expect(said()).toEqual(["kept 12 · gone 10", "gone 3"]);
+
+  client.setQueryData(["/api/v1/trackers"], [{ name: "kept" }]);
+  expect(said()).toEqual(["kept 12", "gone 3"]);
+});

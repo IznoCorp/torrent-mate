@@ -150,6 +150,8 @@ def test_a_film_whose_year_is_ahead_is_promised_no_search(world: FollowWorld, ou
     assert not followed_film_can_exist(world.store, followed, TODAY)  # what the pass asks before taking it
     assert (view.status, view.release_date, view.release_undated) == ("announced", None, True)
     assert (request.release_date, request.release_undated) == (None, True)
+    # NOBODY ASKED THE PROVIDER: « date inconnue » would say it names none.
+    assert (view.release_unread, request.release_unread) == (True, True)
     assert (view.next_search_at, request.next_search_at) == (None, None)
 
 
@@ -167,6 +169,7 @@ def test_a_film_announced_with_no_date_is_promised_no_search(world: FollowWorld)
 
     assert not followed_film_can_exist(world.store, followed, TODAY)
     assert (view.release_undated, view.next_search_at, request.next_search_at) == (True, None, None)
+    assert (view.release_unread, request.release_unread) == (False, False)
 
 
 @pytest.mark.parametrize("year", [TODAY.year, None])

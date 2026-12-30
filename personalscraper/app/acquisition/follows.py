@@ -368,6 +368,7 @@ class FollowView:
         release_date: A film's release date while it is still ahead, ISO-8601 (row 813), paused or not;
             ``None`` for a show, a film that is out, or one whose date is not known.
         release_undated: The provider announces the film and names no date for it.
+        release_unread: With it: the provider was not asked for the date yet, which the detection reads.
         answered_by: The film a film's request brought in its place, nothing seeking the one asked for; ``None``
             otherwise.
         filed_since_asked: A journey filed the film since it was asked and nothing seeks it: deleted from the
@@ -412,6 +413,7 @@ class FollowView:
     search_key_refused: bool = False
     release_date: str | None = None
     release_undated: bool = False
+    release_unread: bool = False
     filed_since_asked: bool = False
     answered_by: str | None = None
     subtitles_accepted: bool = False
@@ -2159,6 +2161,7 @@ class FollowService:
             pick_held=self._pick_held(store, row),
             release_date=announced.release_date if announced is not None else None,
             release_undated=announced is not None and announced.release_date is None,
+            release_unread=announced is not None and announced.release_date is None and not announced.read,
             filed_since_asked=self._filed_since_asked(store, row),
             answered_by=self._answered_by(store, row),
             subtitles_accepted=accepts_subtitles(row.quality_profile_json),
