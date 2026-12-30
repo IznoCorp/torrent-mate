@@ -246,7 +246,7 @@ class FollowEnding:
             code: Whether a film's or a show's.
             followed: The follow that ended.
         """
-        keep_follow_remark(self._data_dir, tunnel.id, StepReason(code, {"name": followed.title}))
+        keep_follow_remark(self._data_dir, tunnel.id, StepReason(code, {"name": followed.shown_title}))
 
 
 def _film_of(store: AcquireStore, tunnel: Tunnel) -> FollowedSeries | None:

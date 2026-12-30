@@ -200,7 +200,7 @@ class PostDispatchReconcileSubscriber:
         log.info("acquire.post_dispatch_reconcile.film_unfollowed", followed_id=followed_id)
         if follow is None:
             return
-        self._bus.emit(FilmAcquired(media_ref=follow.media_ref, title=follow.title, followed_id=followed_id))
+        self._bus.emit(FilmAcquired(media_ref=follow.media_ref, title=follow.shown_title, followed_id=followed_id))
 
 
 def build_post_dispatch_reconcile_subscriber(
