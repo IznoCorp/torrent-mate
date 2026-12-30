@@ -8,7 +8,7 @@
 // the badge to what one can DO from Maintenance and stay silent on a machine
 // that is unwell, which is the reading that was refused.
 //
-// ONE DERIVATION WITH THE PAGE. The answers are the ones the page draws, from
+// ONE DERIVATION WITH THE PAGE, whose first block draws one row for each thing counted (`./attention`). The answers are the ones the page draws, from
 // the same cache, and the simulated fault is replayed through the same words
 // the page replays it with (`./fault`): what the page shows in alert is what
 // the badge counts.
@@ -20,7 +20,10 @@
 import type { components } from "../../contract/types";
 import type { Schemas } from "../../lib/contract-schemas";
 import { sharedQueryClient } from "../../lib/query-client";
+import i18next from "i18next";
 import { store } from "../../lib/store-access";
+import type { FactRow } from "../../ui/fact-rows";
+import { dependencyRow, dependencyRows, diskRow, indexRow, leftoversRow, serviceRow, staleLockRow, unavailableRow } from "./compose";
 import { servicesDown } from "./fault";
 import { useLocks } from "./locks-queries";
 import { useDependencies, useDisks, useIndexHealth, useServices } from "./queries";
@@ -42,54 +45,68 @@ const ALERT = "alert";
 const WARNING = "warning";
 const SWEEP_PENDING = "pending";
 
+/** One thing the badge counts: the section of the page it stands in, none where Maintenance draws it, and its row. */
+export type Attention = { section: string | null; row: () => FactRow };
+
 /**
- * How many things Système has to say.
+ * What Système has to say, one entry a thing: the badge counts them, the page's first block draws them.
  *
  * SYNCHRONOUS, over the query cache, as every badge is: the frame reads it at
- * render time, and `useSystemBadgeReads` is what keeps the three answers
- * observed.
+ * render time, and `useSystemBadgeReads` is what keeps the answers observed.
+ * THE ROWS ARE COMPOSED ONLY WHEN DRAWN: the frame counts them at every render.
  *
- * Returns:
- *     The maintenance facts and the machine's faults, counted; zero when
- *     nothing is wrong or nothing has answered yet.
+ * @returns The maintenance facts, then the machine's faults; none when nothing is wrong or nothing has answered yet.
  */
-export function systemBadge(): number {
-  // WHAT IS NOT AN ANSWER COUNTS NOTHING. The frame reads these three on every
+export function systemAttention(): Attention[] {
+  // WHAT IS NOT AN ANSWER COUNTS NOTHING. The frame reads these on every
   // page, and a cache entry may hold something other than the contract's shape
   // — a marker written over a read still pending — which a page that draws the
   // answer never meets, because it waits for the read first.
   const held = sharedQueryClient?.getQueryData<Partial<Locks>>(LOCKS_KEY);
   const locks = held?.pipelineLock && held.sweep ? (held as Locks) : undefined;
-  const listAt = (key: string[]): Fact[] => {
+  const said: Attention[] = [];
+  if (locks?.pipelineLock.stale) said.push({ section: null, row: () => staleLockRow() });
+  if (locks !== undefined && (locks.sweep.status === SWEEP_PENDING || locks.sweep.orphans.length > 0))
+    said.push({ section: null, row: () => leftoversRow(locks.sweep) });
+  /* A SECTION THAT CANNOT BE READ IS ONE FAULT, as the page draws it — one row,
+   * « indisponible », in the alert tone — and never « nothing to report »: the
+   * badge dropped when the disks or the index could not be read. What its last
+   * answer held is not counted over it, since the page does not draw it.
+   */
+  const add = <One extends Fact>(key: string[], section: string, tone: string, row: (fact: One) => FactRow,
+    replayed: (facts: One[]) => One[] = (facts) => facts) => {
+    if (sharedQueryClient?.getQueryState(key)?.status === "error") {
+      said.push({ section, row: () => ({ ...unavailableRow(section), label: i18next.t(`screens.system.${section}`) }) });
+      return;
+    }
     const answer = sharedQueryClient?.getQueryData<unknown>(key);
-    return Array.isArray(answer) ? (answer as Fact[]) : [];
+    for (const fact of replayed(Array.isArray(answer) ? (answer as One[]) : [])) {
+      if (factTone(fact) === tone) said.push({ section, row: () => row(fact) });
+    }
   };
-  // A SECTION THAT CANNOT BE READ IS ONE FAULT, as the page draws it — one row,
-  // « indisponible », in the alert tone — and never « nothing to report »: the
-  // badge dropped when the disks or the index could not be read. What its last
-  // answer held is not counted over it, since the page does not draw it.
-  const unreadable = (key: string[]) => sharedQueryClient?.getQueryState(key)?.status === "error";
-  const counted = (key: string[], tone: string) =>
-    unreadable(key) ? 1 : listAt(key).filter((fact) => factTone(fact) === tone).length;
-  const services = listAt(SERVICES_KEY) as Schemas["ServiceFact"][];
-  const drawn = store.read().state.fault === true ? servicesDown(services) : services;
-  const maintenance = locks
-    ? [
-        locks.pipelineLock.stale,
-        locks.sweep.status === SWEEP_PENDING,
-        locks.sweep.status !== SWEEP_PENDING && locks.sweep.orphans.length > 0,
-      ].filter(Boolean).length
-    : 0;
-  const faults = (unreadable(SERVICES_KEY) ? 1 : drawn.filter((fact) => factTone(fact) === ALERT).length)
-    + counted(DEPENDENCIES_KEY, ALERT);
-  // A PLEX THAT SHOWS NOTHING OF A CATEGORY has its own row on the page, and counts as one.
-  const uncovered = unreadable(DEPENDENCIES_KEY) ? 0 : (listAt(DEPENDENCIES_KEY) as Schemas["DependencyFact"][])
-    .filter((fact) => (fact.withoutSection?.length ?? 0) > 0).length;
+  add<Schemas["ServiceFact"]>(SERVICES_KEY, "services", ALERT, serviceRow,
+    (services) => (store.read().state.fault === true ? servicesDown(services) : services));
   // A DISK NEARLY FULL AND AN INDEX ANOMALY COUNT TOO (L24, OPEN 2 = A), each
   // read on the fact's own tone, never on its words.
-  const care = counted(DISKS_KEY, WARNING) + counted(INDEX_KEY, WARNING) + uncovered;
-  return maintenance + faults + care;
+  add<Schemas["DiskFact"]>(DISKS_KEY, "disks", WARNING, diskRow);
+  add<Schemas["IndexFact"]>(INDEX_KEY, "index", WARNING, indexRow);
+  add<Schemas["DependencyFact"]>(DEPENDENCIES_KEY, "dependencies", ALERT, dependencyRow);
+  // A PLEX THAT SHOWS NOTHING OF A CATEGORY has its own row on the page, and counts as one.
+  if (sharedQueryClient?.getQueryState(DEPENDENCIES_KEY)?.status !== "error") {
+    const answer = sharedQueryClient?.getQueryData<unknown>(DEPENDENCIES_KEY);
+    for (const fact of Array.isArray(answer) ? (answer as Schemas["DependencyFact"][]) : []) {
+      if ((fact.withoutSection?.length ?? 0) > 0) said.push({ section: "dependencies", row: () => dependencyRows(fact)[1] });
+    }
+  }
+  return said;
 }
+
+/**
+ * How many things Système has to say.
+ *
+ * @returns The maintenance facts and the machine's faults, counted; zero when nothing is wrong.
+ */
+export const systemBadge = (): number => systemAttention().length;
 
 /**
  * Observes the three answers `systemBadge` derives from, for as long as the

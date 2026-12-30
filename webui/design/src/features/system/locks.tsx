@@ -19,7 +19,7 @@ import { FactRows, type FactRow } from "../../ui/fact-rows";
 import { Reading } from "../../ui/state-surfaces";
 import { crossReference, crossReferenceLink, factList, section } from "../../ui/variants";
 import { useLocks } from "./locks-queries";
-import { ageInWords, diskName, lockHolderLine, orphanKind } from "./compose";
+import { ageInWords, diskName, leftoversRow, lockHolderLine, orphanKind, staleLockRow } from "./compose";
 import type { ReactElement } from "react";
 
 /**
@@ -45,18 +45,16 @@ export function LocksBlock(): ReactElement {
 
   const lock = locks.pipelineLock;
   const sentinels = locks.sentinels;
-  const lockValue = lock.stale
-    ? t("screens.system.lockStale")
-    : lock.held
-      ? t("screens.system.lockHeld", { age: ageInWords(lock.ageS, t) })
-      : t("screens.system.lockFree");
+  const lockValue = lock.held
+    ? t("screens.system.lockHeld", { age: ageInWords(lock.ageS, t) })
+    : t("screens.system.lockFree");
 
   const rows: FactRow[] = [
-    {
+    lock.stale ? staleLockRow() : {
       label: t("screens.system.pipelineLock"),
       value: lockValue,
-      tone: lock.stale ? "alert" : lock.held ? "info" : "success",
-      secondaryLine: lock.stale ? t("screens.system.lockStaleLine") : lockHolderLine(lock),
+      tone: lock.held ? "info" : "success",
+      secondaryLine: lockHolderLine(lock),
     },
     {
       // THE PAUSE, ENGAGED, IS SAID « en pause » — the state it puts the
@@ -88,13 +86,7 @@ export function LocksBlock(): ReactElement {
         ) : (
           <ol className={factList()} data-part="flux">
             <FactRows
-              rows={[{
-                label: t("screens.system.tmpOrphans"),
-                value: locks.sweep.orphans.length === 0
-                  ? t("screens.system.orphansNone")
-                  : t("screens.system.orphansFound", { count: locks.sweep.orphans.length }),
-                tone: locks.sweep.orphans.length === 0 ? "success" : "warning",
-              }]}
+              rows={[leftoversRow(locks.sweep)]}
             />
             {/* AN ENTRY IS NAMED BY ITS MEDIUM AND ITS DISK: the local path is the machine's, never drawn. */}
             <FactRows

@@ -95,6 +95,7 @@ function restorePage(patch: Record<string, unknown>): void {
     maintTopic: patch.maintTopic,
     trackersTab: patch.trackersTab,
     trackersFilter: patch.trackersFilter,
+    trackersObligation: patch.trackersObligation,
   } as Parameters<typeof store.write>[0]);
   if (patch.page || patch.libLens) {
     const port = document.querySelector("#port");

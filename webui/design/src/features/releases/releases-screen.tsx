@@ -39,7 +39,7 @@ import { liveCards, tabHolding } from "../../lib/arrival-slots";
 import { useFollowOf, useFollowsRead } from "../../lib/own-quality";
 import { heldRights } from "../../lib/account";
 import { followKeyOf } from "../../lib/follow-key";
-import { costDoor, heldPickSentence, nothingSought, refusalSentence, unansweredOf, unansweredSentence, unconcludedSentence, waitsForAPick } from "../../lib/follow-outcome";
+import { costDoor, heldPickSentence, nothingOnTrackers, nothingSought, ownNextSearchSentence, refusalSentence, unansweredOf, unansweredSentence, unconcludedSentence, waitsForAPick } from "../../lib/follow-outcome";
 
 /**
  * The whole-season recoveries live for one title — a series' alone: a film has
@@ -136,7 +136,11 @@ export function ReleasesScreen() {
   const follow = useFollowOf(baseTitle(title), followKey);
   // A SEARCH THAT CONCLUDED NOTHING SAYS SO, in the card's words: it is neither « never searched » nor the profile's doing.
   const unconcluded = answered?.length === 0 && follow !== undefined ? unconcludedSentence(follow, t) : null;
-  const refused = answered?.length === 0 && follow !== undefined && unconcluded === null ? refusalSentence(follow, t) : null;
+  // NOTHING ON THE TRACKERS is no doing of the profile: no advice to widen it, the next search's date instead.
+  const nothingThere = answered?.length === 0 && follow !== undefined && unconcluded === null && nothingOnTrackers(follow);
+  const refused = answered?.length === 0 && follow !== undefined && unconcluded === null
+    ? refusalSentence(follow, t) ?? (nothingThere ? t("screens.acquisition.noReleaseOnTrackers") : null) : null;
+  const nextSearch = nothingThere ? ownNextSearchSentence(follow, t) : null;
   // A COST LIMIT REFUSED THEM ALL: the setting is the way out, never the profile.
   const cost = refused === null ? null : costDoor(follow?.searchRefusals, t);
   // NOTHING IS SOUGHT UNDER THIS TITLE: no standing follow carries it (the list is then never asked of the
@@ -334,13 +338,13 @@ export function ReleasesScreen() {
             </article>
             </Fragment>
           ))}
-          {landed && !idle && unsearched === null ? <div className={emptyNote()} data-part="empty-state">
+          {landed && !idle && unsearched === null && (!nothingThere || nextSearch !== null) ? <div className={emptyNote()} data-part="empty-state">
             {/* « None of them » needs some: an answer with no candidate says there is none. */}
             {/* The count line already said why the list is empty: the note does not say it twice. */}
             {refused !== null ? null : (
               <b>{t(answered?.length === 0 ? "screens.acquisition.noConformRelease" : "screens.releases.emptyTitle")}</b>
             )}
-            {cost !== null ? (
+            {nothingThere ? nextSearch : cost !== null ? (
               <>
                 {t("screens.releases.emptyCostBody")}
                 {heldRights().holds("configuration.view") ? (
