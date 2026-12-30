@@ -7,7 +7,8 @@ the whole reason it exists.
 The scrape matcher decides **identity**: "is this release folder the same media as
 this API result?". A folder name is a complete title, so a candidate whose title is
 far longer than the query is evidence of a WRONG match — hence the length-ratio
-guard and the superstring penalty, which are correct there.
+guard and the superstring penalty, which are correct there, and the rule that only
+the same title is certain.
 
 This module decides **relevance**: "which media does this keyword mean?". An operator
 types a short prefix precisely because they want the longer title back. Applying the
