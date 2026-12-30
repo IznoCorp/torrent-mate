@@ -67,6 +67,18 @@ KindParam = Annotated[
 ]
 
 
+AheadParam = Annotated[
+    bool,
+    Query(
+        description=(
+            "whether the sheet is read before anyone opens it. The library folder of a held medium is then not "
+            "looked at, so that a list read ahead opens no disk: the sheet says `folderBeingRead`, and is asked "
+            "again without this when it is opened."
+        )
+    ),
+]
+
+
 def _poster_headers(poster: LocalPoster) -> dict[str, str]:
     """The headers a poster is answered with: the cache policy and, from its stat, its two validators.
 
@@ -126,6 +138,7 @@ def read_media_sheet(
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
     kind: KindParam = None,
+    ahead: AheadParam = False,
 ) -> MediaSheet:
     """One medium's sheet: the provider's facts crossed with the library's.
 
@@ -135,6 +148,7 @@ def read_media_sheet(
         signed_in: The signed-in actor.
         app_services: The application services.
         kind: ``movie`` or ``show`` when the caller knows what it asks.
+        ahead: Whether the sheet is read before anyone opens it.
 
     Returns:
         The sheet; a film's carries no episodes, seasons or TMDB television id.
@@ -143,7 +157,7 @@ def read_media_sheet(
         AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
     """
     ref = parse_media_ref(provider.value, provider_id)
-    facts = app_services.sheets.read_sheet(signed_in, ref, kind)
+    facts = app_services.sheets.read_sheet(signed_in, ref, kind, ahead=ahead)
     return MediaSheet.from_facts(facts)
 
 

@@ -97,6 +97,10 @@ LOCAL_DETAILS = {
         1,
     ): "the arrival cover, over a poster `<img>` and under the melt, inside the banner's own isolated stacking context",
     (
+        "heroWide",
+        1,
+    ): "the wide picture, over the poster and its arrival cover, under the melt, inside the banner's own context",
+    (
         "heroTitle",
         -10,
     ): "the title's scrim, under its own glyphs and over the melt, inside the hero text's isolated stacking context",

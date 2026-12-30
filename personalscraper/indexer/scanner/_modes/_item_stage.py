@@ -572,7 +572,7 @@ def _upsert_seasons_and_episodes(
                 [(season_id, ep_num, title) for ep_num, title in sorted(episode_titles.items())],
             )
         # Self-heal: purge phantom episode rows — numbers no on-disk file
-        # evidences AND no release references (as span start or end). Legacy
+        # evidences AND no release covers (the middle of a span included). Legacy
         # scans inserted range(1, file_count+1) rows, so duplicate-inflated
         # seasons accumulated dozens of fabricated numbers (7435 rows library-
         # wide on 2026-07-15); the upsert alone never removes them.
@@ -585,7 +585,10 @@ def _upsert_seasons_and_episodes(
             WHERE season_id = ?{not_in_clause}
               AND NOT EXISTS (
                   SELECT 1 FROM media_release mr
-                  WHERE mr.episode_id = episode.id OR mr.episode_end_id = episode.id
+                  JOIN episode first ON first.id = mr.episode_id
+                  LEFT JOIN episode last ON last.id = mr.episode_end_id
+                  WHERE first.season_id = episode.season_id
+                    AND episode.number BETWEEN first.number AND COALESCE(last.number, first.number)
               )
             """,  # noqa: S608 — placeholders only, values bound below
             (season_id, *seen_numbers),

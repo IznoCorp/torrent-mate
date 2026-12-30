@@ -1453,6 +1453,7 @@
         "search_override": "found by a manual search"
       },
       "subject": "the pending decisions",
+      "wholeFolder": "This choice applies to the whole folder: {{label}}.",
       "correctHint": "Choose what this medium really is.",
       "identitySubject": "what this folder holds",
       "cardsSubject": "the state of this folder",
@@ -1599,8 +1600,7 @@
       "watchEffect": {
         "any": "On demand, it searches for and grabs at once what it has just detected, within your limits: maximum size, freeleech, quality and language.",
         "own": "On demand, it looks at your follows only, then searches for and grabs at once what it has just detected, within your limits: maximum size, freeleech, quality and language.",
-        "detects": "On demand, it only detects: the search and the grab happen at the next automatic passes.",
-        "refused": "Your account may not ask for this check."
+        "detects": "On demand, it only detects: the search and the grab happen at the next automatic passes."
       },
       "watchShowsUnread_one": "{{count}} show could not be checked: its catalogue answered only in part, it will be at the next check.",
       "watchShowsUnread_other": "{{count}} shows could not be checked: their catalogue answered only in part, they will be at the next check.",
@@ -2542,6 +2542,7 @@
       "headerUnavailable": "Suggestions unavailable for the moment.",
       "headerTitle": "To discover",
       "todoFilter": {
+        "yours": "For you",
         "all": "All",
         "resolve": "To resolve",
         "plex": "Plex match to confirm",
@@ -2551,6 +2552,11 @@
         "unreachable": "Service unreachable",
         "closed": "Closed — to read"
       },
+      "todoFilterAllOf_one": "All, {{count}} for you",
+      "todoFilterAllOf_other": "All, {{count}} for you",
+      "todoYoursEmptyTitle": "Nothing for you to handle.",
+      "todoYoursEmptyBody_one": "“All” shows {{count}} card you can only read.",
+      "todoYoursEmptyBody_other": "“All” shows {{count}} cards you can only read.",
       "todoFilterTitle": "Show in “To handle”",
       "todoFilterMeta": "Each cause with the number of its cards.",
       "todoFilterEmpty": "No card for this filter.",
@@ -2707,8 +2713,6 @@
       "role": "Role",
       "roleSub": "only one per account; its rights are yours",
       "can": "What this account can do",
-      "cannot": "What it cannot do",
-      "forbiddenHere": "forbidden on this instance, for every account",
       "held": "held",
       "noRight": "No right: this role opens nothing here.",
       "language": {
@@ -2776,7 +2780,7 @@
         },
         "local": {
           "value": "Password",
-          "line": "Local account: your e-mail address is not a user of the Plex server. Your password is changed below."
+          "line": "Local account: your e-mail address is not a user of the Plex server. Your password is changed below. If this address joins the Plex server, you will sign in with Plex and this password will no longer work."
         }
       },
       "password": {
@@ -2823,7 +2827,6 @@
         "choose": "Choose what goes",
         "act_one": "Delete {{count}} folder · {{size}}",
         "act_other": "Delete {{count}} folders · {{size}}",
-        "noRight": "Your account may read the quarantine, not empty it.",
         "deleting_one": "Deleting “{{title}}”…",
         "deleting_other": "Deleting {{count}} folders…",
         "done_one": "“{{title}}” deleted from the quarantine: {{size}} freed.",
@@ -3228,7 +3231,7 @@
           "stopped": "A correction of this file stopped in the middle: under “Recent corrections”, undo it, or close it when it no longer can be.",
           "other_medium": "The sheet (NFO) of this show's folder names another show: nothing is written there.",
           "name_too_long": "The new name is too long for a disk.",
-          "number_unreadable": "A number of 1000 or more is not read back from a file name."
+          "number_unreadable": "A number of 10000 or more is not read back from a file name."
         },
         "left_one": "Keeps its name, since nothing says it goes with this video: {{names}}.",
         "left_other": "Keep their names, since nothing says they go with this video: {{names}}.",
@@ -3450,7 +3453,6 @@
         "done": "Temporary password saved: pass it on to {{name}}, who will change it in their Profile.",
         "unknown": "The page was left while {{name}}'s provisional password was being sent: nothing tells whether it was saved. Set one again before you pass it on.",
         "refused": "The reset was refused.",
-        "adminOnly": "Only an Admin resets a password. Everyone changes their own in their Profile.",
         "own": "Your own password is changed in your Profile, with the current one."
       },
       "access": {
@@ -4780,7 +4782,6 @@
       "runForRealMention": "after the dry run",
       "real": {
         "instance": "This instance forbids deleting from the library, for every account: the command only runs dry here.",
-        "right": "Your role does not hold the right to delete from the library: you only run it dry.",
         "reading": "Looking for the last dry run…",
         "unreadable": "The history cannot be read: there is no telling whether a dry run succeeded.",
         "noTrial": "No dry run of this command has succeeded: run it dry first.",
@@ -4919,7 +4920,11 @@
     },
     "notMedia": {
       "title": "This is not a title",
-      "meta": "Where should “{{folder}}” be shelved? It leaves the acquisitions."
+      "meta": "Where should “{{folder}}” be shelved? It leaves the acquisitions.",
+      "whole": "The whole folder: {{label}}",
+      "metaOthers": "“{{folder}}” also holds files other accounts asked for: only yours can be filed elsewhere. Choose where.",
+      "metaOthersOnly": "“{{folder}}” holds files other accounts asked for: it cannot be filed elsewhere from your account.",
+      "metaShared": "Several seasons or episodes share “{{folder}}”: choose where to file what is not a medium. Choosing one season leaves the rest in place."
     },
     "standby": {
       "title": "New-release detection",
@@ -5322,6 +5327,8 @@
       "held": "Offline: the action is kept and will go out when the network is back.",
       "failed": "The network did not answer: the action was not done.",
       "refused": "The server refused: the action was not done.",
+      "reclassifyPartUndone_one": "“{{title}}” is back, except {{count}} file: another took its place. It stays where it was filed.",
+      "reclassifyPartUndone_other": "“{{title}}” is back, except {{count}} files: others took their place. They stay where they were filed.",
       "reclassifyUndone": "“{{title}}” is back in the acquisitions.",
       "choiceUndone": "Choice undone: “{{title}}” still waits for your answer.",
       "choiceGone": "Too late to undo: your choice for “{{title}}” has already been sent.",
@@ -5763,6 +5770,7 @@
       "delete_quarantined": "“{{title}}” deleted from the quarantine.",
       "plexFollows": " Plex updates apart: it may still show it for a while.",
       "nothingLeft": "“{{title}}”: there was nothing left to do.",
+      "restoredInPart": "“{{title}}” is back, except files whose place another took: they stay where they were filed.",
       "nothingLeftStaged": "“{{title}}” is no longer in the sorting area: filed or removed meanwhile, there was nothing left to do.",
       "kept": "“{{title}}” is kept. {{reason}}",
       "refused": "“{{title}}”: request refused, nothing was done. {{reason}}",
@@ -5861,8 +5869,6 @@
     "airedOn": "Aired on {{date}}"
   },
   "access": {
-    "reservedTitle": "{{page}} — reserved.",
-    "reservedBody": "This account is not allowed to {{right}}.",
     "rights": {
       "library": {
         "read": "view the library",
@@ -6375,6 +6381,10 @@
         "job": {
           "title": "Scheduled job failed",
           "body": "The job “{{job}}” failed. See System."
+        },
+        "client_down": {
+          "title": "Scheduled job failed",
+          "body": "The job “{{job}}” failed: {{service}} did not answer. See System."
         }
       },
       "disk_full": {

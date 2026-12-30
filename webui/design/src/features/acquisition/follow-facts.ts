@@ -80,6 +80,11 @@ export type FollowFacts = {
   catalogue: KnownCatalogue | null;
   isFilm: boolean;
   /**
+   * Something says where the medium stands: a follow, its card, or the library holding it whole. False for a medium
+   * nothing served says anything of, whose panel then draws no state.
+   */
+  statusKnown: boolean;
+  /**
    * Something says what the medium is: a follow, its card or the library. False for a release nothing
    * identifies and no card types (`isFilm` is then only the fall-back that draws it no seasons): the
    * panel says neither « Film » nor « Série » of it.
@@ -670,6 +675,10 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     seasonsPending: !isFilm && ((address !== null && seasonsAnswer === undefined) || (isFollowed && completeness === undefined)),
     catalogue: knownCatalogue(sheet?.seasons),
     isFilm,
+    // « ACQUIS » AND « À JOUR » ARE SAID OF WHAT THE LIBRARY HOLDS: a follow the account may see no more left its panel
+    // on the fall-back above, « Acquis » beside « 0 / 46 ».
+    statusKnown: served !== undefined || incompleteShow !== undefined || inFlight || standingCards.length > 0 || ended
+      || (membership.inLibrary && (follow.kind === "movie" || held >= aired)),
     kindKnown: known,
     incomplete,
     isFollowed,

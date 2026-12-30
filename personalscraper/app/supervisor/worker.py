@@ -581,6 +581,7 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
                 config=config,
                 journeys=FilmJourneys(config.app_db_path),
                 ended_shows=EndedShows.for_environment(config, settings),
+                on_its_way=acquire.on_its_way,
             )
             if job.kind in (JobKind.DETECT, JobKind.PRIME, JobKind.CHECK)
             else None
@@ -1560,8 +1561,8 @@ def _tell_scheduled_outcome(config: Config, settings: Settings, request: RunRequ
 
         if code == 0:
             rearm_job_failed(config, job)
-        elif _stored_error_code(config, request.uid) != RunErrorCode.HEALTH_ANOMALIES.value:
-            push_job_failed(config, settings, job)
+        elif (cause := _stored_error_code(config, request.uid)) != RunErrorCode.HEALTH_ANOMALIES.value:
+            push_job_failed(config, settings, job, client_down=cause == RunErrorCode.TORRENT_CLIENT_UNREAD.value)
     except Exception:
         log.warning("worker.scheduled_outcome_not_told", uid=request.uid, job=job, exc_info=True)
 

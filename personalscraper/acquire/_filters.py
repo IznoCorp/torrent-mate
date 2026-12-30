@@ -211,7 +211,7 @@ _ENCODED_RE: Final = re.compile(r"\b(?:[xh][-. ]?26[45]|AV1|REMUX|\w*RIP)\b", re
 #: A release of the medium's extras, not of the medium: a bonus disc, a sample. The filing reads the same words.
 _EXTRAS_RE: Final = re.compile(rf"\b(?:{EXTRAS_WORDS})\b", re.IGNORECASE)
 #: A season or an episode, as release names write them.
-_SEASON_MARK_RE: Final = re.compile(r"\bS\d{2}(?:E\d{2,3})?\b", re.IGNORECASE)
+_SEASON_MARK_RE: Final = re.compile(r"\bS\d{2}(?:E\d{2,4})?\b", re.IGNORECASE)
 _MAKING_OF_RE: Final = re.compile(rf"\b{MAKING_OF_WORDS}\b", re.IGNORECASE)
 
 

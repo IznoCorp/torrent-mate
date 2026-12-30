@@ -25,8 +25,8 @@ import { subscribeToEvents, type RelayEvent } from "../../lib/relay-events";
 // The event that ends a tunnel having filed its medium.
 const TUNNEL_DONE = "TunnelDone";
 
-// The sheets' address, whose seasons read (the owned numbers) is one of its children.
-const SHEETS_KEY = ["/api/v1/media"];
+// The seasons read of the sheets: the owned numbers.
+const SEASONS_KEY = ["/api/v1/media/seasons"];
 
 // The common answer, one object: a row's props do not change when nothing is held.
 const NONE: ReadonlySet<number> = new Set();
@@ -119,7 +119,7 @@ export function holdFiledSeason(client: QueryClient, title: string, event: Relay
   }
   holdSeason(title, season);
   return Promise.all([
-    client.invalidateQueries({ queryKey: SHEETS_KEY }),
+    client.invalidateQueries({ queryKey: SEASONS_KEY }),
     client.invalidateQueries({ queryKey: completenessQuery(title).queryKey }),
   ]).then(
     () => releaseSeason(title, season),

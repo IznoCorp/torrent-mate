@@ -913,7 +913,7 @@ _MEDIA_ID_LENGTH: Final = 16
 
 #: A release name's episode marker (``S04E05``, ``S04E05E06``) and its season marker (``S04``, ``S01-S04``,
 #: ``Saison 4``, ``Season.4``): a word of its own, so a film named ``S1m0ne`` is none.
-_EPISODE_NAMED: Final = re.compile(r"(?<![A-Za-z0-9])S\d{1,3}E\d{1,3}(?![0-9])", re.IGNORECASE)
+_EPISODE_NAMED: Final = re.compile(r"(?<![A-Za-z0-9])S\d{1,3}E\d{1,4}(?![0-9])", re.IGNORECASE)
 _SEASON_NAMED: Final = re.compile(
     r"(?<![A-Za-z0-9])(?:S\d{1,3}|(?:saison|season)[ ._-]*\d{1,3})(?![A-Za-z0-9])", re.IGNORECASE
 )
@@ -2237,6 +2237,7 @@ class CardReads:
                     journey_id=card.journey_id,
                     since=stopped.blocked_since,
                     askers=frozenset(one.account_id for one in card.requesters or (self._owner,)),
+                    settled_by=_settled_by(card, stopped.reason),
                 )
             )
         return tuple(found)
@@ -3076,6 +3077,41 @@ class CardReads:
         )
 
 
+#: What a person does of a block that waits on their judgement: the operations of the acts its card offers.
+_SETTLED_BY: Final[Mapping[BlockReason, frozenset[str]]] = {
+    BlockReason.IDENTITY_PENDING: frozenset({"resolveDecision"}),
+    BlockReason.PLEX_MATCH: frozenset({"resolvePlexMatch", "requeueJourney"}),
+    BlockReason.STEP_ERROR: frozenset({"requeueJourney", "abandonJourney"}),
+}
+
+#: The same for a block that names no reason.
+_SETTLED_BY_ANY: Final = frozenset[str]().union(*_SETTLED_BY.values())
+
+#: What a person does of a request whose every release was refused, where it is not to change its profile: pick one of
+#: the releases kept, or raise the cost limit.
+_SETTLED_BY_ANSWER: Final[Mapping[str, frozenset[str]]] = {
+    "pick": frozenset({"grabForFollow"}),
+    "over_size": frozenset({"updateConfigurationFile"}),
+    "not_freeleech": frozenset({"updateConfigurationFile"}),
+    "several": frozenset({"setAcquisitionProfile", "updateConfigurationFile"}),
+}
+
+
+def _settled_by(card: Card, reason: BlockReason | StageWait | None) -> frozenset[str]:
+    """What a person does of a stopped card: the operations of the acts « À traiter » offers on it.
+
+    Args:
+        card: The card.
+        reason: Why its rung is blocked.
+
+    Returns:
+        The operations; a match of the right identifier under another title is confirmed, and nothing else.
+    """
+    if card.plex_match is not None and card.plex_match.title_suspect:
+        return frozenset({"resolvePlexMatch"})
+    return _SETTLED_BY.get(reason, _SETTLED_BY_ANY) if isinstance(reason, BlockReason) else _SETTLED_BY_ANY
+
+
 def _numbered(card: Card) -> str:
     """A card's title with its season and episode.
 
@@ -3115,5 +3151,6 @@ def _refused_item(card: Card, owner: AccountId) -> WaitingItem | None:
         journey_id=None,
         since=card.searched_at,
         askers=frozenset(one.account_id for one in card.requesters) or frozenset({owner}),
+        settled_by=_SETTLED_BY_ANSWER.get(demand, frozenset({"setAcquisitionProfile"})),
         refused=demand,
     )

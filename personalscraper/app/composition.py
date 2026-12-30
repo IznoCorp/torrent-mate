@@ -28,6 +28,7 @@ from personalscraper.app.accounts.sessions import SessionService
 from personalscraper.app.accounts.sign_in_notice import SignInNotifier
 from personalscraper.app.accounts.token_vault import MalformedTokenKey, TokenVault
 from personalscraper.app.build_info import BUILD_INFO
+from personalscraper.app.configuration.events import ConfigurationChanged
 from personalscraper.app.configuration.restart import BootProcess, record_boot
 from personalscraper.app.idempotency.service import IdempotencyService, fingerprint_key_path, load_or_make_key
 from personalscraper.app.notifications.devices import PushDevices
@@ -314,6 +315,7 @@ def _finish_app_context(
         build_tracker_health,
         fail_open,
     )
+    from personalscraper.app.tunnels.on_its_way import OnItsWay  # noqa: PLC0415 — same
 
     films = ProviderOtherFilm(provider_registry)
     series = ProviderOtherSeries(provider_registry)
@@ -345,6 +347,10 @@ def _finish_app_context(
         film_length=ProviderFilmLength(provider_registry),
         # An episode or a season's pack alone, too light for the length of its episodes, is too.
         show_length=ProviderShowLength(provider_registry),
+        # What comes already, a torrent added by hand included, is neither asked, searched nor taken again.
+        on_its_way=None
+        if config.acquire.db_path is None
+        else OnItsWay(app_db=config.app_db_path, acquire_db=config.acquire.db_path),
     )
 
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
@@ -618,8 +624,10 @@ class LazyProviders:
             return self._registry
 
 
-def record_configuration_boot(config: Config, process: BootProcess, *, config_dir: Path) -> None:
-    """Write what a long-running process loaded as it started, in the environment's ``app.db``.
+def record_configuration_boot(config: Config, process: BootProcess, *, config_dir: Path, event_bus: EventBus) -> None:
+    """Write what a long-running process loaded as it started, in the environment's ``app.db``, and say it started.
+
+    A screen left open says a restart is owed until it hears that it was made.
 
     Fail-soft: the row only says whether a restart is owed, so failing to write it stops no boot.
 
@@ -627,6 +635,7 @@ def record_configuration_boot(config: Config, process: BootProcess, *, config_di
         config: The loaded configuration, which names the ``app`` store.
         process: The process starting.
         config_dir: The directory it booted with.
+        event_bus: Where ``ConfigurationChanged`` is published once the row is written.
     """
     try:
         store = build_app_store(config)
@@ -634,6 +643,7 @@ def record_configuration_boot(config: Config, process: BootProcess, *, config_di
             record_boot(store.boots, process, config_dir=config_dir, env_path=env_file_path())
         finally:
             store.close()
+        event_bus.emit(ConfigurationChanged())
     except Exception:  # visibility only
         log.warning("configuration_boot_not_recorded", process=process.value, exc_info=True)
 
@@ -775,7 +785,9 @@ def build_app_services(
         acquisition=acquisition,
         tunnels=tunnels,
         trackers=trackers,
-        notifications=NotificationServices(devices=PushDevices(app_store, config.push.fcm.web, sessions)),
+        notifications=NotificationServices(
+            devices=PushDevices(app_store, config.push.fcm.web, sessions, bus=event_bus)
+        ),
         system=_build_system_services(config, app_store, runs, plex_token_set=bool(settings.plex_token)),
         configuration=_build_configuration_services(config, app_store, event_bus, trackers.cross_seed),
         acts=HandActs(
@@ -961,7 +973,9 @@ def _build_configuration_services(
             restart_owed=restart.owed,
             cross_seeds=cross_seeds,
         ),
-        secrets=ConfigurationSecrets(example_path=_ENV_EXAMPLE, env_path=env_path, restart_owed=restart.owed),
+        secrets=ConfigurationSecrets(
+            example_path=_ENV_EXAMPLE, env_path=env_path, event_bus=event_bus, restart_owed=restart.owed
+        ),
         restart=restart,
     )
 
@@ -1120,6 +1134,7 @@ def _build_tunnel_services(
         searches_under_way,
     )
     from personalscraper.app.tunnels.film_ending import FilmJourneys, FollowEnding  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.on_its_way import OnItsWay  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.plex import (  # noqa: PLC0415 — idem
         held_key,
         held_keys,
@@ -1194,6 +1209,7 @@ def _build_tunnel_services(
                 queued_follows=lambda: queued_follow_passes(app_store.runs),
                 searches=lambda: searches_under_way(app_store.runs),
                 titles=titles,
+                on_its_way=OnItsWay(app_db=config.app_db_path, acquire_db=acquire_db),
             ),
             WatchedDownloads(client, lambda: build_acquire_store(config.acquire))
             if client is not None
@@ -1544,6 +1560,7 @@ def _build_acquisition_services(
     )
     from personalscraper.app.acquisition.rejection_repository import AccountRejections  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.releases import ReleaseOffers  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.removed_downloads import RemovedDownloads  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.search import (  # noqa: PLC0415 — idem
         ProviderSearch,
         scoped_provider_clients,
@@ -1677,6 +1694,16 @@ def _build_acquisition_services(
         else None,
     )
     follows.subscribe(event_bus)
+    removed = (
+        RemovedDownloads(
+            open_store=open_store,
+            listed=SharedTorrentClient(config.torrent).listed,
+            journeyed=lambda info_hash: app_store.tunnels.by_hash(info_hash) is not None,
+            bus=event_bus,
+        )
+        if config.torrent.active and not config.torrent.active_client_disabled()
+        else None
+    )
 
     def show_seasons_out(ref: MediaRef, title: str, today: date) -> int | None:
         """Count the seasons a show's follow would ask for on a day; ``None`` when they cannot be read."""
@@ -1694,6 +1721,7 @@ def _build_acquisition_services(
             owner=owner,
             bus=event_bus,
             on_its_way=on_its_way.taken_now,
+            removed=removed,
         ),
         completeness=FollowCompleteness(
             open_store=open_store,
@@ -1741,6 +1769,7 @@ def _build_acquisition_services(
             schedules=schedules,
             failure_of=partial(_failure_of_run, config.app_db_path),
             open_ownership=open_ownership,
+            removed=removed,
         ),
         rules=FollowRules(
             open_store=open_store,

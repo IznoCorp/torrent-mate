@@ -13,7 +13,8 @@
   each publication across the processes that share a :class:`~.push_memory.PushMemory`;
 - ``StepErrored`` → ``system.run_failed``;
 - a scheduled job that failed has no event: the worker hands it to :meth:`PushRelay.push_job_failed`, as
-  ``system.run_failed.job``, pushed once until the job succeeds again;
+  ``system.run_failed.job`` (``.client_down`` when the torrent client did not answer it), pushed once until the job
+  succeeds again;
 - ``DiskFullWarning`` → ``system.disk_full`` (``.followed`` when it names a followed download, ``.unreadable`` when
   the free space could not be read), the disk's crossing remembered once a device took a push that read it;
 - ``CircuitBreakerOpened`` → ``system.service_down``, once per breaker until ``CircuitBreakerClosed``, and at
@@ -123,6 +124,7 @@ _DISABLED: Final = "tracker.disabled"
 _CROSSSEED_FAILED: Final = "crossseed.failed"
 _RUN_FAILED: Final = "system.run_failed"
 _JOB_FAILED: Final = "system.run_failed.job"
+_JOB_CLIENT_DOWN: Final = "system.run_failed.client_down"
 _DISK_FULL: Final = "system.disk_full"
 _DISK_FULL_FOLLOWED: Final = "system.disk_full.followed"
 _DISK_UNREADABLE: Final = "system.disk_full.unreadable"
@@ -195,6 +197,9 @@ _NAMED_FOLLOWS: Final = 3
 #: How long an arrival stays remembered. The entry is keyed by its run, which bounds the repeats; the lifetime
 #: only lets the file forget runs long over (a run, a step, a tunnel's rung ends well within it).
 _ARRIVAL_KEPT_S: Final = 2 * 24 * 3600
+
+#: What the memory holds of an arrival being sent: found by another process, it may have left and may not.
+_SENDING: Final = "sending"
 
 #: How long a service pushed as down is not pushed again, whatever the process.
 _REPEAT_AFTER_S: Final = 6 * 3600
@@ -632,7 +637,8 @@ class PushRelay:
         A film replacing its own filed copy, or a show merged with no episode it did not hold, adds nothing:
         « est disponible » was already true. A run (the event's correlation id: ``Pipeline.run`` binds its run,
         ``per_step_boundary`` a fresh one per standalone step and per tunnel rung) says the same episodes once,
-        here and in every process sharing the memory. Other episodes, in this run or a later one, are a new
+        here and in every process sharing the memory; one whose process died as it was sent is said again, and the
+        device shows it in the former's place without ringing. Other episodes, in this run or a later one, are a new
         arrival, with a tag of its own: it does not take the place of the former on the screen.
 
         IT GOES WHERE THE CARD GOES (§17): to the accounts that asked for the medium, and to those that read
@@ -655,10 +661,16 @@ class PushRelay:
         memory = self._memory
         code, brought, which = _episodes_said(event.episodes)
         key = f"arrived:{medium}{which}:{event.correlation_id or event.event_id}"
-        if key in self._arrived or (memory is not None and memory.recall(key) is not None):
+        known = None if memory is None else memory.recall(key)
+        if key in self._arrived or (known is not None and known != _SENDING):
             log.info("push_relay.arrival_held", item=event.item, action=event.action, reason="already_pushed")
             return
         self._arrived.add(key)
+
+        def sending() -> None:
+            """Write that it is being sent: a process that dies before it is settled leaves it said."""
+            if memory is not None:
+                memory.remember(key, _SENDING, _ARRIVAL_KEPT_S)
 
         def settled(taken: bool) -> None:
             """Remember the arrival, or let the run's next filing of the medium ask again.
@@ -668,6 +680,9 @@ class PushRelay:
             """
             if not taken:
                 self._arrived.discard(key)
+                # One a process that died may have sent keeps saying so: its next push is silent too.
+                if memory is not None and known is None:
+                    memory.forget(key)
             elif memory is not None:
                 memory.remember(key, True, _ARRIVAL_KEPT_S)
 
@@ -678,7 +693,9 @@ class PushRelay:
             lambda: {"title": self._shown_title(event.media_ref, kind, filed_title(folder, event.item)), **brought},
             link,
             object_key=f"{medium}{which}",
+            sending=sending,
             settled=settled,
+            resent=known is not None,
             only=lambda: {
                 *self._asked_by(event.media_ref, kind),
                 *(account.id for account in self._accounts.holding(Right.ACQUISITION_SEE_OTHERS)),
@@ -721,14 +738,17 @@ class PushRelay:
         """
         self._relay(_RUN_FAILED, _RUN_FAILED, lambda: {"step": event.step}, _SYSTEM_LINK, object_key=event.step)
 
-    def push_job_failed(self, job: str) -> None:
+    def push_job_failed(self, job: str, client_down: str = "") -> None:
         """Push ``system.run_failed.job``: a scheduled job failed, with no step's event to say so.
+
+        One the torrent client did not answer names it (``system.run_failed.client_down``).
 
         Once per failure streak: a job that fails at every cadence is pushed again only after a pass of it
         succeeded (:func:`job_failed_entry` forgotten), or when no device took the push.
 
         Args:
             job: The job's id, as the schedulers name it (``search``, ``health-check``).
+            client_down: The torrent client that did not answer it (``qbittorrent``); empty for any other cause.
         """
         memory, key = self._memory, job_failed_entry(job)
         if memory is not None and memory.recall(key):
@@ -743,7 +763,9 @@ class PushRelay:
             if taken and memory is not None:
                 memory.remember(key, True, UNTIL_REARMED_S)
 
-        self._relay(_RUN_FAILED, _JOB_FAILED, lambda: {"job": job}, _SYSTEM_LINK, object_key=job, settled=settled)
+        code = _JOB_CLIENT_DOWN if client_down else _JOB_FAILED
+        params = {"job": job, **({"service": client_down} if client_down else {})}
+        self._relay(_RUN_FAILED, code, lambda: params, _SYSTEM_LINK, object_key=job, settled=settled)
 
     def push_follows_ended(self, run_uid: str, follows: Sequence[DetectAction]) -> None:
         """Push ``acquisition.arrived.follows_ended``: the follows a detection ended, by name, one notice an account.
@@ -1006,7 +1028,9 @@ class PushRelay:
         link: str,
         *,
         object_key: str | None = None,
+        sending: Callable[[], None] | None = None,
         settled: Callable[[bool], None] | None = None,
+        resent: bool = False,
         only: Callable[[], Collection[str]] | None = None,
     ) -> None:
         """Find who receives the type, then push each of them; never raises.
@@ -1022,8 +1046,10 @@ class PushRelay:
             object_key: What the push is about, which the device's tag carries beside the code, so a repeat
                 about the same object replaces the push on screen and another object's does not; ``None``
                 for a code with one object only.
+            sending: Told as the first send starts.
             settled: Told, once the sends are done, whether a device took the push: with no
                 device, a dead token or no Firebase, nobody was told. Not called when nobody receives the type.
+            resent: Whether a process that died may have sent it already.
             only: The accounts the push is for among those that receive the type; ``None``: every one.
         """
         try:
@@ -1045,6 +1071,8 @@ class PushRelay:
 
             def send_all() -> None:
                 """Push each account in turn, each failure logged on its own."""
+                if sending is not None:
+                    sending()
                 delivered = 0
                 for account_id, language in recipients:
                     try:
@@ -1060,6 +1088,7 @@ class PushRelay:
                             tag=tag_of(code, object_key),
                             urgency=urgency_of(code),
                             language=language.value,
+                            resent=resent,
                         )
                         delivered += self._channel.notify_account(account_id, message).delivered
                     except Exception as exc:  # one account's push must not cost the next its own

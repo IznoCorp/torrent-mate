@@ -95,6 +95,69 @@ async function connected(addresses: string[]): Promise<World> {
   };
 }
 
+/** The read no event names: what a gap alone has read again. */
+const SOFTWARE = "/api/v1/system/software";
+
+// A PHONE ASLEEP PAST THE STREAM'S 10,000 ENTRIES, or a Redis that was down: what was missed cannot be replayed.
+describe("events the stream can no longer give back", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    DrivenSocket.dialled = [];
+    vi.stubGlobal("WebSocket", DrivenSocket);
+    vi.stubGlobal("location", { protocol: "https:", host: "tm-design.invalid" });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("has every read asked again when the hello says so, and the next reconnection ask from the head", async () => {
+    const world = await connected([QUEUE, ACCOUNT, SOFTWARE]);
+    latest().drop();
+    await vi.advanceTimersByTimeAsync(1000);
+    latest().say({ type: "ws.hello", data: { build_commit: "dev", last_id: "900-0", gap: true } });
+    await vi.advanceTimersByTimeAsync(QUIET);
+
+    expect([...world.asked].sort()).toEqual([ACCOUNT, QUEUE, SOFTWARE].sort());
+    latest().drop();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(latest().url).toContain("last_id=900-0");
+    world.unsubscribe();
+  });
+
+  it("has every read asked again, once, when several processes say they dropped events", async () => {
+    const world = await connected([QUEUE, ACCOUNT, SOFTWARE]);
+    await world.say(event(2, "ws.gap"));
+    await world.say(event(3, "ws.gap"));
+    await vi.advanceTimersByTimeAsync(QUIET);
+
+    expect([...world.asked].sort()).toEqual([ACCOUNT, QUEUE, SOFTWARE].sort());
+    world.unsubscribe();
+  });
+
+  // A correction's proposals or a deletion's list, swapped under the confirmation that is checked against them.
+  it("leaves what a confirmation is checked against as it was shown, at a gap", async () => {
+    const shown = ["/api/v1/library/deletion-preview", "/api/v1/library/identity", "/api/v1/library/off-catalogue/7/correction"];
+    const world = await connected([QUEUE, "/api/v1/config/files/ranking.json5", ...shown]);
+    await world.say(event(2, "ws.gap"));
+    await vi.advanceTimersByTimeAsync(QUIET);
+
+    expect([...world.asked].sort()).toEqual([QUEUE, "/api/v1/config/files/ranking.json5"].sort());
+    world.unsubscribe();
+  });
+
+  it("asks nothing again at a hello that says no gap", async () => {
+    const world = await connected([QUEUE, ACCOUNT, SOFTWARE]);
+    await world.reconnect(1);
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(world.asked).toEqual([]);
+    world.unsubscribe();
+  });
+});
+
 describe("a reconnect replaying a burst of events", () => {
   beforeEach(() => {
     vi.resetModules();

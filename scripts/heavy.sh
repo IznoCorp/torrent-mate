@@ -18,7 +18,12 @@
 #   capacity − reserves − the admitted runs' costs ≥ its cost   (declared)
 #   the idle cores measured by `top` ≥ its cost                 (measured)
 #   the memory pressure is normal, the free memory above the class's floor,
-#   and the one-minute load under capacity − its cost
+#   and the one-minute load at capacity − 1 or below
+#
+# THE IDLE CORES MEASURE THE ROOM, THE LOAD ONLY KEEPS A MARGIN (2026-12-31).
+# The one-minute load lags and counts every short run started beside the queue:
+# a ceiling of capacity − cost refused runs with cores idle. It now stops one
+# below the capacity, the machine guard's threshold.
 #
 # PLEX IS FOLLOWED ON ITS OWN SIGNAL, NOT A CALIBRATED SHARE (2026-10-01).
 # Nobody has the time to measure what a transcode costs under rising load;
@@ -38,7 +43,10 @@
 #
 # WAITERS ARE SERVED IN THE ORDER THEY ASKED (B-472). Each one writes a ticket
 # in `queue/`, named by the second it asked and its pid, and only the oldest
-# ticket whose process is alive may be admitted.
+# ticket whose process is alive may be admitted — save one pass: a run that
+# costs less goes before an older one refused for the idle cores or the load,
+# until that one has waited PASS_SECONDS; then nobody passes it (2026-12-31:
+# five test runs waited behind one build the machine could not start).
 #
 # EVERY LINE IS TIMED, and the start says how long the run waited (B-495).
 # Every line also goes to a persistent log, `~/Library/Logs/heavy.log`
@@ -406,7 +414,8 @@ esac
 ASKED=$(date +%s)
 COST=${HEAVY_COST:-$CLASS_COST}
 FREE_FLOOR_MB=${HEAVY_FREE_FLOOR_MB:-$CLASS_FLOOR_MB}
-LOAD_CEILING=${HEAVY_LOAD_CEILING:-$(add "$CAPACITY_CORES" "-$COST")}
+LOAD_CEILING=${HEAVY_LOAD_CEILING:-$(add "$CAPACITY_CORES" -1)}
+PASS_SECONDS=${HEAVY_PASS_SECONDS:-300}
 HARD_FLOOR_MB=${HEAVY_HARD_FLOOR_MB:-2048}
 HARD_STRIKES=3
 MAX_BROWSERS=${HEAVY_MAX_BROWSERS:-$CLASS_MAX_BROWSERS}
@@ -650,6 +659,16 @@ release() {
 trap 'release; exit 130' INT TERM
 trap release EXIT
 
+# 0 when this run may go before the older ticket $1: that one was last refused for the idle
+# cores or the load, costs more than this run, and has not yet waited PASS_SECONDS.
+passable() {
+    case "$(sed -n 2p "$1" 2>/dev/null)" in idle | load) ;; *) return 1 ;; esac
+    theirs=$(sed -n 3p "$1" 2>/dev/null)
+    [ -n "$theirs" ] && [ "$(at_least "$COST" "$theirs")" = 0 ] || return 1
+    since=${1##*/}
+    [ "$(expr "$(date +%s)" - "${since%%.*}")" -lt "$PASS_SECONDS" ]
+}
+
 # 0 when this run's ticket is the first one, in the order they asked, whose process is
 # alive; a ticket whose process is gone is removed on the way.
 my_turn() {
@@ -661,6 +680,7 @@ my_turn() {
             continue
         fi
         [ "$waiting" = "$ticket" ] && return 0
+        passable "$waiting" && continue
         return 1
     done
     return 0
@@ -696,6 +716,8 @@ while :; do
         break
     fi
     rm -rf "$ADMIT"
+    # Read by the younger runs: why this one waits, and what it costs.
+    printf '%s\n%s\n%s\n' "$WHO" "$refused_by" "$COST" > "$ticket"
     # Said when the reason changes, so a long wait stays readable.
     [ "$refused_by" != "$room_said" ] && say "holding off — $refusal"
     room_said=$refused_by

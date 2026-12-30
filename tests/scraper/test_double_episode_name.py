@@ -478,19 +478,19 @@ def test_a_synthetic_double_keeps_its_range(tmp_path: Path) -> None:
 
 
 def test_the_repair_leaves_a_name_whose_episode_reads_otherwise(tmp_path: Path) -> None:
-    """``S01E1234``: the repair's key reads E1234, dispatch E123; the file is neither filed nor mapped."""
+    """``S01E12345``: the repair's key reads E12345, dispatch no episode; the file is neither filed nor mapped."""
     show = _show(tmp_path, {})
-    odd = _root_video(show / "Show.S01E1234.mkv", b"ODD", 1_000_000)
-    episodes = {(1, 1234): {"title": "Invented Title"}}
+    odd = _root_video(show / "Show.S01E12345.mkv", b"ODD", 1_000_000)
+    episodes = {(1, 12345): {"title": "Invented Title"}}
 
-    assert repair._build_root_moved_map({(1, 1234): [odd]}, episodes, show, NamingPatterns()) == {}
+    assert repair._build_root_moved_map({(1, 12345): [odd]}, episodes, show, NamingPatterns()) == {}
     assert (
         repair._dedup_and_move_root_episode(
-            show, 1, 1234, [odd], episodes, NamingPatterns(), False, journal=RecordingJournal()
+            show, 1, 12345, [odd], episodes, NamingPatterns(), False, journal=RecordingJournal()
         )
         is False
     )
-    assert _videos(show) == {"Show.S01E1234.mkv": b"ODD"}
+    assert _videos(show) == {"Show.S01E12345.mkv": b"ODD"}
 
 
 def test_the_root_repair_writes_the_double_episodes_sheet_under_its_range(tmp_path: Path) -> None:

@@ -167,7 +167,27 @@ export type MediumCard = {
 };
 
 /** The foot a section offers for its own action. */
-export type MediumCardFoot = { label: string; solid?: boolean; attributes?: Record<string, string> };
+export type MediumCardFoot = {
+  label: string;
+  solid?: boolean;
+  attributes?: Record<string, string>;
+  /** Set on a door that only shows the account something: a card with no other foot is not its to settle. */
+  reads?: true;
+};
+
+/** A foot that is a door: it always carries where it leads. */
+type DoorFoot = MediumCardFoot & { attributes: Record<string, string> };
+
+/**
+ * Marks a door as one to read, for an account that settles nothing behind it.
+ *
+ * @param rights What the account may do.
+ * @param settles The rights that settle what the door leads to, any one of them.
+ * @returns The mark, or nothing where the account holds one.
+ */
+export function readUnless(rights: Rights, settles: readonly Right[]): { reads?: true } {
+  return rights.holdsAny(settles) ? {} : { reads: true };
+}
 
 /**
  * The tone a rung's name is drawn in, by the rung's state. A rung that WAITS
@@ -276,13 +296,15 @@ function trackersOf(rung: Rung): string[] {
   return rung.tracker ? rung.tracker.split(TRACKERS_JOINED) : [];
 }
 
-/** A door: its words, the right that opens the page it lands on, where it lands. */
-type Door = { label: string; right: Right; attributes: (rung: Rung) => Record<string, string> | undefined };
+/** A door: its words, the right that opens the page it lands on, those that settle what stands there, where it lands. */
+type Door = { label: string; right: Right; settles: readonly Right[]; attributes: (rung: Rung) => Record<string, string> | undefined };
 
 // To the tracker the block names, its panel up — none where the rung names none.
 const TRACKER_DOOR: Door = {
   label: "screens.acquisition.ratioReasonTracker",
   right: "trackers.view",
+  // ITS KEY, ITS THRESHOLDS AND ITS SEARCH are settings; its torrents are controlled.
+  settles: ["configuration.write", "trackers.control"],
   attributes: (rung) => {
     const named = trackersOf(rung);
     if (named.length === 0) return undefined;
@@ -292,13 +314,14 @@ const TRACKER_DOOR: Door = {
   },
 };
 // To Système, one of its sections in view.
-const systemDoor = (label: string, section: string): Door => ({
+const systemDoor = (label: string, section: string, settles: readonly Right[]): Door => ({
   label,
   right: "system.view",
+  settles,
   attributes: () => ({ "data-go": SYSTEM_PAGE, "data-dial": section }),
 });
-const DISKS_DOOR = systemDoor("screens.acquisition.blockDisks", "disks");
-const DEPENDENCIES_DOOR = systemDoor("screens.acquisition.blockDependencies", "dependencies");
+const DISKS_DOOR = systemDoor("screens.acquisition.blockDisks", "disks", ["library.delete", "configuration.write"]);
+const DEPENDENCIES_DOOR = systemDoor("screens.acquisition.blockDependencies", "dependencies", ["configuration.write", "pipeline.control"]);
 
 /**
  * WHERE EACH EXTERNAL CAUSE IS SETTLED (Q7, « où elle se règle »;
@@ -343,7 +366,7 @@ export function blockDoor(medium: Pick<MediumCard, "ladder" | "foundNothing">, r
   const door = rung.resumes === "auto" ? DOORS[rung.reason ?? ""] : undefined;
   const attributes = door?.attributes(rung);
   if (door === undefined || attributes === undefined || !rights.holds(door.right)) return undefined;
-  return { label: i18next.t(door.label), attributes };
+  return { label: i18next.t(door.label), attributes, ...readUnless(rights, door.settles) };
 }
 
 /**
@@ -1005,6 +1028,22 @@ const NON_MEDIUM_TRACKER = "tracker";
 const OUTAGE_TONE = RUNG_TONE.waiting;
 
 /**
+ * An outage's foot: the door to its tracker, drawn when the account may open the Trackers page (§ 17).
+ *
+ * @param outage The outage.
+ * @param rights What the account may do.
+ * @returns The door, or none.
+ */
+export function outageFoot(outage: TrackerOutage, rights: Rights): DoorFoot | undefined {
+  if (!rights.holds(TRACKER_DOOR.right)) return undefined;
+  return {
+    label: i18next.t(TRACKER_DOOR.label),
+    attributes: { "data-go": TRACKERS_PAGE, "data-dial": `${TRACKERS_TAB}${DIAL_SEPARATOR}${outage.tracker}` },
+    ...readUnless(rights, TRACKER_DOOR.settles),
+  };
+}
+
+/**
  * ONE CARD PER TRACKER THAT DOES NOT ANSWER (ruling A of 2026-12-10: « Une seule
  * carte pour la panne (« C411 injoignable — 9 recherches en attente »), avec sa
  * cause, où la régler, et la reprise automatique »). Its title names the
@@ -1018,12 +1057,10 @@ const OUTAGE_TONE = RUNG_TONE.waiting;
  * @returns The card's markup.
  */
 export function outageCardMarkup(outage: TrackerOutage, rights: Rights): string {
+  const foot = outageFoot(outage, rights);
   // THE TRACKER IS SAID AS THE INTERFACE NAMES IT (« C411 »), its key kept for where it leads.
   const name = trackerName(outage.tracker);
   const values = { tracker: name, count: outage.waiting };
-  const door = rights.holds(TRACKER_DOOR.right)
-    ? { "data-go": TRACKERS_PAGE, "data-dial": `${TRACKERS_TAB}${DIAL_SEPARATOR}${outage.tracker}` }
-    : undefined;
   const cause = outage.since == null
     ? i18next.t("screens.acquisition.outage.cause", values)
     : i18next.t("screens.acquisition.outage.causeSince", { tracker: name, time: momentOf(outage.since) });
@@ -1038,12 +1075,27 @@ export function outageCardMarkup(outage: TrackerOutage, rights: Rights): string 
       values),
     reason: escapeMarkup(`${cause} ${i18next.t("screens.acquisition.outage.lift", values)}`),
     chip: { tone: OUTAGE_TONE, label: i18next.t("surfaces.ladder.causeShort.tracker_unreachable") },
-    foot: door === undefined ? undefined : [{ label: i18next.t(TRACKER_DOOR.label), attributes: door }],
+    foot: foot === undefined ? undefined : [foot],
   });
 }
 
 // What a lost seed's card is marked by, among the cards that are no medium (R46).
 const NON_MEDIUM_TORRENT = "torrent";
+
+/**
+ * A lost seed's foot: its torrent's panel, where its removal stands.
+ *
+ * @param lost The torrent.
+ * @param rights What the account may do.
+ * @returns The door.
+ */
+export function lostSeedFoot(lost: LostSeed, rights: Rights): DoorFoot {
+  return {
+    label: i18next.t("screens.acquisition.lostSeed.door"),
+    attributes: { "data-panel": `torrent:${lost.infoHash}:${lost.tracker}` },
+    ...readUnless(rights, ["trackers.control"]),
+  };
+}
 
 /**
  * ONE CARD PER TORRENT WHOSE FILES LEFT THE DISK while its seeding was owed: the client still holds it, sends
@@ -1053,9 +1105,10 @@ const NON_MEDIUM_TORRENT = "torrent";
  * account that sees the trackers.
  *
  * @param lost The torrent, as the queue serves it.
+ * @param rights What the account may do.
  * @returns The card's markup.
  */
-export function lostSeedCardMarkup(lost: LostSeed): string {
+export function lostSeedCardMarkup(lost: LostSeed, rights: Rights): string {
   const name = trackerName(lost.tracker);
   const values = { tracker: name, time: momentOf(lost.since) };
   return cardMarkup({
@@ -1070,10 +1123,7 @@ export function lostSeedCardMarkup(lost: LostSeed): string {
     chip: lost.filesBack
       ? { tone: "warning", label: i18next.t("screens.acquisition.lostSeed.backChip") }
       : { tone: "danger", label: i18next.t("screens.acquisition.lostSeed.chip") },
-    foot: [{
-      label: i18next.t("screens.acquisition.lostSeed.door"),
-      attributes: { "data-panel": `torrent:${lost.infoHash}:${lost.tracker}` },
-    }],
+    foot: [lostSeedFoot(lost, rights)],
   });
 }
 
@@ -1081,6 +1131,23 @@ export function lostSeedCardMarkup(lost: LostSeed): string {
 const NON_MEDIUM_TRIGGER = "trigger";
 // Système's pipeline section, where a person turns the trigger back on.
 const PIPELINE_SECTION = "pipeline";
+
+/**
+ * The trigger's hold's foot: Système's pipeline section, where a person turns it back on.
+ *
+ * @param hold The hold.
+ * @param rights What the account may do.
+ * @returns The door; none where the configuration turned it off, nor for an account that may not open Système.
+ */
+export function triggerHoldFoot(hold: TriggerHold, rights: Rights): DoorFoot | undefined {
+  if (hold.reason !== "person") return undefined;
+  const door = systemDoor("screens.acquisition.triggerHold.door", PIPELINE_SECTION, ["pipeline.control"]);
+  if (!rights.holds(door.right)) return undefined;
+  return {
+    label: i18next.t(door.label), attributes: door.attributes({ rung: "", state: "waiting" }) ?? {},
+    ...readUnless(rights, door.settles),
+  };
+}
 
 /**
  * ONE CARD FOR THE AUTOMATIC TRIGGER'S HOLD (row 403; operator-method, « chaque carte dit sa
@@ -1095,10 +1162,7 @@ const PIPELINE_SECTION = "pipeline";
  * @returns The card's markup.
  */
 export function triggerHoldCardMarkup(hold: TriggerHold, rights: Rights): string {
-  const door = hold.reason === "person" ? systemDoor("screens.acquisition.triggerHold.door", PIPELINE_SECTION) : undefined;
-  const foot = door !== undefined && rights.holds(door.right)
-    ? [{ label: i18next.t(door.label), attributes: door.attributes({ rung: "", state: "waiting" }) ?? {} }]
-    : undefined;
+  const foot = triggerHoldFoot(hold, rights);
   // THE PICTURE NAMES IT SHORT: the title's long words would be cut at a poster's width.
   const picture = i18next.t("screens.acquisition.triggerHold.picture");
   return cardMarkup({
@@ -1110,6 +1174,6 @@ export function triggerHoldCardMarkup(hold: TriggerHold, rights: Rights): string
     reason: escapeMarkup(`${i18next.t(`screens.acquisition.triggerHold.cause.${hold.reason}`)} ${
       i18next.t(`screens.acquisition.triggerHold.lift.${hold.reason}`)}`),
     chip: { tone: RUNG_TONE.waiting, label: i18next.t("screens.acquisition.triggerHold.chip") },
-    foot,
+    foot: foot === undefined ? undefined : [foot],
   });
 }

@@ -39,15 +39,16 @@ log = get_logger("episode_manager")
 # « Saison 1 Episode 1 & Episode 2 » reads as E01, so its coverage is unknown.
 # french-ok: matches French release titles
 _SPELLED_SE_RE = re.compile(
-    r"(?:saison|season)[\s._-]*(\d{1,2})[\s._-]*(?:épisode|episode)[\s._-]*(\d{1,3})",  # french-ok: release titles
+    r"(?:saison|season)[\s._-]*(\d{1,2})[\s._-]*(?:épisode|episode)[\s._-]*(\d{1,4})(?!\d)",  # french-ok: releases
     re.IGNORECASE,
 )
 
 # Regex patterns for extracting season/episode from filenames
 # Ordered by specificity: most specific patterns first
 _SE_PATTERNS = [
-    # S01E04, s01e04, S01E01E02 (captures first episode of double), S1946E14 (a year-numbered season)
-    re.compile(r"[Ss](\d{1,2}|\d{4})[Ee](\d{1,3})"),
+    # S01E04, s01e04, S01E01E02 (captures first episode of double), S1946E14 (a year-numbered season). The number
+    # is read whole, as dispatch reads it: ``S01E1015`` is no episode 101.
+    re.compile(r"[Ss](\d{1,2}|\d{4})[Ee](\d{1,4})(?!\d)"),
     # 1x04 format. Each number is read whole (no digit before, none after): the tail of a frame size
     # (``1920x1080`` held a ``20x108``, ``720x576`` a ``20x576``) is no season and episode, and a
     # whole frame size never fits these widths (``personalscraper.naming_patterns.is_frame_size``).
@@ -98,7 +99,7 @@ def _extract_season_episode(name: str) -> tuple[int | None, int | None]:
 # Already-a-range pattern: a file this feature previously renamed (``S02E01-E151 - Title``, or a
 # year-numbered season's ``S1946E01-E20 - Title``). Re-parsing it as a plain ``S02E01`` would collapse
 # the range on the next scrape, so it is re-affirmed as a season pack instead.
-_SE_RANGE_STEM = re.compile(r"^[Ss](\d{1,2}|\d{4})[Ee](\d{1,3})-[Ee](\d{1,4})(?: - (.+))?$")
+_SE_RANGE_STEM = re.compile(r"^[Ss](\d{1,2}|\d{4})[Ee](\d{1,4})-[Ee](\d{1,4})(?: - (.+))?$")
 
 
 def _extract_season_episode_range(stem: str) -> tuple[int, int, int, str] | None:

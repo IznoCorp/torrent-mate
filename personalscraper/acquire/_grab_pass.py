@@ -130,6 +130,10 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
         if SeasonRecovery(self._store).absorb_if_covered(item, event_bus=self._event_bus, door="grab"):
             return "absorbed"
 
+        # A release a person named is their own choice, whatever comes: it is taken.
+        if release is None and self._comes_already(item, door="grab"):
+            return "skipped"
+
         gate = self._apply_cutoff_gate(item, now, cadence=cadence)
         if gate != "proceed":
             return gate

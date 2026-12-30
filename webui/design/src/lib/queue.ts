@@ -39,6 +39,7 @@ import { store } from "./store-access";
 import { IDENTITY_ADDRESS, partlyCorrected, waitsItsTurn } from "./library-identity";
 import { aimOf, DECISIONS_KEY, decisionHeldWaits, NotAssociable, subjectName, type Aim, type Delivered, type Identity, type Subject } from "./decision-resolution";
 import { isSetAside, setAsideInQueue } from "./set-aside";
+import { onEachList } from "./card-lists";
 import { acquisitionKey } from "./arrival-slots";
 
 /** The staging queue, as Arrivées and the deck both read it. */
@@ -488,17 +489,10 @@ function takeOutOfQueue(
   const queue = queryClient.getQueryData<AcquisitionQueue>(queueKey(scenario));
   const without = (cards: QueueCard[]) => cards.filter((one) => !card(one));
   if (staging) {
-    queryClient.setQueryData<Staging>(stagingKey(scenario), {
-      ...staging,
-      stuck: without(staging.stuck),
-    });
+    queryClient.setQueryData<Staging>(stagingKey(scenario), onEachList(staging, without));
   }
   if (queue) {
-    queryClient.setQueryData<AcquisitionQueue>(queueKey(scenario), {
-      ...queue,
-      blocked: without(queue.blocked),
-      takeable: without(queue.takeable),
-    });
+    queryClient.setQueryData<AcquisitionQueue>(queueKey(scenario), onEachList(queue, without));
   }
   return { staging, queue };
 }
@@ -550,19 +544,13 @@ function putOneBack(
     queueKey(scenario),
   );
   if (staging) {
-    queryClient.setQueryData<Staging>(stagingKey(scenario), {
-      ...staging,
-      stuck: restored(staging.stuck, held.staging?.stuck),
-    });
+    queryClient.setQueryData<Staging>(stagingKey(scenario),
+      onEachList<QueueCard, Staging>(staging, (cards, name) => restored(cards, held.staging?.[name])));
   }
   if (queue) {
     queryClient.setQueryData<NonNullable<typeof held.queue>>(
       queueKey(scenario),
-      {
-        ...queue,
-        blocked: restored(queue.blocked, held.queue?.blocked),
-        takeable: restored(queue.takeable, held.queue?.takeable),
-      },
+      onEachList<QueueCard, typeof queue>(queue, (cards, name) => restored(cards, held.queue?.[name] as QueueCard[] | undefined)),
     );
   }
 }
@@ -592,7 +580,7 @@ export type TakeOutcome = "taken" | "held" | "refused";
 
 // THE TWO ADDRESSES THIS MODULE'S OPTIMISTIC WRITE SPANS.
 //
-// `takeOutOfQueue` removes the card from WHICHEVER of the two lists holds it
+// `takeOutOfQueue` removes the card from EVERY list that holds it
 // and `putBack` restores both, so every path here — online or replayed —
 // invalidates the pair. The list is declared HERE, where the two keys are built
 // and where the two-key write is made, and not in the frame: these are domain

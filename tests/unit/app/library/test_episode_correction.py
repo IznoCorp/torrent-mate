@@ -1583,19 +1583,18 @@ def test_state_2_a_journal_that_refuses_the_intent_stops_the_act_before_the_firs
     assert desk.corrections.lately(desk.shelf.actor) == ()
 
 
-@pytest.mark.parametrize("number", [1000, 1005])
-def test_state_2_a_number_the_index_cannot_read_back_is_refused(desk: Desk, orbit: int, number: int) -> None:
-    """« E1005 » is read « E100 »: the file would leave the queue for a wrong episode. 999 is read, and is taken."""
+def test_state_2_a_number_the_index_cannot_read_back_is_refused(desk: Desk, orbit: int) -> None:
+    """« E10000 » is read as no episode: the file would leave the queue for none. 1000 and 1005 are read, and taken."""
     with sqlite3.connect(desk.acquire_db) as conn:
-        for episode in (999, number):
+        for episode in (1000, 1005, 10000):
             conn.execute(
                 "UPDATE catalogue_episode SET episode = ? WHERE rowid ="
                 " (SELECT MIN(rowid) FROM catalogue_episode WHERE season = 1 AND episode BETWEEN 2 AND 9)",
                 (episode,),
             )
 
-    assert desk.preview(orbit, EpisodeTarget(1, number, number)).block == "number_unreadable"
-    assert desk.preview(orbit, EpisodeTarget(1, 999, 999)).block is None
+    blocks = {one: desk.preview(orbit, EpisodeTarget(1, one, one)).block for one in (1000, 1005, 10000)}
+    assert blocks == {1000: None, 1005: None, 10000: "number_unreadable"}
 
 
 @pytest.mark.parametrize("undoing", [False, True])

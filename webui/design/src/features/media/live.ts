@@ -6,7 +6,7 @@
 // A key one element short (`["/api/v1/media"]`) would refresh every sheet the
 // cache holds: it compiles, its types agree, and only a measurement against the
 // cache tells the difference.
-import { LIBRARY_EVERY_MS, type LiveRule } from "../../lib/live-rule";
+import { LIBRARY_EVERY_MS, showFiguresRules, type LiveRule } from "../../lib/live-rule";
 
 /**
  * The sheets. THE PREFIX IS THE ADDRESS, and the reason first written here was
@@ -24,6 +24,9 @@ import { LIBRARY_EVERY_MS, type LiveRule } from "../../lib/live-rule";
  */
 const SHEETS_KEY = ["/api/v1/media"];
 
+/** The seasons read of a sheet: what is held, on its way and missing. The medium follows in the key. */
+const SEASONS_KEY = ["/api/v1/media/seasons"];
+
 /** What a server event refreshes on a media sheet. */
 export const mediaLiveRules: readonly LiveRule[] = [
   {
@@ -31,19 +34,12 @@ export const mediaLiveRules: readonly LiveRule[] = [
     keys: [SHEETS_KEY],
     because:
       "each changes whether we own the title — the half of a sheet that is about "
-      + "US rather than about the work (§11). `SeasonAbsorbedEpisodes` was here "
-      + "too and does not belong: it absorbs WANTED rows and downloads nothing, "
-      + "so a sheet's owned counts do not move",
+      + "US rather than about the work (§11)",
   },
-  {
-    types: ["GrabSucceeded", "GrabFailed", "GrabReswitched", "TorrentRemoved", "TunnelQueued", "TunnelProgressed",
-            "TunnelClosed", "TunnelDone"],
-    keys: [SHEETS_KEY],
-    everyMs: LIBRARY_EVERY_MS,
-    because:
-      "a release taken or a journey opened puts episodes of the show on their way, and its end takes them off: the "
-      + "seasons read of a show nobody follows says which",
-  },
+  /* THE SEASONS READ ALONE FOLLOWS THE FIGURES: it answers from the databases, where the files read beside it walks the
+   * medium's folders on their disk. A download that moved had both asked, and the disk read for nothing.
+   */
+  ...showFiguresRules(SEASONS_KEY),
   {
     types: ["TrailerDownloaded"],
     keys: [SHEETS_KEY],

@@ -96,7 +96,10 @@ describe("what the quarantine holds", () => {
   it("says it is empty, and offers no deletion to an account that may not", () => {
     expect(drawn([])).toContain("La quarantaine est vide");
     seen.may = false;
-    expect(drawn([entry("Heat (1995)")])).not.toContain("quarantine/delete");
+    const html = drawn([entry("Heat (1995)")]);
+    expect(html).toContain("Heat (1995)");
+    // NOTHING OF THE ACT: neither its button, nor its boxes, nor a sentence naming the missing right.
+    expect(html).not.toMatch(/quarantine\/delete|role="checkbox"|Votre compte/); // french-ok: words no longer drawn
   });
 });
 

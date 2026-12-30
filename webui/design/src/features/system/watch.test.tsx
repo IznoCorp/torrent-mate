@@ -234,7 +234,9 @@ describe("what a tap does, above the button", () => {
     held.account = account(...rights);
     const { html, text } = await drawn();
     held.account = undefined;
-    expect(text).toContain(i18next.t(`screens.system.watchEffect.${scope}`));
+    // NOT OFFERED, NOT SAID: an act the account does not hold is not shown (product-intent § 17).
+    if (offered) expect(text).toContain(i18next.t(`screens.system.watchEffect.${scope}`));
+    else expect(html).not.toContain("levers/watch-effect");
     expect(html.includes("data-watch-now")).toBe(offered);
   });
 });

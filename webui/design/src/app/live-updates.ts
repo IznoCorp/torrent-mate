@@ -19,8 +19,9 @@
 // hands out events; this decides what they mean.
 import { hashKey, type QueryClient } from "@tanstack/react-query";
 
+import { isWithoutEvents } from "../lib/live-exemptions";
 import { LIVE_EVERY_MS, type LiveRule } from "../lib/live-rule";
-import { subscribeToEvents, type RelayEvent } from "../lib/relay-events";
+import { subscribeToEvents, subscribeToGaps, type RelayEvent } from "../lib/relay-events";
 import { panel } from "../lib/shell-doors";
 
 // ONE LINE PER FEATURE — the frame naming its features, which is what
@@ -162,6 +163,17 @@ export function installLiveUpdates(queryClient: QueryClient): void {
     for (const { key, everyMs } of asks) if (everyMs !== undefined) ask(key, everyMs);
     askTogether(asks.filter(({ everyMs }) => everyMs === undefined).map(({ key }) => key));
   };
+
+  // EVENTS WERE LOST, and nothing says which reads they moved: all of them are read again, those on screen now and
+  // the others when their screen opens, save those nothing refreshes by itself (`READS_WITHOUT_EVENTS`): a deletion's
+  // list is never swapped under its confirmation. ONCE FOR SEVERAL GAPS SAID TOGETHER, each process saying its own.
+  let gap: ReturnType<typeof setTimeout> | null = null;
+  subscribeToGaps(() => {
+    gap ??= setTimeout(() => {
+      gap = null;
+      void queryClient.invalidateQueries({ predicate: ({ queryKey }) => !isWithoutEvents(queryKey) });
+    }, REPLAY_QUIET_MS);
+  });
 
   subscribeToEvents((event: RelayEvent) => {
     // A LIVE EVENT ENDS THE REPLAY: what the replay collected is asked first,

@@ -13,10 +13,15 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path, PurePath
+from typing import Final
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.path_forms import one_spelling
 from personalscraper.text_utils import canonical_name, sanitize_filename
+
+#: Widest believable bare span of episodes (``S09E23-24``): a larger one is a parsing artefact (a resolution, a year)
+#: and the file covers its marked episodes only. An ``-Ezz`` span is the scraper's own and is believed at any length.
+MAX_BARE_SPAN: Final = 60
 
 
 def release_key(name: str) -> str:

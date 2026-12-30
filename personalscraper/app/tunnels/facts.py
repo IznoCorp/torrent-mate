@@ -24,13 +24,14 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import replace
 from datetime import date
 from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
+from personalscraper.acquire.arriving import read_arriving
 from personalscraper.acquire.cadence import Cadence
 from personalscraper.acquire.desired import accepts_subtitles, cadence_from_json, effective_cadence
 from personalscraper.acquire.domain import HOLD_REASONS, OPEN_WANTED_STATUSES, FollowCard, WantedItem, grab_failure_of
@@ -62,6 +63,7 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire._stall_watch import ReplacementWithheld
+    from personalscraper.acquire.arriving import ReadsArriving
     from personalscraper.acquire.domain import FollowedSeries
     from personalscraper.acquire.ratio_cost import RatioCost
     from personalscraper.api.torrent._base import TorrentItem
@@ -191,6 +193,7 @@ class AcquireFacts:
         searches: Callable[[], Mapping[int, float]] | None = None,
         titles: OneTitle | None = None,
         today: Callable[[], date] = date.today,
+        on_its_way: ReadsArriving | None = None,
     ) -> None:
         """Bind the facts to the stores they read.
 
@@ -214,7 +217,9 @@ class AcquireFacts:
             titles: The titles the library says (row 811): a card whose medium the library holds reads the
                 library's title. Without it every card reads its follow's.
             today: Today's date, which a film's release date is read against (row 813).
+            on_its_way: Reads what comes already: the request it answers has no card of its own. Without it, each has.
         """
+        self._on_its_way = on_its_way
         self._titles = titles
         self._today = today
         self._open_store = open_store
@@ -277,6 +282,12 @@ class AcquireFacts:
                 ),
                 store.wanted.ids_with_grab_reason(HOLD_REASONS),
             )
+            # WHAT A TORRENT ADDED BY HAND BRINGS is that journey's card, alone: no pass searches its request. Unread,
+            # the request's card stays.
+            with nullcontext() if self._open_ownership is None else closing(self._open_ownership()) as ownership:
+                coming = read_arriving(store, self._on_its_way, ownership)
+                if not coming.unread:
+                    kept = [item for item in kept if item.grabbed_hash is not None or not coming.holds_back(item)]
             owned = self._owned(store, kept)
             queued, searches = self._queued(), self._searched()
             return [replace(self._of(store, item, queued, searches), owned=item.id in owned) for item in kept]
@@ -772,6 +783,21 @@ class ProvenanceGrabDates:
                 store.follow.end_replacements_of([info_hash])
         except Exception as exc:  # noqa: BLE001 — advisory: the removal is done, whatever acquire.db says
             log.warning("app.tunnels.facts.grab_close_failed", info_hash=info_hash, error=str(exc))
+
+    def move_release(self, info_hash: str, new_path: str) -> None:
+        """Point one release's record at the folder its files went to, the others of the folder it shared left alone.
+
+        Advisory, as :meth:`move_path`.
+
+        Args:
+            info_hash: The release's torrent.
+            new_path: Where its files are now.
+        """
+        try:
+            with closing(self._open_store()) as store:
+                store.provenance.move_release(info_hash, new_path)
+        except Exception as exc:  # noqa: BLE001 — advisory: the move is done, whatever acquire.db says
+            log.warning("app.tunnels.facts.grab_move_failed", info_hash=info_hash, new_path=new_path, error=str(exc))
 
     def end_replacements(self, path: str) -> None:
         """End the replacements whose release is in a folder said to be no medium, its records left on it.

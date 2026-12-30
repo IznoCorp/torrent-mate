@@ -1502,6 +1502,10 @@ class ProvenanceSubStore(Protocol):
         """Take one release out of the folder it shares with others, its journey kept."""
         ...
 
+    def move_release(self, info_hash: str, new_path: str) -> None:
+        """Point one release at the folder its files went to, the others of the folder it shared left alone."""
+        ...
+
     def set_scrape_run(self, staging_path: str, *, run_uid: str | None, scraped_at: int) -> None:
         """Stamp the scrape stage + run on everything *staging_path* holds, and re-point it (F3)."""
         ...

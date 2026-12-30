@@ -679,3 +679,45 @@ def test_the_committed_durations_table_reads() -> None:
     table = CHOOSER.load_durations()
     assert table, "scripts/test-durations.json is missing or unreadable"
     assert all((ROOT / path).is_file() for path in list(table)[:50])
+
+
+# ── Near: the few tests of a diff, for a machine that runs no more ────────────
+
+
+def test_near_takes_the_changed_tests_and_the_direct_importers_of_each_changed_module() -> None:
+    """A changed test is taken, and a test importing the module; a neighbour of the package is not."""
+    imports = {
+        "tests/indexer/test_walk.py": {"personalscraper.indexer.walk"},
+        "tests/indexer/test_other.py": {"personalscraper.indexer.other"},
+        "tests/indexer/test_changed.py": set(),
+    }
+    changes = [Change("M", "personalscraper/indexer/walk.py"), Change("A", "tests/indexer/test_changed.py")]
+    found, left = CHOOSER.near(changes, imports)
+    assert found == ["tests/indexer/test_changed.py", "tests/indexer/test_walk.py"]
+    assert left == {}
+
+
+def test_near_takes_the_namesake_test_of_a_changed_tool() -> None:
+    """A script is loaded by its path: its test is found by its name."""
+    imports = {"tests/scripts/test_check_no_french.py": set(), "tests/scripts/test_other.py": set()}
+    found, _ = CHOOSER.near([Change("M", "scripts/check-no-french.py")], imports)
+    assert found == ["tests/scripts/test_check_no_french.py"]
+
+
+def test_near_keeps_the_namesake_of_a_module_many_tests_import_and_counts_the_rest() -> None:
+    """Past the cap, only the tests named after the module are run; the others are counted for the CI."""
+    imports = {f"tests/a/test_{n}.py": {"personalscraper.indexer.walk"} for n in range(CHOOSER.NEAR_CAP)}
+    imports["tests/a/test_walk_of_a_disk.py"] = {"personalscraper.indexer.walk"}
+    found, left = CHOOSER.near([Change("M", "personalscraper/indexer/walk.py")], imports)
+    assert found == ["tests/a/test_walk_of_a_disk.py"]
+    assert left == {"personalscraper.indexer.walk": CHOOSER.NEAR_CAP}
+
+
+def test_the_plan_says_how_many_test_files_have_no_measured_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A table gone stale unbalances the shards without a word: past a tenth unmeasured, a CI warning."""
+    monkeypatch.setattr(CHOOSER, "build_index", lambda root: dict(INDEX))
+    monkeypatch.setattr(CHOOSER, "load_durations", lambda: {})
+    _plan(tmp_path, monkeypatch, event="push")
+    assert f"::warning::{len(INDEX)} of {len(INDEX)} test files have no measured time" in capsys.readouterr().out

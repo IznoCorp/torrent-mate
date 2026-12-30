@@ -45,8 +45,9 @@ from personalscraper.app.acquisition.refusals import (
     refuse_release_unavailable,
 )
 from personalscraper.app.acquisition.releases import release_handle
+from personalscraper.app.acquisition.removed_downloads import Freed, RemovedDownloads
 from personalscraper.app.acquisition.search_schedule import search_crons
-from personalscraper.app.errors import AppBadRequest, AppNotFound, RefusalCode
+from personalscraper.app.errors import AppBadRequest, AppNotFound, AppRefusal, RefusalCode
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, ReleaseChosen, RequestState, RunKind
 from personalscraper.conf.environment import Environment, current_environment
@@ -128,6 +129,7 @@ class AcquisitionRuns:
         schedules: Callable[[], SchedulesConfig] = SchedulesConfig,
         failure_of: Callable[[RunUid], RunErrorCode | None] = _failure_unread,
         open_ownership: Callable[[], OwnershipReader] | None = None,
+        removed: RemovedDownloads | None = None,
     ) -> None:
         """Build the service; nothing is opened until a call.
 
@@ -141,6 +143,7 @@ class AcquisitionRuns:
             failure_of: Reads the code a settled run's history closed under.
             open_ownership: Opens the library's ownership reader for one call (closed after it): a release is not
                 picked for what the library holds. ``None`` looks at nothing.
+            removed: Puts back in the queue a request whose torrent was removed; ``None`` with no torrent client.
         """
         self._open_ownership = open_ownership
         self._failure_of = failure_of
@@ -150,6 +153,7 @@ class AcquisitionRuns:
         self._environment = environment
         self._clock = clock
         self._schedules = schedules
+        self._removed = removed
 
     @requires("runDetection")
     def detect(self, actor: Actor) -> str:
@@ -178,7 +182,7 @@ class AcquisitionRuns:
 
     @requires("searchForFollow")
     def search(self, actor: Actor, key: AcquisitionKey) -> str:
-        """Ask a search of one acquisition.
+        """Ask a search of one acquisition, its requests whose torrent was removed from the client included.
 
         Args:
             actor: Who asks; a requester of it, or ``acquisition.pilot.any``.
@@ -194,12 +198,33 @@ class AcquisitionRuns:
                 the instance's own refusals.
             AppConflict: ``follow.ambiguous`` when two rows hold the key; ``follow.paused`` when the
                 follow is paused in force; ``acquisition.nothing_sought`` when none of its asks waits
-                on a search; ``follow.not_released`` for a film no release can exist of yet.
+                on a search; ``follow.not_released`` for a film no release can exist of yet;
+                ``acquisition.still_arriving`` when the removed torrent of its only ask is in the client again.
+            AppUnavailable: ``acquisition.client_silent`` when that torrent was removed and the client does not
+                answer now.
         """
         with closing(self._open_store()) as store:
-            follow = self._own(store, actor, key)
-            _refuse_idle_search(store, int(follow.id), key, date.fromtimestamp(self._clock()))
-        job = AcquisitionJob(JobKind.SEARCH, followed_id=int(follow.id))
+            follow_id = int(self._own(store, actor, key).id)
+        gone: frozenset[str] = frozenset()
+        unconfirmed: AppRefusal | None = None
+        if self._removed is not None:
+            try:
+                gone = self._removed.absent(key, follow_id)
+            except AppRefusal as exc:  # what else waits is searched all the same
+                unconfirmed = exc
+        freed = Freed()
+        with closing(self._open_store()) as store, store.transaction():
+            if self._removed is not None:
+                freed = self._removed.requeue(store, follow_id, gone)
+            try:
+                _refuse_idle_search(store, follow_id, key, date.fromtimestamp(self._clock()))
+            except AppRefusal as idle:
+                if unconfirmed is not None and idle.code is RefusalCode.ACQUISITION_NOTHING_SOUGHT:
+                    raise unconfirmed from idle
+                raise
+        if self._removed is not None:
+            self._removed.tell(freed)
+        job = AcquisitionJob(JobKind.SEARCH, followed_id=follow_id)
         return str(self._runs.ask_acquisition(actor, job).uid)
 
     @requires("searchForFollow")

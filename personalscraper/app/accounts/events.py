@@ -53,13 +53,13 @@ class PlexSessionOpened(Event):
 
 @dataclass(frozen=True, kw_only=True)
 class OwnAccountMoved(Event):
-    """What some accounts read of themselves in Profil moved: where they are signed in, or what they were told.
+    """What some accounts read of themselves moved: where they are signed in, what they were told or what they chose.
 
     Published after the write commits. It names the accounts alone, so a relay can deliver it to their
     sessions; what moved is read through the operations.
 
     Attributes:
-        account_ids: The accounts whose sessions or notices moved.
+        account_ids: The accounts whose sessions, notices, language or notification switches moved.
     """
 
     account_ids: tuple[str, ...]

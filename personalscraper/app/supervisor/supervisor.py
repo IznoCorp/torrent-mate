@@ -458,6 +458,8 @@ class Supervisor:
         self._watcher = watcher
         self._arrivals = arrivals
         self._tunnel_ended = False
+        # True as it starts: what the process before it said may stand on a screen.
+        self._rates_said = True
         self._torrent_client = torrent_client
         self._engine: DecisionEngine = (
             watcher_service
@@ -874,9 +876,11 @@ class Supervisor:
         polled = watcher.poll()
         if polled is None:
             return
-        if polled.download_rates:
-            # E10: what the poll already read, in one batched event; a poll that saw nothing moving is silent.
+        if polled.download_rates or self._rates_said:
+            # E10: what the poll already read, in one batched event. THE FIRST POLL THAT SEES NOTHING MOVING SAYS SO,
+            # then they are silent: the last speed said stood on the rows of torrents that had stopped.
             self._bus.emit(DownloadRates(entries=polled.download_rates))
+            self._rates_said = bool(polled.download_rates)
         view = self._runs.queue_view()
         busy = view.running is not None or bool(view.queued)
         inp = dataclasses.replace(polled, pipeline_lock_held=busy)

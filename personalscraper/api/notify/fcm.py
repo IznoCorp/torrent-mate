@@ -162,6 +162,7 @@ class PushMessage:
         urgency: Web Push ``Urgency``.
         language: The RECIPIENT account's language (``"fr"``, ``"en"``), which the worker words
             the code in (FG-2 A); ``None`` leaves it out, and the worker words it in English.
+        resent: It may have reached the device already: it then takes the former's place without ringing.
 
     Raises:
         ValueError: ``link`` is not a same-origin path, or ``ttl_seconds`` is negative.
@@ -174,6 +175,7 @@ class PushMessage:
     ttl_seconds: int = 86_400
     urgency: Literal["normal", "high"] = "normal"
     language: str | None = None
+    resent: bool = False
 
     def __post_init__(self) -> None:
         """Refuses a link that could leave the application, and a negative TTL.
@@ -190,13 +192,15 @@ class PushMessage:
         """The ``webpush.data`` map: every value a string, as FCM requires.
 
         Returns:
-            ``{code, params (JSON), link[, tag][, language]}``.
+            ``{code, params (JSON), link[, tag][, language][, resent]}``.
         """
         data = {"code": self.code, "params": json.dumps(dict(self.params), sort_keys=True), "link": self.link}
         if self.tag is not None:
             data["tag"] = self.tag
         if self.language is not None:
             data["language"] = self.language
+        if self.resent:
+            data["resent"] = "true"
         return data
 
 

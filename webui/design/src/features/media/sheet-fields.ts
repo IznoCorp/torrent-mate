@@ -35,6 +35,8 @@ export type MediaSheetFields = {
   providerRefusal?: Schemas["MediaSheet"]["providerRefusal"];
   /** Whether its library folder is still being read: what it lacks is not known yet. */
   folderBeingRead?: boolean;
+  /** Read ahead of its opening: what the folder lacks has not been asked yet (the interface's own mark). */
+  folderAwaited?: boolean;
   /**
    * Whether the reader holds it: true, false, or NULL for « nobody knows ». The
    * contract's own third value — `ownership` is nullable, null when the library

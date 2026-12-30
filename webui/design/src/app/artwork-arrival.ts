@@ -1,20 +1,13 @@
-// THE FANART FADES IN WHEN ITS FILE IS ACTUALLY THERE — « A généralisé »
+// THE BANNER'S POSTER FADES IN WHEN ITS FILE IS ACTUALLY THERE — « A généralisé »
 // (operator, 2026-08-31): an arrival animates its pieces when they arrive.
 //
-// THE POP THIS REMOVES, measured by the steward's bench: the data and the
-// element's style were both in place at 93ms, so the snap the operator kept
-// seeing was not the screen and not the query — it was the PAINT of the
-// `background-image` when the JPEG landed from the network, after the
-// transition, with no rule animating it at all. « L'arrivée sur la page média
-// reste un peu trop brute, peu importe d'où on vient. »
+// A sheet opened from a list draws the poster the list already holds, which the view
+// transition carries. One opened by its address has it come over the network, after the
+// transition, and it popped in with nothing animating it. Its file is decoded through an
+// `Image`, and the banner is marked when the decode resolves. Decode, then fade. Never snap.
 //
-// A BACKGROUND IMAGE HAS NO LOAD EVENT, which is why this needs a module at
-// all: nothing in CSS can key on « the file is here ». The URL is read off the
-// element — or, for a sheet with no backdrop, off the poster `<img>` it holds, which
-// has a load event but arrives over the network all the same — decoded through an
-// `Image`, and the element is marked when the decode resolves — which is also where
-// the lot's « images are decoded before they are needed » contract finally has a
-// subject. Decode, then fade. Never snap.
+// THE WIDE PICTURE IS NOT FOLLOWED HERE: it is laid over the poster by the hero itself, once
+// decoded (`lib/wide-picture.ts`), so its entry has one owner too.
 //
 // WHY IT INSTALLS FROM `app/` AGAINST THE NODE AS IT STANDS: the hero is drawn
 // by `features/media/media-hero.tsx`, which the media screen composes, and this
@@ -42,31 +35,14 @@
 // only the second.
 import { ARTWORK_ARRIVAL, HERO_BACKGROUND } from "../lib/arrival-contract";
 
-/** Pulls the URL out of a `background-image` value, or `null`. */
-function urlWithin(backgroundImage: string): string | null {
-  const found = /url\(["']?(.+?)["']?\)/.exec(backgroundImage);
-  return found ? found[1] : null;
-}
-
 /** The members of a hero background this module reads and marks (the suite has no DOM). */
 type HeroNode = {
   dataset: DOMStringMap;
   querySelector(selector: string): { getAttribute(name: string): string | null } | null;
 };
 
-/**
- * The file a hero background is showing: its `background-image` (the wide backdrop) or, when it
- * has none, the poster `<img>` it holds (a sheet with no backdrop draws the tiles' `PosterArtwork`
- * there, row 641). A background has no load event and an `<img>` has one, but both arrive over the
- * network after the transition, so both want the same entry: the decode below answers for each.
- *
- * @param node The hero background.
- * @returns The file's address, or `null` when it shows none.
- */
-function sourceOf(node: HeroNode): string | null {
-  const background = urlWithin(getComputedStyle(node as unknown as Element).backgroundImage);
-  return background ?? node.querySelector(":scope > img")?.getAttribute("src") ?? null;
-}
+/** The banner's poster: its own child, where the wide picture stands in a layer of its own. */
+const POSTER = ":scope > img";
 
 // WHICH FILE EACH HERO IS CURRENTLY FOLLOWING.
 //
@@ -79,17 +55,17 @@ const followed = new WeakMap<HeroNode, string>();
  * Marks one hero background once its file has been decoded.
  *
  * Args:
- *     node: The element carrying the `background-image`, or holding the poster `<img>`.
+ *     node: The element holding the poster `<img>`.
  */
 export function follow(node: HeroNode): void {
-  const source = sourceOf(node);
+  const source = node.querySelector(POSTER)?.getAttribute("src") ?? null;
   if (!source) return;
   // THE SAME NODE, A DIFFERENT FILE — the case the first version could not see.
   // It returned early on `data-arrival` being set at all, so a hero whose
   // picture CHANGED under it was never followed again. That is not a
   // hypothetical path: the media screen leads to other media (a suggestion, a
   // related title), the route's params change, React re-renders the SAME
-  // element with a new `background-image`, and the stale mark stayed. The new
+  // element with a new poster, and the stale mark stayed. The new
   // file then snapped in with no entry at all, which is the defect this whole
   // module exists to remove — on the one navigation most likely to happen twice
   // in a row.
@@ -157,17 +133,11 @@ export function installArtworkArrival(): void {
   // whole-document observer is the defect rather than the instrument.
   new MutationObserver((records) => {
     for (const record of records) {
-      // A HERO WHOSE PICTURE CHANGES IN PLACE. The background is an inline
-      // style, so the change arrives as an attribute mutation on a node that
-      // was never added — invisible to a childList-only observer. The filter
-      // keeps the cost where the childList branch already put it: one attribute
-      // name, and a `matches` before anything else runs.
+      // A POSTER GIVEN A NEW FILE IN PLACE arrives as an attribute mutation on a node that was never added:
+      // invisible to a childList-only observer. One attribute name, and a `matches` before anything else runs.
       if (record.type === "attributes") {
         const target = record.target;
-        if (target instanceof HTMLElement && target.matches(HERO_BACKGROUND)) {
-          follow(target);
-        } else if (target instanceof HTMLImageElement && target.parentElement?.matches(HERO_BACKGROUND)) {
-          // THE POSTER `<img>` OF A SHEET WITH NO BACKDROP, given a new file in place.
+        if (target instanceof HTMLImageElement && target.parentElement?.matches(HERO_BACKGROUND)) {
           follow(target.parentElement);
         }
         continue;
@@ -191,6 +161,6 @@ export function installArtworkArrival(): void {
     subtree: true,
     childList: true,
     attributes: true,
-    attributeFilter: ["style", "src"],
+    attributeFilter: ["src"],
   });
 }

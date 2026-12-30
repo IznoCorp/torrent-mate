@@ -84,6 +84,13 @@ env:
 # `skipped`, which a branch ruleset counts as passing, never « expected ».
 # `tests/scripts/test_ci_label_job_standdown.py` refuses a job added without the condition.
 
+# ── One run per tree ─────────────────────────────────
+# One whole CI per wave, at the entry into develop (the operator, 2026-12-31). A push to
+# develop whose tree is the one a pull request's whole run already tested stops after
+# `changes`, which names that run; `relied` above is its second writer. The conditions are
+# in scripts/ci-tree-proof.py, and scripts/promote.sh reads them again before a deployment.
+# Every doubt runs the whole CI; « re-run all jobs » forces it.
+
 # ── The draft gate ────────────────────────────────────
 # A draft pull request costs no runner minute: EVERY job carries the same
 # condition, so a draft dispatches a run whose jobs all report `skipped` and
@@ -122,20 +129,32 @@ jobs:
     outputs:
       python: >-
         ${{ github.event_name == 'push' && 'true' ||
+        contains(github.event.pull_request.labels.*.name, 'full-suite') && 'true' ||
         (steps.filtre.outputs.python == 'true' || steps.refine.outputs.package == 'true') && 'true' || 'false' }}
-      deps: ${{ github.event_name == 'push' && 'true' || steps.filtre.outputs.deps }}
+      deps: >-
+        ${{ github.event_name == 'push' && 'true' ||
+        contains(github.event.pull_request.labels.*.name, 'full-suite') && 'true' ||
+        steps.filtre.outputs.deps }}
       served_contract: >-
         ${{ github.event_name == 'push' && 'true' ||
+        contains(github.event.pull_request.labels.*.name, 'full-suite') && 'true' ||
         (steps.filtre.outputs.served_contract == 'true' || steps.refine.outputs.package == 'true') && 'true' || 'false' }}
-      maquette: ${{ github.event_name == 'push' && 'true' || steps.filtre.outputs.maquette }}
-      docs: ${{ github.event_name == 'push' && 'true' || steps.filtre.outputs.docs }}
+      maquette: >-
+        ${{ github.event_name == 'push' && 'true' ||
+        contains(github.event.pull_request.labels.*.name, 'full-suite') && 'true' ||
+        steps.filtre.outputs.maquette }}
+      docs: >-
+        ${{ github.event_name == 'push' && 'true' ||
+        contains(github.event.pull_request.labels.*.name, 'full-suite') && 'true' ||
+        steps.filtre.outputs.docs }}
       # Fails safe: a missing `not_docs` verdict reads as "not docs-only".
       docs_only: >-
         ${{ github.event_name == 'push' && 'false' ||
+        contains(github.event.pull_request.labels.*.name, 'full-suite') && 'false' ||
         steps.refine.outputs.not_docs == 'false' && 'true' || 'false' }}
       # The attempt that decided to rely on an earlier run, empty when the CI must run:
       # a job re-run alone keeps an old decision.
-      relied: ${{ steps.proof.outputs.proof && github.run_attempt || '' }}
+      relied: ${{ (steps.proof.outputs.proof || steps.tree_proof.outputs.proof) && github.run_attempt || '' }}
       # Written by the last step: the jobs below fail without it, since a verdict that
       # was never given reads like « nothing to run ».
       read: ${{ steps.read.outputs.read }}
@@ -164,6 +183,61 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/ci-label-proof.py
+      # ONE WHOLE CI PER TREE (« One run per tree » above): a push to develop asks whether the
+      # pull request it merges already ran everything on this very tree. No output, or a step
+      # that failed: every job runs.
+      - uses: actions/checkout@v7
+        if: github.event_name == 'push'
+        continue-on-error: true
+      - id: tree_proof
+        if: github.event_name == 'push'
+        continue-on-error: true
+        timeout-minutes: 7
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CI_WHOLE_SUITE: ${{ vars.CI_WHOLE_SUITE }}
+        run: python3 scripts/ci-tree-proof.py rely
+      # A run that relies skips every job that saves a cache, and a cache saved by a pull request
+      # serves that pull request alone: the shared ones are written here, from the same keys.
+      - uses: actions/setup-python@v7
+        if: steps.tree_proof.outputs.proof != ''
+        continue-on-error: true
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/locked-install
+        if: steps.tree_proof.outputs.proof != ''
+        continue-on-error: true
+      - run: uv sync --locked --python 3.12 --extra dev --extra e2e
+        if: steps.tree_proof.outputs.proof != ''
+        continue-on-error: true
+        timeout-minutes: 5
+      - uses: actions/setup-node@v7
+        if: steps.tree_proof.outputs.proof != ''
+        continue-on-error: true
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            webui/design/package-lock.json
+            webui/design/tools/contract-types/package-lock.json
+      - uses: actions/setup-node@v7
+        if: steps.tree_proof.outputs.proof != ''
+        continue-on-error: true
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: webui/design/package-lock.json
+      - run: npm ci && npm ci --prefix tools/contract-types
+        if: steps.tree_proof.outputs.proof != ''
+        continue-on-error: true
+        timeout-minutes: 5
+        working-directory: webui/design
+      # Its name is the record scripts/ci-tree-proof.py reads: under this label every scope
+      # above is read as on a push, so no job stands down on the paths.
+      - name: Scopes whole
+        if: contains(github.event.pull_request.labels.*.name, 'full-suite')
+        run: echo "Every scope is read."
       # The filters need no checkout: on pull_request events they read the PR file
       # list from the API.
       # `personalscraper/**` is not in the `python` and `served_contract` filters
@@ -390,7 +464,8 @@ jobs:
         if: needs.changes.outputs.relied != github.run_attempt
         run: |
           export PATH="$HOME/.local/bin:$PATH"
-          gitleaks detect --source . --log-opts="${{ github.event.pull_request.base.sha || github.event.before }}..${{ github.event.pull_request.head.sha || github.sha }}" --verbose
+          # `-m`: a merge commit's own diff too, or a secret typed while settling a conflict is read by nobody.
+          gitleaks detect --source . --log-opts="-m ${{ github.event.pull_request.base.sha || github.event.before }}..${{ github.event.pull_request.head.sha || github.sha }}" --verbose
 
   licenses:
     name: licenses
@@ -430,8 +505,8 @@ jobs:
   # runs the tests its paths map to (scripts/choose-tests.py: the map, its limit, its
   # fail-closed arms); a push to develop, a pull request into prod or main, the `full-suite`
   # label, or any doubt runs the whole suite, in four shards balanced on measured times
-  # (scripts/test-durations.json). scripts/promote.sh deploys only a commit whose develop
-  # push run passed every shard. Three jobs: `test-plan` chooses, `test-shard` runs one
+  # (scripts/test-durations.json). scripts/promote.sh deploys only a commit whose tree passed
+  # every shard (« One run per tree »). Three jobs: `test-plan` chooses, `test-shard` runs one
   # matrix leg per shard, `test` (the required check, its name read by develop's branch
   # rules and promote.sh) says whether every leg the plan asked for passed.
   test-plan:
@@ -465,6 +540,14 @@ jobs:
         if: needs.changes.outputs.relied == ''
         with:
           fetch-depth: 0
+      # What this run tests, for « One run per tree »: a pull request checks out its merge
+      # commit, so the head's tree is not it. The step after records it in its name.
+      - id: tree
+        if: needs.changes.outputs.relied == ''
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - name: Tested tree ${{ steps.tree.outputs.tree }}
+        if: needs.changes.outputs.relied == ''
+        run: echo "The tested tree is recorded in this step's name."
       # The runner's bare python3: the chooser is the standard library alone.
       - id: plan
         if: needs.changes.outputs.relied == ''
@@ -832,7 +915,8 @@ jobs:
       - run: python -m playwright install --with-deps chromium
         timeout-minutes: 10
         if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
-      - run: python -m pytest -m app_e2e tests/app_e2e -q --no-header
+      # Each test has its own data directory, server and browser context: four at once.
+      - run: python -m pytest -m app_e2e tests/app_e2e -q --no-header -n 4 --durations=15
         if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
 
   # ── Stage 3: Coverage gate + upload ───────────────────

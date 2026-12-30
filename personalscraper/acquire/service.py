@@ -96,6 +96,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
 
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.arriving import ReadsArriving
     from personalscraper.acquire.domain import FollowedSeries, WantedItem
     from personalscraper.acquire.orchestrator import GrabOrchestrator, UnreadCause
     from personalscraper.conf.models.config import Config
@@ -300,6 +301,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         event_bus: EventBus,
         config: Config,
         ownership: OwnershipChecker | None = None,
+        on_its_way: ReadsArriving | None = None,
     ) -> None:
         """Initialise the service with injected narrow deps (NOT AppContext).
 
@@ -313,7 +315,10 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
                 (DESIGN §7) — the per-run cadence-gating + cutoff floor.
             ownership: What the library holds, so a season split into its episodes leaves out the held ones;
                 ``None`` splits it into every aired one.
+            on_its_way: Reads what comes already, a torrent added by hand included: neither pass asks it again.
+                ``None`` for a caller that knows no journey.
         """
+        self._on_its_way = on_its_way
         self._store = store
         self._orchestrator = orchestrator
         self._event_bus = event_bus
@@ -579,6 +584,8 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
                 continue  # it holds a torrent: the grab leaves it to the reconciliation
             if item.kind == "episode" and recovery.covering(item.followed_id, item.season) is not None:
                 absorbed.append(item)
+            elif self._comes_already(item, door="preview"):
+                continue
             elif self._falls_back(item, now, cadence=self._cadence_for(item, queue.follow_map, global_cadence)):
                 falling_back.append(item)
             else:

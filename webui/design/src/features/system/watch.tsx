@@ -290,7 +290,7 @@ export function WatchBlock(): ReactElement {
       <h3 className={watchSubject()} data-part="levers/watch-subject">{t("panels.standby.title")}</h3>
       <CheckLine leadsToRun />
       {/* WHAT A TAP DOES, before the tap: it can download, and what it does depends on the account's rights. */}
-      {scope === null ? null : (
+      {scope === null || scope === "refused" ? null : (
         <p className={watchEffect()} data-part="levers/watch-effect">{t(`screens.system.watchEffect.${scope}`)}</p>
       )}
       {scope === "refused" ? null : (
