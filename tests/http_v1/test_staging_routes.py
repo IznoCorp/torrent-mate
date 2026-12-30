@@ -26,6 +26,7 @@ from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
+from personalscraper.app.acts.service import ActHeld
 from personalscraper.app.composition import LazyProviders
 from personalscraper.app.services import AppServices
 from personalscraper.app.supervisor.model import (
@@ -1393,6 +1394,26 @@ class TestTheAnswerAJourneyWaitsFor:
 
         assert self._request(test_config, wanted)[:2] == ("grabbed", "d" * 40)
 
+    def test_undone_a_film_asked_anew_since_is_asked_once(
+        self, client: TestClient, test_config: Config, wanted: int
+    ) -> None:
+        """Its former request closed for a new one, which goes on: both open, the film would be taken twice."""
+        _, media_id = self._waiting(client, test_config, wanted)
+        filed = self._say(client, test_config, media_id)
+        with closing(build_acquire_store(test_config.acquire)) as store:
+            row = store.wanted.get(wanted)
+            assert row is not None
+            anew = store.wanted.add(
+                WantedItem(
+                    media_ref=row.media_ref, kind="movie", status="pending", enqueued_at=2, followed_id=row.followed_id
+                )
+            )
+
+        assert client.delete(f"/staging/media/{filed.json()['mediaId']}/reclassify").status_code == 200
+
+        assert self._request(test_config, wanted)[:2] == ("pending", None)
+        assert self._request(test_config, anew)[:2] == ("pending", None)
+
     def test_undone_while_it_is_searched_the_search_takes_nothing(
         self, client: TestClient, test_config: Config, wanted: int
     ) -> None:
@@ -1569,6 +1590,25 @@ class TestTheAnswerAJourneyWaitsFor:
         self._run_over(client, batch)
         assert self._its_turn(client, undone) == "done"
         assert self._standing(client, test_config, wanted) == stood
+
+    def test_taken_at_the_tap_it_waits_for_a_journey_that_set_out_meanwhile(
+        self, client: TestClient, test_config: Config, wanted: int
+    ) -> None:
+        """Said to be in file, it is not refused at its turn for a work that will end."""
+        folder, media_id = self._waiting(client, test_config, wanted)
+        batch = self._run_at_work(client)
+        said = self._say(client, test_config, media_id)
+        self._run_over(client, batch)
+        store = _services(client).app_store
+        [journey] = store.tunnels.listed()
+        journey.resume(1300)
+        journey.advance(Rung.SCRAPE, 1400)
+        store.tunnels.save(journey)
+
+        with pytest.raises(ActHeld):
+            self._its_turn(client, said)
+
+        assert folder.is_dir()
 
     def _run_at_work(self, client: TestClient) -> RunRequest:
         """Admit a batch run, which may be moving any folder.
