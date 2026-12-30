@@ -169,7 +169,7 @@ What the session still finishes before it proposes the switchover to him. His ow
 conditions are the four above; items 1 to 3 are of the groups he ordered after the switchover (below),
 built ahead of it.
 
-1. The correction of an episode file that belongs to another show.
+1. The play of the correction of an episode to another show, on tm-design (torrent-mate#1796).
 2. The Plex watchlist.
 3. The 22 duplicate groups of production's library.
 4. The rehearsal of the switchover on a copy of production's data, replayed on the commit that will be
@@ -202,7 +202,7 @@ He ticked the four groups; none is dropped (detail in § 5):
   download-to-seed class once measured.
 - **D** — finishing: the scroll index and the queue of off-catalogue episodes are delivered
   (torrent-mate#1596, torrent-mate#1595, torrent-mate#1606). Owed: the 22 duplicate
-  groups, the Plex watchlist, the correction of an off-catalogue episode to another show.
+  groups, the Plex watchlist.
 
 ## 5. Asked by the operator, not yet delivered
 
@@ -374,10 +374,9 @@ are still open.
 
 ### After the switchover — D: finishing
 
-- **The correction of an off-catalogue episode to another show**: the queue is built (Maintenance,
-  « Épisodes hors catalogue »: the list, « C'est juste », the renaming within the show and its undo);
-  missing: a file that belongs to another show, which asks two folders, two locks, one disk and a
-  seeding record that follows from one show to the other. The page says it is not handled there.
+- **The correction of an off-catalogue episode to another show**: built (Maintenance, « Épisodes hors
+  catalogue »), to a show the library holds or one it does not (its folder made by the filing's own
+  functions), with its undo. Missing: its play on tm-design and the preprod.
 - **The 22 duplicate groups** — « B, mais le noté pour pas l'oublier et on passera en automatique
   dessus en supprimant ce qui respecte le moins les critères de récupération de TorrentMate (format,
   qualité, langue, piste audio, encodage, ...) » (2026-10-03). The tool is built

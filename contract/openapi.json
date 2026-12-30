@@ -11145,6 +11145,29 @@
               "minimum": 0,
               "maximum": 9999
             }
+          },
+          {
+            "name": "toProvider",
+            "in": "query",
+            "required": false,
+            "description": "the other show's provider, with `toProviderId`",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "tvdb",
+                "tmdb",
+                "imdb"
+              ]
+            }
+          },
+          {
+            "name": "toProviderId",
+            "in": "query",
+            "required": false,
+            "description": "its id there; absent, the file stays in its show",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -11234,6 +11257,10 @@
                   "seen": {
                     "type": "string",
                     "description": "the preview confirmed"
+                  },
+                  "to": {
+                    "$ref": "#/components/schemas/MediaRef",
+                    "description": "the show the file belongs to, when it is not the one it is filed under"
                   }
                 },
                 "required": [
@@ -20373,6 +20400,9 @@
               "number_unreadable",
               "other_span",
               "unknown_episode",
+              "unknown_show",
+              "no_folder",
+              "no_space",
               "episode_held",
               "name_taken",
               "shared_name",
@@ -20386,7 +20416,7 @@
               "string",
               "null"
             ],
-            "description": "on `library.correction_refused`, why the file cannot be renamed, as `EpisodeCorrectionPreview` says it; null otherwise"
+            "description": "on `library.correction_refused`, why the file cannot be renamed, as `EpisodeCorrectionPreview` says it; null otherwise; `unknown_show`: the show it is said to belong to is not one the library holds with its catalogue; `no_folder`: the library holds no episode of that show on a mounted disk; `no_space`: the other show's disk has not the room"
           }
         },
         "required": [
@@ -22548,6 +22578,9 @@
               "number_unreadable",
               "other_span",
               "unknown_episode",
+              "unknown_show",
+              "no_folder",
+              "no_space",
               "episode_held",
               "name_taken",
               "shared_name",
@@ -22561,7 +22594,7 @@
               "string",
               "null"
             ],
-            "description": "why it cannot be undone now, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `other_span`: the file holds another number of episodes than asked; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots"
+            "description": "why it cannot be undone now, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `other_span`: the file holds another number of episodes than asked; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots; `unknown_show`: the show it is said to belong to is not one the library holds with its catalogue; `no_folder`: the library holds no episode of that show on a mounted disk; `no_space`: the other show's disk has not the room"
           },
           "takenBy": {
             "type": [
@@ -22661,6 +22694,9 @@
               "number_unreadable",
               "other_span",
               "unknown_episode",
+              "unknown_show",
+              "no_folder",
+              "no_space",
               "episode_held",
               "name_taken",
               "shared_name",
@@ -22674,7 +22710,7 @@
               "string",
               "null"
             ],
-            "description": "why it cannot be done, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `other_span`: the file holds another number of episodes than asked; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots"
+            "description": "why it cannot be done, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `other_span`: the file holds another number of episodes than asked; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots; `unknown_show`: the show it is said to belong to is not one the library holds with its catalogue; `no_folder`: the library holds no episode of that show on a mounted disk; `no_space`: the other show's disk has not the room"
           },
           "takenBy": {
             "type": [
@@ -22741,6 +22777,34 @@
           "title": {
             "type": "string",
             "description": "the show"
+          },
+          "holds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "on `episode_held`, the files that stand at that episode already"
+          },
+          "copiesTo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the disk the files are copied to when it is not theirs, null otherwise"
+          },
+          "newFolder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the folder made for a show the library does not hold, null when the folder is there"
+          },
+          "newFolderDisk": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the disk that folder is made on, null when none is made"
           }
         },
         "required": [
@@ -22753,7 +22817,11 @@
           "seen",
           "title",
           "takenBy",
-          "replacesNfo"
+          "replacesNfo",
+          "holds",
+          "copiesTo",
+          "newFolder",
+          "newFolderDisk"
         ]
       },
       "EpisodeCorrected": {

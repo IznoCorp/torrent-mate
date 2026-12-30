@@ -1111,7 +1111,7 @@
       },
       "CorrectEpisodeBody": {
         "additionalProperties": false,
-        "description": "``correctEpisode``'s request: what the file is, and the preview confirmed.\n\nAttributes:\n    season: The season, 0 for a special.\n    episode: Its first episode.\n    last_episode: Its last one.\n    seen: The preview's.",
+        "description": "``correctEpisode``'s request: what the file is, and the preview confirmed.\n\nAttributes:\n    season: The season, 0 for a special.\n    episode: Its first episode.\n    last_episode: Its last one.\n    seen: The preview's.\n    to: The show the file belongs to, when it is not the one it is filed under.",
         "properties": {
           "episode": {
             "maximum": 9999.0,
@@ -1134,6 +1134,16 @@
           "seen": {
             "title": "Seen",
             "type": "string"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaRefModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1254,6 +1264,9 @@
           "number_unreadable",
           "other_span",
           "unknown_episode",
+          "unknown_show",
+          "no_folder",
+          "no_space",
           "episode_held",
           "name_taken",
           "shared_name",
@@ -3511,6 +3524,9 @@
               "number_unreadable",
               "other_span",
               "unknown_episode",
+              "unknown_show",
+              "no_folder",
+              "no_space",
               "episode_held",
               "name_taken",
               "shared_name",
@@ -3612,7 +3628,7 @@
       },
       "EpisodeCorrectionPreview": {
         "additionalProperties": false,
-        "description": "``previewEpisodeCorrection``'s answer.\n\nAttributes:\n    title: The show.\n    episodes: The title of each episode it is said to be, ``None`` where the catalogue has none.\n    folder: The folder it goes to, below the disk's root; empty when it cannot be done.\n    renames: Every file renamed, the video first; empty when it cannot be done.\n    left: The files of its episode that keep their name, since whose they are cannot be told.\n    rewrites_nfo: Whether its NFO is written again.\n    block: Why it cannot be done, ``None`` when it can.\n    taken_by: On ``name_taken``, the file that bears one of the names, when it is known.\n    replaces_nfo: The NFO an earlier correction wrote under the new name, which this one's replaces.\n    seen: What ``correctEpisode`` gives back; empty when it cannot be done.",
+        "description": "``previewEpisodeCorrection``'s answer.\n\nAttributes:\n    title: The show.\n    episodes: The title of each episode it is said to be, ``None`` where the catalogue has none.\n    folder: The folder it goes to, below the disk's root; empty when it cannot be done.\n    renames: Every file renamed, the video first; empty when it cannot be done.\n    left: The files of its episode that keep their name, since whose they are cannot be told.\n    rewrites_nfo: Whether its NFO is written again.\n    block: Why it cannot be done, ``None`` when it can.\n    taken_by: On ``name_taken``, the file that bears one of the names, when it is known.\n    replaces_nfo: The NFO an earlier correction wrote under the new name, which this one's replaces.\n    seen: What ``correctEpisode`` gives back; empty when it cannot be done.\n    holds: On ``episode_held``, the files that stand at that episode already.\n    copies_to: The disk the files are copied to when it is not theirs; ``None`` otherwise.\n    new_folder: The folder made for a show the library does not hold; ``None`` when the folder is there.\n    new_folder_disk: The disk it is made on.",
         "properties": {
           "block": {
             "enum": [
@@ -3626,6 +3642,9 @@
               "number_unreadable",
               "other_span",
               "unknown_episode",
+              "unknown_show",
+              "no_folder",
+              "no_space",
               "episode_held",
               "name_taken",
               "shared_name",
@@ -3639,6 +3658,17 @@
               "string",
               "null"
             ]
+          },
+          "copiesTo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copiesto"
           },
           "episodes": {
             "items": {
@@ -3658,12 +3688,41 @@
             "title": "Folder",
             "type": "string"
           },
+          "holds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Holds",
+            "type": "array"
+          },
           "left": {
             "items": {
               "type": "string"
             },
             "title": "Left",
             "type": "array"
+          },
+          "newFolder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newfolder"
+          },
+          "newFolderDisk": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newfolderdisk"
           },
           "renames": {
             "items": {
@@ -3717,7 +3776,11 @@
           "block",
           "takenBy",
           "replacesNfo",
-          "seen"
+          "seen",
+          "holds",
+          "copiesTo",
+          "newFolder",
+          "newFolderDisk"
         ],
         "title": "EpisodeCorrectionPreview",
         "type": "object"
@@ -10100,6 +10163,9 @@
               "number_unreadable",
               "other_span",
               "unknown_episode",
+              "unknown_show",
+              "no_folder",
+              "no_space",
               "episode_held",
               "name_taken",
               "shared_name",
@@ -27593,7 +27659,7 @@
     },
     "/library/off-catalogue/{fileId}/correct": {
       "post": {
-        "description": "Rename a file and its companions as another episode of its show; nothing is overwritten nor deleted.\n\nArgs:\n    file_id: The file.\n    body: What it is, and the preview confirmed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was done, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``library.file_not_waiting`` when the file does not wait any more; nothing is touched.\n    AppConflict: ``library.folders_changed`` or ``library.correction_refused``; everything is where it was.\n    AppUnavailable: ``library.unavailable``.",
+        "description": "Rename a file and its companions as another episode, of its show or of another; nothing is overwritten.\n\nArgs:\n    file_id: The file.\n    body: What it is, and the preview confirmed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was done, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``library.file_not_waiting`` when the file does not wait any more; nothing is touched.\n    AppConflict: ``library.folders_changed`` or ``library.correction_refused``; everything is where it was.\n    AppUnavailable: ``library.unavailable``.",
         "operationId": "correctEpisode",
         "parameters": [
           {
@@ -27726,7 +27792,7 @@
     },
     "/library/off-catalogue/{fileId}/correction": {
       "get": {
-        "description": "Every name a correction would write, or why it cannot be done; nothing is touched.\n\nArgs:\n    file_id: The file.\n    season: The season it is said to be of, 0 for a special.\n    episode: Its first episode.\n    last_episode: Its last one.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The preview.\n\nRaises:\n    AppNotFound: ``library.file_not_waiting`` when the file does not wait any more.\n    AppUnavailable: ``library.unavailable``.",
+        "description": "Every name a correction would write, or why it cannot be done; nothing is touched.\n\nArgs:\n    file_id: The file.\n    season: The season it is said to be of, 0 for a special.\n    episode: Its first episode.\n    last_episode: Its last one.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    to_provider: The provider of the show the file belongs to, when it is another.\n    to_provider_id: That show's id there.\n\nReturns:\n    The preview.\n\nRaises:\n    AppNotFound: ``library.file_not_waiting`` when the file does not wait any more.\n    AppUnavailable: ``library.unavailable``.",
         "operationId": "previewEpisodeCorrection",
         "parameters": [
           {
@@ -27771,6 +27837,42 @@
               "minimum": 0,
               "title": "Lastepisode",
               "type": "integer"
+            }
+          },
+          {
+            "description": "the other show's provider, with `toProviderId`",
+            "in": "query",
+            "name": "toProvider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Provider"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the other show's provider, with `toProviderId`",
+              "title": "Toprovider"
+            }
+          },
+          {
+            "description": "its id there; absent, the file stays in its show",
+            "in": "query",
+            "name": "toProviderId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "its id there; absent, the file stays in its show",
+              "title": "Toproviderid"
             }
           }
         ],

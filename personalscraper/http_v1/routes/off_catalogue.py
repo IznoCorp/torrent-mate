@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Path, Query
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.acts.service import QueuedAct
 from personalscraper.app.library.episode_correction import EpisodeTarget
+from personalscraper.app.library.identity import Provider
 from personalscraper.app.services import AppServices
 from personalscraper.http_v1.contract import PROBLEM_RESPONSES
 from personalscraper.http_v1.deps import actor, services
@@ -105,6 +106,12 @@ def preview_episode_correction(
     last_episode: Annotated[_Number, Query(alias="lastEpisode")],
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
+    to_provider: Annotated[
+        Provider | None, Query(alias="toProvider", description="the other show's provider, with `toProviderId`")
+    ] = None,
+    to_provider_id: Annotated[
+        str | None, Query(alias="toProviderId", description="its id there; absent, the file stays in its show")
+    ] = None,
 ) -> EpisodeCorrectionPreview:
     """Every name a correction would write, or why it cannot be done; nothing is touched.
 
@@ -115,6 +122,8 @@ def preview_episode_correction(
         last_episode: Its last one.
         signed_in: The signed-in actor.
         app_services: The application services.
+        to_provider: The provider of the show the file belongs to, when it is another.
+        to_provider_id: That show's id there.
 
     Returns:
         The preview.
@@ -123,7 +132,8 @@ def preview_episode_correction(
         AppNotFound: ``library.file_not_waiting`` when the file does not wait any more.
         AppUnavailable: ``library.unavailable``.
     """
-    target = EpisodeTarget(season, episode, last_episode)
+    show = None if to_provider is None or to_provider_id is None else (to_provider.value, to_provider_id)
+    target = EpisodeTarget(season, episode, last_episode, show)
     return EpisodeCorrectionPreview.of(app_services.corrections.preview(signed_in, file_id, target))
 
 
@@ -140,7 +150,7 @@ def correct_episode(
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
 ) -> EpisodeCorrected:
-    """Rename a file and its companions as another episode of its show; nothing is overwritten nor deleted.
+    """Rename a file and its companions as another episode, of its show or of another; nothing is overwritten.
 
     Args:
         file_id: The file.

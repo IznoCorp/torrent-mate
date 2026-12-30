@@ -188,11 +188,7 @@ class TvServiceWriteMixin:
         if not canonical_name(resolved_title):
             result.error = f"Rename refused, the title has no character a folder can be named by: {resolved_title!r}"
             return result
-        canonical = (
-            self.patterns.format("movie_dir", Title=resolved_title, Year=api_year)
-            if api_year
-            else canonical_name(resolved_title)
-        )
+        canonical = self.show_folder_name(resolved_title, api_year)
 
         # Rename the folder to its canonical name via the shared rename block
         # (rename_service — NFC-aware, case-safe, merge-on-collision). NFC guard
@@ -482,6 +478,42 @@ class TvServiceWriteMixin:
         result.episodes_renamed = total_renamed
         result.action = "scraped"
         return result
+
+    def show_folder_name(self, title: str, year: int | None) -> str:
+        """Name a show's folder as a filing names it.
+
+        Args:
+            title: The title chosen for the folder.
+            year: Its year, or ``None``.
+
+        Returns:
+            The name.
+        """
+        return self.patterns.format("movie_dir", Title=title, Year=year) if year else canonical_name(title)
+
+    def describe_show(self, source: str, provider_id: int) -> tuple[str, str, dict[str, Any]] | None:
+        """Say what a first filing of a show would make, without writing anything.
+
+        Args:
+            source: ``"tvdb"`` or ``"tmdb"``.
+            provider_id: The show's id there.
+
+        Returns:
+            Its folder's name, its category and its details; ``None`` when the provider does not answer, the title
+            names no folder or no category takes it.
+        """
+        place = Path("new")
+        lookup = self._forced_series_lookup(place, source, provider_id, ScrapeResult(place, "tvshow"))
+        if lookup is None:
+            return None
+        match, show_data, tmdb_id, title = lookup
+        if not canonical_name(title):
+            return None
+        name = self.show_folder_name(title, match.api_year)
+        category = self._classify_item(
+            media_type=MediaType.TV, path=Path(name), title=title, api_data=show_data, tmdb_id=tmdb_id
+        )
+        return None if category is None else (name, category, show_data)
 
     def _category_was_found(self, nfo_path: Path) -> bool:
         """Whether the category a show's sheet holds is one an earlier scrape found, not a person's choice.
