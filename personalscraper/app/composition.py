@@ -1859,6 +1859,7 @@ def _build_library_services(
     )
     from personalscraper.acquire.follow_posters import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         read_follow_posters,
+        read_original_languages,
     )
     from personalscraper.acquire.library_synopses import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         Synopses,
@@ -1935,6 +1936,7 @@ def _build_library_services(
             sheets=sheets,
             language_posters=language_posters,
             language_synopses=language_synopses,
+            original_languages=lambda: read_original_languages(acquire_db),
             disks={disk.id: disk.path for disk in config.disks},
         ),
         sheets,

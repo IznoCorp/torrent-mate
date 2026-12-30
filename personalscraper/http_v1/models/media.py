@@ -402,12 +402,14 @@ class AudioTrackModel(ContractModel):
         codec: Its codec.
         channels: How many channels it has.
         atmos: Whether it carries Dolby Atmos.
+        original: Whether its file says it is the original version without saying in which language.
     """
 
     language: str | None
     codec: str | None
     channels: int | None
     atmos: bool
+    original: bool
 
     @classmethod
     def from_track(cls, track: AudioTrack) -> AudioTrackModel:
@@ -419,7 +421,13 @@ class AudioTrackModel(ContractModel):
         Returns:
             The body.
         """
-        return cls(language=track.language, codec=track.codec, channels=track.channels, atmos=track.atmos)
+        return cls(
+            language=track.language,
+            codec=track.codec,
+            channels=track.channels,
+            atmos=track.atmos,
+            original=track.original,
+        )
 
 
 class SubtitleTrackModel(ContractModel):
@@ -429,11 +437,13 @@ class SubtitleTrackModel(ContractModel):
         language: Its language's code; ``None`` when nothing names it.
         forced: Whether it holds the forced lines only.
         external: Whether it is a file beside the video.
+        original: Whether its file says it is in the original language without saying which.
     """
 
     language: str | None
     forced: bool
     external: bool
+    original: bool
 
     @classmethod
     def from_track(cls, track: SubtitleTrack) -> SubtitleTrackModel:
@@ -445,7 +455,7 @@ class SubtitleTrackModel(ContractModel):
         Returns:
             The body.
         """
-        return cls(language=track.language, forced=track.forced, external=track.external)
+        return cls(language=track.language, forced=track.forced, external=track.external, original=track.original)
 
 
 class VideoTracksModel(ContractModel):
