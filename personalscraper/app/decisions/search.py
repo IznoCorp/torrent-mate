@@ -23,8 +23,10 @@ from functools import partial
 from typing import TYPE_CHECKING, cast
 
 from personalscraper.logger import get_logger
+from personalscraper.scraper.confidence import without_qualifier
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.search_ranking import TvProvidersFailed, gather_tv_candidates, rank_search_results
+from personalscraper.text_utils import media_processor
 
 if TYPE_CHECKING:
     from personalscraper.acquire.catalogue import ProviderLookup
@@ -41,6 +43,8 @@ logger = get_logger(__name__)
 #: not a browsable list — more rows would be noise, and unlike the acquisition
 #: search it has no pagination to fall back on.
 _DECK_CANDIDATE_LIMIT = 5
+#: How many it shows at most when others, ranked below, are called exactly as asked.
+_DECK_NAMESAKE_LIMIT = 10
 
 
 def _to_candidate(ranked: RankedResult) -> DecisionCandidate:
@@ -139,6 +143,30 @@ def _process_clients(providers: ProviderLookup) -> tuple[TMDBClient, TVDBClient]
         logger.error("decisions_search_registry_failed", error="a provider client is unavailable")
         raise ProviderSearchError("Provider registry unavailable")
     return cast("TMDBClient", tmdb_client), cast("TVDBClient", tvdb_client)
+
+
+def _shown(title: str, ranked: list[RankedResult]) -> list[RankedResult]:
+    """Choose the results the deck shows: the best ones, and every one called exactly as asked, up to a limit.
+
+    A FILM CALLED SO OF ANOTHER YEAR RANKS LOW: « Primer » of 2019 came thirteenth for « Primer (2004) », after films
+    of 2004 whose title only holds the word, and was cut though it may be the one.
+
+    Args:
+        title: The title asked.
+        ranked: The results, best first.
+
+    Returns:
+        Those shown, best first.
+    """
+    asked = media_processor(without_qualifier(title))
+
+    def named(row: SearchResult) -> bool:
+        """Whether a result is called as asked, by one of its titles, less TVDB's own « (2022) » or « (US) »."""
+        names = (row.title, row.original_title, *row.aliases)
+        return any(media_processor(without_qualifier(name)) == asked for name in names if name)
+
+    best, rest = ranked[:_DECK_CANDIDATE_LIMIT], ranked[_DECK_CANDIDATE_LIMIT:]
+    return [*best, *(item for item in rest if named(item.result))][:_DECK_NAMESAKE_LIMIT]
 
 
 def _with_other_years(
@@ -255,7 +283,7 @@ def search_candidates(
         title, rows, kind="movie" if media_kind == "movie" else "tv", now_year=now_year, query_year=year
     )
 
-    return [_to_candidate(item) for item in ranked[:_DECK_CANDIDATE_LIMIT]]
+    return [_to_candidate(item) for item in _shown(title, ranked)]
 
 
 #: A candidate search bound to its configuration: ``(media_kind, title, year)`` → the scored candidates.
