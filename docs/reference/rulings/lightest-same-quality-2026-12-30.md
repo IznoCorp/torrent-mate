@@ -7,9 +7,15 @@
   version stéréo plus légère ? », verbatim: « A : Oui, la 5.1 est une meilleure qualité : elle passe devant, et la plus
   légère est choisie parmi les 5.1. Gain : un son complet sur une barre de son ou un home cinéma. Coût : quelques
   centaines de Mo de plus par film. Une version stéréo reste prise s'il n'y a rien d'autre. »
+- **2026-12-30, 19:54 Paris**, asked « À résolution égale, une version HDLight compte-t-elle comme la même qualité qu'une
+  version normale ? », verbatim: « A : Oui, la même qualité : la plus légère gagne, donc le plus souvent la HDLight.
+  Gain : 3 à 6 fois moins de ratio et de place, dans les poids que vous avez déjà. Coût : une image un peu moins fine sur
+  grand écran. »
 
 How it is read:
 
+- HDLight and 4KLight are no quality of their own: such a release stands with those of the same resolution, codec,
+  container and source, and the lightest of them goes first.
 - The size gives no point. A `size` criterion an older `ranking.json5` still holds is left out when the file is read.
 - Releases stand together when they have the same picture (resolution, codec, container, source), the same language and
   the same freeleech state: a free one costs no ratio, and keeps its bonus. A group stands at the score, seeders and
