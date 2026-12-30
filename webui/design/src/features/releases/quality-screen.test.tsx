@@ -55,6 +55,7 @@ vi.mock("../../lib/shell-doors", () => ({
 }));
 vi.mock("../../lib/own-quality", () => ({
   FOLLOW_KEY_ADDRESS: /^[a-z]+:[^:\s]+$/,
+  useJoinedProfile: () => ({ data: held.requester ? { joins: false } : { joins: true, subtitlesAccepted: false, override: { sources: ["BluRay"] } } }),
   useFollowOf: () => held.follow,
   useFollowAt: () => ({
     follow: held.follow,
@@ -717,12 +718,13 @@ describe("the add address of a season asked once", () => {
     expect(html).toContain('data-follow-profile="{&quot;floor&quot;:null,&quot;override&quot;:{}}"');
   });
 
-  it("offers the follow to another member who sees the request, with nothing of it ticked", async () => {
+  it("offers another member who sees the request their own resolution, the rest read as in force", async () => {
     // Another's floor is read as nobody's own: `ownQuality` is the reader's.
     const { html, text } = await addPage({ ...ASKED, ownQuality: undefined as unknown as string }, false);
 
     expect(checked(html, "data-qres")).not.toContain("1080p");
-    expect(text).not.toContain("BluRay seulement"); // french-ok: screens.profile.only
+    expect(text).toContain("BluRay seulement"); // french-ok: screens.profile.only
+    expect(html).not.toContain("data-qkeep");
   });
 
   it("offers the follow to a member who sees only their own", async () => {

@@ -5,13 +5,18 @@
 // is out, refused or kept for the network is that verb's.
 //
 // A FORM: what is ticked here is nothing yet, and only its button creates.
+//
+// IT OFFERS NOTHING THE SERVER DROPS: who joins a follow or a request that stands already sets their own floor alone,
+// so the sources, codecs, tracks and VOSTFR in force are said, never offered.
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useRights } from "../../lib/account";
 import { isAddKept, isAddOut } from "../../lib/adds-out";
 import { sameOverride, type ProfileOverride } from "../../lib/profile-override";
+import { useJoinedProfile } from "../../lib/own-quality";
 import { sayDrawn, useScreenDraft } from "../../lib/screen-draft";
+import { Reading, SurfaceError } from "../../ui/state-surfaces";
 import { useStoreContent } from "../../lib/store-access";
 import { Icon } from "../../ui/icon";
 import { actionButton, qualityHint, ruleNote, sheetActions } from "../../ui/variants";
@@ -65,7 +70,10 @@ export function AddProfile({ medium, listed, held = UNHELD }: { medium: AddedMed
   useStoreContent((content) => content.version);
   const address = `/quality/${medium.key}`;
   const [draft, setDraft] = useScreenDraft(address, UNTOUCHED);
-  const chosen = chosenProfile(draft, held);
+  const { data: joined, isError, error } = useJoinedProfile(medium.key, medium.kind);
+  const joins = joined?.joins === true;
+  // WHO JOINS sends their floor alone, whatever a draft made before holds.
+  const chosen = chosenProfile(joins ? { floor: draft.floor } : draft, held);
   const film = medium.kind === "movie";
   const [provider, id] = medium.key.split(":");
   const named = { title: medium.title, kind: medium.kind, ids: { [provider]: id } };
@@ -76,8 +84,8 @@ export function AddProfile({ medium, listed, held = UNHELD }: { medium: AddedMed
   useEffect(() => sayDrawn(address, { nameKey: "screens.profile.name", waiting }));
 
   const floor = draft.floor === undefined ? held.floor : draft.floor;
-  const override = draft.override ?? held.override;
-  const exception = draft.exception ?? held.exception;
+  const override = joins ? joined.override : draft.override ?? held.override;
+  const exception = joins ? joined.subtitlesAccepted : draft.exception ?? held.exception;
   const verb = `screens.add.verb.${
     out ? (film ? "adding" : "following") : kept ? (film ? "addKept" : "followKept") : film ? "added" : "followed"}`;
   return (
@@ -85,13 +93,19 @@ export function AddProfile({ medium, listed, held = UNHELD }: { medium: AddedMed
       <p className={qualityHint()}>{t(film ? "screens.profile.addFilmNote" : "screens.profile.addShowNote")}</p>
       {!rights.holds("acquisition.quality.own") || !rights.holds("acquisition.request") ? (
         <p className={ruleNote()} data-part="profile/not-settable">{t("screens.profile.addNotOwn")}</p>
-      ) : (
+      ) : isError && joined === undefined ? (
+        <SurfaceError subject={t("screens.acquisition.errorFollows")} failure={error ?? undefined} />
+      ) : joined === undefined ? <Reading /> : (
         <>
           <ProfileApplied floor={floor} exception={exception} override={override} />
           <div className={qualityGroup()} inert={asked}>
-            <FloorChoice floor={floor} onChoose={(next) => setDraft({ ...draft, floor: next, override: underFloor(override, next) })} />
-            <OverrideChoices override={override} floor={floor} onChange={(next) => setDraft({ ...draft, override: next })} />
-            <ExceptionChoice accepted={exception} onChoose={(accepted) => setDraft({ ...draft, exception: accepted })} />
+            <FloorChoice floor={floor} onChoose={(next) => setDraft(joins ? { floor: next } : { ...draft, floor: next, override: underFloor(override, next) })} />
+            {joins ? <p className={ruleNote()} data-part="profile/joined">{t("screens.profile.joinedChoices")}</p> : (
+              <>
+                <OverrideChoices override={override} floor={floor} onChange={(next) => setDraft({ ...draft, override: next })} />
+                <ExceptionChoice accepted={exception} onChoose={(accepted) => setDraft({ ...draft, exception: accepted })} />
+              </>
+            )}
           </div>
           {asked ? null : <p className={ruleNote()} data-part="profile/searches">{t("screens.profile.addStartsSearch")}</p>}
           <div className={sheetActions()} data-part="sheet/actions">

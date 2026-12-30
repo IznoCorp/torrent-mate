@@ -103,6 +103,20 @@ export function useRequestOf(key: string | null) {
 }
 
 /**
+ * What an add with a profile would join: the server says it to whoever may add, without saying who asked.
+ *
+ * @param key The medium's key.
+ * @param kind Its kind.
+ * @returns The read.
+ */
+export function useJoinedProfile(key: string, kind: "movie" | "show") {
+  return useQuery({
+    queryKey: [...FOLLOWS_KEY, "joined", key, kind],
+    queryFn: async () => read<Schemas["JoinedProfile"]>(profileAddress(key), new URLSearchParams({ kind })),
+  });
+}
+
+/**
  * The follow, or the one-off request, a quality screen's address names.
  *
  * THE ADDRESS IS THE MEDIUM'S KEY (`<provider>:<providerId>`), as every operation on a follow takes it. An

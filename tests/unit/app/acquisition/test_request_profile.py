@@ -140,3 +140,14 @@ def test_the_profile_ends_with_its_request(world: FollowWorld) -> None:
     _asked(world, 2)
     (view,) = _read(world)
     assert (view.profile_override.empty, view.quality) == (True, None)
+
+
+def test_who_would_join_is_told_the_choices_in_force_and_no_more(world: FollowWorld) -> None:
+    """A member who sees only their own joins: the source and the VOSTFR in force are said, the asker's are theirs."""
+    _asked(world)
+    world.follows.set_profile(actor(ALICE), OWNED, ChosenProfile(override=DISC, subtitles_accepted=True))
+
+    joined = world.follows.read_joined_profile(actor(BOB), OWNED, "show")
+    assert (joined.joins, joined.override, joined.subtitles_accepted) == (True, DISC, True)
+    assert world.follows.read_joined_profile(actor(ALICE), OWNED, "show").joins is False
+    assert world.follows.read_joined_profile(actor(BOB), OWNED, "movie").joins is False

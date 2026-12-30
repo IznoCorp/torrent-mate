@@ -1209,6 +1209,7 @@
       "askAgain": "Chercher à nouveau"
     },
     "profile": {
+      "joinedChoices": "Ce titre est déjà demandé : vous choisissez votre seule résolution minimale, et la plus haute demandée s'applique. Les sources, codecs, pistes et la VOSTFR ci-dessus sont ceux en vigueur.",
       "requestNote": "Cette demande part du profil par défaut et n'en change que ce que vous choisissez ici, pour elle seule. Si vous suivez la série, ces choix restent ; sinon ils prennent fin avec la demande.",
       "scopeThisRequest": "cette demande seulement",
       "requestRulenote": "Si ce profil n'accepte plus aucun torrent, la demande le signale une fois la recherche en file terminée.",

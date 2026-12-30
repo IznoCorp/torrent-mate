@@ -8751,6 +8751,67 @@
       }
     },
     "/acquisition/followed/{followedId}/profile": {
+      "get": {
+        "operationId": "readJoinedProfile",
+        "x-rights": "acquisition.request",
+        "summary": "What an add with a profile would join: the choices in force for the medium, nothing of who asked",
+        "tags": [
+          "acquisition"
+        ],
+        "parameters": [
+          {
+            "name": "followedId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(tvdb|tmdb|imdb):.+$"
+            },
+            "description": "the medium's key, `<provider>:<providerId>`"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "show",
+                "movie"
+              ]
+            },
+            "description": "the medium's kind"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "whether the add joins a standing follow or request, and its shared choices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinedProfile"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "derived from the seeded follows and season cards."
+      },
       "put": {
         "operationId": "setAcquisitionProfile",
         "x-rights": "acquisition.quality.own",
@@ -18373,6 +18434,27 @@
               "VF"
             ],
             "description": "the French audio track put first"
+          }
+        }
+      },
+      "JoinedProfile": {
+        "type": "object",
+        "required": [
+          "joins",
+          "subtitlesAccepted",
+          "override"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "joins": {
+            "type": "boolean",
+            "description": "others' standing follow or request is joined: the add sets its own floor alone"
+          },
+          "subtitlesAccepted": {
+            "type": "boolean"
+          },
+          "override": {
+            "$ref": "#/components/schemas/ProfileOverride"
           }
         }
       },

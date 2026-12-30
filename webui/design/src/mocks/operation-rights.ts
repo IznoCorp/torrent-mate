@@ -163,6 +163,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   // operator, 2026-10-03) — the read-only instance's server refuses it.
   dismissClosure: null,
   rescrapeJourney: PILOT,
+  readJoinedProfile: "acquisition.request",
   setAcquisitionProfile: "acquisition.quality.own",
   setAcquisitionPause: "acquisition.pause.own",
   reassignRequester: "acquisition.reassign",

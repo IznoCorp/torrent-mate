@@ -36,6 +36,8 @@ from personalscraper.http_v1.models.acquisition import (
     CreateFollowBody,
     FollowCompletenessModel,
     FollowModel,
+    JoinedProfileModel,
+    ProfileOverrideModel,
     ReassignBody,
     Requesters,
     SetEpisodeAsideBody,
@@ -418,6 +420,41 @@ def resume_season(
     """
     view = app_services.acquisition.follows.resume_season(signed_in, AcquisitionKey.parse(followed_id), season)
     return FollowModel.from_view(view, _now())
+
+
+@router.get(
+    "/acquisition/followed/{followedId}/profile",
+    operation_id="readJoinedProfile",
+    response_model=JoinedProfileModel,
+    status_code=200,
+    responses=_FOLLOW_RESPONSES,
+)
+def read_joined_profile(
+    followed_id: FollowedIdParam,
+    kind: Annotated[Literal["show", "movie"], Query(description="the medium's kind")],
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> JoinedProfileModel:
+    """What an add with a profile would join: the choices in force for the medium, and nothing of who asked.
+
+    Args:
+        followed_id: The medium's key.
+        kind: Its kind.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        Whether the add joins a standing follow or request, and then its VOSTFR exception and override.
+
+    Raises:
+        AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.
+    """
+    joined = app_services.acquisition.follows.read_joined_profile(signed_in, AcquisitionKey.parse(followed_id), kind)
+    return JoinedProfileModel(
+        joins=joined.joins,
+        subtitles_accepted=joined.subtitles_accepted,
+        override=ProfileOverrideModel(**joined.override.to_dict()),
+    )
 
 
 @router.put(
