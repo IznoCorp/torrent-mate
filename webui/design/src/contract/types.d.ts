@@ -947,7 +947,7 @@ export interface paths {
         put?: never;
         /**
          * Keep a medium without the audio asked, or look for another release
-         * @description the answer to a journey whose verification read the files and found, for certain, none of the audio its request accepts (`failedReason.code` `step.verify.audio_missing`), or a video that is empty, unreadable or cut short (`step.verify.video_broken`, asked of a release added by hand too). `keep` files them as they are. `replace` sets this release's files aside in the quarantine, puts the request back to wait on a search and excludes this release from it; once they are set aside, the search `searchForFollow` asks is asked by the same service in the caller's name, and the journey's lifted block says in `search` which run it is, or why none started. That run is followed as that operation's is. Of a season held in one release, only the episodes named are set aside and asked again, the others are filed. The torrent, and what it owes its tracker, are not touched. `replace` is refused where `failedReason.params.request` says why no other release can be looked for: `closed`, the request is over; `shared`, several releases may have brought the file and nothing says which; `given_up`, one of the season's episodes is no longer awaited; `unnumbered`, nothing says the episode of one of its files. Any other journey is refused 409 `journey.audio_not_awaited`
+         * @description the answer to a journey whose verification read the files and found, for certain, none of the audio its request accepts (`failedReason.code` `step.verify.audio_missing`), or a video that is empty, unreadable or cut short (`step.verify.video_broken`, asked of a release added by hand too). `keep` files them as they are. `replace` sets this release's files aside in the quarantine, puts the request back to wait on a search and excludes this release from it; once they are set aside, the search `searchForFollow` asks is asked by the same service in the caller's name, and the journey's lifted block says in `search` which run it is, or why none started. That run is followed as that operation's is. Of a season held in one release, only the episodes named are set aside and asked again, the others are filed. `leave` sets the broken episodes of a pack aside in the quarantine and files its others, no search being asked: taken where `failedReason.params` names `others`, how many they are, and a `request` that says why no other release can be looked for. The torrent, and what it owes its tracker, are not touched. `replace` is refused where `failedReason.params.request` says why no other release can be looked for: `closed`, the request is over; `shared`, several releases may have brought the file and nothing says which; `given_up`, one of the season's episodes is no longer awaited; `unnumbered`, nothing says the episode of one of its files. Any other journey is refused 409 `journey.audio_not_awaited`
          */
         post: operations["answerJourneyAudio"];
         delete?: never;
@@ -7943,10 +7943,10 @@ export interface operations {
             content: {
                 "application/json": {
                     /**
-                     * @description file it as it is, or set it aside and look for another release
+                     * @description file it as it is, set it aside and look for another release, or file the others of its pack without it
                      * @enum {string}
                      */
-                    answer: "keep" | "replace";
+                    answer: "keep" | "replace" | "leave";
                 };
             };
         };

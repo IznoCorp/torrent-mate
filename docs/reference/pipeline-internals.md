@@ -307,6 +307,9 @@ Cut short, it is done again: a release grabbed since is left as it is. Of a seas
 named are set aside, and each is asked again by itself, the season's request closing as `fallback_episodes`; the season
 waits whole for the answer. The question says why no other release can be looked for, and offers « keep » alone, when the
 request is closed, when one of the wrong episodes is no longer awaited, or when a wrong file's name says no episode.
+The whole episodes of a pack never wait for its broken one: « replace » files them, and where no other release can be
+looked for, « leave » does: the broken one goes to the quarantine, and the others are filed. An episode the library
+holds already keeps its copy.
 
 Whose file a video is, is read in one place (`app/tunnels/video_owners.py`), for this check and for what the filing
 records: the identity of the file on the disk (inode, size, date), kept on the journey as it is sorted, then the

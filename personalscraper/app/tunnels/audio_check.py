@@ -8,9 +8,10 @@ short — is asked about first, and of a release added by hand too: nobody chose
 
 « Keep » lets the files through. « Look for another » does three things, in this order: the request goes back to the
 search with this release excluded, the files go to the staging's quarantine, journaled, and the journey ends (a season
-pack goes on with its other episodes, only the wrong ones being asked again). Then the search « Chercher maintenant »
-asks is asked, by the same service, in the name of the account that answered; what it was answered, a run or a refusal,
-is kept with the answer. NO SEARCH STARTS WITHOUT THAT ANSWER.
+pack goes on with its other episodes, only the wrong ones being asked again). « File the others » is that act for the
+broken episodes of a pack of which no other release can be looked for: added by hand, for one. Then the search «
+Chercher maintenant » asks is asked, by the same service, in the name of the account that answered; what it was
+answered, a run or a refusal, is kept with the answer. NO SEARCH STARTS WITHOUT THAT ANSWER.
 
 THE TORRENT IS NOT TOUCHED: neither removed from the client nor its seeding obligation written. The staging holds a copy
 of its files; the quarantine deletes nothing a torrent needs, and what goes from the client is the deletion authority's
@@ -147,7 +148,9 @@ class AudioCheck:
                 # Set aside, it might be another release's; filed, this one's: neither is done without a person.
                 raise self._question(question, tunnel, folder, doubtful, code, NoOther.SHARED)
             wrong = [one for one in read if one.asked_by(question)]
-            if answer is AudioAnswer.REPLACE:
+            if answer is AudioAnswer.LEAVE and self._others(question, tunnel, folder, read, wrong):
+                read = self._left_out(tunnel, folder, read, wrong, on_folder)
+            elif answer is AudioAnswer.REPLACE:
                 if not read and not unsure and not own.orphans:
                     # Cut short once every file had gone: what is left to do is the end of the journey.
                     self._ask_again(tunnel, None)
@@ -155,7 +158,101 @@ class AudioCheck:
                     raise RungOwned(f"another release is asked for: the files of {folder.name} are set aside")
                 read = self._replaced(question, tunnel, folder, read, wrong, on_folder, code)
             elif wrong:
-                raise self._question(question, tunnel, folder, wrong, code, self._no_other(tunnel, read, wrong))
+                others = self._others(question, tunnel, folder, read, wrong)
+                raise self._question(
+                    question, tunnel, folder, wrong, code, self._no_other(tunnel, read, wrong), others=others
+                )
+
+    def _others(
+        self,
+        question: StepReasonCode,
+        tunnel: Tunnel,
+        folder: Path,
+        read: Sequence[VideoRead],
+        wrong: Sequence[VideoRead],
+    ) -> int:
+        """How many whole episodes of a pack an answer files without its broken ones.
+
+        Args:
+            question: What is asked.
+            tunnel: The journey.
+            folder: Its staged folder.
+            read: Its videos.
+            wrong: Those it is about.
+
+        Returns:
+            How many; none where another release would be asked for the whole pack, or of a question of audio.
+        """
+        if question is not StepReasonCode.VERIFY_VIDEO_BROKEN or not wrong or not is_show(folder):
+            return 0
+        whole_again = self._no_other(tunnel, read, wrong) is None
+        parted = self._numbers(self._wanted(tunnel), read, wrong) is not None
+        return len(read) - len(wrong) if parted or not whole_again else 0
+
+    def _left_out(
+        self,
+        tunnel: Tunnel,
+        folder: Path,
+        read: tuple[VideoRead, ...],
+        wrong: Sequence[VideoRead],
+        on_folder: Sequence[Tunnel],
+    ) -> tuple[VideoRead, ...]:
+        """Set the broken episodes of a pack aside, and leave the others to be filed.
+
+        An episode still awaited goes back to the search by itself, this release excluded.
+
+        Args:
+            tunnel: The journey.
+            folder: Its staged folder.
+            read: Its videos.
+            wrong: Those broken.
+            on_folder: Every journey that names the folder.
+
+        Returns:
+            The videos left to file.
+
+        Raises:
+            RungRefused: The journal does not answer: nothing more moved.
+        """
+        from personalscraper.acquire.domain import OPEN_WANTED_STATUSES  # noqa: PLC0415 — the engine loads lazily
+
+        wanted = self._wanted(tunnel)
+        if wanted is not None and wanted.status in OPEN_WANTED_STATUSES and wanted.season is not None and self.store:
+            marks, season = self.store.set_aside, wanted.season
+            numbers = self._numbers(wanted, read, wrong) or set()
+            awaited = {one for one in numbers if not marks.holds(wanted.followed_id, season, one)}
+            if awaited:
+                self._ask_again(tunnel, awaited)
+        self._aside_or_refuse(tunnel, folder, [one.below for one in wrong], on_folder)
+        read = tuple(one for one in read if one not in wrong)
+        tunnel.tracks_read = tracks_said(tunnel, folder, read, self._accepted(tunnel))
+        return read
+
+    def _aside_or_refuse(
+        self, tunnel: Tunnel, folder: Path, going: Sequence[Path], on_folder: Sequence[Tunnel]
+    ) -> bool:
+        """Move videos into the quarantine; refuse the rung when the journal does not answer.
+
+        Args:
+            tunnel: The journey.
+            folder: Its staged folder.
+            going: The videos, by path below it.
+            on_folder: Every journey that names the folder.
+
+        Returns:
+            Whether the folder went whole.
+
+        Raises:
+            RungRefused: The journal does not answer.
+        """
+        from personalscraper.process import JournalUnreachable  # noqa: PLC0415 — the engine loads lazily
+
+        if self.destruction is None or not self.destruction.reachable():
+            raise RungRefused("the deletion journal is unavailable: nothing was set aside")
+        try:
+            return self._set_aside(tunnel, folder, going, on_folder, self.destruction)
+        except JournalUnreachable as exc:
+            raise RungRefused("the deletion journal is unavailable: some files are not set aside yet") from exc
 
     def _replaced(
         self,
@@ -215,6 +312,8 @@ class AudioCheck:
         wrong: Sequence[VideoRead],
         code: RunErrorCode,
         no_other: NoOther | None,
+        *,
+        others: int = 0,
     ) -> RungRefused:
         """The refusal that asks a person what to do of files that are broken, or without the audio asked.
 
@@ -225,6 +324,7 @@ class AudioCheck:
             wrong: The videos it is about.
             code: The refusal's code.
             no_other: Why no other release can be looked for; ``None`` when one can.
+            others: How many whole episodes an answer files without those.
 
         Returns:
             It.
@@ -234,7 +334,7 @@ class AudioCheck:
             f"{said}: {', '.join(str(one.below) for one in wrong)}",
             code=code,
             params={"status": "blocked", "checks": check},
-            step_reason=question_asked(question, tunnel, folder, wrong, no_other=no_other),
+            step_reason=question_asked(question, tunnel, folder, wrong, no_other=no_other, others=others),
         )
 
     def part_others(self, tunnel: Tunnel, folder: Path) -> None:
@@ -426,8 +526,6 @@ class AudioCheck:
                 does not answer: nothing moved.
             RungOwned: Nothing of the release is left to file.
         """
-        from personalscraper.process import JournalUnreachable  # noqa: PLC0415 — the engine loads lazily
-
         # Asked again under the lock: what was offered may have changed since the question.
         no_other = self._no_other(tunnel, read, wrong)
         if no_other is not None:
@@ -437,10 +535,7 @@ class AudioCheck:
         numbers = self._numbers(self._wanted(tunnel), read, wrong)
         self._ask_again(tunnel, numbers)
         going = [one.below for one in (read if numbers is None else wrong)]
-        try:
-            whole = self._set_aside(tunnel, folder, going, on_folder, self.destruction)
-        except JournalUnreachable as exc:
-            raise RungRefused("the deletion journal is unavailable: some files are not set aside yet") from exc
+        whole = self._aside_or_refuse(tunnel, folder, going, on_folder)
         self._forget(tunnel, folder, whole=whole, all_of_it=numbers is None)
         if numbers is None:
             self._search(tunnel)

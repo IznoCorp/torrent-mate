@@ -99,6 +99,7 @@ from personalscraper.app.tunnels.real_audio import (
     AudioAnswer,
     answer_details,
     awaits_audio,
+    may_leave,
     may_look_again,
 )
 from personalscraper.app.tunnels.staged_contents import same_stop
@@ -565,7 +566,8 @@ class TunnelService:
         """Keep a person's answer about files without the audio asked, and send the journey on.
 
         Its verification does what is answered, under the medium's lock: the files go on, or they are set aside and the
-        request goes back to the search without this release, a search of it asked at once in the actor's name.
+        request goes back to the search without this release, a search of it asked at once in the actor's name; or the
+        broken episodes of a pack alone are set aside, and its others go on.
 
         Args:
             actor: Who asks; as for :meth:`requeue`.
@@ -586,7 +588,10 @@ class TunnelService:
             tunnel = self._read(tunnel_id)
             if tunnel.state in _ENDED:
                 raise JourneyEnded(f"audio of tunnel {tunnel_id} refused: it is {tunnel.state}")
-            if not awaits_audio(tunnel) or (answer is AudioAnswer.REPLACE and not may_look_again(tunnel)):
+            refused = (answer is AudioAnswer.REPLACE and not may_look_again(tunnel)) or (
+                answer is AudioAnswer.LEAVE and not may_leave(tunnel)
+            )
+            if not awaits_audio(tunnel) or refused:
                 raise AudioNotAwaited(f"audio of tunnel {tunnel_id} refused: it waits on no such answer")
             # KEPT IN THE BLOCK THE RESUME LIFTS: the trace of the answer beside the question.
             tunnel.block_details = {**tunnel.block_details, **answer_details(answer, str(actor.account_id))}

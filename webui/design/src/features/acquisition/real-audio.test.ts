@@ -171,6 +171,18 @@ describe("the question", () => {
     }
   });
 
+  it.each([[{ request: "closed" }, true], [{ request: "given_up" }, true], [{}, false], [{ request: "shared", others: 0 }, false]])(
+    "files the other episodes of a pack without its broken one: %j", (more, leave) => {
+      const params = { name: TITLE, release: RELEASE, episodes: ["S01E02"], others: 2, ...more };
+      const reason = { code: "step.verify.video_broken" as const, params };
+      const verbs = verbsOver({ failedReason: reason });
+      expect(verbs.includes("audio-leave")).toBe(leave);
+      // Where another release can be looked for, that answer files them.
+      expect(verbs.includes("audio-replace")).toBe(!("request" in more));
+      const others = i18next.t("reasons.step.verify.video_brokenOthers");
+      expect(reasonInWords(reason).includes(others)).toBe(params.others > 0);
+    });
+
   it("offers nothing to an account that may not answer", () => {
     world.rights = false;
     expect(verbsOver()).not.toContain("audio-keep");

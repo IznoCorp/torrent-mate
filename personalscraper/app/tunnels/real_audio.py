@@ -50,6 +50,7 @@ __all__ = [
     "answer_details",
     "answer_given",
     "awaits_audio",
+    "may_leave",
     "may_look_again",
     "is_show",
     "keep_search",
@@ -70,10 +71,14 @@ log = get_logger("app.tunnels.real_audio")
 
 
 class AudioAnswer(StrEnum):
-    """What a person answers of a file without the audio asked, or of one that is broken."""
+    """What a person answers of a file without the audio asked, or of one that is broken.
+
+    ``LEAVE``: the broken episodes of a pack are set aside and its others filed, no other release being looked for.
+    """
 
     KEEP = "keep"
     REPLACE = "replace"
+    LEAVE = "leave"
 
 
 class NoOther(StrEnum):
@@ -119,6 +124,9 @@ DETAIL_SEARCH_REFUSED: Final = "audio_search_refused"
 
 #: The fact of the reason that says why no other release can be looked for (:class:`NoOther`); absent when one can.
 PARAM_REQUEST: Final = "request"
+
+#: How many whole episodes of a pack an answer files without its broken ones; absent when none does.
+PARAM_OTHERS: Final = "others"
 
 #: The audio tier that names a French track: a request that accepts another one too is never certainly refused.
 _FRENCH_AUDIO: Final = "VF"
@@ -356,7 +364,13 @@ def tracks_said(tunnel: Tunnel, folder: Path, read: Sequence[VideoRead], accepte
 
 
 def question_asked(
-    question: StepReasonCode, tunnel: Tunnel, folder: Path, wrong: Sequence[VideoRead], *, no_other: NoOther | None
+    question: StepReasonCode,
+    tunnel: Tunnel,
+    folder: Path,
+    wrong: Sequence[VideoRead],
+    *,
+    no_other: NoOther | None,
+    others: int = 0,
 ) -> StepReason:
     """The question a journey stops on: which files, what is wrong with them, and what was asked of their audio.
 
@@ -366,6 +380,7 @@ def question_asked(
         folder: The medium's folder.
         wrong: The videos it is about.
         no_other: Why no other release can be looked for; ``None`` when one can.
+        others: How many whole episodes an answer files without those.
 
     Returns:
         The reason.
@@ -380,6 +395,8 @@ def question_asked(
     facts["episodes"] = list(units_of([str(one.below) for one in wrong])) if is_show(folder) else []
     if no_other is not None:
         facts[PARAM_REQUEST] = no_other.value
+    if others:
+        facts[PARAM_OTHERS] = others
     return StepReason(question, facts)
 
 
@@ -407,6 +424,19 @@ def may_look_again(tunnel: Tunnel) -> bool:
     """
     reason = step_reason_kept(tunnel.block_details)
     return reason is not None and PARAM_REQUEST not in reason.params
+
+
+def may_leave(tunnel: Tunnel) -> bool:
+    """Whether the other episodes of a pack can be filed without the broken ones a journey stops on.
+
+    Args:
+        tunnel: The journey, which waits on the answer.
+
+    Returns:
+        ``True`` when some are whole and no other release can be looked for: looking for one files them too.
+    """
+    reason = step_reason_kept(tunnel.block_details)
+    return reason is not None and PARAM_OTHERS in reason.params and PARAM_REQUEST in reason.params
 
 
 def answer_details(answer: AudioAnswer, account_id: str) -> dict[str, str | int | float | None]:

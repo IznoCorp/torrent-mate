@@ -166,6 +166,7 @@
       "blockedUndated": "{{name}} : bloqué par la vérification, aucune source ne donne l'année du film. Indiquez-la pour qu'il continue.",
       "blockedUndatedAmong": "{{name}} : bloqué par la vérification, aucune source ne donne l'année du film : indiquez-la. Autres points non remplis : {{othersSaid}}.",
       "video_broken": "{{name}} : la vidéo est vide, illisible ou coupée. Cherchez une autre version, relancez si elle a été remplacée, ou gardez-la telle quelle pour la ranger quand même.",
+      "video_brokenOthers": "Les autres épisodes reçus peuvent être rangés sans attendre.",
       "video_brokenClosed": "{{name}} : la vidéo est vide, illisible ou coupée. Aucune demande ne permet d'en chercher une autre d'ici : relancez si elle a été remplacée, gardez-la telle quelle pour la ranger quand même, ou abandonnez-la.",
       "video_brokenEpisodes": "{{name}} : la vidéo de {{episodesSaid}} est vide, illisible ou coupée. Cherchez une autre version, relancez si elle a été remplacée, ou gardez-la telle quelle pour la ranger quand même.",
       "video_brokenEpisodesClosed": "{{name}} : la vidéo de {{episodesSaid}} est vide, illisible ou coupée. Aucune demande ne permet d'en chercher une autre d'ici : relancez si elle a été remplacée, gardez-la telle quelle pour la ranger quand même, ou abandonnez-la.",

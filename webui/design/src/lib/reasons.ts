@@ -178,7 +178,9 @@ export function reasonInWords(reason: StepReason): string {
   const key = isStop(reason) && typeof reason.params.by === "string" ? `${reason.code}By`
     : asksAudio(reason) ? `${reason.code}${listOf(reason.params.episodes).length > 0 ? "Episodes" : ""}${NO_OTHER[String(reason.params.request)] ?? ""}`
     : !asksYear(reason) ? reason.code : beside.length > 0 ? `${reason.code}UndatedAmong` : `${reason.code}Undated`;
-  return i18next.t(`reasons.${key}`, { ...values, defaultValue: reason.code });
+  const said = i18next.t(`reasons.${key}`, { ...values, defaultValue: reason.code });
+  // THE WHOLE EPISODES OF A PACK do not wait for its broken one: an answer files them without it.
+  return otherEpisodes(reason) ? `${said} ${i18next.t(`reasons.${VIDEO_BROKEN}Others`)}` : said;
 }
 
 /**
@@ -250,6 +252,26 @@ export function videoBroken(reason: StepReason | null | undefined): boolean {
  */
 export function mayLookAgain(reason: StepReason | null | undefined): boolean {
   return asksAudio(reason) && reason?.params.request === undefined;
+}
+
+/**
+ * Whether an answer files the whole episodes of a pack without its broken one.
+ *
+ * @param reason The reason of a journey that waits on that choice.
+ * @returns True where some are whole.
+ */
+export function otherEpisodes(reason: StepReason | null | undefined): boolean {
+  return videoBroken(reason) && Number(reason?.params.others ?? 0) > 0;
+}
+
+/**
+ * Whether they are filed by an answer of their own: where another release can be looked for, looking for it files them.
+ *
+ * @param reason The reason of a journey that waits on that choice.
+ * @returns True where that answer is taken.
+ */
+export function mayLeaveBroken(reason: StepReason | null | undefined): boolean {
+  return otherEpisodes(reason) && !mayLookAgain(reason);
 }
 
 /** A parameter that is a list, as one: empty for any other. */

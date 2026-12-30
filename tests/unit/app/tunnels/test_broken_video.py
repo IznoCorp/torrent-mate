@@ -17,7 +17,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.blocks import step_reason_kept
 from personalscraper.app.tunnels.model import BlockReason, Tunnel, TunnelState
-from personalscraper.app.tunnels.real_audio import AudioAnswer, may_look_again
+from personalscraper.app.tunnels.real_audio import AudioAnswer, may_leave, may_look_again
 from personalscraper.app.tunnels.steps import TunnelRunOutcome
 from personalscraper.app.tunnels.video_owners import videos_brought
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -247,3 +247,141 @@ def test_a_broken_episode_of_another_journey_is_not_filed_with_the_show(
     assert [one.name for one in disk.rglob("*.mkv")] == [Path(_ONE).name]
     assert run("b", lobe) is TunnelRunOutcome.BLOCKED
     assert _question(_read(store, "b"))["episodes"] == ["S01E02"]
+
+
+_THREE = "Saison 01/S01E03 - Three.mkv"
+
+
+def _pack(config: Config, store: AppStore, whole: bytes, wanted: int | None = None) -> bytes:
+    """Stage a season brought by one release, its second episode cut short.
+
+    Args:
+        config: The config.
+        store: The store.
+        whole: A whole video.
+        wanted: The request it answers, if any.
+
+    Returns:
+        The cut episode's bytes.
+    """
+    cut = whole[: len(whole) // 3]
+    show = _staged(config, _TWO, _THREE)
+    for number, (file, video) in enumerate(((_ONE, whole), (_TWO, cut), (_THREE, whole)), 1):
+        (show / file).write_bytes(video)
+        (show / file).with_suffix(".nfo").write_text(
+            f'<episodedetails><uniqueid type="tvdb" default="true">900{number}</uniqueid></episodedetails>'
+        )
+    carried = ((1, 1), (1, 2), (1, 3))
+    store.tunnels.save(_journey("a", "Drift.S01.FRENCH.1080p.WEB-GRP", show, wanted_id=wanted, carried=carried))
+    return cut
+
+
+def _others_filed(config: Config, disk: Path, cut: bytes) -> None:
+    """Hold that every episode but the cut one is filed, and that one is in the quarantine, whole as it came.
+
+    Args:
+        config: The config.
+        disk: The library's disk.
+        cut: The cut episode's bytes.
+    """
+    assert sorted(one.name[:6] for one in disk.rglob("*.mkv")) == ["S01E01", "S01E03"]
+    [aside] = (config.paths.staging_dir / "_quarantine").rglob("*.mkv")
+    assert (aside.name[:6], aside.read_bytes()) == ("S01E02", cut)
+
+
+@pytest.mark.parametrize("why", ["closed", "given_up"])
+def test_the_others_of_a_pack_are_filed_without_its_broken_episode(
+    config: Config,
+    disk: Path,
+    store: AppStore,
+    acquire: ConcreteAcquireStore,
+    lobe: SimpleNamespace,
+    run: Run,
+    whole: bytes,
+    why: str,
+) -> None:
+    """Added by hand, or its episode no longer awaited: nothing can be searched, and the good ones do not wait for it.
+
+    Design: docs/reference/pipeline-internals.md#the-tracks-a-release-really-holds
+    Contract: Of a pack, the whole episodes can be filed without the broken one, which nothing deletes.
+    """
+    wanted = _grabbed(acquire, _HASH, "season", None) if why == "given_up" else None
+    if wanted is not None:
+        season = acquire.wanted.get(wanted)
+        assert season is not None
+        acquire.set_aside.mark(season.followed_id, 1, 2, at=1, account_id=None)
+    cut = _pack(config, store, whole, wanted)
+    assert run("a", lobe) is TunnelRunOutcome.BLOCKED
+    facts = _question(_read(store, "a"))
+    assert (facts["episodes"], facts["others"], facts["request"]) == (["S01E02"], 2, why)
+    assert list(disk.rglob("*.mkv")) == []
+
+    _answer(store, "a", AudioAnswer.LEAVE)
+
+    assert run("a", lobe) is TunnelRunOutcome.DONE
+    _others_filed(config, disk, cut)
+    assert _read(store, "a").filed_path is not None
+
+
+def test_another_release_of_a_broken_episode_files_the_others_of_its_pack(
+    config: Config,
+    disk: Path,
+    store: AppStore,
+    acquire: ConcreteAcquireStore,
+    lobe: SimpleNamespace,
+    run: Run,
+    whole: bytes,
+) -> None:
+    """The broken one alone is asked again, by itself and without this release."""
+    cut = _pack(config, store, whole, _grabbed(acquire, _HASH, "season", None))
+    run("a", lobe)
+    stopped = _read(store, "a")
+    assert _question(stopped)["others"] == 2 and may_look_again(stopped) and not may_leave(stopped)
+    _answer(store, "a", AudioAnswer.REPLACE)
+
+    assert run("a", lobe) is TunnelRunOutcome.DONE
+
+    _others_filed(config, disk, cut)
+    [asked] = [one for one in acquire.wanted.list_pending() if one.kind == "episode"]
+    assert (asked.season, asked.episode) == (1, 2)
+    assert acquire.wanted.list_tried_hashes(asked.id or 0) == (_HASH,)
+
+
+@pytest.mark.parametrize("answer", [AudioAnswer.LEAVE, AudioAnswer.REPLACE])
+def test_a_broken_episode_leaves_the_one_held_in_its_place(
+    config: Config,
+    disk: Path,
+    store: AppStore,
+    acquire: ConcreteAcquireStore,
+    lobe: SimpleNamespace,
+    run: Run,
+    whole: bytes,
+    answer: AudioAnswer,
+) -> None:
+    """The library holds that episode already: its copy stays, and the new ones of the pack come beside it."""
+    show = _show(config, whole)
+    (show / _ONE).rename(show / _TWO)
+    (show / _ONE).with_suffix(".nfo").rename((show / _TWO).with_suffix(".nfo"))
+    store.tunnels.save(_journey("before", "Drift.S01E02.FRENCH.1080p.WEB-GRP", show))
+    assert run("before", lobe) is TunnelRunOutcome.DONE
+    [held] = disk.rglob("*.mkv")
+    shutil.rmtree(show, ignore_errors=True)
+    asked = _grabbed(acquire, _HASH, "season", None) if answer is AudioAnswer.REPLACE else None
+    _pack(config, store, whole, asked)
+    assert run("a", lobe) is TunnelRunOutcome.BLOCKED
+    _answer(store, "a", answer)
+
+    assert run("a", lobe) is TunnelRunOutcome.DONE
+
+    assert held.read_bytes() == whole
+    assert sorted(one.name[:6] for one in disk.rglob("*.mkv")) == ["S01E01", "S01E02", "S01E03"]
+
+
+def test_one_broken_episode_alone_has_no_other_to_file(
+    config: Config, disk: Path, store: AppStore, lobe: SimpleNamespace, run: Run
+) -> None:
+    """Nothing would be filed: the act is not offered."""
+    store.tunnels.save(_journey("a", _RELEASE, _show(config, b"")))
+    run("a", lobe)
+
+    assert "others" not in _question(_read(store, "a")) and not may_leave(_read(store, "a"))

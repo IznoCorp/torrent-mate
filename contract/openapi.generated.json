@@ -5105,12 +5105,13 @@
       },
       "JourneyAudio": {
         "additionalProperties": false,
-        "description": "``answerJourneyAudio``'s body.\n\nAttributes:\n    answer: ``keep`` the files as they are, or ``replace``: set them aside and search for another release.",
+        "description": "``answerJourneyAudio``'s body.\n\nAttributes:\n    answer: ``keep`` the files as they are, or ``replace``: set them aside and search for another release,\n        or ``leave``: set the broken episodes of a pack aside and file its others.",
         "properties": {
           "answer": {
             "enum": [
               "keep",
-              "replace"
+              "replace",
+              "leave"
             ],
             "title": "Answer",
             "type": "string"

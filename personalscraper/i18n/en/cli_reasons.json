@@ -166,6 +166,7 @@
       "blockedUndated": "{{name}}: blocked by verification, no source gives the film's year. Enter it so it goes on.",
       "blockedUndatedAmong": "{{name}}: blocked by verification, no source gives the film's year: type it in. Other points not met: {{othersSaid}}.",
       "video_broken": "{{name}}: the video is empty, unreadable or cut short. Look for another version, relaunch if it was replaced, or keep it as it is to file it anyway.",
+      "video_brokenOthers": "The other episodes received can be filed without waiting.",
       "video_brokenClosed": "{{name}}: the video is empty, unreadable or cut short. No request lets another one be looked for from here: relaunch if it was replaced, keep it as it is to file it anyway, or abandon it.",
       "video_brokenEpisodes": "{{name}}: the video of {{episodesSaid}} is empty, unreadable or cut short. Look for another version, relaunch if it was replaced, or keep it as it is to file it anyway.",
       "video_brokenEpisodesClosed": "{{name}}: the video of {{episodesSaid}} is empty, unreadable or cut short. No request lets another one be looked for from here: relaunch if it was replaced, keep it as it is to file it anyway, or abandon it.",

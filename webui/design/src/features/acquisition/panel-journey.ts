@@ -39,7 +39,7 @@ import { identityTarget } from "../../lib/held-identity";
 import { filingDetails, filingLine } from "../../lib/filing-progress";
 import { withheldSentences } from "../../lib/replacement-withheld";
 import { closureWords } from "./closure-markup";
-import { failureInWords, isStop, asksAudio, asksYear, abandonedInPlace, mayLookAgain, reasonInWords, videoBroken } from "../../lib/reasons";
+import { failureInWords, isStop, asksAudio, asksYear, abandonedInPlace, mayLeaveBroken, mayLookAgain, reasonInWords, videoBroken } from "../../lib/reasons";
 import { isOpenAct, lineWords, queuedActsQuery, type QueuedAct } from "../../lib/queued-acts";
 import { costInWords } from "../../lib/ratio-cost";
 import { unansweredSentence } from "../../lib/follow-outcome";
@@ -603,7 +603,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           // NOR A PLEX CHECK, WAITING BETWEEN TWO LOOKS: it is under way, and asked already.
           ...(running(stages) || !tunnelled || own?.plexCheck !== undefined ? [] : asksAudio(own?.failedReason) ? [
             // KEPT AS IT IS, OR SET ASIDE FOR ANOTHER RELEASE: put back as it is, it would ask the same again.
-            { text: translate("panels.journey.audioKeep"), icone: icons.check, ton: "primary" as const,
+            // THE WHOLE EPISODES OF A PACK FIRST, where nothing else files them without its broken one.
+            ...(mayLeaveBroken(own?.failedReason) ? [{ text: translate("panels.journey.audioLeave"), icone: icons.check, ton: "primary" as const,
+              target: { "audio-leave": title, [JOURNEY_ID]: carriedId(own?.journeyId) } }] : []),
+            { text: translate("panels.journey.audioKeep"), icone: icons.check, ...(mayLeaveBroken(own?.failedReason) ? {} : { ton: "primary" as const }),
               target: { "audio-keep": title, [JOURNEY_ID]: carriedId(own?.journeyId) } },
             // A CLOSED REQUEST SEARCHES NOTHING: the act that could do nothing is not offered.
             ...(mayLookAgain(own?.failedReason) ? [{ text: translate("panels.journey.audioReplace"), icone: icons.search,
