@@ -300,6 +300,7 @@ def parse_search_result(raw: dict[str, Any], provider: str, *, language: str | N
         aliases=tuple(aliases),
         external_ids=_parse_remote_ids(raw.get("remote_ids")),
         display_title=_display_title(raw, language),
+        released=raw.get("first_air_time") or "",
     )
 
 

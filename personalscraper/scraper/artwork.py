@@ -57,6 +57,7 @@ from personalscraper.core.path_forms import one_spelling
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.indexer.outbox._disk import disk_id_for_path
 from personalscraper.indexer.outbox._publish import publish_event
+from personalscraper.lock import FolderBusy
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import PATTERNS, SEASON_DIR_RE, NamingPatterns, season_number_from_dir
 from personalscraper.owed import POSTER_UNTOLD, OwedKindId, note_owed

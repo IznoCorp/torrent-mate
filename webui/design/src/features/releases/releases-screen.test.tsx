@@ -197,6 +197,19 @@ describe("releases whose name does not state the year", () => {
     expect(text).toContain(i18next.t("screens.releases.pickThis"));
   });
 
+  it("says why none is taken where the search kept them for being too light for the film", async () => {
+    reads.title = REFUSED_FOLLOWS.frenchOnly.title;
+    reads.follows = [{
+      ...refusedFollow("frenchOnly"),
+      searchRefusals: { rawCount: 1, causes: [{ cause: "undersized", count: 1 }], acceptedAudio: ["VF"] },
+    }];
+    reads.releases = [candidate("Quiet.Harbour.2021.1080p.WEB-DL")];
+    const text = await screenText();
+    expect(text).toContain(i18next.t("screens.releases.undersizedAll"));
+    expect(text).not.toContain(i18next.t("screens.releases.pickCurrent"));
+    expect(text).toContain(i18next.t("screens.releases.pickThis"));
+  });
+
   // The releases stay listed through a search that concluded nothing: so does why none is taken.
   it.each([
     ["an outage", false],

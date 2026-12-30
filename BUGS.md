@@ -19,9 +19,7 @@ Nothing known.
 
 ## 3. Seen, or to be seen, on a main journey
 
-- A film's request answered by a file corrected since into another film stays closed and is not searched again: the film
-  asked for is neither held nor sought. Opening it again would take a release, so it is the operator's decision, not a
-  display fix.
+Nothing known.
 
 ## 4. Takes something away from the person — before section 5
 
@@ -51,10 +49,10 @@ Nothing is lost by it: it comes late, or shows nowhere.
   event sent by the retry after each try, with the medium's id and the kind, its line in `http_v1/event_rights.py` and one
   rule in `features/media/live.ts`.
 
-- The title search misses a film TMDB does not return under the words typed, when it returns a lesser one called so:
-  « les intouchables » gives a namesake and not « Intouchables », « le problème à trois corps » the Chinese show and not
-  « Le Problème à 3 corps ». A provider that lists one show twice, each entry with a text, shows it twice, which is
-  rare (2026-12-30).
+- A film a provider lists twice with another first day and another text is shown twice in the title search (« Les
+  Misérables », 1992): nothing says for sure that the two are one (2026-12-30).
+- A fake of 450 to 600 MB of a film of an hour and a half in 1080p whose name states no codec passes when it is alone:
+  real releases weigh hardly more (`undersized`, `acquire/_filters.py`, 2026-12-30).
 
 ## 6. Not defects: not built
 
