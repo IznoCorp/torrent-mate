@@ -26,6 +26,11 @@
         "tests/trailers/test_ytdlp_downloader.py::TestSecondTry::test_a_403_is_tried_again_and_comes"
       ]
     },
+    "trailers-purge": {
+      "tests": [
+        "tests/trailers/test_film_named_trailer.py::test_the_purge_leaves_what_may_be_the_film_and_says_it"
+      ]
+    },
     "what-the-journey-says": {
       "tests": [
         "tests/unit/app/history/test_passages.py::test_a_filing_without_its_trailer_says_why_and_when_it_is_asked_for_again",

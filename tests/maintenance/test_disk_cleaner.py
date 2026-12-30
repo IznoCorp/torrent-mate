@@ -415,7 +415,7 @@ class TestCleanOrphans:
         movie = disk_path / "films" / "Trailer Only (2024)"
         movie.mkdir(parents=True)
         # Trailer marker in stem demotes it from "main video".
-        write_placeholder_media(movie / "movie-trailer.mp4", 60 * 1024 * 1024)
+        write_placeholder_media(movie / "Trailer Only-trailer.mp4", 60 * 1024 * 1024)
         (movie / "movie.nfo").write_text("<movie/>")
 
         config = _make_v15_config(disk_path, "disk1", "films", "movies", tmp_path)
@@ -478,11 +478,11 @@ class TestCleanOrphans:
         assert result.deleted_count == 0
 
     def test_a_folder_holding_only_a_sample_is_an_orphan(self, tmp_path: Path) -> None:
-        """A video whose whole stem is a marker (« sample.mkv ») is no main video: the folder is an orphan."""
+        """A sample named after its folder is no film: the folder is an orphan."""
         disk_path = tmp_path / "medias"
         movie = disk_path / "films" / "Sample Only (2024)"
         movie.mkdir(parents=True)
-        (movie / "sample.mkv").write_bytes(b"\x00" * 1024)
+        (movie / "Sample Only-sample.mkv").write_bytes(b"\x00" * 1024)
         (movie / "movie.nfo").write_text("<movie/>")
 
         config = _make_v15_config(disk_path, "disk1", "films", "movies", tmp_path)
@@ -522,11 +522,16 @@ class TestCleanOrphans:
         from personalscraper.core.media_types import SAMPLE_MAX_BYTES
         from personalscraper.maintenance import disk_cleaner as _dc
 
-        at = write_placeholder_media(tmp_path / "sample.mkv", SAMPLE_MAX_BYTES)
-        under = write_placeholder_media(tmp_path / "movie-sample.mkv", SAMPLE_MAX_BYTES - 1)
+        at, under = tmp_path / "At (2020)", tmp_path / "Under (2020)"
+        for folder, name, size in (
+            (at, "At-sample.mkv", SAMPLE_MAX_BYTES),
+            (under, "Under-sample.mkv", SAMPLE_MAX_BYTES - 1),
+        ):
+            folder.mkdir()
+            write_placeholder_media(folder / name, size)
 
-        assert _dc._is_residue(at) is False
-        assert _dc._is_residue(under) is True
+        assert _dc._has_main_video(at) is True
+        assert _dc._has_main_video(under) is False
 
     def test_a_video_named_as_residue_whose_size_cannot_be_read_keeps_its_folder(
         self, tmp_path: Path, monkeypatch

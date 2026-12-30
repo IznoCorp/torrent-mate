@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from personalscraper._fs_utils import is_apple_double, name_key
+from personalscraper.core.clips import read_videos
 from personalscraper.core.folder_renames import merging_folder, rename_folder
 from personalscraper.core.media_types import (
     SUBTITLE_EXTENSIONS,
@@ -621,13 +622,14 @@ def _listed_files(folder: Path) -> list[Path]:
     return files
 
 
-def _keeping(subdir: Path, files: list[Path], written: WrittenFiles) -> list[Path]:
+def _keeping(subdir: Path, files: list[Path], written: WrittenFiles, samples: frozenset[Path]) -> list[Path]:
     """The files of a release folder a removal may not take: what is neither the release's leftover nor ours.
 
     Args:
         subdir: The release folder.
         files: What it holds, at every depth, once no episode, subtitle nor archive is left in it.
         written: The record of what the application wrote.
+        samples: Its videos that are samples.
 
     Returns:
         All the application did not write, but the sheet bearing the folder's own name: an image, another sheet, a
@@ -646,7 +648,7 @@ def _keeping(subdir: Path, files: list[Path], written: WrittenFiles) -> list[Pat
             theirs = False
         elif suffix == ".nfo" and name_key(file.stem).casefold() == name_key(subdir.name).casefold():
             theirs = False
-        elif suffix.lstrip(".") in VIDEO_EXTENSIONS and is_sample_path(file):
+        elif file in samples:
             theirs = False
         else:
             # A show's folder joined to another brings its hint and its sheet set aside: ours by the record too.
@@ -711,8 +713,14 @@ def _cleanup_empty_release_dirs(
         # Keep the subdir if it still holds a REAL (non-sample) video — sample
         # clips no longer count as content (DEV #1) so a sample-only leftover
         # release dir is removed here.
-        has_real_video = any(f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and not is_sample_path(f) for f in files)
-        if has_real_video:
+        # A sample is one beside its episode, wherever in the show that one now is: alone, it may be the episode.
+        try:
+            clips = read_videos(show_dir).clips
+        except OSError as exc:
+            log.warning("release_dir_unlistable_kept", directory=subdir.name, error=str(exc))
+            continue
+        samples = frozenset(f for f in files if f in clips and is_sample_path(f.relative_to(show_dir)))
+        if any(f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and f not in samples for f in files):
             continue
         # Subtitles left behind by the episode move are content the show still needs (R-6).
         if any(f.suffix.lstrip(".").lower() in SUBTITLE_EXTENSIONS for f in files):
@@ -726,7 +734,7 @@ def _cleanup_empty_release_dirs(
             log.warning("release_dir_archive_retained", directory=subdir.name, files=[f.name for f in files])
             continue
         try:
-            keeping = _keeping(subdir, files, written)
+            keeping = _keeping(subdir, files, written, samples)
         except OSError as exc:
             log.warning("release_dir_unproven_kept", directory=subdir.name, error=str(exc))
             continue

@@ -85,6 +85,7 @@ class StepReasonCode(StrEnum):
     CLEAN_WOULD_STRIP_SAMPLE = "step.clean.would_strip_sample"  # path
     CLEAN_SAMPLE_STRIP_FAILED = "step.clean.sample_strip_failed"  # path, errorClass
     CLEAN_SAMPLE_DIR_KEPT = "step.clean.sample_dir_kept"  # path: holds a video above the clip size
+    CLEAN_SAMPLE_KEPT = "step.clean.sample_kept"  # path: named as a sample, it may be the film
     CLEAN_LEFT_OUT = "step.clean.left_out"  # name, count: the release's files that are no part of the medium
     CLEAN_WOULD_LEAVE_OUT = "step.clean.would_leave_out"  # name, count
     CLEAN_LEAVE_OUT_FAILED = "step.clean.leave_out_failed"  # path, errorClass: it stays
@@ -256,6 +257,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.CLEAN_EXTRACT_NO_VIDEO,
         StepReasonCode.CLEAN_SAMPLE_STRIP_FAILED,
         StepReasonCode.CLEAN_SAMPLE_DIR_KEPT,
+        StepReasonCode.CLEAN_SAMPLE_KEPT,
         StepReasonCode.CLEAN_LEAVE_OUT_FAILED,
         StepReasonCode.CLEAN_UNKNOWN_KEPT,
         StepReasonCode.CLEAN_MERGE_INCOMPLETE,

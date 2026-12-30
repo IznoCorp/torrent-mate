@@ -49,6 +49,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.core.artwork_naming import SEASON_ARTWORK_RE, own_artwork_kind, season_of_poster
+from personalscraper.core.clips import read_videos
 from personalscraper.core.dispatch_marks import KEPT_DIR
 from personalscraper.core.media_types import (
     TV_TRAILER_SUBFOLDER,
@@ -420,11 +421,9 @@ def _named_by_the_application(folder: Path, kind: str, patterns: NamingPatterns)
         stems = _stems_of(folder) | {
             fold_text(one) for title in titles | own for one in (title, sanitize_filename(title))
         }
-        # Alone in a folder of another name, a video named « …-trailer » may be the film itself, which never moves.
-        filmed = bool(_stems_of(folder))
-        trailers = [
-            one for one in film_trailers(folder) if filmed or fold_text(one.stem).removesuffix("-trailer") in stems
-        ]
+        # A video named « …-trailer » may be the film itself, which never moves: its folder says it.
+        clips = read_videos(folder, names=stems).clips
+        trailers = [one for one in film_trailers(folder) if one in clips]
         return [(one, FormerPart.TRAILER) for one in trailers] + [
             (one, part) for one in root if (part := _film_part(one.name, stems, patterns)) is not None
         ]

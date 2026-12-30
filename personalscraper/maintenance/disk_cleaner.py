@@ -24,7 +24,7 @@ from __future__ import annotations
 import re
 import stat
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -53,7 +53,7 @@ log = get_logger("library.disk_cleaner")
 # releases, not audiobook collections.
 # Note: core.media_types stores extensions WITHOUT leading dot (e.g. "mkv").
 # Callers must use ``path.suffix.lower().lstrip(".")`` when comparing.
-from personalscraper.core.media_types import SAMPLE_MAX_BYTES  # noqa: E402
+from personalscraper.core.clips import read_videos  # noqa: E402
 from personalscraper.core.media_types import VIDEO_EXTENSIONS as _VIDEO_EXTENSIONS  # noqa: E402
 from personalscraper.text_utils import JUNK_FILE_NAMES as _JUNK_FILES  # noqa: E402
 
@@ -364,7 +364,7 @@ def _is_effectively_empty(directory: Path, unread: list[Unread] | None = None) -
         return False
 
 
-def _has_main_video(directory: Path) -> bool:
+def _has_main_video(directory: Path, clips: frozenset[Path] | None = None) -> bool:
     """Return True unless the whole subtree of *directory* is read as residue.
 
     Every entry is read, at every depth: a file is residue when it is a junk file, its
@@ -380,11 +380,14 @@ def _has_main_video(directory: Path) -> bool:
 
     Args:
         directory: Absolute path to the release / show root to inspect.
+        clips: The clips of the medium's folder, when *directory* is one below it.
 
     Returns:
         False only when every entry of the subtree was read as residue.
     """
     try:
+        if clips is None:
+            clips = read_videos(directory, named=lambda below: not _looks_like_main_video(below)).clips
         entries = list(directory.iterdir())
     except OSError:
         return True
@@ -395,39 +398,30 @@ def _has_main_video(directory: Path) -> bool:
         except OSError:
             return True
         if stat.S_ISDIR(mode):
-            if _has_main_video(entry):
+            if _has_main_video(entry, clips):
                 return True
-        elif not _is_residue(entry):
+        elif not _is_residue(entry, clips):
             return True
     return False
 
 
-def _is_residue(path: Path) -> bool:
+def _is_residue(path: Path, clips: frozenset[Path]) -> bool:
     """Return True if *path* is what a lost medium leaves behind.
 
     Args:
-        path: A file's path. Only a video named as a trailer / sample / extra is read from the
-            disk, for its size.
+        path: A file's path.
+        clips: The clips of its medium's folder (:func:`~personalscraper.core.clips.read_videos`).
 
     Returns:
-        True for a junk file, a :data:`_RESIDUE_EXTENSIONS` file, or a video that is named as a
-        trailer / sample / extra AND weighs under
-        :data:`~personalscraper.core.media_types.SAMPLE_MAX_BYTES`. False for any other video,
-        and for one whose size cannot be read: an unknown is kept.
+        True for a junk file, a :data:`_RESIDUE_EXTENSIONS` file, or a video that is one of the folder's
+        clips: with no film left there, one named after the folder. False for any other video, which may
+        be the film, and for one whose size cannot be read: an unknown is kept.
     """
     extension = path.suffix.lower().lstrip(".")
-    if path.name in _JUNK_FILES or extension in _RESIDUE_EXTENSIONS:
-        return True
-    if extension not in _VIDEO_EXTENSIONS or _looks_like_main_video(path):
-        return False
-    try:
-        # Never followed, as the entry's type is read: a link's own size is a clip's.
-        return path.stat(follow_symlinks=False).st_size < SAMPLE_MAX_BYTES
-    except OSError:
-        return False
+    return path.name in _JUNK_FILES or extension in _RESIDUE_EXTENSIONS or path in clips
 
 
-def _looks_like_main_video(path: Path) -> bool:
+def _looks_like_main_video(path: PurePath) -> bool:
     """Return True if *path* is named as a video that is not a trailer / sample / extra.
 
     Args:
