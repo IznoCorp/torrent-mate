@@ -464,7 +464,8 @@ jobs:
         if: needs.changes.outputs.relied != github.run_attempt
         run: |
           export PATH="$HOME/.local/bin:$PATH"
-          gitleaks detect --source . --log-opts="${{ github.event.pull_request.base.sha || github.event.before }}..${{ github.event.pull_request.head.sha || github.sha }}" --verbose
+          # `-m`: a merge commit's own diff too, or a secret typed while settling a conflict is read by nobody.
+          gitleaks detect --source . --log-opts="-m ${{ github.event.pull_request.base.sha || github.event.before }}..${{ github.event.pull_request.head.sha || github.sha }}" --verbose
 
   licenses:
     name: licenses
