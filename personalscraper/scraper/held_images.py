@@ -7,7 +7,6 @@ image of the video beside a real one: the best counts.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Final
@@ -16,6 +15,7 @@ from personalscraper.core.artwork_naming import IMAGE_SUFFIXES, artwork_names, b
 from personalscraper.core.image_file import ImageState, image_state
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filename
 from personalscraper.core.path_forms import fold_text
+from personalscraper.core.whole_work import part_suffix
 from personalscraper.episode_names import episode_span
 from personalscraper.naming_patterns import SEASON_DIR_RE, season_number_from_dir
 from personalscraper.reports.reasons import MissingPart
@@ -34,8 +34,6 @@ __all__ = [
 ]
 
 _THUMB: Final = "-thumb"
-#: The part of an episode cut in several files, at the end of a file's name.
-_PART: Final = re.compile(r"[\s._-]+(?:part|pt|cd)\s?\d{1,2}$", re.IGNORECASE)
 #: Which image counts when several stand side by side.
 _BEST_FIRST: Final = (ImageState.REAL, ImageState.UNREAD, ImageState.STAND_IN, ImageState.BROKEN)
 
@@ -160,7 +158,7 @@ def without_part(stem: str) -> str:
     Returns:
         The rest: the name whole when it says no part.
     """
-    return _PART.sub("", stem)
+    return stem.removesuffix(part_suffix(stem) or "")
 
 
 def _episode_named(stem: str) -> str:

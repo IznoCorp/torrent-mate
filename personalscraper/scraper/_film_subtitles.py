@@ -21,10 +21,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.core.languages import LANGUAGE_ALIASES
+from personalscraper.core.letters import without_accents
 from personalscraper.core.media_types import SUBTITLE_EXTENSIONS
+from personalscraper.core.whole_work import parts_said
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import StepReason, StepReasonCode
-from personalscraper.scraper._root_videos import PART_RE, root_feature_videos
+from personalscraper.scraper._root_videos import root_feature_videos
 from personalscraper.scraper._subtitle_text import languages_said
 
 if TYPE_CHECKING:
@@ -346,8 +348,7 @@ def _fold(word: str) -> str:
     Returns:
         It.
     """
-    bare = unicodedata.normalize("NFKD", word)
-    return "".join(one for one in bare if not unicodedata.combining(one)).casefold()
+    return without_accents(word).casefold()
 
 
 def _words(text: str) -> list[str]:
@@ -448,18 +449,17 @@ def _after_title(words: list[str], film: _Film) -> list[str] | None:
     return next((words[len(title) :] for title in film.titles if folded[: len(title)] == title), None)
 
 
-def _cuts(words: Iterable[str]) -> frozenset[str]:
+def _cuts(words: Iterable[str]) -> frozenset[str | int]:
     """The words of a name that tell a cut or a part of the film from another.
 
     Args:
         words: The words.
 
     Returns:
-        Them, folded.
+        Its cuts, folded, and the numbers of its parts.
     """
     folded = [_fold(word) for word in words]
-    parts = {found.group().casefold() for found in PART_RE.finditer(" ".join(folded))}
-    return frozenset(word for word in folded if word in _CUTS) | parts
+    return frozenset(word for word in folded if word in _CUTS) | parts_said(" ".join(folded))
 
 
 def _is_release_of(rest: list[str], film: _Film) -> bool:

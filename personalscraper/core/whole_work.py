@@ -17,13 +17,13 @@ replaces nothing. Everything here is pure: the lengths are read by :mod:`persona
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
+from personalscraper.core.letters import without_accents
 from personalscraper.core.path_forms import fold_text
 
 __all__ = [
@@ -41,6 +41,7 @@ __all__ = [
     "is_named_part",
     "is_piece",
     "part_suffix",
+    "parts_said",
     "said_by",
     "same_parts",
 ]
@@ -158,8 +159,7 @@ def _plain(text: str) -> str:
     Returns:
         Them.
     """
-    bare = "".join(one for one in unicodedata.normalize("NFKD", fold_text(text)) if not unicodedata.combining(one))
-    return " ".join(re.findall(r"[^\W_]+", bare))
+    return " ".join(re.findall(r"[^\W_]+", without_accents(fold_text(text))))
 
 
 def after_year(stem: str, years: Iterable[int | None] = ()) -> str:
@@ -310,6 +310,27 @@ def doubt_of(
     if runtime:
         return Doubt.SHORTER if new < _SHORT_OF_RUNTIME * runtime else None
     return Doubt.HELD_UNREAD if held is None else None
+
+
+def parts_said(name: str) -> frozenset[int]:
+    """The parts of a work a name says, wherever it says them: « CD1 », « Part.II », « Partie 2 », « 1of2 ».
+
+    For a caller that must not take one part for the whole, nor for another part. A title may say one itself (« Dune
+    Part Two »): :func:`said_by` tells it from the file's.
+
+    Args:
+        name: The name, without its extension.
+
+    Returns:
+        Their numbers; none when it says none.
+    """
+    words = _plain(name)
+    discs = {int(found[1]) for found in _DISC_RE.finditer(words)}
+    parts = {
+        _NUMBERS[found[1] or found[3]] if (found[1] or found[3]) else int(found[4])
+        for found in _PART_RE.finditer(words)
+    }
+    return frozenset(discs | parts)
 
 
 def is_named_part(stem: str) -> bool:

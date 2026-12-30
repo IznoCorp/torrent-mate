@@ -342,6 +342,18 @@ def test_a_proven_merge_never_removes_a_part_file(mock_registry: MagicMock, test
     assert [row for row in journal.rows if row["op"] == "delete"] == []
 
 
+def test_a_proven_merge_keeps_a_part_told_by_a_word_or_a_roman_number(
+    mock_registry: MagicMock, test_config: Config
+) -> None:
+    """« Part II » is a part as « part2 » is. Before, it was read as another copy of the film, and removed."""
+    _, target, journal = _merged(
+        mock_registry, test_config, ("Origines.Part.II.mkv", b"PART2"), ("Origines.1080p.mkv", b"NEWER")
+    )
+
+    assert _root_payloads(target) == {b"PART2", b"NEWER"}
+    assert [row for row in journal.rows if row["op"] == "delete"] == []
+
+
 def test_a_proven_merge_of_both_parts_names_them_as_one_film(mock_registry: MagicMock, test_config: Config) -> None:
     """All its parts are there: Plex joins them."""
     parts = [(f"Origines-part{n}.mkv", f"PART{n}".encode()) for n in (1, 2)]

@@ -17,6 +17,7 @@ from personalscraper.core.whole_work import (
     doubt_of,
     is_piece,
     part_suffix,
+    parts_said,
     said_by,
     same_parts,
 )
@@ -169,3 +170,24 @@ def test_a_placed_part_is_told_from_a_title() -> None:
     assert same_parts(["Amadeus - cd1"]) is None
     assert same_parts(["Amadeus - cd1", "Amadeus"]) is None
     assert same_parts(["Amadeus - cd1", "Amadeus - cd3"]) is None
+
+
+@pytest.mark.parametrize(
+    ("name", "parts"),
+    [
+        ("Kill.Bill.CD1", {1}),
+        ("film_disc_2", {2}),
+        ("Origines-part1", {1}),
+        ("Film.pt.03.1080p", {3}),
+        # Before, the clearing of a film's root knew a digit after « part » alone: the older of these was removed.
+        ("Film.2019.Part.II", {2}),
+        ("Film.2019.Partie.2", {2}),  # french-ok: a release's own word
+        ("Film.2019.2of2", {2}),
+        ("Film.2019.MULTi.1080p", set()),
+        ("Participant.2019", set()),
+        ("Film.2019.DVD9", set()),
+    ],
+)
+def test_the_parts_a_name_says(name: str, parts: set[int]) -> None:
+    """One reading for the clearing of a film's root, its subtitles and what is filed."""
+    assert parts_said(name) == parts
