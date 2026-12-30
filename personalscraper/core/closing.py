@@ -26,7 +26,7 @@ def close_each(*closings: Callable[[], object]) -> None:
     for closing in closings:
         try:
             closing()
-        except BaseException as exc:  # noqa: BLE001 — a stop too: it leaves below, once the rest is closed
+        except BaseException as exc:  # a stop too: it leaves below, once the rest is closed
             if first is None:
                 first = exc
             else:
