@@ -120,6 +120,23 @@ def test_index_gives_the_scans_code_and_no_counts(test_config: Config, mode: str
     assert row.counts == []
 
 
+def test_a_stop_while_the_pushes_of_a_scan_are_sent_resets_its_id(test_config: Config) -> None:
+    """The next work of the process would else carry the id of a scan that is over."""
+    relay = MagicMock()
+    relay.close.side_effect = KeyboardInterrupt
+    try:
+        with (
+            patch("personalscraper.indexer.cli.library_index_command", return_value=0),
+            patch("personalscraper.app.notifications.wiring.attach_push_relay", return_value=relay),
+            pytest.raises(KeyboardInterrupt),
+        ):
+            index.run(test_config, MagicMock(), event_bus=EventBus(), row=_Row())
+
+        assert current_correlation_id.get() is None
+    finally:
+        current_correlation_id.set(None)
+
+
 def test_backfill_ids_gives_its_counts(test_config: Config, tmp_path: Path) -> None:
     """The pass's figures come back, and go on the row the caller passes."""
     test_config.indexer.db_path = tmp_path / "library.db"

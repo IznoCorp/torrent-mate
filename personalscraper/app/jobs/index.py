@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from personalscraper.app.jobs.base import JobResult
+from personalscraper.core.closing import close_each
 from personalscraper.core.event_bus import EventBus, current_correlation_id
 from personalscraper.core.run_history_port import INCOMPLETE_EXIT
 
@@ -86,6 +87,5 @@ def run(
             event_bus=event_bus,
         )
     finally:
-        push_relay.close()
-        current_correlation_id.reset(token)
+        close_each(push_relay.close, lambda: current_correlation_id.reset(token))
     return JobResult(code, incomplete=code == INCOMPLETE_EXIT)
