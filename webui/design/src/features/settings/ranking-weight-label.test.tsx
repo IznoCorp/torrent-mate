@@ -62,3 +62,18 @@ it("says the score of the trackers the application has, not of one taken out", a
   client.setQueryData(["/api/v1/trackers"], [{ name: "kept" }]);
   expect(said()).toEqual(["kept 12", "gone 3"]);
 });
+
+it("says the size gives no point, and lists no criterion of it an older file still holds", async () => {
+  await i18next.changeLanguage("fr");
+  const client = new QueryClient();
+  client.setQueryData(rankingFileKey, {
+    name: "ranking.json5", digest: "d",
+    values: { ranking: { criteria: [
+      { field: "codec", weight: 3, values: { x265: 10 } }, { field: "size", weight: 1, thresholds: [{ at: "1GB", score: 5 }] },
+    ] } },
+  });
+  const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(RankingScreen)));
+
+  expect([...html.matchAll(/data-field="([^"]*)"/g)].map(([, field]) => field)).toEqual(["codec"]);
+  expect(html).toContain('data-part="ranking/lightest-first"');
+});

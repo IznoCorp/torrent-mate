@@ -7,9 +7,10 @@ refuses every candidate the operator's ranking does not score STRICTLY above tha
 (:func:`above_held`), with a typed cause (``RefusalCause.NOT_BETTER``).
 
 THE COMPARISON IS THE OPERATOR'S RANKING, OVER THE FACTS THE COPY HAS. The held copy is scored like a
-release by the criteria of ``ranking.json5`` that read its resolution, its source and its size, each only
-when the library knows it. The candidate is scored by the same criteria alone: its seeders, its tracker, a
-freeleech bonus say how well it downloads, not how good the film is, and the held copy has none of them.
+release by the criteria of ``ranking.json5`` that read its resolution and its source, each only when the
+library knows it: a lighter or a heavier release of the same quality is no better one. The candidate is
+scored by the same criteria alone: its seeders, its tracker, a freeleech bonus say how well it downloads,
+not how good the film is, and the held copy has none of them.
 
 THE VERY RELEASE THE COPY WAS FILED FROM IS NO BETTER COPY (:attr:`HeldCopy.release`): under another hash on
 another tracker it brings the same files and a second seeding obligation, so it is refused whatever is known
@@ -47,7 +48,7 @@ __all__ = [
 ]
 
 #: The fields of a release a held copy can answer: what its files say of it.
-QUALITY_FIELDS: tuple[str, ...] = ("resolution", "source", "size")
+QUALITY_FIELDS: tuple[str, ...] = ("resolution", "source")
 
 
 def source_named(name: str) -> str | None:
@@ -86,7 +87,7 @@ def compared_fields(held: HeldCopy) -> tuple[str, ...]:
     Returns:
         The fields whose value the library knows.
     """
-    known = {"resolution": held.resolution, "source": held.source, "size": held.size_bytes}
+    known = {"resolution": held.resolution, "source": held.source}
     return tuple(name for name in QUALITY_FIELDS if known[name] is not None)
 
 
@@ -107,8 +108,6 @@ def above_held(
     ranked: list[tuple[TrackerResult, int]],
     held: HeldCopy,
     ranking: RankingConfig,
-    *,
-    media_kind: str | None,
 ) -> tuple[list[tuple[TrackerResult, int]], int]:
     """Keep the ranked releases the operator's ranking scores strictly above the held copy, never its own release.
 
@@ -116,7 +115,6 @@ def above_held(
         ranked: The ranked ``(release, score)`` pairs, best first.
         held: The copy in place.
         ranking: The operator's ranking.
-        media_kind: The want's kind, for the per-kind size thresholds.
 
     Returns:
         ``(kept, refused)``: the pairs kept, in their order and with their own scores, and how many were
@@ -144,14 +142,14 @@ def above_held(
         Returns:
             Its score.
         """
-        return rank([release], quality, media_kind=media_kind)[0][1]
+        return rank([release], quality)[0][1]
 
     floor = score(
         TrackerResult(
             provider="",
             tracker_id="",
             title="",
-            size=ByteSize(held.size_bytes or 0),
+            size=ByteSize(0),
             seeders=0,
             leechers=0,
             resolution=held.resolution,
@@ -168,7 +166,6 @@ def serving_trackers(
     ranking: RankingConfig,
     *,
     exclude_hashes: frozenset[str],
-    media_kind: str | None,
 ) -> frozenset[str]:
     """The trackers that hold a release a want could take, which no other spelling need be sent to.
 
@@ -182,7 +179,6 @@ def serving_trackers(
         ranking: The operator's ranking.
         exclude_hashes: What the want's grab tried already: lower-case hashes, and the tokens of the
             releases that have none (:func:`~personalscraper.acquire.domain.unhashable_token`).
-        media_kind: The want's kind, for the per-kind size thresholds.
 
     Returns:
         Their names.
@@ -192,7 +188,7 @@ def serving_trackers(
         for one in survivors
         if one.info_hash or unhashable_token(one.provider, one.tracker_id) not in exclude_hashes
     ]
-    takeable = rank(untried, ranking, exclude_hashes=exclude_hashes, media_kind=media_kind)
+    takeable = rank(untried, ranking, exclude_hashes=exclude_hashes)
     if held is not None:
-        takeable, _refused = above_held(takeable, held, ranking, media_kind=media_kind)
+        takeable, _refused = above_held(takeable, held, ranking)
     return frozenset(one.provider for one, _score in takeable)

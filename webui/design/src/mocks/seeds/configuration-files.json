@@ -92,25 +92,6 @@
             ]
           },
           {
-            "field": "size",
-            "weight": 1,
-            "prefer": "higher",
-            "thresholds": [
-              {
-                "at": 0,
-                "score": 0
-              },
-              {
-                "at": "1GB",
-                "score": 5
-              },
-              {
-                "at": "5GB",
-                "score": 10
-              }
-            ]
-          },
-          {
             "field": "provider",
             "weight": 1,
             "values": {
@@ -123,8 +104,7 @@
           "freeleech": 100,
           "silverleech": 50
         },
-        "min_seeders": 1,
-        "size_thresholds_by_type": null
+        "min_seeders": 1
       }
     },
     "digest": "228f036687022df939d24a685d4edbb5e822d570c3cae40a9b54bdb89a87c9f2",

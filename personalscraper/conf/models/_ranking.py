@@ -10,16 +10,14 @@ compatibility with existing runtime consumers of the tracker package.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Final, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from personalscraper.conf.models._refusals import refused_value
 from personalscraper.core.units import ByteSize
 
-#: Valid keys for ``size_thresholds_by_type`` — "season" is forward-provisioned
-#: for season-kind wanted items that will land with the whole-season feature.
-_VALID_SIZE_THRESHOLD_KINDS: frozenset[str] = frozenset({"movie", "season", "episode"})
+#: The criterion that gave points by the size, until 2026-12-30.
+SIZE_FIELD: Final = "size"
 
 
 class ThresholdEntry(BaseModel):
@@ -85,48 +83,27 @@ class RankingConfig(BaseModel):
     """Full ranking configuration consumed by the ranking engine.
 
     Attributes:
-        criteria: Ordered list of :class:`RankingCriterion` to evaluate.
+        criteria: Ordered list of :class:`RankingCriterion` to evaluate, never the size.
         bonuses: Bonus point configuration.
         min_seeders: Minimum seeders required for a result to be considered.
-        size_thresholds_by_type: Optional per-media-type size thresholds that
-            override the generic ``size`` criterion's ``thresholds`` when the
-            grab context knows the wanted item's kind.  Valid keys are
-            ``"movie"``, ``"episode"``, and ``"season"`` (forward-provisioned
-            for season-kind wanted items that will land with the whole-season
-            feature).  Empty lists are allowed (no override for that kind).
-            When ``None`` (default) or when a kind has no entry (or an empty
-            list), ``rank()`` falls back to the criterion's own ``thresholds``
-            — byte-identical to the current behavior.
     """
 
     criteria: list[RankingCriterion] = Field(default_factory=list)
     bonuses: RankingBonuses = Field(default_factory=RankingBonuses)
     min_seeders: int = Field(default=1, ge=0)
-    size_thresholds_by_type: dict[str, list[ThresholdEntry]] | None = None
 
-    @field_validator("size_thresholds_by_type")
+    @field_validator("criteria")
     @classmethod
-    def _validate_size_thresholds_by_type(
-        cls, v: dict[str, list[ThresholdEntry]] | None
-    ) -> dict[str, list[ThresholdEntry]] | None:
-        """Reject unknown keys in ``size_thresholds_by_type``.
+    def _without_the_size(cls, v: list[RankingCriterion]) -> list[RankingCriterion]:
+        """Leave out a criterion on the size, which an older file still holds.
+
+        The size gives no point: the lightest release of one quality goes first, whatever the ranking
+        (``docs/reference/rulings/lightest-same-quality-2026-12-30.md``).
 
         Args:
-            v: The raw value from config, or ``None``.
+            v: The criteria, as written.
 
         Returns:
-            The value unchanged if valid.
-
-        Raises:
-            ValueError: If any key is not one of ``{"movie", "season", "episode"}``.
+            The others, in their order.
         """
-        if v is None:
-            return v
-        unknown = set(v.keys()) - _VALID_SIZE_THRESHOLD_KINDS
-        if unknown:
-            raise refused_value(
-                "unknown_file_type",
-                f"Unknown key(s) in size_thresholds_by_type: {sorted(unknown)}. "
-                f"Valid keys are: {sorted(_VALID_SIZE_THRESHOLD_KINDS)}",
-            )
-        return v
+        return [criterion for criterion in v if criterion.field != SIZE_FIELD]

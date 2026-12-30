@@ -1089,53 +1089,23 @@ class TestPreviewRanking:
         assert by_tracker["draupnirr"] == ("under_floor", -1000)
         assert by_tracker["c411"] == (None, 0)
 
-    def test_a_size_criterion_by_its_contract_name_scores_the_size(self, v1_client: Callable[..., TestClient]) -> None:
-        """``sizeBytes`` on the wire is the engine's ``size``."""
+    @pytest.mark.parametrize("field", ["size", "sizeBytes"])
+    def test_the_size_gives_no_point(self, v1_client: Callable[..., TestClient], field: str) -> None:
+        """An older ``ranking.json5`` still holds the criterion, ``"1GB"`` for ``at``: previewed, it scores nothing."""
         ranking = _ranking(
-            criteria=[
-                {
-                    "field": "sizeBytes",
-                    "weight": 1,
-                    "thresholds": [{"at": 50_000_000_000, "score": 7}],
-                    "prefer": "higher",
-                }
-            ],
-            minSeeders=0,
-        )
-
-        rows = v1_client(rights=_CONFIGURE).post("/acquisition/ranking/preview", json=ranking).json()["ranked"]
-
-        scored = {row["title"]: row["score"] for row in rows}
-        assert scored["Demo.2025.TRUEFRENCH.2160p.REMUX.BluRay.x265 — draupnirr"] == 7  # 52 GB
-        assert scored["Sample.2024.VFF.1080p.WEB-DL.x264 — c411"] == 0  # 4 GB
-
-    def test_a_size_threshold_written_as_a_size_literal_scores_as_the_engine_reads_it(
-        self, v1_client: Callable[..., TestClient]
-    ) -> None:
-        """``ranking.json5`` allows ``"1GB"`` for ``at`` (the engine's ``ByteSize``): the preview takes it."""
-        ranking = _ranking(
-            criteria=[
-                {
-                    "field": "sizeBytes",
-                    "weight": 1,
-                    "thresholds": [{"at": 0, "score": 1}, {"at": "1GB", "score": 4}, {"at": "50GB", "score": 7}],
-                    "prefer": "higher",
-                }
-            ],
+            criteria=[{"field": field, "weight": 1, "thresholds": [{"at": "1GB", "score": 4}], "prefer": "higher"}],
             minSeeders=0,
         )
 
         response = v1_client(rights=_CONFIGURE).post("/acquisition/ranking/preview", json=ranking)
 
         assert response.status_code == 200
-        scored = {row["title"]: row["score"] for row in response.json()["ranked"]}
-        assert scored["Demo.2025.TRUEFRENCH.2160p.REMUX.BluRay.x265 — draupnirr"] == 7  # 52 GB
-        assert scored["Sample.2024.VFF.1080p.WEB-DL.x264 — c411"] == 4  # 4 GB
+        assert {row["score"] for row in response.json()["ranked"] if not row["freeleech"]} == {0}
 
     def test_a_size_threshold_that_is_no_size_is_request_invalid(self, v1_client: Callable[..., TestClient]) -> None:
         """A string that does not read as a size is the caller's error: 400, not a 500."""
         ranking = _ranking(
-            criteria=[{"field": "sizeBytes", "weight": 1, "thresholds": [{"at": "a lot", "score": 1}]}], minSeeders=0
+            criteria=[{"field": "seeders", "weight": 1, "thresholds": [{"at": "a lot", "score": 1}]}], minSeeders=0
         )
 
         response = v1_client(rights=_CONFIGURE).post("/acquisition/ranking/preview", json=ranking)

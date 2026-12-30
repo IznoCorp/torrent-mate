@@ -637,7 +637,6 @@
         "language": "Langue",
         "source": "Source",
         "seeders": "Seeders",
-        "size": "Taille",
         "provider": "Tracker",
         "tracker_ratio_state": "État du ratio du tracker"
       },
@@ -648,6 +647,7 @@
       "conflictReload": "Relire le classement",
       "weightRefused": "Ce poids est vide ou illisible : tapez un nombre. Rien ne s'enregistre tant qu'il n'est pas lisible.",
       "previewTitle": "Aperçu en direct",
+      "lightestFirst": "La taille ne donne aucun point : à image, langue et son égaux, la release la plus légère est prise. Un son 5.1 ou 7.1 passe devant une version stéréo plus légère, et une release freeleech garde son bonus.",
       "previewLead": "Les releases types, classées comme les poids affichés les classeraient — avant tout enregistrement.",
       "previewScore": "{{score}} points",
       "previewExcluded": "Écartée",
@@ -990,7 +990,7 @@
       "allCovered_other": "candidats — tous couverts par la saison {{season}}",
       "seasonHeading": "Saison {{season}}",
       "coveredBySeason": "Couvert par la saison {{season}}",
-      "qhint": "Retenue : en français, sauf si le profil accepte une autre langue ; MULTi préférée, puis la meilleure résolution admise par le profil et le plus de sources à qualité égale.",
+      "qhint": "Retenue : en français, sauf si le profil accepte une autre langue ; MULTi préférée, puis la meilleure résolution admise par le profil et, à qualité égale, la plus légère.",
       "pickCurrent": "Reprendre celle-ci",
       "pickAlternative": "Prendre celle-ci à la place",
       "sourcesUnit": "sources",
@@ -1011,7 +1011,7 @@
       "yearUnsaid": "le nom ne dit pas l'année",
       "yearUnsaidAll": "Aucune n'est prise automatiquement : un autre film ou une autre série porte ce titre, et aucun de ces noms ne dit l'année. C'est à vous de choisir.",
       "pickThis": "Prendre celle-ci",
-      "undersizedAll": "Aucune n'est prise automatiquement : chacune est trop légère pour la durée du film à la qualité annoncée, ce peut être un faux. C'est à vous de choisir."
+      "undersizedAll": "Aucune n'est prise automatiquement : chacune est trop légère pour sa durée à la qualité annoncée, ce peut être un faux. C'est à vous de choisir."
     },
     "error": {
       "message": "Cet écran a échoué à s'afficher. Détail dans la console."
@@ -2404,8 +2404,8 @@
           "not_the_episode_other": "{{count}} d'un autre épisode"
         },
         "undersized": {
-          "kept_one": "{{count}} trouvée, trop légère pour la durée du film à la qualité annoncée : à vous de juger",
-          "kept_other": "{{count}} trouvées, trop légères pour la durée du film à la qualité annoncée : à vous de juger"
+          "kept_one": "{{count}} trouvée, trop légère pour sa durée à la qualité annoncée : à vous de juger",
+          "kept_other": "{{count}} trouvées, trop légères pour leur durée à la qualité annoncée : à vous de juger"
         }
       },
       "setAsideByLastSearch": "Laissées de côté par la dernière recherche : {{causes}}.",
@@ -4123,7 +4123,7 @@
       "verifiedEpisode": "épisode vérifié dans Plex",
       "verifiedSeason": "épisodes vérifiés dans Plex",
       "yearUnsaid": "année non dite",
-      "undersized": "trop légère pour ce film"
+      "undersized": "trop légère pour sa durée"
     },
     "filing": {
       "share": "{{percent}} %",

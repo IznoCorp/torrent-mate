@@ -637,7 +637,6 @@
         "language": "Language",
         "source": "Source",
         "seeders": "Seeders",
-        "size": "Size",
         "provider": "Tracker",
         "tracker_ratio_state": "Tracker ratio state"
       },
@@ -648,6 +647,7 @@
       "conflictReload": "Reload the ranking",
       "weightRefused": "This weight is empty or cannot be read: type a number. Nothing is saved until it can be read.",
       "previewTitle": "Live preview",
+      "lightestFirst": "Size gives no points: for the same picture, language and sound, the lightest release is taken. 5.1 or 7.1 sound goes before a lighter stereo version, and a freeleech release keeps its bonus.",
       "previewLead": "Sample releases, ranked the way the weights shown would rank them — before anything is saved.",
       "previewScore": "{{score}} points",
       "previewExcluded": "Excluded",
@@ -990,7 +990,7 @@
       "allCovered_other": "candidates — all covered by season {{season}}",
       "seasonHeading": "Season {{season}}",
       "coveredBySeason": "Covered by season {{season}}",
-      "qhint": "Chosen: in French, unless the profile accepts another language; MULTi preferred, then the best resolution the profile allows and the most sources at equal quality.",
+      "qhint": "Chosen: in French, unless the profile accepts another language; MULTi preferred, then the best resolution the profile allows and, at equal quality, the lightest.",
       "pickCurrent": "Take this one again",
       "pickAlternative": "Take this one instead",
       "sourcesUnit": "sources",
@@ -1011,7 +1011,7 @@
       "yearUnsaid": "the name does not state the year",
       "yearUnsaidAll": "None is taken automatically: another film or show has this title, and none of these names states the year. The choice is yours.",
       "pickThis": "Take this one",
-      "undersizedAll": "None is taken automatically: each is too light for the film's length at the quality stated, and may be a fake. The choice is yours."
+      "undersizedAll": "None is taken automatically: each is too light for its length at the quality stated, and may be a fake. The choice is yours."
     },
     "error": {
       "message": "This screen failed to render. Details in the console."
@@ -2404,8 +2404,8 @@
           "not_the_episode_other": "{{count}} of another episode"
         },
         "undersized": {
-          "kept_one": "{{count}} found, too light for the film's length at the quality stated: yours to judge",
-          "kept_other": "{{count}} found, too light for the film's length at the quality stated: yours to judge"
+          "kept_one": "{{count}} found, too light for its length at the quality stated: yours to judge",
+          "kept_other": "{{count}} found, too light for their length at the quality stated: yours to judge"
         }
       },
       "setAsideByLastSearch": "Left aside by the last search: {{causes}}.",
@@ -4123,7 +4123,7 @@
       "verifiedEpisode": "episode verified in Plex",
       "verifiedSeason": "episodes verified in Plex",
       "yearUnsaid": "year not stated",
-      "undersized": "too light for this film"
+      "undersized": "too light for its length"
     },
     "filing": {
       "share": "{{percent}}%",

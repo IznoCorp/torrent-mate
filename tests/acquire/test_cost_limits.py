@@ -160,6 +160,7 @@ def test_what_is_asked_picks_the_ceiling(kind: WantedKind, ceiling: float) -> No
         ("S01E01-E12", 3),
         ("S01E05-06", 3),
         ("S01E05E09", 3),
+        ("S01.E05E06", 6),
         ("S01E05-1080p", 3),
     ],
 )

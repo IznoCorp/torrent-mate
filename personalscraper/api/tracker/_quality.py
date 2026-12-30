@@ -59,11 +59,34 @@ _FALLBACKS: dict[str, re.Pattern[str]] = {"resolution": _ULTRA_HD, "audio": _ATM
 #: Where a release's name stops being the medium's title: a year, a season or a resolution.
 _FIRST_MARKER = re.compile(r"(?<=[\W_])(?:19\d\d|20\d\d|S\d{1,2}(?:E\d{1,3})*|\d{3,4}p)(?=[\W_]|$)", re.IGNORECASE)
 
+#: The channels a name states: a layout (``5.1``, ``DDP5.1``, ``AAC 2 0``) or a count (``6CH``). Only the layouts
+#: that exist: ``DV.8.1`` is a profile of Dolby Vision, ``v2.0`` a version.
+_LAYOUT = re.compile(r"(?<![\dv])(1[. ]0|[2-5][. ][01]|[67][. ]1)(?!\d)", re.IGNORECASE)
+_CHANNEL_COUNT = re.compile(r"(?<!\d)([1-9])ch\b", re.IGNORECASE)
+_CHANNEL_WORDS = {"stereo": 2, "mono": 1}
+_CHANNEL_WORD = re.compile(r"\b(stereo|mono)\b", re.IGNORECASE)
+
 
 def after_title(title: str) -> str:
     """Return a release's name from where the medium's title stops, the whole of it when unmarked."""
     first = _FIRST_MARKER.search(title)
     return title[first.start() :] if first else title
+
+
+def channels_stated(title: str) -> int | None:
+    """Read how many audio channels a release's name states.
+
+    Args:
+        title: The release's name.
+
+    Returns:
+        The channels of its largest track (6 for ``5.1``, 2 for ``2.0``); ``None`` when it states none.
+    """
+    tags = after_title(title)
+    counts = [int(layout[0]) + int(layout[-1]) for layout in _LAYOUT.findall(tags)]
+    counts += [int(count) for count in _CHANNEL_COUNT.findall(tags)]
+    counts += [_CHANNEL_WORDS[word.lower()] for word in _CHANNEL_WORD.findall(tags)]
+    return max(counts, default=None)
 
 
 def parse_title_quality(title: str) -> dict[str, str | None]:

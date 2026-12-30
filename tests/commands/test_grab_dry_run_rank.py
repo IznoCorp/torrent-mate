@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import time
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -83,6 +84,7 @@ _CANDIDATE_A = TrackerResult(
     seeders=5,
     leechers=0,
     resolution="1080p",
+    source="WEB-DL",
     info_hash="a1a1a1",
     download_url="https://c411.test/t/a",
 )
@@ -98,6 +100,7 @@ _CANDIDATE_B = TrackerResult(
     seeders=800,
     leechers=0,
     resolution="1080p",
+    source="BluRay",
     info_hash="b2b2b2",
     download_url="https://c411.test/t/b",
 )
@@ -848,4 +851,40 @@ def test_grab_dry_run_says_what_became_of_a_release_taken_before(
     assert said in " ".join(result.output.split()), result.output
     assert "seeders threshold" not in result.output, result.output
 
+    test_store.close()
+
+
+@pytest.mark.parametrize(
+    ("minutes", "said"), [(45, "too light for its length"), (None, "the catalogue did not answer"), (3, "Top:")]
+)
+def test_grab_dry_run_judges_an_episode_by_its_length(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, minutes: int | None, said: str
+) -> None:
+    """The preview takes no episode the grab would leave to a person, and says why."""
+    ref = MediaRef(tvdb_id=5)
+    _seed_followed_episode(tmp_path, media_ref=ref, title="Quiet Quay", season=1, episode=5)
+    sample = replace(
+        _CANDIDATE_A, title="Quiet.Quay.S01E05.MULTi.1080p.WEB.H264-GRP", size=ByteSize(60_000_000), seeders=50
+    )
+    registry = MagicMock(ranking=_SEEDER_RANKING)
+    registry.search_candidates.return_value = SearchOutcome(results=[sample], trackers_queried=1, trackers_errored=0)
+    test_store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    from personalscraper.acquire.context import AcquireContext
+    from personalscraper.acquire.show_length import SeasonLength
+
+    read = MagicMock(return_value=None if minutes is None else SeasonLength(episodes={5: minutes}))
+    context = _make_mock_app_context(
+        acquire=AcquireContext(tracker_registry=registry, store=test_store, grab=None, show_length=read)
+    )
+
+    @contextmanager
+    def _fake_boundary(config, settings, *, build_torrent_client=False, trial=False):
+        yield context
+
+    monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
+
+    result = runner.invoke(app, ["grab", "--dry-run"])
+
+    assert said in result.output
+    read.assert_called_once_with(ref, 1)
     test_store.close()

@@ -120,7 +120,7 @@ Each repair prints what it would change and writes only with `--apply`.
 | `library-remove-phantom-rows` | The index rows that hold no file beside a row of the same provider id that holds some. |
 | `library-idless` | Lists the media with no provider id; with `--apply` repairs the rows from their NFO. |
 | `library-duplicates-by-id` | Reports the provider ids held by two or more rows, or by one row over two folders (read-only). |
-| `library-keep-best-copy` | Prints, and with `--apply` deletes, the lesser copy of each medium duplicated across rows. Refused while a run holds the pipeline lock or a seed obligation cannot be read. |
+| `library-keep-best-copy` | Prints, and with `--apply` deletes, the lesser copy of each medium duplicated across rows; it keeps all of them when a lesser one, or one of its episodes, is heavier than the best. Refused while a run holds the pipeline lock or a seed obligation cannot be read. |
 
 ## Library: the files and the metadata
 
