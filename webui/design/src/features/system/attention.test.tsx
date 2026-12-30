@@ -54,7 +54,9 @@ describe("the first block of Système", () => {
     expect(html.match(/<li/g)).toHaveLength(7);
     expect(html).toContain(i18next.t("screens.system.attention"));
     expect(html.match(/data-page="maint"/g)).toHaveLength(2);
-    for (const section of ["services", "disks", "index", "dependencies"]) expect(html).toContain(`data-system-section="${section}"`);
+    // THE TITLES NO ID NAMES are listed by the library, never by the figure that counts them.
+    expect(html).toContain('data-page="lib"');
+    for (const section of ["services", "disks", "dependencies"]) expect(html).toContain(`data-system-section="${section}"`);
   });
 
   it("counts what a crash left once it is counted, and nothing while the count runs", () => {
@@ -106,7 +108,7 @@ describe("the first block of Système", () => {
   ] as const)("counts the index's %s, state %s, as it asks for somebody", (id, state, figure, count) => {
     const html = drawn({ ...FINE, "/api/v1/maintenance/index-health": [{ id, state, count: figure, parts: null, at: null, mode: null }] });
     expect(systemBadge()).toBe(count);
-    expect(html.includes('data-system-section="index"')).toBe(count === 1);
+    expect(html.includes(id === "unidentified" ? 'data-page="lib"' : 'data-system-section="index"')).toBe(count === 1);
   });
 
   it("counts nothing for a component whose state is not known yet", () => {

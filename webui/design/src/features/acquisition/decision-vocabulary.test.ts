@@ -42,7 +42,7 @@ describe("a settled decision's state and how its choice was reached", () => {
     expect(decisionState("dismissed")).toEqual(["neutral", "Laissée telle quelle"]); // french-ok: the engine's own output, asserted
     expect(decisionState("superseded")).toEqual(["info", "Remplacée depuis"]); // french-ok: the engine's own output, asserted
     expect(decisionStateDetail("resolved")).toBe(
-      "Un candidat a été choisi, et un re-scrapage ciblé a été lancé.", // french-ok: the engine's own output, asserted
+      "Un candidat a été choisi, et l'identification de ce dossier a été relancée.", // french-ok: the engine's own output, asserted
     );
   });
 

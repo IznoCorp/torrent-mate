@@ -190,7 +190,7 @@ export function whatItDid(run: RunSummary,
 }
 
 /**
- * What one passage was: a medium's title, a command, or what started it.
+ * What one passage was: a medium's title, a command and its medium, or what started it.
  *
  * @param run The run.
  * @param say The translator.
@@ -198,6 +198,10 @@ export function whatItDid(run: RunSummary,
  */
 export function whatRan(run: Pick<RunSummary, "subject" | "kind" | "command" | "trigger"> & Partial<Pick<RunSummary, "season">>,
                         say: (key: string, options?: Record<string, string>) => string): string {
+  // A COMMAND ABOUT ONE MEDIUM says both: the title alone read as that medium's passage through the pipeline.
+  if (run.subject && run.kind === MAINTENANCE && run.command) {
+    return `${commandName(run.command)} · ${run.subject}`;
+  }
   if (run.subject) {
     // THE SEASON BESIDE THE TITLE: each season of a show is its own tunnel, and its own line.
     const season = run.season === null || run.season === undefined

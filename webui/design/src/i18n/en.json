@@ -128,7 +128,7 @@
       "cross_seed": "Cross-seed",
       "accepts_uploads": "Accepts uploads",
       "verify_seed_pure": "Check that a share stays intact",
-      "cutoff_days": "Age beyond which we stop insisting",
+      "cutoff_days": "Time before a season not found is searched episode by episode",
       "budget_seconds": "Time allowed for a search",
       "language": "Metadata language",
       "languages": "Accepted languages",
@@ -557,7 +557,7 @@
       "tiers_empty": "This setting was not saved: it needs at least one search tier.",
       "tier_not_positive": "This setting was not saved: a search tier lasts zero or less.",
       "tiers_not_increasing": "This setting was not saved: each search tier must reach further than the one before.",
-      "cutoff_before_last_tier": "This setting was not saved: searches cannot stop before the last tier ends."
+      "cutoff_before_last_tier": "This setting was not saved: this time cannot end before the last tier does."
     },
     "structure": {
       "keys": {
@@ -1103,7 +1103,7 @@
       "information": "Information",
       "metadataRefreshed": "Metadata refreshed",
       "metadataRefreshedValue": "Aug 10, 04:12",
-      "rescrape": "Rescrape the metadata",
+      "rescrape": "Refresh the metadata",
       "delete": "Delete from the library",
       "added": "Added",
       "followed": "Followed",
@@ -1288,7 +1288,7 @@
       "back": "Back",
       "identifyFolder": "identify a folder",
       "identifyTitle": "Identify “{{titre}}”",
-      "identifyBody": "You are NOT creating a follow: you are telling the pipeline which title this folder is. It will resume its scrape — renaming, metadata, posters — then shelve it in the library.",
+      "identifyBody": "You are NOT creating a follow: you are telling the pipeline which title this folder is. It will take it up again — renaming, metadata, posters — then shelve it in the library.",
       "searchPlaceholder": "Movie or series title",
       "searchAria": "Search for a title to add",
       "search": "Search",
@@ -1414,9 +1414,9 @@
         "superseded": "Superseded since"
       },
       "decisionStateDetail": {
-        "resolved": "A candidate was chosen, and a targeted rescrape was launched.",
-        "dismissed": "The folder was left as is: the automatic result is kept, nothing was rescraped.",
-        "superseded": "A more recent version of the folder has been rescraped since. This decision no longer means anything."
+        "resolved": "A candidate was chosen, and this folder's identification was run again.",
+        "dismissed": "The folder was left as is: the automatic result is kept, nothing was identified again.",
+        "superseded": "A more recent version of the folder has been identified since. This decision no longer means anything."
       },
       "via": {
         "auto_match": "recognised automatically",
@@ -1501,7 +1501,7 @@
       "lockFree": "free",
       "lockHeld": "held — {{age}}",
       "lockStale": "stale lock",
-      "lockStaleLine": "The process that took it is no longer running; the supervisor notices at its next pass.",
+      "lockStaleLine": "The process that took it is no longer running; the engine notices at its next pass.",
       "pauseSentinel": "Pause",
       "tmpOrphans": "Temporary entries",
       "orphansCounting": "being counted",
@@ -1754,7 +1754,7 @@
       "watchSeeRun": "See this pass →",
       "lockHolder": {
         "pipeline": "held by a pipeline pass",
-        "rescrape": "held by a re-identification",
+        "rescrape": "held by a sheet's refresh",
         "maintenance": "held by maintenance",
         "decision": "held by an identification resume",
         "unknown": "held by an unknown process"
@@ -1787,7 +1787,7 @@
         "scrape-resolve": "Identification resume",
         "library-search": "Library search",
         "library-show": "A title’s sheet",
-        "library-rescrape-item": "Re-identification of a title",
+        "library-rescrape-item": "Metadata refresh",
         "library-refresh-path": "Folder re-read",
         "acquisition-rescrape": "Re-identification",
         "acquisition-requeue": "Requeue",
@@ -1803,7 +1803,9 @@
         ".ingest_tmp_": "left by an interrupted arrival",
         "_tmp_dispatch_": "left by an interrupted filing"
       },
-      "runsSubject": "the pipeline runs"
+      "runsSubject": "the pipeline runs",
+      "indexNamedMore_one": "{{titles}} and {{figure}} other",
+      "indexNamedMore_other": "{{titles}} and {{figure}} others"
     },
     "run": {
       "back": "Back",
@@ -3290,7 +3292,7 @@
         "several": "{{name}}, {{count}} times",
         "kinds": {
           "pipeline": "A pipeline run",
-          "rescrape": "A new identification",
+          "rescrape": "A sheet's refresh",
           "acquisition": "An acquisition search",
           "tunnel": "The filing of a medium",
           "maintenance": "A maintenance command",
@@ -4627,7 +4629,7 @@
         "behindCommand": "Waiting: the command “{{command}}” is writing right now. It will start afterwards.",
         "holder": {
           "pipeline": "a pipeline run",
-          "rescrape": "a new identification",
+          "rescrape": "a sheet's refresh",
           "maintenance": "another maintenance command",
           "decision": "a resumed identification",
           "unknown": "another operation"
@@ -4725,7 +4727,7 @@
       "requeue": "Requeue",
       "abandon": "Abandon",
       "queuedAct": "{{state}} — {{line}}.",
-      "rescrape": "Rescrape this pass",
+      "rescrape": "Identify it again",
       "absorbedBy": "This episode is covered by the retrieval of season {{season}}.",
       "absorbedEnded": "Season {{season}} has arrived in the library.",
       "seeSeasonCard": "See the season card",
@@ -4766,7 +4768,8 @@
       "seeSheet": "See the sheet",
       "replace": "Replace…",
       "replacementAsked": "Replacement asked",
-      "chooseProfile": "Choose its quality profile"
+      "chooseProfile": "Choose its quality profile",
+      "unownedShow": "Following it searches for all its seasons already out and the episodes to come."
     },
     "follow": {
       "film": "Movie",
@@ -4775,7 +4778,7 @@
       "resolve": "Resolve →",
       "offerFollow": "Follow",
       "takeNow": "Grab now",
-      "complete": "Complete → Acquisitions",
+      "complete": "Search for what is missing",
       "searchNow": "Search now",
       "seeSheet": "See the sheet",
       "seeJourney": "See the journey",
@@ -4784,7 +4787,7 @@
       "catalogueAiredUnknown": "Known catalogue: {{catalogue}}. How many episodes have aired is not known.",
       "otherRelease": "Search for another release",
       "qualityProfile": "Quality profile",
-      "rescrape": "Rescrape the metadata",
+      "rescrape": "Refresh the metadata",
       "stopSearchingFilm": "Stop searching",
       "pauseSeries": "Pause",
       "resumeSearchingFilm": "Resume searching",
@@ -4991,7 +4994,7 @@
       "searchNone": "“{{title}}”: no tracker was asked.",
       "completionNotOffered": "“{{title}}”: this series' search is not started from your account, nothing is searched.",
       "tmdbConnected": "TMDB account connected — the reserve is filling up, your ratings are being read.",
-      "identified": "“{{target}}” identified as {{medium}} — scraping resumes, no follow created.",
+      "identified": "“{{target}}” is identified as {{medium}}: its filing in the library resumes.",
       "identifyRefused": "“{{target}}” could not be identified: the server refused, nothing changed.",
       "continuedNotIdentified": "“{{target}}” resumes without identification: no decision was waiting on this folder, “{{title}}” was not applied.",
       "decisionsUnread": "“{{target}}” resumes without identification: the waiting decisions could not be read, “{{title}}” was not applied.",
@@ -5126,18 +5129,18 @@
       "seasonHeld": "Season {{season}} of “{{title}}” requested — waiting for the network, it will go out when it is back.",
       "seasonRefused": "Season {{season}} of “{{title}}”: the request did not go through.",
       "rescrapeAsked": "Metadata for “{{title}}” requested again from the providers.",
-      "rescrapeQueued": "Rescrape of “{{title}}” queued: it starts as soon as the pipeline is available.",
-      "rescrapeHeld": "Rescrape of “{{title}}” requested — waiting for the network, it will go out when it is back.",
-      "rescrapeRefused": "The rescrape of “{{title}}” did not go through.",
-      "rescrapeTaken": "Rescrape of “{{title}}” taken: the request is leaving.",
-      "rescrapeRefreshed": "Rescrape of “{{title}}” done: its metadata is refreshed.",
-      "rescrapeUnchanged": "Rescrape of “{{title}}” done: nothing was changed, the medium was left as it is.",
-      "rescrapeUnchangedFor": "Rescrape of “{{title}}” done, nothing was changed: {{reason}}.",
-      "rescrapeGone": "“{{title}}” is no longer in the library: it was deleted before its rescrape, there was nothing left to rescrape.",
-      "rescrapeFailed": "The rescrape of “{{title}}” failed. Its run is in System's history.",
-      "rescrapeFailedFor": "The rescrape of “{{title}}” failed: {{reason}}.",
-      "rescrapeFailedSaid": "The rescrape of “{{title}}” failed. {{reason}}",
-      "rescrapeUnidentified": "“{{title}}” has no provider identity: there is nothing to rescrape until it is identified.",
+      "rescrapeQueued": "Refresh of “{{title}}” queued: it starts as soon as the pipeline is available.",
+      "rescrapeHeld": "Refresh of “{{title}}” requested — waiting for the network, it will go out when it is back.",
+      "rescrapeRefused": "The refresh of “{{title}}” did not go through.",
+      "rescrapeTaken": "Refresh of “{{title}}” taken: the request is leaving.",
+      "rescrapeRefreshed": "Refresh of “{{title}}” done: its metadata is up to date.",
+      "rescrapeUnchanged": "Refresh of “{{title}}” done: nothing was changed, the medium was left as it is.",
+      "rescrapeUnchangedFor": "Refresh of “{{title}}” done, nothing was changed: {{reason}}.",
+      "rescrapeGone": "“{{title}}” is no longer in the library: it was deleted in the meantime, there was nothing left to refresh.",
+      "rescrapeFailed": "The refresh of “{{title}}” failed. Its run is in System's history.",
+      "rescrapeFailedFor": "The refresh of “{{title}}” failed: {{reason}}.",
+      "rescrapeFailedSaid": "The refresh of “{{title}}” failed. {{reason}}",
+      "rescrapeUnidentified": "“{{title}}” has no provider identity: there is nothing to refresh until it is identified.",
       "seasonForbidden": "Season {{season}} of “{{title}}”: your role does not give you the right to download it.",
       "seasonUnknown": "Season {{season}} of “{{title}}”: the episode list of this show is not known yet."
     },
@@ -5158,10 +5161,10 @@
       "plexPassed": "Plex check finished: Plex recognised “{{title}}”.",
       "stoppedThere": "“{{title}}” stopped at the step “{{step}}”. {{why}}",
       "wentThrough": "“{{title}}” went through to the end: filed, and recognised by Plex.",
-      "rescrapeAsked": "Pass rescraped — the pipeline resumes from the scrape.",
-      "rescrapeQueued": "Rescrape requested: it starts as soon as the pipeline is available.",
-      "rescrapeHeld": "Rescrape requested — waiting for the network.",
-      "rescrapeRefused": "The rescrape did not go through."
+      "rescrapeAsked": "Identified again — the pipeline resumes from that step.",
+      "rescrapeQueued": "New identification requested: it starts as soon as the pipeline is available.",
+      "rescrapeHeld": "New identification requested — waiting for the network.",
+      "rescrapeRefused": "The new identification did not go through."
     },
     "audio": {
       "keepAsked": "Kept as it is: the journey goes on to the library.",
@@ -5623,7 +5626,7 @@
       "library": {
         "read": "view the library",
         "delete": "delete from the library",
-        "rescrape": "rescrape a title"
+        "rescrape": "refresh a title's metadata"
       },
       "acquisition": {
         "request": "request a title",
@@ -5803,7 +5806,7 @@
     "media": {
       "not_found": "This title is unknown: the library no longer holds it, or its provider does not know it.",
       "ambiguous": "This medium is present several times in the library under one identifier: nothing is deleted.",
-      "outside_sandbox": "Rescrape refused: this title is outside this environment's folders."
+      "outside_sandbox": "Refresh refused: this title is outside this environment's folders."
     },
     "provider": {
       "unavailable": "The metadata provider is not answering: try again in a moment.",
@@ -5875,7 +5878,7 @@
     },
     "journey": {
       "ended": "This journey has ended: nothing can move it again.",
-      "filed": "This title is already filed in the library: it is not scraped again here.",
+      "filed": "This title is already filed in the library: it is not identified again here.",
       "not_at_plex": "This journey no longer waits on an answer about its Plex match.",
       "not_closed": "This journey is not closed: there is nothing to mark as seen.",
       "running": "This journey is running: it can be abandoned once it stops.",
@@ -5891,7 +5894,7 @@
       "not_found": "This decision no longer exists.",
       "not_pending": "This decision has already been settled.",
       "not_settled": "This decision cannot be taken back: no choice of yours settled it.",
-      "started": "Too late to take it back: the scrape has started. Use Correct instead.",
+      "started": "Too late to take it back: the identification has started. Use Correct instead.",
       "filing": "This medium is being filed: nothing was changed. Correct it from its sheet once it is in the library.",
       "folder_taken": "The correction was not made: another decision already holds this medium's library folder.",
       "medium_gone": "Nothing was done: this decision's medium is no longer in the sorting area nor carried by a tunnel."
@@ -5952,21 +5955,6 @@
     }
   },
   "push": {
-    "jobs": {
-      "index-full": "Index the library · full analysis",
-      "index-enrich": "Index the library · enrichment",
-      "backfill-ids": "Id completion",
-      "suggestions-refresh": "Suggestions refresh",
-      "follow-detect": "Follow detection",
-      "search": "Release search",
-      "grab": "Release grab",
-      "health-check": "Health check",
-      "seed-sweep": "Seed obligations follow-up",
-      "seed-purge": "Preprod torrent purge",
-      "library-catalogue-refresh": "Refresh the aired catalogue",
-      "cross-seed-sweep": "Cross-seed catch-up",
-      "owed-retry": "Catching up what the media miss"
-    },
     "generic": {
       "title": "TorrentMate",
       "body": "Something new is waiting for you in the app."
@@ -6067,7 +6055,23 @@
         "body": "{{title}} is available.",
         "follows_ended": {
           "title": "Follows completed",
-          "body": "Complete in your library, removed from your follows: {{count}}."
+          "body": "Complete in your library, removed from your follows: {{titles}}."
+        },
+        "episode": {
+          "title": "Filed in the library",
+          "body": "{{title}} — {{episode}} is available."
+        },
+        "episodes": {
+          "title": "Filed in the library",
+          "body": "{{title}} — {{first}} to {{last}} are available."
+        },
+        "episode_count": {
+          "title": "Filed in the library",
+          "body": "{{title}} — {{count}} episodes are available."
+        },
+        "follows_ended_more": {
+          "title": "Follows completed",
+          "body": "Complete in your library, removed from your follows: {{titles}} and {{others}} others."
         }
       },
       "to_handle": {
@@ -6122,7 +6126,7 @@
     "system": {
       "run_failed": {
         "title": "Pipeline step failed",
-        "body": "The {{step}} step failed. See System.",
+        "body": "The “{{step}}” step failed. See System.",
         "job": {
           "title": "Scheduled job failed",
           "body": "The job “{{job}}” failed. See System."
@@ -6173,8 +6177,8 @@
         }
       },
       "supervisor_down": {
-        "title": "Supervisor stopped",
-        "body": "The supervisor is stopped, or refuses to start because its library or its acquisition database is refused. See System."
+        "title": "Engine stopped",
+        "body": "The engine is stopped, or refuses to start because its library or its acquisition database is refused. See System."
       }
     },
     "account": {
@@ -6246,8 +6250,8 @@
           "description": "A provider or a service is no longer answering, or the log shows a problem."
         },
         "supervisor_down": {
-          "label": "Supervisor stopped",
-          "description": "The supervisor is stopped, or refuses to start: its library or its acquisition database is refused."
+          "label": "Engine stopped",
+          "description": "The engine is stopped, or refuses to start: its library or its acquisition database is refused."
         }
       },
       "account": {
@@ -6267,7 +6271,7 @@
     },
     "system": {
       "supervisor": {
-        "boot_refused": "The supervisor did not start that day: its library or its acquisition database had been refused. The cause is in the server log."
+        "boot_refused": "The engine did not start that day: its library or its acquisition database had been refused. The cause is in the server log."
       },
       "disk_full": {
         "line": "Disk almost full: {{disk}} was below its free-space threshold.",
@@ -6284,7 +6288,7 @@
         "media_owed": "Incomplete media: a trailer, titles or images had not come, or Plex had not shown them, for more than a day.",
         "plex_gone": "Deleted media still in Plex: told for more than a day, it still showed them."
       },
-      "supervisor_down": "Supervisor stopped: it was no longer running, or had refused to start because its library or its acquisition database was refused."
+      "supervisor_down": "Engine stopped: it was no longer running, or had refused to start because its library or its acquisition database was refused."
     }
   },
   "noticeEnded": {
@@ -6512,7 +6516,7 @@
         "episodes_not_renamed_other": "{{name}}: {{count}} episodes not renamed",
         "episodes_unmatched": "{{name}}: episodes not recognised — {{filesSaid}}",
         "episode_coverage_unknown": "{{name}}: file(s) kept under their name — the episodes they hold could not be read from that name: {{filesSaid}}",
-        "medium_gone": "{{name}}: deleted from the library in the meantime, there was nothing left to rescrape",
+        "medium_gone": "{{name}}: deleted from the library in the meantime, there was nothing left to refresh",
         "folder_unreadable": "{{name}}: its folder could not be read on the disks (a disk is absent, or the folder is missing). Nothing was changed.",
         "folder_removed": "{{name}}: its folder is no longer on the disks, so the library took it off its list. Nothing was changed.",
         "row_replaced": "{{name}}: this entry no longer exists, the medium was joined to another or identified again. Open its current sheet and run it again.",
@@ -6602,7 +6606,7 @@
       }
     },
     "identityCause": {
-      "old_style_nfo": "the NFO file of the folder already in the library is in an old format, with no readable id. Open its sheet in the library and tap « Rescrape the metadata »; the filing can then be run again.",
+      "old_style_nfo": "the NFO file of the folder already in the library is in an old format, with no readable id. Open its sheet in the library and tap « Refresh the metadata »; the filing can then be run again.",
       "no_id": "the folder already in the library has no readable NFO file with an id (missing or malformed). Nothing was touched.",
       "unreadable": "an NFO file could not be read (the one of the folder to file or the one of the folder already in place). Nothing was touched; what prevents it is settled outside the application.",
       "staged_no_id": "the NFO file of the folder to file has no readable id. Nothing was touched; its identification must be redone before the filing.",

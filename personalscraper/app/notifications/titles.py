@@ -8,7 +8,8 @@ A torrent ``acquire.db`` says nothing of is named as the process's torrent clien
 Nothing is invented and a hash is never a title: with no source it answers ``None``, and the relay words a
 neutral label in the recipient's language.
 
-:func:`path_title` names a filed medium by its folder, as an arrival's push names it (row 820).
+:func:`filed_title` names a medium just filed by its own sheet, else by its folder, for an arrival's push: the
+library, whose title is said first (:func:`shown_title`), is not told of it yet.
 
 :func:`disk_name` names the disk a disk's breaker knows only by the index's uuid.
 """
@@ -17,20 +18,23 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.core.sqlite import connect_read_only, is_mounted, volume_name
 from personalscraper.indexer.repos import disk_repo
 from personalscraper.logger import get_logger
+from personalscraper.nfo_utils import parse_title_year
 
 if TYPE_CHECKING:
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.torrent._contracts import TorrentLister
     from personalscraper.app.trackers.corrected import CorrectedMediaRead
+    from personalscraper.app.library.one_title import OneTitle
     from personalscraper.conf.models.config import Config
+    from personalscraper.core.identity import MediaRef
 
-__all__ = ["disk_name", "medium_title", "path_title"]
+__all__ = ["disk_name", "filed_title", "medium_title", "path_title", "shown_title"]
 
 log = get_logger("app.notifications.titles")
 
@@ -53,6 +57,44 @@ def path_title(path: str | None) -> str | None:
     if name.lower().endswith(_VIDEO_SUFFIXES):
         name = PurePosixPath(name).stem
     return name or None
+
+
+def filed_title(path: str, fallback: str) -> str:
+    """Name a medium just filed: the title its sheet gives it, else its folder's, the year left out.
+
+    The folder cannot spell every title (a colon, a slash); the sheet beside the video does, and the library will say
+    that one.
+
+    Args:
+        path: The folder it was filed in.
+        fallback: What names it when the path does not.
+
+    Returns:
+        The title.
+    """
+    from personalscraper.app.tunnels.plex import sheet_medium  # noqa: PLC0415 — every command imports this module
+
+    try:
+        title = sheet_medium(Path(path)).title
+    except Exception:  # a sheet nothing reads must not cost the push its send
+        log.warning("push_title_sheet_unread", folder=path, exc_info=True)
+        title = None
+    return title or parse_title_year(path_title(path) or fallback)[0]
+
+
+def shown_title(titles: OneTitle, media_ref: MediaRef | None, kind: str | None, fallback: str) -> str:
+    """The title every screen says of a medium: the library's when it holds it, else the one given.
+
+    Args:
+        titles: The library's titles.
+        media_ref: The medium's ids.
+        kind: ``"movie"`` or ``"show"``; anything else names no kind.
+        fallback: The title the caller holds.
+
+    Returns:
+        The title.
+    """
+    return titles.book().of(media_ref, "movie" if kind == "movie" else "show" if kind == "show" else None, fallback)
 
 
 def _stored_title(

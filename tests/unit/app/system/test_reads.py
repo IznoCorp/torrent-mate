@@ -488,6 +488,23 @@ def test_the_index_health_is_figures_with_a_state_where_one_is_an_anomaly(
     assert (facts[1].at, facts[1].mode) == (int(clock.now) - 100, "full")
 
 
+def test_a_figure_of_the_index_names_the_first_media_it_counts(config: Config, store: AppStore, clock: _Clock) -> None:
+    """« Fiches à revoir : 1 invalide » led to a row saying the same words: nobody could tell which title."""
+    _live(config, _item(config, "movie", nfo="valid", provider="tmdb"))
+    _live(config, _item(config, "show", nfo=None, provider="tvdb"))
+    _live(config, _item(config, "movie", nfo="invalid", provider=None))
+    for _ in range(5):
+        _live(config, _item(config, "movie", nfo="missing", provider="tmdb"))
+
+    facts = {fact.id: fact for fact in _reads(config, store, clock).index_health()}
+
+    assert facts["unidentified"].titles == ("title-movie-invalid-None",)
+    # The invalid ones first, five at most.
+    assert facts["nfo"].titles[0] == "title-movie-invalid-None"
+    assert (facts["nfo"].count, len(facts["nfo"].titles)) == (7, 5)
+    assert facts["items"].titles == ()
+
+
 def _live(config: Config, item: int) -> None:
     """Give one item a live file, as a title the library lists holds.
 

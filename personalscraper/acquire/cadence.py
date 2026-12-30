@@ -85,8 +85,9 @@ class Cadence:
     Attributes:
         tiers: Ordered tuple of :class:`CadenceTier` (ascending max_age_s).
             Covers Hot, Warm, Cold in the canonical policy.
-        cutoff_s: Age in seconds at or after which the item is abandoned
-            (``is_past_cutoff`` returns True; ``is_due_by_cadence`` returns False).
+        cutoff_s: Age in seconds at or after which a season nothing was found for is split into its
+            episodes (``is_past_cutoff`` returns True). No request is ever dropped for its age: an
+            episode and a film past it go on being searched at the last tier's interval.
     """
 
     tiers: tuple[CadenceTier, ...]

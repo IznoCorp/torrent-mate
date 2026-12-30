@@ -56,6 +56,9 @@ class ItemDispatched(Event):
             hold; ``False`` for a film ``replaced`` in place and for a merge that only re-filed
             episodes already there. Additive with a ``True`` default; the dispatcher computes
             it before the transfer. The push relay announces an arrival on it alone (row 820).
+        episodes: The episodes the filing put in the library, each ``(season, episode)``, in order: those the folder
+            did not hold, never one filed again. Empty for a film, and when the folders could not be read. Read by
+            the dispatcher before the transfer, so a notice names what this filing brought and guesses nothing.
     """
 
     item: str
@@ -65,6 +68,7 @@ class ItemDispatched(Event):
     target_path: Path | None = None
     media_ref: MediaRef | None = None
     adds_media: bool = True
+    episodes: tuple[tuple[int, int], ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)

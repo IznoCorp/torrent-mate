@@ -228,12 +228,14 @@ class RunService:
         return self._ask(asked, promised=uid is not None)
 
     @requires("rescrapeMedia")
-    def ask_rescrape(self, actor: Actor, *, item_id: ItemId) -> RunAsked:
+    def ask_rescrape(self, actor: Actor, *, item_id: ItemId, trigger: RunTrigger = RunTrigger.WEB) -> RunAsked:
         """Ask the rescrape of one item: join the request of that item waiting or running, else queue it.
 
         Args:
             actor: Who asks; needs the right to rescrape media.
             item_id: The ``media_item`` row to rescrape.
+            trigger: What the ask comes from: a person on the interface, or :attr:`RunTrigger.SYSTEM` for a repair
+                the application makes by itself, whose journal rows are then not signed as a person's.
 
         Returns:
             The request answering the ask; ``running`` when it joined one already running.
@@ -243,7 +245,7 @@ class RunService:
                 before anything is written.
         """
         asked = RunRequest.ask(
-            RunKind.RESCRAPE, RunTrigger.WEB, RunOptions(item_id=item_id), actor.account_id, self._clock()
+            RunKind.RESCRAPE, trigger, RunOptions(item_id=item_id), actor.account_id, self._clock()
         )
         return self._ask(asked)
 
@@ -638,6 +640,8 @@ class RunService:
                     joinable = None
             if joinable is not None:
                 if asked.kind is RunKind.CROSS_SEED and not promised and joinable.promote(asked):
+                    runs.save(joinable)
+                if joinable.taken_up(asked):
                     runs.save(joinable)
                 if (
                     asked.kind is RunKind.ACT

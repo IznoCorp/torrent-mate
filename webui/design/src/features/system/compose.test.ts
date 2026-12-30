@@ -151,6 +151,16 @@ describe("the index's figures", () => {
     expect(flat(row.secondaryLine)).toBe("97 999 fichiers · 1 018 films · 845 séries · toutes catégories"); // french-ok: the rendered line
   });
 
+  // « Fiches à revoir : 1 invalide » led to a row that said the same words again.
+  it("names the media a figure counts, the first few and how many others", () => {
+    const titles = ["Alpha", "Beta"];
+    const nfo = { id: "nfo", state: "to_clean", parts: { invalid: 1, missing: 1 }, titles } as const;
+    expect(flat(indexRow(fact({ ...nfo, titles: [...titles], count: 2 })).secondaryLine)).toBe("1 invalide · 1 manquante — Alpha, Beta"); // french-ok: the rendered line
+    expect(flat(indexRow(fact({ ...nfo, titles: [...titles], count: 3 })).secondaryLine)).toMatch(/— Alpha, Beta et 1 autre$/); // french-ok: the rendered line
+    expect(flat(indexRow(fact({ id: "unidentified", state: "to_clean", count: 1200, titles: [...titles] })).secondaryLine))
+      .toBe("1 200 titres — Alpha, Beta et 1 198 autres"); // french-ok: the rendered line
+  });
+
   it("adds nothing of categories to parts that count no kind", () => {
     const nfo = indexRow(fact({ id: "nfo", count: 3, state: "to_clean", parts: { invalid: 1, missing: 2 } }));
     expect(flat(nfo.secondaryLine)).not.toContain("catégories"); // french-ok: the rendered words
@@ -419,6 +429,12 @@ describe("what the review asked of the system page's lines", () => {
     expect(rows[0].secondaryLine).toContain("commande « Supprimer les restes des disques »"); // french-ok: the rendered words
     expect(whatRan({ subject: null, kind: "maintenance", command: "prime", trigger: "web" }, say as never))
       .toBe("commande « Amorce d'un suivi »"); // french-ok: the rendered words
+  });
+
+  // « Nouvelle identification d'un titre » named no title, and nothing had been identified again.
+  it("names what a command about one medium did, and the medium", () => {
+    expect(whatRan({ subject: "Silo", kind: "maintenance", command: "library-rescrape-item", trigger: "system" }, say as never))
+      .toBe("Actualisation des métadonnées · Silo"); // french-ok: the rendered words
   });
 
   it("keeps a command's closing mark on its word in the history's row name", () => {

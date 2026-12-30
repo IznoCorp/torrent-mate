@@ -57,17 +57,17 @@ def test_a_replace_adds_nothing_whatever_its_folders_hold(tmp_path: Path) -> Non
     in_place = _folder(tmp_path / "library", _NAME, {"film.mkv": b"old"})
 
     assert (
-        _item._adds_media(
+        _item._what_arrives(
             _spec(existing_action="replaced", transfer_fn=_FakeTransfer(success=True, destroyed=True)), staged, in_place
         )
-        is False
+        == (False, ())
     )
     # The same folders merged do add the episode: the replace alone answers False.
     assert (
-        _item._adds_media(
+        _item._what_arrives(
             _spec(existing_action="merged", transfer_fn=_FakeTransfer(success=True, destroyed=True)), staged, in_place
         )
-        is True
+        == (True, ((1, 1),))
     )
 
 

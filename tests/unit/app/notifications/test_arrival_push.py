@@ -36,6 +36,9 @@ _RUN = "run-one"
 
 _FILM = "The Varenne Mists (2019)"
 _SHOW = "The Forgotten Lighthouse (2021)"
+#: What a push says of them: the year is the folder's, not the title's.
+_FILM_SAID = "The Varenne Mists"
+_SHOW_SAID = "The Forgotten Lighthouse"
 _DISK = Path("/Volumes/DiskA")
 
 
@@ -231,7 +234,7 @@ def _arrivals(push: _Push) -> list[tuple[str, PushMessage]]:
     Returns:
         Each ``(account, message)``.
     """
-    return [(account, message) for account, message in push.sent if message.code == _ARRIVED]
+    return [(account, message) for account, message in push.sent if message.code.startswith(_ARRIVED)]
 
 
 # --- a. a filed film pushes once, named ---------------------------------------------------------
@@ -244,7 +247,7 @@ def test_a_film_filed_by_the_dispatch_pushes_its_arrival_to_the_follower(bus: Ev
     assert len(_arrivals(push)) == 1
     account, message = _arrivals(push)[0]
     assert account == _FOLLOWER
-    assert message.params == {"title": _FILM}
+    assert message.params == {"title": _FILM_SAID}
     assert message.link == "/media/tmdb/900001?kind=movie"
     assert message.tag == f"{_ARRIVED}:movie:tmdb:900001"
     assert message.language == "fr"
@@ -283,7 +286,7 @@ def test_a_medium_nobody_asked_for_is_told_to_who_reads_everyone_alone(
 
     [(account, message)] = _arrivals(push)
     assert account == _ADMIN
-    assert message.params == {"title": _FILM}
+    assert message.params == {"title": _FILM_SAID}
     assert message.link == "/media"
 
 
@@ -296,7 +299,7 @@ def test_a_show_filed_twice_in_one_run_pushes_once(bus: EventBus, push: _Push) -
     bus.emit(_show())
 
     [(_, message)] = _arrivals(push)
-    assert message.params == {"title": _SHOW}
+    assert message.params == {"title": _SHOW_SAID}
     assert message.link == "/media/tvdb/800001?kind=show"
 
 
@@ -313,7 +316,76 @@ def test_two_shows_in_one_run_push_once_each(bus: EventBus, push: _Push) -> None
     bus.emit(_show())
     bus.emit(_show(item="The Night Watchers (2017)", target_path=None, media_ref=MediaRef(tvdb_id=800002)))
 
-    assert [message.params["title"] for _, message in _arrivals(push)] == [_SHOW, "The Night Watchers (2017)"]
+    assert [message.params["title"] for _, message in _arrivals(push)] == [_SHOW_SAID, "The Night Watchers"]
+
+
+@pytest.mark.parametrize(
+    ("episodes", "code", "said"),
+    [
+        (((2, 3),), "acquisition.arrived.episode", {"episode": "S02E03"}),
+        (((2, 3), (2, 4), (2, 5), (2, 6)), "acquisition.arrived.episodes", {"first": "S02E03", "last": "E06"}),
+        # A hole, or two seasons, is no range: « S01E10 à E02 » would say what did not come.
+        (((2, 3), (2, 5)), "acquisition.arrived.episode_count", {"count": 2}),
+        (((1, 10), (2, 1), (2, 2)), "acquisition.arrived.episode_count", {"count": 3}),
+    ],
+)
+def test_a_show_s_arrival_names_the_episodes_the_filing_brought(
+    bus: EventBus, push: _Push, episodes: tuple[tuple[int, int], ...], code: str, said: dict[str, object]
+) -> None:
+    """« Bad Monkey (2024) est disponible » rang each week, saying neither which episode nor how many."""
+    bus.emit(_show(episodes=episodes))
+
+    [(_, message)] = _arrivals(push)
+    assert (message.code, message.params) == (code, {"title": _SHOW_SAID, **said})
+
+
+def test_two_episodes_filed_apart_the_same_night_are_two_pushes_on_the_screen(bus: EventBus, push: _Push) -> None:
+    """Each says its own, and the second does not take the place of the first; the same one twice is said once."""
+    bus.emit(_show(episodes=((2, 3),)))
+    bus.emit(_show(episodes=((2, 4),)))
+    bus.emit(_show(episodes=((2, 4),)))
+
+    messages = [message for _, message in _arrivals(push)]
+    assert [message.params["episode"] for message in messages] == ["S02E03", "S02E04"]
+    assert len({message.tag for message in messages}) == 2
+
+
+def test_an_arrival_says_the_title_the_library_shows(store: AppStore, push: _Push) -> None:
+    """The library's title, asked by the medium's ids and kind; the folder's is what it falls back on."""
+    asked: list[tuple[object, ...]] = []
+
+    def shown(ref: MediaRef | None, kind: str | None, fallback: str) -> str:
+        asked.append((ref, kind, fallback))
+        return "Le Phare oublié"
+
+    event_bus = EventBus()
+    PushRelay(
+        AppStoreAccounts(store),
+        AppStoreSwitches(store),
+        push,
+        defer=lambda send: send(),
+        asked_by=_asked_by_the_follower,
+        shown_title=shown,
+    ).subscribe(event_bus)
+    event_bus.emit(_show(episodes=((2, 3),)))
+
+    [(_, message)] = _arrivals(push)
+    assert message.params["title"] == "Le Phare oublié"
+    assert asked == [(MediaRef(tvdb_id=800001), "show", _SHOW_SAID)]
+
+
+def test_a_title_no_folder_can_spell_is_read_on_its_sheet(bus: EventBus, push: _Push, tmp_path: Path) -> None:
+    """A medium the index does not hold yet: its own NFO says the colon the folder's name lost."""
+    folder = tmp_path / "The Forgotten Lighthouse Origins (2021)"
+    folder.mkdir()
+    (folder / "tvshow.nfo").write_text(
+        "<tvshow><title>The Forgotten Lighthouse: Origins</title>"
+        '<uniqueid type="tvdb" default="true">800001</uniqueid></tvshow>'
+    )
+    bus.emit(_show(target_path=folder, episodes=((1, 1),)))
+
+    [(_, message)] = _arrivals(push)
+    assert message.params["title"] == "The Forgotten Lighthouse: Origins"
 
 
 # --- c. nothing new, nothing pushed -------------------------------------------------------------

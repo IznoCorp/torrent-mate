@@ -310,6 +310,20 @@ function indexLine(fact: IndexFact): string | undefined {
     : counted(`screens.system.indexSome.${fact.id}`, fact.count);
 }
 
+/**
+ * The media a figure of the index counts, by name: the first few, then how many others.
+ *
+ * @param fact The figure.
+ * @returns Them, or undefined where the server names none.
+ */
+function namedTitles(fact: IndexFact): string | undefined {
+  const names = fact.titles ?? [];
+  if (names.length === 0) return undefined;
+  const others = (fact.count ?? 0) - names.length;
+  const titles = names.join(", ");
+  return others > 0 ? i18next.t("screens.system.indexNamedMore", { count: others, figure: written(others, 0), titles }) : titles;
+}
+
 /** The figures whose « none » is said in the masculine. */
 const MASCULINE_FIGURES: ReadonlySet<IndexFact["id"]> = new Set(["soft_deleted", "unidentified", "without_french"]);
 
@@ -371,7 +385,8 @@ export function indexRow(fact: IndexFact): FactRow {
     label: i18next.t(`screens.system.indexFact.${fact.id}`),
     value,
     tone: factTone(fact) ?? "info",
-    secondaryLine: indexLine(fact),
+    // THE MEDIA COUNTED ARE NAMED: « 1 invalide » said there was one, and nothing said which.
+    secondaryLine: [indexLine(fact), namedTitles(fact)].filter(Boolean).join(" — ") || undefined,
   };
 }
 
