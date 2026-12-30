@@ -435,8 +435,9 @@ client. An episode searched twice in vain (nothing found, or every release of it
 a pack that search takes, under the profile and the cost limits, turns the request into the season's; one merely seen
 among the episode's answers proves nothing. A season the library holds more than half of is asked so only for an episode
 requested thirty days ago (the cadence's cutoff): until then it may still come by itself, and the pack brings the
-others again. Its card then says which episodes the whole season is taken for, how many are already here, and the pack's
-size. A library that cannot be read asks no season so. A season that had been split into its episodes is reopened
+others again. A library that cannot be read asks no season so. The pass records why on the season's row as it asks it
+(`wanted.season_reason_json`: the episodes searched in vain, how many of the season were held), and the card says that and
+the pack's size; the detection and a person's ask record nothing, and a person asking an open season clears it. A season that had been split into its episodes is reopened
 the same way, unless one of its episodes is under way, a person's own pick for it still awaits their answer, or the pack
 is one it already took (by its hash, or by its release name where the tracker publishes none).
 

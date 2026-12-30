@@ -511,30 +511,33 @@ class TracksReadModel(ContractModel):
 
 
 class WholeSeasonModel(ContractModel):
-    """The contract's ``WholeSeason``: what a season held for the most part is taken whole for.
+    """The contract's ``WholeSeason``: why the engine asked a season whole.
 
     Attributes:
-        missing: The episodes it is taken for.
+        episodes: The episodes nothing gave alone.
         aired: How many episodes the season has.
+        held: How many of them the library held when it was asked.
         size_bytes: The pack's size; left out before one is found, or when its tracker stated none.
     """
 
-    missing: list[int]
+    episodes: list[int]
     aired: int
+    held: int
     size_bytes: int | None = None
 
     @classmethod
     def from_season(cls, whole: WholeSeason) -> WholeSeasonModel:
-        """Map one season taken whole.
+        """Map one season asked whole.
 
         Args:
-            whole: What it is taken for.
+            whole: Why it was, and its pack's size.
 
         Returns:
             The body; the size is left out, never null, when none is known.
         """
         size = {} if whole.size_bytes is None else {"size_bytes": whole.size_bytes}
-        return cls(missing=list(whole.missing), aired=whole.aired, **size)
+        why = whole.reason
+        return cls(episodes=list(why.episodes), aired=why.aired, held=why.held, **size)
 
 
 class QueueCardModel(ContractModel):
@@ -574,7 +577,7 @@ class QueueCardModel(ContractModel):
         asked_for_ids: The film ``asked_for`` names, once the other one is filed; left out else.
         taken_instead: What that release names when it is another film than the one asked for; left out else.
         release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.
-        whole_season: What its whole season is taken for, when the library holds most of it; left out otherwise.
+        whole_season: Why the engine asked its season whole; left out otherwise.
         closure: The tunnel's closure, until the reader saw it.
         found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the
             profile rejects every one there is); left out otherwise.

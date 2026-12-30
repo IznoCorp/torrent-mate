@@ -26,6 +26,7 @@ from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_GONE,
     HOLD_REASONS,
     OPEN_WANTED_STATUSES,
+    SeasonReason,
     WantedItem,
     is_unhashable_token,
     seasons_on_a_break,
@@ -51,6 +52,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.desired import QualityProfile
     from personalscraper.acquire.domain import WantedStatus
     from personalscraper.acquire.orchestrator import GrabOrchestrator, SearchVerdict, UnreadCause
+    from personalscraper.acquire.reconcile import SeasonOwnership
     from personalscraper.acquire.service import _SearchItemOutcome
     from personalscraper.api.tracker._base import TrackerResult
     from personalscraper.core.event_bus import EventBus
@@ -322,13 +324,13 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         ended = self._season_ended(item)
         if ended and not self._may_reopen(item, ended):
             return False
-        mostly_held = self._library_holds_most(item)
-        if mostly_held is None or (mostly_held and not waited):
+        held = self._season_held(item)
+        if held is None or (held.mostly_held and not waited):
             log.info(
                 "acquire.service.season_escalation_refused",
                 followed_id=item.followed_id,
                 season=item.season,
-                reason="library_unread" if mostly_held is None else "mostly_held",
+                reason="library_unread" if held is None else "mostly_held",
             )
             return False
         season_probed.add(key)
@@ -415,17 +417,15 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         journey = self._store.provenance.by_hash(season.grabbed_hash) if season.grabbed_hash is not None else None
         return journey is not None and journey.dispatched_at is None
 
-    def _library_holds_most(self, item: WantedItem) -> bool | None:
-        """Tell whether the library holds more than half of a season's aired episodes.
-
-        The rule by which the detection asks a season whole
-        (:meth:`~personalscraper.acquire.detect.DetectService._detect_seasons`).
+    def _season_held(self, item: WantedItem) -> SeasonOwnership | None:
+        """Read what the library has of a season.
 
         Args:
             item: A row of the season, its own or an episode's.
 
         Returns:
-            ``None`` when it or the aired catalogue gives no answer: a blind library asks no season whole.
+            Its aired count and what is missing; ``None`` when the library or the aired catalogue gives no answer:
+            a blind library asks no season whole.
         """
         if self._ownership is None:
             return None
@@ -434,7 +434,31 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         except OwnershipUnknown as exc:
             log.warning("acquire.service.season_escalation_library_unread", wanted_id=item.id, reason=reason_of(exc))
             return None
-        return held.mostly_held
+        return None if held.missing is None else held
+
+    def _season_reason(self, item: WantedItem) -> SeasonReason | None:
+        """Say why an episode's season is asked whole, as the instant shows it.
+
+        Args:
+            item: The episode whose search just found nothing to take.
+
+        Returns:
+            It, with the live episodes of its season whose own last search found nothing to take either, and what
+            the library has of the season; ``None`` when the library no longer answers.
+        """
+        held = self._season_held(item)
+        if held is None or held.missing is None or item.episode is None:
+            return None
+        starved = {
+            row.episode
+            for row in self._store.wanted.list_for_followed(item.followed_id, kind="episode")
+            if row.season == item.season
+            and row.episode is not None
+            and row.status in OPEN_WANTED_STATUSES
+            and row.grabbed_hash is None
+            and row.last_search_outcome in _STARVATION_OUTCOMES
+        }
+        return SeasonReason(tuple(sorted(starved | {item.episode})), held.aired, held.aired - len(held.missing))
 
     def _apply_search_verdict(self, item: WantedItem, verdict: SearchVerdict) -> _SearchItemOutcome:
         """Persist ONE :class:`SearchVerdict` — verdict first, then status.
@@ -568,7 +592,7 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         Returns:
             The season ``wanted`` rowid when the conversion ran (season
             enqueued/reused and absorption attempted); ``None`` when it was refused
-            because the existing season row is terminal — the caller then applies
+            because the existing season row is terminal, or the library stopped answering — the caller then applies
             the ordinary search verdict so the episode stays live.
         """
         assert episode_item.season is not None
@@ -594,11 +618,15 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
             statuses=tuple(sorted(OPEN_WANTED_STATUSES)),
         )
         ended = self._season_ended(episode_item) if existing is None else ()
+        # Recorded as the season is asked: read back from the rows later, the reason would be a guess.
+        reason = self._season_reason(episode_item) if existing is None else None
+        if existing is None and reason is None:
+            return None
         if ended:
             terminal = ended[-1]
             assert terminal.id is not None  # read from the store
             if all(row.status == _SPLIT_SEASON for row in ended) and self._store.wanted.reopen_season(
-                terminal.id, self._tried_by(ended), now
+                terminal.id, self._tried_by(ended), now, reason
             ):
                 existing = self._store.wanted.get(terminal.id)
                 log.info(
@@ -630,6 +658,7 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
                     season=season_num,
                     episode=None,
                     trigger="automatic",
+                    season_reason=reason,
                 ),
             )
             self._event_bus.emit(

@@ -300,6 +300,9 @@ class SeasonAsk:
                     # The owner's ask on a follow made before requesters: written, so the prime's target check reads it.
                     owned = subject.follow.with_owner_ask(self._owner())
                     started = FollowRepository(store).save(owned, owned.in_force(account_rights(self._app_store)))
+                if covering is not None and covering.id is not None:
+                    # Theirs from now on: the engine's own reason for it is no longer why it comes.
+                    store.wanted.clear_season_reason(covering.id)
                 season_id, absorbed = (
                     (None, ()) if covering is not None else self._write_season(store, subject, season, now)
                 )

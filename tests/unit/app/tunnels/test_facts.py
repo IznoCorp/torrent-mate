@@ -17,7 +17,13 @@ import pytest
 import personalscraper.app.tunnels.facts as facts_module
 from personalscraper.acquire.cadence import Cadence, CadenceTier
 from personalscraper.acquire.desired import cadence_from_config
-from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE, FollowedSeries, FollowRequester, WantedItem
+from personalscraper.acquire.domain import (
+    CHOSEN_RELEASE_GONE,
+    FollowedSeries,
+    FollowRequester,
+    SeasonReason,
+    WantedItem,
+)
 from personalscraper.acquire.ratio_cost import GrabCost, RatioCost
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.acquire.store import ConcreteAcquireStore, _FollowSubStore, build_acquire_store
@@ -925,57 +931,31 @@ class TestAcquisition:
 
         assert [(one.wanted_id, one.owned, one.replacing) for one in listed] == [(wanted, False, True)]
 
-    @pytest.mark.parametrize(
-        ("lacks", "trigger", "asked_for_it", "said"),
-        [
-            ({4, 5}, "automatic", True, ((4, 5), 5)),
-            ({4, 5}, "manual", True, None),
-            ({4, 5}, "automatic", False, None),
-            ({2, 3, 4, 5}, "automatic", True, None),
-        ],
-        ids=["mostly held", "asked whole by a person", "asked whole by the detection", "mostly missing"],
-    )
-    def test_a_season_mostly_held_says_what_it_is_taken_whole_for(
-        self,
-        test_config: Config,
-        lacks: set[int],
-        trigger: str,
-        asked_for_it: bool,
-        said: tuple[tuple[int, ...], int] | None,
-    ) -> None:
-        """What it lacks, and the pack's size from the take until it is filed; an unread library loses no card."""
+    def test_a_season_the_engine_asked_whole_says_why_and_its_size_until_it_is_filed(self, test_config: Config) -> None:
+        """The reason it recorded, the pack's size from the take, and nothing once the season is in the library."""
         ref = MediaRef(tvdb_id=81189)
+        reason = SeasonReason((4,), 5, 3)
         with _store(test_config) as store:
             followed = _show(store)
-            store.aired.replace_for_followed(followed, [(1, n, f"E{n}", "2010-01-01") for n in range(1, 6)], now=1)
             row = WantedItem(
                 media_ref=ref, kind="season", status="pending", enqueued_at=20, followed_id=followed, season=1
             )
-            season = store.wanted.add(replace(row, trigger=trigger))  # type: ignore[arg-type]
-            episode = store.wanted.add(replace(row, kind="episode", episode=4))
-            if asked_for_it:
-                store.wanted.absorb_episodes(season, (episode,))
-        # Half the season is « not mostly »: five aired, three held.
-        reader = _Ownership(held={(1, n) for n in range(1, 6) if n not in lacks})
-        facts = _facts(test_config, open_ownership=lambda: reader)
+            season = store.wanted.add(replace(row, season_reason=reason))
+        facts = _facts(test_config)
 
-        def whole() -> Any:
-            """The season's own fact."""
+        def whole() -> WholeSeason | None:
+            """What the season's card is told, by its row and among the open ones alike."""
             read = facts.acquisition(season)
-            assert read is not None
+            [listed] = facts.open_acquisitions()
+            assert read is not None and read.whole_season == listed.whole_season
             return read.whole_season
 
-        assert whole() == (None if said is None else WholeSeason(*said))
-        if said is None:
-            return
+        assert whole() == WholeSeason(reason)
         with _store(test_config) as store:
             store.wanted.mark_grabbed(season, "a" * 40)
             store.provenance.upsert_grab("a" * 40, followed_id=followed, media_ref=ref, kind="season", grabbed_at=30)
             store.grab_costs.record(GrabCost("a" * 40, 30, "c411", RatioCost(48_000_000_000, 1.0)))
-        assert whole() == WholeSeason(*said, size_bytes=48_000_000_000)
-        reader.broken = True
-        assert whole() is None
-        reader.broken = False
+        assert whole() == WholeSeason(reason, 48_000_000_000)
         with _store(test_config) as store:
             file_journey(store, "a" * 40, dispatch_path="/library/Breaking Bad (2008)", dispatched_at=40)
         assert whole() is None

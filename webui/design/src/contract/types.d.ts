@@ -2789,7 +2789,7 @@ export interface components {
             takenInstead?: string;
             /** @description what taking that release added to the account's counted download, fixed at the grab; left out when no grab recorded it */
             releaseCost?: components["schemas"]["RatioCost"];
-            /** @description the whole season is asked again though the library holds most of it, because nothing gave the missing episodes alone; the card says so until it is filed; left out otherwise, and for a season a person asked whole */
+            /** @description the engine asked the whole season because nothing gave some of its episodes alone; the card says so until it is filed; left out otherwise, and for a season a person or the detection asked whole */
             wholeSeason?: components["schemas"]["WholeSeason"];
             /** @description the tunnel's closure, until the account has seen it — the card then sits in « À traiter » (Q8, Q9) */
             closure?: components["schemas"]["Closure"] | null;
@@ -4286,13 +4286,15 @@ export interface components {
             /** @description when the engine read these figures from the tracker, Unix-epoch seconds */
             observedAt: number;
         };
-        /** @description what a season held for the most part is taken whole for */
+        /** @description why the engine asked a season whole, recorded when it did */
         WholeSeason: {
-            /** @description the episodes it is taken for, the others being in the library already */
-            missing: number[];
+            /** @description the episodes nothing gave alone, for which it was asked */
+            episodes: number[];
             /** @description how many episodes the season has */
             aired: number;
-            /** @description the pack's size, of which most is downloaded again; left out before a pack is found, or when its tracker stated none */
+            /** @description how many of them the library held when it was asked */
+            held: number;
+            /** @description the pack's size; left out before a pack is found, or when its tracker stated none */
             sizeBytes?: number;
         };
         /** @description WHAT TAKING ONE RELEASE ADDS TO THE ACCOUNT'S COUNTED DOWNLOAD, computed from what its tracker stated: its size times the share of it the tracker counts. Shown and recorded only: nothing prefers, refuses or stops a download by it */

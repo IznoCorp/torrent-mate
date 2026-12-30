@@ -136,7 +136,7 @@ export type MediumCard = {
   askedFor?: string;
   /** What the release taken names, when it is another film than the one asked for. */
   takenInstead?: string;
-  /** What its whole season is taken for, when the library holds most of it. */
+  /** Why the engine asked its season whole. */
   wholeSeason?: Schemas["WholeSeason"];
   /** Its film is announced with no release date (row 813). */
   releaseUndated?: boolean;

@@ -12,6 +12,7 @@ indexer/, scraper/, or any triage package).
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
@@ -540,6 +541,44 @@ def was_searched(last_search_at: int | None, last_search_outcome: str | None) ->
 
 
 @dataclass(frozen=True)
+class SeasonReason:
+    """Why the engine asked a season whole, recorded the instant it did (``wanted.season_reason_json``, migration 060).
+
+    Attributes:
+        episodes: The episodes whose own searches found nothing to take, in order.
+        aired: How many episodes the season has.
+        held: How many of them the library held.
+    """
+
+    episodes: tuple[int, ...]
+    aired: int
+    held: int
+
+    def to_json(self) -> str:
+        """Serialise the reason for its column.
+
+        Returns:
+            The JSON object.
+        """
+        return json.dumps({"episodes": self.episodes, "aired": self.aired, "held": self.held})
+
+    @classmethod
+    def from_json(cls, blob: str | None) -> SeasonReason | None:
+        """Read the reason back from its column.
+
+        Args:
+            blob: The JSON object, or ``None``.
+
+        Returns:
+            The reason; ``None`` when none was recorded.
+        """
+        if blob is None:
+            return None
+        read = json.loads(blob)
+        return cls(tuple(read["episodes"]), read["aired"], read["held"])
+
+
+@dataclass(frozen=True)
 class WantedItem:
     """A specific episode or movie the acquisition engine wants to grab.
 
@@ -623,6 +662,8 @@ class WantedItem:
             whatever the library holds: v0's history is not judged against v1's index, so the switchover asks
             again nothing v0 had ended. ``False`` for every row v1 writes, and for a row read by a SELECT that does not
             read the column.
+        season_reason: Why the engine asked this season whole, ``None`` for any other row, and for a row read by a
+            SELECT that leaves the column out.
         trigger: What put the row in the queue: ``"manual"`` (a person's ask) or
             ``"automatic"`` (detect, the search conversions). ``None`` is an honest
             "unknown": every row written before migration 027, and v0's frozen season
@@ -649,6 +690,7 @@ class WantedItem:
     last_search_refusals: SearchRefusals | None = None
     outage_streak: int = 0
     carried: bool = False
+    season_reason: SeasonReason | None = None
 
     def __post_init__(self) -> None:
         """Validate kind, status and trigger values.

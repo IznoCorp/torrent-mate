@@ -12280,7 +12280,7 @@
           },
           "wholeSeason": {
             "$ref": "#/components/schemas/WholeSeason",
-            "description": "the whole season is asked again though the library holds most of it, because nothing gave the missing episodes alone; the card says so until it is filed; left out otherwise, and for a season a person asked whole"
+            "description": "the engine asked the whole season because nothing gave some of its episodes alone; the card says so until it is filed; left out otherwise, and for a season a person or the detection asked whole"
           },
           "closure": {
             "oneOf": [
@@ -17069,27 +17069,32 @@
       },
       "WholeSeason": {
         "type": "object",
-        "description": "what a season held for the most part is taken whole for",
+        "description": "why the engine asked a season whole, recorded when it did",
         "properties": {
-          "missing": {
+          "episodes": {
             "type": "array",
             "items": {
               "type": "integer"
             },
-            "description": "the episodes it is taken for, the others being in the library already"
+            "description": "the episodes nothing gave alone, for which it was asked"
           },
           "aired": {
             "type": "integer",
             "description": "how many episodes the season has"
           },
+          "held": {
+            "type": "integer",
+            "description": "how many of them the library held when it was asked"
+          },
           "sizeBytes": {
             "type": "integer",
-            "description": "the pack's size, of which most is downloaded again; left out before a pack is found, or when its tracker stated none"
+            "description": "the pack's size; left out before a pack is found, or when its tracker stated none"
           }
         },
         "required": [
           "aired",
-          "missing"
+          "episodes",
+          "held"
         ]
       },
       "RatioCost": {

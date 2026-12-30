@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.acquire._stall_watch import ReplacementWithheld
+from personalscraper.acquire.domain import SeasonReason
 from personalscraper.acquire.ratio_cost import RatioCost
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.app.accounts.actor import Actor, RoleKind
@@ -4175,7 +4176,7 @@ def test_a_season_taken_whole_for_what_it_lacks_says_so_before_and_after_its_jou
     reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
 ) -> None:
     """From the grab to the filing: the sentence must not go with the opening of the journey."""
-    whole = WholeSeason((21, 22), 22, 48)
+    whole = WholeSeason(SeasonReason((21,), 22, 20), 48)
     acquisitions.add(_acquisition(1, ALICE, whole_season=whole))
     assert _only(reads.queue(_actor(ALICE)).in_flight).whole_season == whole
 

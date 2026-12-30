@@ -330,7 +330,7 @@ function followPanel(
       ...(facts.acquisitionCard?.takenInstead === undefined ? [] : [{
         type: "note" as const, text: translate("surfaces.card.takenInstead", { taken: facts.acquisitionCard.takenInstead }),
       }]),
-      // A WHOLE SEASON TAKEN FOR THE FEW EPISODES MISSING: its card's own sentence, with its size.
+      // A SEASON THE ENGINE ASKED WHOLE: its card's own sentence, with its size.
       ...(wholeSeason === null ? [] : [{ type: "note" as const, text: wholeSeason }]),
       // THE MEDIUM IDENTIFIED IS NOT THE ONE ASKED FOR: its card's own sentence.
       ...(notAsked === null ? [] : [{ type: "note" as const, text: notAsked }]),

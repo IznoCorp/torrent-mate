@@ -24,6 +24,7 @@ from personalscraper.acquire.cadence import OUTAGE_OUTCOMES
 from personalscraper.acquire.domain import (
     HOLD_REASONS,
     OPEN_WANTED_STATUSES,
+    SeasonReason,
     WantedItem,
     WantedKind,
     WantedStatus,
@@ -120,6 +121,11 @@ class _WantedSubStore:
                 ),
             )
             row_id = cur.lastrowid
+            if item.season_reason is not None:
+                # Apart: a store a carry-over left at an earlier schema is written before it takes the column.
+                self._conn.execute(
+                    "UPDATE wanted SET season_reason_json = ? WHERE id = ?", (item.season_reason.to_json(), row_id)
+                )
         assert row_id is not None  # INSERT always sets lastrowid
         return row_id
 
@@ -139,7 +145,7 @@ class _WantedSubStore:
                    status, criteria_json, enqueued_at, last_search_at, attempts,
                    grabbed_hash, last_search_outcome, last_search_found, last_search_refusals_json,
                    outage_streak, carried,
-                   tried_hashes_json, absorbed_by, trigger
+                   tried_hashes_json, absorbed_by, trigger, season_reason_json
             FROM wanted WHERE id = ?
             """,
             (wanted_id,),
@@ -196,7 +202,7 @@ class _WantedSubStore:
             "status, criteria_json, enqueued_at, last_search_at, attempts, grabbed_hash, "
             "last_search_outcome, last_search_found, last_search_refusals_json, outage_streak, carried, "
             "tried_hashes_json, absorbed_by, "
-            "trigger "
+            "trigger, season_reason_json "
             "FROM wanted WHERE status = ? ORDER BY " + order_by,  # order_by is an internal literal
             (status,),
         ).fetchall()
@@ -1091,7 +1097,9 @@ class _WantedSubStore:
             )
             return cur.rowcount == 1
 
-    def reopen_season(self, season_wanted_id: int, tried: Collection[str], now: int) -> bool:
+    def reopen_season(
+        self, season_wanted_id: int, tried: Collection[str], now: int, reason: SeasonReason | None = None
+    ) -> bool:
         """Re-open a season split into its episodes: a pack it never tried was just found.
 
         The clock restarts as :meth:`requeue_for_reswitch` restarts it: on the old one the next pass would split
@@ -1103,6 +1111,7 @@ class _WantedSubStore:
             season_wanted_id: Rowid of the season ``wanted`` row.
             tried: The info-hashes of every pack the season took, added to the row's own.
             now: Unix epoch seconds, the row's fresh ``enqueued_at``.
+            reason: Why it is asked whole again, in place of the one it was first asked for.
 
         Returns:
             ``True`` iff the row transitioned (was ``fallback_episodes``).
@@ -1120,11 +1129,20 @@ class _WantedSubStore:
                 "UPDATE wanted SET status = 'pending', grabbed_hash = NULL, tried_hashes_json = ?, "
                 "enqueued_at = ?, attempts = 0, last_search_at = NULL, last_search_outcome = NULL, "
                 "last_search_found = NULL, last_search_refusals_json = NULL, outage_streak = 0, "
-                "last_grab_reason = NULL, last_grab_at = NULL "
+                "last_grab_reason = NULL, last_grab_at = NULL, season_reason_json = ? "
                 "WHERE id = ? AND kind = 'season' AND status = 'fallback_episodes'",
-                (json.dumps(kept), now, season_wanted_id),
+                (json.dumps(kept), now, None if reason is None else reason.to_json(), season_wanted_id),
             )
             return cur.rowcount == 1
+
+    def clear_season_reason(self, wanted_id: int) -> None:
+        """Forget why the engine asked a season whole: a person asks it now.
+
+        Args:
+            wanted_id: Rowid of the season ``wanted`` row.
+        """
+        with self._write_tx(self._conn):
+            self._conn.execute("UPDATE wanted SET season_reason_json = NULL WHERE id = ?", (wanted_id,))
 
     def resurrect(self, wanted_id: int, now: int) -> bool:
         """Re-open an ``abandoned`` row for a request that is still missing.
@@ -1148,7 +1166,8 @@ class _WantedSubStore:
                 """
                 UPDATE wanted
                 SET status = 'pending', attempts = 0, enqueued_at = ?,
-                    last_search_at = NULL, grabbed_hash = NULL, outage_streak = 0
+                    last_search_at = NULL, grabbed_hash = NULL, outage_streak = 0,
+                    season_reason_json = NULL
                 WHERE id = ? AND status = 'abandoned'
                 """,
                 (now, wanted_id),

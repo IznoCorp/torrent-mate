@@ -79,6 +79,7 @@ from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.acquire._stall_watch import ReplacementWithheld
+    from personalscraper.acquire.domain import SeasonReason
     from personalscraper.acquire.ratio_cost import RatioCost
     from personalscraper.dispatch.filing_progress import FilingProgress
 
@@ -233,16 +234,14 @@ class SheetMedium:
 
 @dataclass(frozen=True, slots=True)
 class WholeSeason:
-    """A season taken whole for the few episodes the library lacks, nothing having given them alone.
+    """A season the engine asked whole because nothing gave some of its episodes alone.
 
     Attributes:
-        missing: The episodes it is taken for.
-        aired: How many episodes the season has.
+        reason: The episodes, and what the library held when it was asked.
         size_bytes: The pack's size; ``None`` before one is found, or when its tracker stated none.
     """
 
-    missing: tuple[int, ...]
-    aired: int
+    reason: SeasonReason
     size_bytes: int | None = None
 
 
@@ -275,7 +274,7 @@ class Acquisition:
         release_name: That release's name, when known.
         taken_instead: What that release names when it is another film than the one asked for; ``None`` else.
         release_cost: What taking it added to the account's counted download; ``None`` when no grab recorded it.
-        whole_season: What its whole season is taken for, when the library holds most of it; ``None`` else.
+        whole_season: Why the engine asked its season whole; ``None`` else.
         trigger: ``manual``, ``automatic``, or ``None`` when unknown.
         absorbed_by: The wanted row of the season that carries it, if any.
         poster: Its follow's poster, ``None`` when none is known.
@@ -668,7 +667,7 @@ class Card:
             was downloaded, never that it is the film. ``None`` else.
         release_cost: What taking that release added to the account's counted download; ``None`` when no grab
             recorded it.
-        whole_season: What its whole season is taken for, when the library holds most of it; ``None`` else.
+        whole_season: Why the engine asked its season whole; ``None`` else.
         plex_match: Plex's match, while it waits for the operator.
         failed_step: The step whose error stopped it.
         failed_reason: That step's own reason, where its refusal said one (row 949); ``None`` else.

@@ -3794,8 +3794,9 @@
     "card": {
       "subtitlesAccepted": "VOSTFR acceptée",
       "takenInstead": "Téléchargé : {{taken}}. Ce n'est pas le film demandé.",
-      "wholeSeason": "Saison entière demandée pour {{missing}}, faute d'autre release : {{held}} des {{aired}} épisodes sont déjà là.",
-      "wholeSeasonSized": "Saison entière prise pour {{missing}}, faute d'autre release : {{size}}, dont {{held}} des {{aired}} épisodes déjà là.",
+      "wholeSeason": "Saison entière demandée pour {{episodes}}, faute d'autre release.",
+      "wholeSeasonSized": "Saison entière prise pour {{episodes}}, faute d'autre release : {{size}}.",
+      "wholeSeasonHeld": "Déjà là : {{held}} des {{aired}} épisodes.",
       "remarks": "À savoir : {{said}}.",
       "folderHolds": "Son dossier contient : {{held}}. Un acte sur ce dossier les concerne toutes.",
       "tracks": {
