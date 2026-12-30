@@ -231,7 +231,7 @@ class OwedWork:
         owed = {row.medium: row for row in self._owed.rows() if row.kind == kind.id}
         found = 0
         for item in {item.item_id: item for item in media.values()}.values():
-            if not whole and item.date_created < now - _LOOK_EVERY_S:
+            if not whole and item.known_since < now - _LOOK_EVERY_S:
                 continue
             medium = self._filed(reader, item)
             if medium is None:
@@ -242,9 +242,9 @@ class OwedWork:
                 for row in rows:
                     self._owed.forget(row.medium, row.kind)
             elif lacks and not rows:
-                backlog = now - item.date_created > NEW_FOR_S
+                backlog = now - item.known_since > NEW_FOR_S
                 self._owed.save(
-                    OwedRow(medium.keys[0], kind.id, now, backlog=backlog, next_try=first_try(item.date_created, now))
+                    OwedRow(medium.keys[0], kind.id, now, backlog=backlog, next_try=first_try(item.known_since, now))
                 )
                 found += 1
         if whole:
@@ -335,7 +335,7 @@ class OwedWork:
         # Said once: a disk that refuses a poster does so at each look.
         refused = {row.medium for row in self._owed.rows() if row.kind == POSTER_REFUSED}
         for item in {item.item_id: item for item in media.values()}.values():
-            if not whole and item.date_created < now - _LOOK_EVERY_S:
+            if not whole and item.known_since < now - _LOOK_EVERY_S:
                 continue
             medium = self._filed(reader, item)
             if medium is None:

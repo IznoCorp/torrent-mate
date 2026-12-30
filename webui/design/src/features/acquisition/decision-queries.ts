@@ -153,6 +153,13 @@ export function decisionOf(subject: Subject | undefined): PendingDecision | Sett
     typeof subject === "string" ? one.mediaId === subject : one.id === decisionNamed(subject));
 }
 
+/**
+ * The settled decisions held, read outside React.
+ *
+ * @returns Them; none before they are read.
+ */
+export const settledNow = (): SettledDecision[] => settledDecisions?.() ?? [];
+
 /** The pending decisions, read synchronously by the dying engine — filled at install. */
 export let pendingDecisions: (() => PendingDecision[]) | undefined;
 

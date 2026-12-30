@@ -7,6 +7,7 @@ import { installLiveUpdates } from "./live-updates";
 
 const QUEUE = "/api/v1/acquisition/to-handle";
 const STAGING = "/api/v1/staging/media";
+const DECISIONS = "/api/v1/decisions/";
 const JOURNEYS = "/api/v1/acquisition/journeys";
 const DEPENDENCIES = "/api/v1/system/dependencies";
 const TRACKERS = "/api/v1/trackers";
@@ -40,15 +41,17 @@ function refreshedBy(type: string, data: Record<string, unknown> = {}): string[]
 }
 
 describe("the tunnels' events", () => {
-  it.each(["TunnelQueued", "TunnelAdmitted", "TunnelBlocked", "TunnelClosed", "TunnelDone"])(
-    "%s moves the queue, the staging area and the journeys",
-    (type) => {
-      expect(refreshedBy(type)).toEqual([JOURNEYS, QUEUE, STAGING].sort());
-    },
-  );
+  it.each(["TunnelQueued", "TunnelAdmitted"])("%s moves the queue, the staging area and the journeys", (type) => {
+    expect(refreshedBy(type)).toEqual([JOURNEYS, QUEUE, STAGING].sort());
+  });
+
+  // A FILED MEDIUM'S CORRECTION is applied, or refused, by its tunnel: its decision says which.
+  it.each(["TunnelBlocked", "TunnelClosed", "TunnelDone"])("%s moves them too, and what the decisions came to", (type) => {
+    expect(refreshedBy(type)).toEqual([DECISIONS, JOURNEYS, QUEUE, STAGING].sort());
+  });
 
   it("TunnelProgressed moves them too, and the history whose running line says the rung (row 414 D22)", () => {
-    expect(refreshedBy("TunnelProgressed")).toEqual([HISTORY, JOURNEYS, QUEUE, STAGING].sort());
+    expect(refreshedBy("TunnelProgressed")).toEqual([DECISIONS, HISTORY, JOURNEYS, QUEUE, STAGING].sort());
   });
 
   it("FilingProgressed moves them too, and the runs: the four places a copy under way is said", () => {
@@ -56,7 +59,7 @@ describe("the tunnels' events", () => {
   });
 
   it("TunnelResumed moves them too, and where the lifted cause was said", () => {
-    expect(refreshedBy("TunnelResumed")).toEqual([DEPENDENCIES, JOURNEYS, QUEUE, STAGING, TRACKERS].sort());
+    expect(refreshedBy("TunnelResumed")).toEqual([DECISIONS, DEPENDENCIES, JOURNEYS, QUEUE, STAGING, TRACKERS].sort());
   });
 });
 

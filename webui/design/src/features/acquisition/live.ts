@@ -130,7 +130,15 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
     keys: [DECISIONS_KEY],
     because:
       "a decision resolved, undone, reopened or dismissed leaves one list and "
-      + "joins the other; the tunnel events it causes move the cards, not this read",
+      + "joins the other",
+  },
+  {
+    types: ["TunnelProgressed", "TunnelBlocked", "TunnelResumed", "TunnelClosed", "TunnelDone"],
+    keys: [DECISIONS_KEY],
+    because:
+      "a filed medium's correction is applied by its tunnel after the choice was settled: the decision says it is on "
+      + "its way, then what the folder is, or that it was refused. The sheet « Corriger » gives back stood on the first "
+      + "answer until the page was loaded again",
   },
   {
     types: ["StagingChanged"],

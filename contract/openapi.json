@@ -14485,7 +14485,11 @@
                 "type": "null"
               }
             ],
-            "description": "served only on a filed medium's correction its scrape has not applied (refused, or not run yet): the medium the folder is still held as, which `choice` is not. Null where nothing says which. Absent, `choice` is what the folder is"
+            "description": "served only on a filed medium's correction its scrape has not applied (refused, or not applied yet: `applying` says which): the medium the folder is still held as, which `choice` is not. Null where nothing says which. Absent, `choice` is what the folder is"
+          },
+          "applying": {
+            "type": "boolean",
+            "description": "served true beside `heldAs` while `choice` is still being applied: its journey waits its turn, runs, or resumes by itself. Absent, the correction was refused or given up, and the folder keeps what it is held as"
           }
         },
         "required": [

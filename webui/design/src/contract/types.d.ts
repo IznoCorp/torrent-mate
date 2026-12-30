@@ -3515,8 +3515,10 @@ export interface components {
             /** @description the candidates the decision offered, as it offered them (the engine's `candidates_json`) — how many it was settled among, and what « Corriger » offers again */
             candidates: components["schemas"]["DecisionCandidate"][];
             settledBy: components["schemas"]["DecisionAuthor"];
-            /** @description served only on a filed medium's correction its scrape has not applied (refused, or not run yet): the medium the folder is still held as, which `choice` is not. Null where nothing says which. Absent, `choice` is what the folder is */
+            /** @description served only on a filed medium's correction its scrape has not applied (refused, or not applied yet: `applying` says which): the medium the folder is still held as, which `choice` is not. Null where nothing says which. Absent, `choice` is what the folder is */
             heldAs?: components["schemas"]["HeldIdentity"] | null;
+            /** @description served true beside `heldAs` while `choice` is still being applied: its journey waits its turn, runs, or resumes by itself. Absent, the correction was refused or given up, and the folder keeps what it is held as */
+            applying?: boolean;
         };
         CastMember: {
             name: string;
