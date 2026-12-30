@@ -3,7 +3,8 @@
 ONE RULE, for the server and for the lists the interface filters itself (``webui/design/src/lib/title-search.ts``);
 ``contract/title-search-cases.json`` is the table of cases both are held to:
 
-- accents, case, ligatures, punctuation, apostrophes and hyphens do not count, nor does the order of the words;
+- accents, case, ligatures, invisible characters, punctuation, apostrophes and hyphens do not count, nor
+  does the order of the words;
 - each word typed is found at the START of a word of the title (« seign » finds « Le Seigneur des anneaux »);
 - a word typed may run over several words of the title when only punctuation parts them (« spiderman », « walle »,
   « swat »), or when it ends where one of them ends (« mrrobot »): « them » does not find « The Matrix »;
@@ -21,6 +22,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Final
 
+from personalscraper.core.visible_text import visible
+
 #: What Unicode's decomposition does not split, spelt as it is typed.
 _SPELT: Final[Mapping[int, str]] = str.maketrans(
     {"œ": "oe", "æ": "ae", "ø": "o", "ß": "ss", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i", "ς": "σ"}
@@ -36,7 +39,7 @@ _KEPT: Final[int] = 32768
 
 
 def folded(text: str) -> str:
-    """Drop accents and case, and spell ligatures out.
+    """Drop accents, case and the characters nobody sees, and spell ligatures out.
 
     Args:
         text: Any text, NFC or NFD.
@@ -44,7 +47,9 @@ def folded(text: str) -> str:
     Returns:
         The folded text, its punctuation kept.
     """
-    bare = "".join(char for char in unicodedata.normalize("NFKD", text) if unicodedata.category(char)[0] != "M")
+    bare = "".join(
+        char for char in unicodedata.normalize("NFKD", visible(text)) if unicodedata.category(char)[0] != "M"
+    )
     return bare.lower().translate(_SPELT)
 
 

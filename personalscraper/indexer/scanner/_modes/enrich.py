@@ -15,7 +15,7 @@ from personalscraper.core.completeness import media_completeness as _media_compl
 from personalscraper.core.completeness import nfo_status as _core_nfo_status
 from personalscraper.core.media_types import VIDEO_EXTENSIONS as _VIDEO_EXTENSIONS
 from personalscraper.core.media_types import media_folder_of
-from personalscraper.indexer._container_fastpath import WRAPPED_VIDEO_CODEC
+from personalscraper.indexer._container_fastpath import is_wrapper_alone
 from personalscraper.indexer.mediainfo import MediaInfoUnavailableError, MediaInfoWrapper
 from personalscraper.indexer.release_linker import link_file_to_release
 from personalscraper.indexer.repos.item_repo import find_id_by_second_folder
@@ -386,7 +386,7 @@ def _enrich_one_file(
                 tries=tries,
                 given_up=tries >= MAX_TRIES,
             )
-        elif any(row.kind == "video" and row.codec == WRAPPED_VIDEO_CODEC for row in stream_rows):
+        elif any(row.kind == "video" and is_wrapper_alone(row.codec) for row in stream_rows):
             # Its tracks are known and it is stamped: only its codec is asked again, up to the same bound.
             tries = record_unread(conn, file_id, "codec unknown")
             log.warning("indexer.enrich.codec_unread", file_id=file_id, path=str(file_path), tries=tries)

@@ -37,6 +37,13 @@ describe("a journal row's sentence", () => {
       .toBe("fichiers d'accompagnement réécrits (le journal ne notait pas encore lesquels), aucun épisode écrasé · par le pipeline");
   });
 
+  it("says a merge replaced episodes, never a show's whole content", () => {
+    const said = (kind: string | null) => journalRow(row({ kind, op: "overwrite" })).secondaryLine;
+    expect(said("show")).toContain("des épisodes remplacés par une nouvelle version"); // french-ok: the rendered line
+    expect(said("movie")).toContain("contenu remplacé par une nouvelle version"); // french-ok: the rendered line
+    expect(said(null)).toContain("contenu remplacé par une nouvelle version"); // french-ok: the rendered line
+  });
+
   it("claims no episode for a medium the index does not know", () => {
     expect(journalRow(row({ kind: null, title: null })).secondaryLine)
       // french-ok: the rendered line

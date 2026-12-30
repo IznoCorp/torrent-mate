@@ -594,6 +594,11 @@ def test_recompute_season_episode_counts_idempotent(conn: sqlite3.Connection) ->
         # Reversed or absurd spans degrade to single-episode.
         ("S09E24-23 - reversed.mkv", (24, 24)),
         ("S01E01-999 - absurd.mkv", (1, 1)),
+        # A season held in one file, as the scraper names it: its last episode is marked, so it is believed whole.
+        ("S02E01-E151 - Episode 1.mkv", (1, 151)),
+        # A year glued to the marker is read whole, never as a span to its first digits.
+        ("S01E150-2023 - Exode.mkv", (150, 150)),
+        ("S01E01-E2023.mkv", (1, 1)),
         ("Inception.mkv", None),
     ],
 )

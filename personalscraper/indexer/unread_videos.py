@@ -27,7 +27,7 @@ NO_TRACK_SQL: Final[str] = (
 # Whether the video of ``mf`` is known by the name of its wrapper alone, and not by its codec.
 _CODEC_UNKNOWN_SQL: Final[str] = (
     "EXISTS (SELECT 1 FROM media_stream ms WHERE ms.file_id = mf.id AND ms.kind = 'video'"
-    f" AND ms.codec = '{WRAPPED_VIDEO_CODEC}')"
+    f" AND rtrim(ms.codec, char(0)) = '{WRAPPED_VIDEO_CODEC}')"
 )
 
 #: Whether a pass already tried the content ``mf`` holds, and read less than it should.

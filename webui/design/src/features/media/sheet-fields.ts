@@ -47,8 +47,8 @@ export type MediaSheetFields = {
 export type Follow = {
   title: string; ids?: Record<string, number | string> | null; status?: string;
   kind?: Schemas["Follow"]["kind"]; requesters?: Schemas["Follow"]["requesters"]; ownPaused?: boolean; paused?: boolean;
-  /** A film's release, while it is ahead: its date, or that the provider names none. */
-  releaseDate?: string; releaseUndated?: boolean;
+  /** A film's release, while it is ahead: its date, or that the provider names none, or that nobody asked it yet. */
+  releaseDate?: string; releaseUndated?: boolean; releaseUnread?: boolean;
   /** The film its request brought in its place, nothing seeking this one any more. */
   answeredBy?: string;
 };

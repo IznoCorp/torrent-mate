@@ -555,6 +555,7 @@ def test_the_az_order_follows_the_title_the_card_says(tmp_path: Path) -> None:
         ("Une", "U"),
         ("Un + une", "U"),
         ("The Red Balloon", "T"),
+        ("\u200eLa Bataille", "B"),
         ("Œdipe", "O"),
         ("Les 4 Fantastiques", "#"),
         ("(500) jours ensemble", "#"),

@@ -12,6 +12,9 @@ const SPELT: Record<string, string> = {
 };
 const UNSPLIT = new RegExp(`[${Object.keys(SPELT).join("")}]`, "g");
 
+/** What nobody sees, the direction marks a provider writes ahead of a title among them: as `core/visible_text.py`. */
+const INVISIBLE = /[\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
+
 const WORD = /[\p{L}\p{N}]+/gu;
 
 /** The ranks of an answer, the best first. */
@@ -32,13 +35,14 @@ type Cut = {
 };
 
 /**
- * Drops accents and case, and spells ligatures out.
+ * Drops accents, case and what nobody sees, and spells ligatures out.
  *
  * @param text Any text.
  * @returns The folded text, its punctuation kept.
  */
 function folded(text: string): string {
-  return text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(UNSPLIT, (letter) => SPELT[letter] ?? letter);
+  return text.replace(INVISIBLE, "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
+    .replace(UNSPLIT, (letter) => SPELT[letter] ?? letter);
 }
 
 /**

@@ -24,6 +24,8 @@
     { "typed": "é", "titles": ["Élite", "Heat"], "finds": ["Élite"] },
     { "typed": "1917", "titles": ["1917", "2012"], "finds": ["1917"] },
     { "typed": "матрица", "titles": ["Матрица"], "finds": ["Матрица"] },
+    { "typed": "la bataille de gaulle : j'écris ton nom", "titles": ["\u200eLa Bataille de Gaulle : J'écris ton nom", "La Bataille de Gaulle"], "finds": ["\u200eLa Bataille de Gaulle : J'écris ton nom"] },
+    { "typed": "bataille gaulle", "titles": ["La Ba\u200btaille de Gaulle"], "finds": ["La Ba\u200btaille de Gaulle"] },
     { "typed": "heat ronin", "titles": ["Heat", "Ronin"], "finds": [] },
     { "typed": "  ", "titles": ["Heat", "Ronin"], "finds": ["Heat", "Ronin"] },
     { "typed": "-", "titles": ["Heat", "Ronin"], "finds": ["Heat", "Ronin"] }

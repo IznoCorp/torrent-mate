@@ -334,6 +334,7 @@ class TVDBClient(
             retry=retry if retry is not None else _DEFAULT_RETRY,
             circuit=circuit if circuit is not None else _DEFAULT_CIRCUIT,
             rate_limit=_DEFAULT_RATE,
+            visible_text=True,
         )
 
     # -- Helpers ------------------------------------------------------------

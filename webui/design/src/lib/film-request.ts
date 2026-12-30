@@ -70,7 +70,7 @@ const BEFORE_THE_GRAB: ReadonlySet<string> = new Set(["requested", "searched"]);
  * @returns The words and their tone, or null where nothing is asked.
  */
 export function acquisitionStanding(
-  card: QueueCard | null, follow?: { releaseDate?: string | null; releaseUndated?: boolean },
+  card: QueueCard | null, follow?: { releaseDate?: string | null; releaseUndated?: boolean; releaseUnread?: boolean },
 ): AcquisitionStanding | null {
   const still = (label: string, tone: ChipTone): AcquisitionStanding => ({ label, tone, moving: false });
   // WHAT CAME IS ANOTHER FILM: the sheet says what was taken, never that this one is on its way, and never that it
@@ -82,7 +82,8 @@ export function acquisitionStanding(
   const release = card !== null && awaitsRelease(card) ? card : card === null && follow !== undefined && awaitsRelease(follow) ? follow : null;
   if (release !== null) {
     const date = dateLabel(release.releaseDate);
-    return still(date === null ? i18next.t("screens.media.acquisitionAwaitedUndated")
+    return still(date === null
+      ? i18next.t(release.releaseUnread === true ? "screens.media.acquisitionAwaitedUnread" : "screens.media.acquisitionAwaitedUndated")
       : i18next.t("screens.media.acquisitionAwaited", { date }), "upcoming");
   }
   if (card === null) return null;

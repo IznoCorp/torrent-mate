@@ -146,6 +146,7 @@ class OMDbAdapter(MetadataClient):
             timeout_seconds=10,
             retry=_DEFAULT_RETRY,
             circuit=_DEFAULT_CIRCUIT,
+            visible_text=True,
         )
 
     def __init__(

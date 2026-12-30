@@ -36,6 +36,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Final
 
+from personalscraper.core.video_codecs import written_codec
 from personalscraper.indexer._throttle import ThrottledReader
 from personalscraper.indexer.schema import MediaStreamRow
 from personalscraper.logger import get_logger
@@ -84,6 +85,18 @@ _HDR_RESOLUTION_THRESHOLD = 2160  # 4 K and above
 _ATMOS_CHANNEL_THRESHOLD = 8
 
 
+def is_wrapper_alone(codec: str | None) -> bool:
+    """Whether a codec is the name of its wrapper, the FourCC inside not said.
+
+    Args:
+        codec: The codec, as a reader gives it.
+
+    Returns:
+        Whether it is.
+    """
+    return written_codec(codec) == WRAPPED_VIDEO_CODEC
+
+
 def is_fastpath_supported(path: Path) -> bool:
     """Return ``True`` when *path* has a container the fast path can read.
 
@@ -118,7 +131,7 @@ def needs_pymediainfo_fallback(rows: list[MediaStreamRow]) -> bool:
     """
     for row in rows:
         if row.kind == "video":
-            if row.codec == WRAPPED_VIDEO_CODEC:
+            if is_wrapper_alone(row.codec):
                 return True
             if row.codec in _HDR_CAPABLE_VIDEO_CODECS and (row.height or 0) >= _HDR_RESOLUTION_THRESHOLD:
                 return True
@@ -285,7 +298,7 @@ def merge_hdr_atmos(
                 file_id=row.file_id,
                 idx=row.idx,
                 kind=row.kind,
-                codec=rich.codec if row.codec == WRAPPED_VIDEO_CODEC and rich.codec else row.codec or rich.codec,
+                codec=rich.codec if is_wrapper_alone(row.codec) and rich.codec else row.codec or rich.codec,
                 lang=row.lang or rich.lang,
                 channels=row.channels if row.channels is not None else rich.channels,
                 width=row.width if row.width is not None else rich.width,

@@ -18,10 +18,9 @@ import sqlite3
 import time
 from dataclasses import replace
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
-from structlog.testing import capture_logs
 
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.scanner._modes import (
@@ -366,17 +365,19 @@ def test_a_video_whose_codec_is_the_name_of_its_wrapper_is_read_again(
 
 
 def test_a_video_no_reader_opens_is_said_and_tried_again_up_to_a_bound(
-    conn: sqlite3.Connection, stamped_unread: tuple[DiskRow, int]
+    conn: sqlite3.Connection, stamped_unread: tuple[DiskRow, int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Never stamped, its cause logged at each try, left alone after the last one until its content changes."""
     disk, file_id = stamped_unread
     reader = _Tries()
+    # Its logger is replaced: ``capture_logs`` hears nothing of one another test has already used.
+    heard = MagicMock()
+    monkeypatch.setattr("personalscraper.indexer.scanner._modes.enrich.log", heard)
 
-    with capture_logs() as said:
-        for _ in range(MAX_TRIES + 2):
-            _pass(conn, disk, reader)
+    for _ in range(MAX_TRIES + 2):
+        _pass(conn, disk, reader)
 
-    told = [line for line in said if line["event"] == "indexer.enrich.tracks_unread"]
+    told = [call.kwargs for call in heard.warning.call_args_list if call.args[0] == "indexer.enrich.tracks_unread"]
     assert reader.reads == len(told) == MAX_TRIES
     assert {line["cause"] for line in told} == {"RuntimeError: could not be opened"}
     assert [line["given_up"] for line in told] == [False] * (MAX_TRIES - 1) + [True]
