@@ -9,10 +9,11 @@ const ui = vi.hoisted(() => ({
   lens: "inc",
   incomplete: undefined as unknown[] | undefined,
   recent: undefined as unknown,
+  q: "",
 }));
 
 vi.mock("../../lib/store-access", () => ({
-  useUiState: () => ({ libLens: ui.lens, libCat: "all", libMode: "list", q: "", sortKey: "title" }),
+  useUiState: () => ({ libLens: ui.lens, libCat: "all", libMode: "list", q: ui.q, sortKey: "title" }),
   writeUiState: () => undefined,
 }));
 vi.mock("../../lib/engine-drawing", () => ({ useEngineDrawing: () => ({ icons: {} }) }));
@@ -45,6 +46,16 @@ describe("the count of the library's filter pill", () => {
     expect(await counted()).toBeNull();
     ui.incomplete = [];
     expect(await counted()).toBe("0");
+  });
+
+  it("counts on « Médias » what a search finds, never the whole library over it", async () => {
+    Object.assign(ui, { lens: "cat", q: "", recent: { pages: [{ total: 9, items: [] }] } });
+    expect(await counted()).toBe("9");
+    Object.assign(ui, { q: "silo", recent: undefined });
+    expect(await counted()).toBeNull();
+    ui.recent = { pages: [{ total: 2, items: [] }] };
+    expect(await counted()).toBe("2");
+    ui.q = "";
   });
 
   it("waits for the lens « Récents »", async () => {

@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from personalscraper.core.app_store import connect_for_write
+from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.logger import get_logger
 
 __all__ = [
@@ -26,6 +27,7 @@ __all__ = [
     "POSTER_REFUSED",
     "POSTER_UNTOLD",
     "OwedKindId",
+    "episodes_in",
     "is_owed",
     "note_owed",
     "note_unread_titles",
@@ -132,17 +134,42 @@ def is_owed(app_db: Path | None, media: Iterable[str], kind: OwedKindId) -> bool
     return row is not None
 
 
+def episodes_in(show_dir: Path) -> set[tuple[int, int]]:
+    """The episodes a show's folder has a video of, each by the first number its name says.
+
+    Args:
+        show_dir: The folder, staged or filed.
+
+    Returns:
+        ``(season, episode)`` of each.
+    """
+    from personalscraper.scraper.episode_manager import _extract_season_episode  # noqa: PLC0415 — it imports this module
+
+    videos = (one for one in show_dir.rglob("*") if one.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS)
+    numbers = (_extract_season_episode(one.name) for one in videos)
+    return {(season, episode) for season, episode in numbers if season is not None and episode is not None}
+
+
 def note_unread_titles(
-    app_db: Path | None, tvdb_id: int | str, episodes: Mapping[tuple[int, int], Mapping[str, Any]]
+    app_db: Path | None,
+    tvdb_id: int | str,
+    episodes: Mapping[tuple[int, int], Mapping[str, Any]],
+    show_dir: Path,
 ) -> None:
     """Remember a show whose episodes take another language's titles because its own list did not answer.
+
+    The episodes of the folder are kept with it: they may not be filed yet when the retry looks, and those already in
+    the library would then say that no title is missing.
 
     Args:
         app_db: ``app.db``.
         tvdb_id: The show's TVDB id: only TVDB's titles come from a list of their own.
         episodes: The episodes read, each saying whether its title is ``title_unread``.
+        show_dir: The folder they are read for.
     """
-    unread = sorted({season for (season, _), episode in episodes.items() if episode.get("title_unread")})
+    unread = {numbers for numbers, episode in episodes.items() if episode.get("title_unread")}
     if unread:
-        detail = f"titles of season {', '.join(map(str, unread))} not read in the client's language"
-        note_owed(app_db, f"tvshow:tvdb:{tvdb_id}", OwedKindId.EPISODE_TITLES, detail)
+        seasons = sorted({season for season, _ in unread})
+        detail = f"titles of season {', '.join(map(str, seasons))} not read in the client's language"
+        told = {f"S{season:02d}E{number:02d}": True for season, number in sorted(unread & episodes_in(show_dir))}
+        note_owed(app_db, f"tvshow:tvdb:{tvdb_id}", OwedKindId.EPISODE_TITLES, detail, told=told)

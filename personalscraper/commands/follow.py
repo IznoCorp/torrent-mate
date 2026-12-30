@@ -106,7 +106,7 @@ def follow_add(
             # A one-off request or a removed row is no follow even when ``active`` reads true:
             # adding the medium makes it one, on the same row.
             if existing is not None and existing.is_following:
-                line = t("cli_acquisition.follow.series_line", title=existing.title, id=str(existing.id))
+                line = t("cli_acquisition.follow.series_line", title=existing.shown_title, id=str(existing.id))
                 console.print("[yellow]" + t("cli_acquisition.follow.add.already_following") + "[/yellow] " + line)
                 return
 
@@ -114,10 +114,10 @@ def follow_add(
                 # Reactivate (refollow after remove, or a request / removed row made a follow).
                 assert existing.id is not None
                 store.follow.refollow(existing.id)
-                app_context.event_bus.emit(SeriesFollowed(media_ref=media_ref, title=existing.title))
-                line = t("cli_acquisition.follow.series_line", title=existing.title, id=str(existing.id))
+                app_context.event_bus.emit(SeriesFollowed(media_ref=media_ref, title=existing.shown_title))
+                line = t("cli_acquisition.follow.series_line", title=existing.shown_title, id=str(existing.id))
                 console.print("[green]" + t("cli_acquisition.follow.add.refollowing") + "[/green] " + line)
-                log.info("cli.follow.refollowed", tvdb_id=tvdb_id, title=existing.title)
+                log.info("cli.follow.refollowed", tvdb_id=tvdb_id, title=existing.shown_title)
                 return
 
             # New follow.
@@ -178,7 +178,7 @@ def follow_list(
         for s in rows:
             table.add_row(
                 str(s.id) if s.id is not None else "-",
-                s.title,
+                s.shown_title,
                 str(s.media_ref.tvdb_id) if s.media_ref.tvdb_id else "-",
                 str(s.media_ref.tmdb_id) if s.media_ref.tmdb_id else "-",
                 s.media_ref.imdb_id or "-",
@@ -234,16 +234,16 @@ def follow_remove(
                 return
 
             if not series.is_following:
-                line = t("cli_acquisition.follow.series_line", title=series.title, id=str(series.id))
+                line = t("cli_acquisition.follow.series_line", title=series.shown_title, id=str(series.id))
                 console.print("[yellow]" + t("cli_acquisition.follow.remove.already_inactive") + "[/yellow] " + line)
                 return
 
             assert series.id is not None
             store.follow.set_active(series.id, False)
             app_context.event_bus.emit(SeriesUnfollowed(media_ref=series.media_ref))
-            line = t("cli_acquisition.follow.series_line", title=series.title, id=str(series.id))
+            line = t("cli_acquisition.follow.series_line", title=series.shown_title, id=str(series.id))
             console.print("[green]" + t("cli_acquisition.follow.remove.unfollowed") + "[/green] " + line)
-            log.info("cli.follow.removed", series_id=series.id, title=series.title)
+            log.info("cli.follow.removed", series_id=series.id, title=series.shown_title)
         finally:
             if redis_publisher is not None:
                 redis_publisher.close()

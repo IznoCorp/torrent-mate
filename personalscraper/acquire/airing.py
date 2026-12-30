@@ -170,7 +170,7 @@ def poll_catalog(
         tvdb_id = media_ref.tvdb_id
         tmdb_id = media_ref.tmdb_id
         if tvdb_id is None and tmdb_id is None:
-            log.debug("acquire.airing.skip_no_series_id", title=fs.title)
+            log.debug("acquire.airing.skip_no_series_id", title=fs.shown_title)
             continue
 
         # The id handed to a provider is the one of ITS namespace. A show on
@@ -198,7 +198,7 @@ def poll_catalog(
                         reason=REASON_NUMBERING_UNAVAILABLE,
                         tvdb_id=tvdb_id,
                         tmdb_id=tmdb_id,
-                        title=fs.title,
+                        title=fs.shown_title,
                     )
                     continue
                 # The poll reads the seasons, never the title: a title the provider serves corrupted
@@ -210,7 +210,7 @@ def poll_catalog(
                 try:
                     tmdb = cast(TmdbTvPoller, registry.get("tmdb"))
                 except UnknownProviderError:
-                    log.warning("acquire.airing.no_tmdb_provider", tmdb_id=tmdb_id, title=fs.title)
+                    log.warning("acquire.airing.no_tmdb_provider", tmdb_id=tmdb_id, title=fs.shown_title)
                     continue
                 details = tmdb.get_tv(tmdb_id)  # type: ignore[arg-type]  # tvdb_id is None ⇒ tmdb_id is set
                 fetch_season = partial(_fetch_tmdb_season, tmdb, str(tmdb_id))
@@ -225,14 +225,16 @@ def poll_catalog(
                     seasons.append(season_info)
 
         except (ApiError, CircuitOpenError) as exc:
-            log.warning("acquire.airing.poll_failed", tvdb_id=tvdb_id, tmdb_id=tmdb_id, title=fs.title, error=str(exc))
+            log.warning(
+                "acquire.airing.poll_failed", tvdb_id=tvdb_id, tmdb_id=tmdb_id, title=fs.shown_title, error=str(exc)
+            )
             continue
         except Exception as exc:  # fail-soft: one bad series must not block others
             log.warning(
                 "acquire.airing.poll_failed",
                 tvdb_id=tvdb_id,
                 tmdb_id=tmdb_id,
-                title=fs.title,
+                title=fs.shown_title,
                 error=str(exc),
                 exc_info=True,
             )
@@ -302,7 +304,7 @@ def poll_catalog(
                 unread_seasons=list(unread_seasons),
                 tvdb_id=tvdb_id,
                 tmdb_id=tmdb_id,
-                title=fs.title,
+                title=fs.shown_title,
             )
 
     return catalogs

@@ -749,7 +749,7 @@ class TvServiceMixin:
                 else self._fetch_season_with_fallback(s_num, providers, unread)
             )
         if tvdb_id is not None and self.config is not None and not self.dry_run:
-            note_unread_titles(self.config.app_db_path, tvdb_id, api_episodes)
+            note_unread_titles(self.config.app_db_path, tvdb_id, api_episodes, show_dir)
         return api_episodes
 
     def _xref_enrichment(

@@ -15,7 +15,8 @@ from requests.exceptions import RequestException
 from personalscraper.app.owed.model import Attempt, Outcome, OwedContext, OwedKind, OwedMedium
 from personalscraper.lock import FolderBusy
 from personalscraper.owed import OwedKindId
-from personalscraper.scraper.missing_images import repair_poster_language
+from personalscraper.scraper.artwork import content_mark
+from personalscraper.scraper.missing_images import NotFiledYet, repair_poster_language
 
 __all__ = ["POSTER_LANGUAGE"]
 
@@ -42,8 +43,9 @@ def _obtain(context: OwedContext, medium: OwedMedium) -> Attempt:
             journal=context.journal,
             holding=context.holding,
         )
+        unfiled = all(content_mark(medium.folder / name) != mark for name, (mark, _) in still.items())
     except FolderBusy as exc:
-        return Attempt(Outcome.BUSY, str(exc))
+        return Attempt(Outcome.BUSY, str(exc), unfiled=isinstance(exc, NotFiledYet))
     except RequestException as exc:
         # The provider's, though it is counted among the disk's errors.
         return replace(failed, detail=type(exc).__name__)
@@ -53,7 +55,7 @@ def _obtain(context: OwedContext, medium: OwedMedium) -> Attempt:
         return replace(failed, detail=type(exc).__name__)
     if still:
         said = f"not given: {', '.join(still)}"
-        return Attempt(Outcome.FAILED, said, progress=json.dumps(still), came=bool(given))
+        return Attempt(Outcome.FAILED, said, progress=json.dumps(still), came=bool(given), unfiled=unfiled)
     return Attempt(Outcome.OBTAINED, came=bool(given))
 
 

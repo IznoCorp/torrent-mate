@@ -431,6 +431,7 @@ class Supervisor:
         self._launcher = launcher
         self._watcher = watcher
         self._arrivals = arrivals
+        self._tunnel_ended = False
         self._torrent_client = torrent_client
         self._engine: DecisionEngine = (
             watcher_service
@@ -680,6 +681,7 @@ class Supervisor:
         record_left_passages(self._config, self._store)
         self._announce()
         self._sweep_asked(now)
+        self._open_what_was_left(now)
         self._admit(now)
 
     def tick_schedules(self) -> None:
@@ -740,6 +742,28 @@ class Supervisor:
             resumed = lifts.tick(probes, int(self._clock()))
         if resumed:
             log.info("supervisor.tunnels_lifted", count=len(resumed))
+
+    def _open_what_was_left(self, now: float) -> None:
+        """Read the staged folders once a tunnel's worker ended: a filing may have left some of its files there.
+
+        The torrents wait for the watcher's own poll: the client is not asked. A read that fails is left to that
+        poll too, which reads the folders again.
+
+        Args:
+            now: The tick's epoch.
+        """
+        if not self._tunnel_ended:
+            return
+        self._tunnel_ended = False
+        arrivals = self._arrivals_on()
+        if arrivals is None or not self._config.watch.enabled:
+            return
+        if (self._config.paths.data_dir / "watcher.paused").exists():
+            return
+        try:
+            arrivals.tick(None, now)
+        except Exception:  # the admission goes on; the watcher's poll reads the folders again
+            log.exception("supervisor.left_folders_unread")
 
     def _sweep_asked(self, now: float) -> None:
         """Answer the pipeline runs asked while the tunnels are on with one arrival sweep, now (O-7 A).
@@ -1216,6 +1240,7 @@ class Supervisor:
         """
         request.settle(settlement, now)
         self._save_settled(request, settlement, now, exit_code=exit_code, dead_pid=dead_pid)
+        self._tunnel_ended = self._tunnel_ended or request.kind is RunKind.TUNNEL
 
     def _save_settled(
         self,
