@@ -6625,7 +6625,7 @@
         "merge_identity_conflict": "{{name}}: not merged, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
         "identity_unverified": "{{name}}: not filed, {{causeSaid}}",
         "length_unread": "{{name}}: not filed, {{causeSaid}}",
-        "shorter_keptDamaged": "{{name}}: not filed, what arrived is much shorter than {{file}}, already in the library ({{minutesSaid}}). But that copy is damaged: a part of its file is empty. You can delete it from its page without losing a sound copy, then relaunch.",
+        "shorter_keptDamaged": "{{name}}: not filed, what arrived is much shorter than {{file}}, already in the library ({{minutesSaid}}). That copy is damaged too: a part of its file is empty. Both are kept. Look for another version, a whole one.",
         "shorter_kept": "{{name}}: not filed, what arrived is much shorter than {{file}}, already in the library ({{minutesSaid}}). Both are kept. To take the arrival, delete the other from its page, then relaunch.",
         "merge_landing_kept": "{{name}}: not filed, {{path}} holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
         "folder_unlisted": "{{name}}: not filed, {{path}} could not be read whole: what it holds is unknown",

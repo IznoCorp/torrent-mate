@@ -339,7 +339,7 @@ def test_a_single_leaves_a_held_double_whatever_its_length(config: Config, disk:
 def test_the_refusal_says_that_the_copy_held_has_an_empty_part(
     config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Its header still gives the film's length: nothing goes by itself, and the person knows deleting it is safe."""
+    """Its header still gives the film's length: both are kept, and the words lead to a whole one."""
     _runtime(monkeypatch, 119)
     block = 1024 * 1024
     damaged = video(119, "film") + b"\7" * block + bytes(block) + b"\7" * block
@@ -350,5 +350,6 @@ def test_the_refusal_says_that_the_copy_held_has_an_empty_part(
 
     assert reason is not None and reason.code is StepReasonCode.DISPATCH_SHORTER_KEPT
     assert reason.params["held"] == "damaged"
-    assert "a part of its file is empty" in reason_in_words(reason)
+    said = reason_in_words(reason)
+    assert "a part of its file is empty" in said and "Look for another version" in said
     assert (library / "1917.mkv").read_bytes() == damaged

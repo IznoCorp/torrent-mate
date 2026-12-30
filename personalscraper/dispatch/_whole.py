@@ -112,7 +112,7 @@ def _veto(staged: Path, doubt: Doubt, arriving: Path, held: Path, new: float | N
         **{"name": staged.name, "file": held.name},
         **{"minutes": max(1, round(new)), "expected": max(1, round(old))},
     }
-    if empty_part(held, blocks=LIBRARY_BLOCKS):  # the person may delete it without losing a sound copy
+    if empty_part(held, blocks=LIBRARY_BLOCKS):  # neither is whole: another version is what is needed
         params["held"] = "damaged"
     return GuardVeto(
         f"Not filed: what arrives is much shorter than {held.name} ({params['minutes']} min against "

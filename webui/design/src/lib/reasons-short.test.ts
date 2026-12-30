@@ -123,11 +123,11 @@ describe("a file that is not the whole work", () => {
     expect(shortReasonInWords(reason)).toBe("arrivée bien plus courte que la copie déjà en place"); // french-ok: the words of the catalogue
   });
 
-  it("says that the library's file is damaged, so that it may be deleted", () => {
+  it("says that the library's file is damaged too, and to look for a whole one", () => {
     const params = { name: "Luther (2010)", file: "S01E01.mkv", minutes: 26, expected: 52, held: "damaged" };
     const said = plain(reasonInWords({ code: "step.dispatch.shorter_kept", params }));
     expect(said).toContain("(26 min au lieu de 52 min)"); // french-ok: the words of the catalogue
-    expect(said).toContain("une partie de son fichier est vide"); // french-ok: the words of the catalogue
+    expect(said).toContain("une partie de son fichier est vide. Les deux sont gardées. Cherchez une autre version"); // french-ok: the words of the catalogue
   });
 
   it.each([

@@ -179,7 +179,7 @@ export function reasonInWords(reason: StepReason): string {
   // STOPPED BY A HAND, named where the server knows whose. REFUSED FOR A YEAR NO SOURCE GIVES: it asks for it.
   const key = isStop(reason) && typeof reason.params.by === "string" ? `${reason.code}By`
     : asksAudio(reason) ? `${reason.code}${listOf(reason.params.episodes).length > 0 ? "Episodes" : ""}${NO_OTHER[String(reason.params.request)] ?? ""}`
-    // THE COPY HELD IS DAMAGED: the person knows that deleting it loses nothing sound.
+    // THE COPY HELD IS DAMAGED TOO: neither is whole, and the words lead to another version.
     : reason.code === SHORTER_KEPT && reason.params.held === "damaged" ? `${reason.code}Damaged`
     : !asksYear(reason) ? reason.code : beside.length > 0 ? `${reason.code}UndatedAmong` : `${reason.code}Undated`;
   const said = i18next.t(`reasons.${key}`, { ...values, defaultValue: reason.code });
