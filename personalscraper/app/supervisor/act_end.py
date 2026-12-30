@@ -9,9 +9,13 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any
+from typing import Any, Final
 
 from personalscraper.app.supervisor.model import RunRequest, Settlement
+
+#: Why a deletion ended interrupted with videos of its medium still there: its process stopped half way. Its facts are
+#: ``videosLeft`` and ``videosBefore``.
+CUT_SHORT: Final = "library.deletion_cut_short"
 
 
 class ActResult(StrEnum):

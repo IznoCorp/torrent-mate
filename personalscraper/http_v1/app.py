@@ -8,6 +8,7 @@ mounted application's lifespan, so the parent's lifespan enters :func:`v1_lifesp
 from __future__ import annotations
 
 import asyncio
+import threading
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, suppress
 from typing import Any, Final
@@ -17,6 +18,7 @@ from fastapi.routing import APIRoute
 
 from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
 from personalscraper.app.accounts.rights import Public
+from personalscraper.app.errors import AppForbidden
 from personalscraper.app.relay import init_redis_pool, read_stream_loop
 from personalscraper.app.services import AppServices
 from personalscraper.app.system.components import ComponentWatch, LeaseWatch
@@ -56,6 +58,9 @@ from personalscraper.http_v1.routes import (
 )
 from personalscraper.http_v1.security_headers import SecurityHeaders
 from personalscraper.http_v1.session_cookie import SessionActorResolver, SessionRenewalCookie
+from personalscraper.logger import get_logger
+
+log = get_logger("http_v1.app")
 
 #: The OpenAPI document's ``info.version``, fixed as v0's is: the package version would
 #: move the committed ``contract/openapi.generated.json`` with every release. ``readVersion``
@@ -269,6 +274,20 @@ async def _relaying(v1_app: FastAPI) -> AsyncIterator[None]:
             v1_app.state.redis = None
 
 
+def _settle_cut_deletions(services: AppServices) -> None:
+    """Settle the deletions whose process died half way, once, apart from the start.
+
+    Args:
+        services: The application's services.
+    """
+    try:
+        services.deletion.settle_cut_short(services.credentials.system_actor())
+    except AppForbidden:
+        return  # an instance that deletes nothing leaves them as they are
+    except Exception:  # the supervisor looks again at each of its cycles
+        log.warning("web.cut_deletions_unsettled", exc_info=True)
+
+
 @asynccontextmanager
 async def v1_lifespan(v1_app: FastAPI | None) -> AsyncIterator[None]:
     """The v1 sub-application's lifespan, entered by the parent's (Starlette runs no mount's).
@@ -287,6 +306,8 @@ async def v1_lifespan(v1_app: FastAPI | None) -> AsyncIterator[None]:
     services: AppServices = v1_app.state.services
     lease_watch = LeaseWatch(services.app_store, ComponentWatch(services.app_store, services.event_bus))
     lease_watch.start()
+    # THE SUPERVISOR MAY BE DOWN: a web process that died while it deleted settles it as it starts again.
+    threading.Thread(target=_settle_cut_deletions, args=(services,), name="cut-deletions", daemon=True).start()
     try:
         # Left before the services close: the relay reads sessions in their store.
         async with _relaying(v1_app):

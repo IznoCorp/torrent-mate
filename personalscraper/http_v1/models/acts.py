@@ -73,13 +73,17 @@ class QueuedActModel(ContractModel):
             was confirmed, nothing was touched; ``interrupted``, it began and its end is not known, or it failed on
             the way. ``None`` before.
         reason: Why it was kept (a ``LibraryDeletion`` reason) or refused (a refusal's code); on ``interrupted``,
-            ``internal`` when it failed on the way; on ``done``, a code when there was nothing left to do. ``None``
-            otherwise.
+            ``internal`` when it failed on the way, ``library.deletion_cut_short`` for a deletion whose process
+            stopped with videos of the medium still there; on ``done``, a code when there was nothing left to do.
+            ``None`` otherwise.
         correction_block: On ``library.correction_refused``, why the file cannot be renamed, as its preview says it.
         owed_until: On ``seed_owed``, when the seeding is met.
         tracker: On ``seed_rules_unwritten``, the tracker.
         folders_deleted: On ``kept``, how many of its folders went all the same.
         folders_partly_deleted: On ``kept``, how many of its folders are still there with part of their files gone.
+        videos_left: On ``library.deletion_cut_short``, how many of the medium's videos are still there; ``None``
+            otherwise.
+        videos_before: On the same, how many there were.
         plex_follows: Whether folders went that Plex is told of apart, after the act ended.
         ref: The library medium it acts on; ``None`` for any other act.
         folder: The library folder a ``correct_identity`` writes in; ``None`` for any other act.
@@ -105,6 +109,8 @@ class QueuedActModel(ContractModel):
     tracker: str | None
     folders_deleted: int
     folders_partly_deleted: int
+    videos_left: int | None
+    videos_before: int | None
     plex_follows: bool
     ref: MediaRefModel | None
     folder: str | None
@@ -152,6 +158,8 @@ class QueuedActModel(ContractModel):
             tracker=params.get("tracker"),
             folders_deleted=params.get("foldersDeleted", 0),
             folders_partly_deleted=params.get("foldersPartlyDeleted", 0),
+            videos_left=params.get("videosLeft"),
+            videos_before=params.get("videosBefore"),
             plex_follows=params.get("plexFollows", False),
             ref=ref,
             folder=None,
@@ -188,6 +196,8 @@ class QueuedActModel(ContractModel):
             tracker=None,
             folders_deleted=0,
             folders_partly_deleted=0,
+            videos_left=None,
+            videos_before=None,
             plex_follows=False,
             ref=None if view.ref is None else MediaRefModel(provider=view.ref[0], provider_id=view.ref[1]),
             folder=view.folder,

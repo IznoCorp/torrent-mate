@@ -26,7 +26,7 @@ vi.mock("./query-client", async (original) => ({
 
 const ACT: QueuedAct = {
   uid: "a1", verb: "delete_library", title: "Voyage", state: "queued", askedAt: 1, settledAt: null, waitReason: "behind_run",
-  outcome: null, reason: null, correctionBlock: null, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0, plexFollows: false, ref: { provider: "tmdb", providerId: "7" },
+  outcome: null, reason: null, correctionBlock: null, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0, videosLeft: null, videosBefore: null, plexFollows: false, ref: { provider: "tmdb", providerId: "7" },
   folder: null, entry: null, mediaId: null, journeyId: null, decisionId: null, cancellable: true, mine: true,
 };
 const ended = (more: Partial<QueuedAct> = {}): QueuedAct => ({ ...ACT, state: "settled", settledAt: 2, outcome: "done", cancellable: false, ...more });

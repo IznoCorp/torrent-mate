@@ -559,6 +559,11 @@ def supervise(ctx: typer.Context) -> None:
                 cross_seed_on=cross_seed_switch(config),
             )
 
+    def settle_cut_deletions() -> None:
+        """Settle what a deletion whose process died half way left."""
+        with suppress(AppForbidden):  # an instance that deletes nothing leaves it as it is
+            services.deletion.settle_cut_short(services.credentials.system_actor())
+
     plex = library_plex_factory(config, settings)
     # The arrival watch (tunnels on) reads the same client the watcher half polls.
     if tunnels_on:
@@ -603,6 +608,7 @@ def supervise(ctx: typer.Context) -> None:
                 services.tunnels.decisions.end_left_corrections(services.credentials.system_actor())
                 services.tunnels.tunnels.take_up_stranded_corrections(services.credentials.system_actor())
                 services.tunnels.tunnels.ask_left_behind(services.credentials.system_actor())
+            settle_cut_deletions()
 
         supervisor.attach_left_asks(end_what_was_left)
         journeys = FilmJourneys(config.app_db_path)
@@ -630,6 +636,7 @@ def supervise(ctx: typer.Context) -> None:
         supervisor = Supervisor.from_services(
             services, config, ProcessWorkerLauncher(), watcher=watcher, torrent_client=app_context.torrent_client
         )
+        supervisor.attach_left_asks(settle_cut_deletions)
     if acquire is not None and acquire.store is not None and app_context.torrent_client is not None:
         # The client's connection, read every watch cycle: the reswitch replaces a stalled download only
         # when it was seen up for one whole deadline (row 732).

@@ -607,15 +607,16 @@ class Supervisor:
             tick(self._clock())
 
     def attach_left_asks(self, end: Callable[[], object]) -> None:
-        """Hand over the look that ends what removed follows still ask, made on the watch cadence.
+        """Hand over the look that ends what was left on its way, made on the watch cadence.
 
         Args:
-            end: Closes the asks whose complete download will never be filed; it never raises.
+            end: Closes the asks whose complete download will never be filed, settles the deletions cut short; it
+                never raises.
         """
         self._end_left_asks = end
 
     def tick_left_asks(self) -> None:
-        """End what removed follows still ask, under the lease alone; the torrent client can wait out a timeout."""
+        """End what was left on its way, under the lease alone; the torrent client can wait out a timeout."""
         end = self._end_left_asks
         if not self._holding or end is None:
             return

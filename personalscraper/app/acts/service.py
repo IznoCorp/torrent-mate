@@ -32,12 +32,14 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acts.corrections import CorrectionView, corrections_on_their_way
-from personalscraper.app.errors import AppConflict, AppNotFound, AppRefusal, RefusalCode
+from personalscraper.app.errors import AppConflict, AppNotFound, AppRefusal, AppUnavailable, RefusalCode
+from personalscraper.app.library.copies import is_video
 from personalscraper.app.library.deleting import ConfirmedDeletion
 from personalscraper.app.library.deletion import KeptReason, MediaDeletion, PlexOutcome
 from personalscraper.app.library.episode_correction import EpisodeTarget
 from personalscraper.app.library.identity import parse_media_ref, ref_key
-from personalscraper.app.supervisor.act_end import ActEnd, ActResult
+from personalscraper.app.library.listing import open_reader
+from personalscraper.app.supervisor.act_end import CUT_SHORT, ActEnd, ActResult
 from personalscraper.app.supervisor.events import RunProgressed, RunSettled
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.launcher import kill_mark, mark_killed
@@ -55,6 +57,7 @@ from personalscraper.app.tunnels.model import BlockReason, TunnelId, TunnelState
 from personalscraper.app.tunnels.refusals import journey_answers, staged_answers
 from personalscraper.app.tunnels.service import JourneyNotFiled, JourneyRunning, TunnelNotFound
 from personalscraper.app.tunnels.staged_contents import Confirmed, StagedVideo
+from personalscraper.core.identity import ItemId
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -79,6 +82,9 @@ DIRECT_WAIT_S: Final = 2.0
 
 #: How long an ended act stays listed, so whoever asked it finds its outcome.
 SETTLED_SHOWN_S: Final = 24 * 3600.0
+
+#: How long a deletion cut short stays listed, while its medium is still in the library: it waits for a person.
+CUT_SHORT_SHOWN_S: Final = 7 * 24 * 3600.0
 
 #: How many acts a read lists at most: every open one first, then the latest ended.
 MAX_LISTED: Final = 50
@@ -712,8 +718,10 @@ class HandActs:
         sees_all = actor.holds(Right.SYSTEM_VIEW)
         requests = [
             one
-            for one in self._store.runs.acts(self._clock() - SETTLED_SHOWN_S)
-            if (sees_all or one.asked_by == actor.account_id) and one.settlement is not Settlement.ABANDONED
+            for one in self._store.runs.acts(self._clock() - CUT_SHORT_SHOWN_S)
+            if (sees_all or one.asked_by == actor.account_id)
+            and one.settlement is not Settlement.ABANDONED
+            and self._still_said(one)
         ]
         # AN ACT WHOSE END IS SAID HAS ENDED, its request running on while Plex is told.
         still = [one for one in requests if not _is_over(one)]
@@ -721,6 +729,33 @@ class HandActs:
         ended.sort(key=lambda one: one.settled_at or _said_at(one), reverse=True)
         supervised = self._supervised()
         return tuple(self._view(actor, one, supervised=supervised) for one in (*still, *ended)[:MAX_LISTED])
+
+    def _still_said(self, request: RunRequest) -> bool:
+        """Whether an act is still listed: a day after its end, and a deletion cut short while it is left to finish.
+
+        Args:
+            request: Its request.
+
+        Returns:
+            Whether it is.
+        """
+        end = ActEnd.of(request)
+        if end is None or end.code != CUT_SHORT:
+            return request.settled_at is None or request.settled_at >= self._clock() - SETTLED_SHOWN_S
+        said = request.hand_act.confirmed
+        item = ItemId(said["item_id"])
+        try:
+            with open_reader(self._index) as reader:
+                if all(row.item_id != item for row in reader.holders(said["provider"], said["provider_id"])):
+                    return False
+                folders = reader.item_copies(item)
+        except AppUnavailable:
+            return True  # the library cannot be read: what is left to do is not known done
+        if request.hand_act.verb is ActVerb.KEEP_FOLDER:
+            return len(folders) > 1
+        videos = sum(is_video(file.name) for copy in folders for file in copy.files)
+        # MORE THAN WERE LEFT: the medium was filed again since, and there is nothing to finish.
+        return 0 < videos <= end.params["videosLeft"]
 
     def _supervised(self) -> bool:
         """Whether a supervisor is there to start what waits."""

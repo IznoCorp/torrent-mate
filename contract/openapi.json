@@ -20001,7 +20001,7 @@
               "string",
               "null"
             ],
-            "description": "on `kept`, a `LibraryDeletion` reason, or for `delete_quarantined` a `QuarantineKept`, or for `return_quarantined` why some of the files are still kept, the others being back (`not_moved`, else `episode_gone`, else `episode_unsure`, else `names_another`); on `refused`, a refusal code; on `interrupted`, `internal` when it failed on the way; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise"
+            "description": "on `kept`, a `LibraryDeletion` reason, or for `delete_quarantined` a `QuarantineKept`, or for `return_quarantined` why some of the files are still kept, the others being back (`not_moved`, else `episode_gone`, else `episode_unsure`, else `names_another`); on `refused`, a refusal code; on `interrupted`, `internal` when it failed on the way, `library.deletion_cut_short` when the process of a deletion stopped with videos of the medium still there (`videosLeft`), said a week or until the medium is gone or filed again; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise"
           },
           "owedUntil": {
             "type": [
@@ -20026,6 +20026,22 @@
             "type": "integer",
             "minimum": 0,
             "description": "on `kept`: how many of its folders are still on the disks with part of their files gone, their removal having failed on the way"
+          },
+          "videosLeft": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "on `library.deletion_cut_short`: how many of the medium's videos are still on the disks; null otherwise"
+          },
+          "videosBefore": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "on `library.deletion_cut_short`: how many there were before the deletion; null otherwise"
           },
           "plexFollows": {
             "type": "boolean",
@@ -20128,6 +20144,8 @@
           "tracker",
           "foldersDeleted",
           "foldersPartlyDeleted",
+          "videosLeft",
+          "videosBefore",
           "plexFollows",
           "ref",
           "folder",

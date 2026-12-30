@@ -7,7 +7,7 @@ import type { QueuedAct } from "../lib/queued-acts";
 
 const ACT: QueuedAct = {
   uid: "mine", verb: "delete_library", title: "Voyage", state: "queued", askedAt: 1, settledAt: null, waitReason: "items_held",
-  outcome: null, reason: null, correctionBlock: null, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0, plexFollows: false, ref: null,
+  outcome: null, reason: null, correctionBlock: null, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0, videosLeft: null, videosBefore: null, plexFollows: false, ref: null,
   folder: null, entry: null, mediaId: null, journeyId: null, decisionId: null, cancellable: true, mine: true,
 };
 
