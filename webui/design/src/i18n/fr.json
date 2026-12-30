@@ -555,7 +555,7 @@
       "name_spaces": "Ce réglage n'a pas été enregistré : un nom commence ou finit par une espace.",
       "tag_required": "Ce réglage n'a pas été enregistré : il faut au moins une étiquette.",
       "tag_reserved": "Ce réglage n'a pas été enregistré : cette étiquette est réservée au tri des torrents.",
-      "client_removed": "Ce réglage n'a pas été enregistré : ce client torrent a été retiré, qBittorrent est le seul client.",
+      "client_removed": "Ce réglage n'a pas été enregistré : ce client torrent a été retiré, qBittorrent est le seul client.",
       "scope_conflict": "Ce réglage n'a pas été enregistré : ce client appartient à la production ou à un environnement d'essai, jamais aux deux.",
       "tiers_empty": "Ce réglage n'a pas été enregistré : il faut au moins un palier de recherche.",
       "tier_not_positive": "Ce réglage n'a pas été enregistré : un palier de recherche a une durée nulle ou négative.",
