@@ -12,7 +12,7 @@ from typing import Any
 
 from personalscraper.core.sqlite import serialised
 
-__all__ = ["BegunDeletion", "BegunDeletionRepository", "BegunFolder"]
+__all__ = ["BegunDeletion", "BegunDeletionRepository", "BegunEntry", "BegunFolder"]
 
 
 @dataclass(frozen=True)
@@ -20,12 +20,16 @@ class BegunFolder:
     """One media folder a deletion set out to remove.
 
     Attributes:
+        item_id: The index row it is of.
+        name: What a screen names it by: ``<disk>:<category>/<media folder>``.
         root: Its disk's root.
         folder: It, resolved inside its disk.
         videos: The medium's own videos in it, by path below it (NFC).
         others: Every other file of it but its metadata, artwork, subtitles, trailers and samples.
     """
 
+    item_id: int
+    name: str
     root: Path
     folder: Path
     videos: frozenset[str]
@@ -33,17 +37,31 @@ class BegunFolder:
 
 
 @dataclass(frozen=True)
+class BegunEntry:
+    """One index row a deletion acts on.
+
+    Attributes:
+        item_id: It.
+        ids: Every provider id it held.
+        stays: Whether it is the row of the folder kept: its other folders go, and it stays.
+    """
+
+    item_id: int
+    ids: Mapping[str, int | str]
+    stays: bool = False
+
+
+@dataclass(frozen=True)
 class BegunDeletion:
-    """One medium's deletion, as it began.
+    """One medium's deletion, as it began, whole: every folder and every index row it was to take.
 
     Attributes:
         id: Its row; ``None`` before it is written.
         begun_at: When it began, epoch seconds: a file written later came after it.
         provider: The provider the medium was named at.
         provider_id: Its id there.
-        item_id: Its index row.
         kind: ``"movie"`` or ``"show"``.
-        ids: Every provider id its index row held.
+        entries: Its index rows, one unless one provider id was held by several.
         title: Its title.
         account_id: Who asked.
         actor: Who the journal names.
@@ -51,17 +69,17 @@ class BegunDeletion:
         spelled: Those folders as the index spells them, which a dispatch locks them by.
         act_uid: The request of the act it ran under, whose end it is; ``None`` for one answered at once.
         run_uid: The run its journal lines are tied to, if any.
-        kept: For the deletion of a medium's other folders, the disk's label and the folder of the one kept: its
-            index row stays.
+        kept: For the deletion of a medium's other folders, the disk's label and the folder of the one kept.
+        looks: How many looks found files it could not take.
+        look_from: From when it is looked at again, epoch seconds.
     """
 
     id: int | None
     begun_at: float
     provider: str
     provider_id: str
-    item_id: int
     kind: str
-    ids: Mapping[str, int | str]
+    entries: tuple[BegunEntry, ...]
     title: str
     account_id: str
     actor: str
@@ -70,6 +88,8 @@ class BegunDeletion:
     act_uid: str | None = None
     run_uid: str | None = None
     kept: tuple[str, str] | None = None
+    looks: int = 0
+    look_from: float = 0.0
 
 
 class BegunDeletionRepository:
@@ -110,23 +130,20 @@ class BegunDeletionRepository:
         Returns:
             Its row.
         """
-        said = asdict(begun)
-        del said["id"], said["begun_at"]
-        said["ids"] = dict(begun.ids)
-        said["folders"] = [
-            {
-                "root": str(one.root),
-                "folder": str(one.folder),
-                "videos": sorted(one.videos),
-                "others": sorted(one.others),
-            }
-            for one in begun.folders
-        ]
         cursor = self._conn.execute(
-            "INSERT INTO begun_deletion (begun_at, said) VALUES (?, ?)", (begun.begun_at, json.dumps(said))
+            "INSERT INTO begun_deletion (begun_at, said) VALUES (?, ?)", (begun.begun_at, _said(begun))
         )
         assert cursor.lastrowid is not None  # an INSERT always gives one
         return cursor.lastrowid
+
+    @serialised
+    def update(self, begun: BegunDeletion) -> None:
+        """Write one again: a look could not end it.
+
+        Args:
+            begun: It, read from its row.
+        """
+        self._conn.execute("UPDATE begun_deletion SET said = ? WHERE id = ?", (_said(begun), begun.id))
 
     @serialised
     def forget(self, row_id: int) -> None:
@@ -136,6 +153,30 @@ class BegunDeletionRepository:
             row_id: Its row.
         """
         self._conn.execute("DELETE FROM begun_deletion WHERE id = ?", (row_id,))
+
+
+def _said(begun: BegunDeletion) -> str:
+    """Write a deletion as its row's JSON.
+
+    Args:
+        begun: It.
+
+    Returns:
+        The text.
+    """
+    said = asdict(begun)
+    del said["id"], said["begun_at"]
+    said["folders"] = [
+        {
+            **one,
+            "root": str(one["root"]),
+            "folder": str(one["folder"]),
+            "videos": sorted(one["videos"]),
+            "others": sorted(one["others"]),
+        }
+        for one in said["folders"]
+    ]
+    return json.dumps(said)
 
 
 def _read(row_id: int, begun_at: float, said: dict[str, Any]) -> BegunDeletion:
@@ -150,7 +191,14 @@ def _read(row_id: int, begun_at: float, said: dict[str, Any]) -> BegunDeletion:
         It.
     """
     folders = tuple(
-        BegunFolder(Path(one["root"]), Path(one["folder"]), frozenset(one["videos"]), frozenset(one["others"]))
+        BegunFolder(
+            one["item_id"],
+            one["name"],
+            Path(one["root"]),
+            Path(one["folder"]),
+            frozenset(one["videos"]),
+            frozenset(one["others"]),
+        )
         for one in said.pop("folders")
     )
     kept = said.pop("kept")
@@ -158,6 +206,7 @@ def _read(row_id: int, begun_at: float, said: dict[str, Any]) -> BegunDeletion:
         id=row_id,
         begun_at=begun_at,
         folders=folders,
+        entries=tuple(BegunEntry(**one) for one in said.pop("entries")),
         spelled=tuple(said.pop("spelled")),
         kept=None if kept is None else (kept[0], kept[1]),
         **said,

@@ -82,10 +82,17 @@ page's deletion, « garder ce dossier » and `library-keep-best-copy` write a li
 folders and their videos, and what Plex will be owed, before the first unlink; it is forgotten once the index rows are
 gone. The supervisor at each watch cycle, and the web process as it starts, take a line whose folder locks are free:
 
-- a folder with no video of the medium left loses its leavings, listed one by one, and the index row goes with the last;
+- a folder with no video of the medium left loses its leavings, listed one by one, each folder with its journal line,
+  and its index row goes with the last; leavings that stay are tried again every ten minutes, five looks in all, then
+  the act names the folder that stays;
 - the gone files of a medium with videos left leave the index, Plex is told, and NO VIDEO IS DELETED: an act
-  `interrupted` (`library.deletion_cut_short`) says how many remain, a week or until the medium is gone or filed again;
-- a disk away or a folder that cannot be read settles nothing; a file that came since leaves the folder as it is.
+  `interrupted` (`library.deletion_cut_short`) says how many remain, a week or until they are gone or the medium filed
+  again; a large file of an unknown kind (a disc image) is named by its folder, to be looked at by hand;
+- « garder ce dossier » is one line over all its index rows: what it had not begun on is said to remain, and its act
+  names the folder kept, never a deletion of the medium;
+- `library-keep-best-copy` run from Maintenance keeps its own end: what remains is told by an act of whoever asked it;
+- a disk away or a folder that cannot be read settles nothing; a file that came since leaves the folder as it is, and
+  the former videos still beside it are said.
 
 A replacement cut short is the dispatch's own (`dispatch/crash_recovery.py`).
 

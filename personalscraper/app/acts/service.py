@@ -24,7 +24,7 @@ from __future__ import annotations
 import sqlite3
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -58,6 +58,7 @@ from personalscraper.app.tunnels.refusals import journey_answers, staged_answers
 from personalscraper.app.tunnels.service import JourneyNotFiled, JourneyRunning, TunnelNotFound
 from personalscraper.app.tunnels.staged_contents import Confirmed, StagedVideo
 from personalscraper.core.identity import ItemId
+from personalscraper.core.listed_absent import listed_absent
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -182,6 +183,16 @@ class ActView:
     cancellable: bool
     mine: bool
 
+    @property
+    def over(self) -> bool:
+        """Whether it has ended for whoever asked it: settled, or its end said."""
+        return self.request.state is RequestState.SETTLED or (self.end is not None and self.end.said)
+
+    @property
+    def ended_at(self) -> float:
+        """When it ended, epoch seconds: once settled, else as its end says; 0 when neither does."""
+        return self.request.settled_at or (0.0 if self.end is None else self.end.ended_at) or 0.0
+
 
 class HandActs:
     """Runs the acts asked by hand, now or at their turn, and says what became of them."""
@@ -236,6 +247,7 @@ class HandActs:
         self._data_dir = data_dir
         self._bus = bus
         self._clock = clock
+        self._unreadable: set[RunUid] = set()
 
     @requires("deleteLibraryItems")
     def delete_library(
@@ -716,19 +728,54 @@ class HandActs:
             The open ones, the oldest ask first, then the ended ones, the latest first.
         """
         sees_all = actor.holds(Right.SYSTEM_VIEW)
-        requests = [
-            one
+        supervised = self._supervised()
+        views = [
+            view
             for one in self._store.runs.acts(self._clock() - CUT_SHORT_SHOWN_S)
             if (sees_all or one.asked_by == actor.account_id)
             and one.settlement is not Settlement.ABANDONED
-            and self._still_said(one)
+            and (view := self._listed(actor, one, supervised=supervised)) is not None
         ]
         # AN ACT WHOSE END IS SAID HAS ENDED, its request running on while Plex is told.
-        still = [one for one in requests if not _is_over(one)]
-        ended = [one for one in requests if _is_over(one)]
-        ended.sort(key=lambda one: one.settled_at or _said_at(one), reverse=True)
-        supervised = self._supervised()
-        return tuple(self._view(actor, one, supervised=supervised) for one in (*still, *ended)[:MAX_LISTED])
+        still = [one for one in views if not one.over]
+        ended = [one for one in views if one.over]
+        ended.sort(key=lambda one: one.ended_at, reverse=True)
+        return tuple([*still, *ended][:MAX_LISTED])
+
+    def _listed(self, actor: Actor, request: RunRequest, *, supervised: bool) -> ActView | None:
+        """One act as the list says it, if it still does.
+
+        AN ACT THAT CANNOT BE READ NEVER HIDES THE OTHERS: it is listed by its verb and its title alone, logged once.
+
+        Args:
+            actor: Who reads.
+            request: Its request.
+            supervised: Whether a supervisor is there to start it.
+
+        Returns:
+            Its view; ``None`` when it is listed no more, or not even what was asked can be read.
+        """
+        try:
+            return self._view(actor, request, supervised=supervised) if self._still_said(request) else None
+        except Exception:  # whatever one act holds, the others are said
+            if request.uid not in self._unreadable:
+                self._unreadable.add(request.uid)
+                log.warning("app.acts.unreadable", uid=request.uid, exc_info=True)
+        settled = request.state is RequestState.SETTLED
+        if settled and (request.settled_at or 0.0) < self._clock() - SETTLED_SHOWN_S:
+            return None
+        try:
+            act = replace(request.hand_act, confirmed={})
+        except (KeyError, TypeError, ValueError):
+            return None
+        return ActView(
+            request=request,
+            act=act,
+            wait_reason=None,
+            end=ActEnd(ActResult.INTERRUPTED) if settled else None,
+            cancellable=False,
+            mine=request.asked_by == actor.account_id,
+        )
 
     def _still_said(self, request: RunRequest) -> bool:
         """Whether an act is still listed: a day after its end, and a deletion cut short while it is left to finish.
@@ -740,20 +787,23 @@ class HandActs:
             Whether it is.
         """
         end = ActEnd.of(request)
-        if end is None or end.code != CUT_SHORT:
+        # FILED AGAIN SINCE, it leaves nothing to finish: it is said as any other end.
+        if end is None or end.code != CUT_SHORT or end.params["filedAgain"]:
             return request.settled_at is None or request.settled_at >= self._clock() - SETTLED_SHOWN_S
+        look = end.params["look"]
+        if any(not listed_absent(Path(folder), Path(root)) for folder, root in look["stay"]):
+            return True
         said = request.hand_act.confirmed
-        item = ItemId(said["item_id"])
         try:
             with open_reader(self._index) as reader:
-                if all(row.item_id != item for row in reader.holders(said["provider"], said["provider_id"])):
-                    return False
-                folders = reader.item_copies(item)
+                held = {int(row.item_id) for row in reader.holders(said["provider"], said["provider_id"], look["kind"])}
+                copies = [copy for one in look["entries"] if one in held for copy in reader.item_copies(ItemId(one))]
         except AppUnavailable:
             return True  # the library cannot be read: what is left to do is not known done
         if request.hand_act.verb is ActVerb.KEEP_FOLDER:
-            return len(folders) > 1
-        videos = sum(is_video(file.name) for copy in folders for file in copy.files)
+            # THE FOLDER KEPT IS NOTHING LEFT TO DO: only those that were to go count.
+            copies = [copy for copy in copies if f"{copy.disk_label}:{copy.folder}" in look["folders"]]
+        videos = sum(is_video(file.name) for copy in copies for file in copy.files)
         # MORE THAN WERE LEFT: the medium was filed again since, and there is nothing to finish.
         return 0 < videos <= end.params["videosLeft"]
 
@@ -1264,19 +1314,6 @@ def _is_over(request: RunRequest) -> bool:
         Whether it has.
     """
     return request.state is RequestState.SETTLED or _is_judged(request)
-
-
-def _said_at(request: RunRequest) -> float:
-    """When an act whose request still runs said its end.
-
-    Args:
-        request: Its request.
-
-    Returns:
-        Epoch seconds; 0 when it did not say.
-    """
-    end = ActEnd.of(request)
-    return 0.0 if end is None or end.ended_at is None else end.ended_at
 
 
 def _end_of(deletion: MediaDeletion) -> ActEnd:

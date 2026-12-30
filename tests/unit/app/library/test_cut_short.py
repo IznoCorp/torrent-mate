@@ -9,25 +9,38 @@ from __future__ import annotations
 import os
 import sqlite3
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acts.service import CUT_SHORT_SHOWN_S, HandActs
 from personalscraper.app.errors import AppNotFound
 from personalscraper.app.library import cut_short, deleting
-from personalscraper.app.library.deletion import FollowUps
+from personalscraper.app.library.copies import CopyReport, CopyVerdict, GroupReport
+from personalscraper.app.library.deletion import FollowUps, MediaDeletion
 from personalscraper.app.library.same_id import SameIdFolders
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.act_end import CUT_SHORT, ActEnd, ActResult
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.launcher import RUN_UID_ENV
-from personalscraper.app.supervisor.model import ActVerb, HandAct, RunKind, RunRequest, RunTrigger, Settlement
+from personalscraper.app.supervisor.model import (
+    ActVerb,
+    HandAct,
+    MaintenanceJob,
+    RunKind,
+    RunRequest,
+    RunTrigger,
+    Settlement,
+)
 from personalscraper.conf.models._ranking import RankingConfig
 from personalscraper.core.identity import MediaRef
+from personalscraper.http_v1.models.acts import QueuedActModel
 from personalscraper.indexer.destructive_journal import read_page
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.lock import library_folder_lock
@@ -141,8 +154,12 @@ class _World:
         return [str(row[0]) for row in rows]
 
     def told(self) -> list[tuple[ActVerb, str, ActEnd | None]]:
-        """The acts that ended, as the person reads them."""
-        return [(one.hand_act.verb, one.hand_act.title, ActEnd.of(one)) for one in self.store.runs.acts(0.0)]
+        """The acts that ended, as the person reads them: without what a later read of the list needs."""
+        ends = [(one.hand_act, ActEnd.of(one)) for one in self.store.runs.acts(0.0)]
+        for _act, end in ends:
+            if end is not None and end.code == CUT_SHORT:
+                assert end.params.pop("look")  # type: ignore[attr-defined]
+        return [(act.verb, act.title, end) for act, end in ends]
 
     def owed(self) -> list[Path]:
         """What Plex is still to be told of."""
@@ -219,17 +236,59 @@ def world(shelf: Shelf, monkeypatch: pytest.MonkeyPatch) -> Iterator[_World]:
     world.store.close()
 
 
-def _cut(left: int, before: int) -> ActEnd:
+def _cut(left: int, before: int, *, stay: Sequence[str] = (), kept: str | None = None, again: bool = False) -> ActEnd:
     """What the person is told of a deletion cut short.
 
     Args:
         left: The videos still there.
         before: How many there were.
+        stay: The folders that stay with files nothing deletes.
+        kept: The folder kept, when the others alone were to go.
+        again: Whether files came since.
 
     Returns:
         It.
     """
-    return ActEnd(ActResult.INTERRUPTED, CUT_SHORT, {"videosLeft": left, "videosBefore": before})
+    said = {"videosLeft": left, "videosBefore": before, "foldersLeft": list(stay), "folderKept": kept}
+    return ActEnd(ActResult.INTERRUPTED, CUT_SHORT, {**said, "filedAgain": again})
+
+
+def _keeper(world: _World) -> SameIdFolders:
+    """What settles the ids several folders hold.
+
+    Args:
+        world: The world.
+
+    Returns:
+        It.
+    """
+    return SameIdFolders(
+        index=LibraryIndex(world.shelf.index.path),
+        deletion=world.shelf.deletion,
+        ranking=RankingConfig(),
+        identify=lambda *_: (_ for _ in ()).throw(AppNotFound("unused")),
+    )
+
+
+def _keep(world: _World, kept: Path) -> MediaDeletion:
+    """« Garder ce dossier », on the film every folder of which bears the id 5.
+
+    Args:
+        world: The world.
+        kept: The folder that stays.
+
+    Returns:
+        The answer.
+    """
+    keeper = _keeper(world)
+    [medium] = keeper.read(world.shelf.actor)
+    keep = next(one.id for one in medium.folders if one.id.endswith(f"/{kept.name}"))
+    return keeper.keep(world.shelf.actor, "tmdb", "5", "movie", keep=keep, seen=medium.seen)
+
+
+def _files(folder: Path) -> list[str]:
+    """The names in a folder; none when it is gone."""
+    return sorted(one.name for one in folder.iterdir()) if folder.exists() else []
 
 
 def _listed_first(patch: pytest.MonkeyPatch, *names: str) -> None:
@@ -421,7 +480,10 @@ def test_a_large_file_of_an_unknown_kind_is_never_a_leaving(world: _World, monke
     world.look()
 
     assert (folder / "film.iso").is_file()
-    assert world.told() == [(ActVerb.DELETE_LIBRARY, "Movie (2020)", _cut(1, 2))]
+    # NO SECOND DELETION TAKES IT: the index knows no video there, so the folder is named, to be looked at by hand.
+    assert world.told() == [(ActVerb.DELETE_LIBRARY, "Movie (2020)", _cut(0, 1, stay=["Disk1:films/Movie (2020)"]))]
+    acts = _acts(world, [time.time()])
+    assert len(acts.read(world.shelf.actor)) == 1, "and it is shown, until the folder goes"
 
     (folder / "film.iso").unlink()
     _other, small = world.film("Small (2020)", "13")
@@ -429,6 +491,11 @@ def test_a_large_file_of_an_unknown_kind_is_never_a_leaving(world: _World, monke
     world.die(MediaRef(tmdb_id=13), 2, "unlink")
     world.look()
     assert not small.exists()
+
+    for one in folder.iterdir():
+        one.unlink()
+    folder.rmdir()
+    assert acts.read(world.shelf.actor) == ()
 
 
 def test_a_deletion_still_at_work_or_a_writer_is_left_alone(world: _World) -> None:
@@ -513,16 +580,31 @@ def test_a_whole_deletion_leaves_nothing_written_down(world: _World) -> None:
     assert (world.store.begun_deletions.rows(), world.owed()) == ([], [])
 
 
-def _asked(world: _World) -> RunRequest:
-    """The act a deletion runs under, its worker dead and its request settled by the supervisor.
+def _settled(world: _World, request: RunRequest, how: Settlement) -> None:
+    """The supervisor found the worker dead.
 
     Args:
         world: The world.
+        request: Its request.
+        how: How it settles it.
+    """
+    saved = world.store.runs.get(request.uid)
+    assert saved is not None
+    saved.settle(how, 3.0)
+    world.store.runs.save(saved)
+
+
+def _asked(world: _World, act: HandAct | None = None) -> RunRequest:
+    """The act a deletion runs under, begun.
+
+    Args:
+        world: The world.
+        act: It; the show's deletion by default.
 
     Returns:
         Its request.
     """
-    act = HandAct(ActVerb.DELETE_LIBRARY, "1", "Show", {"provider": "tvdb", "provider_id": "77", "item_id": 1})
+    act = act or HandAct(ActVerb.DELETE_LIBRARY, "1", "Show", {"provider": "tvdb", "provider_id": "77", "item_id": 1})
     request = RunRequest.ask(RunKind.ACT, RunTrigger.WEB, act, world.shelf.actor.account_id, 1.0, RunUid("act-1"))
     request.admit(None, 2.0)
     world.store.runs.insert(request)
@@ -539,10 +621,7 @@ def test_the_act_a_deletion_ran_under_says_how_it_ended(world: _World, point: in
     _listed_first(world.patch, "Saison 01", "s1e1.mkv", "s1e2.mkv", "s1e3.mkv", "s1e4.mkv")
     world.die(_SHOW, point, "unlink")
     assert world.look() == 0, "the supervisor has not settled it yet"
-    saved = world.store.runs.get(request.uid)
-    assert saved is not None
-    saved.settle(Settlement.INTERRUPTED, 3.0)
-    world.store.runs.save(saved)
+    _settled(world, request, Settlement.INTERRUPTED)
 
     assert world.look() == 1
 
@@ -598,27 +677,297 @@ def test_a_deletion_cut_short_is_listed_until_it_is_finished(world: _World) -> N
 def test_the_other_folder_of_a_medium_is_settled_the_same_and_its_row_stays(world: _World, point: int) -> None:
     """« Garder ce dossier » cut short: the folder kept and the row are never touched."""
     _item, kept, other = world.two_folders()
-    index = LibraryIndex(world.shelf.index.path)
-    keeper = SameIdFolders(
-        index=index,
-        deletion=world.shelf.deletion,
-        ranking=RankingConfig(),
-        identify=lambda *_: (_ for _ in ()).throw(AppNotFound("unused")),  # type: ignore[arg-type]
-    )
-    [medium] = keeper.read(world.shelf.actor)
-    keep = next(one.id for one in medium.folders if one.id.endswith(kept.name))
     _listed_first(world.patch, "movie.mkv")
     with world.patch.context() as patch, pytest.raises(_Killed):
         _Kill(patch).before(point, "unlink")
-        keeper.keep(world.shelf.actor, "tmdb", "5", "movie", keep=keep, seen=medium.seen)
+        _keep(world, kept)
 
     assert world.look() == 1
 
-    assert (kept / "movie.mkv").is_file()
+    assert len(_files(kept)) == 5
     assert len(world.shelf.rows()) == 1
     if point == 1:
         assert (other / "movie.mkv").is_file()
-        assert world.told() == [(ActVerb.KEEP_FOLDER, "Friends", _cut(1, 1))]
+        assert world.told() == [(ActVerb.KEEP_FOLDER, "Friends", _cut(1, 1, kept="Disk1:films/Friends"))]
     else:
         assert not other.exists()
         assert (world.live(), world.told()) == (["movie.mkv"], [])
+
+
+def _twins(world: _World) -> list[tuple[int, Path]]:
+    """Three entries of the library under one id, each in a folder of its own, the first the one to keep.
+
+    Args:
+        world: The world.
+
+    Returns:
+        Each one's row and folder.
+    """
+    return [world.film(title, "5") for title in ("Twin A", "Twin B", "Twin C")]
+
+
+@pytest.mark.parametrize("queued", [False, True], ids=["answered at once", "at its turn"])
+@pytest.mark.parametrize(
+    ("point", "call", "left"),
+    [(1, "unlink", 2), (2, "unlink", 1), (5, "unlink", 1), (1, "rmdir", 1), (1, "rows", 1), (6, "unlink", 1)]
+    + [(7, "unlink", 0), (2, "rows", 0), (1, "plex", 0)],
+    ids=[
+        "nothing gone",
+        "B's video",
+        "B's last file",
+        "B empty",
+        "B's row",
+        "before C",
+        "C's video",
+        "C's row",
+        "Plex",
+    ],
+)
+def test_keeping_one_of_three_folders_is_settled_whole_at_each_point(
+    world: _World, point: int, call: str, left: int, queued: bool
+) -> None:
+    """What it had not begun on is said to remain, the folder kept is whole, and the same act again finishes it."""
+    (row_a, kept), (row_b, second), (row_c, third) = _twins(world)
+    _listed_first(world.patch, "movie.mkv")
+    asked = {"provider": "tmdb", "provider_id": "5", "kind": "movie", "keep": "Disk1:films/Twin A", "seen": "x"}
+    act = HandAct(ActVerb.KEEP_FOLDER, "movie:tmdb:5", "Twin A", asked)
+    request = _asked(world, act) if queued else None
+    with world.patch.context() as patch, pytest.raises(_Killed):
+        if request is not None:
+            patch.setenv(RUN_UID_ENV, request.uid)
+        _Kill(patch).before(point, call)
+        _keep(world, kept)
+    if request is not None:
+        _settled(world, request, Settlement.INTERRUPTED)
+
+    # DEAD BEFORE PLEX, all is done and its line gone: what Plex is owed was written down before.
+    assert world.look() == (0 if call == "plex" else 1)
+
+    assert _files(kept) == ["clearlogo.png", "fanart.jpg", "movie.mkv", "movie.nfo", "poster.jpg"]
+    assert (second / "movie.mkv").exists() is (left == 2)
+    assert second.exists() is (left == 2), "a folder with no video left goes"
+    assert len(_files(third)) == (5 if left else 0)
+    assert world.shelf.rows() == [row_a, *([row_b] if left == 2 else []), *([row_c] if left else [])]
+    assert world.unconfirmed() == []
+    acts = _acts(world, [time.time()])
+    if left == 0:
+        if call == "plex":
+            assert set(world.owed()) == {second, third}
+            return
+        assert [end.result for _verb, _title, end in world.told() if end is not None] == [ActResult.DONE] * queued
+        return
+    [(verb, _title, end)] = world.told()
+    assert (verb, end) == (ActVerb.KEEP_FOLDER, _cut(left, 2, kept="Disk1:films/Twin A"))
+    assert len(acts.read(world.shelf.actor)) == 1
+
+    assert _keep(world, kept).kept_reason is None
+    assert (world.shelf.rows(), second.exists(), third.exists()) == ([row_a], False, False)
+    assert acts.read(world.shelf.actor) == ()
+
+
+def _best_copy(world: _World, monkeypatch: pytest.MonkeyPatch, kept: Path) -> None:
+    """``library-keep-best-copy --apply``, the copy it chooses being *kept*.
+
+    Args:
+        world: The world.
+        monkeypatch: Pytest's patcher.
+        kept: The best copy.
+    """
+    keeper = _keeper(world)
+
+    def judged(_self: object, reader: Any, group: Any, _ranking: object) -> tuple[GroupReport, Any]:
+        held = keeper._held(reader, group)
+        [plan] = keeper._plans(group, held, next(one for one in held if one.copy.folder.endswith(kept.name)))
+        copies = tuple(
+            CopyReport(
+                f"{one.copy.disk_label}:{one.copy.folder}",
+                CopyVerdict.KEPT if one.copy.folder.endswith(kept.name) else CopyVerdict.DELETE,
+                (),
+            )
+            for one in held
+        )
+        report = GroupReport("tmdb", "5", 1, "Friends", None, None, copies)
+        return report, replace(plan, origin="cli")  # type: ignore[call-arg]
+
+    monkeypatch.setattr(deleting.LibraryDeletion, "_judge", judged)
+    world.shelf.deletion.delete_lesser_copies(world.shelf.actor, RankingConfig(), apply=True)
+
+
+@pytest.mark.parametrize("asked", [False, True], ids=["by hand", "from Maintenance"])
+@pytest.mark.parametrize(
+    ("point", "call", "left"),
+    [(1, "unlink", 1), (2, "unlink", 0), (1, "rmdir", 0), (1, "files", 0), (1, "plex", 0)],
+    ids=["nothing gone", "its video", "empty", "before the index", "before Plex"],
+)
+def test_the_best_copy_command_cut_short_keeps_its_own_end(
+    world: _World, monkeypatch: pytest.MonkeyPatch, point: int, call: str, left: int, asked: bool
+) -> None:
+    """The maintenance request says what became of the command, and what remains is told by an act of its own."""
+    item, kept, other = world.two_folders()
+    _listed_first(world.patch, "movie.mkv")
+    who = AccountId("who-asked")
+    request = RunRequest.ask(
+        RunKind.MAINTENANCE, RunTrigger.WEB, MaintenanceJob("library-keep-best-copy", False), who, 1.0
+    )
+    request.admit(None, 2.0)
+    if asked:
+        world.store.runs.insert(request)
+    with world.patch.context() as patch, pytest.raises(_Killed):
+        if asked:
+            patch.setenv(RUN_UID_ENV, request.uid)
+        _Kill(patch).before(point, call)
+        _best_copy(world, patch, kept)
+    if asked:
+        _settled(world, request, Settlement.INTERRUPTED)
+
+    assert world.look() == (0 if call == "plex" else 1)
+
+    if asked:
+        ended = world.store.runs.get(request.uid)
+        assert ended is not None
+        assert (ended.settlement, ended.outcome_json, ended.settled_at) == (Settlement.INTERRUPTED, None, 3.0)
+    assert (len(_files(kept)), (other / "movie.mkv").exists(), other.exists()) == (5, bool(left), bool(left))
+    assert (world.shelf.rows(), len(world.live())) == ([item], 1 + left)
+    acts = world.store.runs.acts(0.0)
+    assert [one.asked_by for one in acts] == ([who if asked else world.shelf.actor.account_id] if left else [])
+    assert [told[2] for told in world.told()] == ([_cut(1, 1, kept="Disk1:films/Friends")] if left else [])
+
+
+def test_leavings_that_stay_are_tried_again_then_the_folder_is_said(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file nothing can take: the settling stays open a few looks, an hour at most, then the person is told."""
+    now = [time.time()]
+    _item, folder = world.film("Movie (2020)", "11")
+    _listed_first(world.patch, "movie.mkv")
+    world.die(_FILM, 2, "unlink")
+    monkeypatch.setattr(cut_short, "time", SimpleNamespace(time=lambda: now[0]))
+    folder.chmod(0o555)
+    try:
+        for look in range(1, cut_short.LEAVINGS_LOOKS):
+            assert world.look() == 0
+            assert (world.live(), len(world.shelf.rows()), world.told()) == ([], 1, []), look
+            assert world.look() == 0, "not before its time"
+            assert [one.looks for one in world.store.begun_deletions.rows()] == [look]
+            now[0] += cut_short.LEAVINGS_WAIT_S + 1
+        assert world.look() == 1
+    finally:
+        folder.chmod(0o755)
+
+    assert world.told() == [(ActVerb.DELETE_LIBRARY, "Movie (2020)", _cut(0, 1, stay=["Disk1:films/Movie (2020)"]))]
+    assert (world.shelf.rows(), world.unconfirmed()) == ([], [])
+    assert [line for line in world.shelf.journal_details() if line.startswith("partial: ")]
+    acts = _acts(world, now)
+    assert len(acts.read(world.shelf.actor)) == 1
+    for one in folder.iterdir():
+        one.unlink()
+    folder.rmdir()
+    assert acts.read(world.shelf.actor) == ()
+
+
+def test_leavings_whose_seeding_is_owed_wait_and_nobody_is_told_to_delete_them(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The authority keeps the folder: however many looks, it is neither emptied nor said to be deleted by hand."""
+    now = [time.time()]
+    _item, folder = world.film("Movie (2020)", "11")
+    _listed_first(world.patch, "movie.mkv")
+    world.die(_FILM, 2, "unlink")
+    monkeypatch.setattr(cut_short, "time", SimpleNamespace(time=lambda: now[0]))
+    with world.patch.context() as patch:
+        patch.setattr(type(world.shelf.permit), "may_delete", lambda *_: object())
+        for _look in range(cut_short.LEAVINGS_LOOKS + 2):
+            assert world.look() == 0
+            now[0] += cut_short.LEAVINGS_WAIT_S + 1
+    assert (len(_files(folder)), world.told(), world.live()) == (4, [], [])
+
+    assert world.look() == 1
+    assert (folder.exists(), world.shelf.rows(), world.told()) == (False, [], [])
+
+
+def test_leavings_let_go_meanwhile_go_at_the_next_look(world: _World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The file that held them is closed: the deletion ends, and nobody has anything to read."""
+    _item, folder = world.film("Movie (2020)", "11")
+    _listed_first(world.patch, "movie.mkv")
+    world.die(_FILM, 2, "unlink")
+    folder.chmod(0o555)
+    assert world.look() == 0
+    folder.chmod(0o755)
+    later = time.time() + cut_short.LEAVINGS_WAIT_S + 1
+    monkeypatch.setattr(cut_short, "time", SimpleNamespace(time=lambda: later))
+
+    assert world.look() == 1
+    assert (folder.exists(), world.shelf.rows(), world.told(), world.unconfirmed()) == (False, [], [], [])
+
+
+def test_a_folder_emptied_by_the_look_has_its_line(world: _World) -> None:
+    """The deletion never reached it, and it held no video: its files go, and the journal says so."""
+    _item, first, second = world.two_folders()
+    (second / "movie.mkv").unlink()
+    world.die(MediaRef(tmdb_id=5), 2, "folders", known=2)
+    assert (first.exists(), second.exists()) == (False, True)
+
+    assert world.look() == 1
+
+    assert not second.exists()
+    lines = [path for op, path, _actor in world.shelf.journal() if op == "delete"]
+    assert (lines.count(str(first)), lines.count(str(second))) == (2, 2), "its intent and its end, each"
+    assert world.unconfirmed() == []
+
+
+def test_a_row_whose_folder_went_with_no_line_has_its_own(world: _World) -> None:
+    """The folder was taken by other hands before the deletion reached it: the row's removal is the trace."""
+    item, folder = world.film("Movie (2020)", "11")
+    world.die(_FILM, 1, "folders")
+    for one in folder.iterdir():
+        one.unlink()
+    folder.rmdir()
+
+    assert world.look() == 1
+
+    assert world.shelf.rows() == []
+    assert [path for _op, path, _actor in world.shelf.journal()] == [f"index:media_item/{item}"]
+
+
+def test_former_videos_beside_a_new_file_are_said(world: _World) -> None:
+    """Two of four episodes went, another one came: nothing is touched, and the two former ones are said a day."""
+    _item, folder = world.show()
+    _listed_first(world.patch, "s1e1.mkv", "s1e2.mkv")
+    world.die(_SHOW, 3, "unlink")
+    (folder / "Saison 01" / "s1e9.mkv").write_bytes(b"new")
+
+    assert world.look() == 1
+
+    assert world.told() == [(ActVerb.DELETE_LIBRARY, "Show", _cut(2, 4, again=True))]
+    now = [time.time()]
+    acts = _acts(world, now)
+    assert len(acts.read(world.shelf.actor)) == 1
+    now[0] += 25 * 3600
+    assert acts.read(world.shelf.actor) == ()
+
+
+@pytest.mark.parametrize("params", ["{}", "nonsense"])
+def test_an_act_that_cannot_be_read_never_hides_the_others(
+    world: _World, monkeypatch: pytest.MonkeyPatch, params: str
+) -> None:
+    """It is listed by its title, its end not known, and logged once."""
+    world.show()
+    world.die(_SHOW, 3, "unlink")
+    world.look()
+    act = HandAct(ActVerb.KEEP_FOLDER, "x", "Unread", {"provider": "tmdb"})
+    request = RunRequest.ask(RunKind.ACT, RunTrigger.WEB, act, world.shelf.actor.account_id, 1.0)
+    request.admit(None, 2.0)
+    request.settle(Settlement.ERROR, time.time())
+    request.outcome_json = f'{{"result": "interrupted", "code": "{CUT_SHORT}", "params": {params}}}'
+    world.store.runs.insert(request)
+    acts = _acts(world, [time.time()])
+
+    logged = Mock()
+    monkeypatch.setattr("personalscraper.app.acts.service.log", logged)
+    read = [acts.read(world.shelf.actor) for _ in range(2)][-1]
+
+    assert {one.act.title for one in read} == {"Unread", "Show"}
+    [bare] = [one for one in read if one.act.title == "Unread"]
+    assert (bare.end, dict(bare.act.confirmed)) == (ActEnd(ActResult.INTERRUPTED), {})
+    assert QueuedActModel.from_view(bare).outcome == "interrupted"
+    assert [call.args for call in logged.warning.call_args_list] == [("app.acts.unreadable",)]

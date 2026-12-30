@@ -5647,8 +5647,13 @@
       "cutShort": {
         "delete_library_one": "“{{title}}”: the deletion was cut short. {{count}} video of {{before}} is still there. Delete this medium again to finish.",
         "delete_library_other": "“{{title}}”: the deletion was cut short. {{count}} videos of {{before}} are still there. Delete this medium again to finish.",
-        "keep_folder_one": "“{{title}}”: the deletion of the other folders was cut short. {{count}} of their {{before}} videos is still there. Choose the folder to keep again to finish.",
-        "keep_folder_other": "“{{title}}”: the deletion of the other folders was cut short. {{count}} of their {{before}} videos are still there. Choose the folder to keep again to finish."
+        "keep_folder_one": "“{{title}}”: the folder “{{folder}}” is kept, but the deletion of the others was cut short. {{count}} of their {{before}} videos is still there. To finish, tap “{{button}}” again on “{{folder}}”, in the Library.",
+        "keep_folder_other": "“{{title}}”: the folder “{{folder}}” is kept, but the deletion of the others was cut short. {{count}} of their {{before}} videos are still there. To finish, tap “{{button}}” again on “{{folder}}”, in the Library.",
+        "filedAgain_one": "“{{title}}”: the deletion was cut short, and files have arrived since. {{count}} of the {{before}} former videos is still there. Look at what the folder holds before deleting again.",
+        "filedAgain_other": "“{{title}}”: the deletion was cut short, and files have arrived since. {{count}} of the {{before}} former videos are still there. Look at what the folder holds before deleting again.",
+        "noVideo": "“{{title}}”: the deletion was cut short.",
+        "folders_one": "The folder “{{folders}}” is still on the disk, with files the application did not delete. Look at it, then delete it by hand.",
+        "folders_other": "These folders are still on the disk, with files the application did not delete: {{folders}}. Look at them, then delete them by hand."
       },
       "return_quarantined": "The files of “{{title}}” are back in their folder.",
       "reclassify_staged": "“{{title}}” is filed outside the media: it leaves the acquisitions.",

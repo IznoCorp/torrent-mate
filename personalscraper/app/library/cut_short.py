@@ -10,11 +10,18 @@ WHAT IS SETTLED IS WHAT THE DISKS SAY, never what was confirmed:
 * every video still there: nothing is retired, the act is closed as not done;
 * some gone: the rows of those leave the index, Plex is told, and the person is told how many remain;
 * none left in a folder: its leavings (sheets, images, subtitles, empty folders) go as the deletion would have
-  taken them, and the medium's index row with them once no folder of it holds a video.
+  taken them, each folder with its line in the journal, and the medium's index row with them once no folder of it
+  holds a video;
+* leavings that cannot go: looked at again a few times (:data:`LEAVINGS_LOOKS`), then the person is told which folder
+  stays.
+
+« Garder ce dossier » is settled the same, as ONE act: what it had not begun on is said to remain, and the folder kept
+is never touched nor advised to be deleted.
 
 NO VIDEO IS EVER DELETED HERE (:func:`~.copies.holds_video`): only the leavings, listed one by one, are unlinked, and
 only empty folders removed. A disk that is away or cannot be read settles nothing.
-A file that came since the deletion began says the medium was filed again: the folder is then left as it is.
+A file that came since the deletion began says the medium was filed again: the folder is then left as it is, and the
+former videos still in it are said.
 
 The supervisor looks at each watch cycle, and the web process as it starts: either may be the one that is down.
 """
@@ -24,20 +31,21 @@ from __future__ import annotations
 import os
 import sqlite3
 import time
-from collections.abc import Sequence
+import unicodedata
+from collections.abc import Collection, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.errors import AppConflict, AppRefusal
-from personalscraper.app.library.copies import holds_video, is_disposable, listed
+from personalscraper.app.library.copies import holds_video, is_disposable, is_video, listed
 from personalscraper.app.library.deleting import LibraryDeletion, _DeletionPlan
 from personalscraper.app.library.deletion import TOMBSTONE_REASON
 from personalscraper.app.library.identity import Provider, parse_media_ref
 from personalscraper.app.library.listing import on_a_mounted_volume, open_reader
-from personalscraper.app.store.begun_deletion_repository import BegunDeletion, BegunFolder
+from personalscraper.app.store.begun_deletion_repository import BegunDeletion, BegunEntry, BegunFolder
 from personalscraper.app.supervisor.act_end import CUT_SHORT, ActEnd, ActResult
 from personalscraper.app.supervisor.events import RunSettled
 from personalscraper.app.supervisor.ids import RunUid
@@ -56,9 +64,11 @@ from personalscraper.core.path_forms import fold_text
 from personalscraper.indexer.deletion import clear_leavings, forget_copy_files, remove_items, tell_gone
 from personalscraper.indexer.destructive_journal import (
     FAILED_PREFIX,
+    INTENT_PREFIX,
     OP_DELETE,
     PARTIAL_PREFIX,
     intent_is_open,
+    named_since,
 )
 from personalscraper.indexer.events import LibraryItemsDeleted
 from personalscraper.indexer.folder_identity import names_another_medium
@@ -68,9 +78,18 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from personalscraper.app.store.store import AppStore
 
-__all__ = ["settle_cut_short"]
+__all__ = ["LEAVINGS_LOOKS", "LEAVINGS_WAIT_S", "settle_cut_short"]
 
 log = get_logger("app.library.cut_short")
+
+#: How many looks try to take leavings that stay, before the person is told which folder does.
+LEAVINGS_LOOKS: Final = 5
+
+#: How long between two of them, seconds: a file another program holds is let go meanwhile.
+LEAVINGS_WAIT_S: Final = 600.0
+
+#: The acts whose end this says: any other request that deletes (a maintenance command) has its own.
+_DELETIONS: Final = frozenset({ActVerb.DELETE_LIBRARY, ActVerb.KEEP_FOLDER})
 
 
 @dataclass(frozen=True)
@@ -83,6 +102,7 @@ class _Found:
         kept: The medium's own videos still there, by path below it.
         leavings: The files that go with a folder that holds none of those.
         came: Whether it is no longer what the deletion left: a file came since, or its sheet names another medium.
+        another: Whether its sheet names another medium: nothing in it is this one's to count any more.
     """
 
     begun: BegunFolder
@@ -90,11 +110,22 @@ class _Found:
     kept: frozenset[str] = frozenset()
     leavings: tuple[Path, ...] = ()
     came: bool = False
+    another: bool = False
+
+    @property
+    def videos_left(self) -> int:
+        """How many videos are left to delete, as the index counts a medium's."""
+        return 0 if self.another else sum(map(is_video, self.kept))
+
+    @property
+    def by_hand(self) -> bool:
+        """Whether it stays with nothing in it but what the application never deletes on a guess (a disc image)."""
+        return self.there and not self.another and bool(self.kept) and self.videos_left == 0
 
     @property
     def gone(self) -> tuple[Path, ...]:
-        """What Plex lists no more reason for: the folder, or the files it lost while it stands."""
-        if not self.there or (not self.kept and not self.came):
+        """What Plex has no reason to list any more: the folder, or the files it lost while it stands."""
+        if not os.path.lexists(self.begun.folder):
             return (self.begun.folder,)
         return tuple(self.begun.folder / name for name in sorted(self.begun.videos - self.kept))
 
@@ -116,9 +147,12 @@ def settle_cut_short(deletion: LibraryDeletion, store: AppStore, app_db: Path) -
     """
     settled = 0
     for begun in store.begun_deletions.rows():
+        if begun.look_from > time.time():
+            continue
+        named = {"title": begun.title, "provider": begun.provider, "provider_id": begun.provider_id}
         try:
             with ExitStack() as held:
-                deletion._hold(held, [_plan_of(begun)], wait_s=0)
+                deletion._hold(held, [_plan_of(begun, one) for one in begun.entries], wait_s=0)
                 # READ AGAIN UNDER ITS LOCKS: its process may have ended it between the two.
                 if all(one.id != begun.id for one in store.begun_deletions.rows()):
                     continue
@@ -126,32 +160,33 @@ def settle_cut_short(deletion: LibraryDeletion, store: AppStore, app_db: Path) -
         except AppConflict:
             continue  # its process is at it, or a writer of the library runs
         except _Later as later:
-            log.info("app.library.cut_short_later", item_id=begun.item_id, title=begun.title, why=str(later))
+            log.info("app.library.cut_short_later", why=str(later), **named)
         except (AppRefusal, OSError, sqlite3.Error):
-            log.warning("app.library.cut_short_failed", item_id=begun.item_id, title=begun.title, exc_info=True)
+            log.warning("app.library.cut_short_failed", exc_info=True, **named)
         else:
             settled += 1
     return settled
 
 
-def _plan_of(begun: BegunDeletion) -> _DeletionPlan:
-    """The plan of a deletion written down, for its locks and its guards.
+def _plan_of(begun: BegunDeletion, entry: BegunEntry) -> _DeletionPlan:
+    """The plan of one index row of a deletion written down, for its locks and its guards.
 
     Args:
-        begun: It.
+        begun: The deletion.
+        entry: The row.
 
     Returns:
         The plan.
     """
     return _DeletionPlan(
         ref=parse_media_ref(begun.provider, begun.provider_id),
-        item_id=ItemId(begun.item_id),
-        targets=tuple((one.root, one.folder) for one in begun.folders),
+        item_id=ItemId(entry.item_id),
+        targets=tuple((one.root, one.folder) for one in begun.folders if one.item_id == entry.item_id),
         unresolved=0,
         unreachable=0,
         spelled=tuple(Path(one) for one in begun.spelled),
         kind=begun.kind,
-        ids=begun.ids,
+        ids=entry.ids,
     )
 
 
@@ -171,6 +206,8 @@ class _Settling:
         self._store = store
         self._app_db = app_db
         self._begun = begun
+        # The folders whose seeding is owed, or not known: they wait, however long, and nobody is told to delete them.
+        self._owing: set[Path] = set()
 
     def run(self) -> None:
         """Settle it.
@@ -189,39 +226,46 @@ class _Settling:
         if is_index_held(self._deletion._index_db):
             raise _Later("the index is held")
         found = [self._look(one) for one in begun.folders]
-        total = sum(len(one.begun.videos) for one in found)
-        left = sum(len(one.kept) for one in found)
+        left = sum(one.videos_left for one in found)
         came = any(one.came for one in found)
-        untouched = left == total > 0 and not came
+        untouched = not came and all(one.kept == one.begun.videos for one in found) and any(one.kept for one in found)
+        stuck: list[_Found] = []
+        removed = 0
         if not untouched:
-            gone = [path for one in found for path in one.gone]
             # Written first, as the deletion itself does: what follows may be cut short.
+            self._deletion._owe_plex([one.begun.folder for one in found if not one.kept and not one.came])
+            stuck = [one for one in found if one.there and not one.kept and not one.came and not self._clear(one)]
+            gone = [path for one in found for path in one.gone]
             self._deletion._owe_plex(gone)
-            for one in found:
-                if one.there and not one.kept and not one.came:
-                    self._clear(one)
             self._retire(found)
-            removed = self._forget_medium(found)
+            # THE LAST LOOK LETS THE ROW GO: no video is left, and the person is told of the folder instead.
+            again = bool(stuck) and left == 0 and (bool(self._owing) or begun.looks + 1 < LEAVINGS_LOOKS)
+            removed = self._forget_medium(found, stuck if again else ())
             self._deletion._bus.emit(LibraryItemsDeleted(media_count=1))
             self._tell_folders(found)
             self._deletion._tell_plex_apart(gone)
-        else:
-            removed = False
+            if again:
+                self._store.begun_deletions.update(
+                    replace(begun, looks=begun.looks + 1, look_from=time.time() + LEAVINGS_WAIT_S)
+                )
+                raise _Later(f"files stay in {', '.join(str(one.begun.folder) for one in stuck)}")
         self._close_intents(found)
         with self._store.immediate():
-            ended = self._say(request, left, total, untold=came or left == 0)
+            ended = self._say(request, self._end(found, stuck))
             assert begun.id is not None  # read from its row
             self._store.begun_deletions.forget(begun.id)
         if ended is not None:
             self._deletion._bus.emit(ended)
         log.warning(
             "app.library.deletion_cut_short_settled",
-            item_id=begun.item_id,
             title=begun.title,
+            provider=begun.provider,
+            provider_id=begun.provider_id,
             videos_left=left,
-            videos_before=total,
+            videos_before=_videos(found),
             came_back=came,
-            row_removed=removed,
+            folders_stay=[str(one.begun.folder) for one in stuck],
+            rows_removed=removed,
         )
 
     def _look(self, begun: BegunFolder) -> _Found:
@@ -248,7 +292,8 @@ class _Settling:
             raise _Later(f"{folder} is no folder")
         kept: set[str] = set()
         leavings: list[Path] = []
-        came = names_another_medium(folder, self._begun.kind, self._begun.ids)
+        ids = next(one.ids for one in self._begun.entries if one.item_id == begun.item_id)
+        came = another = names_another_medium(folder, self._begun.kind, ids)
         try:
             for name, path in listed(folder):
                 # A LINE OF ITS DIRECTORY THAT CANNOT BE REACHED answers nothing: raised, it settles nothing.
@@ -266,27 +311,75 @@ class _Settling:
             raise _Later(f"{folder} cannot be read whole: {exc}") from exc
         if not on_a_mounted_volume(begun.root):
             raise _Later(f"the disk of {folder} went away")
-        return _Found(begun, True, frozenset(kept), tuple(leavings), came)
+        return _Found(begun, True, frozenset(kept), tuple(leavings), came, another)
 
-    def _clear(self, found: _Found) -> None:
-        """Take the leavings of a folder that holds none of the medium's own files.
+    def _clear(self, found: _Found) -> bool:
+        """Take the leavings of a folder that holds none of the medium's own files, its line in the journal first.
 
         Args:
             found: The folder.
 
-        Raises:
-            _Later: What the folder still owes cannot be read, or the sandbox's guard refuses it.
+        Returns:
+            Whether the folder went; when it did not, or might not be touched, why is logged.
         """
-        folder = found.begun.folder
-        plan = replace(_plan_of(self._begun), targets=((found.begun.root, folder),))
-        if self._deletion._judged_in_sandbox(plan, Provider(self._begun.provider)) != (0, 0):
-            raise _Later(f"the sandbox's guard keeps {folder}")
-        try:
-            allowed = self._deletion._required_permit().may_delete(folder) is ALLOW
-        except Exception as exc:  # what is owed is unknown: unknown is never deleted
-            raise _Later(f"what {folder} owes cannot be read") from exc
-        if not allowed or not clear_leavings(folder, found.leavings):
-            log.warning("app.library.cut_short_leavings_kept", folder=str(folder), allowed=allowed)
+        begun, folder = self._begun, found.begun.folder
+        plan = _DeletionPlan(
+            ref=parse_media_ref(begun.provider, begun.provider_id),
+            item_id=ItemId(found.begun.item_id),
+            targets=((found.begun.root, folder),),
+            unresolved=0,
+            unreachable=0,
+            kind=begun.kind,
+            ids={},
+        )
+        why = ""
+        if self._deletion._judged_in_sandbox(plan, Provider(begun.provider)) != (0, 0):
+            why = "the sandbox's guard"
+        else:
+            try:
+                if self._deletion._required_permit().may_delete(folder) is not ALLOW:
+                    why = "what it owes"
+            except Exception as exc:  # noqa: BLE001 — what is owed is unknown: unknown is never deleted
+                why = f"what it owes is unknown: {exc}"
+            if why:
+                self._owing.add(folder)
+        if not why and not self._deletion._journal.reachable():
+            why = "the journal does not answer"
+        if not why:
+            if not self._is_open(folder):
+                self._write(folder, f"{INTENT_PREFIX}{self._detail}")
+            if clear_leavings(folder, found.leavings):
+                return True
+            why = "files could not be removed"
+        log.warning("app.library.cut_short_leavings_kept", folder=str(folder), why=why, looks=begun.looks + 1)
+        return False
+
+    @property
+    def _detail(self) -> str:
+        """What the journal says of the medium, as the deletion's own lines do."""
+        return f"{self._begun.actor}: media {self._begun.provider}/{self._begun.provider_id}"
+
+    def _is_open(self, folder: Path) -> bool:
+        """Whether the journal holds a line on a folder that nothing closed.
+
+        Args:
+            folder: The folder.
+
+        Returns:
+            Whether it does.
+        """
+        return intent_is_open(self._app_db, op=OP_DELETE, path=folder, actor=self._begun.actor)
+
+    def _write(self, folder: Path, said: str) -> None:
+        """Write a line of the journal.
+
+        Args:
+            folder: What it is on.
+            said: Its detail.
+        """
+        self._deletion._journal.record(
+            op=OP_DELETE, path=folder, actor=self._begun.actor, detail=said, run_uid=self._begun.run_uid
+        )
 
     def _retire(self, found: Sequence[_Found]) -> None:
         """Have the index forget the files that are gone.
@@ -314,44 +407,53 @@ class _Settling:
         """
         roots = {one.begun.folder: one.begun.root for one in found}
         with open_reader(self._deletion._index) as reader:
-            for copy in reader.item_copies(ItemId(self._begun.item_id)):
-                if copy.mount_path is None:
-                    continue
-                for spelling in copy.spellings:
-                    folder = Path(copy.mount_path).resolve() / spelling
-                    root = next((root for one, root in roots.items() if _same(one, folder)), None)
-                    if root is not None and any(listed_absent(folder / file.name, root) for file in copy.files):
-                        return True
+            copies = [copy for entry in self._begun.entries for copy in reader.item_copies(ItemId(entry.item_id))]
+        for copy in copies:
+            if copy.mount_path is None:
+                continue
+            for spelling in copy.spellings:
+                folder = Path(copy.mount_path).resolve() / spelling
+                root = next((root for one, root in roots.items() if _same(one, folder)), None)
+                if root is not None and any(listed_absent(folder / file.name, root) for file in copy.files):
+                    return True
         return False
 
-    def _forget_medium(self, found: Sequence[_Found]) -> bool:
-        """Remove the medium's index row once it holds no file, or point it at the folder kept.
+    def _forget_medium(self, found: Sequence[_Found], waiting: Collection[_Found]) -> int:
+        """Remove each index row that holds no file any more, and point the one that stays at the folder kept.
 
-        THE ROW IS ITS OWN ONLY WHILE IT HOLDS ITS ID: a number is given again to another medium.
+        A ROW IS THE MEDIUM'S ONLY WHILE IT HOLDS ITS ID: a number is given again to another medium.
 
         Args:
             found: The folders.
+            waiting: Those looked at again later, whose row stays until then.
 
         Returns:
-            Whether the row was removed.
+            How many rows were removed.
         """
-        begun = self._begun
-        item = ItemId(begun.item_id)
+        begun, index_db = self._begun, self._deletion._index_db
         with open_reader(self._deletion._index) as reader:
-            holders = reader.holders(begun.provider, begun.provider_id)
-            if all(row.item_id != item for row in holders):
-                return False
-            live = bool(reader.live_folders([item]).get(item))
-        if begun.kept is not None:
-            disk, folder = begun.kept
-            if Path(folder).is_dir():
-                forget_copy_files(self._deletion._index_db, item, [], kept_disk=disk, kept_folder=Path(folder))
-            return False
-        if live or any(one.kept or one.came for one in found):
-            return False
-        return bool(
-            remove_items(self._deletion._index_db, [item], journal=None, actor=begun.actor, reason=TOMBSTONE_REASON)
-        )
+            held = {int(row.item_id) for row in reader.holders(begun.provider, begun.provider_id, _kind(begun))}
+            live = reader.live_folders([ItemId(one.item_id) for one in begun.entries])
+        removed = 0
+        for entry in begun.entries:
+            item = ItemId(entry.item_id)
+            if entry.item_id not in held:
+                continue
+            if entry.stays:
+                if begun.kept is not None and Path(begun.kept[1]).is_dir():
+                    disk, folder = begun.kept
+                    forget_copy_files(index_db, item, [], kept_disk=disk, kept_folder=Path(folder))
+                continue
+            its = [one for one in found if one.begun.item_id == entry.item_id]
+            if live.get(item) or any(one.kept or one.came or one in waiting for one in its):
+                continue
+            # A ROW WHOSE FOLDERS THE JOURNAL NAMES IS TRACED BY THEM; one that went with none has a line of its own.
+            named = any(
+                named_since(self._app_db, path=one.begun.folder, actor=begun.actor, since=begun.begun_at) for one in its
+            )
+            journal = None if named else self._deletion._journal
+            removed += remove_items(index_db, [item], journal=journal, actor=begun.actor, reason=TOMBSTONE_REASON)
+        return removed
 
     def _tell_folders(self, found: Sequence[_Found]) -> None:
         """Tell what waits for a word on a folder that it went.
@@ -370,63 +472,118 @@ class _Settling:
         Args:
             found: The folders.
         """
-        begun = self._begun
-        detail = f"{begun.actor}: media {begun.provider}/{begun.provider_id}"
         for one in found:
             folder = one.begun.folder
-            if not intent_is_open(self._app_db, op=OP_DELETE, path=folder, actor=begun.actor):
+            if not self._is_open(folder):
                 continue
             lost = len(one.begun.videos) - len(one.kept)
-            if one.there and not lost:
-                said = f"{FAILED_PREFIX}{detail}"
-            elif os.path.lexists(folder):
-                said = f"{PARTIAL_PREFIX}{detail} — cut short, {lost} gone, {len(one.kept)} left"
+            if not os.path.lexists(folder):
+                said = self._detail
+            elif lost or not (one.kept or one.came):  # its videos, or some of its leavings
+                said = f"{PARTIAL_PREFIX}{self._detail} — cut short, {lost} gone, {len(one.kept)} left"
             else:
-                said = detail
-            self._deletion._journal.record(
-                op=OP_DELETE, path=folder, actor=begun.actor, detail=said, run_uid=begun.run_uid
-            )
+                said = f"{FAILED_PREFIX}{self._detail}"
+            self._write(folder, said)
 
-    def _say(self, request: RunRequest | None, left: int, total: int, *, untold: bool) -> RunSettled | None:
-        """Tell the person how the deletion ended: the act they asked, or one made for a deletion answered at once.
+    def _end(self, found: Sequence[_Found], stuck: Sequence[_Found]) -> ActEnd:
+        """How the deletion ended, by what is left of what was to go.
 
         Args:
-            request: The act it ran under, settled.
-            left: How many of the medium's videos are still there.
-            total: How many there were.
-            untold: Nothing is left to do: only an act already listed as interrupted is put right.
+            found: The folders.
+            stuck: Those whose leavings could not go.
+
+        Returns:
+            Done when nothing is; else what remains, and what a later read of the acts needs to see it finished.
+        """
+        begun = self._begun
+        left = sum(one.videos_left for one in found)
+        stay = [one for one in found if one.by_hand or (one in stuck and one.begun.folder not in self._owing)]
+        if left == 0 and not stay:
+            return ActEnd(ActResult.DONE)
+        params: dict[str, Any] = {
+            "videosLeft": left,
+            "videosBefore": _videos(found),
+            "foldersLeft": [one.begun.name for one in stay],
+            "folderKept": None if begun.kept is None else _kept_name(*begun.kept),
+            "filedAgain": any(one.came and not one.another for one in found),
+            "look": {
+                "kind": begun.kind,
+                "entries": [one.item_id for one in begun.entries],
+                "folders": [one.begun.name for one in found],
+                "stay": [[str(one.begun.folder), str(one.begun.root)] for one in stay],
+            },
+        }
+        return ActEnd(ActResult.INTERRUPTED, CUT_SHORT, params)
+
+    def _say(self, request: RunRequest | None, end: ActEnd) -> RunSettled | None:
+        """Tell the person how the deletion ended: the act they asked, or one made for a deletion that was none.
+
+        ONLY A DELETION'S OWN ACT IS PUT RIGHT: a maintenance command that deleted keeps its end, and whoever asked it
+        is told by an act.
+
+        Args:
+            request: The request it ran under, settled.
+            end: How it ended.
 
         Returns:
             The event that has the pages read it again; ``None`` when nothing was said.
         """
         begun, now = self._begun, time.time()
-        end = (
-            ActEnd(ActResult.DONE)
-            if untold
-            else ActEnd(ActResult.INTERRUPTED, CUT_SHORT, {"videosLeft": left, "videosBefore": total})
-        )
-        if request is None:
-            if untold:
-                return None
-            verb = ActVerb.DELETE_LIBRARY if begun.kept is None else ActVerb.KEEP_FOLDER
-            act = HandAct(
-                verb=verb,
-                target=str(begun.item_id),
-                title=begun.title,
-                confirmed={
-                    "provider": begun.provider,
-                    "provider_id": begun.provider_id,
-                    "item_id": begun.item_id,
-                },
-            )
-            request = RunRequest.ask(RunKind.ACT, RunTrigger.WEB, act, AccountId(begun.account_id), begun.begun_at)
-            request.admit(None, now)
-            request.settle(end.settlement, now)
-            request.outcome_json = end.to_json()
-            self._store.runs.insert(request)
-        else:
+        if request is not None and request.kind is RunKind.ACT and request.hand_act.verb in _DELETIONS:
             self._store.runs.say_end_again(request.uid, end.to_json(), end.settlement, now)
-        return RunSettled(uid=request.uid, kind=RunKind.ACT, settlement=end.settlement)
+            return RunSettled(uid=request.uid, kind=RunKind.ACT, settlement=end.settlement)
+        if end.result is ActResult.DONE:
+            return None
+        act = HandAct(
+            verb=ActVerb.DELETE_LIBRARY if begun.kept is None else ActVerb.KEEP_FOLDER,
+            target=f"{begun.kind}:{begun.provider}:{begun.provider_id}",
+            title=begun.title,
+            confirmed={"provider": begun.provider, "provider_id": begun.provider_id},
+        )
+        asker = AccountId(begun.account_id) if request is None else request.asked_by
+        told = RunRequest.ask(RunKind.ACT, RunTrigger.WEB, act, asker, begun.begun_at)
+        told.admit(None, now)
+        told.settle(end.settlement, now)
+        told.outcome_json = end.to_json()
+        self._store.runs.insert(told)
+        return RunSettled(uid=told.uid, kind=RunKind.ACT, settlement=end.settlement)
+
+
+def _videos(found: Sequence[_Found]) -> int:
+    """How many videos the folders held as the deletion began.
+
+    Args:
+        found: The folders.
+
+    Returns:
+        Their number, as the index counts a medium's.
+    """
+    return sum(is_video(name) for one in found for name in one.begun.videos)
+
+
+def _kind(begun: BegunDeletion) -> Literal["movie", "show"]:
+    """The kind of a deletion's medium.
+
+    Args:
+        begun: The deletion.
+
+    Returns:
+        It.
+    """
+    return "movie" if begun.kind == "movie" else "show"
+
+
+def _kept_name(disk: str, folder: str) -> str:
+    """What a screen names the folder kept by.
+
+    Args:
+        disk: Its disk's label.
+        folder: It.
+
+    Returns:
+        ``<disk>:<category>/<media folder>``.
+    """
+    return unicodedata.normalize("NFC", f"{disk}:{Path(folder).parent.name}/{Path(folder).name}")
 
 
 def _same(one: Path, other: Path) -> bool:

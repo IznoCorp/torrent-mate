@@ -26,10 +26,11 @@ vi.mock("./query-client", async (original) => ({
 
 const ACT: QueuedAct = {
   uid: "a1", verb: "delete_library", title: "Voyage", state: "queued", askedAt: 1, settledAt: null, waitReason: "behind_run",
-  outcome: null, reason: null, correctionBlock: null, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0, videosLeft: null, videosBefore: null, plexFollows: false, ref: { provider: "tmdb", providerId: "7" },
+  outcome: null, reason: null, correctionBlock: null, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0, videosLeft: null, videosBefore: null, foldersLeft: [], folderKept: null, filedAgain: false, plexFollows: false, ref: { provider: "tmdb", providerId: "7" },
   folder: null, entry: null, mediaId: null, journeyId: null, decisionId: null, cancellable: true, mine: true,
 };
 const ended = (more: Partial<QueuedAct> = {}): QueuedAct => ({ ...ACT, state: "settled", settledAt: 2, outcome: "done", cancellable: false, ...more });
+const CUT = { outcome: "interrupted", reason: "library.deletion_cut_short" } as const;
 const say = (key: string, options?: Record<string, string>) => i18next.t(`acts.${key}`, options);
 
 beforeEach(async () => {
@@ -137,15 +138,34 @@ describe("the end of an act", () => {
       ended({ outcome: "interrupted", reason: "library.deletion_cut_short", videosLeft: 5, videosBefore: 8 }),
       () => i18next.t("acts.end.cutShort.delete_library", { title: "Voyage", count: 5, before: 8 })],
     // « Supprimez ce média » WOULD DELETE THE FOLDER KEPT: the other folders' act has its own words.
-    ["the other folders' deletion cut short",
-      ended({ verb: "keep_folder", outcome: "interrupted", reason: "library.deletion_cut_short", videosLeft: 1, videosBefore: 1 }),
-      () => i18next.t("acts.end.cutShort.keep_folder", { title: "Voyage", count: 1, before: 1 })],
+    ["the other folders' deletion cut short, the folder kept named",
+      ended({ ...CUT, verb: "keep_folder", videosLeft: 1, videosBefore: 1, folderKept: "Disk1:films/Voyage" }),
+      () => i18next.t("acts.end.cutShort.keep_folder", {
+        title: "Voyage", count: 1, before: 1, folder: "Disk1 · films/Voyage", button: i18next.t("screens.library.sameId.keep"),
+      })],
+    ["a deletion cut short, a folder of it left to look at by hand",
+      ended({ ...CUT, videosLeft: 0, videosBefore: 1, foldersLeft: ["Disk1:films/Voyage"] }),
+      () => `${say("end.cutShort.noVideo", { title: "Voyage" })} ${i18next.t("acts.end.cutShort.folders", { count: 1, folders: "Disk1 · films/Voyage" })}`],
+    // DELETED AGAIN, THE NEW FILES WOULD GO TOO: the former videos are said, and nothing is advised but a look.
+    ["a deletion cut short, files having come since",
+      ended({ ...CUT, videosLeft: 2, videosBefore: 4, filedAgain: true }),
+      () => i18next.t("acts.end.cutShort.filedAgain", { title: "Voyage", count: 2, before: 4 })],
     ["kept", ended({ outcome: "kept", reason: "disk_unreachable" }),
       () => say("end.kept", { title: "Voyage", reason: i18next.t("verbs.library.delete.keptDiskUnreachable") })],
     ["kept with a folder half gone", ended({ outcome: "kept", reason: "failed", foldersPartlyDeleted: 1 }),
       () => `${say("end.kept", { title: "Voyage", reason: i18next.t("verbs.library.delete.keptFailed") })} ${i18next.t("screens.library.sameId.keptPartly")}`],
   ])("has its own words: %s", (_, act, words) => {
     expect(endWords(act)).toBe(words());
+  });
+
+  it("never tells to delete a medium the reader keeps, in either language", async () => {
+    for (const [language, advice] of [["fr", "Supprimez ce média"], ["en", "Delete this medium"]] as const) { // french-ok: the catalogue's own words
+      await i18next.changeLanguage(language);
+      const cut = { ...CUT, videosLeft: 2, videosBefore: 4, folderKept: "Disk1:films/Voyage" };
+      expect(endWords(ended(cut))).toContain(advice);
+      expect(endWords(ended({ ...cut, verb: "keep_folder" }))).not.toContain(advice);
+      expect(endWords(ended({ ...cut, filedAgain: true }))).not.toContain(advice);
+    }
   });
 
   it.each(["delete_library", "keep_folder", "discard_staged", "delete_staged", "enqueue_staged", "abandon_journey", "correct_episode", "undo_correction", "delete_quarantined", "return_quarantined",
