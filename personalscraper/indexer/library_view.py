@@ -112,6 +112,9 @@ _LIVE_SQL: Final[str] = (
 # A row the listings serve: live and identified (``tm_has_ids`` is registered by the reader).
 _LISTED_SQL: Final[str] = f"{_LIVE_SQL} AND tm_has_ids(m.external_ids_json)"
 
+# A row the library lists apart, for being held under no provider id at all, and the System screen counts.
+_UNIDENTIFIED_SQL: Final[str] = f"{_LIVE_SQL} AND NOT tm_has_ids(m.external_ids_json)"
+
 # The title every screen says: the folder's, as the NFO spells it (the folder cannot hold a colon, row 413).
 _TITLE_SQL: Final[str] = item_repo.shown_title_sql("m")
 
@@ -337,7 +340,8 @@ class IndexFigures:
         outbox_oldest_at: When the oldest write still waiting was published, epoch seconds; ``None`` when
             none waits.
         soft_deleted: Tombstoned files.
-        unidentified: Items with no canonical provider, and the library folders the index refused for holding no id.
+        unidentified: The titles :meth:`LibraryReader.unidentified_items` lists: live, held under no provider id at
+            all (an IMDb id is one), and the library folders the index refused for holding none.
         without_french: Live files whose every audio track names its language, none of them French.
         audio_unnamed: Live files with no French track either, one of whose tracks names no language.
     """
@@ -998,7 +1002,7 @@ class LibraryReader:
             f"SELECT m.id, m.kind, {_TITLE_SQL} AS title,"
             " (SELECT a.value FROM item_attribute a WHERE a.item_id = m.id AND a.key = 'dispatch_path') AS folder,"
             " (SELECT a.value FROM item_attribute a WHERE a.item_id = m.id AND a.key = 'dispatch_disk') AS disk"
-            f" FROM media_item m WHERE {_LIVE_SQL} AND NOT tm_has_ids(m.external_ids_json)"
+            f" FROM media_item m WHERE {_UNIDENTIFIED_SQL}"
             " ORDER BY COALESCE(m.title_sort, m.title), m.id"
         ).fetchall()
         held = [UnidentifiedItem(int(row[0]), str(row[1]), str(row[2]), row[3] or None, row[4] or None) for row in rows]
@@ -1232,7 +1236,7 @@ class LibraryReader:
             " (SELECT COUNT(*) FROM repair_queue WHERE status = 'pending') AS repair_pending,"
             " (SELECT COUNT(*) FROM index_outbox WHERE status = 'pending') AS outbox_pending,"
             " (SELECT COUNT(*) FROM media_file WHERE deleted_at IS NOT NULL) AS soft_deleted,"
-            " (SELECT COUNT(*) FROM media_item WHERE canonical_provider IS NULL)"
+            f" (SELECT COUNT(*) FROM media_item m WHERE {_UNIDENTIFIED_SQL})"
             " + (SELECT COUNT(*) FROM unidentified_folder) AS unidentified,"
             " (SELECT MIN(created_at) FROM index_outbox WHERE status = 'pending') AS outbox_oldest_at"
         ).fetchone()

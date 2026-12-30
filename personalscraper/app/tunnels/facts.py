@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Any, Final
 from personalscraper.acquire.cadence import Cadence
 from personalscraper.acquire.desired import accepts_subtitles, cadence_from_json, effective_cadence
 from personalscraper.acquire.domain import HOLD_REASONS, OPEN_WANTED_STATUSES, FollowCard, WantedItem, grab_failure_of
-from personalscraper.acquire.film_release import awaited_of, other_film_taken, released_at
+from personalscraper.acquire.film_release import followed_film_awaited, other_film_taken, released_at
 from personalscraper.acquire.reconcile import owned_for
 from personalscraper.acquire.season import without_covered
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, list_whole, triage_skip_reason
@@ -386,11 +386,7 @@ class AcquireFacts:
         key = AcquisitionKey.of(item.media_ref, follow_kind).wire
         provenance = store.provenance.by_hash(item.grabbed_hash) if item.grabbed_hash is not None else None
         card = store.follow.card(item.followed_id)
-        awaited = (
-            awaited_of(card.release_date, card.unreleased, self._today())
-            if card is not None and item.kind == "movie" and not (follow is not None and follow.replace_owned)
-            else None
-        )
+        awaited = followed_film_awaited(follow, card, self._today()) if item.kind == "movie" else None
         title = (follow.title if follow is not None else "") or key
         if self._titles is not None:
             title = self._titles.book().of(item.media_ref, follow_kind, title)
@@ -419,9 +415,7 @@ class AcquireFacts:
             last_search_outcome=item.last_search_outcome,
             last_search_found=item.last_search_found,
             # NO SEARCH IS PROMISED BEFORE THE RELEASE (row 813): the pass leaves the film alone until its date.
-            next_search_at=None
-            if awaited is not None and awaited.release_date is not None
-            else self._next_search_at(item, follow, card),
+            next_search_at=None if awaited is not None else self._next_search_at(item, follow, card),
             release_date=awaited.release_date if awaited is not None else None,
             release_undated=awaited is not None and awaited.release_date is None,
             grabbed_hash=item.grabbed_hash,
@@ -494,7 +488,7 @@ class AcquireFacts:
             takes it), whose follow is paused (no pass takes it), read with no cadence policy or where no pass is
             scheduled.
         """
-        if self._cadence is None or item.status != "pending" or item.last_search_at is None:
+        if self._cadence is None or item.status != "pending" or not item.searched:
             return None
         if follow is not None and not follow.active:
             return None

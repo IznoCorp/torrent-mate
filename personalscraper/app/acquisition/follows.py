@@ -65,8 +65,8 @@ from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, S
 from personalscraper.acquire.film_release import (
     Awaited,
     FilmRelease,
-    awaited_of,
     film_release_of,
+    followed_film_awaited,
     followed_film_can_exist,
     released_at,
 )
@@ -2112,18 +2112,9 @@ class FollowService:
             show_status=card.series_status if card is not None and row.kind == "show" else None,
             added_at=added_at,
             next_air_date=next_air,
-            # Counted since the date it is read beside: a follow removed and followed again keeps the
-            # rows of its first life, and their searches read as made since the new date.
-            searches=sum(
-                item.attempts
-                for kind in _ROW_KINDS
-                for item in self._rows(store, row, kind)
-                if item.last_search_at is not None and item.last_search_at >= added_at
-            ),
+            searches=self._searches(store, row, added_at),
             # NO SEARCH IS PROMISED BEFORE THE RELEASE: the pass leaves the film alone until its date.
-            next_search_at=None
-            if awaited is not None and awaited.release_date is not None
-            else self._next_search_at(store, row, card),
+            next_search_at=None if awaited is not None else self._next_search_at(store, row, card),
             all_filtered=self._all_filtered(store, row),
             search_inconclusive=self._search_inconclusive(store, row),
             ask_counts=asks,
@@ -2187,9 +2178,7 @@ class FollowService:
             The wait to say; ``None`` for a show, a film that is out, one nothing is known of, or one the library
             holds and is asked to replace.
         """
-        if row.kind != "movie" or card is None or row.replace_owned:
-            return None
-        return awaited_of(card.release_date, card.unreleased, self._today())
+        return followed_film_awaited(row, card, self._today())
 
     def _pick_held(self, store: AcquireStore, row: FollowedSeries) -> str | None:
         """Why the release a person picked for one of the follow's rows was not taken.
@@ -2346,6 +2335,28 @@ class FollowService:
         assert row.id is not None
         return store.wanted.list_for_followed(row.id, kind=kind)
 
+    def _searches(self, store: AcquireStore, row: FollowedSeries, since: int) -> int:
+        """Count the searches made for a follow since the date they are read beside.
+
+        A follow removed and followed again keeps the rows of its first life, and their searches would read as made
+        since the new date. A row whose last search has no date is placed by the day it was asked: the reprise and a
+        change of the profile empty the date to make it due, and its searches were made all the same.
+
+        Args:
+            store: The open acquire store.
+            row: The follow's row.
+            since: The date, epoch seconds.
+
+        Returns:
+            How many.
+        """
+        return sum(
+            item.attempts
+            for kind in _ROW_KINDS
+            for item in self._rows(store, row, kind)
+            if (item.enqueued_at if item.last_search_at is None else item.last_search_at) >= since
+        )
+
     def _all_filtered(self, store: AcquireStore, row: FollowedSeries) -> bool:
         """Whether a row waiting on a search found releases that the quality profile rejected, every one.
 
@@ -2379,9 +2390,7 @@ class FollowService:
             True when one waiting, searched row's last verdict is not a conclusion.
         """
         return any(
-            item.status == _WAITING_ON_SEARCH
-            and item.last_search_at is not None
-            and item.last_search_outcome not in _CONCLUDED_OUTCOMES
+            item.status == _WAITING_ON_SEARCH and item.searched and item.last_search_outcome not in _CONCLUDED_OUTCOMES
             for kind in _ROW_KINDS
             for item in self._rows(store, row, kind)
         )
@@ -2397,9 +2406,7 @@ class FollowService:
             True when one waiting, searched row's last verdict is ``tracker_auth``.
         """
         return any(
-            item.status == _WAITING_ON_SEARCH
-            and item.last_search_at is not None
-            and item.last_search_outcome == _KEY_REFUSED
+            item.status == _WAITING_ON_SEARCH and item.last_search_outcome == _KEY_REFUSED
             for kind in _ROW_KINDS
             for item in self._rows(store, row, kind)
         )
@@ -2500,7 +2507,7 @@ class FollowService:
         never = [
             item
             for item in waiting
-            if item.last_search_at is None or (item.status == _BEING_SEARCHED and item.last_search_outcome is None)
+            if not item.searched or (item.status == _BEING_SEARCHED and item.last_search_outcome is None)
         ]
         searched = [item for item in waiting if item not in never]
         filtered = [item for item in searched if item.last_search_outcome == _ALL_FILTERED]
@@ -2539,7 +2546,7 @@ class FollowService:
         waiting = [
             item for kind in _ROW_KINDS for item in self._rows(store, row, kind) if item.status == _WAITING_ON_SEARCH
         ]
-        if not waiting or any(item.last_search_at is None for item in waiting):
+        if not waiting or not all(item.searched for item in waiting):
             return None
         cadence = effective_cadence(cadence_from_json(row.cadence_json), self._cadence)
         return next_search(
