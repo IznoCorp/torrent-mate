@@ -443,13 +443,16 @@ class HandActs:
         return self._queue(actor, act)
 
     @requires("discardStagedMedia")
-    def discard_staged(self, actor: Actor, media_id: str, confirmed: Confirmed) -> Discarded | QueuedAct:
+    def discard_staged(
+        self, actor: Actor, media_id: str, confirmed: Confirmed, journey_id: str | None = None
+    ) -> Discarded | QueuedAct:
         """Move a staged medium into the quarantine, now or once its tunnels stopped.
 
         Args:
             actor: Who asks.
             media_id: The medium.
             confirmed: The videos it was confirmed on.
+            journey_id: The journey whose card asked it, if any: it goes alone while others use the folder.
 
         Returns:
             Where it was put, or the act that waits.
@@ -461,19 +464,22 @@ class HandActs:
             actor,
             ActVerb.DISCARD_STAGED,
             media_id,
-            {},
-            lambda: self._staged.discard(actor, media_id, confirmed),
+            {"journey_id": journey_id},
+            lambda: self._staged.discard(actor, media_id, confirmed, journey_id),
             confirmed,
         )
 
     @requires("deleteStagedMedia")
-    def delete_staged(self, actor: Actor, media_id: str, confirmed: Confirmed) -> Deleted | QueuedAct:
+    def delete_staged(
+        self, actor: Actor, media_id: str, confirmed: Confirmed, journey_id: str | None = None
+    ) -> Deleted | QueuedAct:
         """Remove a staged medium from the disk, now or once its tunnels stopped.
 
         Args:
             actor: Who asks.
             media_id: The medium.
             confirmed: The videos it was confirmed on.
+            journey_id: The journey whose card asked it, if any: it goes alone while others use the folder.
 
         Returns:
             Whether the journal holds the deletion, or the act that waits.
@@ -485,8 +491,8 @@ class HandActs:
             actor,
             ActVerb.DELETE_STAGED,
             media_id,
-            {},
-            lambda: self._staged.delete(actor, media_id, confirmed),
+            {"journey_id": journey_id},
+            lambda: self._staged.delete(actor, media_id, confirmed, journey_id),
             confirmed,
         )
 
@@ -879,7 +885,7 @@ class HandActs:
             self._relaunch_unasked(act)
             return ActEnd(ActResult.REFUSED, RefusalCode.RIGHT_MISSING.value)
         try:
-            return self._perform(actor, act, begin)
+            return self._perform_letting_go(actor, request, begin)
         except AppRefusal as exc:
             if exc.code is RefusalCode.STAGING_FOLDER_GONE:  # judged as any medium that is gone
                 exc = AppNotFound("The folder left the staging.", code=RefusalCode.MEDIA_NOT_FOUND)
@@ -924,6 +930,22 @@ class HandActs:
                 self._store.runs.record_outcome(request.uid, end.to_json())
                 self._let_go(actor, request)
             return end
+
+    def _perform_letting_go(self, actor: Actor, request: RunRequest, begin: Callable[[], None]) -> ActEnd:
+        """Do one act, then set going the journeys it had stopped and did not end: their files stay in the folder.
+
+        Args:
+            actor: Who asked it.
+            request: Its request.
+            begin: Records that it begins.
+
+        Returns:
+            What became of it.
+        """
+        end = self._perform(actor, request.hand_act, begin)
+        if request.hand_act.verb in (ActVerb.DISCARD_STAGED, ActVerb.DELETE_STAGED):
+            self._let_go(actor, request)
+        return end
 
     def _perform(self, actor: Actor, act: HandAct, begin: Callable[[], None]) -> ActEnd:
         """Do one act, whatever refuses it raised.
@@ -1032,9 +1054,9 @@ class HandActs:
             media_id = self._staged.as_shown(said["media_id"], tunnel_id)
             begin()
             if act.verb is ActVerb.DISCARD_STAGED:
-                self._staged.discard(actor, media_id, confirmed)
+                self._staged.discard(actor, media_id, confirmed, said.get("journey_id"))
             elif act.verb is ActVerb.DELETE_STAGED:
-                self._staged.delete(actor, media_id, confirmed)
+                self._staged.delete(actor, media_id, confirmed, said.get("journey_id"))
             elif act.verb is ActVerb.RECLASSIFY_STAGED:
                 self._staged.reclassify(actor, media_id, said["destination"], self._decisions.dismiss_waiting_on)
             elif act.verb is ActVerb.RESTORE_RECLASSIFIED:
@@ -1076,7 +1098,7 @@ class HandActs:
             if exc.code not in _HELD:
                 raise
         with staged_answers():
-            shown = self._staged.shown(media_id, confirmed)
+            shown = self._staged.shown(media_id, confirmed, said.get("journey_id"))
         carrier = shown.tunnel_id
         # ONE TRANSACTION, as the letting go: the act this one finds waiting cannot be taken back, nor the stop it
         # asked withdrawn, between what is read here and the act queued.

@@ -82,7 +82,7 @@ describe("a medium that copies, or waits for its disk", () => {
 
     const abandon = actsOver({ ladder }).filter((act) => act.target?.["journey-abandon"] !== undefined);
 
-    expect(abandon.map((act) => act.target)).toEqual([{ "journey-abandon": TITLE, "staged-medium": "medium-41" }]);
+    expect(abandon.map((act) => act.target)).toEqual([{ "journey-abandon": TITLE, "staged-medium": "medium-41", "journey-id": "journey-41" }]);
   });
 
   it("says the act that waits and takes it back, in place of asking a second one", () => {
@@ -91,6 +91,13 @@ describe("a medium that copies, or waits for its disk", () => {
     expect(acts.some((act) => act.target?.["journey-abandon"] !== undefined)).toBe(false);
     expect(acts.filter((act) => act.target?.["queued-act-cancel"] !== undefined).map((act) => act.target)).toEqual([{ "queued-act-cancel": "act-1" }]);
     expect(wordsOver({}, [WAITING])).toContain("En file — Mise en quarantaine");
+  });
+
+  it("keeps its own act while its neighbour's waits on the folder they share", () => {
+    const acts = actsOver({ mediaId: null, removalMediaId: "medium-41" }, [{ ...WAITING, journeyId: "journey-42" }]);
+
+    expect(acts.filter((act) => act.target?.["journey-abandon"] !== undefined).map((act) => act.target))
+      .toEqual([{ "journey-abandon": TITLE, "staged-medium": "medium-41", "journey-id": "journey-41" }]);
   });
 
   it("offers neither once the act runs, nor once the medium left the staging", () => {
@@ -104,7 +111,7 @@ describe("a medium that copies, or waits for its disk", () => {
   });
 
   it("offers it on its card too, there alone", () => {
-    expect(filingAbandonFoot(CARD)?.attributes).toEqual({ "data-journey-abandon": TITLE, "data-staged-medium": "medium-41" });
+    expect(filingAbandonFoot(CARD)?.attributes).toEqual({ "data-journey-abandon": TITLE, "data-staged-medium": "medium-41", "data-journey-id": "journey-41" });
     expect(filingAbandonFoot({ ...CARD, ladder: [LADDER[0]] } as unknown as QueueCard)).toBeUndefined();
     expect(filingAbandonFoot({ ...CARD, mediaId: null })).toBeUndefined();
   });

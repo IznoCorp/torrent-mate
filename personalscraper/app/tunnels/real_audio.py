@@ -51,11 +51,13 @@ __all__ = [
     "answer_details",
     "answer_given",
     "awaits_audio",
+    "drop_emptied",
     "may_keep",
     "may_leave",
     "may_look_again",
     "is_show",
     "keep_search",
+    "own_files",
     "own_videos",
     "question_asked",
     "place_back",
@@ -710,6 +712,36 @@ def with_companions(folder: Path, video: Path) -> tuple[Path, ...]:
     return (*found, video)
 
 
+def own_files(folder: Path, videos: Sequence[Path]) -> tuple[Path, ...]:
+    """The files an act on some videos of a staged medium takes: each video, and those that bear its name alone.
+
+    « S04E01.mkv » beside « S04E01-OTHER.mkv »: the subtitles of the second begin with the name of the first too. A file
+    goes with the video whose name it bears the longest, so another release keeps its own.
+
+    Args:
+        folder: The medium's folder.
+        videos: The videos that go, by path below it.
+
+    Returns:
+        Their paths below the folder, each video after what bears its name.
+
+    Raises:
+        OSError: A folder cannot be listed.
+    """
+    going: list[Path] = []
+    for video in videos:
+        beside = [
+            one.stem
+            for one in (folder / video).parent.iterdir()
+            if one.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and len(one.stem) > len(video.stem)
+        ]
+        for one in with_companions(folder, video):
+            others = one != video and any(one.name.startswith((f"{stem}.", f"{stem}-")) for stem in beside)
+            if not others:
+                going.append(one)
+    return tuple(going)
+
+
 def _apart(tunnel: Tunnel, folder: Path) -> Path:
     """Where a journey's episodes wait in a staged show another journey may file: a folder of its release's name.
 
@@ -741,7 +773,7 @@ def _home(folder: Path, apart: Path, video: Path) -> Path:
     return (folder / lies.relative_to(apart) if lies.is_relative_to(apart) else lies).parent
 
 
-def _drop_emptied(folder: Path, home: Path) -> None:
+def drop_emptied(folder: Path, home: Path) -> None:
     """Remove a folder of a show that holds nothing any more, and those above it left as empty; never the show's own.
 
     Args:
@@ -782,7 +814,7 @@ def unplace(tunnel: Tunnel, folder: Path, videos: Sequence[Path]) -> None:
     # THE SEASON FOLDER THIS EMPTIED goes too, one an earlier pass cut short left included: the verification refuses a
     # show holding an empty folder, and a sound season was refused for the broken one beside it.
     for home in {_home(folder, apart, video) for video in videos}:
-        _drop_emptied(folder, home)
+        drop_emptied(folder, home)
 
 
 def place_back(tunnel: Tunnel, folder: Path) -> None:

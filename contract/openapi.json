@@ -4578,6 +4578,18 @@
               "type": "string"
             },
             "description": "the staged item"
+          },
+          {
+            "name": "journeyId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": "the journey whose card asks: while other journeys use the folder, the answer is its own files alone, those its removal takes"
           }
         ],
         "responses": {
@@ -4608,18 +4620,29 @@
                       "items": {
                         "$ref": "#/components/schemas/StagedVideo"
                       },
-                      "description": "every video of the folder; null when it cannot be read whole"
+                      "description": "every video that goes: the folder's, or the journey's own alone where others use the folder; null when it cannot be read whole"
                     },
                     "holdsOthers": {
                       "type": "boolean",
                       "description": "the folder also holds files other accounts asked for, which the reader does not see (`acquisition.see.others`): nothing of it is named (`videos` is null, `case` is `unknown`), and removing it is refused `right.missing`"
+                    },
+                    "staying": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "where the removal takes one journey's own files alone: the videos it leaves because nobody can say whose they are, by path below the folder, named only to who sees every account's; null when the whole folder goes"
                     }
                   },
                   "required": [
                     "case",
                     "label",
                     "videos",
-                    "holdsOthers"
+                    "holdsOthers",
+                    "staying"
                   ]
                 }
               }
@@ -4785,8 +4808,11 @@
                       "description": "whether the move was written to the deletion journal"
                     },
                     "quarantine_path": {
-                      "type": "string",
-                      "description": "where the folder was put"
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "where the folder, or the journey's own files, were put; null when no file was surely the journey's: it ended and nothing moved"
                     }
                   },
                   "required": [
@@ -12121,6 +12147,10 @@
               "null"
             ],
             "description": "the STAGED MEDIUM this card stands for — the staging's id of its folder, the key `continueStagedMedia`, `discardStagedMedia`, `deleteStagedMedia`, `readStagedMediaCopies`, `reclassifyStagedMedia` and `enqueueForResolution` are addressed by. Null where no staging folder backs the card. Opaque: the interface reads it off the card and never composes it (row 106)"
+          },
+          "removalMediaId": {
+            "type": "string",
+            "description": "the staged medium « Abandonner » and « Supprimer » name from this card when its folder is a later journey's, so that `mediaId` is null here: with this card's `journeyId` beside it, the removal takes the files of this journey alone. Left out on any other card"
           },
           "title": {
             "type": "string"
@@ -21756,6 +21786,13 @@
               "$ref": "#/components/schemas/StagedVideo"
             },
             "description": "every video listed; null for a folder shown as one that cannot be read, which may be quarantined and never deleted"
+          },
+          "journeyId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the journey whose card asked: while other journeys use the folder, its own files go alone, and it ends alone. Left out or null, the whole folder goes; refused `library.folders_changed` while several journeys use the folder, or when the one named uses it no more"
           }
         },
         "required": [

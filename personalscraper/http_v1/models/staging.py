@@ -107,9 +107,12 @@ class RemovalAsk(ContractModel):
 
     Attributes:
         videos: Every video the confirmation listed; null for a folder shown as one that cannot be read.
+        journey_id: The journey whose card asked it: while others use the folder, its own files go alone. Left out, the
+            folder goes whole, and is refused while several journeys use it.
     """
 
     videos: list[StagedVideoModel] | None
+    journey_id: str | None = None
 
     def confirmed(self) -> Confirmed:
         """Map the ask.
@@ -130,12 +133,13 @@ class DiscardedModel(ContractModel):
     Attributes:
         ok: True.
         journaled: Whether the move was read back from the deletion journal.
-        quarantine_path: Where the folder was put (snake_case on the wire, as the contract spells it).
+        quarantine_path: Where it was put (snake_case on the wire, as the contract spells it); null when no file was
+            surely the journey's: none moved.
     """
 
     ok: bool
     journaled: bool
-    quarantine_path: str = Field(alias="quarantine_path")
+    quarantine_path: str | None = Field(alias="quarantine_path")
 
     @classmethod
     def from_discarded(cls, discarded: Discarded) -> DiscardedModel:
@@ -147,7 +151,8 @@ class DiscardedModel(ContractModel):
         Returns:
             The body.
         """
-        return cls(ok=True, journaled=discarded.journaled, quarantine_path=str(discarded.quarantine_path))
+        put = discarded.quarantine_path
+        return cls(ok=True, journaled=discarded.journaled, quarantine_path=None if put is None else str(put))
 
 
 class DeletedModel(ContractModel):
@@ -457,12 +462,15 @@ class CopiesModel(ContractModel):
         videos: Every video of it; null when it cannot be read whole.
         holds_others: The folder also holds files other accounts asked for, which the reader does not see: nothing
             of it is named, and it is not theirs to remove.
+        staying: While other journeys use the folder, the videos an act leaves there because nobody can say whose they
+            are, by path below it; null when the whole folder goes.
     """
 
     case: Literal["keeps_files", "only_copy", "unknown"]
     label: str
     videos: list[StagedVideoModel] | None
     holds_others: bool
+    staying: list[str] | None
 
     @classmethod
     def from_contents(cls, contents: Contents) -> CopiesModel:
@@ -479,4 +487,5 @@ class CopiesModel(ContractModel):
             label=contents.label,
             videos=None if contents.videos is None else [StagedVideoModel.from_video(one) for one in contents.videos],
             holds_others=contents.holds_others,
+            staying=None if contents.staying is None else list(contents.staying),
         )

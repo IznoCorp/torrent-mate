@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -9,10 +11,13 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.services import AppServices
+from personalscraper.app.supervisor.model import Settlement
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.read_model import media_id_for
+from personalscraper.app.tunnels.staged_contents import Confirmed, StagedVideo
 from personalscraper.app.tunnels.video_owners import videos_brought
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import folder_name
@@ -143,3 +148,234 @@ def test_a_page_opened_before_the_update_never_takes_the_neighbour(show: _Show, 
     )
     assert answer.status_code == 409
     assert [show.journey(one).state for one in (4, 5)] == [TunnelState.BLOCKED] * 2
+
+
+_OWN = {f"Saison 04/S04E0{one} - Name{end}" for one in (1, 2) for end in (".mkv", ".fr.srt", ".nfo", "-thumb.jpg")}
+
+
+def _ask(show: _Show, method: str, suffix: str, season: int, shown: dict[str, Any] | None = None) -> Any:
+    """Confirm an act from a season's card, on what its confirmation read."""
+    videos = (shown or show.shown(season))["videos"]
+    address = f"/staging/media/{show.media_id}{suffix}"
+    return show.client.request(method, address, json={"videos": videos, "journeyId": f"season-{season}"})
+
+
+def _quarantined(show: _Show) -> set[str]:
+    """What the quarantine holds, by path below its entry."""
+    root = show.config.paths.staging_dir / "_quarantine"
+    return {file for one in (root.iterdir() if root.is_dir() else ()) for file in show.files(one)}
+
+
+@_ACTS
+@pytest.mark.parametrize("season", [4, 5], ids=["the older", "the latest"])
+def test_an_act_on_one_season_takes_its_files_alone(show: _Show, method: str, suffix: str, season: int) -> None:
+    """Its videos and what bears their names go, all listed; the other's files and the show's own stay with it."""
+    held, other = show.files(), 9 - season
+    own = {one.replace("4/S04", f"{season}/S0{season}") for one in _OWN}
+    shown = show.shown(season)
+    assert [one["name"] for one in shown["videos"]] == sorted(one for one in own if one.endswith(".mkv"))
+    assert (shown["staying"], shown["label"]) == ([], f"Owl · S0{season}E01, S0{season}E02")
+
+    answer = _ask(show, method, suffix, season, shown)
+
+    assert answer.status_code == 200, answer.text
+    assert show.files() == held - own
+    assert not (show.folder / f"Saison 0{season}").exists(), "an empty folder refuses the neighbour's verification"
+    assert _quarantined(show) == (own if method == "POST" else set())
+    assert show.journey(season).state is TunnelState.DONE
+    left = show.journey(other)
+    assert (left.state, left.block_reason, left.rung) == (TunnelState.BLOCKED, BlockReason.STEP_ERROR, Rung.VERIFY)
+    [card] = show.client.get("/acquisition/to-handle").json()["blocked"]
+    assert (card["journeyId"], card["mediaId"]) == (f"season-{other}", show.media_id)
+    assert show.client.post(f"/acquisition/journeys/season-{other}/requeue").status_code == 200
+
+
+@_ACTS
+def test_the_last_season_takes_the_folder_whole(show: _Show, method: str, suffix: str) -> None:
+    """With the common files, and the video nobody brought: listed then, never before."""
+    (show.folder / "Bonus.mkv").write_bytes(b"xyz")
+    assert show.shown(4)["staying"] == ["Bonus.mkv"]
+    assert _ask(show, method, suffix, 4).status_code == 200
+    assert {"Bonus.mkv", "tvshow.nfo", "poster.jpg"} <= show.files()
+
+    shown = show.shown(5)
+    assert "Bonus.mkv" in {one["name"] for one in shown["videos"]}
+    assert shown["staying"] is None
+    assert _ask(show, method, suffix, 5, shown).status_code == 200
+
+    assert not show.folder.exists()
+    assert show.journey(5).state is TunnelState.DONE
+
+
+@_ACTS
+def test_a_video_two_journeys_may_have_brought_stays_and_is_named(show: _Show, method: str, suffix: str) -> None:
+    """Neither knows its files, and both cover the episode: it goes with neither, while the sure one goes."""
+    store = show.services.app_store.tunnels
+    for season in (4, 5):
+        journey = show.journey(season)
+        journey.brought_files = ()
+        journey.release_name = "Owl.S04.1080p.WEB-GRP" if season == 4 else "Owl.S04E02.1080p.WEB-OTHER"
+        store.save(journey)
+    shown = show.shown(4)
+
+    assert [one["name"] for one in shown["videos"]] == ["Saison 04/S04E01 - Name.mkv"]
+    assert "Saison 04/S04E02 - Name.mkv" in shown["staying"]
+    assert _ask(show, method, suffix, 4, shown).status_code == 200
+    assert "Saison 04/S04E02 - Name.mkv" in show.files()
+    assert "Saison 04/S04E01 - Name.mkv" not in show.files()
+
+
+@_ACTS
+def test_what_is_no_longer_what_was_shown_is_refused(show: _Show, method: str, suffix: str) -> None:
+    """Its own video changed, or the neighbour's was listed: nothing goes."""
+    shown, both = show.shown(4), show.shown()
+    (show.folder / "Saison 04" / "S04E01 - Name.mkv").write_bytes(b"another")
+    held = show.files()
+
+    for one in (shown, both):
+        answer = _ask(show, method, suffix, 4, one)
+        assert (answer.status_code, answer.json()["code"]) == (409, "library.folders_changed")
+    assert show.files() == held
+    assert [show.journey(one).state for one in (4, 5)] == [TunnelState.BLOCKED] * 2
+
+
+@_ACTS
+def test_a_file_named_after_a_longer_video_stays_with_it(show: _Show, method: str, suffix: str) -> None:
+    """« S04E01 - Name-BIS.mkv » is nobody's: its subtitles begin with the other's name, and stay."""
+    home = show.folder / "Saison 04"
+    (home / "S04E01 - Name-BIS.mkv").write_bytes(b"xyz")
+    (home / "S04E01 - Name-BIS.fr.srt").write_bytes(b"x")
+
+    assert _ask(show, method, suffix, 4).status_code == 200
+
+    assert {one.name for one in home.iterdir()} == {"S04E01 - Name-BIS.mkv", "S04E01 - Name-BIS.fr.srt"}
+
+
+class _Killed(BaseException):
+    """The process ends here."""
+
+
+@_ACTS
+@pytest.mark.parametrize("taken", [0, 3, 7, 8])
+@pytest.mark.parametrize("dies", [False, True], ids=["refused by the disk", "killed"])
+def test_cut_short_it_is_taken_up_again(
+    show: _Show, monkeypatch: pytest.MonkeyPatch, method: str, suffix: str, taken: int, dies: bool
+) -> None:
+    """What went went, the rest waits with its journey, and the act done again ends it: the neighbour never moves."""
+    if taken == 8 and not dies:
+        pytest.skip("every file went: the disk refused none")
+    neighbour = {one for one in show.files() if "04" not in one}
+    name = "rename" if method == "POST" else "unlink"
+    real, count = getattr(os, name), [0]
+
+    def cut(path: Any, *args: Any, **kwargs: Any) -> None:
+        if "Saison 04" in str(path):
+            if count[0] == taken:
+                raise _Killed if dies else PermissionError("held")
+            count[0] += 1
+        real(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, name, cut)
+        if taken == 8:
+            patch.setattr(os, "rmdir", cut)
+        if dies:
+            with pytest.raises(_Killed):
+                show.services.acts.discard_staged(*_direct(show)) if method == "POST" else (
+                    show.services.acts.delete_staged(*_direct(show))
+                )
+        else:
+            assert _ask(show, method, suffix, 4).status_code >= 400
+
+    assert show.journey(4).state is TunnelState.BLOCKED
+    assert len(_OWN & show.files()) == len(_OWN) - taken
+    assert len(_quarantined(show)) == (taken if method == "POST" else 0)
+    assert _ask(show, method, suffix, 4).status_code == 200
+    assert show.files() == neighbour
+    assert not (show.folder / "Saison 04").exists()
+    assert show.journey(4).state is TunnelState.DONE
+    assert _quarantined(show) == (_OWN if method == "POST" else set())
+
+
+def _direct(show: _Show) -> tuple[Any, ...]:
+    """The service's arguments for season 4: a process that dies answers nobody."""
+    actor = show.services.sessions.asker(AccountId("account-1"))
+    shown = show.shown(4)
+    videos = tuple(StagedVideo(one["name"], one["sizeBytes"]) for one in shown["videos"])
+    return actor, show.media_id, Confirmed(videos), "season-4"
+
+
+@_ACTS
+def test_asked_while_the_neighbour_runs_it_waits_then_sets_it_going_again(
+    show: _Show, method: str, suffix: str
+) -> None:
+    """The neighbour reads the folder: it is stopped, the act takes its own at its turn, then the neighbour goes on."""
+    store = show.services.app_store
+    assert show.client.post("/acquisition/journeys/season-5/requeue").status_code == 200
+    [request] = store.runs.open_for_tunnel("season-5")
+    request.admit(os.getpid(), time.time())
+    store.runs.save(request)
+    running = show.journey(5)
+    running.advance(Rung.VERIFY, 1300)
+    store.tunnels.save(running)
+    held = show.files()
+
+    answer = _ask(show, method, suffix, 4)
+    assert answer.status_code == 202, answer.text
+    assert show.files() == held
+    # What the worker does of its mark at its next step.
+    running.block(BlockReason.STEP_ERROR, {"error": "killed"}, 1400)
+    store.tunnels.save(running)
+    request.settle(Settlement.KILLED, time.time())
+    store.runs.save(request)
+    act = store.runs.get(answer.json()["act"])
+    assert act is not None
+    show.services.acts.perform(act, lambda: None)
+
+    assert show.files() == held - _OWN
+    assert show.journey(4).state is TunnelState.DONE
+    assert show.journey(5).state is TunnelState.QUEUED
+    assert len(store.runs.open_for_tunnel("season-5")) == 1
+
+
+@_ACTS
+def test_a_journey_with_no_file_surely_its_own_ends_alone(show: _Show, method: str, suffix: str) -> None:
+    """It cannot stay on the screen for ever: it is over, and nothing of the folder moved."""
+    journey = show.journey(4)
+    journey.brought_files, journey.release_name = (), "Sharp.Objects.S01.1080p.WEB-GRP"
+    show.services.app_store.tunnels.save(journey)
+    held, shown = show.files(), show.shown(4)
+    assert shown["videos"] == []
+
+    answer = _ask(show, method, suffix, 4, shown)
+
+    assert answer.status_code == 200, answer.text
+    assert answer.json().get("quarantine_path") is None
+    assert show.files() == held
+    assert [show.journey(one).state for one in (4, 5)] == [TunnelState.DONE, TunnelState.BLOCKED]
+
+
+def test_both_cards_name_the_folder_their_removal_takes_from(show: _Show) -> None:
+    """The folder is the latest's for every other act: the earlier names it for its removal alone."""
+    cards = {one["journeyId"]: one for one in show.client.get("/acquisition/to-handle").json()["blocked"]}
+    # An alike stop is answered from either card.
+    alike = [cards[f"season-{one}"]["mediaId"] for one in (4, 5)]
+    assert alike == [show.media_id] * 2
+
+    journey = show.journey(4)
+    journey.block(BlockReason.STEP_ERROR, {"error": "another"}, 1300)
+    show.services.app_store.tunnels.save(journey)
+    cards = {one["journeyId"]: one for one in show.client.get("/acquisition/to-handle").json()["blocked"]}
+    assert [cards["season-4"].get(one) for one in ("mediaId", "removalMediaId")] == [None, show.media_id]
+    assert [cards["season-5"].get(one) for one in ("mediaId", "removalMediaId")] == [show.media_id, None]
+
+
+def test_abandoned_twice_each_entry_of_the_quarantine_says_where_it_came_from(show: _Show) -> None:
+    """The second finds its place taken, and takes the next one."""
+    assert _ask(show, "POST", "/discard", 4).status_code == 200
+    assert _ask(show, "POST", "/discard", 5).status_code == 200
+
+    entries = show.client.get("/staging/quarantine").json()["entries"]
+
+    assert len(entries) == 2
+    assert {one["origin"] for one in entries} == {str(show.folder)}

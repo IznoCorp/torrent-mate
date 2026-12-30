@@ -111,6 +111,19 @@ describe("the feet « À traiter » draws on a card's folder", () => {
     expect(carriedBy(markup, "journey-abandon")).toEqual(["aaaaaaaaaaaaaaaa"]);
   });
 
+  it("are offered on the earlier journey of a folder a later one uses, each act naming its own journey", async () => {
+    const before = [held.blocked, held.arrivals];
+    held.blocked = [{ ...card(4, null, FAILED), removalMediaId: "bbbbbbbbbbbbbbbb" }, card(5, "bbbbbbbbbbbbbbbb", FAILED)];
+    held.arrivals = [{ ...card(8, null, ASIDE), removalMediaId: "bbbbbbbbbbbbbbbb" }];
+    const drawn = await drawnTab();
+    [held.blocked, held.arrivals] = before;
+    const named = (verb: string) => [...drawn.matchAll(new RegExp(`<[a-z]+\\b[^>]*data-${verb}="[^>]*>`, "g"))]
+      .map(([tag]) => /data-journey-id="([^"]*)"/.exec(tag)?.[1]);
+    expect(carriedBy(drawn, "journey-abandon")).toEqual(["bbbbbbbbbbbbbbbb", "bbbbbbbbbbbbbbbb"]);
+    expect(named("journey-abandon")).toEqual(["tunnel-4", "tunnel-5"]);
+    expect([carriedBy(drawn, "staging-delete"), named("staging-delete")]).toEqual([["bbbbbbbbbbbbbbbb"], ["tunnel-8"]]);
+  });
+
   it("end the journey alone of what is neither a film nor a show, whose folder stays where it is", async () => {
     const before = held.blocked;
     held.blocked = [card(4, "aaaaaaaaaaaaaaaa", { ...STRAY, acquisitionId: null }), card(5, "bbbbbbbbbbbbbbbb", STRAY)];

@@ -2731,6 +2731,8 @@ export interface components {
             acquisitionId: string | null;
             /** @description the STAGED MEDIUM this card stands for — the staging's id of its folder, the key `continueStagedMedia`, `discardStagedMedia`, `deleteStagedMedia`, `readStagedMediaCopies`, `reclassifyStagedMedia` and `enqueueForResolution` are addressed by. Null where no staging folder backs the card. Opaque: the interface reads it off the card and never composes it (row 106) */
             mediaId: string | null;
+            /** @description the staged medium « Abandonner » and « Supprimer » name from this card when its folder is a later journey's, so that `mediaId` is null here: with this card's `journeyId` beside it, the removal takes the files of this journey alone. Left out on any other card */
+            removalMediaId?: string;
             title: string;
             /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. Optional (K4b-G2): a server that sends no line leaves the card's subtitle empty. */
             secondaryLine?: string;
@@ -5678,6 +5680,8 @@ export interface components {
         RemovalAsk: {
             /** @description every video listed; null for a folder shown as one that cannot be read, which may be quarantined and never deleted */
             videos: components["schemas"]["StagedVideo"][] | null;
+            /** @description the journey whose card asked: while other journeys use the folder, its own files go alone, and it ends alone. Left out or null, the whole folder goes; refused `library.folders_changed` while several journeys use the folder, or when the one named uses it no more */
+            journeyId?: string | null;
         };
         /** @description a torrent the download client still holds whose files left the disk while its seeding was owed: its tracker counts the obligation broken. ONE card in « À traiter », until the client seeds the files again or the torrent leaves it; the application removes nothing on its own */
         LostSeed: {
@@ -8178,7 +8182,10 @@ export interface operations {
     };
     readStagedMediaCopies: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description the journey whose card asks: while other journeys use the folder, the answer is its own files alone, those its removal takes */
+                journeyId?: string | null;
+            };
             header?: never;
             path: {
                 /** @description the staged item */
@@ -8199,10 +8206,12 @@ export interface operations {
                         case: "keeps_files" | "only_copy" | "unknown";
                         /** @description the show or the film, and every episode or video it holds: « Silo · S01E01, S01E02 » */
                         label: string;
-                        /** @description every video of the folder; null when it cannot be read whole */
+                        /** @description every video that goes: the folder's, or the journey's own alone where others use the folder; null when it cannot be read whole */
                         videos: components["schemas"]["StagedVideo"][] | null;
                         /** @description the folder also holds files other accounts asked for, which the reader does not see (`acquisition.see.others`): nothing of it is named (`videos` is null, `case` is `unknown`), and removing it is refused `right.missing` */
                         holdsOthers: boolean;
+                        /** @description where the removal takes one journey's own files alone: the videos it leaves because nobody can say whose they are, by path below the folder, named only to who sees every account's; null when the whole folder goes */
+                        staying: string[] | null;
                     };
                 };
             };
@@ -8306,8 +8315,8 @@ export interface operations {
                         ok: boolean;
                         /** @description whether the move was written to the deletion journal */
                         journaled: boolean;
-                        /** @description where the folder was put */
-                        quarantine_path: string;
+                        /** @description where the folder, or the journey's own files, were put; null when no file was surely the journey's: it ended and nothing moved */
+                        quarantine_path: string | null;
                     };
                 };
             };

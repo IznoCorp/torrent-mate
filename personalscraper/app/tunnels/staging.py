@@ -32,6 +32,7 @@ import os
 import re
 import shutil
 import time
+import unicodedata
 import uuid
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
@@ -65,6 +66,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.read_model import ended_holds, media_id_for, staging_media_id
+from personalscraper.app.tunnels.real_audio import OwnVideos, drop_emptied, own_files, own_videos
 from personalscraper.app.tunnels.service import JourneyRunning, MediumFiling, TunnelService, is_filing, runs
 from personalscraper.app.tunnels.staged_contents import (
     Confirmed,
@@ -88,6 +90,8 @@ from personalscraper.core.media_types import FileType
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.indexer.destructive_journal import (
     DISCARD_DETAIL,
+    FAILED_PREFIX,
+    INTENT_PREFIX,
     OP_DELETE,
     journal_reachable,
     lines_beginning,
@@ -243,12 +247,15 @@ class Contents:
         videos: Every video of it; ``None`` when it cannot be read whole.
         holds_others: Whether the folder also holds files of requesters its reader does not see: nothing of it is
             named then, and the folder is not theirs to remove.
+        staying: Where the act takes one journey's own files alone, as others use the folder: the videos it leaves
+            because nobody can say whose they are. ``None`` when the whole folder goes.
     """
 
     label: str
     copies: Copies
     videos: tuple[StagedVideo, ...] | None
     holds_others: bool = False
+    staying: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -271,11 +278,11 @@ class Discarded:
     """A medium in the quarantine.
 
     Attributes:
-        quarantine_path: Where it was put.
+        quarantine_path: Where it was put; ``None`` when no file was surely its journey's: none moved.
         journaled: Whether the move was read back from the deletion journal.
     """
 
-    quarantine_path: Path
+    quarantine_path: Path | None
     journaled: bool
 
 
@@ -356,6 +363,14 @@ class GrabRecords(Protocol):
 
         Args:
             path: Where the folder was.
+        """
+        ...
+
+    def close_release(self, info_hash: str) -> None:
+        """Take one release out of the folder it shared, its files gone from there; advisory, it never raises.
+
+        Args:
+            info_hash: The release's torrent.
         """
         ...
 
@@ -668,12 +683,13 @@ class StagedMedia:
         self._askers = askers
         self._clock = clock
 
-    def shown(self, media_id: str, confirmed: Confirmed | None = None) -> StagedShown:
+    def shown(self, media_id: str, confirmed: Confirmed | None = None, journey_id: str | None = None) -> StagedShown:
         """What a staged medium is now: what an act on it that must wait is confirmed on.
 
         Args:
             media_id: The medium.
             confirmed: What a removal was confirmed on; ``None`` for an act that removes nothing.
+            journey_id: The journey whose card asked the removal, if any.
 
         Returns:
             It.
@@ -683,10 +699,16 @@ class StagedMedia:
             StagedMediumChanged: It is not what was confirmed.
         """
         staged = self._find(media_id)
-        videos = videos_in(staged.folder) if confirmed is None else self._going(staged.folder, confirmed)
+        mine = None if confirmed is None else self._acting(staged.folder, journey_id)
+        if confirmed is None:
+            videos = videos_in(staged.folder)
+        elif mine is None:
+            videos = self._going(staged.folder, confirmed)
+        else:
+            videos = self._sized(staged.folder, self._own_going(staged.folder, mine, confirmed))
         # The latest whose folder it is: a later one that ended names it too, and stops nothing.
         # One that holds it set aside is its tunnel too: taken up while the act waits, it is the same medium still.
-        tunnel = next((one for one in self._journeys_on(staged.folder) if on_its_folder(one)), None)
+        tunnel = mine or next((one for one in self._journeys_on(staged.folder) if on_its_folder(one)), None)
         return StagedShown(
             media_id=media_id,
             title=label_of(_title_from_folder(staged.folder.name), [one.name for one in videos or ()]),
@@ -784,6 +806,91 @@ class StagedMedia:
         """
         return journeys_on(self._store.tunnels.on_staging_path(str(folder)))
 
+    def _acting(self, folder: Path, journey_id: str | None) -> Tunnel | None:
+        """Say whether a removal takes one journey's own files alone, or the folder whole.
+
+        THE LAST JOURNEY TAKES THE FOLDER, its common files and what nobody brought with it: while another uses it, a
+        removal is one journey's. A page that names none, opened before it could, is refused there: its confirmation
+        listed the neighbour's videos.
+
+        Args:
+            folder: The folder.
+            journey_id: The journey whose card asked it, if any.
+
+        Returns:
+            The journey, when others use the folder; ``None`` for a removal of the folder.
+
+        Raises:
+            StagedMediumChanged: Several journeys use it and none is named, or the one named does not use it any more.
+        """
+        using = [one for one in self._journeys_on(folder) if on_its_folder(one)]
+        mine = next((one for one in using if one.id == journey_id), None)
+        if using and mine is None and (journey_id is not None or len(using) > 1):
+            raise StagedMediumChanged(f"{folder.name!r} is used by journeys the removal does not name")
+        return mine if len(using) > 1 else None
+
+    def _own_going(self, folder: Path, mine: Tunnel, confirmed: Confirmed) -> tuple[Path, ...]:
+        """The videos a removal asked from a journey's card takes, when they are exactly those it was confirmed on.
+
+        SURELY ITS OWN ALONE: one another journey may have brought, or that none did, stays.
+
+        Args:
+            folder: The folder, held or about to be.
+            mine: The journey.
+            confirmed: What was confirmed.
+
+        Returns:
+            Their paths below the folder.
+
+        Raises:
+            StagedMediumChanged: They are not those confirmed, or whose they are cannot be read.
+        """
+        own = self._own(folder, mine)
+        if own is None or confirmed.videos is None:
+            raise StagedMediumChanged(f"{folder.name!r} cannot be read whole: whose its videos are is unknown")
+        self._refuse_changed(folder, self._sized(folder, own.sure), confirmed)
+        return own.sure
+
+    def _own(self, folder: Path, mine: Tunnel) -> OwnVideos | None:
+        """Tell a journey's videos in a folder others use.
+
+        Args:
+            folder: The folder.
+            mine: The journey.
+
+        Returns:
+            Them; ``None`` for a folder that is a link, or that cannot be read whole.
+        """
+        if videos_in(folder) is None:
+            return None
+        try:
+            return own_videos(mine, folder, self._store.tunnels.on_staging_path(str(folder)))
+        except OSError:
+            return None
+
+    @staticmethod
+    def _sized(folder: Path, videos: Sequence[Path]) -> tuple[StagedVideo, ...]:
+        """Videos as a confirmation names them.
+
+        Args:
+            folder: Their medium's folder.
+            videos: Their paths below it.
+
+        Returns:
+            Them, by name.
+
+        Raises:
+            StagedMediumChanged: One left meanwhile.
+        """
+        try:
+            found = [
+                StagedVideo(unicodedata.normalize("NFC", one.as_posix()), (folder / one).lstat().st_size)
+                for one in videos
+            ]
+        except OSError as exc:
+            raise StagedMediumChanged(f"a video of {folder.name!r} left") from exc
+        return tuple(sorted(found, key=lambda one: one.name))
+
     def _refuse_others(self, actor: Actor, folder: Path, journeys: Sequence[Tunnel] | None = None) -> None:
         """Refuse a removal that would take files of a requester its asker does not see.
 
@@ -843,13 +950,27 @@ class StagedMedia:
             return None
         if videos is None or confirmed.videos is None:
             raise StagedMediumChanged(f"{folder.name!r} is not what was confirmed")
+        self._refuse_changed(folder, videos, confirmed)
+        return videos
+
+    @staticmethod
+    def _refuse_changed(folder: Path, videos: Sequence[StagedVideo], confirmed: Confirmed) -> None:
+        """Refuse a removal whose videos are not those confirmed.
+
+        Args:
+            folder: The folder.
+            videos: Those that would go.
+            confirmed: What was confirmed.
+
+        Raises:
+            StagedMediumChanged: They differ.
+        """
         now, then = (
             Counter((one.size_bytes, "" if confirmed.renamed else one.name) for one in some)
-            for some in (videos, confirmed.videos)
+            for some in (videos, confirmed.videos or ())
         )
         if now != then:
             raise StagedMediumChanged(f"{folder.name!r} does not hold the videos that were confirmed")
-        return videos
 
     @requires("continueStagedMedia")
     def continue_(self, actor: Actor, media_id: str, take_up: Callable[[Path], bool] | None = None) -> RunAsked:
@@ -922,13 +1043,16 @@ class StagedMedia:
         self._bus.emit(StagingChanged(media_id=media_id))
 
     @requires("discardStagedMedia")
-    def discard(self, actor: Actor, media_id: str, confirmed: Confirmed) -> Discarded:
+    def discard(self, actor: Actor, media_id: str, confirmed: Confirmed, journey_id: str | None = None) -> Discarded:
         """Move any staged medium into the quarantine, journaled (« Abandonner »).
+
+        While other journeys use its folder, the files of the journey named go alone, and it ends alone.
 
         Args:
             actor: Who asks.
             media_id: The medium.
             confirmed: The videos it was confirmed on.
+            journey_id: The journey whose card asked it, if any.
 
         Returns:
             Where it was put, and whether the journal holds the move.
@@ -947,12 +1071,28 @@ class StagedMedia:
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
         folder = self._find_to_remove(actor, media_id)
-        self._refuse_others(actor, folder)
+        self._refuse_others(actor, folder, self._touched(folder, journey_id))
         quarantine = self._quarantine_path(media_id)
         self._guard(folder, quarantine)
         self._require_journal()
         with self._claimed(folder, "discard"):
-            self._refuse_others(actor, folder)
+            self._refuse_others(actor, folder, self._touched(folder, journey_id))
+            mine = self._acting(folder, journey_id)
+            if mine is not None:
+                own = self._own_going(folder, mine, confirmed)
+
+                def put(one: Path) -> None:
+                    """Move one file where it keeps its place below the show's folder."""
+                    (quarantine / one).parent.mkdir(parents=True, exist_ok=True)
+                    os.rename(folder / one, quarantine / one)
+
+                def words(one: Path) -> str:
+                    """The words the quarantine's page reads where an entry came from off."""
+                    return f"{DISCARD_DETAIL}{one.name} -> {quarantine / one}"
+
+                journaled = self._take_own(actor, folder, media_id, mine, own, put, words)
+                self._log_destroyed("app.tunnels.staging.own_discarded", media_id, journaled, actor)
+                return Discarded(quarantine_path=quarantine if own else None, journaled=journaled)
             self._going(folder, confirmed)
             claim = self._claim(folder)
             try:
@@ -970,15 +1110,17 @@ class StagedMedia:
         return Discarded(quarantine_path=quarantine, journaled=journaled)
 
     @requires("deleteStagedMedia")
-    def delete(self, actor: Actor, media_id: str, confirmed: Confirmed) -> Deleted:
+    def delete(self, actor: Actor, media_id: str, confirmed: Confirmed, journey_id: str | None = None) -> Deleted:
         """Remove a staged medium from the disk, journaled.
 
-        A removal that fails part way is journaled too: some of the folder is gone.
+        A removal that fails part way is journaled too: some of the folder is gone. While other journeys use the folder,
+        the files of the journey named go alone, and it ends alone.
 
         Args:
             actor: Who asks.
             media_id: The medium.
             confirmed: The videos it was confirmed on.
+            journey_id: The journey whose card asked it, if any.
 
         Returns:
             Whether the journal holds the deletion.
@@ -998,11 +1140,25 @@ class StagedMedia:
                 ceiling) or ``instance.read_only``.
         """
         folder = self._find_to_remove(actor, media_id)
-        self._refuse_others(actor, folder)
+        self._refuse_others(actor, folder, self._touched(folder, journey_id))
         self._guard(folder)
         self._require_journal()
         with self._claimed(folder, "deletion"):
-            self._refuse_others(actor, folder)
+            self._refuse_others(actor, folder, self._touched(folder, journey_id))
+            mine = self._acting(folder, journey_id)
+            if mine is not None:
+                own = self._own_going(folder, mine, confirmed)
+                journaled = self._take_own(
+                    actor,
+                    folder,
+                    media_id,
+                    mine,
+                    own,
+                    lambda one: (folder / one).unlink(),
+                    lambda one: f"Delete staged medium: {one.name} at {self._now()}",
+                )
+                self._log_destroyed("app.tunnels.staging.own_deleted", media_id, journaled, actor)
+                return Deleted(journaled=journaled)
             if self._going(folder, confirmed) is None:
                 raise StagedMediumChanged(f"{folder.name!r} cannot be read whole: what would go is unknown")
             claim = self._claim(folder)
@@ -1019,6 +1175,106 @@ class StagedMedia:
             self._settle_removed(actor, folder, media_id, claim)
         self._log_destroyed("app.tunnels.staging.deleted", media_id, journaled, actor)
         return Deleted(journaled=journaled)
+
+    def _touched(self, folder: Path, journey_id: str | None) -> list[Tunnel] | None:
+        """The journeys whose requesters a removal's asker must see.
+
+        Args:
+            folder: The folder.
+            journey_id: The journey whose card asked it, if any.
+
+        Returns:
+            The journey named, when it goes alone; ``None`` for every one of the folder.
+
+        Raises:
+            StagedMediumChanged: As :meth:`_acting`.
+        """
+        mine = self._acting(folder, journey_id)
+        return None if mine is None else [mine]
+
+    def _take_own(
+        self,
+        actor: Actor,
+        folder: Path,
+        media_id: str,
+        mine: Tunnel,
+        videos: Sequence[Path],
+        take: Callable[[Path], None],
+        words: Callable[[Path], str],
+    ) -> bool:
+        """Take one journey's own files out of a folder others use, one by one, then end it alone.
+
+        EACH FILE BETWEEN ITS TWO LINES, its video last: stopped on the way, the journey waits for a person on what is
+        left of its own, and the act done again takes the rest. Nothing of the folder's others is touched.
+
+        Args:
+            actor: Who asks.
+            folder: The folder, held.
+            media_id: The medium.
+            mine: The journey.
+            videos: Its videos, by path below the folder; none ends it with no file taken.
+            take: Moves or removes one file, by path below the folder.
+            words: What the journal says of it.
+
+        Returns:
+            Whether the journal holds every line.
+
+        Raises:
+            JourneyRunning: A journey of the folder runs, which reads or moves it whole: nothing changed.
+            StagingMoveFailed: A file could not be taken: the journey is as it was when none was, else it waits for a
+                person with what remains.
+        """
+        claim = self._claim(folder, lambda one: one.id == mine.id)
+        taken = 0
+        journaled = True
+        try:
+            for one in own_files(folder, videos):
+                said = words(one)
+                if not self._journal.record(folder / one, f"{INTENT_PREFIX}{said}"):
+                    raise OSError("the deletion journal does not answer")
+                try:
+                    take(one)
+                except OSError:
+                    self._journal.record(folder / one, f"{FAILED_PREFIX}{said}")
+                    raise
+                taken += 1
+                journaled = self._journal.record(folder / one, said) and journaled
+        except OSError as exc:
+            self._settle(media_id, *([] if taken else [lambda: self._give_back(claim)]))
+            log.error(
+                "app.tunnels.staging.own_failed", media_id=media_id, tunnel_id=mine.id, taken=taken, error=str(exc)
+            )
+            raise StagingMoveFailed(
+                f"removal of the files of tunnel {mine.id} failed: {exc.__class__.__name__}, {taken} taken"
+            ) from exc
+        # THE FOLDERS LEFT EMPTY go too, those of an act cut short included: the neighbour's show is refused for one.
+        for home in [Path(base) for base, _folders, _files in os.walk(folder)]:
+            drop_emptied(folder, home)
+        release = mine.info_hash
+        self._settle(
+            media_id,
+            lambda: self._end_alone(actor, claim, mine.id),
+            lambda: None if release is None else self._grabs.close_release(release),
+        )
+        return journaled
+
+    def _end_alone(self, actor: Actor, claim: _Claim, mine: TunnelId) -> None:
+        """End a journey whose files left a folder others use: it names that folder no more, or it would be its latest.
+
+        Args:
+            actor: Who asks.
+            claim: The journey, as it stood.
+            mine: Its id.
+        """
+        with self._store.immediate():
+            self._end_claimed(actor, claim)
+            ended = self._store.tunnels.get(mine)
+            if ended is None:
+                return
+            if ended.holds_set_aside:
+                ended.folder_left(self._now())
+            ended.staging_path = None
+            self._store.tunnels.save(ended)
 
     def _find_to_remove(self, actor: Actor, media_id: str) -> Path:
         """Find the folder a removal is asked of, and end its journeys when it is gone already.
@@ -1427,7 +1683,7 @@ class StagedMedia:
         )
 
     @requires("readStagedMediaCopies")
-    def contents(self, actor: Actor, media_id: str) -> Contents:
+    def contents(self, actor: Actor, media_id: str, journey_id: str | None = None) -> Contents:
         """Say what a staged folder holds, and whether the staging holds the only copy of any of it.
 
         ``keeps_files`` while the client holds the torrent ingest copied from; ``only_copy`` when
@@ -1439,6 +1695,7 @@ class StagedMedia:
         Args:
             actor: Who reads.
             media_id: The medium.
+            journey_id: The journey whose card asks: while others use the folder, its own files alone are said.
 
         Returns:
             What an act on it is confirmed on.
@@ -1453,8 +1710,25 @@ class StagedMedia:
         except StagedMediumNotFound as exc:
             raise self._absence(actor, media_id, self._named(media_id)) from exc
         title = _title_from_folder(folder.name)
-        if not self._sees_all(actor, folder):
+        try:
+            mine = None if journey_id is None else self._acting(folder, journey_id)
+        except StagedMediumChanged as exc:
+            raise StagedMediumNotFound(f"journey {journey_id} left staged medium {media_id}") from exc
+        if not self._sees_all(actor, folder, None if mine is None else [mine]):
             return Contents(title, Copies.UNKNOWN, None, holds_others=True)
+        if mine is not None:
+            own = self._own(folder, mine)
+            if own is None:
+                return Contents(title, Copies.UNKNOWN, None, staying=())
+            going = self._sized(folder, own.sure)
+            # NAMED TO WHO SEES THEM ALL: one of them may be another account's.
+            unsure = sorted((*own.doubtful, *own.orphans)) if self._sees_all(actor, folder) else []
+            return Contents(
+                label_of(title, [one.name for one in going]),
+                self._copies_of(mine),
+                going,
+                staying=tuple(one.as_posix() for one in unsure),
+            )
         videos = videos_in(folder)
         names = [one.name for one in videos or ()]
         journeys = self._journeys_on(folder)
@@ -1904,11 +2178,12 @@ class StagedMedia:
         """
         now = self._clock()
         with self._store.immediate():
-            going = [one for one in self._journeys_on(folder) if which(one)]
-            asked = [(one, self._store.runs.open_for_tunnel(one.id)) for one in going]
-            for one, requests in asked:
+            there = [(one, self._store.runs.open_for_tunnel(one.id)) for one in self._journeys_on(folder)]
+            for one, requests in there:
                 if runs(one, requests):
                     raise JourneyRunning(f"tunnel {one.id} runs on {folder.name!r}")
+            asked = [(one, requests) for one, requests in there if which(one)]
+            going = [one for one, _requests in asked]
             queued = [request for _one, requests in asked for request in requests]
             stood = _Claim(tuple(map(copy.deepcopy, going)), tuple(map(copy.deepcopy, queued)))
             for request in queued:
