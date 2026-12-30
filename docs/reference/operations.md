@@ -118,8 +118,8 @@ scheduler meets for the first time is only remembered, so switching it on fires 
 outside its cron: `suggestions-refresh`, a minute after the start of the supervisor, when a medium of the library was
 never asked for its synopsis in the metadata language (the lists read English until then), or when a card of
 « Découvrir » waits for its title to be read (migration 056 leaves the shows stored before it so). One run is bounded to
-1,000 provider calls, so it is asked again every ten minutes while some remain, six times at most a start: about 1,000 media
-take two runs, a quarter of an hour. A heavy job never overlaps
+1,000 provider calls, so it is asked once more ten minutes later when some remain: about 1,000 media take those two runs,
+a quarter of an hour. A heavy job never overlaps
 another heavy one. A cadence is changed per job under `schedules.jobs`, either key alone: `{ enabled, cron }`.
 
 | Job | prod | other environments | Heavy |

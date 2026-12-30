@@ -8,7 +8,7 @@ saved in the settings needs no restart.
 
 A job whose data a first deployment lacks (``first_fills``) is asked soon after the process starts, through the same
 queue, instead of leaving the screens without it until its next boundary; a run bounds its provider calls, so the job is
-asked again a few minutes later while some is still missing.
+asked once more a few minutes later when some is still missing.
 """
 
 from __future__ import annotations
@@ -56,9 +56,9 @@ FIRST_FILL_AFTER_S: Final = 60.0
 #: Asked for its first fill, a job is looked at again this long after, for what its bounded run left.
 FIRST_FILL_AGAIN_S: Final = 600.0
 
-#: The most a process asks one first fill: the hour after its start. What a provider still refuses then waits for the
-#: job's own boundary.
-FIRST_FILL_ASKS: Final = 6
+#: The most a process asks one first fill: the second run ends what the first one's bound left (806 synopses of 1,034 on
+#: 2026-12-30). What a provider still refuses then waits for the job's own boundary.
+FIRST_FILL_ASKS: Final = 2
 
 #: The configuration key the scheduler reads.
 _KEY: Final = "schedules"
@@ -182,8 +182,8 @@ class Scheduler:
             schedules: The ``schedules`` configuration.
             environment: The environment whose default cadences apply.
             first_fills: By job, whether what it fills is still missing: asked soon after the start, and the job with
-                it when it answers so, then again every :data:`FIRST_FILL_AGAIN_S` until nothing is missing or the
-                job was asked :data:`FIRST_FILL_ASKS` times.
+                it when it answers so, then again :data:`FIRST_FILL_AGAIN_S` later while some is missing, the job
+                being asked :data:`FIRST_FILL_ASKS` times at most.
         """
         self._store = store
         self._runs = runs

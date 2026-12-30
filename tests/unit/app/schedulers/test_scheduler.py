@@ -467,7 +467,7 @@ def test_a_job_whose_data_is_missing_is_asked_soon_after_the_start(world: _World
 
 def test_what_a_first_fill_left_is_asked_again_within_the_hour(world: _World) -> None:
     """The job's calls are bounded: 806 synopses waited for the next day after the first run (2026-12-30)."""
-    left = [True, True, False]
+    left = [True, True]
     world.restarted(first_fills={JobId.SUGGESTIONS_REFRESH: lambda: left.pop(0)})
     asked = [
         minute
@@ -488,7 +488,7 @@ def test_a_first_fill_no_run_ends_is_left_to_its_boundary(world: _World) -> None
         if JobId.SUGGESTIONS_REFRESH in world.jobs(_at(2026, 11, 27, 10, 0) + 60 * minute)
     ]
 
-    assert asked == [1, 11, 21, 31, 41, 51]
+    assert asked == [1, 11]
 
 
 def _unreadable() -> bool:

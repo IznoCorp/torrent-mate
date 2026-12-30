@@ -1,8 +1,10 @@
 // What a line must not be cut inside.
 //
 // A NARROW SCREEN WRAPS AT ANY SPACE, and « à 09 / h 15 » or a closing mark alone
-// on its line is what that gives: the spaces inside an hour and inside French
-// quotation marks are the non-breaking one.
+// on its line is what that gives: the spaces inside an hour, inside French
+// quotation marks and before a double mark are the non-breaking one.
+//
+// FOR THE EYE ALONE: what is stored, searched, sent or compared keeps its own spaces.
 const NO_BREAK = "\u00a0";
 
 /**
@@ -17,13 +19,21 @@ export function hoursUnbroken(text: string): string {
 }
 
 /**
- * Binds an hour's parts and a quotation's marks to their words.
+ * Binds the marks French sets apart by a space to their words, so that no line of a title opens with a colon.
+ *
+ * @param text The line, or a title.
+ * @returns The same line, those spaces no longer breakable.
+ */
+export function marksUnbroken(text: string): string {
+  return text.replace(/« /g, `«${NO_BREAK}`).replace(/ (?=[»:;!?])/g, NO_BREAK);
+}
+
+/**
+ * Binds an hour's parts and the marks set apart by a space to their words.
  *
  * @param text The line.
  * @returns The same line, those spaces no longer breakable.
  */
 export function unbroken(text: string): string {
-  return hoursUnbroken(text)
-    .replace(/« /g, `«${NO_BREAK}`)
-    .replace(/ »/g, `${NO_BREAK}»`);
+  return marksUnbroken(hoursUnbroken(text));
 }

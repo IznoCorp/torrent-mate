@@ -8,6 +8,7 @@ import type { MediaSheetFields } from "./sheet-fields";
 import { factsPanel, keyValueRow, sectionHeading } from "../../ui/variants";
 import { castCaption, castFigure, castList, castPortrait, noInfo, sheetHeadingPlace, sheetPanelPlace } from "./variants";
 import { initials } from "../../lib/titles";
+import { roleWords } from "./role-words";
 
 export function MediaCast({
   sheet,
@@ -102,7 +103,7 @@ export function MediaCast({
               </span>
               <figcaption className={castCaption()}>
                 <b>{cast.name}</b>
-                <span>{cast.role || t("screens.media.roleUnknown")}</span>
+                <span>{cast.role ? roleWords(cast.role, t) : t("screens.media.roleUnknown")}</span>
               </figcaption>
             </figure>
           ))}

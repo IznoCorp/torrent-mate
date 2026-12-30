@@ -1062,6 +1062,20 @@
       "directors_other": "Réalisateurs",
       "creators_one": "Créateur",
       "creators_other": "Créateurs",
+      "roleMarks": {
+        "voice": "voix",
+        "singing_voice": "chant",
+        "uncredited": "hors générique",
+        "archive_footage": "images d'archives",
+        "archive_sound": "archives sonores"
+      },
+      "roleSelf": "Dans son propre rôle",
+      "roleSelfAs": "Dans son propre rôle - {{as}}",
+      "roleSelfParts": {
+        "host": "présentation",
+        "guest": "participation",
+        "narrator": "narration"
+      },
       "unknown": "inconnu",
       "unknownFeminine": "inconnue",
       "roleUnknown": "rôle inconnu",
@@ -1147,7 +1161,7 @@
       },
       "genreNames": {
         "action": "Action",
-        "action_adventure": "Action & Adventure",
+        "action_adventure": "Action & Aventure",
         "adventure": "Aventure",
         "animation": "Animation",
         "comedy": "Comédie",
@@ -1158,17 +1172,17 @@
         "fantasy": "Fantastique",
         "history": "Histoire",
         "horror": "Horreur",
-        "kids": "Kids",
+        "kids": "Jeunesse",
         "music": "Musique",
         "mystery": "Mystère",
-        "reality": "Reality",
+        "reality": "Téléréalité",
         "romance": "Romance",
         "science_fiction": "Science-Fiction",
         "sci_fi_fantasy": "Science-Fiction & Fantastique",
         "thriller": "Thriller",
         "tv_movie": "Téléfilm",
         "war": "Guerre",
-        "war_politics": "War & Politics",
+        "war_politics": "Guerre & Politique",
         "western": "Western"
       },
       "statusNames": {
