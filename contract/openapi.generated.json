@@ -6343,7 +6343,7 @@
       },
       "MediaFiles": {
         "additionalProperties": false,
-        "description": "``readMediaFiles``'s answer: what a deletion of the medium would remove, as the disk holds it.\n\nAttributes:\n    videos: Its videos by name and size, an episode each for a show.\n    trailer_files: How many trailers its media folders hold.\n    trailer_bytes: Their size together, in bytes.\n    side_files: How many other files its media folders hold.\n    side_bytes: Their size together, in bytes.\n    unread: How many of its media folders could not be measured; the figures leave them out.\n    unplaced_subtitles: The subtitle files of a show that no episode is known to go with.",
+        "description": "``readMediaFiles``'s answer: what a deletion of the medium would remove, as the disk holds it.\n\nAttributes:\n    videos: Its videos by name and size, an episode each for a show.\n    trailer_files: How many trailers its media folders hold.\n    trailer_bytes: Their size together, in bytes.\n    side_files: How many other files its media folders hold.\n    side_bytes: Their size together, in bytes.\n    unread: How many of its media folders could not be measured; the figures leave them out.\n    unplaced_subtitles: The subtitle files of a show that no episode is known to go with.\n    unplaced_videos: The names of a show's videos that are no known episode's, counted nowhere.",
         "properties": {
           "sideBytes": {
             "title": "Sidebytes",
@@ -6368,6 +6368,13 @@
             "title": "Unplacedsubtitles",
             "type": "array"
           },
+          "unplacedVideos": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unplacedvideos",
+            "type": "array"
+          },
           "unread": {
             "title": "Unread",
             "type": "integer"
@@ -6387,7 +6394,8 @@
           "sideFiles",
           "sideBytes",
           "unread",
-          "unplacedSubtitles"
+          "unplacedSubtitles",
+          "unplacedVideos"
         ],
         "title": "MediaFiles",
         "type": "object"
@@ -7560,7 +7568,7 @@
         "type": "object"
       },
       "OwedKindId": {
-        "description": "What a filed medium may miss, by the name the store and the contract give it.\n\n``EPISODE_TITLES`` is a show whose episodes were filed under another language's titles because the list in the\nclient's language did not answer.",
+        "description": "What a filed medium may miss, by the name the store and the contract give it.\n\n``EPISODE_TITLES`` is a show whose episodes were filed under another language's titles because the list in the\nclient's language did not answer. The last two are images the folder holds and Plex does not show: the medium lacks\nnothing, and a screen lists them only once Plex failed to take them.",
         "enum": [
           "trailer",
           "episode_titles",
@@ -7568,7 +7576,9 @@
           "landscape",
           "season_poster",
           "episode_image",
-          "episode_nfo"
+          "episode_nfo",
+          "poster_untold",
+          "episode_images_untold"
         ],
         "title": "OwedKindId",
         "type": "string"

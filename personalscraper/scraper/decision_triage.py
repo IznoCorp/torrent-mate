@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from personalscraper.scraper.confidence import AMBIGUITY_DELTA, HIGH_CONFIDENCE, LOW_CONFIDENCE, MatchResult
+from personalscraper.scraper.confidence import AMBIGUITY_DELTA, HIGH_CONFIDENCE, LOW_CONFIDENCE, SET_ASIDE, MatchResult
 
 if TYPE_CHECKING:
     from collections.abc import Collection
@@ -69,11 +69,14 @@ def settle_tie_by_followed_id(
     candidates: list[DecisionCandidate] | None,
     followed_ids: Collection[tuple[str, int]],
 ) -> MatchResult | None:
-    """Return the tied candidate the operator already follows or grabbed, if exactly one.
+    """Return the candidate the operator already follows or grabbed, if exactly one stands at the top.
 
     An ``"ambiguous"`` tie (several candidates within ``AMBIGUITY_DELTA`` of the
     top score) is not a question when one of them carries the provider id of an
     active follow or of a grabbed wanted row: the operator has already named it.
+    Nor is a match the last word when the year or the votes set such a candidate
+    aside (:data:`~personalscraper.scraper._match_score.SET_ASIDE`): a film
+    followed as of 2022 and released as of 2023 is still the one asked for.
     Two tied candidates both known, or a known one under ``HIGH_CONFIDENCE``,
     leave the tie to the operator.
 
@@ -85,9 +88,9 @@ def settle_tie_by_followed_id(
 
     Returns:
         A :class:`MatchResult` for the single known tied candidate, or ``None``
-        when the match is not an ambiguous tie or no single candidate is known.
+        when no other candidate stands near the match or no single one is known.
     """
-    if not followed_ids or not candidates or classify_decision_trigger(match, candidates) != "ambiguous":
+    if not followed_ids or not candidates or match is None or match.confidence < HIGH_CONFIDENCE:
         return None
     top_score = candidates[0].score
     # A known candidate under HIGH_CONFIDENCE would re-classify as a mid_band
@@ -95,7 +98,7 @@ def settle_tie_by_followed_id(
     known = [
         c
         for c in candidates
-        if top_score - c.score < AMBIGUITY_DELTA
+        if round(top_score - c.score, 4) <= SET_ASIDE
         and c.score >= HIGH_CONFIDENCE
         and (c.provider, c.provider_id) in followed_ids
     ]
@@ -109,6 +112,32 @@ def settle_tie_by_followed_id(
         confidence=winner.score,
         source=winner.provider,
     )
+
+
+def level_with_followed(
+    candidates: list[DecisionCandidate] | None, followed_ids: Collection[tuple[str, int]]
+) -> list[DecisionCandidate] | None:
+    """Put a followed candidate that bears the title level with the match, for a person to say.
+
+    The seasons or the year of a name may contradict the follow it was asked by: TVDB lists a season late, and a
+    release found by hand may be the other show's. What a person follows is never passed over for it in silence.
+
+    Args:
+        candidates: Top-N scored candidates, best first.
+        followed_ids: ``(provider, provider_id)`` pairs the operator follows or grabbed.
+
+    Returns:
+        The candidates, the followed ones at the top score; ``None`` when none is followed under the match, or when
+        the match itself is.
+    """
+    if not candidates or candidates[0].score < HIGH_CONFIDENCE:
+        return None
+    known = [c for c in candidates if c.score >= HIGH_CONFIDENCE and (c.provider, c.provider_id) in followed_ids]
+    if not known or candidates[0] in known:
+        return None
+    top = candidates[0].score
+    raised = [c.model_copy(update={"score": top}) if c in known else c for c in candidates]
+    return sorted(raised, key=lambda c: c.score, reverse=True)
 
 
 def apply_decision_to_result(

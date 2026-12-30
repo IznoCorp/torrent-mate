@@ -165,20 +165,23 @@ class FixtureIndex:
         )
         self.conn.commit()
 
-    def movie_file(self, item_id: int, folder: str = "films/X", *, deleted: bool = False, disk: int = 1) -> None:
-        """Give a movie row one file.
+    def movie_file(
+        self, item_id: int, folder: str = "films/X", *, deleted: bool = False, disk: int = 1, name: str | None = None
+    ) -> None:
+        """Give a movie row one file, or a show's row one no episode holds.
 
         Args:
             item_id: The movie row.
             folder: The file's directory.
             deleted: Whether the file is tombstoned.
             disk: The disk id.
+            name: The file's name; one of its own by default.
         """
         release = self.conn.execute(
             "INSERT INTO media_release(item_id, quality) VALUES (?, '1080p')", (item_id,)
         ).lastrowid
         assert release is not None
-        self._file(release, self._path(folder, disk), f"{item_id}-{release}.mkv", deleted)
+        self._file(release, self._path(folder, disk), name or f"{item_id}-{release}.mkv", deleted)
 
     def episodes(
         self,

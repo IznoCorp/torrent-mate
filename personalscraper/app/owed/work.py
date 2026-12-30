@@ -1,7 +1,8 @@
 """One pass over what the library's media miss: find it, try what is due, keep the dates.
 
 It also gives a filed film, or a season, whose poster Plex cannot find by its name one it can
-(:mod:`~personalscraper.scraper.found_poster`).
+(:mod:`~personalscraper.scraper.found_poster`), and an episode the image Plex does not show
+(:mod:`~personalscraper.app.owed.episode_images`).
 
 A pass never works beside a filing, a correction or a deletion of the same folder: it holds the folder's tunnel lock
 and its library lock during a try, and makes none while a writer of the library runs. A source that refuses this
@@ -20,6 +21,7 @@ from pathlib import Path
 from typing import Final
 
 from personalscraper.app.library.listing import resolve_media_folder
+from personalscraper.app.owed.episode_images import EpisodeImages
 from personalscraper.app.owed.model import (
     DAY_S,
     HOUR_S,
@@ -47,7 +49,7 @@ from personalscraper.lock import (
     tunnel_locks_dir_for,
 )
 from personalscraper.logger import get_logger
-from personalscraper.owed import POSTER_REFUSED, POSTER_UNTOLD
+from personalscraper.owed import PLEX_ITSELF, POSTER_REFUSED, POSTER_UNTOLD
 from personalscraper.scraper.found_poster import (
     gave_season_poster,
     give_found_poster,
@@ -116,6 +118,7 @@ class OwedWork:
         context: OwedContext,
         writer_runs: Callable[[], bool],
         told_plex: Callable[[Path], bool],
+        episode_images: EpisodeImages | None = None,
         plex_answers: Callable[[], bool] = lambda: True,
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], None] = time.sleep,
@@ -129,6 +132,7 @@ class OwedWork:
             context: What a try may use.
             writer_runs: Whether a writer of the library runs now.
             told_plex: Tells Plex that a folder changed, and says whether it took it.
+            episode_images: Gives the episodes their image in Plex; ``None`` where there is no Plex.
             plex_answers: Whether there is a Plex, and it can be told now.
             clock: The epoch clock.
             sleep: Waits between two tries.
@@ -142,6 +146,7 @@ class OwedWork:
         self._data_dir = Path(config.paths.data_dir)
         self._writer_runs = writer_runs
         self._told_plex = told_plex
+        self._episode_images = episode_images
         self._plex_answers = plex_answers
         self._clock = clock
         self._sleep = sleep
@@ -152,7 +157,8 @@ class OwedWork:
 
         Returns:
             How many things were found missing, tried, obtained, and are still owed; of how many films Plex was
-            told that it can read their poster, when it was.
+            told that it can read their poster, when it was, and for how many episodes it now shows the folder's
+            image, or did not keep it.
 
         Raises:
             IndexUnavailable: The library's index cannot be read.
@@ -167,6 +173,9 @@ class OwedWork:
             self._drop_the_gone(media, reader)
             if told := self._show_posters(reader, media):
                 tally["posters_for_plex"] = told
+            if self._episode_images is not None and self._plex_answers():
+                shows = {item.item_id: item for item in media.values() if item.kind == "show"}
+                tally.update(self._episode_images.run(shows.values(), partial(self._filed, reader), self._held_for))
             for kind in self._kinds:
                 tally["found"] += self._look(kind, reader, media)
             for kind in self._kinds:
@@ -190,7 +199,7 @@ class OwedWork:
         """
         if not media:
             return
-        gone = [row for row in self._owed.rows() if row.medium not in media]
+        gone = [row for row in self._owed.rows() if row.medium not in media and row.medium != PLEX_ITSELF]
         if not gone:
             return
         filed_since = self._clock() - _FILED_WITHIN_S

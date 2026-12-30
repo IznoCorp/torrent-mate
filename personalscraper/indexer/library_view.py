@@ -42,7 +42,7 @@ from personalscraper.core.sqlite import connect_read_only
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy, find_provider_id_duplicates, item_copies
 from personalscraper.indexer.episode_files import EpisodeFile, UnplacedFile, episode_files, unplaced_files
 from personalscraper.indexer.merkle import BULK_CHANGE_FROZEN_EVENT
-from personalscraper.indexer.ownership import VIDEO_WITH_CONTENT_SQL
+from personalscraper.indexer.ownership import LIVE_FILES_SQL, VIDEO_WITH_CONTENT_SQL
 from personalscraper.indexer.repos import item_repo
 from personalscraper.indexer.repos.unidentified_repo import list_all
 
@@ -144,18 +144,7 @@ _SORT_TITLE_SQL: Final[str] = (
     " NULLIF(m.title_sort, ''), m.title)"
 )
 
-# Every live file of the given items, with the disk and directory it lies in
-# (movie releases and episode releases alike).
-_LIVE_FOLDERS_SQL: Final[str] = (
-    "SELECT r.item_id, f.path_id FROM media_file f JOIN media_release r ON r.id = f.release_id"
-    " WHERE f.deleted_at IS NULL AND r.item_id IN ({ids})"
-    " UNION ALL"
-    " SELECT s.item_id, f.path_id FROM media_file f JOIN media_release r ON r.id = f.release_id"
-    " JOIN episode e ON e.id = r.episode_id JOIN season s ON s.id = e.season_id"
-    " WHERE f.deleted_at IS NULL AND s.item_id IN ({ids})"
-)
-
-# Every item's live files, whatever the item: the rule of ``_LIVE_FOLDERS_SQL`` over the
+# Every item's live files, whatever the item: the rule of ``LIVE_FILES_SQL`` over the
 # whole index (a release of an episode holds no ``item_id`` of its own).
 _ALL_LIVE_FOLDERS_SQL: Final[str] = (
     "SELECT r.item_id AS item_id, f.path_id AS path_id FROM media_file f"
@@ -536,7 +525,7 @@ def live_folders(conn: sqlite3.Connection, item_ids: Sequence[ItemId]) -> dict[I
         return {}
     marks = ", ".join("?" for _ in item_ids)
     query = (
-        "SELECT x.item_id, p.disk_id, p.rel_path FROM (" + _LIVE_FOLDERS_SQL.format(ids=marks) + ") x"
+        "SELECT x.item_id, p.disk_id, p.rel_path FROM (" + LIVE_FILES_SQL.format(ids=marks) + ") x"
         " JOIN path p ON p.id = x.path_id"
     )
     folders: dict[ItemId, set[str]] = {}
@@ -592,7 +581,7 @@ def mounted_media_folders(conn: sqlite3.Connection, item_id: ItemId) -> list[tup
         disk itself.
     """
     query = (
-        "SELECT DISTINCT d.mount_path, p.rel_path FROM (" + _LIVE_FOLDERS_SQL.format(ids="?") + ") x"
+        "SELECT DISTINCT d.mount_path, p.rel_path FROM (" + LIVE_FILES_SQL.format(ids="?") + ") x"
         " JOIN path p ON p.id = x.path_id JOIN disk d ON d.id = p.disk_id"
         " WHERE d.is_mounted = 1 AND d.mount_path IS NOT NULL"
     )

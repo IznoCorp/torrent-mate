@@ -3656,6 +3656,8 @@ export interface components {
             unread: number;
             /** @description the subtitle files of a show that no episode is known to go with: they are in no video's `tracks` */
             unplacedSubtitles: components["schemas"]["SubtitleTrack"][];
+            /** @description the names of a show's videos that are no known episode's: they are among `videos`, and no season counts them */
+            unplacedVideos: string[];
         };
         /** @description ONE RUNG OF A MEDIUM'S LADDER, from the wish to Plex (ruling 4; eight rungs, OPEN 4 ruled B). The card and the journey sheet read the same list; « rangé » carries the three pipeline steps it merges as `steps`. « enrichi » carries, in turn, the three things the enrichment fetched as its own `steps`: the metadata, the posters, the trailer (L24 OPEN 5 = B). */
         JourneyStage: {
@@ -5268,10 +5270,10 @@ export interface components {
         /** @description ONE THING A FILED MEDIUM MISSES, tried again by itself where the medium is filed. */
         OwedThing: {
             /**
-             * @description what; `episode_titles`: the episodes bear another language's titles, their own list not having answered at the filing
+             * @description what; `episode_titles`: the episodes bear another language's titles, their own list not having answered at the filing; `poster_untold` and `episode_images_untold`: an image the folder holds and Plex failed to take, listed once a try failed
              * @enum {string}
              */
-            kind: "trailer" | "episode_titles" | "poster" | "landscape" | "season_poster" | "episode_image" | "episode_nfo";
+            kind: "trailer" | "episode_titles" | "poster" | "landscape" | "season_poster" | "episode_image" | "episode_nfo" | "poster_untold" | "episode_images_untold";
             /**
              * @description why the last try gave nothing: it exists nowhere today (`none_found`), it did not come (`failed`), another act was asked to do it (`asked`), its source did not answer (`unanswered`), the medium's own disk is full, away or refuses it (`blocked`); null before the first try
              * @enum {string|null}

@@ -178,6 +178,22 @@ def test_a_subtitle_no_episode_is_known_to_go_with_is_said(world: World, tmp_pat
     assert files.unplaced_subtitles == (SubtitleTrack("fr", False, external=True),)
 
 
+def test_a_video_no_episode_holds_is_named(world: World, tmp_path: Path) -> None:
+    """A video whose name says no episode counts nowhere: the sheet is told which it is. A trailer is not one."""
+    root = _disk(world, tmp_path)
+    show = world.index.item("Silo", kind="show", tvdb="403245")
+    world.index.episodes(show, 1, [1], folder="series/Silo/Saison 01")
+    season = root / "series" / "Silo" / "Saison 01"
+    _write(season / "Silo.S01E01.mkv", 100)
+    for name in ("JEUX.avi", "Silo-trailer.mkv"):
+        world.index.movie_file(show, "series/Silo/Saison 01", name=name)
+        _write(season / name, 9)
+
+    files = world.library.read_files(world.actor, MediaRef(tvdb_id=403245))
+
+    assert files.unplaced_videos == ("JEUX.avi",)
+
+
 def test_a_folder_on_an_unmounted_disk_is_unread_not_empty(world: World) -> None:
     """Nothing is measured on a disk that is not there, and the read says so rather than answering « no file »."""
     film = world.index.item("Nosferatu", tmdb="653")

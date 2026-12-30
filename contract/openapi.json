@@ -14944,6 +14944,13 @@
               "$ref": "#/components/schemas/SubtitleTrack"
             },
             "description": "the subtitle files of a show that no episode is known to go with: they are in no video's `tracks`"
+          },
+          "unplacedVideos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the names of a show's videos that are no known episode's: they are among `videos`, and no season counts them"
           }
         },
         "required": [
@@ -14952,6 +14959,7 @@
           "trailerBytes",
           "trailerFiles",
           "unplacedSubtitles",
+          "unplacedVideos",
           "unread",
           "videos"
         ]
@@ -20290,9 +20298,11 @@
               "landscape",
               "season_poster",
               "episode_image",
-              "episode_nfo"
+              "episode_nfo",
+              "poster_untold",
+              "episode_images_untold"
             ],
-            "description": "what; `episode_titles`: the episodes bear another language's titles, their own list not having answered at the filing"
+            "description": "what; `episode_titles`: the episodes bear another language's titles, their own list not having answered at the filing; `poster_untold` and `episode_images_untold`: an image the folder holds and Plex failed to take, listed once a try failed"
           },
           "cause": {
             "type": [
