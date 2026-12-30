@@ -30,7 +30,7 @@ Health checks implemented (SH-8 / BD-Y / CL-M):
 - **short_works** — no video far shorter than its work: a film against its sheet's runtime, an episode
   against its season (:mod:`personalscraper.indexer.short_works`).
 - **empty_parts** — no video with a part of zeros, a download copied before all of it had come. Read from the
-  files themselves, some 0.2 s each: only when asked (``--read-videos``).
+  files themselves, about a second each: only when asked (``--read-videos``).
 """
 
 from __future__ import annotations
@@ -905,7 +905,7 @@ def run_doctor(
             looks for; ``None`` skips that check.
         data_dir: The environment's data directory, which holds what the library is owed of the filings;
             ``None`` skips that check.
-        read_videos: Read every video in place too, which takes an hour or more on a large library.
+        read_videos: Read every video in place too, which takes hours on a large library.
 
     Returns:
         Populated :class:`DoctorReport` with one :class:`CheckResult` per check.

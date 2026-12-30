@@ -18,7 +18,7 @@ from statistics import median
 from typing import Final
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_extras_path, is_sample_path, is_trailer_path
-from personalscraper.core.video_length import empty_part
+from personalscraper.core.video_length import LIBRARY_BLOCKS, empty_part
 from personalscraper.core.whole_work import same_parts
 from personalscraper.nfo_utils import film_runtime
 
@@ -73,7 +73,7 @@ def with_empty_parts(conn: sqlite3.Connection) -> tuple[list[Path], int]:
         video = Path(mount) / below / name
         if video.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS:
             continue
-        empty = empty_part(video)
+        empty = empty_part(video, blocks=LIBRARY_BLOCKS)
         if empty:
             found.append(video)
         unread += empty is None

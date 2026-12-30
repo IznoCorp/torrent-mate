@@ -285,7 +285,7 @@ by the « verify » rung and again just before the dispatch). Each video is judg
 A video that is empty, unreadable or stops before its end (`core/video_length.played_minutes` says 0) asks the same
 question first, `step.verify.video_broken`, whoever added the release and whether or not the library holds the medium:
 nothing is filed nor announced before the answer. Its journey may be relaunched too, which reads the file again. Where
-a part of a file is nothing but zeros (`empty_part`: 2 blocks of 4 KiB among 48 spread over it), its download was copied
+a part of a file is nothing but zeros (`empty_part`: a block of 4 KiB is read every megabyte, a run of 512 KiB of zeros being one), its download was copied
 before all of it had come: its size, its header and its end are right, and it is broken all the same, with its own
 words. `library-doctor --read-videos` names those the library holds; one of them gives way to a whole arrival. Where
 nothing could tell the length (no ffprobe, a disk that does not answer), the medium goes on. Each question has its own

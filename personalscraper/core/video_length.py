@@ -14,11 +14,11 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Final
+from typing import BinaryIO, Final
 
 from personalscraper.logger import get_logger
 
-__all__ = ["each_length_read_once", "empty_part", "played_minutes", "video_minutes"]
+__all__ = ["ARRIVAL_BLOCKS", "LIBRARY_BLOCKS", "each_length_read_once", "empty_part", "played_minutes", "video_minutes"]
 
 log = get_logger("video_length")
 
@@ -31,12 +31,15 @@ _PROMISING: Final = frozenset({".mkv", ".webm", ".mp4", ".m4v", ".mov"})
 #: How long before its announced end a file is read, and the share of its length its last picture must reach.
 _TAIL_SECONDS: Final = 30
 _WHOLE_SHARE: Final = 0.95
-#: The blocks read over a file, and how many of zeros say a part of it never came (:func:`empty_part`).
-_BLOCKS: Final = 48
+#: What :func:`empty_part` reads: one small block every megabyte, so that no missing piece of a torrent lies between
+#: two of them, up to so many. An arrival lies on the staging's fast disk; a library disk is read more lightly.
+_STEP_BYTES: Final = 1024 * 1024
 _BLOCK_BYTES: Final = 4096
-_ZERO_LEAST: Final = 2
-#: Under this size a file is not read by blocks: they would overlap.
-_SIZE_LEAST: Final = 1024 * 1024
+ARRIVAL_BLOCKS: Final = 8192
+LIBRARY_BLOCKS: Final = 200
+#: A run of zeros this long is a part that never came, as is this share of the blocks being zeros.
+_HOLE_BYTES: Final = 512 * 1024
+_ZERO_SHARE: Final = 0.01
 
 #: What was answered of each file, as it was then, while one filing runs; ``None`` outside of one.
 _ANSWERS: ContextVar[dict[tuple[object, ...], str | None] | None] = ContextVar("video_length_answers", default=None)
@@ -148,11 +151,12 @@ def video_minutes(video: Path) -> float | None:
     return max(_numbers(answer), default=0.0) / 60 or None
 
 
-def empty_part(video: Path) -> bool | None:
+def empty_part(video: Path, *, blocks: int = ARRIVAL_BLOCKS) -> bool | None:
     """Whether a part of a video is nothing but zeros: a download copied before all of it had come.
 
     Args:
         video: The file.
+        blocks: How many blocks are read at most: :data:`LIBRARY_BLOCKS` for a file on a library disk.
 
     Returns:
         Whether one is; ``None`` when the file could not be read, which is never taken for a fact about it.
@@ -160,42 +164,49 @@ def empty_part(video: Path) -> bool | None:
     answers = _ANSWERS.get()
     try:
         now = video.stat()
-        key = (video, now.st_size, now.st_mtime_ns, "empty part")
+        key = (video, now.st_size, now.st_mtime_ns, "empty part", blocks)
         if answers is not None and key in answers:
             return answers[key] == "yes"
-        zeros = _zero_blocks(video, now.st_size)
+        with video.open("rb", buffering=0) as read:
+            empty = _holds_zeros(read, now.st_size, blocks)
     except OSError as exc:
         log.warning("video_parts_unread", path=str(video), error=str(exc))
         return None
-    if zeros >= _ZERO_LEAST:
-        log.warning("video_part_empty", path=str(video), zeros=zeros, read=_BLOCKS)
+    if empty:
+        log.warning("video_part_empty", path=str(video))
     if answers is not None:
-        answers[key] = "yes" if zeros >= _ZERO_LEAST else "no"
-    return zeros >= _ZERO_LEAST
+        answers[key] = "yes" if empty else "no"
+    return empty
 
 
-def _zero_blocks(video: Path, size: int) -> int:
-    """Read blocks spread over a file, its two ends left out, and count those that hold only zeros.
+def _holds_zeros(read: BinaryIO, size: int, most: int) -> bool:
+    """Read small blocks spread over a file, its two ends left out, and tell a part that never came.
 
     Args:
-        video: The file.
+        read: The file, open.
         size: Its size.
+        most: How many blocks at most.
 
     Returns:
-        How many; none for a file too small to be read by blocks.
+        Whether one of them lies in a long run of zeros, or many are zeros; a file under one step holds none.
 
     Raises:
         OSError: It could not be read.
     """
-    if size < _SIZE_LEAST:
-        return 0
+    count = min(most, size // _STEP_BYTES)
     zeros = 0
-    with video.open("rb", buffering=0) as read:
-        for number in range(_BLOCKS):
-            read.seek(int(size * (number + 0.5) / _BLOCKS))
-            block = read.read(_BLOCK_BYTES)
-            zeros += bool(block) and not block.strip(b"\0")
-    return zeros
+    for number in range(count):
+        at = int(size * (number + 0.5) / count)
+        read.seek(at)
+        if read.read(_BLOCK_BYTES).strip(b"\0"):
+            continue
+        zeros += 1
+        start = max(0, at - _HOLE_BYTES)
+        read.seek(start)
+        before, after = read.read(at - start), read.read(_HOLE_BYTES)
+        if len(before) - len(before.rstrip(b"\0")) + len(after) - len(after.lstrip(b"\0")) >= _HOLE_BYTES:
+            return True
+    return zeros >= max(2, _ZERO_SHARE * count)
 
 
 def played_minutes(video: Path) -> float | None:

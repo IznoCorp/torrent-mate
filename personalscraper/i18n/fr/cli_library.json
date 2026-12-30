@@ -225,7 +225,7 @@
     },
     "empty_parts": {
       "table_missing": "Tables de l'index absentes (base antérieure aux migrations)",
-      "not_asked": "Fichiers vidéo non lus : ajoutez --read-videos pour chercher ceux dont une partie est vide (une heure ou plus)",
+      "not_asked": "Fichiers vidéo non lus : ajoutez --read-videos pour chercher ceux dont une partie est vide (plusieurs heures)",
       "none": "Aucune vidéo dont une partie est vide.",
       "found": "{{number}} vidéo(s) dont une partie est vide : un téléchargement copié avant la fin. Redemandez-les.",
       "unread": "{{number}} vidéo(s) illisible(s)."
@@ -259,7 +259,7 @@
       "found": "{{number}} ligne(s) scan_run bloquée(s) en 'running' depuis plus de {{threshold}} s",
       "found_detail": "échantillon (id, mode, started_at) : {{sample}}"
     },
-    "read_videos_help": "Lire aussi chaque vidéo de la médiathèque, pour trouver celles dont une partie est vide. Une heure ou plus.",
+    "read_videos_help": "Lire aussi chaque vidéo de la médiathèque, pour trouver celles dont une partie est vide. Plusieurs heures.",
     "stuck_scan_threshold_help": "Délai en secondes au-delà duquel un scan_run en cours est considéré comme bloqué.",
     "table_title": "Rapport de santé de la médiathèque"
   },

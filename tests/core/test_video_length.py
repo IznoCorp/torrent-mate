@@ -71,7 +71,7 @@ def heavy(film: Path) -> Path:
     return made
 
 
-@pytest.mark.parametrize("share", [0.1, 0.34, 0.8])
+@pytest.mark.parametrize("share", [0.05, 0.34, 0.8])
 def test_a_file_with_a_part_that_never_came_is_no_whole_video(heavy: Path, share: float) -> None:
     """Its size, its header and its last pictures are right: only what lies between is zeros."""
     assert (empty_part(heavy), played_minutes(heavy)) == (False, pytest.approx(2, abs=0.05))
@@ -83,6 +83,17 @@ def test_a_file_with_a_part_that_never_came_is_no_whole_video(heavy: Path, share
 
     assert heavy.stat().st_size == size and video_minutes(heavy) == pytest.approx(2, abs=0.05)
     assert (empty_part(heavy), played_minutes(heavy)) == (True, 0)
+
+
+@pytest.mark.parametrize("piece", [1, 4])
+def test_one_piece_of_a_torrent_missing_from_a_heavy_file_is_seen(tmp_path: Path, piece: int) -> None:
+    """Under a hundredth of it, wherever it lies."""
+    mega, video = 1024 * 1024, tmp_path / "film.mkv"
+    with video.open("wb") as written:
+        for number in range(400):
+            written.write((b"\0" if 137 <= number < 137 + piece else b"\7") * mega)
+
+    assert empty_part(video) is True
 
 
 def test_the_padding_of_a_whole_file_is_no_part_missing(tmp_path: Path) -> None:
