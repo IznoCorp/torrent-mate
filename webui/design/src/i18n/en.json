@@ -1050,6 +1050,7 @@
       "ratingSource": "on TMDB",
       "trailer": "Trailer",
       "noTrailer": "No trailer supplied by the provider.",
+      "trailerBeingRead": "Trailer: being checked.",
       "trailerFiled": "Trailer filed in the library.",
       "lacks": "Missing",
       "standsIn": "Image of the video, for want of better",

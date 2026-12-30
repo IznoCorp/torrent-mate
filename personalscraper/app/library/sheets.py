@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire.catalogue import CatalogueEpisode, ProviderLookup, with_aired_by
 from personalscraper.acquire.follow_posters import FollowPosters, poster_for
@@ -48,7 +48,6 @@ from personalscraper.app.library.listing import held_of, open_reader, resolve_me
 from personalscraper.app.library.provider_episodes import SHEET_WAIT_S, ProviderEpisodes
 from personalscraper.app.owed.model import owed_part
 from personalscraper.core.artwork_naming import artwork_inventory
-from personalscraper.core.completeness import MediaType, media_completeness
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 from personalscraper.logger import get_logger
@@ -168,33 +167,6 @@ def _folder_poster(mount_path: str, folder: str) -> LocalPoster | None:
     return LocalPoster(
         media_type=media_type or "application/octet-stream", path=poster, size=stat.st_size, mtime_ns=stat.st_mtime_ns
     )
-
-
-def _folder_trailer(mounted: Sequence[tuple[str, str]], kind: Literal["movie", "show"]) -> bool:
-    """Whether one of a medium's media folders holds a trailer file, by the placement rule.
-
-    The folder is resolved inside its disk (:func:`resolve_media_folder`); the trailer is
-    the one :func:`media_completeness` reads, the sole owner of the on-disk trailer rule.
-
-    Args:
-        mounted: The medium's media folders, ``(mount path, folder)``, on mounted disks.
-        kind: ``"movie"`` or ``"show"``.
-
-    Returns:
-        True when a folder holds one; False when none does or none can be read.
-    """
-    media_type: MediaType = "tvshow" if kind == "show" else "movie"
-    for mount_path, folder in mounted:
-        resolved = resolve_media_folder(mount_path, folder)
-        if resolved is None:
-            continue
-        try:
-            if media_completeness(resolved[1], media_type).has_trailer:
-                return True
-        except (OSError, RuntimeError):
-            # A disk gone between the index and the read says nothing: the next folder may.
-            continue
-    return False
 
 
 def _sheet_ids(
@@ -384,7 +356,7 @@ class MediaSheets:
         refreshed = held.date_provider_read if held is not None else None
         tmdb_tv = ids.get("tmdb") if is_show else None
         trailer_key = trailer_key_of(details)
-        folder_read, lacks, owed = self._folder_facts(held, mounted, answer.kind)
+        folder_read, lacks, trailer_filed, owed = self._folder_facts(held, mounted, answer.kind)
         return MediaSheetFacts(
             title=held.title if held is not None else details.title,
             kind=answer.kind,
@@ -416,7 +388,7 @@ class MediaSheets:
             # THE TRAILER THE ENGINE FILED (row 409, D17): it searches TMDB in fallback
             # languages this read does not ask, so « no trailer from the provider » was
             # said over a folder holding one. Read on disk only when the provider gave none.
-            trailer_filed=trailer_key is None and _folder_trailer(mounted, answer.kind),
+            trailer_filed=trailer_key is None and trailer_filed,
             lacks=lacks,
             folder_being_read=not folder_read,
             held_ids=dict(held.ids) if held is not None else {},
@@ -469,7 +441,7 @@ class MediaSheets:
 
     def _folder_facts(
         self, held: IndexItem | None, mounted: Sequence[tuple[str, str]], kind: MediaKind
-    ) -> tuple[bool, tuple[StepReason, ...], tuple[OwedThing, ...]]:
+    ) -> tuple[bool, tuple[StepReason, ...], bool, tuple[OwedThing, ...]]:
         """Say what a held medium's folder lacks, and what is asked for again.
 
         Args:
@@ -478,22 +450,22 @@ class MediaSheets:
             kind: What it is.
 
         Returns:
-            Whether the folder was read in time, what it lacks, and what the medium is owed: only what is recorded of
-            it while its folder is not read.
+            Whether the folder was read in time, what it lacks, whether it holds a trailer, and what the medium is
+            owed: only what is recorded of it while its folder is not read.
         """
         if held is None:
-            return True, (), ()
-        read, lacks = self._folder_look.lacks(mounted, kind)
-        if not read:
-            return False, (), self._owed(held, None)
-        if lacks is None:
+            return True, (), False, ()
+        found = self._folder_look.look(mounted, kind)
+        if found is None:
+            return False, (), False, self._owed(held, None)
+        if found.lacks is None:
             # UNREAD IS NOT COMPLETE: its disk is away, or its folder is not where the index says.
             unread = StepReason(StepReasonCode.SCRAPE_FOLDER_UNREADABLE, {"name": held.title})
-            return True, (unread,), self._owed(held, None)
-        lacking = {part for one in lacks if (part := owed_part(one)) is not None}
-        if not _folder_trailer(mounted, kind):
+            return True, (unread,), found.trailer, self._owed(held, None)
+        lacking = {part for one in found.lacks if (part := owed_part(one)) is not None}
+        if not found.trailer:
             lacking.add(OwedKindId.TRAILER.value)
-        return True, lacks, self._owed(held, lacking)
+        return True, found.lacks, found.trailer, self._owed(held, lacking)
 
     def _provider_for(self, ref: MediaRef, held: IndexItem | None) -> tuple[str, str]:
         """Choose the provider and id a sheet is read at.

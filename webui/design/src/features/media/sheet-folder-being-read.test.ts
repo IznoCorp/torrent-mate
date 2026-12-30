@@ -43,4 +43,15 @@ describe("a sheet whose folder is still being read", () => {
     expect(text(true)).toContain(`|${fr.screens.media.folder}|${fr.screens.media.folderBeingRead}|`);
     expect(text()).not.toContain(fr.screens.media.folderBeingRead);
   });
+
+  it("claims no missing trailer: the folder may hold one, and nobody knows yet", async () => {
+    const { MediaHero } = await import("./media-hero");
+    const text = (folderBeingRead?: boolean): string => renderToStaticMarkup(createElement(MediaHero, {
+      title: "Harbour Lights", sheet: { kind: "show", owned: true, folderBeingRead } as never, isFilm: false,
+      backdrop: null, poster: null, trailer: null, inFlight: false, failed: false,
+    }));
+    expect(text(true)).toContain(fr.screens.media.trailerBeingRead);
+    expect(text(true)).not.toContain(fr.screens.media.noTrailer);
+    expect(text()).toContain(fr.screens.media.noTrailer);
+  });
 });

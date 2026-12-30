@@ -486,6 +486,16 @@ def test_the_last_episode_s_passed_plex_check_ends_the_follow(world: _World, car
     assert world.plex is not None and world.plex.asked == []
 
 
+def test_a_show_whose_forgotten_episode_is_held_leaves_at_the_end_of_its_journey(world: _World) -> None:
+    """Its catalogue dates neither episode of its last season: both have aired, both are held."""
+    world.episodes[2:] = [(2, 1, None), (2, 2, None)]
+    world.known()
+
+    world.end(world.journey())
+
+    assert not world.followed
+
+
 def test_a_paused_show_leaves_at_the_end_of_its_own_journey(world: _World) -> None:
     """As a film's: the pass skips a paused follow, but the journey that carries it still ends it."""
     world.known()

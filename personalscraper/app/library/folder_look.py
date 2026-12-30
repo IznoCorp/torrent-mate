@@ -1,10 +1,10 @@
 """``FolderLook``: what a medium's folder lacks, read without a sheet waiting for it.
 
-Judging the images of a show opens each of them, one an episode: from a disk that has not read them lately, « Les
-Simpson » kept its sheet waiting forty-four seconds. The hourly pass remembers its judgements
-(:class:`~personalscraper.app.owed.image_marks.ImageMarks`), and on its first day it has none. The folder is read on a
-thread of its own: a sheet waits :data:`LOOK_WAIT_S` for it, then opens without and says so, and the next read finds the
-answer. What was judged is remembered, so a folder is read whole once.
+Judging the images of a show opens each of them, one an episode, and a disk takes some seventy milliseconds to give one:
+« Les Simpson » kept its sheet waiting forty-four seconds, and again at each opening, as no sheet remembered what it had
+judged (the pass does, :class:`~personalscraper.app.owed.image_marks.ImageMarks`, and on its first day it has none). The
+folder is read on a thread of its own: a sheet waits :data:`LOOK_WAIT_S` for it, then opens without and says so, and the
+next read finds the answer. What was judged is remembered, so an image is opened once.
 """
 
 from __future__ import annotations
@@ -14,23 +14,64 @@ import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future, wait
 from contextvars import copy_context
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Literal, Protocol
 
 from personalscraper.app.library.lacks import folder_lacks
+from personalscraper.app.library.listing import resolve_media_folder
+from personalscraper.core.completeness import MediaType, media_completeness
 from personalscraper.core.image_file import ImageState
 from personalscraper.reports.reasons import StepReason
 
 __all__ = ["LOOK_WAIT_S", "FolderLook", "ImageJudge"]
 
 #: How long a sheet waits for its folder, seconds; past it the sheet opens and what the folder lacks follows.
-LOOK_WAIT_S: Final[float] = 1.0
+LOOK_WAIT_S: Final[float] = 0.5
 #: How long an answer nobody waited for is kept, seconds: the sheet asks again within a few.
 _KEPT_S: Final[float] = 60.0
 
-#: What a folder lacks; ``None`` when no folder could be read.
-_Lacks = tuple[StepReason, ...] | None
 _Folder = tuple[tuple[tuple[str, str], ...], Literal["movie", "show"]]
+
+
+@dataclass(frozen=True, slots=True)
+class Looked:
+    """What the reading of a medium's folder found.
+
+    Attributes:
+        lacks: What it lacks; ``None`` when no folder could be read.
+        trailer: Whether it holds a trailer file.
+    """
+
+    lacks: tuple[StepReason, ...] | None
+    trailer: bool
+
+
+def folder_trailer(mounted: Sequence[tuple[str, str]], kind: Literal["movie", "show"]) -> bool:
+    """Whether one of a medium's media folders holds a trailer file, by the placement rule.
+
+    The folder is resolved inside its disk (:func:`resolve_media_folder`); the trailer is
+    the one :func:`media_completeness` reads, the sole owner of the on-disk trailer rule.
+
+    Args:
+        mounted: The medium's media folders, ``(mount path, folder)``, on mounted disks.
+        kind: ``"movie"`` or ``"show"``.
+
+    Returns:
+        True when a folder holds one; False when none does or none can be read.
+    """
+    media_type: MediaType = "tvshow" if kind == "show" else "movie"
+    for mount_path, folder in mounted:
+        resolved = resolve_media_folder(mount_path, folder)
+        if resolved is None:
+            continue
+        try:
+            if media_completeness(resolved[1], media_type).has_trailer:
+                return True
+        except (OSError, RuntimeError):
+            # A disk gone between the index and the read says nothing: the next folder may.
+            continue
+    return False
 
 
 class ImageJudge(Protocol):
@@ -65,18 +106,17 @@ class FolderLook:
         self._judging = judging
         self._wait_s = wait_s
         self._lock = threading.Lock()
-        self._looks: dict[_Folder, tuple[Future[_Lacks], list[float]]] = {}
+        self._looks: dict[_Folder, tuple[Future[Looked], list[float]]] = {}
 
-    def lacks(self, mounted: Sequence[tuple[str, str]], kind: Literal["movie", "show"]) -> tuple[bool, _Lacks]:
-        """Say what a medium's folder lacks, when it is known in time.
+    def look(self, mounted: Sequence[tuple[str, str]], kind: Literal["movie", "show"]) -> Looked | None:
+        """Say what a medium's folder holds and lacks, when it is known in time.
 
         Args:
             mounted: The medium's media folders, ``(mount path, folder)``, on mounted disks.
             kind: What it is.
 
         Returns:
-            Whether the folder was read, and what it lacks (``None`` when it could not be); ``(False, None)`` while it
-            is still being read.
+            What was found; ``None`` while the folder is still being read.
 
         Raises:
             Exception: What the reading raised.
@@ -93,12 +133,12 @@ class FolderLook:
                     target=copy_context().run, args=(self._read, key, *look), name="folder-look", daemon=True
                 ).start()
         if not wait([look[0]], timeout=self._wait_s).done:
-            return False, None
+            return None
         # Told: the next sheet reads the folder as it is then.
         self._forget(key, look)
-        return True, look[0].result()
+        return look[0].result()
 
-    def _forget(self, key: _Folder, look: tuple[Future[_Lacks], list[float]]) -> None:
+    def _forget(self, key: _Folder, look: tuple[Future[Looked], list[float]]) -> None:
         """Let go of a reading that was told.
 
         Args:
@@ -109,7 +149,7 @@ class FolderLook:
             if self._looks.get(key) is look:
                 del self._looks[key]
 
-    def _read(self, key: _Folder, answer: Future[_Lacks], ended: list[float]) -> None:
+    def _read(self, key: _Folder, answer: Future[Looked], ended: list[float]) -> None:
         """Read a folder, remember what was judged and hand the answer over.
 
         Args:
@@ -120,7 +160,10 @@ class FolderLook:
         mounted, kind = key
         try:
             judge = self._judging()
-            found = folder_lacks(mounted, kind, judge.state if judge is not None else None)
+            found = Looked(
+                lacks=folder_lacks(mounted, kind, judge.state if judge is not None else None),
+                trailer=folder_trailer(mounted, kind),
+            )
             if judge is not None:
                 judge.keep()
         except Exception as exc:  # noqa: BLE001 — raised to the sheet that asked, which would wait for ever
