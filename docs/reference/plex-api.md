@@ -217,13 +217,31 @@ given to it: sent as a body when the name has an accent, chosen in Plex's own li
   image changes.
 - **An episode that becomes another keeps the image sent to it** when its show is corrected: the folder's new image
   replaces it. One renumbered, or moved to another show, is a new item in Plex.
-- **An image sent is listed in every section that holds the same matched show.** Plex keeps it in the show's bundle, one for
-  the whole server: one sent from a sandbox's section appears among production's choices, not selected.
+- **An image sent belongs to the server, not to a section.** Plex keeps it in the matched show's bundle and lists it,
+  not selected, for every item of that show, whatever its section. So production alone sends: `PlexImages.send_image`
+  refuses in a sandbox, and the run counts there what production would send (`episode_images_production_only`).
+- **An image chosen is the item's own**: no file is made and another item of the show keeps what it shows. A sandbox
+  chooses too.
+- **No refresh picks an image sent to another item**: a frame gives way to the folder's image or to the agent's, and
+  stays when there is neither. A forced refresh does the same.
+- **One image sent cannot be deleted through the API.** `DELETE …/poster` names none: it clears the one shown and locks
+  the field, and the image stays listed ([Plex's API](https://developer.plex.tv/pms/)).
 - **What a person chose outlives the application's notice** (`changed`: scan, then refresh of the medium): poster,
   background, title and summary, on a film, a show, a season and an episode, with new images put beside them.
 - Twenty images a pass, each show looked at once a day, a thousand episodes a pass. A Plex
   away is asked at the next pass and nothing is counted; an unlock refused, or an episode Plex fails on, is reported by the health check after a day.
 - What was given is one row of `app.db` (`owed`, « episode_images_given », under the medium « plex »).
+
+### What a write to Plex reaches
+
+| Write | What it reaches | What holds a sandbox |
+| --- | --- | --- |
+| `send_image` | every item of the matched show, server-wide | refused in the client itself |
+| `match` | the item; **images it shows are copied to the new show's bundle**, listed server-wide, not selected | the folder must lie under the sandbox's own roots (`under_own_root`); the copy itself is not held |
+| `clean_bundles` | the whole server | never asked in a sandbox (`PlexGone.tell`) |
+| `empty_trash` | one section | asked only of a section whose every location is the sandbox's own |
+| `choose_image`, `unlock_image` | the item | the folder must lie under its own roots before a choice |
+| `refresh`, `read_again` | the section and the items a folder resolves to | the folder is one of the sandbox's own; the agent's images may be read again into the shared bundle |
 
 ### What left the disks
 

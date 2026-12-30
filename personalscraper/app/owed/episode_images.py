@@ -9,6 +9,8 @@ frame it took before: that image is chosen.
   written down before it is asked, so that a lock left on by a stop or a refusal is recognised, by the image's SHA-1,
   and taken off by the next pass; no other lock ever is.
 * ONE TRY AN IMAGE: one that did not hold is said once, and not given again until the folder's image changes.
+* PRODUCTION ALONE SENDS: an image sent reaches every section of the server, so a sandbox counts what production would
+  send. It chooses among the images Plex lists, which touches its own item alone.
 * An image we sent is not left on an episode that became another: the folder's new one takes its place.
 
 No file is touched. Every show is looked at about once a day, a bounded number of episodes a pass.
@@ -152,8 +154,8 @@ class EpisodeImages:
             holding: Takes a show's folder, or raises ``FolderBusy``.
 
         Returns:
-            How many episodes Plex shows our image for now, and how many it did not keep it for; each only when there
-            are some.
+            How many episodes Plex shows our image for now, how many it did not keep it for, and in a sandbox how many
+            would be sent theirs in production; each only when there are some.
         """
         self._counts, self._failed = Counter(), 0
         self._given = self._read()
@@ -201,7 +203,7 @@ class EpisodeImages:
                 episodes = self._answered(self._plex.episodes_under(show.folder))
                 asked += len(episodes)
                 for episode in episodes:
-                    if self._counts.total() + self._failed >= _GIVEN_A_PASS:
+                    if self._tried() >= _GIVEN_A_PASS:
                         return
                     self._look_at(show, episode, holding)
             except _Unanswered:
@@ -287,6 +289,9 @@ class EpisodeImages:
                 # Plex has not read the folder since the image came: it will by itself.
                 return
             given = replace(given, chosen=local.key)
+        elif not self._plex.may_send():
+            self._counts["episode_images_production_only"] += 1
+            return
         self._remember(key, given)
         if given.chosen is not None:
             accepted = self._plex.choose_image(key, given.chosen)
@@ -298,6 +303,14 @@ class EpisodeImages:
             return
         self._end(key, given)
         self._sleep(_PAUSE_S)
+
+    def _tried(self) -> int:
+        """How many images the pass gave or failed to give.
+
+        Returns:
+            It; one left to production costs Plex nothing, and is not among them.
+        """
+        return self._counts["episode_images_for_plex"] + self._counts["episode_images_not_kept"] + self._failed
 
     # ------------------------------------------------------------------ the lock
 

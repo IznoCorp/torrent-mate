@@ -4,6 +4,9 @@ Read on the real server (1.43.5, 2026-12-30):
 
 * An image sent as a body (``POST /library/metadata/{key}/posters``) is shown at once, and listed as
   ``upload://posters/…/<SHA-1 of its bytes>``. Sent twice, it is kept once.
+* AN IMAGE SENT BELONGS TO THE SERVER, not to a section: Plex keeps it for the matched show, and lists it for every item
+  of that show. A sandbox shares production's server, so :meth:`PlexImages.send_image` sends from production alone.
+  An image chosen is the item's own: another item of the same show keeps what it shows, and no file is made.
 * Plex locks the field by itself when an image is sent or chosen; a locked one never changes, whatever its agent finds.
   A choice made by a person is told by that same lock.
 * Unlocked, it stays through every refresh while its agent has none, and gives way to one it finds later.
@@ -21,6 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from personalscraper.api.plex import _GUARD_TIMEOUT, PlexClient, PlexItem
+from personalscraper.conf.environment import is_sandboxed
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -107,16 +111,28 @@ class PlexImages(PlexClient):
             for one in (fields if isinstance(fields, list) else [])
         )
 
+    @staticmethod
+    def may_send() -> bool:
+        """Say whether this environment sends images: production alone, what is sent reaching every section.
+
+        Returns:
+            Whether :meth:`send_image` sends anything.
+        """
+        return not is_sandboxed()
+
     def send_image(self, rating_key: str, content: bytes) -> bool:
-        """Send an episode an image, which Plex shows and locks.
+        """Send an episode an image, which Plex shows and locks. Refused in a sandbox, whatever the caller.
 
         Args:
             rating_key: The episode.
             content: The image's bytes.
 
         Returns:
-            Whether Plex accepted it.
+            Whether Plex accepted it; ``False`` in a sandbox, where it is not asked.
         """
+        if not self.may_send():
+            log.warning("plex.image_send_refused_in_sandbox", rating_key=rating_key)
+            return False
         try:
             answer = self._session.post(
                 f"{self.base_url}/library/metadata/{rating_key}/posters",

@@ -10,8 +10,10 @@ from pathlib import Path
 import pytest
 
 from personalscraper.api.plex import PlexItem
-from personalscraper.api.plex_images import PlexImage
+from personalscraper.api.plex_images import PlexImage, PlexImages
 from personalscraper.app.owed.episode_images import EpisodeImages
+from personalscraper.conf import sandbox_guard
+from personalscraper.conf.environment import Environment
 from personalscraper.owed import EPISODE_IMAGES_GIVEN, PLEX_ITSELF
 from tests._images import jpeg, stand_in
 from tests.unit.app.owed.conftest import DAY, HOUR, Library
@@ -87,6 +89,11 @@ class _Plex:
     def lists_item(self, key: str) -> bool | None:
         """Say whether it holds an episode."""
         return key in self.files if self.answers else None
+
+    @staticmethod
+    def may_send() -> bool:
+        """Send from production alone, as the client does."""
+        return PlexImages.may_send()
 
     def send_image(self, key: str, content: bytes) -> bool:
         """Take an image, show it and lock it."""
@@ -196,6 +203,27 @@ def test_an_image_plex_lists_is_chosen_not_sent_again(world: _World) -> None:
     assert world.run() == {"episode_images_for_plex": 1}
     assert (world.plex.shown("7"), world.plex.locked) == (_LOCAL.key, set())
     assert ("send", "7") not in world.plex.asked
+
+
+@pytest.mark.parametrize("environment", [Environment.DEV, Environment.STAGING])
+def test_a_sandbox_chooses_a_listed_image_and_leaves_the_sending_to_production(
+    world: _World, monkeypatch: pytest.MonkeyPatch, environment: Environment
+) -> None:
+    """What is sent reaches every section of the server; what is chosen is the item's own. No failure is noted."""
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", environment.value)
+    monkeypatch.setattr(sandbox_guard, "is_mounted", lambda _path: True)
+    (world.library.root / sandbox_guard.root_marker(environment)).write_bytes(b"")
+    disk = world.library.config.disks[0].model_copy(update={"path": world.library.root})
+    world.library.config = world.library.config.model_copy(update={"disks": [disk]})
+    world.episode("7")
+    world.episode("8", "S01E02 - Pilot")
+    world.plex.listed["8"].append(_LOCAL)
+
+    assert world.run() == {"episode_images_for_plex": 1, "episode_images_production_only": 1}
+    assert (world.plex.shown("7"), world.plex.shown("8")) == (_FRAME.key, _LOCAL.key)
+    assert not {("send", "7"), ("send", "8")} & set(world.plex.asked)
+    row = next(row for row in world.library.store.owed.rows([PLEX_ITSELF]) if row.kind == EPISODE_IMAGES_GIVEN)
+    assert row.failing_since is None
 
 
 def test_an_image_plex_has_not_read_yet_beside_a_plain_name_is_left_to_it(world: _World) -> None:

@@ -91,6 +91,16 @@ def test_an_image_is_sent_as_a_body_and_the_token_in_a_header() -> None:
     assert call.kwargs["allow_redirects"] is False
 
 
+@pytest.mark.parametrize("environment", ["dev", "staging"])
+def test_a_sandbox_never_sends_an_image(monkeypatch: pytest.MonkeyPatch, environment: str) -> None:
+    """Plex keeps what is sent for the show, server-wide: it would be listed in production's own sections."""
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", environment)
+    client, session = _client(post=_answer())
+
+    assert (client.may_send(), client.send_image("7", b"jpeg")) == (False, False)
+    assert session.mock_calls == []
+
+
 def test_an_image_is_chosen_by_its_name_and_only_the_image_is_unlocked() -> None:
     """No other field of the item is written."""
     client, session = _client(put=_answer())
