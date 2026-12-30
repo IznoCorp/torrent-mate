@@ -11,11 +11,30 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Final
 
-from personalscraper.app.supervisor.model import RunRequest, Settlement
+from personalscraper.app.supervisor.model import ActVerb, RunKind, RunRequest, Settlement
 
 #: Why a deletion ended interrupted with videos of its medium still there: its process stopped half way. Its facts are
 #: ``videosLeft`` and ``videosBefore``.
 CUT_SHORT: Final = "library.deletion_cut_short"
+
+#: Why a deletion ended interrupted when its process stopped before it said how it ended, and the journal and the disks
+#: do not both show it whole.
+UNPROVEN: Final = "library.deletion_unproven"
+
+#: The acts whose end is a library deletion's.
+_DELETIONS: Final = frozenset({ActVerb.DELETE_LIBRARY, ActVerb.KEEP_FOLDER})
+
+
+def ends_a_deletion(request: RunRequest | None) -> bool:
+    """Whether a request's end is that of the library deletion that ran under it.
+
+    Args:
+        request: The request, if any: a maintenance command that deletes has an end of its own.
+
+    Returns:
+        Whether it is.
+    """
+    return request is not None and request.kind is RunKind.ACT and request.hand_act.verb in _DELETIONS
 
 
 class ActResult(StrEnum):

@@ -558,7 +558,7 @@ def _plex_item_for(
         path_index: Mutable sweep-level ``folded path → PlexItem`` map, filled
             once per section.
         failed_sections: Mutable sweep-level set of section keys whose listing
-            came back empty — the signal that re-asking is a waste.
+            could not be read — the signal that re-asking is a waste.
         listed_sections: Mutable sweep-level set of section keys whose listing
             succeeded (their items already live in *path_index*).
 
@@ -577,13 +577,12 @@ def _plex_item_for(
         return None
     if section.key not in listed_sections and section.key not in failed_sections:
         items = client.section_show_items(section) if target.kind == "show" else client.section_items(section)
-        for item in items:
+        for item in items or ():
             for path in [*item.files, *item.locations]:
                 path_index.setdefault(norm_path(path), item)
-        if not items:
-            # An empty listing is the fail-soft shape of every failure
-            # (unreachable, 401, unparseable): remember it so the same
-            # broken section is not re-queried for every item it hosts.
+        if items is None:
+            # Unreachable, 401, unparseable: remembered so the same broken section is not re-queried for every item
+            # it hosts. A section with nothing in it yet answered: its first medium is only not read yet.
             failed_sections.add(section.key)
         else:
             listed_sections.add(section.key)

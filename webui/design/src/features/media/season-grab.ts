@@ -178,6 +178,9 @@ export async function grabSeason(
       ? "seasonAlreadyAsked"
       : grab?.queued
       ? "seasonQueued"
+      // HELD WHOLE ALREADY: nothing was asked, so there is nothing to follow in « En cours ».
+      : count === 0 && grab?.runUid == null
+      ? "seasonAskedNone"
       : oneOff
         ? "seasonAskedOneOff"
         : count === 0

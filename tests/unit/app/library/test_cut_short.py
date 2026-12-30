@@ -26,7 +26,7 @@ from personalscraper.app.library.copies import CopyReport, CopyVerdict, GroupRep
 from personalscraper.app.library.deletion import FollowUps, MediaDeletion
 from personalscraper.app.library.same_id import SameIdFolders
 from personalscraper.app.store.store import AppStore
-from personalscraper.app.supervisor.act_end import CUT_SHORT, ActEnd, ActResult
+from personalscraper.app.supervisor.act_end import CUT_SHORT, UNPROVEN, ActEnd, ActResult
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.launcher import RUN_UID_ENV
 from personalscraper.app.supervisor.model import (
@@ -740,8 +740,8 @@ def test_keeping_one_of_three_folders_is_settled_whole_at_each_point(
     if request is not None:
         _settled(world, request, Settlement.INTERRUPTED)
 
-    # DEAD BEFORE PLEX, all is done and its line gone: what Plex is owed was written down before.
-    assert world.look() == (0 if call == "plex" else 1)
+    # DEAD BEFORE PLEX, all is done: answered at once, nobody waits for a word; under an act, its end is read back.
+    assert world.look() == (0 if call == "plex" and not queued else 1)
 
     assert _files(kept) == ["clearlogo.png", "fanart.jpg", "movie.mkv", "movie.nfo", "poster.jpg"]
     assert (second / "movie.mkv").exists() is (left == 2)
@@ -751,7 +751,7 @@ def test_keeping_one_of_three_folders_is_settled_whole_at_each_point(
     assert world.unconfirmed() == []
     acts = _acts(world, [time.time()])
     if left == 0:
-        if call == "plex":
+        if call == "plex" and not queued:
             assert set(world.owed()) == {second, third}
             return
         assert [end.result for _verb, _title, end in world.told() if end is not None] == [ActResult.DONE] * queued
@@ -971,3 +971,151 @@ def test_an_act_that_cannot_be_read_never_hides_the_others(
     assert (bare.end, dict(bare.act.confirmed)) == (ActEnd(ActResult.INTERRUPTED), {})
     assert QueuedActModel.from_view(bare).outcome == "interrupted"
     assert [call.args for call in logged.warning.call_args_list] == [("app.acts.unreadable",)]
+
+
+_WINDOW = ["before the index drain", "before Plex", "before the act's end"]
+
+
+def _die_ended(world: _World, act: Callable[[], object], request: RunRequest, step: str) -> None:
+    """Run a deletion whole under its act, the worker dying before it says the act's end.
+
+    Args:
+        world: The world.
+        act: The deletion.
+        request: The act.
+        step: Before what the process ends.
+    """
+    with world.patch.context() as patch:
+        patch.setenv(RUN_UID_ENV, request.uid)
+        if step == "before the act's end":
+            act()
+        else:
+            name = "_drain_outbox" if step == "before the index drain" else "_told_plex"
+            patch.setattr(deleting.LibraryDeletion, name, lambda *_a, **_k: (_ for _ in ()).throw(_Killed()))
+            with pytest.raises(_Killed):
+                act()
+    world.shelf.deletion.wait_for_plex()
+
+
+@pytest.mark.parametrize("step", _WINDOW)
+@pytest.mark.parametrize("keeps", [False, True], ids=["delete", "keep"])
+def test_an_act_dead_once_all_was_deleted_is_read_back_done(world: _World, step: str, keeps: bool) -> None:
+    """Its worker dies with nothing left to delete: the journal and the disks say it whole, and so does the act."""
+    if keeps:
+        (_row, kept), *others = _twins(world)
+        gone = [folder for _item, folder in others]
+        verb = ActVerb.KEEP_FOLDER
+    else:
+        _item, folder = world.film("Movie (2020)", "11")
+        gone, verb = [folder], ActVerb.DELETE_LIBRARY
+    request = _asked(world, HandAct(verb, "x", "Asked", {"provider": "tmdb", "provider_id": "5"}))
+    if keeps:
+        _die_ended(world, lambda: _keep(world, kept), request, step)
+    else:
+        _die_ended(world, lambda: world.shelf.deletion.delete_media(world.shelf.actor, [_FILM]), request, step)
+
+    assert world.look() == 0, "its worker may still say it"
+    _settled(world, request, Settlement.INTERRUPTED)
+    lines = world.shelf.journal()
+    assert world.look() == 1
+
+    assert world.told() == [(verb, "Asked", ActEnd(ActResult.DONE))]
+    assert [one.exists() for one in gone] == [False] * len(gone)
+    assert world.shelf.journal() == lines, "read back: nothing is done, nothing is written"
+    assert (world.owed(), world.store.begun_deletions.rows()) == ([], []), "Plex is told of it now"
+    if keeps:
+        assert len(_files(kept)) == 5
+
+
+def test_an_act_that_said_its_end_keeps_it(world: _World) -> None:
+    """The line goes at the next look, and what the worker wrote is not touched, its request settled or not."""
+    world.film("Movie (2020)", "11")
+    request = _asked(world, HandAct(ActVerb.DELETE_LIBRARY, "x", "Asked", {}))
+    _die_ended(
+        world, lambda: world.shelf.deletion.delete_media(world.shelf.actor, [_FILM]), request, "before the act's end"
+    )
+    assert len(world.store.begun_deletions.rows()) == 1
+    end = ActEnd(ActResult.DONE, params={"plexFollows": True}, ended_at=9.0)
+    world.store.runs.record_outcome(request.uid, end.to_json())
+
+    world.look()
+
+    assert (world.told(), world.store.begun_deletions.rows()) == ([(ActVerb.DELETE_LIBRARY, "Asked", end)], [])
+
+
+@pytest.mark.parametrize("proof", ["no line", "in part", "of another moment"])
+def test_an_act_the_journal_does_not_prove_stays_interrupted_with_its_reason(world: _World, proof: str) -> None:
+    """The folder is gone, and nothing says that this deletion took it whole: it is not said done."""
+    _item, folder = world.film("Movie (2020)", "11")
+    request = _asked(world, HandAct(ActVerb.DELETE_LIBRARY, "x", "Asked", {}))
+    _die_ended(world, lambda: world.shelf.deletion.delete_media(world.shelf.actor, [_FILM]), request, _WINDOW[0])
+    _settled(world, request, Settlement.INTERRUPTED)
+    change = {
+        "no line": "DELETE FROM destructive_op",
+        "in part": "UPDATE destructive_op SET detail = 'partial: ' || detail WHERE detail NOT LIKE 'intent: %'",
+        "of another moment": "UPDATE destructive_op SET ts = 1",
+    }[proof]
+    with sqlite3.connect(world.shelf.data_dir / "app.db") as conn:
+        conn.execute(change)
+
+    assert world.look() == 1
+
+    assert not folder.exists()
+    assert world.told() == [(ActVerb.DELETE_LIBRARY, "Asked", ActEnd(ActResult.INTERRUPTED, UNPROVEN))]
+
+
+def test_an_act_whose_disk_is_away_waits_to_be_read_back(world: _World) -> None:
+    """An absent disk proves nothing: the act keeps its missing end until the disk answers."""
+    world.film("Movie (2020)", "11")
+    request = _asked(world, HandAct(ActVerb.DELETE_LIBRARY, "x", "Asked", {}))
+    _die_ended(world, lambda: world.shelf.deletion.delete_media(world.shelf.actor, [_FILM]), request, _WINDOW[0])
+    _settled(world, request, Settlement.INTERRUPTED)
+    mount = world.shelf.root.parent.resolve()
+    world.shelf.mounts.remove(mount)
+
+    assert world.look() == 0
+    assert world.told() == [(ActVerb.DELETE_LIBRARY, "Asked", ActEnd(ActResult.STARTED))]
+    world.shelf.mounts.add(mount)
+    assert world.look() == 1
+    assert world.told() == [(ActVerb.DELETE_LIBRARY, "Asked", ActEnd(ActResult.DONE))]
+
+
+@pytest.mark.parametrize("name", ["movie.nfo", "movie.mkv"])
+def test_a_folder_made_again_since_loses_nothing_to_the_reading(world: _World, name: str) -> None:
+    """What is in it came after the deletion, whatever it is: it is not touched, and a filed film is not doubted."""
+    _item, folder = world.film("Movie (2020)", "11")
+    request = _asked(world, HandAct(ActVerb.DELETE_LIBRARY, "x", "Asked", {}))
+    _die_ended(world, lambda: world.shelf.deletion.delete_media(world.shelf.actor, [_FILM]), request, _WINDOW[0])
+    _settled(world, request, Settlement.INTERRUPTED)
+    folder.mkdir()
+    (folder / name).write_bytes(b"new")
+
+    assert world.look() == 1
+
+    assert _files(folder) == [name]
+    assert world.told() == [(ActVerb.DELETE_LIBRARY, "Asked", ActEnd(ActResult.DONE))]
+
+
+def test_a_deletion_that_failed_on_the_way_is_never_read_back_done(world: _World) -> None:
+    """Its process met a file it could not remove, then died: what stays is named, and nothing more is taken."""
+    _item, folder = world.film("Movie (2020)", "11")
+    _listed_first(world.patch, "movie.mkv")
+    request = _asked(world, HandAct(ActVerb.DELETE_LIBRARY, "x", "Asked", {"provider": "tmdb", "provider_id": "11"}))
+    unlink = os.unlink
+
+    def refused(path: Any, *args: Any, **kwargs: Any) -> None:
+        if str(path).endswith("poster.jpg"):
+            raise PermissionError("held")
+        unlink(path, *args, **kwargs)
+
+    with world.patch.context() as patch:
+        patch.setattr(os, "unlink", refused)
+        _die_ended(world, lambda: world.shelf.deletion.delete_media(world.shelf.actor, [_FILM]), request, _WINDOW[2])
+    _settled(world, request, Settlement.INTERRUPTED)
+    before = _files(folder)
+    assert "poster.jpg" in before
+
+    assert world.look() == 1
+
+    assert _files(folder) == before
+    assert world.told() == [(ActVerb.DELETE_LIBRARY, "Asked", _cut(0, 1, stay=["Disk1:films/Movie (2020)"]))]

@@ -510,7 +510,7 @@ class PlexClient:
 
     # -- Match coherence ----------------------------------------------------
 
-    def section_items(self, section: PlexSection) -> list[PlexItem]:
+    def section_items(self, section: PlexSection) -> list[PlexItem] | None:
         """List a section's items with their media paths, in ONE request.
 
         What the listing carries depends on the media family, verified against
@@ -530,25 +530,25 @@ class PlexClient:
         Returns:
             The items, each with ``files`` populated and ``guids`` EMPTY (the
             listing does not carry them — do not read an empty ``guids`` here as
-            « unmatched »). An empty list on any failure.
+            « unmatched »): none for a section that holds nothing yet; ``None`` when it could not be read.
         """
         try:
             response = self._get(f"/library/sections/{section.key}/all", timeout=_GUARD_TIMEOUT)
         except Exception as exc:  # noqa: BLE001 — fail-soft: the guard never raises
             log.warning("plex.section_items_unreachable", section=section.key, error=type(exc).__name__)
-            return []
+            return None
         if response.status_code != 200:
             log.warning("plex.section_items_http_error", section=section.key, status=response.status_code)
-            return []
+            return None
         try:
-            items = _parse_items(response.json())
+            items = _parse_listing(response.json())
         except Exception as exc:  # noqa: BLE001 — fail-soft: the guard never raises
             log.warning("plex.section_items_unparseable", section=section.key, error=type(exc).__name__)
-            return []
+            return None
         log.info("plex.section_items_loaded", section=section.key, count=len(items))
         return items
 
-    def section_show_items(self, section: PlexSection) -> list[PlexItem]:
+    def section_show_items(self, section: PlexSection) -> list[PlexItem] | None:
         """List a section's SHOWS with their episode file paths.
 
         One listing plus one item read per show.
@@ -567,23 +567,24 @@ class PlexClient:
 
         Returns:
             The show items, each with ``files`` (its episodes' paths),
-            ``locations`` and ``guids`` populated. An empty list on any
-            failure — including a listing whose entries surprise the parser.
+            ``locations`` and ``guids`` populated: none for a section that holds nothing yet; ``None`` when it could
+            not be read — a listing whose entries surprise the parser, or not one of its shows readable, included.
         """
         try:
             response = self._get(f"/library/sections/{section.key}/all", {"type": "4"}, timeout=_GUARD_TIMEOUT)
         except Exception as exc:  # noqa: BLE001 — fail-soft: the guard never raises
             log.warning("plex.section_shows_unreachable", section=section.key, error=type(exc).__name__)
-            return []
+            return None
         if response.status_code != 200:
             log.warning("plex.section_shows_http_error", section=section.key, status=response.status_code)
-            return []
+            return None
         try:
-            episodes = _parse_items(response.json())
+            episodes = _parse_listing(response.json())
         except Exception as exc:  # noqa: BLE001 — fail-soft: the guard never raises
             log.warning("plex.section_shows_unparseable", section=section.key, error=type(exc).__name__)
-            return []
+            return None
         shows: dict[str, PlexItem] = {}
+        unread = False
         for episode in episodes:
             if not episode.grandparent_key or not episode.files:
                 continue
@@ -591,6 +592,7 @@ class PlexClient:
             if show is None:
                 full = self.item(episode.grandparent_key)
                 if full is None:
+                    unread = True
                     continue
                 show = PlexItem(
                     full.rating_key,
@@ -605,7 +607,7 @@ class PlexClient:
                 shows[episode.grandparent_key] = show
             show.files.extend(episode.files)
         log.info("plex.section_shows_loaded", section=section.key, count=len(shows))
-        return list(shows.values())
+        return None if unread and not shows else list(shows.values())
 
     def show_for_folder(self, folder: Path) -> PlexItem | None:
         """Find the show whose episodes live under one folder (:meth:`show_under`), without their files.
@@ -1017,6 +1019,23 @@ def _parse_sections(payload: Any) -> list[PlexSection]:
             )
         )
     return sections
+
+
+def _parse_listing(payload: Any) -> list[PlexItem]:
+    """Read a section's listing, where « nothing in it » is an answer: a body that is no listing must not pass for it.
+
+    Args:
+        payload: The decoded JSON body.
+
+    Returns:
+        The items, none for an empty section.
+
+    Raises:
+        ValueError: The body is not a Plex container.
+    """
+    if not isinstance(payload, dict) or not isinstance(payload.get("MediaContainer"), dict):
+        raise ValueError("no MediaContainer in the listing")
+    return _parse_items(payload)
 
 
 def _parse_items(payload: Any) -> list[PlexItem]:

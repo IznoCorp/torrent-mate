@@ -134,6 +134,8 @@ describe("the end of an act", () => {
     ["a code no words know", ended({ outcome: "refused", reason: "no.such" }),
       () => say("end.refused", { title: "Voyage", reason: say("end.refusedPlain") })],
     ["interrupted", ended({ outcome: "interrupted" }), () => say("end.interrupted", { title: "Voyage" })],
+    ["a deletion whose end is not proved",
+      ended({ outcome: "interrupted", reason: "library.deletion_unproven" }), () => say("end.unproven", { title: "Voyage" })],
     ["a deletion cut short, with what remains and how to finish it",
       ended({ outcome: "interrupted", reason: "library.deletion_cut_short", videosLeft: 5, videosBefore: 8 }),
       () => i18next.t("acts.end.cutShort.delete_library", { title: "Voyage", count: 5, before: 8 })],
