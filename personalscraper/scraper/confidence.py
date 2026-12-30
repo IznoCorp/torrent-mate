@@ -31,6 +31,7 @@ from personalscraper.scraper._match_score import (
     AMBIGUITY_DELTA,
     HIGH_CONFIDENCE,
     LOW_CONFIDENCE,
+    SET_ASIDE,
     YEAR_FALLBACK_WINDOW,
     MatchResult,
     _best_scored_match,
@@ -65,6 +66,7 @@ __all__ = [
     "AMBIGUITY_DELTA",
     "HIGH_CONFIDENCE",
     "LOW_CONFIDENCE",
+    "SET_ASIDE",
     "SEASON_VETO_BYPASS",
     "YEAR_FALLBACK_WINDOW",
     # Result container

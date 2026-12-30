@@ -10,6 +10,7 @@ Strategies use fuzzy matching to find existing folders and prevent duplicates.
 
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 from pathlib import Path
 
@@ -21,6 +22,10 @@ from personalscraper.sorter.cleaner import NameCleaner
 from personalscraper.sorter.matcher import find_matching_directory
 
 _log = get_logger("sorter.strategies")
+
+
+#: The country a show's folder states, as the providers write it.
+_COUNTRY = re.compile(r"\([A-Z]{2}\)")
 
 
 class SortingStrategy(ABC):
@@ -120,11 +125,18 @@ class TVShowStrategy(SortingStrategy):
         # The country tells two shows apart (« The Office (US) »): kept as the providers write it.
         country = cleaner.country(name)
         if country is not None and not show_name.endswith(")"):
-            show_name = f"{show_name} ({country})"
+            show_name = f"{show_name} {country}"
 
         # Check for existing matching folder (no year check for TV shows)
         if tvshows_dir.is_dir():
-            candidates = [d for d in tvshows_dir.iterdir() if d.is_dir()]
+            # A folder that states another country, or none, holds another show or one nobody told yet: the scrape
+            # names both by their provider's title and joins them when their ids are the same.
+            stated = _COUNTRY.search(show_name)
+            candidates = [
+                d
+                for d in tvshows_dir.iterdir()
+                if d.is_dir() and ((said := _COUNTRY.search(d.name)) and said[0]) == (stated and stated[0])
+            ]
             match = find_matching_directory(show_name, candidates, respect_year=False, fuzzy_config=config.fuzzy_match)
             if match is not None:
                 return match

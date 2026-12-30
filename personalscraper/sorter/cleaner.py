@@ -520,16 +520,31 @@ class NameCleaner:
         return title
 
     def country(self, name: str) -> str | None:
-        """Return the country a release names beside its title (« The.Office.US.S03 »), as a title states it.
+        """Return the country that closes a show's title in a release name, as the providers write it.
+
+        « The.Office.US.S03 » is « The Office (US) », and « MasterChef.Australia.S15 » bears its name whole. Read
+        after the season's mark, a country is an episode's title or a tag (« Fargo.S01E02.Welcome.to.Australia »,
+        « Breaking.Bad.S01E01.US.BluRay »): it says nothing of the show.
 
         Args:
             name: Raw media filename or directory name.
 
         Returns:
-            ``US``, ``UK``…; ``None`` when it names none, or several.
+            ``(US)``, ``(UK)``, ``Australia``…; ``None`` when none stands between the title and the season.
         """
-        code = getattr(_guess_cached(name).get("country"), "alpha2", None)
-        return "UK" if code == "GB" else code
+        parsed = dict(guess(name, {"advanced": True}))
+        countries, titles = _matches(parsed, "country"), _matches(parsed, "title")
+        marks = [m.start for key in ("season", "episode") for m in _matches(parsed, key)]
+        if len(countries) != 1 or not titles or not marks:
+            return None
+        found, end = countries[0], max(match.end for match in titles)
+        between = re.sub(r"[\W_]|(?:19|20)\d\d", "", name[end : found.start])
+        if found.start < end or found.start > min(marks) or between:
+            return None
+        said = str(found.raw)
+        if len(said) > 2:
+            return said
+        return f"({'UK' if said.upper() == 'GB' else said.upper()})"
 
     def extract_year(self, name: str) -> int | None:
         """Extract year from a media name via guessit.

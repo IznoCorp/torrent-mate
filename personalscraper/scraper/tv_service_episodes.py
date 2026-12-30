@@ -46,6 +46,7 @@ def match_tvshow_single_detailed(
     year: int | None,
     local_seasons: set[int] | None = None,
     tvdb: TVDBClient | None = None,
+    on_tvdb_error: Callable[[Exception], None] | None = None,
 ) -> tuple[MatchResult | None, list[DecisionCandidate]]:
     """Match a TV show against a SINGLE provider, returning scored candidates.
 
@@ -66,6 +67,7 @@ def match_tvshow_single_detailed(
             disambiguation, forwarded to ``match_tvshow_tvdb_detailed``).
         tvdb: TVDB's client, when TVDB was asked first and did not name the show: asked again with the title
             TMDB gives (:func:`~personalscraper.scraper._match_tv.match_tvshow_through_tmdb`).
+        on_tvdb_error: Told the failure when TVDB does not answer that second question.
 
     Returns:
         Tuple of (best MatchResult for that provider or None, top-5
@@ -80,7 +82,7 @@ def match_tvshow_single_detailed(
     if name == "tvdb":
         return match_tvshow_tvdb_detailed(cast("TVDBClient", provider), title, year, local_seasons=local_seasons)
     if name == "tmdb":
-        return match_tvshow_through_tmdb(tvdb, cast("TMDBClient", provider), title, year)
+        return match_tvshow_through_tmdb(tvdb, cast("TMDBClient", provider), title, year, on_tvdb_error)
     log.debug("tvshow_match_unknown_provider", provider=name)
     return None, []
 

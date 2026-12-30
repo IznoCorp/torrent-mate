@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING, cast
 
@@ -25,6 +26,7 @@ from personalscraper.scraper._match_score import (
     AMBIGUITY_DELTA,
     HIGH_CONFIDENCE,
     LOW_CONFIDENCE,
+    SET_ASIDE,
     MatchResult,
     _best_scored_match,
     _filter_by_year_window,
@@ -32,8 +34,11 @@ from personalscraper.scraper._match_score import (
     _result_to_match,
     _results_to_candidates,
     _score_result,
+    _score_results,
+    alone_or_unsure,
     is_same_title,
     outvotes,
+    shown,
     without_qualifier,
 )
 from personalscraper.scraper.decision_candidate import DecisionCandidate
@@ -45,9 +50,13 @@ if TYPE_CHECKING:
 
 log = get_logger("confidence")
 
+#: What a show without the folder's season loses to its namesake that has it: more than one set aside by its year,
+#: for a follow of it is then a question, not an answer.
+_LACKS_THE_SEASON = SET_ASIDE + 0.01
+
 # Above this fuzzy score, the content-aware season veto in
 # match_tvshow_tvdb is bypassed: a 0.95+ title match is treated as
-# unambiguous, even if the candidate's catalog does not cover the
+# unambiguous when no other show bears it, even if the candidate's catalog does not cover the
 # observed seasons (common for spin-offs whose releases mirror the
 # main show's season numbering — e.g. S17 labels on a show with
 # its own S01..S04 catalog).
@@ -170,8 +179,8 @@ def _candidate_has_any_season(
     tvdb_client: TVDBClient,
     tvdb_id: int,
     wanted_seasons: set[int],
-) -> bool:
-    """Return True if a TVDB candidate's catalog covers any wanted season.
+) -> bool | None:
+    """Tell whether a TVDB candidate's catalog covers any wanted season.
 
     Content-aware disambiguation: when several shows share a common keyword
     (e.g. "Top Chef"), the one whose catalog actually contains the seasons
@@ -185,9 +194,9 @@ def _candidate_has_any_season(
             show from another and are not counted.
 
     Returns:
-        True if at least one wanted season exists in the candidate's
-        TVDB seasons list. On any API error, returns True — we refuse to
-        reject a candidate over a transient fetch failure.
+        Whether at least one wanted season exists in the candidate's TVDB
+        seasons list; ``None`` when TVDB did not answer: a transient failure
+        proves nothing, for the candidate nor against its namesakes.
     """
     numbered = wanted_seasons - {0}
     if not numbered or tvdb_id <= 0:
@@ -196,7 +205,7 @@ def _candidate_has_any_season(
         series = tvdb_client.get_series(tvdb_id)
     except Exception:  # noqa: BLE001 — transient fetch failure; don't veto on infra
         log.warning("show_tvdb_candidate_seasons_fetch_failed", tvdb_id=tvdb_id)
-        return True
+        return None
     # api-unify: get_series returns a typed MediaDetails whose ``seasons``
     # field is list[SeasonInfo]. The phase-27 TVDB parser populates each
     # entry from the raw extended response.
@@ -205,6 +214,65 @@ def _candidate_has_any_season(
         # Seasons numbered by year (« Looney Tunes », from 1929) contradict no release's « S01 ».
         return True
     return bool(available & numbered)
+
+
+def _told_apart_by_seasons(
+    tvdb_client: TVDBClient, scored: list[tuple[float, MatchResult]], local_seasons: set[int], year: int | None
+) -> list[tuple[float, MatchResult]]:
+    """Read the seasons of the likely shows, and set aside those that contradict the folder's.
+
+    A show whose title is near is left out when its catalog has none of the seasons: a one-season spin-off is not
+    the match of a file tagged S17. The only show that bears the title stands whatever its catalog says: « Top Chef:
+    Le Concours Parallèle » has S01 to S04, and its releases bear the main show's S17.
+
+    Of several shows of one title, those that have the season come first (« Bluey » S03 is the one of 2018, not the
+    one-season one of 1976); the others stay in sight, for a follow may name one. A person is asked when the year
+    points to one and the seasons to another, and when TVDB does not say the seasons of one of them, unless one
+    began the very year the name states.
+
+    Args:
+        tvdb_client: TVDBClient instance.
+        scored: ``(score, match)``, best first.
+        local_seasons: The seasons of the folder.
+        year: The local year, ``None`` when the folder states none.
+
+    Returns:
+        The candidates left, best first; ``scored`` itself when there is nothing to choose between.
+    """
+    viable = [(s, m) for s, m in scored if s >= LOW_CONFIDENCE]
+    if len(viable) < 2:
+        return scored
+    # Every namesake is looked at: one left out would be dropped without a word (« The Office » has fifteen).
+    looked = [one for i, one in enumerate(viable) if i < 5 or one[0] >= HIGH_CONFIDENCE]
+    namesakes = [cand.api_id for score, cand in looked if score >= HIGH_CONFIDENCE]
+    lone = namesakes[0] if len(namesakes) == 1 and looked[0][0] >= SEASON_VETO_BYPASS else None
+    has = {
+        cand.api_id: True if cand.api_id == lone else _candidate_has_any_season(tvdb_client, cand.api_id, local_seasons)
+        for _, cand in looked
+    }
+    unread = any(has[one] is None for one in namesakes)
+    told_apart = not unread and any(has[one] for one in namesakes)
+    top, first = looked[0]
+    agree = any(score == top and has[cand.api_id] for score, cand in looked)
+    left: list[tuple[float, MatchResult]] = []
+    for score, cand in looked:
+        kept = score
+        if score < HIGH_CONFIDENCE or len(namesakes) == 1:
+            if has[cand.api_id] is False:
+                log.info(
+                    "show_tvdb_candidate_rejected_by_seasons",
+                    tvdb_id=cand.api_id,
+                    api_title=cand.api_title,
+                    wanted_seasons=sorted(local_seasons),
+                )
+                continue
+        elif told_apart and agree and not has[cand.api_id]:
+            kept = max(HIGH_CONFIDENCE, round(score - _LACKS_THE_SEASON, 2))
+        elif (told_apart and not agree and has[cand.api_id]) or (unread and first.api_year != year):
+            kept = top
+        left.append((kept, replace(cand, confidence=kept)))
+    left.sort(key=lambda one: one[0], reverse=True)
+    return left or scored
 
 
 def match_tvshow_tvdb_detailed(
@@ -263,55 +331,17 @@ def match_tvshow_tvdb_detailed(
         if pid and pid not in _sr_by_id:
             _sr_by_id[pid] = r
 
-    # First pass: score every candidate.
-    scored: list[tuple[float, MatchResult]] = []
-    for result in results:
-        score = _score_result(title, year, result)
-        scored.append((score, _result_to_match(result, score, "tvdb")))
-
+    scored = [
+        (score, _result_to_match(result, score, "tvdb"))
+        for score, result in _score_results(((title, r) for r in results), year)
+    ]
     scored.sort(key=lambda x: x[0], reverse=True)
-
-    # Content-aware filter: when local_seasons known and multiple viable
-    # candidates, reject those whose catalog doesn't cover the wanted seasons.
-    # Capped to the top 5, beside the namesakes, to avoid hammering TVDB on pathological searches.
-    # A candidate with a very high fuzzy score (>= SEASON_VETO_BYPASS) is
-    # kept regardless — e.g. a parallel-numbering spin-off like "Top Chef:
-    # Le Concours Parallèle" whose own catalog is S01..S04 but whose releases
-    # mirror the main show's S17 numbering. Fuzzy > content only at the very
-    # top of the score curve, where the title itself is unambiguous.
-    viable = [(s, m) for s, m in scored if s >= LOW_CONFIDENCE]
-    if local_seasons and len(viable) >= 2:
-        survivors: list[tuple[float, MatchResult]] = []
-        # Every namesake is looked at: one left out would be dropped without a word (« The Office » has fifteen).
-        looked = [one for i, one in enumerate(viable) if i < 5 or one[0] >= SEASON_VETO_BYPASS]
-        # Namesakes: the bypass is for the only show of that title. Of several, those whose catalog has the
-        # season stand (« Bluey » S03 is the one of 2018, not the one-season one of 1976). A catalogue that
-        # could not be read stands too, and a person is asked.
-        certain = [cand.api_id for score, cand in looked if score >= SEASON_VETO_BYPASS]
-        covering = {
-            cand.api_id
-            for score, cand in looked
-            if (score < SEASON_VETO_BYPASS or len(certain) > 1)
-            and _candidate_has_any_season(tvdb_client, cand.api_id, local_seasons)
-        }
-        namesakes_told_apart = any(one in covering for one in certain)
-        for score, cand in looked:
-            bypassed = score >= SEASON_VETO_BYPASS and not namesakes_told_apart
-            if bypassed or cand.api_id in covering:
-                survivors.append((score, cand))
-            else:
-                log.info(
-                    "show_tvdb_candidate_rejected_by_seasons",
-                    tvdb_id=cand.api_id,
-                    api_title=cand.api_title,
-                    wanted_seasons=sorted(local_seasons),
-                )
-        if survivors:
-            scored = survivors
+    if local_seasons:
+        scored = _told_apart_by_seasons(tvdb_client, scored, local_seasons, year)
 
     # Build candidates from post-filter scored list.
     candidates: list[DecisionCandidate] = []
-    for score, match in scored[:5]:
+    for score, match in scored[: shown(scored)]:
         sr = _sr_by_id.get(match.api_id)
         candidates.append(
             DecisionCandidate(
@@ -411,14 +441,15 @@ def _tv_tmdb_candidates(
 
     Args:
         search_tv: The provider's ``search_tv(title, year)`` bound method.
-        title: Local show title.
+        title: Local show title; the country it states is not searched, and is what the results are judged by.
         year: First-air year (None if absent).
 
     Returns:
-        ``(query_title, result)`` pairs, de-duplicated by ``provider_id``.
+        ``(local title, or the subject searched instead of it, result)`` pairs, de-duplicated by ``provider_id``.
     """
     out: list[tuple[str, SearchResult]] = []
     seen: set[str] = set()
+    bare = without_qualifier(title)
 
     def _add(query_title: str, items: list[SearchResult]) -> None:
         for r in items:
@@ -426,11 +457,11 @@ def _tv_tmdb_candidates(
                 seen.add(r.provider_id)
                 out.append((query_title, r))
 
-    for query_title in _tv_fallback_title_variants(title):
-        _add(query_title, search_tv(query_title, year))
+    for query in _tv_fallback_title_variants(bare):
+        _add(title if query == bare else query, search_tv(query, year))
     if year is not None:
-        for query_title in _tv_fallback_title_variants(title):
-            _add(query_title, _filter_by_year_window(search_tv(query_title, None), year))
+        for query in _tv_fallback_title_variants(bare):
+            _add(title if query == bare else query, _filter_by_year_window(search_tv(query, None), year))
     return out
 
 
@@ -477,7 +508,11 @@ def _at_tvdb(
 
 
 def match_tvshow_through_tmdb(
-    tvdb_client: TVDBClient | None, tmdb_client: TMDBClient, title: str, year: int | None
+    tvdb_client: TVDBClient | None,
+    tmdb_client: TMDBClient,
+    title: str,
+    year: int | None,
+    on_tvdb_error: Callable[[Exception], None] | None = None,
 ) -> tuple[MatchResult | None, list[DecisionCandidate]]:
     """Match a show TVDB did not name with certainty: TMDB says which one it is, TVDB gives its sheet.
 
@@ -488,11 +523,12 @@ def match_tvshow_through_tmdb(
         tmdb_client: TMDBClient instance.
         title: Show title from the local folder.
         year: First air date year (None if not detected).
+        on_tvdb_error: Told the failure when TVDB does not answer this second question, TMDB's match then standing.
 
     Returns:
         ``(best match, candidates)``, from TVDB when it holds the show TMDB is certain of, else TMDB's own.
     """
-    results = _tv_tmdb_candidates(tmdb_client.search_tv, without_qualifier(title), year)
+    results = _tv_tmdb_candidates(tmdb_client.search_tv, title, year)
     match, candidates = _match_tvshow_tmdb_detailed(tmdb_client, title, year, results)
     alone = len([c for c in candidates if c.score >= HIGH_CONFIDENCE]) == 1
     if tvdb_client is None or match is None or not is_certain(match) or not alone:
@@ -502,6 +538,8 @@ def match_tvshow_through_tmdb(
         found = _at_tvdb(tvdb_client, show, title, match.confidence)
     except Exception as exc:  # noqa: BLE001 — TVDB failing leaves TMDB's certain match, as before
         log.warning("show_tvdb_by_tmdb_title_failed", title=title, error=str(exc), exc_info=True)
+        if on_tvdb_error is not None:
+            on_tvdb_error(exc)
         found = None
     return found or (match, candidates)
 
@@ -512,12 +550,20 @@ def _this_year() -> int:
 
 
 def settle_namesakes(
-    tmdb_client: TMDBClient, title: str, year: int | None, match: MatchResult, candidates: list[DecisionCandidate]
+    tmdb_client: TMDBClient,
+    title: str,
+    year: int | None,
+    match: MatchResult,
+    candidates: list[DecisionCandidate],
+    tvdb_client: TVDBClient | None = None,
+    local_seasons: set[int] | None = None,
 ) -> tuple[MatchResult, list[DecisionCandidate]]:
     """Choose between shows of one title when TMDB's votes leave no doubt (« Stranger Things » of 2016, not of 2007).
 
     A show's release rarely states a year, and TVDB says nothing of how known a show is. A namesake begun this
-    year or the last has few votes yet, and is as likely to arrive: a person says.
+    year or the last has few votes yet, and is as likely to arrive: a person says. So it is when the votes point
+    to a show of another year than the stated one, to one that lacks the folder's season, and when TVDB does not say
+    the seasons of one of them.
 
     Args:
         tmdb_client: TMDBClient instance.
@@ -525,6 +571,8 @@ def settle_namesakes(
         year: First air date year (None if not detected).
         match: TVDB's best match.
         candidates: TVDB's candidates, several of them level at the top.
+        tvdb_client: TVDBClient instance, asked the seasons of the shows that stand level.
+        local_seasons: The seasons of the folder.
 
     Returns:
         The show meant and no other candidate; ``match`` and ``candidates`` untouched when a person must say.
@@ -534,7 +582,7 @@ def settle_namesakes(
         # Five level: the list was cut there, and the namesakes left out of it cannot be judged.
         return match, candidates
     try:
-        shows = [r for _, r in _tv_tmdb_candidates(tmdb_client.search_tv, without_qualifier(title), year)]
+        shows = [r for _, r in _tv_tmdb_candidates(tmdb_client.search_tv, title, year)]
         named = [r for r in shows if _score_result(title, year, r) >= HIGH_CONFIDENCE]
         named.sort(key=lambda r: r.vote_count or 0, reverse=True)
         if not named or not outvotes(named[0].vote_count, named[1].vote_count if len(named) > 1 else None):
@@ -547,6 +595,12 @@ def settle_namesakes(
     others = [c for c in level.values() if c is not meant]
     if meant is None or (year is None and any(c.year is None or c.year >= _this_year() - 1 for c in others)):
         return match, candidates
+    if year is not None and meant.year != year:
+        return match, candidates
+    if local_seasons:
+        has = {one: tvdb_client and _candidate_has_any_season(tvdb_client, one, local_seasons) for one in level}
+        if None in has.values() or not has[meant.provider_id]:
+            return match, candidates
     log.info("show_namesakes_settled_by_votes", title=title, tvdb_id=meant.provider_id, votes=named[0].vote_count)
     return MatchResult(meant.provider_id, meant.title, meant.year, meant.score, "tvdb"), [meant]
 
@@ -600,7 +654,7 @@ def match_tvshow_single(
         if not tmdb_results:
             log.info("show_no_tmdb_results", title=title, year=year)
             return None
-        best_match = _best_scored_match(tmdb_results, year, "tmdb")
+        best_match = _best_scored_match(tmdb_results, year, "tmdb", title)
         if best_match is not None:
             log.info(
                 "show_tmdb_match",
@@ -651,22 +705,31 @@ def match_tvshow_detailed(
     """
     # Query TVDB first. Any TVDB error (circuit open, 5xx, timeout) is
     # treated as « TVDB does not name the show » and lets TMDB answer.
+    failed = False
     tvdb_match: MatchResult | None = None
     tvdb_candidates: list[DecisionCandidate] = []
     try:
         tvdb_match, tvdb_candidates = match_tvshow_tvdb_detailed(tvdb_client, title, year, local_seasons=local_seasons)
     # TVDB adapter raises a mix of ApiError, CircuitOpenError, and requests exceptions; narrowing requires lazy imports
     except Exception as e:
+        failed = True
         log.warning("show_tvdb_fallback_tmdb", title=title, exc_info=True, error=str(e))
         if on_tvdb_error is not None:
             on_tvdb_error()
 
     if is_certain(tvdb_match):
         # TVDB named the show: TMDB never overrides it, it only tells which of several namesakes is meant.
-        return settle_namesakes(tmdb_client, title, year, cast("MatchResult", tvdb_match), tvdb_candidates)
+        named = cast("MatchResult", tvdb_match)
+        return settle_namesakes(tmdb_client, title, year, named, tvdb_candidates, tvdb_client, local_seasons)
 
     # TVDB does not know that title: TMDB says which show it is, and TVDB is asked again for that one.
-    match, candidates = match_tvshow_through_tmdb(tvdb_client, tmdb_client, title, year)
+    match, candidates = match_tvshow_through_tmdb(
+        None if failed else tvdb_client,
+        tmdb_client,
+        title,
+        year,
+        None if on_tvdb_error is None else lambda _: on_tvdb_error(),
+    )
     if tvdb_match is None or (match is not None and match.confidence > tvdb_match.confidence):
         return match, candidates
     return tvdb_match, tvdb_candidates
@@ -695,10 +758,8 @@ def _match_tvshow_tmdb_detailed(
         Tuple of (best :class:`MatchResult` with source="tmdb" or None,
         top-5 :class:`DecisionCandidate` list).
     """
-    tmdb_results = (
-        _tv_tmdb_candidates(tmdb_client.search_tv, without_qualifier(title), year) if results is None else results
-    )
-    tmdb_match = _best_scored_match(tmdb_results, year, "tmdb")
+    tmdb_results = _tv_tmdb_candidates(tmdb_client.search_tv, title, year) if results is None else results
+    tmdb_match = _best_scored_match(tmdb_results, year, "tmdb", title)
     tmdb_candidates: list[DecisionCandidate] = []
 
     if tmdb_match:
@@ -710,8 +771,7 @@ def _match_tvshow_tmdb_detailed(
             confidence=round(tmdb_match.confidence, 2),
         )
         # Build candidates from TMDB fallback results.
-        sr_list = [sr for _, sr in tmdb_results]
-        tmdb_candidates = _results_to_candidates(sr_list, title, year)
+        tmdb_candidates = _results_to_candidates(tmdb_results, title, year)
 
     return tmdb_match, tmdb_candidates
 
@@ -750,6 +810,8 @@ def match_tvshow(
         The show TVDB names; otherwise the likelier of TVDB's and TMDB's
         best matches; otherwise ``None``.
     """
-    return match_tvshow_detailed(
-        tvdb_client, tmdb_client, title, year, local_seasons=local_seasons, on_tvdb_error=on_tvdb_error
-    )[0]
+    return alone_or_unsure(
+        *match_tvshow_detailed(
+            tvdb_client, tmdb_client, title, year, local_seasons=local_seasons, on_tvdb_error=on_tvdb_error
+        )
+    )

@@ -1,4 +1,4 @@
-"""What the pipeline makes of thirty-five public release names, from the raw name to the medium or the question.
+"""What the pipeline makes of forty-seven public release names, from the raw name to the medium or the question.
 
 ``tests/fixtures/scraper/identification_panel.json`` holds, for each name, whether it must be taken alone or asked,
 and the medium that stands first, with what TMDB and TVDB answered on 2026-12-30 (their first results, trimmed). A
@@ -23,11 +23,17 @@ from personalscraper.conf.models.config import Config
 from personalscraper.core.media_types import FileType
 from personalscraper.naming_patterns import series_title
 from personalscraper.scraper import _match_tv
+from personalscraper.scraper._match_score import is_same_title
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper.classifier import _parse_folder_name
-from personalscraper.scraper.confidence import match_movie_detailed, match_tvshow_detailed
+from personalscraper.scraper.confidence import (
+    match_movie,
+    match_movie_detailed,
+    match_tvshow,
+    match_tvshow_detailed,
+)
 from personalscraper.scraper.decision_candidate import DecisionCandidate
-from personalscraper.scraper.decision_triage import classify_decision_trigger
+from personalscraper.scraper.decision_triage import classify_decision_trigger, settle_tie_by_followed_id
 from personalscraper.sorter.cleaner import NameCleaner
 from personalscraper.sorter.file_type import detect_file_type
 from personalscraper.sorter.sorter import _get_strategy
@@ -38,11 +44,18 @@ _PANEL: dict[str, Any] = json.loads(
 )
 
 
+def _same_medium(provider_id: str) -> set[str]:
+    """Give the ids of one medium at both providers, as TVDB states them; « I Am Groot » states none."""
+    rows = (row for answer in _PANEL["answers"]["search_series"].values() for row in answer)
+    twins = {row.get("external_ids", {}).get("tmdb") for row in rows if row["provider_id"] == provider_id}
+    return {provider_id, {"393201": "232125"}.get(provider_id, provider_id)} | (twins - {None})
+
+
 class _Recorded:
     """A provider's client that gives back what was recorded, and refuses any other question.
 
     Attributes:
-        left_out: The ids of the medium the provider is to know nothing of.
+        left_out: The ids of the medium the providers are to know nothing of.
     """
 
     def __init__(self, left_out: str | None = None) -> None:
@@ -51,7 +64,7 @@ class _Recorded:
         Args:
             left_out: Its provider id, ``None`` to give every answer whole.
         """
-        self.left_out = left_out
+        self.left_out = None if left_out is None else _same_medium(left_out)
         self.language, self.fallback_language = "fr-FR", "en-US"
 
     def _read(self, method: str, *args: Any, **kwargs: Any) -> Any:
@@ -65,7 +78,7 @@ class _Recorded:
     def _results(self, method: str, *args: Any, **kwargs: Any) -> list[SearchResult]:
         """Build the recorded search results, without the medium left out."""
         rows = [SearchResult(**{"title": "", **row}) for row in self._read(method, *args, **kwargs)]
-        return [r for r in rows if r.provider_id != self.left_out]
+        return [r for r in rows if r.provider_id not in (self.left_out or ())]
 
     def search_movie(self, *args: Any, **kwargs: Any) -> list[SearchResult]:
         """Search TMDB's films."""
@@ -157,6 +170,8 @@ _NAMESAKES = {
     "Demain.a.la.Une.S01E01",
     "Un.gars.une.fille.1999.S01E01",
     "Inspector.Gadget.S01E01",
+    "Doctor.Who.2010.S05E01",
+    "Camera.Cafe.2001.S01E01",
 }
 
 
@@ -197,12 +212,12 @@ def test_the_scrape_step_reaches_the_same_answer(name: str, asked: bool, provide
     with patch("personalscraper.scraper.tv_service.fetch_show_data", return_value=(None, None)):
         mixin._lookup_series(title, None, {season}, result)
 
+    # A match queued for a person is written on the result too: only the action tells the two apart.
+    assert (result.action == "queued_for_decision") is asked
+    assert result.match is not None
+    assert result.match.api_id == provider_id
     if asked:
-        assert result.action == "queued_for_decision"
         assert (result.decision_candidates or [])[0].provider_id == provider_id
-    else:
-        assert result.match is not None
-        assert result.match.api_id == provider_id
 
 
 @pytest.mark.parametrize(
@@ -233,6 +248,233 @@ def test_a_namesake_whose_catalogue_could_not_be_read_is_not_set_aside(monkeypat
     assert [c.provider_id for c in _certain(client)] == [353546]
     monkeypatch.setattr(client, "get_series", _broken)
     assert {c.provider_id for c in _certain(client)} == {303603, 353546}
+
+
+_SHOWS = [(name, medium) for name, _, medium in _PANEL["cases"] if ".S0" in name or ".S1" in name]
+
+
+@pytest.mark.parametrize("failing", ["search_series", "get_series", "search_tv", "get_external_ids"])
+@pytest.mark.parametrize(("name", "medium"), _SHOWS, ids=[c[0] for c in _SHOWS])
+def test_a_provider_that_does_not_answer_never_makes_a_wrong_show_certain(
+    name: str,
+    medium: list[Any],
+    failing: str,
+    tmp_path: Path,
+    test_config: Config,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With one kind of question unanswered, the show is the right one, or a person is asked.
+
+    Design: docs/reference/scraping.md#what-a-match-must-be-to-need-no-question
+    Contract: An answer that did not come proves nothing, for a show nor against its namesakes.
+    """
+    client = _Recorded()
+
+    def _down(*_args: Any, **_kwargs: Any) -> Any:
+        raise ConnectionError("no answer")
+
+    monkeypatch.setattr(client, failing, _down)
+    # Asked in the panel; TMDB alone knows one « Doctor Who » begun before 2010, the right one.
+    right = {"57243"} if name.startswith("Doctor.Who") else _same_medium(medium[1])
+
+    try:
+        trigger, match, _ = _identify(name, client, tmp_path, test_config)
+    except ConnectionError:
+        return
+    if trigger is None:
+        assert str(match.api_id) in right
+
+
+def test_one_unread_catalogue_among_namesakes_is_a_question(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Season 5 of « Bluey » is not listed yet, and the show of 1976 cannot be read: it is not the one for that."""
+    client = _Recorded()
+
+    def _seasons(series_id: int) -> SimpleNamespace:
+        if series_id == 303603:
+            raise ConnectionError("no answer")
+        return SimpleNamespace(seasons=[SimpleNamespace(season_number=n) for n in range(5)])
+
+    monkeypatch.setattr(client, "get_series", _seasons)
+    # TMDB's votes would name the show of 2018: right here, and by luck.
+    monkeypatch.setattr(
+        client,
+        "search_tv",
+        lambda *_a, **_k: [
+            SearchResult(provider="tmdb", provider_id="82728", title="Bluey", year=2018, vote_count=900),
+            SearchResult(provider="tmdb", provider_id="1", title="Bluey", year=1976, vote_count=1),
+        ],
+    )
+    monkeypatch.setattr(client, "get_external_ids", lambda *_a: {"tvdb": "353546"})
+
+    match, candidates = match_tvshow_detailed(client, client, "Bluey", None, local_seasons={5})
+
+    assert classify_decision_trigger(match, candidates) == "ambiguous"
+    assert {c.provider_id for c in candidates[:2]} == {303603, 353546}
+
+
+def _namesakes(count: int, **extra: Any) -> list[SearchResult]:
+    """Build shows of one title, as TVDB lists them: one a year from 2001."""
+    return [
+        SearchResult(provider="tvdb", provider_id=str(n), title="Harbour", year=2000 + n, media_type="tv", **extra)
+        for n in range(1, count + 1)
+    ]
+
+
+class _Shows:
+    """TVDB and TMDB holding invented shows.
+
+    Attributes:
+        shows: What TVDB answers to any title.
+        seasons: The seasons of each show, by id; an id without any is not answered.
+        known: What TMDB answers to any title.
+        ids: The TVDB id of each of TMDB's shows.
+    """
+
+    def __init__(
+        self,
+        shows: list[SearchResult],
+        seasons: dict[int, list[int]],
+        known: list[SearchResult] | None = None,
+        ids: dict[str, str] | None = None,
+    ) -> None:
+        """Take what each provider holds."""
+        self.shows, self.seasons, self.known, self.ids = shows, seasons, known or [], ids or {}
+
+    def search_series(self, _title: str, _year: int | None = None) -> list[SearchResult]:
+        """Give TVDB's shows."""
+        return self.shows
+
+    def search_tv(self, _title: str, _year: int | None = None) -> list[SearchResult]:
+        """Give TMDB's shows."""
+        return self.known
+
+    def get_external_ids(self, provider_id: str) -> dict[str, str]:
+        """Give the TVDB id of one of TMDB's shows."""
+        return {"tvdb": self.ids[provider_id]}
+
+    def get_series(self, series_id: int) -> SimpleNamespace:
+        """Give a show's seasons."""
+        return SimpleNamespace(seasons=[SimpleNamespace(season_number=n) for n in self.seasons[series_id]])
+
+
+def test_the_one_show_that_has_the_season_is_found_past_the_fifth() -> None:
+    """« The Office » has fifteen namesakes: the seventh is looked at as the first is."""
+    client = _Shows(_namesakes(7), {**{n: [1] for n in range(1, 7)}, 7: [1, 2, 3]})
+
+    match, candidates = match_tvshow_detailed(client, client, "Harbour", None, local_seasons={3})  # type: ignore[arg-type]
+
+    assert classify_decision_trigger(match, candidates) is None
+    assert match is not None and match.api_id == 7
+    # The six others are still offered, for a follow may name one.
+    assert len(candidates) == 7
+
+
+def test_the_year_a_release_states_is_never_outvoted() -> None:
+    """A show of 2026 is not the one of 2025, however better known the latter is."""
+    shows = _namesakes(26)[-2:]
+    known = [
+        SearchResult(provider="tmdb", provider_id="a", title="Harbour", year=2025, media_type="tv", vote_count=5000),
+        SearchResult(provider="tmdb", provider_id="b", title="Harbour", year=2026, media_type="tv", vote_count=2),
+    ]
+    client = _Shows(shows, {25: [1], 26: [1]}, known, {"a": "25", "b": "26"})
+
+    match, candidates = match_tvshow_detailed(client, client, "Harbour", 2026, local_seasons={1})  # type: ignore[arg-type]
+
+    assert match is not None
+    assert classify_decision_trigger(match, candidates) == "ambiguous" or match.api_id == 26
+
+
+def test_the_year_and_the_seasons_that_disagree_are_a_question() -> None:
+    """The show of the stated year has one season, an older one has the season: neither is certain."""
+    shows = [_namesakes(4)[3], _namesakes(20)[-1]]
+    client = _Shows(shows, {4: [1, 2, 3], 20: [1]})
+
+    match, candidates = match_tvshow_detailed(client, client, "Harbour", 2020, local_seasons={3})  # type: ignore[arg-type]
+
+    assert classify_decision_trigger(match, candidates) == "ambiguous"
+
+
+@pytest.mark.parametrize(
+    ("followed", "asked"), [(None, False), (353546, False), (303603, True)], ids=["none", "the match", "the other"]
+)
+def test_a_followed_show_is_never_passed_over_for_its_seasons(
+    followed: int | None, asked: bool, tmp_path: Path
+) -> None:
+    """TVDB lists no season 3 of the « Bluey » of 1976: followed, it is offered beside the one of 2018."""
+    mixin = _make_mixin(tvdb=_Recorded(), tmdb=_Recorded())
+    mixin._followed_ids = {"tvshow": frozenset({("tvdb", followed)} if followed else ())}
+    result = ScrapeResult(media_path=tmp_path, media_type="tvshow")
+
+    with patch("personalscraper.scraper.tv_service.fetch_show_data", return_value=(None, None)):
+        mixin._lookup_series("Bluey", None, {3}, result)
+
+    assert (result.action == "queued_for_decision") is asked
+    if asked:
+        assert {c.provider_id for c in (result.decision_candidates or [])[:2]} == {303603, 353546}
+    else:
+        assert result.match is not None and result.match.api_id == 353546
+
+
+def test_a_followed_film_one_year_off_is_still_the_one_asked_for() -> None:
+    """« The Flash » of 2022, followed: the namesake of the very year the release states does not take its place."""
+    match, candidates = match_movie_detailed(_Recorded(), "The Flash", 2023)  # type: ignore[arg-type]
+
+    assert match is not None and match.api_id == 298618
+    settled = settle_tie_by_followed_id(match, candidates, {("tmdb", 1401184)})
+    assert settled is not None and settled.api_id == 1401184
+
+
+def test_tvdb_failing_the_second_question_is_told_as_the_first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """« Demain a la Une » is known to TMDB; TVDB, asked again by TMDB's title, does not answer: it is said."""
+    client = _Recorded()
+    search = client.search_series
+
+    def _once(title: str, *args: Any) -> list[SearchResult]:
+        if title != "Demain a la Une":
+            raise ConnectionError("no answer")
+        return search(title, *args)
+
+    monkeypatch.setattr(client, "search_series", _once)
+    told: list[bool] = []
+
+    match, _ = match_tvshow_detailed(
+        client, client, "Demain a la Une", None, local_seasons={1}, on_tvdb_error=lambda: told.append(True)
+    )
+
+    assert match is not None and match.source == "tmdb"
+    assert told == [True]
+
+    mixin = _make_mixin(tvdb=client, tmdb=_Recorded())
+    with patch("personalscraper.scraper.tv_service.fetch_show_data", return_value=(None, None)):
+        mixin._lookup_series("Demain a la Une", None, {1}, ScrapeResult(media_path=tmp_path, media_type="tvshow"))
+    told_by = [c.kwargs for c in mixin._registry.emit_provider_fallback.call_args_list]
+    assert ("tvdb", "network") in {(one["from_provider"], one["reason"]) for one in told_by}
+
+
+def test_a_caller_that_reads_no_candidate_is_given_no_certain_match_between_namesakes() -> None:
+    """The library's rescrape reads the confidence alone: « Brothers » S01 is four shows, none of them certain."""
+    match = match_tvshow(_Recorded(), _Recorded(), "Brothers", None, local_seasons={1})  # type: ignore[arg-type]
+    film = match_movie(_Recorded(), "Le Grinch", None)  # type: ignore[arg-type]
+
+    assert match is not None and match.confidence < 0.8
+    assert film is not None and film.confidence < 0.8
+
+
+@pytest.mark.parametrize(
+    ("local", "title", "same"),
+    [
+        ("Un coeur en hiver", "Un cœur en hiver", True),
+        ("Alien 3", "Alien³", True),
+        ("Cube 2 Hypercube", "Cube² : Hypercube", True),
+        ("Alien", "Alien³", False),
+        ("Cube", "Cube² : Hypercube", False),
+        ("MasterChef (AU)", "MasterChef", False),
+        ("MasterChef Australia", "MasterChef", False),
+    ],
+)
+def test_a_ligature_and_a_raised_figure_are_read_as_they_are_typed(local: str, title: str, same: bool) -> None:
+    """« œ » is « oe » and « ³ » is « 3 »: erased, « Alien³ » was « Alien »."""
+    assert is_same_title(local, title) is same
 
 
 def _certain(client: Any) -> list[DecisionCandidate]:

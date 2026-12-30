@@ -26,6 +26,7 @@ from personalscraper.scraper._match_score import (
     _merge_results,
     _results_to_candidates,
     _score_results,
+    alone_or_unsure,
 )
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 
@@ -210,4 +211,4 @@ def match_movie(
         Best MatchResult, or None if no results found.
         Confidence threshold evaluation is left to the caller.
     """
-    return match_movie_detailed(tmdb_client, title, year)[0]
+    return alone_or_unsure(*match_movie_detailed(tmdb_client, title, year))

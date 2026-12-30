@@ -17,7 +17,7 @@ from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
 from personalscraper.owed import note_unread_titles
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._drift_persistence import DriftIssueStore
-from personalscraper.scraper._match import run_chain
+from personalscraper.scraper._match import failure_reason, run_chain
 from personalscraper.scraper._shared import ScrapeResult, refuse_unwritten_sheet
 from personalscraper.scraper._tvdb_convert import (
     _tvdb_series_to_show_data as _tvdb_series_to_show_data,
@@ -452,12 +452,22 @@ class TvServiceMixin:
         unsure: list[tuple[Any, list[Any]]] = []
         tvdb: dict[str, Any] = {}
 
+        def _tvdb_failed(exc: Exception) -> None:
+            """Say that TMDB stands in for TVDB, as run_chain does when TVDB fails the first question."""
+            self._registry.emit_provider_fallback(
+                capability=TvDetailsProvider.__name__,
+                from_provider="tvdb",
+                reason=failure_reason(exc),
+                exc_type=type(exc).__name__,
+                item=item_context,
+            )
+
         def _attempt_match(provider: Any) -> tuple[Any, list[Any]] | None:
             """Match one TV provider; ``None`` when it answers nothing, or when TVDB does not hold the title."""
             best, cands = match_tvshow_single_detailed(provider, title, year, local_seasons=local_seasons, **tvdb)
             is_tvdb = getattr(provider, "provider_name", "") == "tvdb"
             if is_tvdb:
-                tvdb["tvdb"] = provider
+                tvdb.update(tvdb=provider, on_tvdb_error=_tvdb_failed)
             if best is None:
                 return None
             if is_tvdb and not is_certain(best):
@@ -498,17 +508,24 @@ class TvServiceMixin:
         from personalscraper.scraper.decision_triage import (  # noqa: PLC0415
             apply_decision_to_result,
             classify_decision_trigger,
+            level_with_followed,
             settle_tie_by_followed_id,
         )
 
-        settled = settle_tie_by_followed_id(match, candidates, self._followed_ids.get("tvshow", frozenset()))
+        followed = self._followed_ids.get("tvshow", frozenset())
+        settled = settle_tie_by_followed_id(match, candidates, followed)
         if settled is not None:
             log.info("show_tie_settled_by_follow", title=title, source=settled.source, provider_id=settled.api_id)
             match, candidates = settled, []
-        if classify_decision_trigger(match, candidates) == "ambiguous":
+        contested = level_with_followed(candidates, followed)
+        if contested is not None:
+            candidates = contested
+        elif classify_decision_trigger(match, candidates) == "ambiguous":
             providers: list[Any] = self._registry.chain(TvDetailsProvider)  # type: ignore[type-abstract]
             for tmdb in (one for one in providers if getattr(one, "provider_name", "") == "tmdb"):
-                match, candidates = settle_namesakes(tmdb, title, year, match, candidates)
+                match, candidates = settle_namesakes(
+                    tmdb, title, year, match, candidates, tvdb.get("tvdb"), local_seasons
+                )
         trigger = classify_decision_trigger(match, candidates)
         if trigger is not None:
             apply_decision_to_result(result, match, candidates, trigger)

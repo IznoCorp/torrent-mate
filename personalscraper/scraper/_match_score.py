@@ -17,8 +17,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
 
 from rapidfuzz import fuzz
 
@@ -55,7 +55,13 @@ _RENOWN_VOTES = 40
 _RENOWN_TIMES = 20
 
 #: What a film a year off scores beside its namesake of the exact year: under it by more than the ambiguity delta.
-_YEAR_OFF_BESIDE_EXACT = 1.0 - AMBIGUITY_DELTA - 0.01
+SET_ASIDE = 0.06
+
+#: What a series that began before the stated year scores: set aside, it is still one that bears the title.
+_BEGAN_BEFORE_SCORE = 0.87
+
+#: What a better known film whose title holds the local one scores: level with it, and after it.
+_LONGER_TITLE_SCORE = 0.97
 
 
 @dataclass
@@ -254,9 +260,13 @@ def _title_key(title: str) -> str:
         title: A title, local or a provider's.
 
     Returns:
-        Its letters and digits: no accent, case, punctuation, space, « and » nor raised figure (« Cube² »).
+        Its letters and digits: no accent, case, punctuation, space nor « and »; « Alien³ » is « Alien 3 », and
+        « cœur » is « coeur ».
     """
-    plain = "".join(char for char in title.replace("$", "s") if unicodedata.category(char) != "No")
+    spelled = title.replace("$", "s").replace("œ", "oe").replace("Œ", "OE").replace("æ", "ae").replace("Æ", "AE")
+    plain = "".join(
+        f" {unicodedata.digit(c)}" if unicodedata.category(c) == "No" and c.isdigit() else c for c in spelled
+    )
     words = (token for token in media_processor(plain).split() if token not in _LINK_TOKENS)
     return "".join(_ROMAN.get(word, word) for word in words)
 
@@ -316,7 +326,7 @@ def _same_title_score(local_year: int | None, result: SearchResult) -> float:
         result: The candidate.
 
     Returns:
-        1.0 when the years agree within one or the folder states none; 0.85 for a series that began before the
+        1.0 when the years agree within one or the folder states none; 0.87 for a series that began before the
         stated year, which is then the season's; under :data:`HIGH_CONFIDENCE` otherwise: a candidate with no
         year (an empty sheet at the provider), a film of another year, a series not yet begun.
     """
@@ -324,8 +334,8 @@ def _same_title_score(local_year: int | None, result: SearchResult) -> float:
         return _WRONG_YEAR_SCORE
     if local_year is None or abs(local_year - result.year) <= 1:
         return 1.0
-    if result.media_type is MediaType.TV and result.year < local_year:
-        return 0.85
+    if result.media_type == MediaType.TV and result.year < local_year:
+        return _BEGAN_BEFORE_SCORE
     return _WRONG_YEAR_SCORE
 
 
@@ -342,7 +352,9 @@ def outvotes(votes: int | None, other: int | None) -> bool:
     return (votes or 0) >= _RENOWN_VOTES and (votes or 0) >= _RENOWN_TIMES * (other or 0)
 
 
-def _score_results(pairs: Iterable[tuple[str, SearchResult]], year: int | None) -> list[tuple[float, SearchResult]]:
+def _score_results(
+    pairs: Iterable[tuple[str, SearchResult]], year: int | None, local_title: str | None = None
+) -> list[tuple[float, SearchResult]]:
     """Score every candidate, then set the namesakes against one another.
 
     « The Flash » of 2023 and the one of 2022 both bear the title, and one year apart is no contradiction (a film
@@ -352,27 +364,42 @@ def _score_results(pairs: Iterable[tuple[str, SearchResult]], year: int | None) 
     itself tells apart in its title (« Caméra Café » of 2001 over « Caméra café (CA) » of 2002).
 
     Without a year, no film is taken on its title when a better known one's holds it: « Le Temple du Soleil »
-    may be « Tintin et le Temple du Soleil » as well as the lesser known film that bears it alone. Several films of
-    one title stay level: the one just released has few votes yet.
+    may be « Tintin et le Temple du Soleil » as well as the lesser known film that bears it alone. The two are
+    level, and a follow of either names it. Several films of one title stay level: the one just released has few
+    votes yet.
 
     Args:
         pairs: ``(query title, candidate)``.
         year: The local year, ``None`` when the folder states none.
+        local_title: The folder's own title, when some were searched by a part of it (« Rome » for « Les Secrets de
+            Rome »): bearing that part is not bearing the title, and a person is asked.
 
     Returns:
         ``(score, candidate)`` in the order given.
     """
     pairs = list(pairs)
-    scored = [(_score_result(title, year, result), result) for title, result in pairs]
+
+    def judged(title: str, result: SearchResult) -> float:
+        """Score one candidate by the local title; by the part it was searched by, under the ceiling."""
+        score = _score_result(title, year, result)
+        if local_title is None or local_title == title:
+            return score
+        return max(_score_result(local_title, year, result), min(score, UNSURE_CEILING))
+
+    scored = [(judged(title, result), result) for title, result in pairs]
     keys = {_title_key(without_qualifier(title)) for title, _ in pairs}
     if year is None:
-        longer = [
-            r for score, r in scored if score < HIGH_CONFIDENCE and any(key in _title_key(r.title) for key in keys)
-        ]
-        best = max((r.vote_count or 0 for score, r in scored if score >= HIGH_CONFIDENCE), default=0)
-        if best >= max((r.vote_count or 0 for r in longer), default=0):
+        bearing = [r.vote_count or 0 for score, r in scored if score >= HIGH_CONFIDENCE]
+        if not bearing:
             return scored
-        return [(min(score, UNSURE_CEILING), r) for score, r in scored]
+        return [
+            (_LONGER_TITLE_SCORE, r)
+            if score < HIGH_CONFIDENCE
+            and (r.vote_count or 0) > max(bearing)
+            and any(key in _title_key(r.title) for key in keys)
+            else (score, r)
+            for score, r in scored
+        ]
     exact = [r for score, r in scored if score == 1.0 and r.year == year]
     votes = max((r.vote_count or 0 for r in exact), default=0)
 
@@ -390,7 +417,7 @@ def _score_results(pairs: Iterable[tuple[str, SearchResult]], year: int | None) 
             return bool(exact) and r.year != year and all(without_qualifier(name) != name for name in borne(r))
         return votes > 0 and (r.vote_count <= votes if r.year != year else outvotes(votes, r.vote_count))
 
-    return [(_YEAR_OFF_BESIDE_EXACT, r) if score == 1.0 and gives_way(r) else (score, r) for score, r in scored]
+    return [(1.0 - SET_ASIDE, r) if score == 1.0 and gives_way(r) else (score, r) for score, r in scored]
 
 
 def _score_result(
@@ -493,7 +520,7 @@ def _merge_results(
 
 
 def _results_to_candidates(
-    results: list[SearchResult],
+    results: Sequence[SearchResult | tuple[str, SearchResult]],
     local_title: str,
     local_year: int | None,
     *,
@@ -503,12 +530,12 @@ def _results_to_candidates(
 
     Deduplicates by ``provider_id`` (first occurrence wins), scores each
     result via :func:`_score_result`, and returns the top ``limit``
-    candidates sorted by score descending.  Used by the detailed match
+    candidates sorted by score descending, more when more bear the title (:func:`shown`).  Used by the detailed match
     variants to build the candidate list for the scrape-arbiter decision
     queue without additional API calls.
 
     Args:
-        results: Search results from the provider.
+        results: Search results from the provider, or each with the title it was searched by.
         local_title: Title extracted from the local folder.
         local_year: Year extracted from the local folder (None if absent).
         limit: Maximum number of candidates to return (default 5).
@@ -519,7 +546,8 @@ def _results_to_candidates(
     scored: list[tuple[float, DecisionCandidate]] = []
     seen_ids: set[int] = set()
 
-    for score, r in _score_results(((local_title, r) for r in results), local_year):
+    pairs = ((local_title, one) if isinstance(one, SearchResult) else one for one in results)
+    for score, r in _score_results(pairs, local_year, local_title):
         pid = int(r.provider_id) if r.provider_id.isdigit() else 0
         if pid in seen_ids or pid == 0:
             continue
@@ -537,7 +565,35 @@ def _results_to_candidates(
         scored.append((score, candidate))
 
     scored.sort(key=lambda x: x[0], reverse=True)
-    return [c for _, c in scored[:limit]]
+    return [c for _, c in scored[: shown(scored, limit)]]
+
+
+def shown(scored: Sequence[tuple[float, object]], limit: int = 5) -> int:
+    """Tell how many of the ranked candidates a person is offered.
+
+    Args:
+        scored: ``(score, candidate)``, best first.
+        limit: How many at least, when there are.
+
+    Returns:
+        ``limit``, or as many as bear the title: the one meant is never cut out of them.
+    """
+    return max(limit, sum(score >= HIGH_CONFIDENCE for score, _ in scored))
+
+
+def alone_or_unsure(match: MatchResult | None, candidates: list[DecisionCandidate]) -> MatchResult | None:
+    """Give a match to a caller that reads no candidate, under the threshold when another stands level with it.
+
+    Args:
+        match: The best match.
+        candidates: The candidates, best first.
+
+    Returns:
+        The match; its confidence at :data:`UNSURE_CEILING` at most when a person would be asked which one is meant.
+    """
+    if match is None or len(candidates) < 2 or candidates[0].score - candidates[1].score >= AMBIGUITY_DELTA:
+        return match
+    return replace(match, confidence=min(match.confidence, UNSURE_CEILING))
 
 
 def _result_to_match(result: SearchResult, score: float, source: str) -> MatchResult:
@@ -571,22 +627,20 @@ def _best_scored_match(
     pairs: Iterable[tuple[str, SearchResult]],
     year: int | None,
     source: str,
+    local_title: str | None = None,
 ) -> MatchResult | None:
     """Return the highest-scoring :class:`MatchResult` over query/result pairs.
 
-    Collapses the best-of ranking loop that appeared in the movie search
-    (fixed query title) and — verbatim, twice — in the TMDB-for-TV path
-    (``match_tvshow_single`` TMDB branch and ``_match_tvshow_tmdb_detailed``,
-    which iterate the per-variant ``(query_title, result)`` pairs from
-    :func:`personalscraper.scraper._match_tv._tv_tmdb_candidates`). Each
-    candidate is scored with its own ``query_title`` so a subject-only
-    documentary variant scores against the query that produced it.
+    Shared by the movie search (fixed query title) and the TMDB-for-TV path, which gives the per-variant
+    ``(query_title, result)`` pairs of :func:`personalscraper.scraper._match_tv._tv_tmdb_candidates`. A candidate
+    found by a part of the local title is ranked by that part, and never certain by it.
 
     Args:
         pairs: ``(query_title, result)`` candidates to rank. For a
             single-query search, pass ``((title, r) for r in results)``.
         year: Local year forwarded to :func:`_score_result` (None if absent).
         source: Provider label recorded on the winning match.
+        local_title: The folder's own title (:func:`_score_results`).
 
     Returns:
         The best-scoring :class:`MatchResult`, or ``None`` when ``pairs`` is
@@ -594,7 +648,7 @@ def _best_scored_match(
     """
     best_match: MatchResult | None = None
     best_score = -1.0
-    for score, result in _score_results(pairs, year):
+    for score, result in _score_results(pairs, year, local_title):
         if score > best_score:
             best_score = score
             best_match = _result_to_match(result, score, source)
