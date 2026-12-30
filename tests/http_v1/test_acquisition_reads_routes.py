@@ -350,6 +350,10 @@ class _Tvdb:
 class _Details:
     """A provider's details of one medium."""
 
+    provider = "tmdb"
+    provider_id = "603"
+    original_language = None
+
     def __init__(self, title: str) -> None:
         self.title = title
         self.year = 1999

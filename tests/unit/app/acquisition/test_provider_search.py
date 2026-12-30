@@ -20,6 +20,7 @@ import pytest
 
 from personalscraper.acquire.catalogue import ProviderClients
 from personalscraper.acquire.domain import FollowedSeries, FollowKind
+from personalscraper.acquire.metadata_enrich import PosterChoice
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.metadata._base import SearchResult
 from personalscraper.app.accounts.actor import Actor, RoleKind
@@ -73,6 +74,7 @@ def _service(
     cache: SearchResultCache | None = None,
     indexer_db: Path | None = None,
     ownership: object = None,
+    poster_of: PosterChoice | None = None,
 ) -> ProviderSearch:
     """Build the service over the fakes, with a fresh cache unless one is given."""
     return ProviderSearch(
@@ -80,6 +82,7 @@ def _service(
         indexer_db=indexer_db,
         ownership=ownership,  # type: ignore[arg-type]  # a fake checker factory
         cache=cache if cache is not None else SearchResultCache(),
+        poster_of=poster_of,
     )
 
 
@@ -377,6 +380,24 @@ class TestLookup:
         assert result.poster_url == "https://img/poster.jpg"
         assert result.overview is None
         assert result.score == 1.0
+
+    def test_lookup_serves_the_poster_the_scrape_will_file(self) -> None:
+        """« Ajouter » draws what the follow will keep and the folder hold: the choice it is given names it."""
+
+        class _Details:
+            title = "Spirited Away"
+            year = 2001
+            overview = ""
+            images: list[object] = []
+
+        class _LookupTmdb:
+            def get_movie(self, provider_id: int) -> object:
+                return _Details()
+
+        tmdb = _LookupTmdb()
+        service = _service(tmdb, object(), poster_of=lambda client, _, kind: f"https://{client is tmdb}/{kind}.jpg")
+
+        assert service.by_id(_ACTOR, "tmdb", 129, "movie").poster_url == "https://True/movie.jpg"
 
     def test_lookup_unknown_id_is_a_404_not_a_nameless_row(self) -> None:
         """An id the provider does not know FAILS as ``media.not_found``, never resolves blank."""

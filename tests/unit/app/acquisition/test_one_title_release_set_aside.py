@@ -66,9 +66,9 @@ class _Index:
         return list(self.items)
 
 
-def _held(kind: str, title: str, **ids: int | str) -> SimpleNamespace:
-    """One row of the library index."""
-    return SimpleNamespace(kind=kind, title=title, ids=ids)
+def _held(kind: str, title: str, poster: bool = False, **ids: int | str) -> SimpleNamespace:
+    """One row of the library index, its folder holding a poster file or not."""
+    return SimpleNamespace(kind=kind, title=title, ids=ids, has_local_poster=poster)
 
 
 class _Tmdb:
@@ -173,6 +173,19 @@ class TestOneTitle:
 
         index.broken = False
         assert _only(follows.read_follows(actor(ALICE))).title == "Invented Mice (library)"
+
+    def test_a_follow_draws_its_folders_poster_once_it_holds_one(self, world: FollowWorld) -> None:
+        """The follow kept the French address; the folder holds another file, the one Plex shows: it draws that one."""
+        index = _Index(_held("show", "Invented Mice", poster=False, tvdb=990072))
+        follows = _service(world, titles=OneTitle(index, kept_s=0))
+        follows.create(actor(ALICE), SHOW, title="Invented Mice", kind="show", year=None)
+        kept = "https://img.test/kept.jpg"
+        world.store.follow.merge_metadata(_followed_id(world, SHOW, "show"), poster_url=kept, overview=None, year=None)
+        assert _only(follows.read_follows(actor(ALICE))).poster == kept
+
+        index.items = [_held("show", "Invented Mice", poster=True, tvdb=990072, tmdb=5)]
+
+        assert _only(follows.read_follows(actor(ALICE))).poster == "/api/v1/media/tvdb/990072/poster?kind=show"
 
     def test_the_torrents_reads_say_the_same_title(self, world: FollowWorld) -> None:
         """``follow_title``, which every read of the trackers package names a follow through, says the library's."""

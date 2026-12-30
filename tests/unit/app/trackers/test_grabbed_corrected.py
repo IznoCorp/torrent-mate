@@ -40,6 +40,16 @@ _HELD = MediaRef(tmdb_id=949)
 class _Index:
     """The library's titles: the medium held since."""
 
+    def __init__(self, tmdb: int = 949, poster: bool = False) -> None:
+        """Say which medium it holds.
+
+        Args:
+            tmdb: Its number.
+            poster: Whether its folder holds a poster file.
+        """
+        self.ids = {"tmdb": tmdb}
+        self.poster = poster
+
     def reader(self) -> AbstractContextManager[_Index]:
         """Open a reader."""
         return nullcontext(self)
@@ -47,8 +57,8 @@ class _Index:
     def live_items(self) -> list[SimpleNamespace]:
         """Return its rows."""
         return [
-            SimpleNamespace(kind="movie", title="Winter Harbour", ids={"tmdb": 949}),
-            SimpleNamespace(kind="show", title="Harbour Lights", ids={"tmdb": 949}),
+            SimpleNamespace(kind="movie", title="Winter Harbour", ids=self.ids, has_local_poster=self.poster),
+            SimpleNamespace(kind="show", title="Harbour Lights", ids=self.ids, has_local_poster=self.poster),
         ]
 
 
@@ -254,6 +264,17 @@ def test_the_card_is_the_medium_held_and_says_what_was_asked(
     assert (after.asked_for, after.kind, after.season) == ("Autumn Quarry", kind, before.season)
     assert world.listed_under(_HELD, medium)
     assert not world.listed_under(_ASKED, medium)
+
+
+@pytest.mark.parametrize(("kind", "medium"), [("movie", "movie"), ("season", "show")])
+def test_the_card_draws_the_poster_its_folder_holds(world: _World, kind: str, medium: str) -> None:
+    """The folder's file goes before the address its follow kept, which it drew until the folder held one."""
+    world.grab(kind=kind)
+    assert world.card().poster == "https://image/asked.jpg"
+
+    say_library_titles(OneTitle(_Index(603, poster=True), kept_s=0))  # type: ignore[arg-type]
+
+    assert world.card().poster == f"/api/v1/media/tmdb/603/poster?kind={medium}"
 
 
 def test_a_correction_into_the_medium_asked_for_says_nothing_else_was(world: _World) -> None:
