@@ -99,6 +99,8 @@ export function shownStatus(follow: Pick<FollowSubject, "status" | "askCounts">)
  */
 export function followStatusLabel(subject: FollowSubject): string {
   const follow = { ...subject, status: shownStatus(subject) };
+  // ANOTHER FILM CAME FOR IT: nothing seeks it, and « Non vérifié » said a search was owed.
+  if (follow.answeredBy !== undefined && follow.status !== "disabled") return i18next.t("screens.acquisition.movieStatus.answered");
   // A FILM THAT IS NOT OUT YET SAYS WHEN IT IS (row 813): its release date, or that the provider names none.
   if (follow.kind === "movie" && follow.status === "announced") return awaitedReleaseLabel(follow);
   const movieKey = `screens.acquisition.movieStatus.${follow.status}`;

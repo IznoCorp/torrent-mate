@@ -46,6 +46,7 @@ import { unansweredSentence } from "../../lib/follow-outcome";
 import { lacksSentences } from "../../lib/lacks";
 import { notAskedSaid } from "../../lib/not-asked";
 import { wholeSeasonSaid } from "../../lib/whole-season";
+import { askAgainBlocks } from "./search-again-foot";
 import { tracksSaid } from "../../lib/real-tracks";
 
 
@@ -479,6 +480,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       ...(wholeSeason === null ? [] : [{ type: "note" as const, text: wholeSeason }]),
       // THE MEDIUM NAMED ABOVE IS NOT THE ONE ASKED FOR: its card's own sentence.
       ...(notAsked === null ? [] : [{ type: "note" as const, text: notAsked }]),
+      ...askAgainBlocks(own?.askedFor, own?.askedForIds),
       // WHAT ITS FILES REALLY HOLD, in its card's own sentence.
       ...(tracks === null ? [] : [{ type: "note" as const, text: tracks }]),
       // ITS FOLDER IS NOT ITS ALONE: everything there is named, in the card's own sentence.

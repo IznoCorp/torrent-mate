@@ -49,6 +49,7 @@ import { AWAITING_ANSWER_TONE } from "./card-markup";
 import { reasonInWords } from "../../lib/reasons";
 import { notAskedSaid } from "../../lib/not-asked";
 import { wholeSeasonSaid } from "../../lib/whole-season";
+import { askAgainBlocks } from "./search-again-foot";
 import { tracksSaid } from "../../lib/real-tracks";
 import { asksAudio } from "../../lib/reasons";
 import { overrideWords } from "../../lib/profile-override";
@@ -333,6 +334,12 @@ function followPanel(
       ...(wholeSeason === null ? [] : [{ type: "note" as const, text: wholeSeason }]),
       // THE MEDIUM IDENTIFIED IS NOT THE ONE ASKED FOR: its card's own sentence.
       ...(notAsked === null ? [] : [{ type: "note" as const, text: notAsked }]),
+      ...askAgainBlocks(facts.acquisitionCard?.askedFor, facts.acquisitionCard?.askedForIds),
+      // ANOTHER FILM CAME FOR THIS REQUEST: its card's own sentence and act.
+      ...(follow.answeredBy === undefined ? [] : [
+        { type: "note" as const, text: translate("screens.acquisition.answeredBy", { other: follow.answeredBy }) },
+        ...askAgainBlocks(follow.title, follow.ids),
+      ]),
       // WHAT ITS FILES REALLY HOLD, in its card's own sentence.
       ...(tracks === null ? [] : [{ type: "note" as const, text: tracks }]),
       // ITS FOLDER IS NOT ITS ALONE: every episode there is named, before any act on it.

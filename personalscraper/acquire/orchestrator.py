@@ -80,6 +80,7 @@ from personalscraper.acquire._filters import (
     season_year_window,
     states_a_year,
     takeable_films,
+    undersized,
     unmarked_language,
     without_shows,
 )
@@ -113,7 +114,7 @@ from personalscraper.core._contracts import CircuitOpenError
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Collection, Mapping
 
     from personalscraper.acquire.desired import QualityProfile
     from personalscraper.acquire.domain import WantedItem
@@ -245,6 +246,49 @@ def sure_first(
     return [*sure, *(pair for pair in ranked if pair not in sure)], len(sure)
 
 
+def may_be_another(
+    ranked: list[tuple[TrackerResult, int]], item: WantedItem, names: Collection[str]
+) -> list[tuple[TrackerResult, int]]:
+    """Tell the ranked releases that may be another film's: the catalogue did not judge their longer title.
+
+    Args:
+        ranked: The releases of a film with their scores.
+        item: The wanted film.
+        names: The names the identity filter kept unjudged.
+
+    Returns:
+        Those of *ranked*, one its tracker files under the film's own TMDB id left out.
+    """
+    return [
+        pair
+        for pair in ranked
+        if pair[0].title in names and (pair[0].tmdb_id is None or pair[0].tmdb_id != item.media_ref.tmdb_id)
+    ]
+
+
+def light_ones(
+    ranked: list[tuple[TrackerResult, int]], minutes_of: Callable[[], int | None]
+) -> list[tuple[TrackerResult, int]] | None:
+    """Tell the releases too light to be the whole film (:func:`undersized`), its length read only for a doubt.
+
+    Args:
+        ranked: The releases of a film, best first, with their scores.
+        minutes_of: Reads the film's length; 0 when unknown, ``None`` when it could not be read.
+
+    Returns:
+        Those of *ranked* that are; ``None`` when one is to be doubted and the length could not be read.
+    """
+    if not any(undersized(one) for one, _score in ranked):
+        return []
+    minutes = minutes_of()
+    if minutes is None:
+        return None
+    light = [pair for pair in ranked if undersized(pair[0], minutes)]
+    if light:
+        log.info("acquire.search.undersized", minutes=minutes, titles=[one.title for one, _score in light])
+    return light
+
+
 def _all_errored_exit_path(outcome: SearchOutcome) -> str:
     """Name the verdict of a search where EVERY queried tracker failed (D4).
 
@@ -295,7 +339,7 @@ class _SearchChainResult:
         ranked: Ranked ``(result, score)`` pairs as returned by
             :func:`personalscraper.api.tracker._ranking.rank` (integer scores).
             Empty on every path except ``"available"``, and ``"all_filtered"`` when the releases left are
-            kept for a person's pick alone (``RefusalCause.YEAR``).
+            kept for a person's pick alone (``refusals.PICK_CAUSES``).
         top: Top-ranked ``(result, score)`` pair, or ``None`` when no candidate
             survived.
         offered: What the trackers offered of the wanted item, before the hard filters and the dedup.
@@ -376,6 +420,8 @@ class _QueryAttempt:
             any identity narrowing (``0`` when the query never got an answer).
         identity_dropped: How many of them the film-identity filter dropped for naming another film
             (row 970); ``0`` for every kind but a film.
+        maybe_another: The names of the releases kept whose longer title may be another film's own: the catalogue
+            did not answer.
         partly_unread: A tracker of the query errored or is held off while another answered
             (row 709): what the query holds is known in part only.
         unanswered: The names of the trackers whose releases the query never saw: errored, or held off.
@@ -388,6 +434,7 @@ class _QueryAttempt:
     results: list[TrackerResult] = field(default_factory=list)
     raw_hits: int = 0
     identity_dropped: int = 0
+    maybe_another: frozenset[str] = frozenset()
     partly_unread: bool = False
     unanswered: frozenset[str] = frozenset()
     raw: tuple[TrackerResult, ...] = ()
@@ -411,6 +458,7 @@ class _QueryAttempt:
             results=results,
             raw_hits=len(raw),
             identity_dropped=len(raw) - len(results) if named_other else 0,
+            maybe_another=self.maybe_another | later.maybe_another,
             partly_unread=self.partly_unread or later.partly_unread,
             unanswered=self.unanswered | later.unanswered,
             raw=raw,
@@ -1013,6 +1061,7 @@ class GrabOrchestrator:
         other_film_named_resolver: Callable[[WantedItem, str], bool | None] | None = None,
         seed_time_resolver: Callable[[str], int | None] | None = None,
         other_film_resolver: Callable[[WantedItem], bool | None] | None = None,
+        film_length_resolver: Callable[[WantedItem], int | None] | None = None,
     ) -> None:
         """Initialise the orchestrator with injected narrow deps.
 
@@ -1097,9 +1146,13 @@ class GrabOrchestrator:
             other_film_resolver: Tells, for a claimed FILM ``WantedItem``, whether another film bears its title.
                 Asked when no release left states a year: ``True`` leaves them to a person's pick, ``None`` (the
                 catalogue could not be read) concludes nothing. No resolver asks nothing.
+            film_length_resolver: Reads how many minutes a claimed FILM ``WantedItem`` lasts, 0 when unknown. Asked
+                only when a release is light enough to be doubted; ``None`` (it could not be read) concludes nothing.
+                No resolver doubts none.
         """
         self._seed_time_resolver = seed_time_resolver
         self._other_film_resolver = other_film_resolver
+        self._film_length_resolver = film_length_resolver
         self._other_series_resolver = other_series_resolver
         self._known_titles_resolver = known_titles_resolver
         self._other_film_named_resolver = other_film_named_resolver
@@ -1379,11 +1432,13 @@ class GrabOrchestrator:
             # known title (#435): releases are commonly named in the original
             # language while the follow carries the localized display title.
             named = self._other_film_named_resolver
+            unread: set[str] = set()
             narrowed = filter_to_movie(
                 without_shows(results, [title, original_title]),
                 [title, original_title],
                 year,
                 other_titles=other_titles,
+                unread=unread,
                 other_film=None if named is None else lambda release_title: named(item, release_title),
             )
             # What the filter dropped named another film: counted, so the refusal can say it (row 970).
@@ -1391,6 +1446,7 @@ class GrabOrchestrator:
                 results=narrowed,
                 raw_hits=raw_hits,
                 identity_dropped=len(results) - len(narrowed),
+                maybe_another=frozenset(unread),
                 partly_unread=partly_unread,
                 unanswered=unanswered,
                 raw=raw,
@@ -1780,16 +1836,41 @@ class GrabOrchestrator:
                 **self._cost_context(screened),
             )
 
+        # A FAKE ALONE FOR ITS FILM is told by the film's length, no other release being there to compare it with. The
+        # others go first; where none is left, the engine takes none and a person judges. An outage is no answer.
+        light: list[tuple[TrackerResult, int]] = []
+        length_of = self._film_length_resolver
+        if item.kind == "movie" and not picked and length_of is not None:
+            told = light_ones(ranked, lambda: length_of(item))
+            if told is None:
+                return _SearchChainResult(exit_path="search_api_error", ranked=[], top=None)
+            light = told
+        alone = bool(light) and len(light) == len(ranked)
+        if light and not alone:
+            ranked = [pair for pair in ranked if pair not in light]
+
+        # A LONGER TITLE THE CATALOGUE COULD NOT JUDGE (« L'Odyssée de Céleste » for « L'Odyssée ») is never taken for
+        # sure: it goes after every other one, out of the grab's reach, and alone it waits for the next search.
+        unjudged = [] if picked or alone else may_be_another(ranked, item, chosen.maybe_another)
+        if unjudged:
+            log.info("acquire.search.maybe_another_film", title=title, releases=[one.title for one, _s in unjudged])
+            ranked = [pair for pair in ranked if pair not in unjudged]
+            if not ranked:
+                return _SearchChainResult(exit_path="search_api_error", ranked=[], top=None)
+
         # A FILM'S NAME THAT STATES NO YEAR MAY BE ANOTHER FILM'S (« Mulan », 1998 or 2020). One that does state it goes
         # first. Where none does, the catalogue is asked whether another film bears the title: the engine then takes
         # none, and keeps them for a person to pick from. Its outage is no answer: the row is searched again.
         ranked, sure = sure_first(ranked, item, (title, original_title))
         doubtful = 0
-        if not sure and not picked and self._other_film_resolver is not None:
+        if not sure and not picked and not alone and self._other_film_resolver is not None:
             namesake = self._other_film_resolver(item)
             if namesake is None:
                 return _SearchChainResult(exit_path="search_api_error", ranked=[], top=None)
             doubtful = len(ranked) if namesake else 0
+        if unjudged:
+            sure = sure or len(ranked)
+            ranked = [*ranked, *unjudged]
 
         # WHAT THE SEARCH LEFT BESIDE THE RELEASES IT KEPT, counted as on every other exit: a search that took
         # the one release under the size ceiling said nothing of the others, on no screen (film journey).
@@ -1805,12 +1886,15 @@ class GrabOrchestrator:
         if doubtful:
             log.info("acquire.search.no_year_stated", title=title, kept_for_a_pick=doubtful)
             refusals[RefusalCause.YEAR] = doubtful
+        if light:
+            cause = RefusalCause.UNDERSIZED if alone else RefusalCause.TOO_SMALL
+            refusals[cause] = refusals.get(cause, 0) + len(light)
         if chosen.identity_dropped:
             refusals = {RefusalCause.TITLE: chosen.identity_dropped, **refusals}
         return _SearchChainResult(
-            exit_path="all_filtered" if doubtful else "available",
+            exit_path="all_filtered" if doubtful or alone else "available",
             ranked=ranked,
-            top=None if doubtful else ranked[0],
+            top=None if doubtful or alone else ranked[0],
             sure=sure,
             offered=tuple(results),
             raw_count=chosen.own_hits,

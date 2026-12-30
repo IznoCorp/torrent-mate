@@ -398,4 +398,6 @@ Both acts wait their turn behind a run or another work on the folder. The folder
 person's hand. An item is announced once it has waited five minutes, which leaves out what resolves by itself; those that
 arrive together make one notice, at most fifteen minutes after the first. An item is announced once, ever; the first reading
 of an instance announces nothing of what already waited; an account whose preference is off is not caught up when it turns
-it on. The tap opens the item, or the list when there are several.
+it on. The tap opens the item, or the list when there are several. A request whose every release was refused by a demand of
+its quality profile, or by a cost limit, is announced too, by the demand (`acquisition.to_handle.refused_<demand>`): at
+once when it was asked by hand, two days after a follow asked for it.

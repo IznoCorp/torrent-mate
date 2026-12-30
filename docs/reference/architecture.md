@@ -520,7 +520,13 @@ recording, by its picture or its sound (`recorded`: CAM, HDCAM, TS, HDTS, TELESY
 (`stereo_3d`), the audio (`language`), what the acquisition alone keeps to (`source`, `codec`, `track`), then the two cost limits (`cost_limits.py`): the size ceiling (`over_size`) and
 the freeleech-only trackers (`not_freeleech`). Last, over what is left: a film far too small for the resolution it states
 (`too_small`: under 350 MB for a 1080p, when its other releases weigh six times that; they are those a grab could take
-now, no sharper, no remux, of the same source when there is one, so a short film is kept and one is always left). A release is counted under the first filter that refuses it. Before
+now, no sharper, no remux, of the same source when there is one, so a short film is kept and one is always left). A film's
+release with no other to compare it with is judged by the film's length, read from TMDB only when the release is small
+enough to be doubted (`undersized`, `film_length.py`): under 600 kb/s in 1080p, 400 in 720p and 1 800 in 2160p, a quarter
+more when the name states H.264, a quarter less for AV1 and VP9. The engine takes none of those, and keeps them for a
+person's pick, as it does the names that state no year (`PICK_CAUSES`). A film's release whose title is
+longer than the film's goes after every other one while TMDB does not say whether it is another film's, and alone it waits
+for the next search (`may_be_another`). A release is counted under the first filter that refuses it. Before
 them all, a season's or an episode's search keeps what is named so: when nothing is, every release that came back is counted under
 `not_the_season` or `not_the_episode`, and named in the log (`acquire.search.none_of_the_wanted`). Every pick
 goes through the same chain (`rank_candidates`): the search pass, the grab's own choice, a release a person names and

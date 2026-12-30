@@ -27,9 +27,6 @@ Nothing known.
 - A match made by hand in Plex on a medium just filed, before its journey's Plex check has ended, can be replaced by the
   one of the id held: Plex does not say who made a match, and an item the filing brought is put right. A match made
   once the check has ended, or confirmed on the card, stands. Code, 2026-12-29.
-- A film's request answered by a file corrected since into another film stays closed and is not searched again: the film
-  asked for is neither held nor sought. Opening it again would take a release, so it is the operator's decision, not a
-  display fix.
 - A torrent already published on a tracker when its film is corrected is not reported: what is online describes the
   former film. Only a draft says so (`corrected_since`, `app/trackers/pairs.py`).
 
@@ -68,10 +65,10 @@ Nothing is lost by it: it comes late, or shows nowhere.
 - A season with few dated episodes of an ended show is judged on those alone: Père Castor S1 has 1 dated of 15,
   T'choupi et Doudou S1 1 of 66, Mini-Loup S1 1 of 78, Père Castor S10 1 of 17. A lone S01E01 can pass for the whole
   season, and close its request. Replay, 2026-12-30.
-- The title search misses a film TMDB does not return under the words typed, when it returns a lesser one called so:
-  « les intouchables » gives a namesake and not « Intouchables », « le problème à trois corps » the Chinese show and not
-  « Le Problème à 3 corps ». A provider that lists one show twice, each entry with a text, shows it twice, which is
-  rare (2026-12-30).
+- A film a provider lists twice with another first day and another text is shown twice in the title search (« Les
+  Misérables », 1992): nothing says for sure that the two are one (2026-12-30).
+- A fake of 450 to 600 MB of a film of an hour and a half in 1080p whose name states no codec passes when it is alone:
+  real releases weigh hardly more (`undersized`, `acquire/_filters.py`, 2026-12-30).
 
 ## 6. Not defects: not built
 
