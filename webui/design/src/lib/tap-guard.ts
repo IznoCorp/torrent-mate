@@ -58,6 +58,10 @@
 // shows something is not: a card would fade under each finger that has just closed a panel. Nor is a layer that slides
 // in: its movement says it.
 //
+// WHAT IS REFUSED IS WIDER THAN WHAT IS DRAWN. The guard reads any marked element as the control of a place, a page's
+// body included, and must: a tap there is the second of a double tap all the same. Only what a person presses is
+// drawn (`pressedIn`): a whole sheet stood at half strength each time one was opened (dev, 2026-12-30).
+//
 // A REFUSED TAP LEAVES NO SIGN OF HAVING BEEN TAKEN. The browser wears a button `:active` under any finger, so a tap
 // refused while its panel was still sliding dimmed « Retirer de la liste » and asked nothing (2026-12-27). The page's
 // root says it for as long as that finger's `:active` may last (`TAP_REFUSED`), and the pressed state is not drawn
@@ -372,6 +376,20 @@ const SHOWS = new Set([
 /** The controls that show something by what they are: a link, a field, a fold, the way back, a switch of views. */
 const SHOWING = 'a, input, select, textarea, label, summary, [data-part="screen/back"], [data-part="view/switch"] *';
 
+/** What a person presses. */
+const PRESSED = 'button, a, input, select, textarea, summary, [role="button"], [role="option"]';
+
+/**
+ * The control a person presses at an element: itself or the one it is drawn in, and never something holding others.
+ *
+ * @param element The element.
+ * @returns It, or null where nothing is pressed: a page, a card, a list, a placeholder.
+ */
+export function pressedIn(element: HTMLElement): HTMLElement | null {
+  const pressed = element.closest<HTMLElement>(PRESSED);
+  return pressed === null || pressed.querySelector(PRESSED) !== null ? null : pressed;
+}
+
 /** The message laid over the page (`ui/toast.tsx`). */
 const MESSAGE = "#toast";
 
@@ -484,8 +502,9 @@ export function installTapGuard(
     const message = guard.messageRefuses();
     if (there === null && message === 0) return null;
     const offered = message === 0 ? [] : Array.from(document.querySelectorAll<HTMLElement>(`${MESSAGE} button`));
+    const pressed = there === null ? null : pressedIn(there.control.element as HTMLElement);
     return {
-      controls: there === null ? offered : [there.control.element as HTMLElement, ...offered],
+      controls: pressed !== null && doesSomething(pressed) ? [pressed, ...offered] : offered,
       milliseconds: Math.min(there?.milliseconds ?? Infinity, message || Infinity),
     };
   });

@@ -287,6 +287,7 @@ const ADDRESSED_PRODUCERS: Readonly<Record<string, string | undefined>> = {
   role: "role",
   follow: "follow",
   journey: "journey",
+  journeys: "journeys",
   acquisition: "acquisition",
   dossier: "dossier",
   ladder: "ladder",
