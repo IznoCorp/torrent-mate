@@ -272,6 +272,7 @@ class MediaSheetFacts:
         provider_refusal: Why the provider gave nothing of a medium the library holds, whose own facts are then
             all the sheet has; ``None`` when it answered.
         owed: What the filed medium still misses, and when each thing is tried again.
+        answered_by: The film a film's request brought in its place, for one the library does not hold.
     """
 
     title: str
@@ -305,6 +306,7 @@ class MediaSheetFacts:
     language_poster_url: str | None = None
     provider_refusal: RefusalCode | None = None
     owed: tuple[OwedThing, ...] = ()
+    answered_by: str | None = None
 
 
 @dataclass(frozen=True)

@@ -187,6 +187,8 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
   // came. What a tap can do for it is resume it, and that is what the panel leads with.
   if (facts.isFollowed && idOffered(facts.followKey) && follow.status === PAUSED)
     return { ...pauseAct(follow, facts.followKey, facts.isFilm), ton: "primary" };
+  // ANOTHER FILM CAME FOR IT: this search would open nothing. The panel's own « Chercher à nouveau » asks it anew.
+  if (facts.isFollowed && follow.answeredBy !== undefined) return null;
   // A FOLLOW THAT WANTS NOTHING HAS NOTHING TO SEARCH: the search the server queues for it runs idle and says so
   // to nobody. It leads to its sheet, or its journey, below.
   // NOR HAS A FILM NO RELEASE CAN EXIST OF YET.
@@ -233,7 +235,7 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
   // WHAT IS BEING LOOKED FOR, which a follow alone does not say: a series up to date or ended wants no release,
   // and the releases screen can only answer it with an empty list. A SERIES THE LIBRARY HOLDS WITH HOLES AND NOBODY
   // FOLLOWS HAS NO SEARCH RUNNING either: the screen said « rien n'est en cours d'acquisition pour ce titre ».
-  const sought = !noReleaseYet(follow)
+  const sought = !noReleaseYet(follow) && follow.answeredBy === undefined
     && ((facts.isFollowed && (!nothingSought(follow.status) || facts.incomplete)) || facts.toTake);
   const lead = primaryAction(facts);
   // THE COST LIMIT THAT REFUSED THEM, alone or beside the profile: neither setting lets a release through without the

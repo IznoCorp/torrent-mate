@@ -44,6 +44,7 @@ export function MediaDetails({
   acquisitionPanel = null,
   followUnread = false,
   requestUnread = false,
+  answeredBy,
 }: {
   title: string;
   /** True for a film, false for a series, null while the kind is in flight. */
@@ -79,6 +80,8 @@ export function MediaDetails({
   followUnread?: boolean;
   /** Whether what is being acquired could not be read: a film is not asked for again over an acquisition nobody saw. */
   requestUnread?: boolean;
+  /** The film its request brought in its place, corrected since: the act then searches this one again. */
+  answeredBy?: string;
 }) {
   const { icons } = useEngineDrawing();
   const { t } = useTranslation();
@@ -278,7 +281,7 @@ export function MediaDetails({
         ) : asked !== null ? asked : followUnread || (isFilm && requestUnread) ? (
           // ASKED FOR ALREADY, OR NOT: nobody read it, and the surface above reads it again.
           request ? <NoInfo>{t("screens.media.askWaitsForRead")}</NoInfo> : null
-        ) : followed ? (
+        ) : followed && answeredBy === undefined ? (
           <button className={actionButton({ kind: "add", tone: "done" })} data-part="media/add" disabled>
             <Icon paths={icons.check} />
             {isFilm ? t("screens.media.added") : t("screens.media.followed")}
@@ -305,7 +308,7 @@ export function MediaDetails({
             }
           >
             <Icon paths={icons.plus} />
-            {isFilm ? t("screens.media.add") : t("screens.media.followVerb")}
+            {answeredBy !== undefined ? t("screens.media.askAgain") : isFilm ? t("screens.media.add") : t("screens.media.followVerb")}
           </button>{" "}
           {profileDoor}
         </>)}

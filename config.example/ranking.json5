@@ -16,10 +16,11 @@
       // Language / audio-track preference (#18). Tokens are the UPPERCASE
       // canonical forms emitted by parse_title_quality: MULTI (several audio
       // tracks — the operator's preferred pick), the VF variants, then subbed.
+      // VOF is the right tag of a French film: a map without it reads it as VFF.
       {
         field: "language",
         weight: 2,
-        values: { MULTI: 20, VFF: 18, VFQ: 15, TRUEFRENCH: 12, FRENCH: 10, VOSTFR: 6 },
+        values: { MULTI: 20, VFF: 18, VOF: 18, VFQ: 15, TRUEFRENCH: 12, FRENCH: 10, VOSTFR: 6 },
       },
       { field: "source", weight: 2, values: { BluRay: 15, "WEB-DL": 10 } },
       {

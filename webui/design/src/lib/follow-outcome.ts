@@ -28,6 +28,12 @@ const HELD_COPY_CAUSE = "held_copy";
 /** The cause a film's search names when no release left states a year and another film bears its title. */
 const YEAR_CAUSE = "year";
 
+/** The cause a film's search names when every release left is too light for the film's length. */
+const UNDERSIZED_CAUSE = "undersized";
+
+/** The causes whose releases are kept for a person's pick, the engine taking none. */
+const PICK_CAUSES: readonly string[] = [YEAR_CAUSE, UNDERSIZED_CAUSE];
+
 /** The cause a search names for a release too few people share. */
 const SEEDERS_CAUSE = "seeders";
 
@@ -52,9 +58,6 @@ const CAUSE_SENTENCES: Readonly<Record<string, string>> = {
   not_the_season: "screens.acquisition.refused.not_the_season.none",
   not_the_episode: "screens.acquisition.refused.not_the_episode.none",
 };
-
-/** The causes of a release that holds no video file of the medium: said together, each with its count, where they share. */
-const NO_MEDIUM_CAUSES: readonly string[] = ["disc", "extras", "not_video"];
 
 /** The cause a search names for a release above the size ceiling of the configuration. */
 const OVER_SIZE_CAUSE = "over_size";
@@ -134,46 +137,29 @@ const offProfile = (refusals: SearchRefusals): number =>
   PROFILE_CAUSES.reduce((sum, cause) => sum + countOf(refusals, cause), 0);
 
 /**
- * What the cost limits say together, or beside the profile, where they share every release left and no other filter
- * refused any.
+ * What each cause refused, where several share the releases found: every demand is named with its count, so that a
+ * person knows which one to change (the operator, 2026-12-23).
  *
- * A ceiling and a freeleech-only tracker are set together to bound what a grab costs: a search they refuse whole is
- * the ordinary case, and it is said, each limit with its count. A search a limit and the profile refused between them
- * says both the same way: « aucune ne passe le profil » hid the limit, and lifting one alone takes nothing.
+ * « Aucune ne passe le profil » named none of them, and « hors profil » beside a ceiling neither.
  *
  * @param refusals What the search stored.
- * @param rest How many releases are left once those of another film are set aside.
  * @param t The translation function.
- * @returns The sentence, or null when they do not account for every release left, or a limit's figure is not served.
+ * @returns The causes, the one that refused the most first, those of another film set aside; null when a release is
+ *   left unexplained: a cause this client does not word, or a limit whose figure is not served.
  */
-function costLimitsVerdict(refusals: SearchRefusals, rest: number, t: TFunction): string | null {
-  const tooLarge = countOf(refusals, OVER_SIZE_CAUSE);
-  const counted = countOf(refusals, NOT_FREELEECH_CAUSE);
-  const profile = offProfile(refusals);
-  if (tooLarge + counted === 0 || tooLarge + counted + profile !== rest) return null;
-  const said = [
-    ...(tooLarge > 0 ? [costSentence(refusals, OVER_SIZE_CAUSE, tooLarge, t)] : []),
-    ...(counted > 0 ? [costSentence(refusals, NOT_FREELEECH_CAUSE, counted, t)] : []),
-    ...(profile > 0 ? [t("screens.acquisition.refused.offProfile", { count: profile })] : []),
-  ];
-  return said.includes(null) ? null : said.join(", ");
-}
-
-/**
- * What the releases that hold no video file of the medium are, where several kinds share every release left.
- *
- * @param refusals What the search stored.
- * @param rest How many releases are left once those of another film are set aside.
- * @param t The translation function.
- * @returns The sentence, or null when another filter refused one too.
- */
-function noMediumVerdict(refusals: SearchRefusals, rest: number, t: TFunction): string | null {
-  const kinds = NO_MEDIUM_CAUSES.map((cause) => [cause, countOf(refusals, cause)] as const).filter(([, count]) => count > 0);
-  if (kinds.length === 0 || kinds.reduce((sum, [, count]) => sum + count, 0) !== rest) return null;
-  return t("screens.acquisition.refused.noMedium.several", {
-    total: rest,
-    kinds: kinds.map(([cause, count]) => t(`screens.acquisition.refused.noMedium.${cause}`, { count })).join(", "),
+function eachCause(refusals: SearchRefusals, t: TFunction): string | null {
+  const left = refusals.causes.filter((one) => one.count > 0 && one.cause !== TITLE_CAUSE)
+    .sort((one, other) => other.count - one.count);
+  const explained = left.reduce((sum, one) => sum + one.count, 0);
+  if (explained !== refusals.rawCount - countOf(refusals, TITLE_CAUSE)) return null;
+  const parts = left.map(({ cause, count }) => {
+    if (cause in COST_SETTINGS) return costSentence(refusals, cause, count, t);
+    if (!KNOWN_CAUSES.has(cause)) return null;
+    // FRENCH ALONE is the common case, and says it plainly: any other set is the profile's.
+    const french = cause === LANGUAGE_CAUSE && refusals.acceptedAudio.join() === "VF";
+    return t(`screens.acquisition.refused.part.${french ? "french" : cause}`, { count });
   });
+  return parts.includes(null) ? null : parts.join(", ");
 }
 
 // The setting each cost limit is written in, by its key in the configuration.
@@ -231,14 +217,24 @@ export function costDoorBesideProfile(
 }
 
 /**
- * Whether a search kept releases for a person alone: none of their names states the year, and another film bears the
- * title. The release picker lists them, and the engine takes none.
+ * Whether the releases a search kept for a person are so for their size: each is too light for the film's length.
+ *
+ * @param refusals What the search stored, if it stored anything.
+ * @returns True when the picker says so of its list.
+ */
+export function keptForTheirSize(refusals: SearchRefusals | null | undefined): boolean {
+  return refusals != null && countOf(refusals, UNDERSIZED_CAUSE) > 0;
+}
+
+/**
+ * Whether a search kept releases for a person alone: none of their names states the year and another film bears the
+ * title, or each is too light for the film's length. The release picker lists them, and the engine takes none.
  *
  * @param refusals What the search stored, if it stored anything.
  * @returns True when the way out is the release picker.
  */
 export function waitsForAPick(refusals: SearchRefusals | null | undefined): boolean {
-  return refusals != null && countOf(refusals, YEAR_CAUSE) > 0;
+  return refusals != null && PICK_CAUSES.some((cause) => countOf(refusals, cause) > 0);
 }
 
 /** The door of the cost limit a search's reason names: its words and its setting, null where the reason is another. */
@@ -266,7 +262,7 @@ export function costDoor(
 
 /** Why a search that found releases took none, with the cost limit it names, if any. */
 type Reason = {
-  is: "betterSetAside" | "noneBetter" | "yearUnsaid" | "copyInPlace" | "limit" | "limitAndProfile" | "profile" | "sources" | "others";
+  is: "betterSetAside" | "noneBetter" | "yearUnsaid" | "undersized" | "copyInPlace" | "limit" | "limitAndProfile" | "profile" | "sources" | "others";
   limit?: string;
 };
 
@@ -288,6 +284,7 @@ function reasonOf(refusals: SearchRefusals): Reason {
   if (countOf(refusals, BETTER_OFF_PROFILE_CAUSE) > 0) return { is: "betterSetAside" };
   if (countOf(refusals, NOT_BETTER_CAUSE) > 0) return { is: "noneBetter" };
   if (countOf(refusals, YEAR_CAUSE) > 0) return { is: "yearUnsaid" };
+  if (countOf(refusals, UNDERSIZED_CAUSE) > 0) return { is: "undersized" };
   const beside = besideHeldCopy(refusals);
   if (beside !== refusals && beside.rawCount <= countOf(beside, TITLE_CAUSE)) return { is: "copyInPlace" };
   const alone = costCause(beside);
@@ -305,6 +302,7 @@ const REASON_WORDS: Readonly<Record<Exclude<Reason["is"], "limit" | "limitAndPro
   betterSetAside: "surfaces.ladder.allFiltered",
   noneBetter: "surfaces.ladder.nothingBetter",
   yearUnsaid: "surfaces.ladder.yearUnsaid",
+  undersized: "surfaces.ladder.undersized",
   copyInPlace: "surfaces.ladder.nothingBetter",
   profile: "surfaces.ladder.allFiltered",
   sources: "surfaces.ladder.tooFewSources",
@@ -466,10 +464,9 @@ function rowCode(season: number, episode: number | undefined): string {
  * its audio says how many and which set the profile accepted (French alone, French or French subtitles, any other
  * set); every release refused by one other filter (the resolution floor, the 3D exclusion, the seeders minimum, the
  * tracker's category or identifier) says that one; a cost limit of the configuration (the size ceiling, a
- * freeleech-only tracker) says how many it refused, with the ceiling or the trackers, and the two together where
- * they share the releases. Where some are of another film and the rest are all refused by one cause, the rest are
- * counted: five found, three of another film, two without French says « 2 trouvées, aucune en français ». Any other
- * mix says nothing here: the card keeps today's sentence.
+ * freeleech-only tracker) says how many it refused, with the ceiling or the trackers. Where some are of another film
+ * and the rest are all refused by one cause, the rest are counted: five found, three of another film, two without
+ * French says « 2 trouvées, aucune en français ». Any other mix names every cause with its count (`eachCause`).
  *
  * WHICH REASON SPEAKS IS `reasonOf`'s, the short word's too: a replacement's search that found nothing better says so
  * with its own count (row 1012), and the copy in place is said with what refused the releases beside it.
@@ -490,6 +487,8 @@ export function refusalVerdict(refusals: SearchRefusals, t: TFunction): string |
       return t("screens.acquisition.refused.not_better.none", { count: countOf(refusals, NOT_BETTER_CAUSE) + inPlace });
     case "yearUnsaid":
       return t("screens.acquisition.refused.year.notStated", { count: countOf(refusals, YEAR_CAUSE) });
+    case "undersized":
+      return t("screens.acquisition.refused.undersized.kept", { count: countOf(refusals, UNDERSIZED_CAUSE) });
     default:
       if (inPlace > 0) return heldCopyVerdict(refusals, inPlace, t);
   }
@@ -499,7 +498,10 @@ export function refusalVerdict(refusals: SearchRefusals, t: TFunction): string |
   }
   const count = refusals.rawCount - ofAnotherFilm;
   const cause = soleCause(refusals);
-  if (cause === null) return noMediumVerdict(refusals, count, t) ?? costLimitsVerdict(refusals, count, t);
+  if (cause === null) {
+    const kinds = eachCause(refusals, t);
+    return kinds === null ? null : t("screens.acquisition.refused.several", { total: count, kinds });
+  }
   const worded = CAUSE_SENTENCES[cause];
   if (worded !== undefined) return t(worded, { count });
   if (cause !== LANGUAGE_CAUSE) return costSentence(refusals, cause, count, t);
@@ -524,7 +526,7 @@ function heldCopyVerdict(refusals: SearchRefusals, inPlace: number, t: TFunction
   const beside = besideHeldCopy(refusals);
   const others = beside.rawCount - countOf(beside, TITLE_CAUSE);
   if (others <= 0) return t("screens.acquisition.refused.held_copy.only", { count: inPlace });
-  const cause = refusalVerdict(beside, t);
+  const cause = soleCause(beside) === null ? eachCause(beside, t) : refusalVerdict(beside, t);
   return cause === null
     ? t("screens.acquisition.refused.held_copy.besideSeveral", { count: others })
     : t("screens.acquisition.refused.held_copy.beside", { cause });
@@ -549,7 +551,7 @@ export function refusalSentence(
   const served = follow.searchRefusals;
   if (served === undefined) return null;
   const refusals = follow.searchInconclusive === true
-    ? { ...served, causes: served.causes.filter((one) => one.cause !== YEAR_CAUSE) } : served;
+    ? { ...served, causes: served.causes.filter((one) => !PICK_CAUSES.includes(one.cause)) } : served;
   // THE DOUBT ON THE YEAR WAS ALL IT HELD: what that search met is not known.
   if (served.causes.length > 0 && refusals.causes.length === 0) return null;
   const verdict = refusalVerdict(refusals, t);
@@ -649,6 +651,7 @@ export function unconcludedSentence(
  * @param refusals What the search stored, if it stored anything.
  * @param t The translation function.
  * @returns The profile's sentence where the profile refused one, or where no cause is known; the short word's otherwise.
+ *   Heard only for a cause this client does not know, or a limit whose figure is not served.
  */
 function severalCausesSentence(refusals: SearchRefusals | null | undefined, t: TFunction): string {
   return refusals == null || reasonOf(refusals).is !== "others" ? t("screens.acquisition.noConformRelease")

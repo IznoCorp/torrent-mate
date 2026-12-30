@@ -410,6 +410,17 @@ class Follow:
         )
         return replace(joined, requesters=followers, scope=Scope.FOLLOW)
 
+    def asked_again(self, now: int) -> Follow:
+        """Ask the medium anew: each of its asks dates from now, so what was filed before answers none of them.
+
+        Args:
+            now: Epoch seconds.
+
+        Returns:
+            The follow, its requesters asking since *now*.
+        """
+        return replace(self, requesters=tuple(replace(one, since=now) for one in self.requesters))
+
     def requested_by(self, account: AccountId, now: int, *, owner: AccountId) -> Follow:
         """An account asks a one-off request of the medium (§ 2.7): it joins the standing subject.
 

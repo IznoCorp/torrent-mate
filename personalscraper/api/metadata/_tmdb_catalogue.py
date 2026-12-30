@@ -82,10 +82,12 @@ class FilmFacts:
     Attributes:
         external_ids: ``"tvdb"`` / ``"imdb"`` → the id as text, for those TMDB knows.
         release_date: Its release date, ISO ``YYYY-MM-DD``; ``None`` when TMDB gives none.
+        runtime_minutes: Its length; ``None`` when TMDB gives none.
     """
 
     external_ids: dict[str, str] = field(default_factory=dict)
     release_date: str | None = None
+    runtime_minutes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -328,7 +330,7 @@ class TmdbCatalogueReads:
         return CatalogueTitles(titles, len(titles))
 
     def film_facts(self, movie_id: int) -> FilmFacts:
-        """Read a film's ids at the other providers and its release date, in one call.
+        """Read a film's ids at the other providers, its release date and its length, in one call.
 
         Args:
             movie_id: The film's TMDB id.
@@ -344,6 +346,7 @@ class TmdbCatalogueReads:
         return FilmFacts(
             external_ids=parse_external_ids(appended) if isinstance(appended, dict) else {},
             release_date=_text(raw.get("release_date")) or None,
+            runtime_minutes=runtime if isinstance(runtime := raw.get("runtime"), int) and runtime > 0 else None,
         )
 
     def show_facts(self, tv_id: int) -> ShowFacts:
