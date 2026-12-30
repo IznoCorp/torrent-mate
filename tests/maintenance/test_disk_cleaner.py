@@ -478,11 +478,11 @@ class TestCleanOrphans:
         assert result.deleted_count == 0
 
     def test_a_folder_holding_only_a_sample_is_an_orphan(self, tmp_path: Path) -> None:
-        """A video whose whole stem is a marker (« sample.mkv ») is no main video: the folder is an orphan."""
+        """A sample named after its folder is no film: the folder is an orphan."""
         disk_path = tmp_path / "medias"
         movie = disk_path / "films" / "Sample Only (2024)"
         movie.mkdir(parents=True)
-        (movie / "sample.mkv").write_bytes(b"\x00" * 1024)
+        (movie / "Sample Only-sample.mkv").write_bytes(b"\x00" * 1024)
         (movie / "movie.nfo").write_text("<movie/>")
 
         config = _make_v15_config(disk_path, "disk1", "films", "movies", tmp_path)

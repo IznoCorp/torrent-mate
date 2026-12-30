@@ -137,7 +137,8 @@ def test_trailers_purge_state_locked_on_include_state(
     """--include-state with locked store → exit 1, friendly message."""
     from personalscraper.trailers.state import TrailerStateLocked
 
-    trailer_file = tmp_path / "orphan.mp4"
+    trailer_file = tmp_path / "Gone (1990)" / "Gone (1990)-trailer.mp4"
+    trailer_file.parent.mkdir()
     trailer_file.write_bytes(b"fake content")
 
     mock_store = MagicMock()
@@ -184,7 +185,8 @@ def test_trailers_purge_idempotent(
     tmp_path: Path,
 ) -> None:
     """Second purge run finds no more orphans (already cleaned) → no-op."""
-    trailer_file = tmp_path / "orphan.mp4"
+    trailer_file = tmp_path / "Gone (1990)" / "Gone (1990)-trailer.mp4"
+    trailer_file.parent.mkdir()
 
     # First call: orphan present.
     trailer_file.write_bytes(b"fake content")
@@ -223,7 +225,8 @@ def test_trailers_purge_dry_run_does_not_delete(
     tmp_path: Path,
 ) -> None:
     """--dry-run shows orphans without deleting files."""
-    trailer_file = tmp_path / "orphan-dry.mp4"
+    trailer_file = tmp_path / "Gone (1990)" / "Gone (1990)-trailer.mp4"
+    trailer_file.parent.mkdir()
     trailer_file.write_bytes(b"fake trailer content")
 
     mock_store = MagicMock()
@@ -249,7 +252,8 @@ def test_trailers_purge_dry_run_include_state(
     tmp_path: Path,
 ) -> None:
     """--dry-run --include-state shows state purge without executing."""
-    trailer_file = tmp_path / "orphan-state.mp4"
+    trailer_file = tmp_path / "Gone (1990)" / "Gone (1990)-trailer.mp4"
+    trailer_file.parent.mkdir()
     trailer_file.write_bytes(b"fake content")
 
     mock_store = MagicMock()
@@ -278,7 +282,8 @@ def test_trailers_purge_no_traceback(
     tmp_path: Path,
 ) -> None:
     """Output is Rich-formatted, never a raw Python traceback."""
-    trailer_file = tmp_path / "orphan-output.mp4"
+    trailer_file = tmp_path / "Gone (1990)" / "Gone (1990)-trailer.mp4"
+    trailer_file.parent.mkdir()
     trailer_file.write_bytes(b"fake content")
 
     mock_store = MagicMock()
@@ -302,7 +307,8 @@ def test_trailers_purge_include_state_success(
     tmp_path: Path,
 ) -> None:
     """--include-state successfully purges orphan state entries."""
-    trailer_file = tmp_path / "orphan-state-ok.mp4"
+    trailer_file = tmp_path / "Gone (1990)" / "Gone (1990)-trailer.mp4"
+    trailer_file.parent.mkdir()
     trailer_file.write_bytes(b"fake content")
 
     mock_store = MagicMock()

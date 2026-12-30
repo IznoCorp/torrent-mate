@@ -202,11 +202,20 @@ failed, or a bad argument), 4 (an ffprobe error).
 ### trailers purge
 
 Removes the orphan trailers, those whose media's video is gone, on the disks and in the staging's movie and show folders.
-**A doubt deletes no video**: only what is certainly a trailer goes, one in a `Trailers/` folder or one named after its
-medium's folder, punctuation and accents aside: `{folder} - trailer #1 -trailer`, or `{title}-trailer` and
-`{folder}-trailer` under 100 MB. Any other video named `…-trailer` may be the film itself: it stays with the rest of its folder and is
-listed, « left: may be the film », on a trial as on a real purge. `may_be_the_medium` (`core/media_types.py`) says it for
-every act that deletes on a name: the removal of the library's leftover folders, that of the lesser copies. Options: `--dry-run`, `--disk`, `--since`,
+**A doubt deletes no video.** The folder is asked, never a name alone (`core/clips.py`, `judge_videos`), by every act that
+deletes or moves away a video named as a trailer, a sample or an extra: the purge, the removal of the library's leftover
+folders and of the lesser copies, the staging's samples and emptied release folders, the sort, a correction. Such a video
+is a clip:
+
+- in a `Trailers/` folder, or in a `Sample/` one under 100 MB;
+- beside its film: a trailer named after the film or the folder at any size, any other up to 500 MB; a sample or an extra
+  under 100 MB;
+- with no film left, only when it is named after the folder and under 100 MB (`{title}-trailer`, punctuation and accents
+  aside), or `{folder} - trailer #1 -trailer` at any size.
+
+An episode number makes an episode, unless another video holds that episode. Any other may be the film: it stays with the
+rest of its folder and the purge lists it, « left: may be the film », on a trial as on a real run. A folder that cannot be
+read is said too, and nothing of it goes. Options: `--dry-run`, `--disk`, `--since`,
 `--include-state`, `--level`, `--season`. Exit codes: 0 (ok), 1 (error), 2 (a bad `--since`, `--level` or `--season`).
 
 ### personalscraper run flags
