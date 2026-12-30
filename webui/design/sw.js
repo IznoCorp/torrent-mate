@@ -291,18 +291,23 @@ const fillParams = (text, params) =>
   String(text).replace(/\{\{(\w+)\}\}/g, (whole, name) =>
     Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : whole);
 
-// A SCHEDULED JOB IS NAMED IN WORDS: `system.run_failed.job` carries the job's id
-// (`search`, `health-check`), never a word, and the catalogue's `jobs` names it in
-// the recipient's language. An id the catalogue does not know stays as it came.
-const nameJob = (params, language) => {
-  if (typeof params.job !== "string") return params;
+// AN ID IS NAMED IN WORDS: a job, a step, a tracker and a service travel as the ids
+// the engine knows them by (`search`, `dispatch`, `c411`, `supervisor`), several
+// services joined by a comma. `names` holds what the screens call each, in the
+// recipient's language. An id it does not know stays as it came.
+const nameIds = (params, language) => {
   const texts = Object.prototype.hasOwnProperty.call(PUSH_TEXTS, language)
     ? PUSH_TEXTS[language]
     : PUSH_TEXTS[PUSH_DEFAULT_LANGUAGE];
-  const names = texts && typeof texts.jobs === "object" && texts.jobs ? texts.jobs : {};
-  return Object.prototype.hasOwnProperty.call(names, params.job) && typeof names[params.job] === "string"
-    ? { ...params, job: names[params.job] }
-    : params;
+  const named = { ...params };
+  for (const [param, names] of Object.entries(texts.names || {})) {
+    if (typeof params[param] !== "string") continue;
+    named[param] = params[param]
+      .split(", ")
+      .map((id) => (Object.prototype.hasOwnProperty.call(names, id) && typeof names[id] === "string" ? names[id] : id))
+      .join(", ");
+  }
+  return named;
 };
 
 // A same-origin PATH only; anything else (an absolute URL, `//host`, a
@@ -329,7 +334,7 @@ const composePush = (payload) => {
     params = {};
   }
   const words = pushWords(data.code, data.language);
-  params = nameJob(params, data.language);
+  params = nameIds(params, data.language);
   const options = {
     body: fillParams(words.body, params),
     icon: "/pwa-192.png",

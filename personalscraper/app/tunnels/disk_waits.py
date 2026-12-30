@@ -211,4 +211,4 @@ def _lack_of_room(config: Config, root: Path, staged: Path) -> BlockDetails | No
     needed_gb = max(float(config.thresholds.min_free_space_disk_gb), size_gb * 1.5)
     if free_gb >= needed_gb:
         return None
-    return {"size_gb": size_gb, "size_bytes": round(size_gb * _GIB), "needed_gb": needed_gb}
+    return {"size_gb": size_gb, "needed_gb": needed_gb}

@@ -65,7 +65,10 @@ export function CorrectionFiles({ identity }: { identity: FolderIdentity }): Rea
         {t("screens.resolution.former.several", { count: identity.folders.length })}
       </p> : null}
       {canCorrect(identity) ? <>
-        <h3 className={sectionHeading()} data-part="heading">{t("screens.resolution.former.heading", { count })}</h3>
+        {/* NO HEADING OVER NOTHING: « 0 fichier sera mis de côté » stood in bold over the sentence that says it. */}
+        {count === 0 ? null : (
+          <h3 className={sectionHeading()} data-part="heading">{t("screens.resolution.former.heading", { count })}</h3>
+        )}
         <p className={qualityHint()}>{t(`screens.resolution.former.${count === 0 ? "none" : "note"}`)}</p>
       </> : null}
       {identity.folders.map((folder) => (

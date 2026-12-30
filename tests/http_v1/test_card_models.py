@@ -147,6 +147,23 @@ def test_a_blocked_rung_names_its_details_under_the_contract_s_names() -> None:
     ]
 
 
+def test_a_disk_with_no_room_says_how_much_the_medium_needs() -> None:
+    """« n'a la place de le recevoir () »: the filing writes gibibytes, the card served bytes alone."""
+    stage = Stage(
+        LadderRung.SHELVED,
+        StageState.BLOCKED,
+        at=5,
+        reason=BlockReason.LIBRARY_FULL,
+        resumes=Resumes.AUTO,
+        blocked_since=4,
+        details={"category": "tv_shows", "size_gb": 4.5, "needed_gb": 104.5},
+    )
+
+    [rung] = QueueCardModel.from_card(_card(ladder=(stage,))).model_dump(by_alias=True, exclude_unset=True)["ladder"]
+
+    assert rung["size"] == 4.5 * 1024**3
+
+
 def test_the_rung_of_the_choice_names_the_trackers_that_did_not_answer() -> None:
     """``unansweredTrackers`` is on the rung that holds names, and on no other."""
     ladder = (

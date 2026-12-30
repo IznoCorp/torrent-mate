@@ -68,7 +68,7 @@ describe("the worker's push listener", () => {
       code: "tracker.ratio_low", params: JSON.stringify({ tracker: "c411", ratio: 1.12, threshold: 1.2 }),
       link: "/trackers/c411", tag: "ratio-c411",
     } });
-    expect(worker.shown).toEqual([{ title: "Low ratio on c411", options: expect.objectContaining({
+    expect(worker.shown).toEqual([{ title: "Low ratio on C411", options: expect.objectContaining({
       body: "1.12 under 1.2 ({{missing}})", tag: "ratio-c411", data: { link: "/trackers/c411" },
     }) }]);
   });
@@ -91,19 +91,49 @@ describe("the worker's push listener", () => {
     const words = (french as unknown as { push: { tracker: { ratio_low: { title: string } } } }).push.tracker.ratio_low;
     await worker.push({ data: { code: "tracker.ratio_low", params: JSON.stringify({ tracker: "c411" }), language: "fr" } });
     await worker.push({ data: { code: "tracker.ratio_low", params: JSON.stringify({ tracker: "c411" }), language: "en" } });
-    expect(worker.shown.map((one) => one.title)).toEqual([words.title.replace("{{tracker}}", "c411"), "Low ratio on c411"]);
+    expect(worker.shown.map((one) => one.title)).toEqual([words.title.replace("{{tracker}}", "C411"), "Low ratio on C411"]);
   });
 
   // A scheduled job that failed pushed nothing (preprod reading of 2026-12-25); its push carries the job's id, and
   // the device names it from the catalogue.
   it("names a failed scheduled job in the recipient's words, and leaves an id it does not know as it came", async () => {
     const worker = bootWorker();
-    const words = (french as unknown as { push: { jobs: Record<string, string> } }).push.jobs;
+    const words = french.screens.system.job;
     await worker.push({ data: { code: "system.run_failed.job", params: JSON.stringify({ job: "search" }), language: "fr" } });
     await worker.push({ data: { code: "system.run_failed.job", params: JSON.stringify({ job: "new-job" }), language: "fr" } });
     expect(worker.shown[0]!.options.body).toContain(words.search);
     expect(worker.shown[0]!.options.body).not.toContain("« search »"); // french-ok: the rendered quotes
     expect(worker.shown[1]!.options.body).toContain("new-job");
+  });
+
+  // « c411 désactivé », « L'étape dispatch a échoué », « Superviseur » where Système says « Moteur » (rehearsal, 2026-12-30).
+  it("names a tracker, a step and a service as the screens name them, in the recipient's language", async () => {
+    const worker = bootWorker(pushCatalogues({ fr: french, en: catalogue }));
+    const body = async (code: string, params: object, language = "fr") => {
+      await worker.push({ data: { code, params: JSON.stringify(params), language } });
+      const note = worker.shown.at(-1)!;
+      return `${note.title} | ${note.options.body as string}`;
+    };
+    expect(await body("tracker.disabled", { tracker: "c411" })).toContain(`${french.settings.subjects.c411} désactivé |`); // french-ok: the rendered words
+    expect(await body("system.run_failed", { step: "dispatch" })).toContain(french.screens.run.step.dispatch);
+    expect(await body("system.run_failed", { step: "dispatch" }, "en")).toContain(catalogue.screens.run.step.dispatch);
+    expect(await body("system.service_down", { service: "supervisor, tmdb, omdb" }))
+      .toContain(`${french.screens.system.service.supervisor}, TMDB, OMDb `);
+    expect(await body("system.service_down", { service: "Disk 2" })).toContain("Disk 2 ");
+    expect(await body("system.supervisor_down", {})).toContain(french.screens.system.service.supervisor);
+  });
+
+  it("says which episodes came, and names the follows that ended", async () => {
+    const worker = bootWorker(pushCatalogues({ fr: french, en: catalogue }));
+    const said = async (code: string, params: object) => {
+      await worker.push({ data: { code: `acquisition.arrived.${code}`, params: JSON.stringify(params), language: "fr" } });
+      return (worker.shown.at(-1)!.options.body as string).replaceAll("\u00a0", " ");
+    };
+    const title = "The Forgotten Lighthouse";
+    expect(await said("episode", { title, episode: "S02E03" })).toBe(`${title} — S02E03 est disponible.`); // french-ok: rendered
+    expect(await said("episodes", { title, first: "S02E03", last: "E06" })).toBe(`${title} — S02E03 à E06 sont disponibles.`); // french-ok: rendered
+    expect(await said("episode_count", { title, count: 9 })).toBe(`${title} — 9 épisodes sont disponibles.`); // french-ok: rendered
+    expect(await said("follows_ended_more", { titles: "Alpha, Beta, Gamma", others: 6 })).toMatch(/: Alpha, Beta, Gamma et 6 autres\.$/); // french-ok: rendered
   });
 
   it.each([
@@ -113,7 +143,7 @@ describe("the worker's push listener", () => {
   ])("words a push in English for %s (OPEN-2 B)", async (_label, language) => {
     const worker = bootWorker();
     await worker.push({ data: { code: "tracker.ratio_low", params: JSON.stringify({ tracker: "c411" }), language } });
-    expect(worker.shown[0]!.title).toBe("Low ratio on c411");
+    expect(worker.shown[0]!.title).toBe("Low ratio on C411");
   });
 
   it.each([
@@ -146,7 +176,7 @@ describe("the worker's push listener", () => {
       params: JSON.stringify({ title: "Ted Lasso S04E08", tracker: "c411" }),
     } });
     expect(worker.shown[0]!.title).toBe(line.title);
-    expect(worker.shown[0]!.options.body).toBe(line.body.replace("{{title}}", "Ted Lasso S04E08").replace("{{tracker}}", "c411"));
+    expect(worker.shown[0]!.options.body).toBe(line.body.replace("{{title}}", "Ted Lasso S04E08").replace("{{tracker}}", "C411"));
   });
 
   it.each([

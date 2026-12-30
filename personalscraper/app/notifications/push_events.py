@@ -18,11 +18,13 @@
   the free space could not be read), the disk's crossing remembered once a device took a push that read it;
 - ``CircuitBreakerOpened`` → ``system.service_down``, once per breaker until ``CircuitBreakerClosed``, and at
   most once every six hours across the processes that share a :class:`~.push_memory.PushMemory`;
-- ``ItemDispatched`` of a filing that added media to the library → ``acquisition.arrived``, once for each medium
-  per run (the event's correlation id: a pipeline run, a standalone step, a tunnel's rung) across the processes
-  that share a :class:`~.push_memory.PushMemory`;
+- ``ItemDispatched`` of a filing that added media to the library → ``acquisition.arrived``, or a variant naming the
+  episodes it brought (``.episode``, ``.episodes`` for a run of them, ``.episode_count`` for any others), once for
+  each medium and its episodes per run (the event's correlation id: a pipeline run, a standalone step, a tunnel's
+  rung) across the processes that share a :class:`~.push_memory.PushMemory`;
 - the follows a detection ended have no event of their own: the worker hands them to
-  :meth:`PushRelay.push_follows_ended`, as ``acquisition.arrived.follows_ended``, one push an account and a run;
+  :meth:`PushRelay.push_follows_ended`, as ``acquisition.arrived.follows_ended``, or ``.follows_ended_more`` past
+  the few it names, one push an account and a run;
 - ``ServiceStateChanged`` to ``offline`` → ``system.supervisor_down`` for the supervisor, else
   ``system.service_down`` (``.key_refused`` for a dependency that refuses the key it is given), once until the
   component answers again. A component and the breaker of its name are
@@ -51,11 +53,12 @@ their own that holds what they said (an obligation, an arrival, a tracker).
 
 from __future__ import annotations
 
+import re
 import time
-from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
+from itertools import pairwise
 from typing import TYPE_CHECKING, Final, Protocol
 from urllib.parse import quote
 from weakref import WeakKeyDictionary, ref
@@ -74,7 +77,7 @@ from personalscraper.app.accounts.notice_repository import NOTICE_CAP_PER_ACCOUN
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.library.identity import ref_key
 from personalscraper.app.notifications.push_memory import HEALTH_FINDING, UNTIL_REARMED_S, component_entry
-from personalscraper.app.notifications.titles import path_title
+from personalscraper.app.notifications.titles import filed_title
 from personalscraper.app.notifications.types import NOTIFICATION_RIGHTS, NotificationType
 from personalscraper.app.system.events import ServiceState, ServiceStateChanged
 from personalscraper.core.circuit import CircuitBreakerClosed, CircuitBreakerOpened
@@ -126,7 +129,13 @@ _SERVICE_DOWN: Final = "system.service_down"
 _KEY_REFUSED: Final = "system.service_down.key_refused"
 _SUPERVISOR_DOWN: Final = "system.supervisor_down"
 _ARRIVED: Final = "acquisition.arrived"
+_ARRIVED_EPISODE: Final = "acquisition.arrived.episode"
+_ARRIVED_EPISODES: Final = "acquisition.arrived.episodes"
+_ARRIVED_COUNT: Final = "acquisition.arrived.episode_count"
 _FOLLOWS_ENDED: Final = "acquisition.arrived.follows_ended"
+#: What a breaker's name adds to its service's id: ``c411-download``, ``tvdb-bootstrap``, ``trailers_youtube``.
+_BREAKER_VARIANT: Final = re.compile(r"^trailers_|-(?:download|precheck|bootstrap)$")
+_FOLLOWS_ENDED_MORE: Final = "acquisition.arrived.follows_ended_more"
 _TO_HANDLE: Final = "acquisition.to_handle"
 _TO_HANDLE_SEVERAL: Final = "acquisition.to_handle.several"
 _TO_HANDLE_REFUSED: Final = "acquisition.to_handle.refused_"
@@ -177,6 +186,10 @@ _KIND_OF_FAMILY: Final = {"dispatch.movie": "movie", "dispatch.tv": "show"}
 
 #: Where an arrival lands when its event names no sheet: the library.
 _LIBRARY_LINK: Final = "/media"
+
+#: How many of the follows a detection ended its push names: one glance at a lock screen. One more is named too, never
+#: « and 1 other ».
+_NAMED_FOLLOWS: Final = 3
 
 #: How long an arrival stays remembered. The entry is keyed by its run, which bounds the repeats; the lifetime
 #: only lets the file forget runs long over (a run, a step, a tunnel's rung ends well within it).
@@ -342,16 +355,53 @@ def _no_title(info_hash: str, dispatched_path: str | None) -> None:
     return None
 
 
-def _counted(count: int) -> Mapping[str, str | float | None]:
-    """The parameters of a push that says how many.
+def _as_kept(media_ref: MediaRef | None, kind: str | None, fallback: str) -> str:
+    """Keep the title the caller holds, for a relay given no library.
 
     Args:
-        count: How many.
+        media_ref: Unused.
+        kind: Unused.
+        fallback: The title.
 
     Returns:
-        Them.
+        It.
     """
-    return {"count": count}
+    return fallback
+
+
+def _episodes_said(episodes: Sequence[tuple[int, int]]) -> tuple[str, dict[str, str | float | None], str]:
+    """Say the episodes one filing brought: the one, the first and the last of a run, else how many.
+
+    Args:
+        episodes: Them, each ``(season, episode)``, in order.
+
+    Returns:
+        The push code, its parameters beside the title, and what tells this arrival from another of the medium.
+    """
+    if not episodes:
+        return _ARRIVED, {}, ""
+    first = f"S{episodes[0][0]:02d}E{episodes[0][1]:02d}"
+    if len(episodes) == 1:
+        return _ARRIVED_EPISODE, {"episode": first}, f":{first}"
+    last = f"E{episodes[-1][1]:02d}"
+    if all(after == (season, episode + 1) for (season, episode), after in pairwise(episodes)):
+        return _ARRIVED_EPISODES, {"first": first, "last": last}, f":{first}-{last}"
+    return _ARRIVED_COUNT, {"count": len(episodes)}, f":{first}+{len(episodes)}"
+
+
+def _follows_said(titles: Sequence[str]) -> tuple[str, dict[str, str | float | None]]:
+    """Say the follows a detection ended: each by its title, or the first few and how many others.
+
+    Args:
+        titles: Their titles, at least one.
+
+    Returns:
+        The push code and its parameters; ``count`` is kept for a device whose worker words the code by it.
+    """
+    if len(titles) <= _NAMED_FOLLOWS + 1:
+        return _FOLLOWS_ENDED, {"titles": ", ".join(titles), "count": len(titles)}
+    named = ", ".join(titles[:_NAMED_FOLLOWS])
+    return _FOLLOWS_ENDED_MORE, {"titles": named, "others": len(titles) - _NAMED_FOLLOWS}
 
 
 def _nobody(media_ref: MediaRef | None, kind: str | None) -> Collection[str]:
@@ -382,6 +432,7 @@ class PushRelay:
         disk_name_of: Callable[[str], str | None] = _no_disk_name,
         notices: PushNotices | None = None,
         asked_by: Callable[[MediaRef | None, str | None], Collection[str]] = _nobody,
+        shown_title: Callable[[MediaRef | None, str | None, str], str] = _as_kept,
     ) -> None:
         """Build the relay; nothing is read until the first event.
 
@@ -399,7 +450,10 @@ class PushRelay:
                 it; it never raises.
             notices: Where a ``system.*`` push is kept readable; ``None`` keeps none.
             asked_by: The accounts that asked for a medium, by its ids and its kind; it never raises.
+            shown_title: The title every screen says of a medium, by its ids, its kind and the title the caller
+                holds, said when the library holds none; it never raises.
         """
+        self._shown_title = shown_title
         self._asked_by = asked_by
         self._notices = notices
         self._accounts = accounts
@@ -564,13 +618,16 @@ class PushRelay:
         self._relay_cross_seed(event.reason, event.source_hash, event.tracker, event.origin_tracker, settled=settled)
 
     def on_item_dispatched(self, event: ItemDispatched) -> None:
-        """Push ``acquisition.arrived`` for a filing that put media in the library, once per medium and run.
+        """Push ``acquisition.arrived`` for a filing that put media in the library, once per filing's media and run.
+
+        A SHOW'S PUSH NAMES WHAT CAME: « Bad Monkey est disponible » rang each week, and several times the same night,
+        without saying which episode. The episodes are the event's, those the filing put there.
 
         A film replacing its own filed copy, or a show merged with no episode it did not hold, adds nothing:
         « est disponible » was already true. A run (the event's correlation id: ``Pipeline.run`` binds its run,
-        ``per_step_boundary`` a fresh one per standalone step and per tunnel rung) files a show's season once,
-        but may file the show twice (two packs staged): the second filing is held back, here and in every
-        process sharing the memory. A later run's new episodes are a new arrival.
+        ``per_step_boundary`` a fresh one per standalone step and per tunnel rung) says the same episodes once,
+        here and in every process sharing the memory. Other episodes, in this run or a later one, are a new
+        arrival, with a tag of its own: it does not take the place of the former on the screen.
 
         IT GOES WHERE THE CARD GOES (§17): to the accounts that asked for the medium, and to those that read
         every acquisition. A follower of other titles was told what its neighbour had asked for.
@@ -590,7 +647,8 @@ class PushRelay:
             medium = f"item:{event.item}"
             link = _LIBRARY_LINK
         memory = self._memory
-        key = f"arrived:{medium}:{event.correlation_id or event.event_id}"
+        code, brought, which = _episodes_said(event.episodes)
+        key = f"arrived:{medium}{which}:{event.correlation_id or event.event_id}"
         if key in self._arrived or (memory is not None and memory.recall(key) is not None):
             log.info("push_relay.arrival_held", item=event.item, action=event.action, reason="already_pushed")
             return
@@ -607,13 +665,13 @@ class PushRelay:
             elif memory is not None:
                 memory.remember(key, True, _ARRIVAL_KEPT_S)
 
-        title = path_title(str(event.target_path) if event.target_path is not None else event.item) or event.item
+        folder = str(event.target_path) if event.target_path is not None else event.item
         self._relay(
             _ARRIVED,
-            _ARRIVED,
-            lambda: {"title": title},
+            code,
+            lambda: {"title": self._shown_title(event.media_ref, kind, filed_title(folder, event.item)), **brought},
             link,
-            object_key=medium,
+            object_key=f"{medium}{which}",
             settled=settled,
             only=lambda: {
                 *self._asked_by(event.media_ref, kind),
@@ -682,10 +740,10 @@ class PushRelay:
         self._relay(_RUN_FAILED, _JOB_FAILED, lambda: {"job": job}, _SYSTEM_LINK, object_key=job, settled=settled)
 
     def push_follows_ended(self, run_uid: str, follows: Sequence[DetectAction]) -> None:
-        """Push ``acquisition.arrived.follows_ended``: the follows a detection ended, one notice an account.
+        """Push ``acquisition.arrived.follows_ended``: the follows a detection ended, by name, one notice an account.
 
-        ONE FOR ALL OF THEM: a first detection ends nine at once. Each account is told of its own (§17): those it
-        asked for, or every one when it reads every acquisition. The tap opens the run that names them.
+        ONE FOR ALL OF THEM: a first detection ends nine at once, whose first few are named. Each account is told of
+        its own (§17): those it asked for, or every one when it reads every acquisition. The tap opens the run.
 
         Args:
             run_uid: The detection's run.
@@ -693,14 +751,17 @@ class PushRelay:
         """
         readers = {account.id for account in self._accounts.holding(Right.SYSTEM_VIEW)}
         all_of_them = {account.id for account in self._accounts.holding(Right.ACQUISITION_SEE_OTHERS)}
-        told = Counter(
-            account_id for one in follows for account_id in {*all_of_them, *self._asked_by(one.media_ref, one.kind)}
-        )
-        for account_id, count in sorted(told.items()):
+        told: dict[str, list[str]] = {}
+        for one in follows:
+            title = self._shown_title(one.media_ref, one.kind, one.title)
+            for account_id in {*all_of_them, *self._asked_by(one.media_ref, one.kind)}:
+                told.setdefault(account_id, []).append(title)
+        for account_id, titles in sorted(told.items()):
+            code, params = _follows_said(titles)
             self._relay(
                 _ARRIVED,
-                _FOLLOWS_ENDED,
-                partial(_counted, count),
+                code,
+                partial(dict, params),
                 f"/run/{quote(run_uid, safe='')}" if account_id in readers else _FOLLOWS_LINK,
                 object_key=run_uid,
                 only=partial(frozenset, (account_id,)),
@@ -809,7 +870,8 @@ class PushRelay:
             """
             if breaker.startswith(_DISK_BREAKER):
                 return {"service": self._disk_name_of(breaker.removeprefix(_DISK_BREAKER))}
-            return {"service": breaker}
+            # A provider's downloads and its sign-in have a breaker of their own: the service is the provider.
+            return {"service": _BREAKER_VARIANT.sub("", breaker)}
 
         self._relay(_SERVICE_DOWN, _SERVICE_DOWN, params, _SYSTEM_LINK, object_key=breaker, settled=settled)
 

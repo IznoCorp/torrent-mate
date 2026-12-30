@@ -41,8 +41,10 @@ supervisor that adopts a silent worker can settle it from that row.
 
 from __future__ import annotations
 
+import json
 import os
 import signal
+import sqlite3
 import sys
 import threading
 import time
@@ -103,6 +105,7 @@ from personalscraper.conf.isolation import EnvironmentIsolationError, assert_pro
 from personalscraper.conf.loader import load_config
 from personalscraper.conf.models.schedules import JobId
 from personalscraper.config import get_settings
+from personalscraper.core.identity import ItemId
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.lock import release_tunnel_locks_of, tunnel_locks_dir_for
 from personalscraper.logger import configure_logging, get_logger
@@ -376,6 +379,28 @@ def _run_pipeline(config: Config, settings: Settings, request: RunRequest) -> in
 _REQUEST_ACTORS: Final[dict[RunTrigger, str]] = {RunTrigger.WEB: "web", RunTrigger.CLI: "cli"}
 
 
+def _medium_options(index_db: Path, item_id: ItemId) -> str | None:
+    """The ``options_json`` of a rescrape's row: the medium it is about, as a passage's line names its own.
+
+    Args:
+        index_db: Path of ``library.db``.
+        item_id: The item.
+
+    Returns:
+        Its title, as JSON; ``None`` when the index holds no such item or cannot be read (logged): the rescrape
+        then says why itself.
+    """
+    from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex  # noqa: PLC0415 — idem
+
+    try:
+        with LibraryIndex(index_db).reader() as reader:
+            title = reader.title_of(item_id)
+    except (IndexUnavailable, sqlite3.Error):
+        log.warning("worker.rescrape_title_unread", item_id=item_id, exc_info=True)
+        return None
+    return None if title is None else json.dumps({"subject": title}, ensure_ascii=False)
+
+
 def _run_rescrape(config: Config, settings: Settings, request: RunRequest) -> int:
     """Run today's rescrape body for *request*'s item, its row recorded under the request's uid.
 
@@ -401,7 +426,9 @@ def _run_rescrape(config: Config, settings: Settings, request: RunRequest) -> in
         settings,
         item_id,
         console=Console(),
-        run_row=request_run_row(request.uid, trigger=request.trigger),
+        run_row=request_run_row(
+            request.uid, trigger=request.trigger, options_json=_medium_options(Path(db_path), item_id)
+        ),
         step_boundary=per_step_boundary,
         journal_actor=_REQUEST_ACTORS.get(request.trigger),
     )

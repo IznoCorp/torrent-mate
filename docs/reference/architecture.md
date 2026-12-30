@@ -473,9 +473,13 @@ readings apart do not list, has its obligation withdrawn; one it holds after a f
 | --- | --- | --- | --- |
 | all trackers errored | retryable | `searching` → `pending` | `GrabFailed('trackers_unavailable')` |
 | circuit open, transient or 5xx error on add, fetch failure, database lock, no client, no seeders | retryable | `searching` → `pending` | `GrabFailed(…)` |
-| zero search results | terminal | `searching` → `abandoned` | `WantedAbandoned('no_candidates')` |
-| everything hard-filtered | terminal | `searching` → `abandoned` | `WantedAbandoned('all_filtered')` |
-| tracker authentication (401, 403) | terminal | `searching` → `abandoned` | `WantedAbandoned('auth_failed:…')` |
+| zero search results | concluded | `searching` → `pending`, verdict `no_candidates` | none |
+| everything hard-filtered | concluded | `searching` → `pending`, verdict `all_filtered` | none |
+| tracker authentication (401, 403) | broken key | `searching` → `pending`, verdict `tracker_auth` | `TrackerAuthFailed` |
+
+A search that finds nothing never drops the request: it stays queued and is searched again at its cadence, whatever its
+age. Only a person ends it (an episode set aside, a follow removed, a request narrowed to a season), which is what
+`WantedAbandoned` tells. Past the cadence's cutoff a season still not found is split into its episodes.
 
 **A removed follow's asks** (`app/acquisition/follows.py`). The removal closes the asks that hold no torrent and those
 whose complete download the arrival watch will never take; one on its way is left, so that a right download is still

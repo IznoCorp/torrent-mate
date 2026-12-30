@@ -220,7 +220,7 @@ def test_a_copy_failed_for_want_of_room_waits_for_the_room(config: Config, stage
 
     assert isinstance(wait, RungBlocked)
     assert wait.reason is BlockReason.LIBRARY_FULL
-    assert (wait.details["disk"], wait.details["category"], wait.details["size_bytes"]) == (None, "movies", 500)
+    assert (wait.details["disk"], wait.details["category"], wait.details["size_gb"]) == (None, "movies", 500 / 1024**3)
 
 
 def test_the_copies_of_a_disk_that_fails_again_and_again_stop(config: Config, staged: Path) -> None:

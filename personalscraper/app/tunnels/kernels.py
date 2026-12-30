@@ -2173,7 +2173,6 @@ def _raise_lack_of_room(result: DispatchResult, category: str | None) -> None:
         BlockReason.LIBRARY_FULL,
         {
             "size_gb": result.item_size_gb,
-            "size_bytes": None if result.item_size_gb is None else round(result.item_size_gb * 1024**3),
             "needed_gb": result.needed_gb,
             "disk": result.needed_disk,
             "category": category,

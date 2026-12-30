@@ -107,6 +107,9 @@ _SQLITE_MAX: Final = 2**63 - 1
 
 _GIB: Final = 1024**3
 
+#: How many of the media an index figure counts it names.
+_NAMED_TITLES: Final = 5
+
 #: The journal's actors, as the contract names them: every one a writer of the engine records.
 _JOURNAL_ACTORS: Final = frozenset(
     {
@@ -310,6 +313,8 @@ class IndexFact:
         at: When the last scan started, epoch seconds; for the outbox, when the oldest write still waiting
             was published; ``None`` for every other figure, and for an outbox where none waits.
         mode: The last scan's mode.
+        titles: For ``nfo`` and ``unidentified``, the first media counted, at most :data:`_NAMED_TITLES`: a count
+            alone led nobody to them. Empty otherwise.
     """
 
     id: str
@@ -318,6 +323,7 @@ class IndexFact:
     parts: dict[str, int] | None = None
     at: float | None = None
     mode: str | None = None
+    titles: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1070,6 +1076,8 @@ class SystemReads:
         with self._reading() as reader:
             figures = reader.index_figures()
             scan = reader.last_scan()
+            to_review = tuple(reader.nfo_to_review(_NAMED_TITLES))
+            unidentified = tuple(one.title for one in reader.unidentified_items()[:_NAMED_TITLES])
         facts = [
             IndexFact(
                 "items",
@@ -1091,17 +1099,20 @@ class SystemReads:
                 state=None if figures.outbox_pending else IndexState.NONE,
                 at=figures.outbox_oldest_at,
             ),
-            _counted(
-                "nfo",
-                figures.nfo_invalid + figures.nfo_missing,
-                {"invalid": figures.nfo_invalid, "missing": figures.nfo_missing},
+            replace(
+                _counted(
+                    "nfo",
+                    figures.nfo_invalid + figures.nfo_missing,
+                    {"invalid": figures.nfo_invalid, "missing": figures.nfo_missing},
+                ),
+                titles=to_review,
             ),
             # A FIGURE, NOT AN ANOMALY: a file gone keeps its row so that one that comes back is known again, and
             # no act takes it out. « To clean » sent its reader looking for one, and lit the menu on every screen.
             replace(
                 _counted("soft_deleted", figures.soft_deleted), state=None if figures.soft_deleted else IndexState.NONE
             ),
-            _counted("unidentified", figures.unidentified),
+            replace(_counted("unidentified", figures.unidentified), titles=unidentified),
         ]
         # WHERE FRENCH ALONE IS ACCEPTED: elsewhere a file without it may be exactly what was asked. A FIGURE, as
         # the files gone are: no act of the maintenance gives a file the track it lacks.

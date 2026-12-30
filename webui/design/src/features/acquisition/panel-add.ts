@@ -69,6 +69,9 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
       // A SERIES THE LIBRARY HOLDS IS SAID HELD TOO, and followed all the same: its follow brings what is missing.
       !identifyingFolder && result.owned && result.kind !== "movie"
         ? { type: "note", text: translate(followed || isAdded(result) ? "panels.add.ownedShowFollowed" : "panels.add.ownedShow") } : null,
+      // ONE THE LIBRARY DOES NOT HOLD: every season already out is searched, said before the tap as for a held one.
+      !identifyingFolder && !result.owned && result.kind !== "movie" && !done && !followed && !unread && request === null
+        ? { type: "note", text: translate("panels.add.unownedShow") } : null,
       unread ? { type: "note", text: translate("screens.media.askWaitsForRead") } : null,
       request === null ? null
         : { type: "note", text: translate("panels.add.requested", { standing: requestWords(request) }) },

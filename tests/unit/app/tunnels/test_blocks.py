@@ -605,13 +605,7 @@ def test_a_dispatch_with_no_disk_blocks_library_full_with_its_size(
 
     assert block.reason is BlockReason.LIBRARY_FULL
     assert block.reason.resumes is Resumes.AUTO
-    assert block.details == {
-        "size_gb": 40.0,
-        "size_bytes": 40 * 1024**3,
-        "needed_gb": 60.0,
-        "disk": None,
-        "category": "movies",
-    }
+    assert block.details == {"size_gb": 40.0, "needed_gb": 60.0, "disk": None, "category": "movies"}
 
 
 def test_a_supersede_onto_a_full_disk_names_that_disk(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -631,13 +625,7 @@ def test_a_supersede_onto_a_full_disk_names_that_disk(config: Config, monkeypatc
     block = _block(lambda: _kernels(config).dispatch(_tunnel(), medium))
 
     assert block.reason is BlockReason.LIBRARY_FULL
-    assert block.details == {
-        "size_gb": 40.0,
-        "size_bytes": 40 * 1024**3,
-        "needed_gb": 60.0,
-        "disk": "disk_a",
-        "category": "movies",
-    }
+    assert block.details == {"size_gb": 40.0, "needed_gb": 60.0, "disk": "disk_a", "category": "movies"}
 
 
 def test_a_dispatch_skipped_for_another_reason_is_no_block(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
