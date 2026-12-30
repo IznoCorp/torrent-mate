@@ -1154,8 +1154,7 @@ class TestSharedTorrentClient:
         _borrowing(monkeypatch, client)
 
         assert SharedTorrentClient(test_config.torrent).download(_HASH) == Download(progress=1.0)
-        assert SharedTorrentClient(test_config.torrent).kept_of({_HASH}) == set()
-        assert client.whole_calls == 2
+        assert client.whole_calls == 1
 
     def test_every_torrent_is_listed_whoever_s_and_a_client_that_cannot_list_raises(
         self, test_config: Config, monkeypatch: pytest.MonkeyPatch
@@ -1204,28 +1203,7 @@ class TestSharedTorrentClient:
         assert held == Download(progress=1.0, kept="not_own")
         assert held is not None
         assert held.left_alone is StageWait.NOT_OWN
-        assert SharedTorrentClient(torrent).kept_of({_HASH}) == {_HASH}
-        assert client.whole_calls == 2
-
-    def test_the_kept_among_hashes_are_read_in_one_call(
-        self, test_config: Config, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Row 866, the follow's sheet: of the hashes asked, the ones the triage keeps; an unmarked one is not."""
-        client = _Client(tags=[SEED_PURE])
-        _borrowing(monkeypatch, client)
-
-        assert SharedTorrentClient(test_config.torrent).kept_of({_HASH, "f" * 40}) == {_HASH.lower()}
-        assert client.calls == 1
-        _borrowing(monkeypatch, _Client())
-        assert SharedTorrentClient(test_config.torrent).kept_of({_HASH}) == set()
-
-    def test_a_client_that_does_not_answer_keeps_nothing(
-        self, test_config: Config, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Fail-soft: nothing is said kept when the client does not answer."""
-        _borrowing(monkeypatch, _Client(error=ApiError(provider="qbittorrent", http_status=0, message="down")))
-
-        assert SharedTorrentClient(test_config.torrent).kept_of({_HASH}) == set()
+        assert client.whole_calls == 1
 
     def test_a_torrent_not_held_is_none(self, test_config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
         """The client does not hold it: ``None``."""

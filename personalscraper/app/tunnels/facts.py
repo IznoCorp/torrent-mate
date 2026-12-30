@@ -913,6 +913,20 @@ class NeverTaken:
         return TorrentsReading(never_taken=frozenset(never_taken), absent=frozenset(absent), gone=frozenset(gone))
 
 
+def never_filed(read: NeverTaken) -> Callable[[Mapping[str, int | None]], Collection[str]]:
+    """Give « what is on its way » its reading of the downloads that will never be filed.
+
+    Args:
+        read: The reader.
+
+    Returns:
+        Of some torrents and the instants their requests took them, those; none while the client does not answer.
+    """
+    return lambda torrents: (
+        read(torrents.keys(), {torrent: at for torrent, at in torrents.items() if at is not None}).never_taken
+    )
+
+
 def _files(tunnel: Tunnel | None, grabbed_at: int | None) -> bool:
     """Whether a journey files a torrent the client no longer holds, or filed it for the ask that took it.
 
@@ -1070,23 +1084,3 @@ class SharedTorrentClient:
             raise
         except TORRENT_LISTING_ERRORS as exc:
             raise ApiError(provider=_NO_CLIENT, http_status=0, message=type(exc).__name__) from exc
-
-    def kept_of(self, hashes: Collection[str]) -> set[str]:
-        """Of *hashes*, those the client holds and the instance's own triage leaves alone (row 866), in one call.
-
-        Args:
-            hashes: The hashes asked.
-
-        Returns:
-            The kept hashes, lowercase; none when the client does not answer (fail-soft: nothing is said kept).
-        """
-        try:
-            held = self._read_whole(set(hashes))
-        except ApiError:
-            return set()
-        scope = self._torrent.active_scope()
-        return {
-            str(getattr(one, "hash", "")).lower()
-            for one in held
-            if triage_skip_reason(one, scope) is not None  # type: ignore[arg-type]  # a client item
-        }

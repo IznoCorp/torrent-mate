@@ -2693,17 +2693,22 @@ class FollowService:
             status, outcome, found = select_wanted_facts(
                 (item.id or 0, item.status, item.last_search_outcome, item.last_search_found) for item in films
             )
+            stranded = False
             if ArrivingRead(store, coming).holds_back(_film_want(row, films)):
                 status = "grabbed"  # added by hand, its journey not ended: it comes, as a release taken does
+            elif status == "grabbed" and any((one.grabbed_hash or "").lower() in coming.refused for one in films):
+                stranded = True
+            said = derive_movie_status(
+                active=row.active,
+                owned=owned_for(store, ownership, _film_want(row, films)),
+                wanted_status=status,
+                last_search_outcome=outcome,
+                last_search_found=found,
+                awaited=awaited is not None,
+            )
             return (
-                derive_movie_status(
-                    active=row.active,
-                    owned=owned_for(store, ownership, _film_want(row, films)),
-                    wanted_status=status,
-                    last_search_outcome=outcome,
-                    last_search_found=found,
-                    awaited=awaited is not None,
-                ),
+                # A DOWNLOAD THAT WILL NEVER BE FILED BRINGS NO FILM: its card waits for a person.
+                "pending" if stranded and said == _ACQUIRING_STATUS else said,
                 None,
                 None,
                 0,
@@ -2714,7 +2719,8 @@ class FollowService:
         # AN EPISODE SET ASIDE BY HAND IS NOT AWAITED: it keeps the show neither « à récupérer » nor « non
         # vérifié ». One still in motion (its download in flight) counts until it lands.
         waited = [
-            one.state
+            # A download that will never be filed brings nothing: its episode waits, on a person.
+            "pending" if one.kept else one.state
             for one in episodes
             if one.state != "announced" and not (one.set_aside and one.state not in _ACQUIRING)
         ]

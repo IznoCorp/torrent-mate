@@ -335,8 +335,13 @@ class FollowWorld:
             queued_follows=lambda: queued_follow_passes(self.app_store.runs),
             searches=lambda: searches_under_way(self.app_store.runs),
         )
+        #: Of the torrents taken, those whose complete download will never be filed: none by default.
+        self.never_filed: Callable[[Mapping[str, int | None]], Collection[str]] = lambda torrents: ()
         self.on_its_way = OnItsWay(
-            app_db=tmp_path / "app.db", acquire_db=self.acquire_db, asked=lambda: facts.asked_seasons()
+            app_db=tmp_path / "app.db",
+            acquire_db=self.acquire_db,
+            asked=lambda: facts.asked_seasons(),
+            never_filed=lambda torrents: self.never_filed(torrents),
         )
         self.follows = FollowService(
             never_taken=self._never_taken,

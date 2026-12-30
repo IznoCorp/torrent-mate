@@ -210,6 +210,38 @@ def test_a_film_added_by_hand_says_one_thing_on_the_follows_and_in_the_queue(tmp
         world.close()
 
 
+def test_a_download_that_will_never_be_filed_is_on_its_way_nowhere(world: FollowWorld) -> None:
+    """Kept for its seeding, the pack waited « to handle » in the queue while the follows said « acquiring »."""
+    world.settle_all()
+    _ask(world, "grabbed")
+    assert [one.status for one in world.follows.read_follows(actor(ALICE))] == ["acquiring"]
+
+    world.never_filed = lambda torrents: {HASH.lower()} & set(torrents)
+
+    assert _figures(world) == (0, 0)
+    # Its other season, never searched, is what the follow says now.
+    assert [one.status for one in world.follows.read_follows(actor(ALICE))] == ["unverified"]
+    assert not world.on_its_way.taken_now().brings(SHOW.ref(), 3, 1)  # nor for the engine
+
+
+def test_a_film_whose_download_will_never_be_filed_is_not_acquiring(tmp_path: Path) -> None:
+    """The same of a film: its card waits for a person, and its follow no longer says that it comes."""
+    world = FollowWorld(tmp_path)
+    try:
+        film = AcquisitionKey.parse("tmdb:10001")
+        world.follows.create(actor(ALICE), film, title="Nebula", kind="movie", year=2026)
+        world.settle_all()
+        row = world.store.wanted.add(
+            WantedItem(media_ref=film.ref(), kind="movie", status="grabbed", enqueued_at=NOW, followed_id=1)
+        )
+        world.grabbed(row, HASH)
+        assert [one.status for one in world.follows.read_follows(actor(ALICE))] == ["acquiring"]
+        world.never_filed = set
+        assert [one.status for one in world.follows.read_follows(actor(ALICE))] == ["pending"]
+    finally:
+        world.close()
+
+
 def test_databases_not_there_bring_nothing(tmp_path: Path) -> None:
     """A first start reads no figure from files nothing wrote."""
     assert OnItsWay(app_db=tmp_path / "app.db", acquire_db=tmp_path / "acquire.db").read() == NOTHING_COMING

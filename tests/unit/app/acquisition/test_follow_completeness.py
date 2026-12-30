@@ -22,11 +22,10 @@ from personalscraper.acquire._wanted_store import _WantedSubStore
 from personalscraper.acquire.airing import poll_catalog
 from personalscraper.acquire.catalogue import CatalogueEpisode, CatalogueStore
 from personalscraper.api.metadata._contracts import EpisodeFetcher, TvDetailsProvider
-from personalscraper.app.acquisition.completeness import FollowCompleteness
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppNotFound, RefusalCode
 from personalscraper.core.identity import MediaRef
-from tests.unit.app.acquisition.follow_world import ALICE, BOB, DAVE, NOW, OWNER, TODAY, FollowWorld, actor
+from tests.unit.app.acquisition.follow_world import ALICE, BOB, DAVE, NOW, TODAY, FollowWorld, actor
 
 SHOW = AcquisitionKey.parse("tvdb:81189")
 FILM = AcquisitionKey.parse("tmdb:603")
@@ -97,18 +96,12 @@ def test_an_episode_grabbed_on_a_torrent_kept_for_seeding_says_so(world: FollowW
     world.episode(row, 1, 3, "grabbed")
     asked: list[set[str]] = []
 
-    def kept(hashes: Collection[str]) -> set[str]:
-        asked.append(set(hashes))
-        return {f"{kept_row:040X}"}
+    def refused(torrents: Collection[str]) -> set[str]:
+        asked.append(set(torrents))
+        return {f"{kept_row:040x}"}
 
-    completeness = FollowCompleteness(
-        open_store=world.open_store,
-        open_ownership=lambda: world.ownership,
-        owner=lambda: OWNER,
-        today=lambda: TODAY,
-        kept=kept,
-    )
-    _, first = completeness.read(actor(ALICE), SHOW).seasons
+    world.never_filed = refused
+    _, first = world.completeness.read(actor(ALICE), SHOW).seasons
 
     assert [(one.episode, one.state, one.kept) for one in first.episodes] == [
         (1, "unverified", False),
@@ -116,6 +109,9 @@ def test_an_episode_grabbed_on_a_torrent_kept_for_seeding_says_so(world: FollowW
         (3, "acquiring", False),
     ]
     assert len(asked) == 1 and len(asked[0]) == 2
+    # The other screens say the same: one episode comes, and the one kept is neither coming nor under way.
+    (follow,) = world.follows.read_follows(actor(ALICE))
+    assert (first.on_its_way, first.queued, follow.on_its_way) == (1, 1, 1)
 
 
 @pytest.mark.parametrize("season_status", ["fallback_episodes", "grabbed"])
@@ -133,14 +129,8 @@ def test_an_episode_grabbed_on_its_own_torrent_is_judged_on_it_not_on_its_season
         world.store.wanted.set_status(season, season_status)  # type: ignore[arg-type]
     world.episode(row, 1, 2, "grabbed")
 
-    completeness = FollowCompleteness(
-        open_store=world.open_store,
-        open_ownership=lambda: world.ownership,
-        owner=lambda: OWNER,
-        today=lambda: TODAY,
-        kept=lambda hashes: {"A" * 40},
-    )
-    _, first = completeness.read(actor(ALICE), SHOW).seasons
+    world.never_filed = lambda torrents: {"a" * 40}
+    _, first = world.completeness.read(actor(ALICE), SHOW).seasons
 
     assert (first.episodes[1].state, first.episodes[1].kept) == ("acquiring", False)
 
@@ -150,33 +140,17 @@ def test_a_client_that_fails_says_nothing_kept_and_hides_no_episode(world: Follo
     row = _followed(world)
     world.episode(row, 1, 2, "grabbed")
 
-    def kept(hashes: Collection[str]) -> set[str]:
+    def refused(torrents: Collection[str]) -> set[str]:
         raise RuntimeError("the client could not be built")
 
-    completeness = FollowCompleteness(
-        open_store=world.open_store,
-        open_ownership=lambda: world.ownership,
-        owner=lambda: OWNER,
-        today=lambda: TODAY,
-        kept=kept,
-    )
-    _, first = completeness.read(actor(ALICE), SHOW).seasons
+    world.never_filed = refused
+    _, first = world.completeness.read(actor(ALICE), SHOW).seasons
 
     assert [(one.state, one.kept) for one in first.episodes] == [
         ("unverified", False),
         ("acquiring", False),
         ("unverified", False),
     ]
-
-
-def test_with_no_client_nothing_is_said_kept(world: FollowWorld) -> None:
-    """No client read wired: an acquiring episode reads as before."""
-    row = _followed(world)
-    world.episode(row, 1, 2, "grabbed")
-
-    _, first = world.completeness.read(actor(ALICE), SHOW).seasons
-
-    assert not any(one.kept for one in first.episodes)
 
 
 def test_the_completeness_names_the_follows_row(world: FollowWorld) -> None:
