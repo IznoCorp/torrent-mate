@@ -101,6 +101,7 @@ from personalscraper.dispatch.filing_signal import (
     stoppable_before_the_copy,
 )
 from personalscraper.lock import (
+    FolderBusy,
     acquire_tunnel_lock,
     clear_tunnel_wait,
     record_tunnel_wait,
@@ -193,7 +194,7 @@ class RungWaiting(Exception):
     """What the rung waits for is not here yet: the execution ends, the tunnel waits inside the rung."""
 
 
-class PlacementChanged(Exception):
+class PlacementChanged(FolderBusy):
     """A rung refused to move the medium: its real destination is not the folder it holds.
 
     Attributes:

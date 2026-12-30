@@ -17,6 +17,8 @@ from pathlib import Path
 
 from personalscraper.conf.models.fuzzy import FuzzyMatchConfig
 
+# The year a folder's name ends with: the work's own, whatever number its title holds (« 2012 (2009) »).
+_YEAR_SUFFIX: re.Pattern[str] = re.compile(r"\(((?:19|20)\d{2})\)\s*$")
 # Year pattern: 4-digit year in parentheses or standalone
 _YEAR_PATTERN: re.Pattern[str] = re.compile(r"\b((?:19|20)\d{2})\b")
 
@@ -28,9 +30,9 @@ def _extract_year(name: str) -> int | None:
         name: Directory name, possibly containing a year.
 
     Returns:
-        The year as int, or None if not found.
+        The year in brackets that ends the name, else the first it holds, or None if not found.
     """
-    match = _YEAR_PATTERN.search(name)
+    match = _YEAR_SUFFIX.search(name) or _YEAR_PATTERN.search(name)
     return int(match.group(1)) if match else None
 
 

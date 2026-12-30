@@ -348,7 +348,7 @@ class TestMigration012RunLinkage:
         conn = store._ensure_open()  # test reaches the migrated schema
         cols = {r[1] for r in conn.execute("PRAGMA table_info('staging_provenance')")}
         assert {"grab_run_uid", "ingest_run_uid", "scrape_run_uid", "dispatch_run_uid"} <= cols
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 59  # latest: 059 corrected upload issues
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 60  # latest: 060 season reason
 
 
 class TestRunLinkage:
@@ -474,6 +474,23 @@ class TestKindsUnder:
 
         sub = _ProvenanceSubStore(_RaisingConn(), _write_tx)  # type: ignore[arg-type]
         assert sub.kinds_under("/s/x") == frozenset()
+        assert sub.refs_under("/s/x") == frozenset()
+
+    def test_the_works_a_folder_holds_are_those_of_its_open_grabs(self, store: ConcreteAcquireStore) -> None:
+        """At or under the folder, never beside it nor once landed; a work a person named stands for the grab's."""
+        prov = store.provenance
+        for info_hash, tvdb_id, at in (("a1", 1, "/s/Scrubs/a.mkv"), ("b1", 2, "/s/Scrubs 2"), ("c1", 3, "/s/Done")):
+            prov.upsert_grab(
+                info_hash, followed_id=None, media_ref=MediaRef(tvdb_id=tvdb_id), kind="episode", grabbed_at=1
+            )
+            prov.set_ingest(info_hash, ingest_path=at, ingested_at=2)
+        prov.record_dispatch_by_path("/s/Done", dispatch_path="/D/Done", dispatched_at=3)
+
+        assert prov.refs_under("/s/Scrubs") == frozenset({MediaRef(tvdb_id=1)})
+        assert prov.refs_under("/s/Done") == frozenset()
+
+        prov.set_scraped_ref("/s/Scrubs", MediaRef(tvdb_id=9))
+        assert prov.refs_under("/s/Scrubs") == frozenset({MediaRef(tvdb_id=9)})
 
 
 class TestTorrentsAddedByHand:

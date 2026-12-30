@@ -23,10 +23,12 @@ from personalscraper.conf.classifier import _read_nfo_category
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_trailers_folder, is_sample_path
 from personalscraper.logger import get_logger
+from personalscraper.namesakes import aired_years, of_another_show, stated_show_year
 from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._drift_persistence import DriftIssueStore
 from personalscraper.scraper._loose_subtitles import attach_episode_subtitles
+from personalscraper.scraper._other_works import names_only_another_show, say_names_another
 from personalscraper.scraper._shared import ScrapeResult, refuse_unwritten_sheet
 from personalscraper.scraper._tvdb_convert import fetch_show_data
 from personalscraper.scraper._writeback import (
@@ -66,6 +68,14 @@ log = get_logger("scraper")
 _CANONICAL_EPISODE_RE = re.compile(r"^S\d{2}E\d{2,}", re.IGNORECASE)
 
 
+def _hold_nothing(_folder: Path) -> None:
+    """Take no lock on a staged folder: no journey runs beside this scrape.
+
+    Args:
+        _folder: The folder joined.
+    """
+
+
 class TvServiceWriteMixin:
     """Canonical TV-show write + operator-forced resolve entry points.
 
@@ -82,7 +92,8 @@ class TvServiceWriteMixin:
     _journal: DestructionPort
     # Class default: a scraper given no records renames no library folder.
     _filings: FiledRecords | None = None
-    # Class default: only a journey, which holds the folder joined, lets the show a person identified join it.
+    # What holds the staged folder a journey's show joins. Class default: a run or a command, which excludes every
+    # journey, holds nothing.
     enter_staged: Callable[[Path], None] | None = None
     # What moves out a corrected folder's former files a person confirmed. Class default: none was.
     former: FormerAside | None = None
@@ -96,6 +107,7 @@ class TvServiceWriteMixin:
     _classify_item: Callable[..., str | None]
     _resolve_title: Callable[..., str]
     _strip_trailing_year: Callable[[str], str]
+    scrape_tvshow: Callable[[Path], ScrapeResult]
     _build_episode_map: Callable[..., dict[tuple[int, int], dict[str, Any]]]
     _xref_enrichment: Callable[..., None]
     _match_seasons: Callable[..., tuple[int, list[str]]]
@@ -129,6 +141,7 @@ class TvServiceWriteMixin:
         *,
         drift_rescrape_episode_nfo: bool,
         episodes: dict[tuple[int, int], dict[str, Any]] | None = None,
+        told: bool = False,
     ) -> ScrapeResult:
         """Apply a confirmed TV-show match to the folder (rename + NFO + episodes + artwork).
 
@@ -154,7 +167,10 @@ class TvServiceWriteMixin:
             drift_rescrape_episode_nfo: When True, ALSO re-sweep episodes already
                 in ``Saison NN/`` so per-episode NFOs are regenerated (a forced
                 resolve always passes True; ``rename_episodes`` is idempotent).
-            episodes: The show's episodes, when they were read before anything was touched; ``None`` reads them here.
+            episodes: The show's episodes, when they were read before anything was touched; ``None`` reads them here,
+                as does a folder joined, which holds other seasons.
+            told: Whether a person or a grab said which show the folder holds: a year every file of it states then
+                contradicts nothing.
 
         Returns:
             The populated :class:`ScrapeResult` (``action="scraped"`` on success).
@@ -182,6 +198,11 @@ class TvServiceWriteMixin:
         # + case-only-rename trap live in that helper; see
         # ``verify_tvshow_scrape_drift`` for the matching normalization on the
         # read side.
+        # A FOLDER WITH NO SHEET YET JOINS THE ONE ITS SHOW HAS (« Top Chef (2025) », which the sort kept apart for its
+        # year): this scrape has just given it the id the other's sheet must bear, and no file is replaced.
+        joins = None
+        if self.enter_staged is not None and told or not (show_dir / self.patterns.tvshow_nfo).exists():
+            joins = JoinsStaged({f"{match.source}_id": str(match.api_id)}, self.enter_staged or _hold_nothing)
         renamed = apply_canonical_dir_rename(
             show_dir,
             canonical,
@@ -191,9 +212,7 @@ class TvServiceWriteMixin:
             journal=self._journal,
             staging_dir=self.config.paths.staging_dir if self.config is not None else None,
             filings=self._filings,
-            joins=None
-            if self.enter_staged is None
-            else JoinsStaged({f"{match.source}_id": str(match.api_id)}, self.enter_staged),
+            joins=joins,
         )
         if result.error is not None:
             return result
@@ -203,7 +222,7 @@ class TvServiceWriteMixin:
             # artwork uses fixed names (poster.jpg, tvshow.nfo), so this is a
             # no-op for standard shows — kept as a safety net. A folder joined holds another's files: none is stale.
             try:
-                if self.enter_staged is None or not result.merged:
+                if joins is None or not result.merged:
                     _cleanup_stale_files(
                         show_dir, old_dir_name, canonical, written=self._written, journal=self._journal
                     )
@@ -346,9 +365,18 @@ class TvServiceWriteMixin:
             episode_default_name = self.config.scraper.episode_default_name if self.config is not None else "Episode"
             api_episodes = (
                 self._build_episode_map(show_dir, match, tmdb_id, episode_default_name)
-                if episodes is None
+                if episodes is None or result.merged
                 else episodes
             )
+
+            # A file that states another show's year keeps its name: named as this show's episode, the filing would
+            # put it over the real one (« Doctor Who » of 2023 over that of 2005).
+            foreign = set(of_another_show(show_dir, video_files, api_year, aired_years(api_episodes)))
+            if told and foreign.issuperset(video_files):
+                foreign = set()
+            if foreign:
+                say_names_another(show_dir, foreign, result.reasons)
+                video_files = [one for one in video_files if one not in foreign]
 
             # Sequential xref enrichment (phase 5) — backfill the IDs of
             # the non-canonical provider into ``api_episodes`` so the
@@ -590,7 +618,9 @@ class TvServiceWriteMixin:
         resolved_title = self._strip_trailing_year(self._resolve_title(match.api_title, show_data, "tvshow"))
         return match, show_data, tmdb_id, resolved_title
 
-    def scrape_tvshow_forced(self, show_dir: Path, source: str, provider_id: int) -> ScrapeResult:
+    def scrape_tvshow_forced(
+        self, show_dir: Path, source: str, provider_id: int, *, by_grab: bool = False
+    ) -> ScrapeResult:
         """Scrape a TV show against an operator-chosen provider id, bypassing matching.
 
         A manual resolution / re-scrape: fetches the chosen id directly then runs
@@ -607,6 +637,8 @@ class TvServiceWriteMixin:
             show_dir: The show's staging directory.
             source: Matched provider — ``"tvdb"`` or ``"tmdb"``.
             provider_id: TVDB series id (``source == "tvdb"``) or TMDB id.
+            by_grab: What was grabbed gives the id, not a person: it is given up for the free match when every file
+                states a year neither the show nor, by the provider's dates, its season can be of.
 
         Returns:
             A :class:`ScrapeResult`; ``action="error"`` with ``result.error`` set
@@ -641,6 +673,12 @@ class TvServiceWriteMixin:
                 result.action = "error"
                 log.error("forced_show_episodes_failed", provider=source, provider_id=provider_id, error=str(unread[0]))
                 return result
+        elif by_grab and any(stated_show_year(one.name) for one in show_dir.rglob("*")):
+            default_name = self.config.scraper.episode_default_name if self.config is not None else "Episode"
+            episodes = self._build_episode_map(show_dir, match, tmdb_id, default_name)
+            if names_only_another_show(show_dir, match.api_year, episodes):
+                log.warning("show_grab_id_given_up", directory=show_dir.name, provider=source, provider_id=provider_id)
+                return self.scrape_tvshow(show_dir)
         return self._write_confirmed_show(
             show_dir,
             match,
@@ -652,4 +690,5 @@ class TvServiceWriteMixin:
             result,
             drift_rescrape_episode_nfo=True,
             episodes=episodes,
+            told=True,
         )

@@ -11,6 +11,7 @@ import SYNOPSES from "../seeds/synopses.json";
 import RECENT from "../seeds/recent.json";
 import { letterMarks } from "../../lib/scroll-marks";
 import { compareTitles } from "../../lib/title-order";
+import { saysSomething, searched } from "../../lib/title-search";
 import { DELETE, GET, POST, field, route } from "./shared";
 import { mockState } from "../state";
 import { settledNow } from "./decisions";
@@ -98,14 +99,11 @@ function ordered<Row extends { title: string }>(
  */
 function asked(request: MockRequest) {
   const state = mockState();
-  const wanted = (request.query.get("query") ?? "").toLowerCase();
+  const wanted = request.query.get("query") ?? "";
   const leaves = request.query.getAll("category");
   let rows = state.library;
   let filtered = false;
-  if (wanted !== "") {
-    rows = rows.filter((row) => row.title.toLowerCase().includes(wanted));
-    filtered = true;
-  }
+  if (saysSomething(wanted)) filtered = true;
   // THE ENGINE'S LEAVES, repeated: the lens is the interface's, and no leaf
   // asked keeps every category.
   if (leaves.length > 0) {
@@ -116,20 +114,22 @@ function asked(request: MockRequest) {
   // set and sort it itself, which is the only arrangement under which a page
   // index means nothing; now the order is asked for and the page is a page of
   // that order.
-  return { rows: ordered(rows, request.query.get("sort") ?? "", request.query.get("reversed") === REVERSED), filtered };
+  const inOrder = ordered(rows, request.query.get("sort") ?? "", request.query.get("reversed") === REVERSED);
+  // THE BEST ANSWERS FIRST, whatever the order asked, as the server's.
+  return { rows: searched(inOrder, (row) => [row.title], wanted), filtered };
 }
 
 /**
  * Where each letter starts in the listing the same question pages.
  *
  * THE DEFAULT ORDER HAS NO MONTH TO MARK HERE: a seeded row carries no date it was added at, so the
- * layer marks none rather than inventing one, as it does for « ce qu'il manque ».
+ * layer marks none rather than inventing one, as it does for « ce qu'il manque » and for a search.
  *
  * @param request The request.
  * @returns The marks.
  */
 function listingIndex(request: MockRequest): Schemas["LibraryIndex"] {
-  if (request.query.get("sort") !== BY_TITLE) return { by: null, matching: null, marks: [] };
+  if (request.query.get("sort") !== BY_TITLE || saysSomething(request.query.get("query") ?? "")) return { by: null, matching: null, marks: [] };
   const { rows } = asked(request);
   return { by: "letter", matching: rows.length, marks: [...letterMarks(rows.map((row) => row.title)).marks] };
 }

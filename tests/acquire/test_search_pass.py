@@ -25,6 +25,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.ownership import NullOwnershipChecker
 from personalscraper.core.units import ByteSize
 from tests._follows import seeded
 from tests.conftest import LoggedEvents
@@ -246,10 +247,10 @@ def _season_pack_result(title: str = "Show S03E01-E12 COMPLETE 1080p") -> Tracke
 
 
 def test_conversion_enqueues_season_when_pack_present(store: ConcreteAcquireStore) -> None:
-    """R2: episode search 0-exact + pack present → season wanted enqueued.
+    """Episode search 0-exact + a pack the season's search takes → season wanted enqueued.
 
-    When an episode search returns ``no_matching_episode`` with raw_results
-    carrying a whole-season pack, the search pass enqueues a season wanted
+    When an episode search returns ``no_matching_episode`` twice and the season's own
+    search finds a pack, the search pass enqueues a season wanted
     (kind=season, status=pending), absorbs the episode's live siblings, and
     returns ``waiting``.
     """
@@ -294,12 +295,9 @@ def test_conversion_enqueues_season_when_pack_present(store: ConcreteAcquireStor
         )
 
     orch = MagicMock(spec=GrabOrchestrator)
-    orch.search.return_value = SearchVerdict(
-        disposition="not_found",
-        outcome="no_matching_episode",
-        found=0,
-        raw_results=(_season_pack_result(),),
-    )
+    miss = SearchVerdict(disposition="not_found", outcome="no_matching_episode", found=0)
+    taken = SearchVerdict(disposition="available", outcome="available", found=1, chosen=_season_pack_result())
+    orch.search.side_effect = lambda item, *_a, **_k: taken if item.kind == "season" else miss
 
     event_bus = MagicMock()
     config = MagicMock()
@@ -309,6 +307,7 @@ def test_conversion_enqueues_season_when_pack_present(store: ConcreteAcquireStor
         orchestrator=orch,  # type: ignore[arg-type]
         event_bus=event_bus,  # type: ignore[arg-type]
         config=config,
+        ownership=NullOwnershipChecker(),
     )
     with patch("personalscraper.acquire.service.time.time", return_value=_PINNED_NOW):
         svc.run_search()
@@ -358,9 +357,6 @@ def test_conversion_with_empty_aired_cache_never_converts(store: ConcreteAcquire
         disposition="not_found",
         outcome="no_matching_episode",
         found=0,
-        # Bare-season pack (no episode markers) — identifiable without a
-        # known episode count.
-        raw_results=(_season_pack_result(title="Show S03 COMPLETE 1080p"),),
     )
     event_bus = MagicMock()
     config = MagicMock()
@@ -384,46 +380,12 @@ def test_conversion_with_empty_aired_cache_never_converts(store: ConcreteAcquire
     assert absorbed_calls == []
 
 
-def test_conversion_ignores_pack_of_another_season_year(store: ConcreteAcquireStore) -> None:
-    """Prod audit 2026-12-12: a pack of another season's year spawns no season wanted.
-
-    « Les Groos » season 1 aired 2022-2023; ``Les.Groos.2026.S01`` is the 2026
-    season. Seen in an S01E03 search's raw results, it must not convert the
-    episode into a season want the real search would then take it for.
-    """
-    from personalscraper.acquire.domain import FollowedSeries
-
-    store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=99), title="Les Groos", added_at=1))
-    store.aired.replace_for_followed(
-        1,
-        [(1, 1, "E01", "2022-01-27"), (1, 3, "E03", "2022-02-10"), (1, 13, "E13", "2023-08-04")],
-        now=1_700_000_000,
-    )
-    ep_wid = store.wanted.add(_episode_item(season=1, episode=3, attempts=1))
-
-    orch = MagicMock(spec=GrabOrchestrator)
-    orch.search.return_value = SearchVerdict(
-        disposition="not_found",
-        outcome="no_matching_episode",
-        found=0,
-        raw_results=(_season_pack_result(title="Les.Groos.2026.S01.VFF.1080p.WEBRip.AAC.2.0.H265-LOLOPC"),),
-    )
-    svc = _service(store, orch)
-    with patch("personalscraper.acquire.service.time.time", return_value=_PINNED_NOW):
-        svc.run_search()
-
-    assert store.wanted.find(followed_id=1, kind="season", season=1, episode=None) is None
-    row = store.wanted.get(ep_wid)
-    assert row is not None
-    assert row.status != "absorbed", "the episode must not be absorbed into a season of another year"
-
-
 def test_conversion_refused_on_terminal_season_row_keeps_episodes_live(store: ConcreteAcquireStore) -> None:
     """F1 REGRESSION: R6→R2 ping-pong must not starve the season.
 
     Proved scenario: a season row at ``fallback_episodes`` + freshly
-    re-enqueued pending episodes (R6) + a season pack visible in the raw
-    results. The conversion used to reuse the terminal season row and absorb
+    re-enqueued pending episodes (R6) + a season search that takes nothing.
+    The conversion used to reuse the terminal season row and absorb
     the fresh episodes onto it — whole season permanently lost, queue empty.
 
     After the fix: the episodes are STILL open (not absorbed), the season row
@@ -462,7 +424,6 @@ def test_conversion_refused_on_terminal_season_row_keeps_episodes_live(store: Co
         disposition="not_found",
         outcome="no_matching_episode",
         found=0,
-        raw_results=(_season_pack_result(),),  # a pack IS visible
     )
     event_bus = MagicMock()
     config = MagicMock()
@@ -558,7 +519,6 @@ def test_conversion_reuses_live_season_row_over_stale_terminal_one(store: Concre
         disposition="not_found",
         outcome="no_matching_episode",
         found=0,
-        raw_results=(_season_pack_result(),),  # a pack IS visible
     )
     event_bus = MagicMock()
     config = MagicMock()
@@ -596,63 +556,6 @@ def test_conversion_reuses_live_season_row_over_stale_terminal_one(store: Concre
     absorbed_calls = [c for c in event_bus.emit.call_args_list if isinstance(c[0][0], SeasonAbsorbedEpisodes)]
     assert len(absorbed_calls) == 1
     assert absorbed_calls[0][0][0].season_wanted_id == new_season_wid
-
-
-def test_conversion_noop_when_no_pack_in_results(store: ConcreteAcquireStore) -> None:
-    """R2: raw results present but no season pack → no conversion.
-
-    When the raw results exist but ``filter_to_season`` returns nothing,
-    the conversion path is a no-op and the item stays pending.
-    """
-    from personalscraper.acquire.domain import FollowedSeries
-
-    # Create the parent followed series so the FK resolves.
-    store.follow.add(
-        FollowedSeries(
-            media_ref=MediaRef(tvdb_id=99),
-            title="Test Show",
-            added_at=1,
-        )
-    )
-
-    item = _episode_item(attempts=1)
-    store.wanted.add(item)
-    # A fully aired season, so the escalation rule lets the episode ask for proof of a pack.
-    store.aired.replace_for_followed(1, [(3, n, f"E0{n}", f"2023-01-{n:02d}") for n in range(1, 6)], now=1_700_000_000)
-
-    orch = MagicMock(spec=GrabOrchestrator)
-    # A raw result that is NOT a season pack — an individual episode.
-    orch.search.return_value = SearchVerdict(
-        disposition="not_found",
-        outcome="no_matching_episode",
-        found=0,
-        raw_results=(_season_pack_result(title="Show S03E06 Single Episode 1080p"),),
-    )
-
-    event_bus = MagicMock()
-    config = MagicMock()
-    config.acquire = AcquireConfig()
-    svc = AcquisitionService(
-        store=store,  # type: ignore[arg-type]
-        orchestrator=orch,  # type: ignore[arg-type]
-        event_bus=event_bus,  # type: ignore[arg-type]
-        config=config,
-    )
-    with patch("personalscraper.acquire.service.time.time", return_value=_PINNED_NOW):
-        svc.run_search()
-
-    # No season wanted should have been enqueued.
-    season_item = store.wanted.find(
-        followed_id=1,
-        kind="season",
-        season=3,
-        episode=None,
-    )
-    assert season_item is None, "no season wanted when no pack in results"
-
-    # No SeasonAbsorbedEpisodes should have been emitted.
-    absorbed_calls = [c for c in event_bus.emit.call_args_list if isinstance(c[0][0], SeasonAbsorbedEpisodes)]
-    assert len(absorbed_calls) == 0, "no absorption when no pack"
 
 
 # ---------------------------------------------------------------------------

@@ -105,6 +105,11 @@ CPU_HEADROOM_CORES=2
 LOG_FILE=${HEAVY_LOG:-$HOME/Library/Logs/heavy.log}
 LOG_MAX_BYTES=${HEAVY_LOG_MAX_BYTES:-1048576}
 
+# The script's own figures are read in the C locale (a decimal point, whatever the caller's language); the command
+# keeps its caller's, and gets a UTF-8 one when the caller has none: a program given the C locale cannot spell an
+# accent. libmediainfo refused every path that holds one, and check-no-french.py crashed on what its tools cut.
+CALLER_LC_ALL=${LC_ALL-}
+[ "$(locale charmap 2>/dev/null)" = UTF-8 ] || CALLER_LC_ALL=C.UTF-8
 export LC_ALL=C
 
 # The persistent log's line; the file is rotated once past its size. A log
@@ -452,6 +457,7 @@ say "wants $COST cores (class $RUN_CLASS), ${FREE_FLOOR_MB}MB free, normal memor
 mkdir -p "$QUEUE" "$RUNNING" 2>/dev/null || true
 if [ ! -d "$QUEUE" ] || [ ! -w "$QUEUE" ] || [ ! -d "$RUNNING" ] || [ ! -w "$RUNNING" ]; then
     say "cannot use $HOME_DIR as the budget's home — running unbudgeted"
+    if [ -n "$CALLER_LC_ALL" ]; then export LC_ALL="$CALLER_LC_ALL"; else unset LC_ALL; fi
     exec "$@"
 fi
 
@@ -704,7 +710,11 @@ say "$WHO starts after $(( $(date +%s) - ASKED )) s waiting ($left of $CAPACITY_
 mkdir -p "${tree%/*}" 2>/dev/null
 : > "$tree"
 set -m
-env "$RUN_TAG" "$@" &
+if [ -n "$CALLER_LC_ALL" ]; then
+    env "$RUN_TAG" "LC_ALL=$CALLER_LC_ALL" "$@" &
+else
+    env -u LC_ALL "$RUN_TAG" "$@" &
+fi
 child=$!
 set +m
 

@@ -28,6 +28,7 @@ from personalscraper.api.tracker._registry import TrackerRegistry
 from personalscraper.conf.models.acquire import AcquireConfig, BandwidthConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.ownership import NullOwnershipChecker
 from personalscraper.core.units import ByteSize
 
 _ENQUEUED_AT = 1_700_000_000
@@ -172,6 +173,7 @@ def _run_pass(store: ConcreteAcquireStore, orch: MagicMock) -> None:
         orchestrator=orch,  # type: ignore[arg-type]
         event_bus=MagicMock(),
         config=config,
+        ownership=NullOwnershipChecker(),
     ).run_search()
 
 
@@ -498,27 +500,6 @@ def _season_pack() -> TrackerResult:
         The result.
     """
     return _result("Severance S02 COMPLETE 1080p", info_hash="seasonpack")
-
-
-def test_the_r2_conversion_clears_the_absorbed_rows_candidates(store: ConcreteAcquireStore) -> None:
-    """R2: the episode search found only a pack in the raw results, the episode is absorbed, its set cleared."""
-    wid = _add(store, kind="episode", season=2, episode=5, attempts=1)
-    _seed_aired(store, season=2, count=5)
-    _seed_previous(store, wid)
-
-    _search(
-        store,
-        SearchVerdict(
-            disposition="not_found",
-            outcome="no_matching_episode",
-            found=0,
-            raw_results=(_season_pack(),),
-        ),
-    )
-
-    row = store.wanted.get(wid)
-    assert row is not None and row.status == "absorbed"
-    assert _stored(store, wid) == []
 
 
 def test_the_d1_escalation_clears_the_absorbed_rows_candidates(store: ConcreteAcquireStore) -> None:

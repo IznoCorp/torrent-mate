@@ -13,13 +13,17 @@ Covers:
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import tempfile
+import wave
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from personalscraper.indexer._throttle import set_active_bucket
 from personalscraper.indexer.mediainfo import MediaInfoUnavailableError, MediaInfoWrapper
 from personalscraper.indexer.schema import MediaStreamRow
 
@@ -224,7 +228,9 @@ def test_extract_streams_above_threshold_calls_parse() -> None:
             mock_mi_cls.parse.return_value = fake_mi
             wrapper.extract_streams(sparse_path)
 
-        mock_mi_cls.parse.assert_called_once_with(str(sparse_path), parse_speed=0.5)
+        # An open file, never the path: libmediainfo spells a path with the process's locale.
+        ((handed,), asked) = mock_mi_cls.parse.call_args
+        assert mock_mi_cls.parse.call_count == 1 and handed.path == sparse_path and asked == {"parse_speed": 0.5}
     finally:
         os.unlink(sparse_path)
 
@@ -373,3 +379,103 @@ def test_extract_streams_populates_hdr_atmos_default_forced_format() -> None:
     assert by_kind["subtitle"].is_default is False
     assert by_kind["subtitle"].hdr_format is None
     assert by_kind["subtitle"].is_atmos is None
+
+
+# ---------------------------------------------------------------------------
+# A file is read whatever the locale, and never for less than it holds
+# ---------------------------------------------------------------------------
+
+#: Reads one file's tracks and its report, as a process of its own.
+_READ_ONE = """
+import sys
+from pathlib import Path
+from personalscraper.indexer.mediainfo import MediaInfoWrapper
+reader, path = MediaInfoWrapper(min_size_mb=0), Path(sys.argv[1])
+print([row.kind for row in reader.extract_streams(path)], path.name in reader.text_report(path))
+"""
+
+
+def _sound(path: Path) -> Path:
+    """Write one second of silence, a file MediaInfo reads one audio track of.
+
+    Args:
+        path: Where.
+
+    Returns:
+        The path.
+    """
+    with wave.open(str(path), "wb") as sound:
+        sound.setnchannels(1)
+        sound.setsampwidth(2)
+        sound.setframerate(8000)
+        sound.writeframes(b"\0\0" * 8000)
+    return path
+
+
+@pytest.mark.parametrize("locale", ["C", "POSIX", "en_US.ISO8859-1", "en_US.UTF-8"])
+def test_a_path_holding_an_accent_is_read_whatever_the_locale(tmp_path: Path, locale: str) -> None:
+    """2,744 videos had no track: under ``LC_ALL=C`` libmediainfo opened no path with an accent."""
+    path = _sound(tmp_path / "Le Fabuleux Destin d\u2019Am\u00e9lie.wav")
+    done = subprocess.run(
+        [sys.executable, "-X", "utf8", "-c", _READ_ONE, str(path)],
+        env={**os.environ, "LC_ALL": locale},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        check=False,
+    )
+    assert done.stdout.strip() == "['audio'] True", done.stderr[-800:]
+
+
+def test_a_disk_that_refuses_the_file_is_an_os_error(tmp_path: Path) -> None:
+    """The library's one error for everything no longer hides a file nobody may open."""
+    with pytest.raises(FileNotFoundError):
+        MediaInfoWrapper(min_size_mb=0)._extract_via_pymediainfo(tmp_path / "gone.avi")
+
+
+def test_an_mkv_the_fast_reader_finds_empty_is_handed_to_mediainfo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """29 MKVs had no track: enzyme read their header as empty, and nobody else was asked."""
+    empty = SimpleNamespace(info=None, video_tracks=[], audio_tracks=[], subtitle_tracks=[])
+    monkeypatch.setattr("personalscraper.indexer._container_fastpath.MKV", lambda _handle: empty)
+    path = tmp_path / "episode.mkv"
+    path.write_bytes(b"x" * 64)
+    with patch("personalscraper.indexer.mediainfo.MediaInfo") as library:
+        library.parse.return_value = _fake_mediainfo([_make_track("Video", codec_id="V_MPEG4/ISO/AVC")])
+        rows = MediaInfoWrapper(min_size_mb=0).extract_streams(path)
+    assert [row.kind for row in rows] == ["video"]
+
+
+def test_the_tracks_known_are_kept_when_only_the_hdr_flag_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A 4K film whose tracks were read lost them all when MediaInfo, asked for its HDR alone, failed."""
+    video = SimpleNamespace(
+        codec_id="V_MPEGH/ISO/HEVC", language="und", name=None, default=True, width=3840, height=2160
+    )
+    known = SimpleNamespace(info=None, video_tracks=[video], audio_tracks=[], subtitle_tracks=[])
+    monkeypatch.setattr("personalscraper.indexer._container_fastpath.MKV", lambda _handle: known)
+    path = tmp_path / "film.mkv"
+    path.write_bytes(b"x" * 64)
+    with patch("personalscraper.indexer.mediainfo.MediaInfo") as library:
+        library.parse.side_effect = RuntimeError("no")
+        rows = MediaInfoWrapper(min_size_mb=0).extract_streams(path)
+    assert [(row.kind, row.height, row.hdr_format) for row in rows] == [("video", 2160, None)]
+
+
+def test_the_read_ceiling_is_paid_for_what_is_read_not_for_the_file(tmp_path: Path) -> None:
+    """Under 80 MB/s, 974 GB of videos waited 3 h 20 for the few MiB their tracks are read from."""
+    path = _sound(tmp_path / "long.wav")
+    with path.open("r+b") as file:
+        file.truncate(200 * 1024 * 1024)
+    paid: list[int] = []
+    bucket = MagicMock()
+    bucket.acquire.side_effect = paid.append
+    set_active_bucket(bucket)
+    try:
+        MediaInfoWrapper(min_size_mb=0).extract_streams(path)
+    finally:
+        set_active_bucket(None)
+    assert 0 < sum(paid) < 20 * 1024 * 1024

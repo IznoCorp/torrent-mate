@@ -514,7 +514,7 @@ def test_files_no_pass_read_are_read_each_day_and_never_beside_a_filing(
     assert len(reader.read) == 1, "once a day"
     clock.append(clock[-1] + 86_401)
     owed.tell()
-    assert reader.read[1:] == ["Heat (1995).mkv"]
+    assert reader.read[1:] == ["Amélie (2001).mkv", "Heat (1995).mkv"], "no track was read of the first: again"
 
 
 def test_a_reading_its_budget_stopped_goes_on_within_the_hour(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:

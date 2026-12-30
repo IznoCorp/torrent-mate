@@ -89,8 +89,8 @@ describe("the follows' filter", () => {
 describe("the pill and its panel count on one basis — the search applied", () => {
   it("a choice counts what the list shows once chosen, the paused follows out", () => {
     const every = [...FOLLOWS, follow("Delta paused", { kind: "movie", status: "disabled" })];
-    // « el » is in « Delta » alone, accents and case ignored, and in the paused one.
-    const shown = followsInView(every, "EL");
+    // « del » opens a word of « Delta » alone, case ignored, and of the paused one.
+    const shown = followsInView(every, "DEL");
     const counts = followCounts(shown);
     expect(counts).toEqual({ tout: 1, series: 0, movies: 1 });
     expect(orderFollows(shown, "movies", "urgency").map((one) => one.title)).toEqual(["Delta"]);

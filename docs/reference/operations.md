@@ -297,7 +297,7 @@ italics are estimates; the others were measured by the rehearsal of 2026-12-16.
 | D4 | `scripts/promote.sh prod`, which tags; then `git fetch origin && git checkout -B prod origin/prod` | the tag exists; the commit is the one `staging` serves | *2 min* | none for the branch, which only moves forward; v0's clone has not moved |
 | D5 | v1's web, with **no supervisor**: `scripts/deploy.sh --first-run`. The stores migrate at this boot | the script ends green: `GET /api/v1/health` answers the commit; the public address shows v1's sign-in page | *3 min* | `pm2 delete torrentmate-app`, then v0 starts again |
 | D6 | **The operator signs in with Plex**: he owns the Plex server, so he becomes the first Admin | the interface opens on his account, an Admin | *2 min* | as D5 |
-| D7 | The index: `personalscraper library-index --mode full --no-budget`; `personalscraper library-relink --dry-run`, **whose list the operator reads**; `personalscraper library-relink --apply`, twice; `personalscraper library-index --mode enrich --no-budget` for the new files | both disks read; 99 % of the files linked; the second relink says `rebound=0`; the titles are v0's within the day's changes | 318 s, 9 s, then the enrichment of the new files | as D5 |
+| D7 | The index: `personalscraper library-index --mode full --no-budget`; `personalscraper library-relink --dry-run`, **whose list the operator reads**; `personalscraper library-relink --apply`, twice; `personalscraper library-index --mode enrich --no-budget`, which reads the new files and, by itself, every video whose tracks or codec are not known ([below](#the-switchovers-index-step)) | both disks read; 99 % of the files linked; the second relink says `rebound=0`; the titles are v0's within the day's changes; `personalscraper library-doctor` says every video has its tracks read, or names the few left and why | 318 s (940 s on a loaded machine), 9 s, then *13 min* for the 3,747 videos to read again | as D5 |
 | D8 | The data take-over: `personalscraper reprise --from <v0 data>`, its report read; the same with `--apply`, twice; then with `--verify` ([The data take-over](#the-data-take-over)) | the counts add up; **no obligation is left aside**; the second `--apply` carries 0; `--verify` breaks no rule | 3 s, 4 s, 3 s | stop the web, `personalscraper reprise --from <v0 data> --undo <the first reprise-before-… folder>`, start again at D5; v0's are untouched |
 | D9 | The tags of the torrents v0 left: `personalscraper torrents adopt`, read, then with `--apply`. It adds tags and nothing else: no torrent is paused, moved or removed | run again, it says 0 to mark; the client shows the torrents, categories and states of D3's list | *2 min* | none needed: v0 reads the `seed-pure` tag alone |
 | D10 | The first sweep of the obligations: `personalscraper seed sweep --silent`; again **at least 30 minutes later** | no obligation « breached »; each one closed is explained; the second report's `released` is read | 30 min, of waiting | as D8 |
@@ -307,7 +307,7 @@ italics are estimates; the others were measured by the rehearsal of 2026-12-16.
 | D14 | The operator's phone: the application opened, sign-in, notifications allowed, a test one received | on his phone | *5 min* | — |
 | D15 | v1's poller: `pm2 start ecosystem.config.js --only torrentmate-autodeploy`, then `pm2 save` | its next pass logs both clones « up to date » | *2 min* | `pm2 delete torrentmate-autodeploy`: a deploy is then made by hand |
 
-Without an interface: D2 to D5, *about 10 minutes*. Without automatic downloads: D2 to D12, *about 1 h 15*. The torrent client
+Without an interface: D2 to D5, *about 10 minutes*. Without automatic downloads: D2 to D12, *about 1 h 30*. The torrent client
 never stops: torrents go on downloading and seeding. Between D2 and D15 no push to `staging` reaches the preprod.
 
 ### Starting the previous version again
@@ -323,6 +323,13 @@ Before D12 once v1's web is stopped (`pm2 delete torrentmate-app`), and after D1
 the Disney animated shorts) held on the show's item-level release to their episodes. `--dry-run` lists, per show, the files it
 would rebind and the episodes it would create (`<title>: files=<n>, episodes_created=<n>`) and writes nothing. It is idempotent:
 a second `--apply` reports `rebound=0`.
+
+The enrich pass repairs the tracks v0 and the first index never read: on 2026-12-30, 3,399 videos of the prepared index had no
+track (2,761 of 50 MiB or more), nearly all because their path holds an accent and the pass ran in the C locale; 348 more said the
+name of their wrapper (`V_MS/VFW/FOURCC`) in place of their codec. Nothing is to be done by hand: the pass takes them whatever its
+locale, and D1's preflight counts the videos without a track. Measured on a copy of that index, over 325 of them read on both disks: 66 s, that is
+0.2 s a file, about 13 minutes for the whole; each file's tracks were those `ffprobe` reads. A video that still gives none is tried
+again by the next passes, five times in all; `library-doctor` names it with its cause.
 
 It is needed once, on production, after v1 runs there: the previous version's index linked those shows at the show level, and a
 scan keeps a file's link. Its place in the day is step D7 ([The day](#the-day)).
