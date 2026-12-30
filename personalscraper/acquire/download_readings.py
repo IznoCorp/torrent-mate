@@ -5,8 +5,8 @@ The supervisor asks the client for the torrents the wanted rows hold (:class:`Do
 queue reads that beside the client's own answer, for the three things one answer cannot say:
 
 - since when a download stands still: the first answer that read it with no transfer and no progress gained since;
-- that it was REMOVED from the client: answers in a row without it, :data:`PROOF_APART_S` from the first to the last. One
-  is no proof, a torrent just added or a client that starts not listing it yet;
+- that it was REMOVED from the client: answers in a row without it, :data:`PROOF_APART_S` from the first to the last.
+  One is no proof, a torrent just added or a client that starts not listing it yet;
 - how it stood when the client last answered, while it does not: a silent client proves nothing.
 
 It reads and says. No torrent is paused, resumed, removed or searched again from here: the engine's own readings
