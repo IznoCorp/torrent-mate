@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
@@ -29,6 +31,8 @@ class _Server:
         accepts: Whether it accepts the password.
         logins: How many sign-ins it received.
         asked: How many requests it received, the sign-ins included.
+        bans: Whether it has banned the engine's address.
+        login_takes: The seconds it takes to answer a sign-in.
     """
 
     def __init__(self) -> None:
@@ -37,6 +41,8 @@ class _Server:
         self.accepts = False
         self.logins = 0
         self.asked = 0
+        self.bans = False
+        self.login_takes = 0.0
         self._open = False
 
     def answer(self, api_namespace: str, api_method: str) -> object:
@@ -51,13 +57,16 @@ class _Server:
 
         Raises:
             APIConnectionError: It is down.
-            Forbidden403Error: No session is open.
+            Forbidden403Error: No session is open, or the address is banned.
         """
         self.asked += 1
         if not self.up:
             raise qbittorrentapi.APIConnectionError("connection refused")
+        if self.bans:
+            raise qbittorrentapi.Forbidden403Error("Your IP address has been banned")
         if api_method == "login":
             self.logins += 1
+            time.sleep(self.login_takes)
             self._open = self.accepts
             return SimpleNamespace(text="Ok." if self.accepts else "Fails.")
         if not self._open:
@@ -120,6 +129,21 @@ def test_a_refused_password_is_sent_once_however_often_the_client_is_asked(serve
     assert server.asked == 2, "the look that met the refusal, and its sign-in: nothing is sent to be refused"
 
 
+def test_a_refused_password_is_sent_once_by_clients_that_ask_at_once(server: _Server) -> None:
+    """Four clients ask while the first sign-in is under way: the others wait for its refusal, and send nothing."""
+    server.up = True
+    server.login_takes = 0.1
+
+    def _look(client: qbit.QBitClient) -> None:
+        with pytest.raises(TorrentAuthError):
+            client.get_all_hashes()
+
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(_look, [_late() for _ in range(4)]))
+
+    assert server.logins == 1
+
+
 def test_an_open_session_goes_on_while_another_process_is_locked_out(server: _Server) -> None:
     """The lockout forbids sign-ins, not the calls of a session qBittorrent accepts."""
     server.up = server.accepts = True
@@ -139,6 +163,19 @@ def test_the_client_is_taken_up_when_the_lockout_ends(server: _Server) -> None:
         client.get_all_hashes()
     server.accepts = True
     qbit.lockout_path().unlink()
+
+    assert client.get_all_hashes() == set()
+
+
+def test_a_banned_address_is_said_as_one_and_taken_up_when_the_ban_ends(server: _Server) -> None:
+    """The ban tests no password: it is told by its 403, locks nothing out, and its end is seen at the next look."""
+    server.up = server.accepts = server.bans = True
+    client = _late()
+    with pytest.raises(TorrentAuthError) as banned:
+        client.get_all_hashes()
+    assert banned.value.http_status == 403
+
+    server.bans = False
 
     assert client.get_all_hashes() == set()
 

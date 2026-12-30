@@ -591,8 +591,9 @@ class EngineKernels:
 
         details: BlockDetails = {"client": self.config.torrent.active}
         if isinstance(error, TorrentAuthError):
-            # It answers, and refuses the sign-in: said so, or the person looks for a client that is not down.
-            details["login_refused"] = 1
+            # It answers, and refuses the engine: said so, or the person looks for a client that is not down. A 403
+            # is its ban of the engine's address, which ends on its own and says nothing of the stored password.
+            details["client_refusal"] = "banned" if error.http_status == _ADDRESS_BANNED else "login"
         return RungBlocked(BlockReason.CLIENT_UNREACHABLE, details, f"client unreachable: {error}")
 
     def _raise_removed(self, client: QBitClient | TransmissionClient, tunnel: Tunnel) -> None:
@@ -2192,6 +2193,9 @@ _UNREADABLE_BODY: Final = "JSONDecodeError"
 #: counting them from a block to the next.
 _MAX_ERRORS_IN_A_ROW: Final = 3
 _ERROR_ANSWERS: Final = "error_answers"
+
+#: The status by which qBittorrent answers an address it has banned, whatever it is asked.
+_ADDRESS_BANNED: Final = 403
 
 #: The statuses by which a provider refuses the key it is given.
 _KEY_REFUSED_STATUSES: Final = frozenset({401, 403})

@@ -14,8 +14,11 @@ ingest step. This is the allowed escape hatch documented in _base.py.
 
 from __future__ import annotations
 
+import fcntl
+import os
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any, ClassVar, NoReturn
@@ -1330,13 +1333,14 @@ class _SignInGuard:
             LoginFailed: The login was refused, now or less than the lockout ago: qBittorrent was then asked nothing.
         """
         self._open = False
-        self._refuse_locked_out()
-        # The sign-in is itself a request of the library: it goes through ``ask``, the lockout just read.
-        try:
-            self._log_in(*args, **kwargs)
-        except qbittorrentapi.LoginFailed:
-            _set_lockout("login_failed")
-            raise
+        with _one_sign_in_at_a_time():
+            self._refuse_locked_out()
+            # The sign-in is itself a request of the library: it goes through ``ask``, the lockout just read.
+            try:
+                self._log_in(*args, **kwargs)
+            except qbittorrentapi.LoginFailed:
+                _set_lockout("login_failed")
+                raise
         self._open = True
 
     def ask(self, *args: Any, **kwargs: Any) -> Any:
@@ -1365,6 +1369,30 @@ class _SignInGuard:
         remaining = _lockout_left()
         if remaining is not None:
             raise qbittorrentapi.LoginFailed(f"not tried again for {remaining} s, the last login was refused")
+
+
+@contextmanager
+def _one_sign_in_at_a_time() -> Iterator[None]:
+    """Hold every other sign-in, of this process or another, until this one is answered and its refusal written.
+
+    Without it, clients that ask at the same moment each read « no lockout » and each send the refused password.
+
+    Yields:
+        Nothing. The sign-in goes on unheld when the lock's file cannot be opened.
+    """
+    path = lockout_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        held = os.open(f"{path}.lock", os.O_CREAT | os.O_RDWR, 0o600)
+    except OSError as exc:
+        log.warning("qbit_sign_in_not_held", error=str(exc))
+        yield
+        return
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(held)
 
 
 def _lockout_left() -> int | None:

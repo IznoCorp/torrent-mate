@@ -50,11 +50,13 @@ describe("a card waiting on a disk", () => {
 });
 
 describe("a card waiting on the torrent client", () => {
-  it("says a refused sign-in as one, and a silent client as silent", () => {
-    const refused = wordsOf({ reason: "client_unreachable", loginRefused: true });
-    expect(refused).toContain(i18next.t("surfaces.ladder.clientLoginRefused"));
+  it("says a refused sign-in and a banned address each as what it is, and a silent client as silent", () => {
     const silent = i18next.t("surfaces.ladder.reasons.client_unreachable");
-    expect(refused).not.toContain(silent);
+    for (const refusal of ["login", "banned"]) {
+      const refused = wordsOf({ reason: "client_unreachable", clientRefusal: refusal });
+      expect(refused).toContain(i18next.t(`surfaces.ladder.clientRefusals.${refusal}`));
+      expect(refused).not.toContain(silent);
+    }
     expect(wordsOf({ reason: "client_unreachable" })).toContain(silent);
   });
 });

@@ -15140,12 +15140,17 @@
             ],
             "description": "for `content_missing`, what is wrong with `disk`: not mounted, mounted and not readable, or mounted read-only"
           },
-          "loginRefused": {
+          "clientRefusal": {
             "type": [
-              "boolean",
+              "string",
               "null"
             ],
-            "description": "for `client_unreachable`, true when the torrent client answered and refused the engine's sign-in; absent or null when it did not answer"
+            "enum": [
+              "login",
+              "banned",
+              null
+            ],
+            "description": "for `client_unreachable`, how the torrent client that answers refuses the engine: its sign-in (`login`), or its address, banned for a while (`banned`); absent or null when it does not answer"
           },
           "resumes": {
             "type": [
@@ -19197,6 +19202,15 @@
           "stopped": {
             "type": "boolean",
             "description": "whether the rung was stopped on purpose, by the pipeline's stop or by an act that needed its medium: nothing had failed. Absent on any other block"
+          },
+          "diskState": {
+            "type": "string",
+            "enum": [
+              "absent",
+              "unreadable",
+              "read_only"
+            ],
+            "description": "for `content_missing`, what was wrong with the disk waited on. Absent on any other block"
           },
           "search": {
             "$ref": "#/components/schemas/SearchAsked",

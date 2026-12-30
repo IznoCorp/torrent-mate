@@ -4028,7 +4028,15 @@
         "read_only_one": "It resumes on its own once this disk takes writes.",
         "read_only_other": "It resumes on its own once these disks take writes."
       },
-      "clientLoginRefused": "qBittorrent refuses the saved user name or password: this journey waits. It resumes on its own once the sign-in is accepted, at most one hour after the fix.",
+      "clientRefusals": {
+        "banned": "qBittorrent blocks TorrentMate's address for a while, after too many refused sign-ins: this journey waits. It resumes on its own once that block is lifted.",
+        "login": "qBittorrent refuses the saved user name or password: this journey waits. It resumes on its own once the sign-in is accepted, at most one hour after the fix."
+      },
+      "diskShort": {
+        "absent": "disk absent",
+        "read_only": "disk read-only",
+        "unreadable": "disk unreadable"
+      },
       "searchReasons": {
         "tracker_unreachable_one": "{{tracker}} is not answering: the search waits.",
         "tracker_unreachable_other": "{{tracker}} are not answering: the search waits."
@@ -4039,7 +4047,7 @@
       "causeShort": {
         "ratio_below_threshold": "ratio too low",
         "insufficient_space": "disk of the sorting area full",
-        "content_missing": "disk absent or unreadable",
+        "content_missing": "disk unavailable",
         "library_full": "library full",
         "tracker_unreachable": "tracker unreachable",
         "provider_unreachable": "provider unreachable",

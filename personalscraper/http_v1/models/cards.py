@@ -87,6 +87,12 @@ _DiskState = Annotated[
     WithJsonSchema({"type": ["string", "null"], "enum": ["absent", "unreadable", "read_only", None]}),
 ]
 
+#: The contract's ``JourneyStage.clientRefusal``: how the torrent client that answers refuses the engine.
+_ClientRefusal = Annotated[
+    Literal["login", "banned"] | None,
+    WithJsonSchema({"type": ["string", "null"], "enum": ["login", "banned", None]}),
+]
+
 #: ``JourneyStage.resumes``, with the ``null`` the contract lists among its members.
 _Resumes = Annotated[
     Literal["auto", "hand"] | None,
@@ -120,6 +126,7 @@ _DETAIL_NAMES = {
     "provider": "provider",
     "size_bytes": "size",
     "disk_state": "disk_state",
+    "client_refusal": "client_refusal",
 }
 
 #: The details served as numbers.
@@ -146,6 +153,7 @@ class LiftedBlockModel(ContractModel):
         since: When it was blocked, epoch seconds.
         resumed_at: When it was resumed, epoch seconds.
         stopped: Whether it was stopped on purpose: nothing had failed. Left out of any other block.
+        disk_state: For ``content_missing``, what was wrong with the disk waited on. Left out of any other block.
         search: What the search its answer asked was answered. Left out of a block whose answer asked none.
     """
 
@@ -153,6 +161,7 @@ class LiftedBlockModel(ContractModel):
     since: float
     resumed_at: float
     stopped: bool | None = None
+    disk_state: Literal["absent", "unreadable", "read_only"] | None = None
     search: SearchAskedModel | None = None
 
     @classmethod
@@ -168,6 +177,8 @@ class LiftedBlockModel(ContractModel):
         served = cls(reason=block.reason.value, since=block.blocked_at, resumed_at=block.resumed_at)
         # Set only when it was: a field never set is left out of the answer, as the cards' other optional facts are.
         told: dict[str, object] = {"stopped": True} if was_stopped(block.details) else {}
+        if (disk_state := _details(block.details).get("disk_state")) is not None:
+            told["disk_state"] = disk_state
         if (asked := search_asked(block.details)) is not None:
             told["search"] = SearchAskedModel(run_uid=asked.run_uid, refused=asked.refused)
         return served.model_copy(update=told)
@@ -243,7 +254,8 @@ class JourneyStageModel(ContractModel):
         size: For ``library_full``, the bytes the medium needs.
         disk: For ``content_missing``, the disk waited on, by its name; several are separated by a comma.
         disk_state: For ``content_missing``, what is wrong with it.
-        login_refused: For ``client_unreachable``, whether the client answered and refused the sign-in.
+        client_refusal: For ``client_unreachable``, how a client that answers refuses the engine: its sign-in, or
+            its address, banned for a while; ``None`` when it does not answer.
         resumes: Who lifts the block; ``None`` on a rung not stopped.
         blocked_since: When it stopped.
         blocks: The blocks the engine lifted on it, oldest first.
@@ -281,7 +293,7 @@ class JourneyStageModel(ContractModel):
     size: float | None = None
     disk: str | None = None
     disk_state: _DiskState = None
-    login_refused: bool | None = None
+    client_refusal: _ClientRefusal = None
     resumes: _Resumes = None
     blocked_since: float | None = None
     blocks: list[LiftedBlockModel] | None = None
@@ -815,8 +827,6 @@ def _details(details: BlockDetails) -> dict[str, Any]:
         named["disk_state"] = "absent"
     elif "disk_state" in named and isinstance(details.get("disk"), str):
         named["disk"] = details["disk"]
-    if details.get("login_refused"):
-        named["login_refused"] = True
     return named
 
 

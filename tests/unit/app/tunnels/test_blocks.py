@@ -631,7 +631,13 @@ def test_a_supersede_onto_a_full_disk_names_that_disk(config: Config, monkeypatc
     block = _block(lambda: _kernels(config).dispatch(_tunnel(), medium))
 
     assert block.reason is BlockReason.LIBRARY_FULL
-    assert block.details["disk"] == "disk_a"
+    assert block.details == {
+        "size_gb": 40.0,
+        "size_bytes": 40 * 1024**3,
+        "needed_gb": 60.0,
+        "disk": "disk_a",
+        "category": "movies",
+    }
 
 
 def test_a_dispatch_skipped_for_another_reason_is_no_block(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -681,6 +687,36 @@ def test_the_runner_persists_a_classified_block_resuming_on_its_own(tmp_path: Pa
         assert tunnel.block_details == {"client": "qbittorrent"}
         assert tunnel.failed_step is None
         assert [(e.reason, e.resumes) for e in announced] == [(BlockReason.CLIENT_UNREACHABLE, Resumes.AUTO)]
+    finally:
+        store.close()
+
+
+def test_the_runner_waits_for_the_staging_s_disk_a_step_lost(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The volume of the staged medium goes in the middle of a step: the journey waits for it, it is no step error."""
+    monkeypatch.setattr("personalscraper.app.tunnels.disk_waits.is_mounted", lambda volume: False)
+    store = AppStore(tmp_path / "app.db")
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    staged = "/Volumes/Invented/staging/001-MOVIES/An Invented Film (2021)"
+    try:
+        store.tunnels.save(replace(_tunnel(), staging_path=staged))
+
+        def _ingest(tunnel: Tunnel, medium: Path | None) -> Path | None:
+            raise OSError("Device not configured")
+
+        ctx = TunnelRunContext(
+            tunnels=store.tunnels,
+            kernels={Rung.INGEST: _ingest},
+            data_dir=data_dir,
+            event_bus=EventBus(),
+            writer_running=lambda: False,
+        )
+        assert run_tunnel(TunnelId("tunnel-1"), ctx) is TunnelRunOutcome.BLOCKED
+
+        tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+        assert tunnel is not None
+        assert (tunnel.block_reason, tunnel.resumes) == (BlockReason.CONTENT_MISSING, Resumes.AUTO)
+        assert tunnel.block_details == {"path": staged, "volume": "/Volumes/Invented", "failed_copies": 1}
     finally:
         store.close()
 

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from personalscraper.http_v1.models.cards import JourneyStageModel, _details
+from personalscraper.app.tunnels.model import BlockReason, LiftedBlock, Rung
+from personalscraper.http_v1.models.cards import JourneyStageModel, LiftedBlockModel, _details
 
 
 @pytest.mark.parametrize(
@@ -25,7 +26,17 @@ def test_the_disk_waited_on_is_named(
     assert (body["disk"], body["diskState"]) == (disk, state)
 
 
-def test_a_refused_sign_in_is_served_as_one() -> None:
+def test_a_lifted_wait_keeps_what_was_wrong_with_its_disk() -> None:
+    """The journey's history says « read-only » of a disk that was, and nothing of a disk for another cause."""
+    read_only = LiftedBlock(Rung.DISPATCH, BlockReason.CONTENT_MISSING, {"disk": "a", "disk_state": "read_only"}, 1, 2)
+    silent = LiftedBlock(Rung.INGEST, BlockReason.CLIENT_UNREACHABLE, {"client": "qbittorrent"}, 1, 2)
+
+    assert LiftedBlockModel.from_block(read_only).disk_state == "read_only"
+    assert LiftedBlockModel.from_block(silent).disk_state is None
+
+
+@pytest.mark.parametrize("refusal", ["login", "banned"])
+def test_how_the_client_refuses_the_engine_is_served(refusal: str) -> None:
     """A client that does not answer serves nothing of the kind."""
-    assert _details({"client": "qbittorrent", "login_refused": 1}) == {"login_refused": True}
+    assert _details({"client": "qbittorrent", "client_refusal": refusal}) == {"client_refusal": refusal}
     assert _details({"client": "qbittorrent"}) == {}

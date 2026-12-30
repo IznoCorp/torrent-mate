@@ -4028,7 +4028,15 @@
         "read_only_one": "Il repart seul dès que ce disque accepte l'écriture.",
         "read_only_other": "Il repart seul dès que ces disques acceptent l'écriture."
       },
-      "clientLoginRefused": "qBittorrent refuse l'identifiant ou le mot de passe enregistré : ce parcours attend. Il reprend seul une fois la connexion acceptée, au plus une heure après la correction.",
+      "clientRefusals": {
+        "banned": "qBittorrent bloque pour un temps l'adresse de TorrentMate, après trop de connexions refusées : ce parcours attend. Il reprend seul une fois ce blocage levé.",
+        "login": "qBittorrent refuse l'identifiant ou le mot de passe enregistré : ce parcours attend. Il reprend seul une fois la connexion acceptée, au plus une heure après la correction."
+      },
+      "diskShort": {
+        "absent": "disque absent",
+        "read_only": "disque en lecture seule",
+        "unreadable": "disque illisible"
+      },
       "searchReasons": {
         "tracker_unreachable_one": "{{tracker}} ne répond pas : la recherche attend.",
         "tracker_unreachable_other": "{{tracker}} ne répondent pas : la recherche attend."
@@ -4039,7 +4047,7 @@
       "causeShort": {
         "ratio_below_threshold": "ratio trop bas",
         "insufficient_space": "disque de la zone de tri plein",
-        "content_missing": "disque absent ou illisible",
+        "content_missing": "disque indisponible",
         "library_full": "médiathèque pleine",
         "tracker_unreachable": "tracker injoignable",
         "provider_unreachable": "fournisseur injoignable",

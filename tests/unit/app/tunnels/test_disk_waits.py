@@ -155,6 +155,20 @@ def test_a_medium_that_may_be_on_an_absent_disk_waits_for_that_disk(
     assert staged.exists() and list((config.disks[0].path / "movies").iterdir()) == []
 
 
+def test_a_read_only_disk_hides_no_absent_one(config: Config, staged: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first disk takes no write and is read: only the absent one, that may hold the medium, is waited on."""
+    config.disks[1].path.rmdir()
+    fault = disk_scanner.disk_fault
+    monkeypatch.setattr(
+        disk_scanner, "disk_fault", lambda d: disk_scanner.DiskFault.READ_ONLY if d.id == "disk_a" else fault(d)
+    )
+
+    with pytest.raises(RungBlocked) as raised:
+        _dispatch(config, staged, monkeypatch)
+
+    assert (raised.value.details["disk"], raised.value.details["disk_state"]) == ("disk_b", "absent")
+
+
 def test_both_disks_absent_are_both_named(config: Config, staged: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """One sentence names the two disks waited on."""
     (config.disks[0].path / "movies").rmdir()
@@ -268,14 +282,14 @@ def test_a_step_failed_while_the_staging_s_disk_is_gone_waits_for_it(monkeypatch
     assert staging_wait(tunnel, Rung.DISPATCH, OSError("broken")) is None
 
 
-@pytest.mark.parametrize("refused", [False, True])
+@pytest.mark.parametrize(("status", "refusal"), [(0, None), (401, "login"), (403, "banned")])
 def test_a_filing_that_cannot_ask_what_seeds_waits_for_the_client(
-    config: Config, staged: Path, monkeypatch: pytest.MonkeyPatch, refused: bool
+    config: Config, staged: Path, monkeypatch: pytest.MonkeyPatch, status: int, refusal: str | None
 ) -> None:
-    """The client does not answer, or refuses the sign-in: the journey waits for it, the refusal said as one."""
-    error = TorrentAuthError if refused else TorrentUnreachableError
+    """The client does not answer, refuses the sign-in, or bans the address: the journey waits, each said as it is."""
+    error = TorrentAuthError if refusal else TorrentUnreachableError
     client = MagicMock()
-    client.get_all_hashes.side_effect = error(provider="qbittorrent", http_status=0, message="no")
+    client.get_all_hashes.side_effect = error(provider="qbittorrent", http_status=status, message="no")
     unread = DispatchResult(
         source=staged,
         action="skipped",
@@ -286,7 +300,7 @@ def test_a_filing_that_cannot_ask_what_seeds_waits_for_the_client(
         _dispatch(config, staged, monkeypatch, unread, client)
 
     assert raised.value.reason is BlockReason.CLIENT_UNREACHABLE
-    assert bool(raised.value.details.get("login_refused")) is refused
+    assert raised.value.details.get("client_refusal") == refusal
 
     # It answers: what it does not know is a person's to look at.
     client.get_all_hashes.side_effect = None

@@ -3714,8 +3714,11 @@ export interface components {
              * @enum {string|null}
              */
             diskState?: "absent" | "unreadable" | "read_only" | null;
-            /** @description for `client_unreachable`, true when the torrent client answered and refused the engine's sign-in; absent or null when it did not answer */
-            loginRefused?: boolean | null;
+            /**
+             * @description for `client_unreachable`, how the torrent client that answers refuses the engine: its sign-in (`login`), or its address, banned for a while (`banned`); absent or null when it does not answer
+             * @enum {string|null}
+             */
+            clientRefusal?: "login" | "banned" | null;
             /**
              * @description WHO LIFTS a stopped rung, the ENGINE's classification (Q7, maquette-blocked § 2): `auto` an external cause the engine watches and resumes on its own, `hand` a block for the operator's judgement; null on a rung that is not stopped, or merely queued (a maintenance run, the supervisor's bound). A DEMAND (BK1)
              * @enum {string|null}
@@ -4968,6 +4971,11 @@ export interface components {
             resumedAt: number;
             /** @description whether the rung was stopped on purpose, by the pipeline's stop or by an act that needed its medium: nothing had failed. Absent on any other block */
             stopped?: boolean;
+            /**
+             * @description for `content_missing`, what was wrong with the disk waited on. Absent on any other block
+             * @enum {string}
+             */
+            diskState?: "absent" | "unreadable" | "read_only";
             /** @description what the search was answered which a person's « look for another release » asked, on the block of that answer. Absent on any other block, and until it is asked */
             search?: components["schemas"]["SearchAsked"];
         };

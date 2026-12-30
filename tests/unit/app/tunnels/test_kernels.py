@@ -21,6 +21,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from personalscraper.api.torrent import TorrentAuthError
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.blocks import RungWithout
 from personalscraper.app.tunnels.kernels import (
@@ -199,6 +200,23 @@ def test_the_ingest_is_refused_when_the_torrent_is_not_completed(config: Config)
     """The tunnel's torrent missing from the client's completed ones refuses the ingest."""
     with pytest.raises(RungRefused, match="not completed"):
         _kernels(config, _client("b" * 40)).ingest(_tunnel(), None)
+
+
+@pytest.mark.parametrize("look", ["get_completed", "get_by_hashes"])
+@pytest.mark.parametrize(("status", "refusal"), [(401, "login"), (403, "banned")])
+def test_the_ingest_waits_for_a_client_that_refuses_the_engine(
+    config: Config, look: str, status: int, refusal: str
+) -> None:
+    """The stored password is refused, or the address banned: the journey waits for the client, the refusal said."""
+    client = MagicMock()
+    client.get_completed.return_value = []
+    getattr(client, look).side_effect = TorrentAuthError(provider="qbittorrent", http_status=status, message="no")
+
+    with pytest.raises(RungBlocked) as raised:
+        _kernels(config, client).ingest(_tunnel(), None)
+
+    assert raised.value.reason is BlockReason.CLIENT_UNREACHABLE
+    assert raised.value.details["client_refusal"] == refusal
 
 
 def test_the_ingest_runs_on_the_tunnels_own_torrent(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
