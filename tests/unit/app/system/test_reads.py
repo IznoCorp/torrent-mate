@@ -439,20 +439,21 @@ def _item(config: Config, kind: str, *, nfo: str | None, provider: str | None) -
         config: The configuration.
         kind: ``movie`` or ``show``.
         nfo: Its NFO status.
-        provider: Its canonical provider.
+        provider: Its canonical provider, which names it; ``None`` for a title held under no id.
 
     Returns:
         Its id.
     """
     return _sql(
         config,
-        "INSERT INTO media_item (kind, title, title_sort, category_id, nfo_status, canonical_provider, date_created,"
-        " date_modified) VALUES (?, ?, ?, 'movies', ?, ?, 0, 0)",
+        "INSERT INTO media_item (kind, title, title_sort, category_id, nfo_status, canonical_provider,"
+        " external_ids_json, date_created, date_modified) VALUES (?, ?, ?, 'movies', ?, ?, ?, 0, 0)",
         kind,
         f"title-{kind}-{nfo}-{provider}",
         "t",
         nfo,
         provider,
+        "{}" if provider is None else json.dumps({provider: {"series_id": "1", "episode_id": None}}),
     )
 
 

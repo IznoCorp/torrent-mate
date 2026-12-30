@@ -18,6 +18,7 @@ import personalscraper.app.tunnels.facts as facts_module
 from personalscraper.acquire.cadence import Cadence, CadenceTier
 from personalscraper.acquire.desired import cadence_from_config
 from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE, FollowedSeries, FollowRequester, WantedItem
+from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.acquire.store import ConcreteAcquireStore, _FollowSubStore, build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.search_schedule import ScheduledPasses
@@ -723,6 +724,33 @@ class TestAcquisition:
         listed = [one.wanted_id for one in _facts(test_config).open_acquisitions()]
 
         assert listed == [ids["holding"]]
+
+    def test_a_season_fallen_back_to_its_episodes_hides_none_of_them(self, test_config: Config) -> None:
+        """Its episodes are the request now, whatever torrent the season still holds: they were on no page at all."""
+        with _store(test_config) as store:
+            followed = _show(store)
+            season, *episodes = (
+                store.wanted.add(
+                    WantedItem(
+                        media_ref=MediaRef(tvdb_id=81189),
+                        kind="season" if number is None else "episode",
+                        status="pending",
+                        enqueued_at=20,
+                        followed_id=followed,
+                        season=1,
+                        episode=number,
+                    )
+                )
+                for number in (None, *range(1, 14))
+            )
+            store.wanted.mark_grabbed(season, _HASH)
+            store.wanted.set_status(season, "fallback_episodes")
+            covering = SeasonRecovery(store).covering(followed, 1)
+
+        listed = [one.wanted_id for one in _facts(test_config).open_acquisitions()]
+
+        assert listed == [season, *episodes]
+        assert covering is None  # the passes' own answer: they search the thirteen
 
     def test_a_removed_follow_s_rows_are_left_out_save_the_one_holding_a_torrent(self, test_config: Config) -> None:
         """The pause gate never takes a removed follow's rows again; a torrent already taken is still on its way."""

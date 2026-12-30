@@ -487,7 +487,9 @@ stands.
 **A season beside its episodes.** Detection decides one show and writes it in one transaction, its events after the
 commit: no reader sees the episodes of a finished season waiting before the season absorbs them. A season reopened absorbs
 them as a new one does. The queue and the counters leave out a waiting episode whose season is asked for
-(`season.without_covered`); one that holds a torrent, or waits on a person, stays.
+(`season.without_covered`); one that holds a torrent, or waits on a person, stays. Only an open season stands for its
+episodes (`season.covers_its_episodes`, which the passes ask too): fallen back to them, it hides none, whatever torrent
+it still holds.
 
 **Atomic claims.** The service never reads then writes. `claim_for_search` is one `UPDATE … WHERE status='pending'`
 inside `BEGIN IMMEDIATE`, true only when one row changed. `mark_grabbed` persists the status and the hash together and

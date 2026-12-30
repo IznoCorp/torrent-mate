@@ -1399,6 +1399,28 @@ def test_the_acquisitions_before_a_tunnel_fill_the_three_k3_buckets(
     assert _rung(never_searched.ladder, LadderRung.SEARCHED).state is StageState.PENDING
 
 
+def test_a_verdict_kept_with_no_date_is_a_search_made(reads: CardReads, acquisitions: FakeAcquisitions) -> None:
+    """A film v0 refused, carried due at once: « à traiter » says why, under a rung that read « to be searched »."""
+    acquisitions.add(
+        _acquisition(
+            1,
+            ALICE,
+            kind=TunnelKind.MOVIE,
+            status="pending",
+            last_search_at=None,
+            grabbed_hash=None,
+            grabbed_at=None,
+            last_search_outcome="all_filtered",
+            last_search_found=0,
+        )
+    )
+
+    refused = _only(reads.queue(_actor(ALICE)).blocked)
+
+    searched = _rung(refused.ladder, LadderRung.SEARCHED)
+    assert (searched.state, searched.at, refused.all_filtered) == (StageState.DONE, None, True)
+
+
 @pytest.mark.parametrize(
     ("kept", "reason"),
     [
