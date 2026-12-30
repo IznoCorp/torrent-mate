@@ -264,6 +264,7 @@ class MediaSheetFacts:
         trailer_filed: Whether the library folder holds a trailer file while the provider
             answered none — the engine found it where the sheet's read does not look.
         lacks: What the library folder still lacks (an image, an episode's sheet), or holds for want of better.
+        folder_being_read: Whether its library folder is still being read: ``lacks`` is then not known yet.
         held_ids: The ids of the library row holding the medium, as the library's listing names it
             (empty when the library does not hold it): the identity the folder's poster is asked at,
             so the sheet and the tile ask the same address. ``ids`` also carries what the provider filled.
@@ -302,6 +303,7 @@ class MediaSheetFacts:
     metadata_refreshed_at: date | None
     trailer_filed: bool = False
     lacks: tuple[StepReason, ...] = ()
+    folder_being_read: bool = False
     held_ids: Mapping[str, int | str] = field(default_factory=dict)
     language_poster_url: str | None = None
     provider_refusal: RefusalCode | None = None

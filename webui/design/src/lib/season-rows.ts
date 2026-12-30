@@ -191,7 +191,7 @@ export function seasonTally(rows: readonly [number, number | null, number][], se
  * @param held What the seasons read answered.
  * @returns `total`: every held episode outside the count. `undated`: for a season with no aired count, how many of its
  *     held episodes are catalogued (not « hors catalogue »). `uncounted`: for a season with an aired count, how many of
- *     its held episodes lie beyond it and are not past the catalogue. Both keyed by season number; a season with none
+ *     its held episodes lie beyond it and are catalogued. Both keyed by season number; a season with none
  *     is absent.
  */
 export function apartOf(held: SeasonsAnswer | undefined): {
@@ -227,7 +227,7 @@ const SPECIALS_SEASON = 0;
  * How many held numbers of each season the catalogue does not list, once.
  *
  * THE ENGINE'S ANSWER (BK7), never a second count: the seasons read serves each
- * season's held numbers above its catalogue, and both season rows — the media
+ * season's held numbers its catalogue lacks, and both season rows — the media
  * sheet's and the follow panel's — draw « hors catalogue (n) » from this. They
  * are not in the fraction, which stays on what aired (B-380), so a season of
  * which twenty aired and twenty-four are held reads 20/20 and says the four.

@@ -19,7 +19,7 @@ import { identityAttributes, providerAddress, type MediaKind } from "../../lib/h
 import { useServerStateVersion } from "../../lib/query-client";
 import { apartOf, offCatalogueBySeason, ownedSeason, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards, type MediaSeasons } from "./queries";
 import { completenessQuery, heldOverTotal, type FollowCompleteness } from "../../lib/season-rows";
-import { servedEpisodeStates, type ServedEpisodeStates } from "./episode-states";
+import { notAiredState, servedEpisodeStates, type ServedEpisodeStates } from "./episode-states";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
 import { seasonGrabSpacing, seasonGrabTaken, episodeCell, episodeSet, seasonFraction, type EpisodeState } from "./variants";
 import { actionButton, chip } from "../../ui/variants";
@@ -36,6 +36,7 @@ import { useSettlingSeasons } from "./season-settling";
 import { SeasonOffCatalogue, SeasonUncounted, SeasonUndated } from "./season-off-catalogue";
 import { SeasonUnknown } from "./season-unknown";
 import { NoInfo } from "./no-info";
+import type { MediaSheetFields } from "./sheet-fields";
 import { useRequestsUnread } from "./film-acquisition";
 import { SurfaceUnread } from "../../ui/state-surfaces";
 
@@ -70,6 +71,10 @@ type EpisodeCatalog = { number: number; airDate?: string | null }[];
 type Served = {
   owned: MediaSeasons["owned"] | undefined;
   episodes: Record<string, EpisodeCatalog> | undefined;
+  /** The numbers of each season's aired episodes the library does not hold, by season number (row 801). */
+  missing?: MediaSeasons["missing"];
+  /** Where the show stands at its provider. */
+  status?: MediaSheetFields["status"];
   /** How many held numbers each season's catalogue does not list, by season number (BK7). */
   offCatalogue: Record<string, number>;
   /** How many held episodes of each season carry no air date and are not past its catalogue (row 754). */
@@ -120,6 +125,16 @@ function epState(
   if (follow.status === "pending") return "pending";
   if (follow.status === "acquiring") return "acquiring";
   return "to_grab";
+}
+
+/** The state one cell wears: announced when it has not aired, else what the server or the ownership says. */
+function cellState(served: Served, follow: Follow, seasonNum: number, number: number, owned: number): string {
+  const info = catalogFor(served, seasonNum)?.find((entry) => entry.number === number) ?? null;
+  const notAired = notAiredState(info, today(), {
+    held: ownedSeason(served.owned, seasonNum), missing: served.missing?.[String(seasonNum)], status: served.status,
+  });
+  if (notAired === "announced" && info?.airDate) return notAired;
+  return served.states?.[seasonNum]?.[number] ?? notAired ?? epState(served, follow, seasonNum, number, owned);
 }
 
 function catalogFor(served: Served, number: number): EpisodeCatalog | null {
@@ -173,10 +188,7 @@ function SeasonDetails({
   const cells = Array.from({ length: total }, (_, index) => {
     const number = index + 1;
     const info = catalog?.find((entry) => entry.number === number) ?? null;
-    const upcoming = Boolean(info?.airDate && info.airDate > today());
-    const state = upcoming
-      ? "announced"
-      : epState(served, follow, num, number, owned);
+    const state = cellState(served, follow, num, number, owned);
     return (
       <button
         key={number}
@@ -364,6 +376,8 @@ function SeasonsAt({
     setAside: Object.fromEntries((completeness?.seasons ?? []).map((one) => [one.season, one.setAside ?? 0])),
     owned: seasonsRead.data?.owned,
     episodes: (sheetRead.data as { episodes?: Record<string, EpisodeCatalog> } | null | undefined)?.episodes,
+    missing: seasonsRead.data?.missing,
+    status: (sheetRead.data as MediaSheetFields | null | undefined)?.status,
     offCatalogue: offCatalogueBySeason(seasonsRead.data),
     undated: apartOf(seasonsRead.data).undated,
     uncounted: apartOf(seasonsRead.data).uncounted,
@@ -387,13 +401,12 @@ function SeasonsDrawn({
   const settling = useSettlingSeasons(follow.title);
   // A SEASON UNDER WAY CANNOT BE TOLD where the queue could not be read: said once, and none is offered.
   const requestsUnread = useRequestsUnread();
-  const hasUpcoming = seasons.some((season) =>
-    (catalogFor(served, season[0]) ?? []).some(
-      (episode) => episode.airDate && episode.airDate > today(),
-    ),
-  );
+  // EVERY EPISODE LISTED WITH NO DATE, OR ONE AHEAD, says its own state: the legend names it.
+  const notAired = seasons.flatMap((season) => (catalogFor(served, season[0]) ?? [])
+    .filter((episode) => !episode.airDate || episode.airDate > today())
+    .map((episode) => cellState(served, follow, season[0], episode.number, season[2])));
   const statesPresent = new Set<string>([
-    ...(hasUpcoming ? ["announced"] : []),
+    ...notAired,
     ...seasons.flatMap((season) => [
       // EVERY STATE THE SERVER NAMED for the season's cells: the legend says what the cells wear.
       ...Object.values(served.states?.[season[0]] ?? {}),

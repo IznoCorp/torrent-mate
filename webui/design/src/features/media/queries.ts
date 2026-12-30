@@ -21,6 +21,9 @@ import { apartOf, completenessHeld, completenessQuery, offCatalogueBySeason, sea
 import { mediaFilesObserved, mediaFilesQuery, releaseFilesRead } from "../../lib/media-files";
 import type { MediaRef } from "../../lib/membership";
 
+/** How soon a sheet whose folder is still being read is asked again. */
+const FOLDER_READ_AGAIN_MS = 4_000;
+
 /** One sheet, as the layer composes it. */
 export type MediaSheetPayload = Record<string, unknown>;
 
@@ -76,6 +79,9 @@ export function useMediaSheet(provider: string, identifier: string, kind?: Media
     // THE KEY AND THE READ ARE THE SHARED ONES (`lib/media-sheet.ts`): the follow panel reads the same entry.
     ...mediaSheetQuery(provider, identifier, kind),
     placeholderData: () => carriedSheet(provider, identifier),
+    // A LONG SHOW'S FOLDER IS STILL BEING READ: the sheet came without waiting for it, and is asked again until it says
+    // what the folder lacks.
+    refetchInterval: (query) => query.state.data?.folderBeingRead === true ? FOLDER_READ_AGAIN_MS : false,
     enabled: provider !== "" && identifier !== "",
   });
 }

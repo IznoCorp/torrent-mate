@@ -22,12 +22,13 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import Protocol
 
 from personalscraper._fs_utils import name_variants
+from personalscraper.acquire.domain import series_has_ended, undated_aired_by
 from personalscraper.acquire.errors import AcquireCorruptError, AcquireLockError, AcquireMigrationError
 from personalscraper.acquire.store import _MIGRATION_LOCK_TIMEOUT_S, _OPEN_DB_ERROR_FACTORIES, refuse_if_quarantined
 from personalscraper.api.metadata._base import EpisodeInfo, MediaDetails
@@ -41,7 +42,6 @@ _MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 
 # A show is « ended » when the provider says so; anything else, and above all
 # no status at all, is a show that may still announce episodes.
-_ENDED_STATUSES = ("ended", "canceled", "cancelled")
 
 _CONTINUING_AFTER_S = 7 * 86400.0
 _PROVIDERS = ("tvdb", "tmdb")
@@ -62,12 +62,47 @@ class CatalogueEpisode:
         episode: Episode number within the season.
         air_date: The announced air date, or ``None`` when the provider gives none.
         title: The episode title, or ``None``.
+        aired_by: For an episode without a date, the day by which it has aired
+            (:func:`~personalscraper.acquire.domain.undated_aired_by`); ``None`` when nothing says it has.
     """
 
     season: int
     episode: int
     air_date: date | None
     title: str | None
+    aired_by: date | None = None
+
+    def aired(self, today: date) -> bool:
+        """Say whether it has aired.
+
+        Args:
+            today: The reference date; an episode airing today has aired.
+
+        Returns:
+            Whether it has; ``False`` too when nothing says so.
+        """
+        day = self.air_date or self.aired_by
+        return day is not None and day <= today
+
+
+def with_aired_by(status: str | None, episodes: Iterable[CatalogueEpisode]) -> list[CatalogueEpisode]:
+    """Say of a whole show's undated episodes that they have aired, where its status proves it.
+
+    Every reader of a catalogue takes its episodes through here, so no count can forget them.
+
+    Args:
+        status: The show's raw production status, or ``None``.
+        episodes: Every episode of the show.
+
+    Returns:
+        The same, in the same order.
+    """
+    listed = list(episodes)
+    # The specials say nothing of the show's own end, as nowhere else.
+    aired_by = undated_aired_by(status, (one.air_date for one in listed if one.season >= 1))
+    if aired_by is None:
+        return listed
+    return [one if one.air_date is not None else replace(one, aired_by=aired_by) for one in listed]
 
 
 class CatalogueReadOnlyError(RuntimeError):
@@ -286,7 +321,7 @@ class CatalogueStore:
             As :meth:`episodes`.
         """
         fetched = conn.execute(
-            "SELECT fetched_at FROM catalogue_show WHERE provider = ? AND provider_id = ?", key
+            "SELECT fetched_at, status FROM catalogue_show WHERE provider = ? AND provider_id = ?", key
         ).fetchone()
         if fetched is None or fetched[0] is None:
             return None
@@ -295,7 +330,9 @@ class CatalogueStore:
             "WHERE provider = ? AND provider_id = ? ORDER BY season, episode",
             key,
         ).fetchall()
-        return [CatalogueEpisode(int(r[0]), int(r[1]), air_date_of(r[2]), r[3]) for r in rows]
+        return with_aired_by(
+            fetched[1], (CatalogueEpisode(int(r[0]), int(r[1]), air_date_of(r[2]), r[3]) for r in rows)
+        )
 
     def due(
         self,
@@ -344,14 +381,9 @@ class CatalogueStore:
             if failures:
                 if now - last_attempt_at > continuing_after_s:
                     failing.append((last_attempt_at, key))
-            elif (not _is_ended(status) or n_episodes == 0) and now - fetched_at > continuing_after_s:
+            elif (not series_has_ended(status) or n_episodes == 0) and now - fetched_at > continuing_after_s:
                 stale.append((fetched_at, key))
         return never + [key for _, key in sorted(stale)] + [key for _, key in sorted(failing)]
-
-
-def _is_ended(status: str | None) -> bool:
-    """Whether a provider status says the show will announce nothing more."""
-    return status is not None and status.strip().lower() in _ENDED_STATUSES
 
 
 def air_date_of(raw: str | None) -> date | None:

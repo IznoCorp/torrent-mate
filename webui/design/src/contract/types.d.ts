@@ -3597,6 +3597,8 @@ export interface components {
             owed?: components["schemas"]["OwedThing"][];
             /** @description what the medium's library folder lacks as this read finds it (a poster, an episode's image or its sheet: `params.part`, with its `season` and `episode`), or holds for want of better (an image of the video). It carries no cause: the folder does not say why. Left out when nothing lacks, or the medium is not held */
             lacks?: components["schemas"]["StepReason"][];
+            /** @description whether the medium's library folder is still being read: judging the images of a long show opens hundreds of files, and the sheet does not wait for it. `lacks` is then not known yet, and the sheet is worth asking again within seconds. Left out once the folder is read, and for a medium the library does not hold. */
+            folderBeingRead?: boolean;
             /** @description the film this film's request brought in its place, corrected or identified as another since: this one is neither held nor sought, and the sheet offers to search it again. Left out otherwise, and for a film the library holds. */
             answeredBy?: string;
             /** @description whether the medium's library folder holds a trailer file while no provider trailer is served (`trailerVideo` null): the engine finds a trailer where the sheet's provider read does not look, in another language, and files it. The sheet then says the trailer is in the library rather than that the provider gives none. */
@@ -3616,7 +3618,7 @@ export interface components {
             episodes: number | null;
             /** @description the season's first air date, when the catalogue gives one */
             airDate?: string | null;
-            /** @description the held episode numbers of this season ABOVE what the catalogue lists (`episodes`), ascending; empty when the library holds nothing beyond it — what the row's line « hors catalogue (n) » counts, without judgement, the fraction staying on what aired (maquette-blocked § 1.10, B-475 = B). A DEMAND (BK7): the backend reads the held numbers and does not serve those off the catalogue */
+            /** @description the held episode numbers of this season THE CATALOGUE DOES NOT LIST, below its last number or beyond it, ascending; empty when it lists every one held — what the row's line « hors catalogue (n) » counts, without judgement, the fraction staying on what aired (maquette-blocked § 1.10, B-475 = B). */
             offCatalogue: number[];
         };
         /** @description a show's aired episodes (specials excluded) and, of those, the held ones, as the server counts them once for the « Incomplets » row and the seasons read alike */
@@ -6799,7 +6801,7 @@ export interface operations {
                         owned: {
                             [key: string]: number[];
                         };
-                        /** @description how many episodes of each season have AIRED at the server's today, keyed by season number — derived from the catalogue's own episode air dates, never from its total, which counts announced episodes too. A « manquant » is an episode that has aired and is not held, so this is the denominator of every season row. Null when the catalogue gives a total and no episode dates to count. */
+                        /** @description how many episodes of each season have AIRED at the server's today, keyed by season number — derived from the catalogue's own episode air dates, never from its total, which counts announced episodes too. An episode the catalogue gives no date has aired once its show has ended with none dated ahead. A « manquant » is an episode that has aired and is not held, so this is the denominator of every season row. Null when the catalogue gives a total and no episode dates to count, of a show not known to have ended. */
                         aired: {
                             [key: string]: number | null;
                         };

@@ -183,7 +183,7 @@ class SeasonFacts:
         number: The season number.
         episodes: How many episodes the catalogue lists, or ``None`` when never catalogued.
         air_date: The season's first catalogued air date, or ``None``.
-        off_catalogue: Held episode numbers above the last one the catalogue lists.
+        off_catalogue: Held episode numbers the catalogue does not list.
     """
 
     number: int

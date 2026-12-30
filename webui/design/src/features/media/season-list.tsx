@@ -25,7 +25,7 @@ import { seasonTakeOffered } from "../../lib/rights";
 import { heldOverTotal } from "../../lib/season-rows";
 import type { CatalogSeason, MediaSheetFields, SeasonRow } from "./sheet-fields";
 import { dateLabel, episodeStateLabel, episodeRanges } from "./format";
-import type { ServedEpisodeStates } from "./episode-states";
+import { notAiredState, type ServedEpisodeStates } from "./episode-states";
 
 // The follows' cache key — the one read the season's take asks who requested.
 const FOLLOWS_KEY = ["/api/v1/acquisition/followed"];
@@ -250,13 +250,16 @@ export function SeasonList({
         const body = list ? (
           <div className={`${factsPanel()} ${noInfoPlace()}`} data-part="panel">
             {list.map((episode) => {
-              const upcoming = episode.airDate && episode.airDate > TODAY;
+              // Held, with its numbers not read: an episode with no date may be one of them, and nothing is said of it.
+              const notAired = !episode.airDate && (!ownershipKnown || (owns && !held)) ? null
+                : notAiredState(episode, TODAY, { held, missing: servedMissing[String(row.n)], status: sheet?.status });
               /* State comes from the LIST of owned numbers. A « number <=
                  owned count » threshold assumes the hole is always at the
                  end of the season: false for 35 series in this library. */
-              const episodeState = upcoming
-                ? "announced"
+              const episodeState = notAired === "announced" && episode.airDate
+                ? notAired
                 : servedStates?.[row.n]?.[episode.number]
+                  ?? notAired
                   // OF A SHOW NEITHER HELD NOR FOLLOWED, an episode aired is not in the library, and nothing waits to be
                   // checked: « non vérifié » promised a check nobody makes (preprod reading, 2026-12-27).
                   ?? (ownershipKnown && !owns && !followed && !followUnread

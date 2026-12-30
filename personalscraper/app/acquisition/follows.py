@@ -807,8 +807,8 @@ class FollowService:
                 return None
             if catalog is None or not catalog.complete:
                 return None
-            dated = ((one.season, one.episode, one.air_date) for one in catalog.episodes)
-            return aired_when_over(catalog.series_status, dated, catalog.undated_seasons, today)
+            listed = ((one.season, one.episode, one.air_date) for one in catalog.episodes)
+            return aired_when_over(catalog.series_status, listed, catalog.undated_seasons, today)
 
         episodes = answer_by(until, aired)
         return episodes is not None and episodes <= held

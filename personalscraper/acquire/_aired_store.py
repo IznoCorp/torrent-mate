@@ -17,7 +17,7 @@ from contextlib import AbstractContextManager
 from datetime import date
 from typing import TYPE_CHECKING
 
-from personalscraper.acquire.domain import AiredEpisodeRow, aired_cache_admits
+from personalscraper.acquire.domain import AiredEpisodeRow, aired_cache_admits, undated_aired_by
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -64,7 +64,8 @@ class _AiredSubStore:
 
         Args:
             followed_id: FK to the ``followed_series`` row.
-            episodes: ``(season, episode, title, air_date)`` tuples. Duplicate
+            episodes: ``(season, episode, title, air_date)`` tuples, the date empty for an
+                episode of a show that is over whose date no provider gives. Duplicate
                 ``(season, episode)`` pairs collapse (first wins).
             now: Unix epoch seconds stamped on every row.
             undated_seasons: The seasons the provider lists an undated episode of (row 706),
@@ -133,7 +134,7 @@ class _AiredSubStore:
             for r in rows
         ]
 
-    def list_from_catalogue(self, followed_id: int, media_ref: MediaRef) -> list[AiredEpisodeRow]:
+    def list_from_catalogue(self, followed_id: int, media_ref: MediaRef, today: date) -> list[AiredEpisodeRow]:
         """Read a followed show's aired catalogue from the library catalogue (``catalogue_episode``).
 
         The fallback of an empty cache: ``aired_episode`` is written per follow by detect alone,
@@ -147,6 +148,7 @@ class _AiredSubStore:
         Args:
             followed_id: The follow's row, stamped on every row returned.
             media_ref: The show's provider ids.
+            today: The reference date.
 
         Returns:
             Rows ordered by ``(season, episode)``, each stamped with the catalogue's fetch time;
@@ -155,7 +157,7 @@ class _AiredSubStore:
         ids = (("tvdb", media_ref.tvdb_id), ("tmdb", media_ref.tmdb_id))
         for key in [(name, str(value)) for name, value in ids if value]:
             fetched = self._conn.execute(
-                "SELECT fetched_at FROM catalogue_show WHERE provider = ? AND provider_id = ?", key
+                "SELECT fetched_at, status FROM catalogue_show WHERE provider = ? AND provider_id = ?", key
             ).fetchone()
             if fetched is None or fetched[0] is None:
                 continue
@@ -164,17 +166,18 @@ class _AiredSubStore:
                 "WHERE provider = ? AND provider_id = ? ORDER BY season, episode",
                 key,
             ).fetchall()
+            aired_by = undated_aired_by(fetched[1], (_iso_date(row[3]) for row in rows if int(row[0]) >= 1))
             return [
                 AiredEpisodeRow(
                     followed_id=followed_id,
                     season=int(season),
                     episode=int(episode),
                     title=title,
-                    air_date=air_date,
+                    air_date=air_date if _iso_date(air_date) else "",
                     updated_at=int(fetched[0]),
                 )
                 for season, episode, title, air_date in rows
-                if aired_cache_admits(int(season), _iso_date(air_date))
+                if aired_cache_admits(int(season), _iso_date(air_date), aired_by, today)
             ]
         return []
 

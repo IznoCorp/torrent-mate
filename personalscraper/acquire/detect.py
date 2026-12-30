@@ -611,7 +611,7 @@ class DetectService:
         # THE INVARIANT (episode-states D1): a future episode is cached but is NOT searchable on trackers, so it
         # never enters the enqueue pass: it can never become a ``wanted`` row. The <= today filter is applied
         # HERE, in memory, over the single ``poll_known`` result (no re-poll).
-        aired = [ep for ep in episodes if ep.air_date <= today]
+        aired = [ep for ep in episodes if ep.aired(today)]
         counts.held = {(ep.season, ep.episode): self._held_answer(ep) for ep in aired}
         counts.said = []
         with nullcontext() if dry_run else self._store.transaction():
@@ -1004,7 +1004,7 @@ class DetectService:
         catalog must never wipe a previously good cache.
 
         Args:
-            aired: Every known-date episode the poll returned, futures included.
+            aired: Every episode the poll returned, futures included.
             by_ref: The polled series by media reference.
             now: Unix epoch seconds.
             today: The pass's day (what « aired » is judged against).
@@ -1015,9 +1015,7 @@ class DetectService:
         for ep in aired:
             fs = by_ref.get(ep.media_ref)
             if fs is not None and fs.id is not None:
-                aired_by_id.setdefault(fs.id, []).append(
-                    (ep.season, ep.episode, ep.title or None, ep.air_date.isoformat())
-                )
+                aired_by_id.setdefault(fs.id, []).append((ep.season, ep.episode, ep.title or None, ep.said_date or ""))
                 undated_by_id[fs.id] = (undated or {}).get(ep.media_ref, ())
         for fid, episodes in aired_by_id.items():
             try:
@@ -1051,7 +1049,13 @@ class DetectService:
             ``True`` when the cache is kept and nothing must be written this pass.
         """
         day = today.isoformat()  # ISO dates order as text
-        cached = [row for row in self._store.aired.list_for_followed(followed_id) if row.air_date <= day]
+        # A SHOW THAT RUNS AGAIN loses the undated episodes it was given while it was over: that is no truncation.
+        undated = any(not air_date for *_, air_date in episodes)
+        cached = [
+            row
+            for row in self._store.aired.list_for_followed(followed_id)
+            if row.air_date <= day and (undated or row.air_date)
+        ]
         read = len({(season, episode) for season, episode, _title, air_date in episodes if air_date <= day})
         if read >= len(cached):
             return False
@@ -1379,7 +1383,7 @@ class DetectService:
                     fs.shown_title,
                     ep.season,
                     ep.episode,
-                    str(ep.air_date),
+                    ep.said_date,
                     ep.title,
                     DetectOutcome.OWNERSHIP_UNKNOWN,
                 ),
@@ -1396,7 +1400,7 @@ class DetectService:
                     fs.shown_title,
                     ep.season,
                     ep.episode,
-                    str(ep.air_date),
+                    ep.said_date,
                     ep.title,
                     DetectOutcome.SKIPPED_OWNED,
                 )
@@ -1422,7 +1426,7 @@ class DetectService:
                     fs.shown_title,
                     ep.season,
                     ep.episode,
-                    str(ep.air_date),
+                    ep.said_date,
                     ep.title,
                     DetectOutcome.SKIPPED_SET_ASIDE,
                 )
@@ -1461,7 +1465,7 @@ class DetectService:
                         fs.shown_title,
                         ep.season,
                         ep.episode,
-                        str(ep.air_date),
+                        ep.said_date,
                         ep.title,
                         DetectOutcome.RESURRECTED,
                     )
@@ -1482,7 +1486,7 @@ class DetectService:
                     fs.shown_title,
                     ep.season,
                     ep.episode,
-                    str(ep.air_date),
+                    ep.said_date,
                     ep.title,
                     DetectOutcome.SKIPPED_DUP,
                 )
@@ -1497,7 +1501,7 @@ class DetectService:
 
         actions.append(
             DetectAction(
-                "episode", fs.shown_title, ep.season, ep.episode, str(ep.air_date), ep.title, DetectOutcome.ENQUEUED
+                "episode", fs.shown_title, ep.season, ep.episode, ep.said_date, ep.title, DetectOutcome.ENQUEUED
             )
         )
         counts.enqueued += 1
@@ -1551,7 +1555,7 @@ class DetectService:
                 fs.shown_title,
                 ep.season,
                 ep.episode,
-                str(ep.air_date),
+                ep.said_date,
                 ep.title,
                 DetectOutcome.SKIPPED_COVERED,
             )
@@ -1616,7 +1620,7 @@ class DetectService:
             # (a) ALL episodes must have aired — a known future episode means
             # the season is still running (mid-season break included): never
             # mint a season wanted, never absorb the live episode wanteds.
-            if any(ep.air_date > today for ep in eps):
+            if not all(ep.aired(today) for ep in eps):
                 continue
             # (a') An episode listed with no date is one too while the show runs (row 706): the cache holds
             # the dated episodes alone, and a season on a break read as one whose every episode aired.
@@ -1630,10 +1634,12 @@ class DetectService:
 
             total = len(eps)
 
-            # (b) Last aired date must be >= 7 days ago.
-            last_air = max(ep.air_date for ep in eps)
-            if last_air > cutoff:
+            # (b) Last aired date must be >= 7 days ago; a season with no date at all is one of a show that is over.
+            last_air = max((ep.air_date for ep in eps if ep.air_date is not None), default=None)
+            if last_air is not None and last_air > cutoff:
                 continue
+
+            said_last = None if last_air is None else last_air.isoformat()
 
             # (c) Count owned episodes.
             owned = 0
@@ -1644,9 +1650,7 @@ class DetectService:
             except Exception as exc:  # noqa: BLE001 — a blind index counts no episode: it mints and absorbs nothing
                 title = by_ref[eps[0].media_ref].shown_title
                 self._record_unknown(
-                    DetectAction(
-                        "season", title, season_num, None, str(last_air), None, DetectOutcome.OWNERSHIP_UNKNOWN
-                    ),
+                    DetectAction("season", title, season_num, None, said_last, None, DetectOutcome.OWNERSHIP_UNKNOWN),
                     actions,
                     counts,
                     exc,
@@ -1683,7 +1687,7 @@ class DetectService:
             ):
                 fs_title = next((s.shown_title for s in by_ref.values() if s.id == followed_id), "")
                 actions.append(
-                    DetectAction("season", fs_title, season_num, None, str(last_air), None, DetectOutcome.RESURRECTED)
+                    DetectAction("season", fs_title, season_num, None, said_last, None, DetectOutcome.RESURRECTED)
                 )
                 if not dry_run:
                     self._keep_opened_season(reopen.id, followed_id, season_num, eps, counts)
@@ -1716,7 +1720,7 @@ class DetectService:
                     fs.shown_title,
                     season_num,
                     None,
-                    str(last_air),
+                    said_last,
                     None,
                     DetectOutcome.ENQUEUED,
                 )
@@ -1753,7 +1757,7 @@ class DetectService:
                 season=season_num,
                 aired=total,
                 owned=owned,
-                last_air=str(last_air),
+                last_air=said_last,
             )
 
             self._absorb_season(season_wid, followed_id, season_num, eps, counts)

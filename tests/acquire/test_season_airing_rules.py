@@ -147,8 +147,8 @@ def test_an_undated_episode_of_an_ended_show_is_no_break(
     assert store.aired.undated_seasons(fid) == frozenset({1}), "the catalogue keeps what the provider said"
 
 
-def test_the_undated_episode_of_an_ended_show_holds_nothing_open(store: ConcreteAcquireStore) -> None:
-    """Never aired, it is asked neither alone nor with its season once every dated episode is held."""
+def test_the_undated_episode_of_an_ended_show_is_missing_until_held(store: ConcreteAcquireStore) -> None:
+    """Its show is over, so it has aired: « T'choupi et Doudou » closed on one episode of sixty-six (2026-12-30)."""
     fid = store.follow.add(FollowedSeries(media_ref=_REF, title="Show", added_at=1))
     registry = _registry(_Provider("tvdb", {1: [(1, "2002-01-01"), (2, "2002-01-08"), (3, "")]}, status="Ended"))
     _detect(store, registry)
@@ -156,10 +156,45 @@ def test_the_undated_episode_of_an_ended_show_holds_nothing_open(store: Concrete
 
     holds_dated = SimpleNamespace(owns=lambda *_a, episode=None, **_k: episode in (1, 2))
 
-    assert season_ownership(store, holds_dated, season).missing == ()  # type: ignore[arg-type]
-    assert store.wanted.list_for_followed(fid, kind="episode") and all(
-        row.episode != 3 for row in store.wanted.list_for_followed(fid, kind="episode")
-    )
+    answer = season_ownership(store, holds_dated, season)  # type: ignore[arg-type]
+    assert (answer.aired, answer.missing) == (3, (3,))
+    assert build_orchestrator_resolvers(store, {})["episode_count_resolver"](season) == 3
+
+
+def test_a_season_with_no_date_at_all_of_an_ended_show_is_asked_whole(store: ConcreteAcquireStore) -> None:
+    """One row a season, its episodes absorbed, and the search pass reads it as one whose every episode aired."""
+    fid = store.follow.add(FollowedSeries(media_ref=_REF, title="Show", added_at=1))
+
+    _detect(store, _registry(_Provider("tvdb", {1: [(1, "2002-01-01")], 2: [(1, ""), (2, "")]}, status="Ended")))
+
+    assert sorted(row.season or 0 for row in store.wanted.list_for_followed(fid, kind="season")) == [1, 2]
+    assert {row.status for row in store.wanted.list_for_followed(fid, kind="episode")} == {"absorbed"}
+    config = MagicMock()
+    config.acquire = AcquireConfig()
+    service = AcquisitionService(store=store, orchestrator=MagicMock(), event_bus=MagicMock(), config=config)
+    assert service._season_fully_aired(fid, 2, TODAY) is True
+
+
+def test_an_ended_show_with_an_episode_dated_ahead_is_counted_by_dates() -> None:
+    """Its provider says it ended and still dates an episode ahead: nothing says the undated one has aired."""
+    provider = _Provider("tvdb", {1: [(1, "2026-01-01"), (2, "2099-01-01"), (3, "")]}, status="Ended")
+    follow = FollowedSeries(media_ref=_REF, title="Show", added_at=1, id=1)
+
+    (catalog,) = poll_catalog([follow], _registry(provider), today=TODAY)
+
+    assert [ep.episode for ep in catalog.episodes] == [1, 2]
+
+
+def test_a_show_that_runs_again_loses_its_undated_episodes_at_once(store: ConcreteAcquireStore) -> None:
+    """Fewer episodes than the cache held, and no truncated answer: what is not dated is to come again."""
+    fid = store.follow.add(FollowedSeries(media_ref=_REF, title="Show", added_at=1))
+    seasons = {1: [(1, "2002-01-01"), (2, "")]}
+    _detect(store, _registry(_Provider("tvdb", seasons, status="Ended")))
+    assert [row.episode for row in store.aired.list_for_followed(fid)] == [1, 2]
+
+    _detect(store, _registry(_Provider("tvdb", seasons, status="Continuing")))
+
+    assert [row.episode for row in store.aired.list_for_followed(fid)] == [1]
 
 
 def test_detect_still_mints_the_season_once_every_episode_is_dated(store: ConcreteAcquireStore) -> None:

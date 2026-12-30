@@ -263,7 +263,7 @@ class EndedShows:
             return None
         return aired_when_over(
             card.series_status,
-            ((row.season, row.episode, date.fromisoformat(row.air_date)) for row in rows),
+            ((row.season, row.episode, date.fromisoformat(row.air_date) if row.air_date else None) for row in rows),
             store.aired.undated_seasons(followed_id),
             today,
         )

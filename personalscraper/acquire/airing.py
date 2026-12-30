@@ -23,7 +23,13 @@ from datetime import date, datetime
 from functools import partial
 from typing import TYPE_CHECKING, Protocol, cast
 
-from personalscraper.acquire.domain import AiredEpisode, FollowedSeries, SeriesCatalog, aired_cache_admits
+from personalscraper.acquire.domain import (
+    AiredEpisode,
+    FollowedSeries,
+    SeriesCatalog,
+    aired_cache_admits,
+    undated_aired_by,
+)
 from personalscraper.api._contracts import ApiError, CircuitOpenError
 from personalscraper.api.metadata._base import EpisodeInfo
 from personalscraper.api.metadata._contracts import EpisodeFetcher, TvDetailsProvider
@@ -137,9 +143,10 @@ def poll_catalog(
 
     The future episodes are kept (``air_date > today``), which the
     ``aired_episode`` cache needs so the completeness matrix can show them as
-    ``announced``. Only episodes with NO parseable air date (TBA / malformed) are
+    ``announced``. Episodes with NO parseable air date (TBA / malformed) are
     dropped — without a date there is nothing to announce and nothing to
-    schedule.
+    schedule — unless the show is over: they have aired then
+    (:func:`~personalscraper.acquire.domain.undated_aired_by`).
 
     For each series whose ``media_ref.tvdb_id`` is set, fetches the season catalog
     via ``registry.chain(TvDetailsProvider)`` then the episode details per
@@ -165,7 +172,7 @@ def poll_catalog(
     catalogs: list[SeriesCatalog] = []
 
     for fs in series:
-        result: list[AiredEpisode] = []
+        found: dict[tuple[int, int], AiredEpisode] = {}
         media_ref = fs.media_ref
         tvdb_id = media_ref.tvdb_id
         tmdb_id = media_ref.tmdb_id
@@ -240,7 +247,6 @@ def poll_catalog(
             )
             continue
 
-        seen_pairs: set[tuple[int, int]] = set()
         unread_seasons: list[int] = []
         undated_seasons: list[int] = []
         for season_info in seasons:
@@ -266,27 +272,21 @@ def poll_catalog(
                 if parsed is None and season_num not in undated_seasons:
                     # An episode the provider lists with no date: the season's end is not known (row 706).
                     undated_seasons.append(season_num)
-                # Widened predicate (D1): keep every episode with a KNOWN date,
-                # future included. The <= today filter is the
-                # detection's, applied to this result. The admission is the
-                # one the completeness applies to the library catalogue (``parsed is
-                # not None`` again only narrows the type).
-                if (
-                    parsed is not None
-                    and aired_cache_admits(season_num, parsed)
-                    and (season_num, ep.episode_number) not in seen_pairs
-                ):
-                    seen_pairs.add((season_num, ep.episode_number))
-                    result.append(
-                        AiredEpisode(
-                            media_ref=media_ref,
-                            season=season_num,
-                            episode=ep.episode_number,
-                            air_date=parsed,
-                            title=ep.title,
-                        )
+                place = (season_num, ep.episode_number)
+                if place not in found or (found[place].air_date is None and parsed is not None):
+                    found[place] = AiredEpisode(
+                        media_ref=media_ref,
+                        season=season_num,
+                        episode=ep.episode_number,
+                        air_date=parsed,
+                        title=ep.title,
                     )
 
+        # Widened predicate (D1): keep every episode with a KNOWN date, future included. The <= today filter is the
+        # detection's, applied to this result. The admission is the one the completeness applies to the library
+        # catalogue; it reads the whole show, which alone says whether it is over.
+        aired_by = undated_aired_by(details.series_status, (one.air_date for one in found.values()))
+        result = [one for one in found.values() if aired_cache_admits(one.season, one.air_date, aired_by, today)]
         catalogs.append(
             SeriesCatalog(
                 followed_id=fs.id,
@@ -328,7 +328,7 @@ def seasons_out(ref: MediaRef, title: str, registry: ProviderRegistry, *, today:
     catalogs = poll_catalog([series], registry, today=today)
     if not catalogs or catalogs[0].unread_seasons:
         return None
-    return len({one.season for one in catalogs[0].episodes if one.air_date <= today})
+    return len({one.season for one in catalogs[0].episodes if one.aired(today)})
 
 
 def _fetch_tmdb_season(tmdb: TmdbTvPoller, tmdb_id: str, season: int) -> list[EpisodeInfo]:
