@@ -6,6 +6,7 @@
 // moves (2026-12-30).
 import { QueryObserver } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LIVE_EVERY_MS } from "../lib/live-rule";
 import i18next from "../lib/unit-words";
 
 vi.stubGlobal("location", { pathname: "/acquisition", search: "" });
@@ -110,7 +111,8 @@ describe("a journey's panel left open", () => {
     server.ladder = FILED;
     tell("GrabSucceeded");
 
-    await vi.waitFor(() => expect(drawn()).not.toBe(before));
+    // THE CASE BEFORE HAS JUST READ THE QUEUE: the next read waits for its second.
+    await vi.waitFor(() => expect(drawn()).not.toBe(before), 3 * LIVE_EVERY_MS);
   });
 
   it("closes, and says so, once the account may no longer see its medium", async () => {

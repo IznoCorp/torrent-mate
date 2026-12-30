@@ -300,3 +300,9 @@ export const filmYearField = cva(
   "w-full min-w-0 rounded-3 border border-border bg-background text-foreground text-6 py-4 px-5 "
     + "[font-family:inherit] outline-none focus-visible:outline-2 focus-visible:outline-primary",
 );
+
+/**
+ * The follows' rows, at the height of a card saying all it can on one line each: its asks' sentence, three pixels over
+ * the card's own floor, came and went with each search and moved every follow under it.
+ */
+export const followRows = cva("[&_.card]:min-h-[130px]");

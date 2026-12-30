@@ -16,7 +16,7 @@ import { rendererFor } from "../../ui/panel/contract";
 import { askedSeasons } from "./asked-seasons";
 
 vi.mock("./season-unknown", () => ({ SeasonUnknown: () => null }));
-vi.mock("./season-grab", () => ({ useAskedInFlight: () => new Set(), askForSeason: vi.fn() }));
+vi.mock("./season-grab", () => ({ askForSeason: vi.fn() }));
 vi.mock("../../lib/account", () => ({ useRights: () => ({ holds: () => true, holdsAny: () => true }) }));
 // THE REAL SERVER'S QUEUE, read under no scenario: the store's subscription has no server snapshot.
 vi.mock("../../lib/store-access", async (importOriginal) => ({

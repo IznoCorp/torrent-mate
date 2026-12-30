@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from collections.abc import Collection, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
@@ -571,39 +571,6 @@ class TunnelRepository:
         """
         rows = self._conn.execute(f"{_SELECT} ORDER BY created_at, rowid").fetchall()
         return [tunnel for tunnel in (self._tunnel(row) for row in rows) if tunnel is not None]
-
-    @serialised
-    def coming_of_season(self, followed_id: int, media_keys: Collection[str], season: int) -> frozenset[int] | None:
-        """The episodes of a season the journeys not ended carry, their Plex check included.
-
-        WHAT THE FILES NAME DECIDES, never the journey's own season: a double episode and half a season stand for a
-        season with no episode, and a pack of several seasons for none.
-
-        Args:
-            followed_id: The show's follow or request.
-            media_keys: The show's keys: a release added by hand belongs to no follow.
-            season: The season.
-
-        Returns:
-            Their numbers; ``None`` for the season whole: one not sorted yet was taken for it.
-        """
-        live = (TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED)
-        rows = self._conn.execute(
-            "SELECT season, episode, carried_json FROM tunnel"  # noqa: S608 — placeholders only
-            f" WHERE state IN ({', '.join('?' * len(live))})"
-            f" AND (followed_id = ? OR media_key IN ({', '.join('?' * len(media_keys))}))",
-            (*live, followed_id, *media_keys),
-        ).fetchall()
-        coming: set[int] = set()
-        for taken_season, taken_episode, carried_json in rows:
-            carried = json.loads(carried_json or "[]")
-            if carried:
-                coming.update(int(number) for one, number in carried if one == season)
-            elif taken_season == season:
-                if taken_episode is None:
-                    return None
-                coming.add(int(taken_episode))
-        return frozenset(coming)
 
     @serialised
     def save(self, tunnel: Tunnel) -> None:

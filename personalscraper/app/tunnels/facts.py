@@ -52,6 +52,7 @@ from personalscraper.app.tunnels.read_model import (
     RequesterVia,
     TrackerDown,
     WholeSeason,
+    stands_in_the_queue,
     watch_refusal,
 )
 from personalscraper.core import ApiError
@@ -277,6 +278,39 @@ class AcquireFacts:
             owned = self._owned(store, kept)
             queued, searches = self._queued(), self._searched()
             return [replace(self._of(store, item, queued, searches), owned=item.id in owned) for item in kept]
+
+    def asked_seasons(self, down: Sequence[TrackerDown] = ()) -> list[tuple[frozenset[str], int]]:
+        """The seasons asked whole whose card stands in the queue, no release taken yet.
+
+        THE QUEUE'S OWN DERIVATION (:func:`stands_in_the_queue`) over the queue's own rows: a season one screen says
+        « Demandée » is counted missing by none. A search that found nothing leaves the queue, and is missing again.
+
+        Args:
+            down: The trackers that do not answer.
+
+        Returns:
+            Each show's keys, with the season.
+        """
+        with closing(self._open_store()) as store:
+            waiting = [
+                item
+                for listing in (store.wanted.list_pending, store.wanted.list_searching, store.wanted.list_available)
+                for item in listing()
+                if item.kind == "season" and item.season is not None and item.grabbed_hash is None
+            ]
+            if not waiting:
+                return []
+            stopped = {
+                follow.id for follow in store.follow.list_all() if follow.removed_at is not None or not follow.active
+            }
+            queued, searches = self._queued(), self._searched()
+            return [
+                (card.asked_keys, card.season)
+                for item in waiting
+                if item.followed_id not in stopped
+                if (card := self._of(store, item, queued, searches)).season is not None
+                and stands_in_the_queue(card, down)
+            ]
 
     def _owned(self, store: AcquireStore, items: Sequence[WantedItem]) -> set[int]:
         """The wanted rows whose film or episode the library holds a live file of (row 891).
