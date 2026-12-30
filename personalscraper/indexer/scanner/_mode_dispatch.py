@@ -171,7 +171,6 @@ def _dispatch_enrich(d: _DiskDispatch) -> None:
             d.ctx.started_at_monotonic,
             d.local_exhausted,
             d.ctx.scan_run_id,
-            quick_enrich=d.ctx.quick_enrich,
         )
     else:
         d.scanner_pkg._scan_disk_enrich(
@@ -181,7 +180,6 @@ def _dispatch_enrich(d: _DiskDispatch) -> None:
             d.ctx.started_at_monotonic,
             d.local_exhausted,
             d.ctx.scan_run_id,
-            quick_enrich=d.ctx.quick_enrich,
         )
 
 

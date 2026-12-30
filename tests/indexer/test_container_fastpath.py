@@ -196,6 +196,16 @@ def test_extract_via_enzyme_keeps_each_track_s_title(tmp_path: Path, monkeypatch
     ]
 
 
+def test_a_video_wrapped_as_an_avi_s_takes_the_codec_mediainfo_reads_inside() -> None:
+    """348 videos of production read « V_MS/VFW/FOURCC » on their sheet: the wrapper's name, never the codec."""
+    wrapped = _row(kind="video", codec="V_MS/VFW/FOURCC", height=480)
+    inside = _row(kind="video", codec="V_MS/VFW/FOURCC / XVID", height=480)
+
+    assert needs_pymediainfo_fallback([wrapped]) is True
+    assert [row.codec for row in merge_hdr_atmos([wrapped], [inside])] == ["V_MS/VFW/FOURCC / XVID"]
+    assert [row.codec for row in merge_hdr_atmos([wrapped], [])] == ["V_MS/VFW/FOURCC"]
+
+
 def test_merge_hdr_atmos_keeps_the_title() -> None:
     """The fast path's title stays; pymediainfo's fills a missing one."""
     fast = replace(_row(kind="audio", idx=0, codec="A_EAC3"), title="French (France)")

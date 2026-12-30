@@ -1556,6 +1556,10 @@ class TestEnrichMode:
         # We set enriched_at to a future value to guarantee the skip condition.
         far_future = int(time.time()) + 10_000
         conn.execute("UPDATE media_file SET enriched_at = ? WHERE filename = 'movie.mkv'", (far_future,))
+        conn.execute(
+            "INSERT INTO media_stream (file_id, idx, kind) SELECT id, 0, 'video' FROM media_file"
+            " WHERE filename = 'movie.mkv'"
+        )
         conn.commit()
 
         parse_call_count: list[int] = [0]
@@ -1633,51 +1637,6 @@ class TestEnrichMode:
         conn.row_factory = sqlite3.Row
         still_null = conn.execute("SELECT id FROM media_file WHERE enriched_at IS NULL").fetchall()
         assert len(still_null) > 0, "Expected at least 1 file with enriched_at=NULL after budget exhaustion"
-
-    # ------------------------------------------------------------------
-    # Test 4: quick_enrich=True passes parse_speed=0.5 to MediaInfoWrapper
-    # ------------------------------------------------------------------
-
-    def test_enrich_quick_flag_uses_half_parse_speed(self, fs: FakeFilesystem) -> None:
-        """quick_enrich=True causes MediaInfoWrapper to be instantiated with parse_speed=0.5.
-
-        We patch the MediaInfoWrapper constructor to capture the parse_speed kwarg.
-        """
-        fs.pause()
-        conn = _make_conn_real()
-        fs.resume()
-
-        mount = "/mnt/EnrichQuickDisk"
-        Path(mount).mkdir(parents=True, exist_ok=True)
-        Path(f"{mount}/film.mkv").write_bytes(b"Q" * 300)
-
-        disk = _insert_disk(conn, mount)
-
-        with patch(_GUARD_PATCH, return_value=None):
-            scan([disk], ScanMode.full, generation=1, conn=conn, event_bus=EventBus())
-
-        captured_kwargs: list[dict[str, object]] = []
-
-        # Create a fake MediaInfoWrapper class that records constructor kwargs and
-        # returns a stub instance whose extract_streams returns [].
-        class _FakeWrapper:
-            def __init__(self, *, min_size_mb: int = 50, parse_speed: float = 0.5) -> None:
-                captured_kwargs.append({"min_size_mb": min_size_mb, "parse_speed": parse_speed})
-
-            def extract_streams(self, path: object) -> list[object]:
-                return []
-
-        with patch(_GUARD_PATCH, return_value=None):
-            with patch(
-                "personalscraper.indexer.scanner._modes.MediaInfoWrapper",
-                _FakeWrapper,
-            ):
-                scan([disk], ScanMode.enrich, generation=2, conn=conn, quick_enrich=True, event_bus=EventBus())
-
-        assert len(captured_kwargs) >= 1, "MediaInfoWrapper must have been instantiated"
-        assert captured_kwargs[0]["parse_speed"] == 0.5, (
-            f"Expected parse_speed=0.5 for quick_enrich, got {captured_kwargs[0]['parse_speed']}"
-        )
 
 
 # ---------------------------------------------------------------------------

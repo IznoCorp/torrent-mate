@@ -1024,7 +1024,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "the search text"
+            "description": "the search text: accents, case, punctuation and the order of the words do not count, and the best answers come first"
           },
           {
             "name": "page",
@@ -1241,7 +1241,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "the search text"
+            "description": "the search text: accents, case, punctuation and the order of the words do not count, and the best answers come first"
           }
         ],
         "x-unseeded": "derived from the seeded library, in the order the listing itself is asked in: never a fixture of its own.",
@@ -20646,6 +20646,10 @@
             ],
             "description": "the command of a maintenance run; null for a pipeline run"
           },
+          "dryRun": {
+            "type": "boolean",
+            "description": "whether the run only previewed"
+          },
           "step": {
             "type": [
               "string",
@@ -20665,6 +20669,7 @@
           "at",
           "code",
           "command",
+          "dryRun",
           "runUid",
           "step"
         ]

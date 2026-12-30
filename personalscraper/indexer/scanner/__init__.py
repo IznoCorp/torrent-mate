@@ -156,7 +156,6 @@ def scan(
     disk_breaker: DiskCircuitBreaker | None = None,
     confirm_bulk_change: bool = False,
     merkle_delta_freeze_threshold: float = 0.50,
-    quick_enrich: bool = False,
     backfill_streams: bool = False,
     max_workers: int = 4,
     read_rate_mb_per_sec: float | None = None,
@@ -252,10 +251,6 @@ def scan(
             fraction of changed files exceeds this value (0.0–1.0).  Sourced
             from ``IndexerDriftConfig.merkle_delta_freeze_threshold``; callers
             should pass the config value explicitly.
-        quick_enrich: When ``True`` and ``mode == ScanMode.enrich``, passes
-            ``parse_speed=0.5`` to :class:`~personalscraper.indexer.mediainfo.MediaInfoWrapper`
-            for a faster but less complete mediainfo parse.  Default ``False``
-            (full parse, ``parse_speed=1.0``).
         backfill_streams: When ``True`` and ``mode == ScanMode.enrich``, runs
             the targeted backfill path that re-extracts streams only for files
             whose ``media_stream`` rows are missing migration-004 columns
@@ -341,7 +336,6 @@ def scan(
             disk_breaker=disk_breaker,
             confirm_bulk_change=confirm_bulk_change,
             merkle_delta_freeze_threshold=merkle_delta_freeze_threshold,
-            quick_enrich=quick_enrich,
             backfill_streams=backfill_streams,
             max_workers=max_workers,
             read_rate_mb_per_sec=read_rate_mb_per_sec,
@@ -390,7 +384,6 @@ def scan_with(request: ScanRequest) -> ScanRunResult:
     disk_breaker = request.disk_breaker
     confirm_bulk_change = request.confirm_bulk_change
     merkle_delta_freeze_threshold = request.merkle_delta_freeze_threshold
-    quick_enrich = request.quick_enrich
     backfill_streams = request.backfill_streams
     max_workers = request.max_workers
     read_rate_mb_per_sec = request.read_rate_mb_per_sec
@@ -470,7 +463,6 @@ def scan_with(request: ScanRequest) -> ScanRunResult:
         confirm_bulk_change=confirm_bulk_change,
         merkle_delta_freeze_threshold=merkle_delta_freeze_threshold,
         paranoia_window_seconds=paranoia_window_seconds,
-        quick_enrich=quick_enrich,
         backfill_streams=backfill_streams,
         no_enqueue=no_enqueue,
         breaker=breaker,
