@@ -88,7 +88,7 @@ class _Plex:
 
     Attributes:
         reachable: Whether it answers.
-        items: Its items by rating key; one unrelated item keeps the section's listing non-empty.
+        items: Its items by rating key; one unrelated item to begin with.
         candidates: What a ``matches`` search answers.
         applied: The guids an applied match gives the item; ``None`` leaves them as they were (the
             match not visible yet).
@@ -206,20 +206,20 @@ class _Plex:
         self.images_read.append(folder)
         return self.reachable
 
-    def section_items(self, section: PlexSection) -> list[PlexItem]:
+    def section_items(self, section: PlexSection) -> list[PlexItem] | None:
         """List the section's films, without guids as the real listing.
 
         Args:
             section: The section.
 
         Returns:
-            Them; none when unreachable.
+            Them; ``None`` when unreachable.
         """
         if not self.reachable:
-            return []
+            return None
         return [PlexItem(i.rating_key, i.title, [], list(i.files), []) for i in self.items.values()]
 
-    def section_show_items(self, section: PlexSection) -> list[PlexItem]:
+    def section_show_items(self, section: PlexSection) -> list[PlexItem] | None:
         """List the section's shows, as the films.
 
         Args:
@@ -882,6 +882,18 @@ def test_plex_unreachable_blocks_on_a_cause_that_lifts(world: _World) -> None:
     assert world.run() is TunnelRunOutcome.BLOCKED
     tunnel = world.tunnel()
     assert (tunnel.block_reason, tunnel.resumes) == (BlockReason.PLEX_UNREACHABLE, Resumes.AUTO)
+
+
+def test_the_first_medium_of_an_empty_section_waits_then_passes(world: _World) -> None:
+    """Plex answers and its section holds nothing yet: a folder it has not read is a wait, never an outage."""
+    world.plex.items.clear()
+
+    assert world.run() is TunnelRunOutcome.WAITING
+    assert world.tunnel().block_reason is None
+
+    world.clock.now += 60
+    world.plex.scan(world.folder, _HELD)
+    assert world.run() is TunnelRunOutcome.DONE
 
 
 def test_a_folder_not_scanned_yet_waits_then_passes(world: _World) -> None:
