@@ -92,7 +92,7 @@ describe("a replacement's search that found the copy in place beside releases it
     // french-ok: the rendered sentence, asserted
     [{ language: 2, title: 3, held_copy: 1 }, "La version déjà en place, et à côté\u00a0: 2 trouvées, aucune en français"],
     // french-ok: the rendered sentence, asserted
-    [{ seeders: 1, over_size: 1, held_copy: 1 }, "La version déjà en place, et à côté\u00a0: 2 releases écartées, pour plusieurs raisons"],
+    [{ seeders: 1, over_size: 1, held_copy: 1 }, "La version déjà en place, et à côté\u00a0: 1 sans assez de sources, 1 release au-dessus de la taille maximale (13,97 Gio)"],
     // french-ok: the rendered sentence, asserted
     [{ title: 3, held_copy: 1 }, "1 conforme au profil\u00a0: c'est la version déjà en place"],
   ])("%j says both", (causes, sentence) => {

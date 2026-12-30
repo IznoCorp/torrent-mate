@@ -256,7 +256,13 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   // not filed is not this one.
   const acquisitionLeft = acquisition !== null && acquisition.takenInstead === undefined && leftByTheTriage(acquisition);
   // WHAT THE REQUEST IS REALLY AT: awaited, refused, waiting for a search — « en cours » only where it moves.
-  const requestStanding = isFilm === true && ownershipKnown && !owns && requestsUnread === null
+  // ANOTHER FILM CAME FOR IT, corrected since: neither held nor sought, until a person searches it again. Not once a
+  // follow taken since seeks it.
+  const answeredBy = isFilm === true && ownershipKnown && !owns && acquisition === null
+    ? (followed ? follow?.answeredBy : sheet?.answeredBy) : undefined;
+  const requestStanding = answeredBy !== undefined
+    ? { label: t("screens.media.answeredBy", { other: answeredBy }), tone: "warning" as const, moving: false }
+    : isFilm === true && ownershipKnown && !owns && requestsUnread === null
     ? acquisitionStanding(acquisition, follow) : null;
   // ADDRESSED BY AN ID THE CARD SERVES, never its title (two cards may share one).
   const acquisitionPanel = acquisition !== null && (acquisition.journeyId != null || acquisition.acquisitionId != null)
@@ -398,7 +404,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
               S1, § 13): found here by the medium's provider ids and its kind. */}
           <DecisionBlock subject={{ title, ids: prov, kind: sheet?.kind ?? kind ?? null, owned: sheet?.owned, unread: inFlight }} />
 
-          <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} pauses={follow === undefined ? [] : followPauses(follow)} prov={prov} inFlight={inFlight} settling={settling} identified={identified} followUnread={followsUnread !== null} requestUnread={requestsUnread !== null} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} acquiring={acquisition !== null} acquisitionLeft={acquisitionLeft} acquisitionMoves={requestStanding?.moving !== false} acquisitionPanel={acquisitionPanel} />
+          <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} pauses={follow === undefined ? [] : followPauses(follow)} prov={prov} inFlight={inFlight} settling={settling} identified={identified} followUnread={followsUnread !== null} requestUnread={requestsUnread !== null} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} acquiring={acquisition !== null} acquisitionLeft={acquisitionLeft} acquisitionMoves={requestStanding?.moving !== false} acquisitionPanel={acquisitionPanel} answeredBy={answeredBy} />
 
           {/* BELOW THE SHEET'S OWN CONTENT, the medium's cross-seed (§ 19) —
               the trackers feature's block, for whoever may see the trackers. */}

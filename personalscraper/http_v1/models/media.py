@@ -202,6 +202,7 @@ class MediaSheet(ContractModel):
             when it answered.
         owed: What the filed medium still misses; unassigned when nothing.
         lacks: What the library folder still lacks, or holds for want of better; unassigned when nothing lacks.
+        answered_by: The film this film's request brought in its place; unassigned otherwise.
     """
 
     title: str
@@ -231,6 +232,7 @@ class MediaSheet(ContractModel):
     provider_refusal: ProviderSilence | None = None
     owed: list[OwedThingModel] | None = None
     lacks: list[StepReason] | None = None
+    answered_by: str | None = None
 
     @classmethod
     def from_facts(cls, facts: MediaSheetFacts) -> MediaSheet:
@@ -269,6 +271,8 @@ class MediaSheet(ContractModel):
             show_block["trailer_filed"] = True
         if facts.provider_refusal is not None:
             show_block["provider_refusal"] = facts.provider_refusal
+        if facts.answered_by is not None:
+            show_block["answered_by"] = facts.answered_by
         if facts.owed:
             show_block["owed"] = [OwedThingModel.of(thing) for thing in facts.owed]
         if facts.lacks:

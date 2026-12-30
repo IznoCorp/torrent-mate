@@ -33,6 +33,8 @@ profile-passing variant.  Two filters are active at RP5b:
 
 6. **What was recorded in a cinema**, picture or sound, and a film far too small
    for the resolution its name states beside its other releases. Off for nobody.
+   Alone, it is told by the film's length (:func:`undersized`), and kept for a
+   person's pick: the search asks it, not this chain.
 
 Import direction: ``acquire/desired.py`` + ``api/tracker/_base.py`` +
 ``api/tracker/_language.py`` + ``acquire/refusals.py`` +
@@ -370,6 +372,51 @@ def _too_small(releases: Sequence[TrackerResult], takeable: Callable[[TrackerRes
         if sizes and median(sizes) >= _TIMES_HEAVIER * floor:
             small.add(at)
     return small
+
+
+#: The least a film of a resolution weighs, in kilobits a second: under it, its name lies or its picture is worthless.
+#: Half of the lightest film of a library of 461 (1 300 in 1080p, 1 172 in 720p, 3 257 in 2160p, read 2026-12-30), and
+#: under the lightest of its 9 771 episodes, animation and short formats included.
+_FLOOR_KBPS: Final = {Resolution.R720P: 400, Resolution.R1080P: 600, Resolution.R2160P: 1_800}
+#: What a codec weighs against HEVC, or a codec the name does not state: H.264 needs more, AV1 and VP9 less.
+_H264_RE: Final = re.compile(r"\b(?:[xh][-. ]?264|AVC)\b", re.IGNORECASE)
+_LIGHT_CODEC_RE: Final = re.compile(r"\b(?:AV1|VP9)\b", re.IGNORECASE)
+_H264_WEIGHT: Final = 1.25
+_LIGHT_CODEC_WEIGHT: Final = 0.75
+#: The longest film: a release that weighs enough for it is never doubted, and its film's length never asked.
+_LONGEST_MINUTES: Final = 240
+
+
+def _least_bytes(release: TrackerResult, minutes: int) -> int:
+    """Say what a film of a length weighs at the least, for what a release's name states.
+
+    Args:
+        release: The release.
+        minutes: The film's length.
+
+    Returns:
+        The bytes; 0 for a resolution that is not judged, or that the name does not state.
+    """
+    floor = _FLOOR_KBPS.get(_parse_resolution(release.resolution) or Resolution.UNKNOWN, 0)
+    tags = after_title(release.title)
+    weight = _LIGHT_CODEC_WEIGHT if _LIGHT_CODEC_RE.search(tags) else _H264_WEIGHT if _H264_RE.search(tags) else 1.0
+    return int(floor * weight * 1000 / 8 * 60 * minutes)
+
+
+def undersized(release: TrackerResult, minutes: int | None = None) -> bool:
+    """Tell whether a release is too light to be its whole film, by the film's length.
+
+    What :func:`_too_small` cannot say of a release alone for its film. A short film, an old one, an animation or a
+    modern codec passes: the floor is half of what the lightest real ones weigh.
+
+    Args:
+        release: The release of a film.
+        minutes: The film's length; ``None`` asks whether it is worth reading, 0 is unknown.
+
+    Returns:
+        ``True`` when it weighs less than the least a film of that length does. A size of zero is unknown.
+    """
+    return 0 < release.size.bytes < _least_bytes(release, _LONGEST_MINUTES if minutes is None else minutes)
 
 
 def _passes_not_adult(result: TrackerResult) -> bool:
@@ -1170,6 +1217,7 @@ def filter_to_movie[Named: _Named](
     other_titles: Callable[[], Sequence[str]] | None = None,
     other_film: Callable[[str], bool | None] | None = None,
     already_found: bool = False,
+    unread: set[str] | None = None,
 ) -> list[Named]:
     """Keep only releases matching the wanted MOVIE's identity (titles + year, #28).
 
@@ -1221,6 +1269,8 @@ def filter_to_movie[Named: _Named](
             ``None`` to ask nothing.
         other_film: Tells whether a title is another film's own; asked only for a release that adds words to
             the wanted film's title. ``None`` (or an answer of ``None``) refuses nothing.
+        unread: Receives the names of the releases kept while *other_film* could not say: they may be another
+            film's, and the caller never takes one for sure.
         already_found: The releases are the ones a search kept: a title none of *titles* is, beside the film's
             year, was then matched to the provider's by that search, and nothing is asked again.
 
@@ -1245,8 +1295,11 @@ def filter_to_movie[Named: _Named](
         both_known = _original_title_known(titles)
         own = [one for one in names if _is_the_film(r.title, one, parsed_year, known_titles, year, both_known)]
         if own:
-            if not all(_is_another_film(one, known_titles, other_film) for one in own):
+            told = {_is_another_film(one, known_titles, other_film) for one in own}
+            if told != {True}:
                 kept.append(r)
+            if unread is not None and None in told and False not in told:
+                unread.add(r.title)
             continue
         dated = year is not None and parsed_year is not None and abs(parsed_year - year) <= 1
         if dated and not any(_titles_match(names[0], title) for title in known_titles):
@@ -1258,7 +1311,7 @@ def filter_to_movie[Named: _Named](
 
 def _is_another_film(
     parsed_title: str, known_titles: Sequence[str], other_film: Callable[[str], bool | None] | None
-) -> bool:
+) -> bool | None:
     """Tell whether a release that names the wanted film bears another film's own title.
 
     ``L.Odyssee.de.Celeste.2026`` holds « L'Odyssée » and its year. Only the catalogue tells it from
@@ -1270,14 +1323,14 @@ def _is_another_film(
         other_film: The catalogue's answer for a title, or ``None`` to ask nothing.
 
     Returns:
-        ``True`` when the catalogue says the title is another film's.
+        ``True`` when the catalogue says the title is another film's; ``None`` when it could not be read.
     """
     if other_film is None:
         return False
     words = _title_words(parsed_title)
     if any(_words_cover(words, _title_words(title)) for title in known_titles):
         return False
-    return other_film(parsed_title) is True
+    return other_film(parsed_title)
 
 
 def _is_the_film(

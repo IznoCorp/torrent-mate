@@ -91,6 +91,14 @@ describe("the acts of a film whose acquisition is in flight", () => {
     expect(words(html)).toContain(fr.screens.media.seeAcquisition);
   });
 
+  // ITS REQUEST BROUGHT ANOTHER FILM, corrected since, and may still stand: « Ajouté » offered nothing over a film sought by nobody.
+  it.each([true, false])("searches again a film another one came for (its follow standing: %s)", (followed) => {
+    const html = markup(createElement(MediaDetails, { ...base, followed, answeredBy: "Quiet Quay (2019)" }));
+    expect(html).toContain('data-follow="Nosferatu"');
+    expect(words(html)).toContain(fr.screens.media.askAgain);
+    expect(words(html)).not.toContain(fr.screens.media.added);
+  });
+
   it("keeps « Ajouter » when nothing is in flight", () => {
     expect(markup(createElement(MediaDetails, base))).toContain("data-follow=");
   });
