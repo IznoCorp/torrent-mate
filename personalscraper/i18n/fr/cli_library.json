@@ -223,17 +223,18 @@
       "found_detail": "ids de chemins (10 premiers) : {{ids}}",
       "unverified": "{{disks}} : disque non vérifié, ses chemins n'ont pas été contrôlés"
     },
-    "empty_parts": {
+    "whole_videos": {
       "table_missing": "Tables de l'index absentes (base antérieure aux migrations)",
-      "not_asked": "Fichiers vidéo non lus : ajoutez --read-videos pour chercher ceux dont une partie est vide (plusieurs heures)",
-      "none": "Aucune vidéo dont une partie est vide.",
-      "found": "{{number}} vidéo(s) dont une partie est vide : un téléchargement copié avant la fin. Redemandez-les.",
-      "unread": "{{number}} vidéo(s) illisible(s)."
-    },
-    "short_works": {
-      "table_missing": "Tables de l'index absentes (base antérieure aux migrations)",
-      "none": "Aucune vidéo bien plus courte que son œuvre",
-      "found": "{{number}} vidéo(s) bien plus courte(s) que leur œuvre : bonus, partie seule ou copie coupée"
+      "none": "Aucune vidéo coupée, abîmée ou trop courte parmi celles qui ont été lues.",
+      "found": "{{number}} vidéo(s) incomplète(s). Regardez-les, puis redemandez-les.",
+      "unread": "{{number}} vidéo(s) illisible(s) pour le moment.",
+      "not_all": "Seuls les fichiers que l'index rend suspects ont été lus : ajoutez --read-videos pour les lire tous (plusieurs heures).",
+      "one": "{{path}} : {{fault}}",
+      "empty_part": "une partie est vide",
+      "cut": "s'arrête avant la fin",
+      "broken": "abîmée en cours de route",
+      "no_video": "ce n'est pas une vidéo lisible",
+      "short_film": "bien plus courte que le film"
     },
     "repair_queue": {
       "table_missing": "Table repair_queue absente (base antérieure aux migrations)",
@@ -259,7 +260,7 @@
       "found": "{{number}} ligne(s) scan_run bloquée(s) en 'running' depuis plus de {{threshold}} s",
       "found_detail": "échantillon (id, mode, started_at) : {{sample}}"
     },
-    "read_videos_help": "Lire aussi chaque vidéo de la médiathèque, pour trouver celles dont une partie est vide. Plusieurs heures.",
+    "read_videos_help": "Lire chaque vidéo de la médiathèque, pour trouver toutes celles qui sont coupées ou abîmées. Plusieurs heures.",
     "stuck_scan_threshold_help": "Délai en secondes au-delà duquel un scan_run en cours est considéré comme bloqué.",
     "table_title": "Rapport de santé de la médiathèque"
   },

@@ -27,10 +27,8 @@ Health checks implemented (SH-8 / BD-Y / CL-M):
   (:mod:`personalscraper.indexer.unread_videos`).
 - **phantom_paths** — zero phantom paths (``path`` rows whose resolved absolute path
   is gone from the filesystem, for mounted disks only).
-- **short_works** — no video far shorter than its work: a film against its sheet's runtime, an episode
-  against its season (:mod:`personalscraper.indexer.short_works`).
-- **empty_parts** — no video with a part of zeros, a download copied before all of it had come. Read from the
-  files themselves, about a second each: only when asked (``--read-videos``).
+- **whole_videos** — no video cut, damaged, or far shorter than its film (:mod:`personalscraper.indexer.whole_videos`).
+  Reads the files the index points at, or every one when asked (``--read-videos``).
 """
 
 from __future__ import annotations
@@ -760,72 +758,48 @@ def _check_phantom_paths(conn: sqlite3.Connection) -> CheckResult:
     )
 
 
-def _check_short_works(conn: sqlite3.Connection) -> CheckResult:
-    """Check for videos far shorter than the work they are filed as (a bonus, one disc of two, a cut-off copy).
+def _check_whole_videos(conn: sqlite3.Connection, read_videos: bool) -> CheckResult:
+    """Check for videos that are not whole: cut, damaged, or far shorter than the film they are filed as.
 
     Args:
         conn: Open :class:`sqlite3.Connection` on the indexer DB.
+        read_videos: Read every video, and not only those the index points at.
 
     Returns:
-        :class:`CheckResult` with status ``ok`` when there is none, ``warn`` naming the first ones otherwise,
-        ``skip`` on a database without the tables.
+        :class:`CheckResult` with status ``ok`` when there is none, ``warn`` naming every one with what is wrong with it
+        otherwise, ``skip`` on a database without the tables.
     """
-    from personalscraper.indexer.short_works import short_works  # noqa: PLC0415 — keeps --help light
+    from personalscraper.indexer.whole_videos import videos_not_whole  # noqa: PLC0415 — keeps --help light
 
+    name = "whole_videos"
     try:
-        found = short_works(conn)
+        found = videos_not_whole(conn, every=read_videos)
     except sqlite3.OperationalError:
         return CheckResult(
-            name="short_works", status=CheckStatus.SKIP, message=t("cli_library.doctor.short_works.table_missing")
-        )
-    if not found:
-        return CheckResult(name="short_works", status=CheckStatus.OK, message=t("cli_library.doctor.short_works.none"))
-    return CheckResult(
-        name="short_works",
-        status=CheckStatus.WARN,
-        message=t("cli_library.doctor.short_works.found", number=len(found)),
-        count=len(found),
-        detail=", ".join(str(one) for one in found[:10]),
-    )
-
-
-def _check_empty_parts(conn: sqlite3.Connection, read_videos: bool) -> CheckResult:
-    """Check for videos with a part of zeros, one after the other; nothing is done to them.
-
-    Args:
-        conn: Open :class:`sqlite3.Connection` on the indexer DB.
-        read_videos: Whether the files are to be read.
-
-    Returns:
-        :class:`CheckResult` with status ``ok`` when there is none, ``warn`` naming every one otherwise, ``skip`` when
-        they were not to be read or on a database without the tables.
-    """
-    from personalscraper.indexer.short_works import with_empty_parts  # noqa: PLC0415 — keeps --help light
-
-    name = "empty_parts"
-    if not read_videos:
-        return CheckResult(
-            name="empty_parts", status=CheckStatus.SKIP, message=t("cli_library.doctor.empty_parts.not_asked")
-        )
-    try:
-        found, unread = with_empty_parts(conn)
-    except sqlite3.OperationalError:
-        return CheckResult(
-            name=name, status=CheckStatus.SKIP, message=t("cli_library.doctor.empty_parts.table_missing")
+            name=name, status=CheckStatus.SKIP, message=t("cli_library.doctor.whole_videos.table_missing")
         )
     said = (
-        t("cli_library.doctor.empty_parts.found", number=len(found))
-        if found
-        else t("cli_library.doctor.empty_parts.none")
+        t("cli_library.doctor.whole_videos.found", number=len(found.faults))
+        if found.faults
+        else t("cli_library.doctor.whole_videos.none")
     )
-    if unread:
-        said += " " + t("cli_library.doctor.empty_parts.unread", number=unread)
+    if found.unread:
+        said += " " + t("cli_library.doctor.whole_videos.unread", number=found.unread)
+    if not read_videos:
+        said += " " + t("cli_library.doctor.whole_videos.not_all")
     return CheckResult(
         name=name,
-        status=CheckStatus.WARN if found or unread else CheckStatus.OK,
+        status=CheckStatus.WARN if found.faults or found.unread else CheckStatus.OK,
         message=said,
-        count=len(found),
-        detail="\n".join(str(one) for one in found),
+        count=len(found.faults),
+        detail="\n".join(
+            t(
+                "cli_library.doctor.whole_videos.one",
+                path=str(path),
+                fault=t(f"cli_library.doctor.whole_videos.{fault}"),
+            )
+            for path, fault in found.faults.items()
+        ),
     )
 
 
@@ -907,7 +881,7 @@ def run_doctor(
             looks for; ``None`` skips that check.
         data_dir: The environment's data directory, which holds what the library is owed of the filings;
             ``None`` skips that check.
-        read_videos: Read every video in place too, which takes hours on a large library.
+        read_videos: Read every video in place, which takes hours on a large library.
 
     Returns:
         Populated :class:`DoctorReport` with one :class:`CheckResult` per check.
@@ -928,8 +902,7 @@ def run_doctor(
         _check_videos_without_tracks(conn),
         _check_phantom_paths(conn),
         _check_nfo_missing(conn),
-        _check_short_works(conn),
-        _check_empty_parts(conn, read_videos),
+        _check_whole_videos(conn, read_videos),
         _check_acquire_quarantine(acquire_db_path),
     ]
     elapsed = time.monotonic() - start

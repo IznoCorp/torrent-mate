@@ -86,12 +86,7 @@
           "count": 3
         },
         {
-          "check": "empty_parts",
-          "status": "skip",
-          "count": null
-        },
-        {
-          "check": "short_works",
+          "check": "whole_videos",
           "status": "warn",
           "count": 1
         },

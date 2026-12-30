@@ -131,7 +131,7 @@
     "id": "library-doctor",
     "group": "query",
     "risk": "ro",
-    "long": false,
+    "long": true,
     "dryRun": false,
     "unavailable": null
   },

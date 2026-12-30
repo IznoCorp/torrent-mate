@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.core.video_length import empty_part, played_minutes, video_minutes
+from personalscraper.core.video_length import Damage, damage_of, empty_part, played_minutes, video_minutes
 
 pytestmark = pytest.mark.real_lengths
 
@@ -50,6 +50,35 @@ def test_a_cut_file_still_announces_its_whole_length_and_is_known_to_be_cut(film
 
     assert video_minutes(cut) == pytest.approx(2, abs=0.02)
     assert played_minutes(cut) == 0
+
+
+def test_a_subtitle_shown_past_the_last_picture_cuts_no_film(film: Path) -> None:
+    """Two whole videos of the library announce the end of a subtitle: they were called cut."""
+    words, made, cut = (film.with_name(name) for name in ("words.srt", "said.mkv", "cut.mkv"))
+    words.write_text(
+        "1\n00:00:05,000 --> 00:00:06,000\nOne\n\n2\n00:01:58,000 --> 00:02:20,000\nTwo\n", encoding="utf-8"
+    )
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(film), "-i", str(words), "-c:v", "copy", str(made)], check=True)
+    data = made.read_bytes()
+    cut.write_bytes(data[: len(data) * 8 // 10])
+
+    assert video_minutes(made) == pytest.approx(140 / 60, abs=0.02)
+    assert played_minutes(made) == video_minutes(made)
+    assert played_minutes(cut) == 0
+
+
+def test_what_is_wrong_with_a_library_file_is_named(film: Path) -> None:
+    """A damage in the middle leaves the length, the end and the weight right: only the way through shows it."""
+    data = film.read_bytes()
+    cut, broken, none = (film.with_name(name) for name in ("cut.mkv", "broken.mkv", "none.mkv"))
+    cut.write_bytes(data[: len(data) // 2])
+    broken.write_bytes(data[: len(data) // 2] + bytes(3000) + data[len(data) // 2 + 3000 :])
+    none.write_bytes(b"not a video at all" * 100)
+
+    assert (damage_of(film), damage_of(film, thorough=True)) == (None, None)
+    assert (damage_of(cut), damage_of(none)) == (Damage.CUT, Damage.NO_VIDEO)
+    assert (damage_of(broken), damage_of(broken, thorough=True)) == (None, Damage.BROKEN)
+    assert damage_of(film.with_name("gone.mkv")) is Damage.UNREAD
 
 
 @pytest.fixture

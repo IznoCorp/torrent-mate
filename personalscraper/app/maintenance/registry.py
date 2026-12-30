@@ -491,7 +491,7 @@ REGISTRY: list[MaintenanceAction] = [
         id="library-doctor",
         category="query",
         risk="ro",
-        long_running=False,
+        long_running=True,
         dry_run="unsupported",
         options=[
             ActionOption(

@@ -258,8 +258,12 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   arrival (`step.dispatch.length_unread`). In the staging the same judgement (`doubt_of`) guards the second copy of a
   film or of an episode, a repair of a placed episode, and the joining of two folders. A whole episode takes the place of
   no part, nor a part that of a whole one. The rules and their one word list, shared with the automatic search, are
-  `core/whole_work.py`. `library-doctor` finds what the library held before (`short_works`: a film under 0.6 of its
-  runtime, an episode under 0.4 of its season's median).
+  `core/whole_work.py`. `library-doctor` finds what the library held before (`whole_videos`):
+  the index points at a file, by a length its reader measured short of what the file announces or by a weight far under
+  its season's or its film's, and the file alone proves: an empty part, a cut, a container that breaks on its way, a film
+  under 0.6 of its runtime. An episode is never named for being short. Once the
+  files are read again for their track titles (migration 022), their lengths are those of the headers: only the weight
+  and `--read-videos` find an old damage.
 - **Locks.** The batch dispatch runs as the writer its admission makes (`app/supervisor/hold.py`). A tunnel's dispatch (a filing started from the interface)
   holds the disk lock of the destination (`dispatch_disk_lock`) and the library folder lock of the folder it files into,
   so two tunnels onto one disk serialise and a library deletion waits for a tunnel filing into the folder it deletes. The
@@ -317,7 +321,7 @@ question first, `step.verify.video_broken`, whoever added the release and whethe
 nothing is filed nor announced before the answer. Its journey may be relaunched too, which reads the file again. Where
 a part of a file is nothing but zeros (`empty_part`: a block of 4 KiB is read every megabyte, a run of 512 KiB of zeros being one), its download was copied
 before all of it had come: its size, its header and its end are right, and it is broken all the same, with its own
-words. `library-doctor --read-videos` names those the library holds; one of them gives way to a whole arrival. Where
+words. `library-doctor --read-videos` names those the library holds, and those cut before their end; one of them gives way to a whole arrival. Where
 nothing could tell the length (no ffprobe, a disk that does not answer), the medium goes on. Each question has its own
 answer: a broken video kept as it is does not settle its audio. Both are answered before anything moves, since looking
 for another release closes a season's request: one act then does what the answers ask together. Where the library holds

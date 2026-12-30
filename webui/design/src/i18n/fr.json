@@ -4670,13 +4670,9 @@
             "name": "NFO des médias",
             "found": "médias sans NFO valide : {{count}}. « Identifier à nouveau toute la médiathèque » les refait"
           },
-          "empty_parts": {
-            "name": "Vidéos sans partie vide",
-            "found": "vidéos dont une partie est vide : {{count}}. Un téléchargement copié avant la fin : redemandez-les"
-          },
-          "short_works": {
-            "name": "Vidéos aussi longues que leur œuvre",
-            "found": "vidéos bien plus courtes que leur œuvre : {{count}}. Un bonus, une partie seule ou une copie coupée : regardez-les, puis redemandez-les"
+          "whole_videos": {
+            "name": "Vidéos complètes",
+            "found": "vidéos incomplètes : {{count}}. Coupées, abîmées ou bien plus courtes que leur film : regardez-les, puis redemandez-les"
           },
           "acquire_quarantine": {
             "name": "Base des acquisitions",
