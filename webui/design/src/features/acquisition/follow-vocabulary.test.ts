@@ -17,6 +17,7 @@ import {
   followYear,
   followStatusLabel,
   gridBadge,
+  shownStatus,
 } from "./follow-vocabulary";
 import type { FollowSubject } from "./types";
 
@@ -81,6 +82,23 @@ describe("followFraction and gridBadge", () => {
     expect(gridBadge(series("up_to_date", { aired: 10, owned: 10, askCounts: oneAsk }))).toBeNull();
     // A film keeps its dot.
     expect(gridBadge({ ...film("pending"), askCounts: oneAsk })).toEqual({ txt: "•", tone: "pending" });
+  });
+});
+
+describe("a follow whose aired episode was never searched", () => {
+  const asks = { foundNothing: 0, allFiltered: 0, inconclusive: 0, notSearched: 1 };
+  const waiting = series("unverified", { aired: 8, owned: 7, askCounts: asks });
+
+  it("is said to wait for its torrent, as its line says when it is searched", () => {
+    expect(followStatusLabel(waiting)).toBe("En attente de torrent");
+    expect(STATUS_TONE[shownStatus(waiting)]).toBe("waiting");
+    expect(gridBadge(waiting)).toEqual({ txt: "1", tone: "pending" });
+  });
+
+  it("stays with no verdict once a search could not conclude, or while nothing is asked", () => {
+    for (const askCounts of [{ ...asks, inconclusive: 1 }, { ...asks, notSearched: 0 }, undefined]) {
+      expect(followStatusLabel(series("unverified", { askCounts }))).toBe("Non vérifié"); // french-ok: the engine's own output, asserted
+    }
   });
 });
 

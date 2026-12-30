@@ -90,9 +90,9 @@ vi.mock("./decision-queries", () => ({
 }));
 vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ folder: held.param }) }));
 
-const { identityQuery } = await import("../../lib/library-identity");
 const { searchNameOf, sayResolved, resolveMedium } = await import("./resolution-verbs");
 const { ResolutionScreen } = await import("./resolution-screen");
+const { identityQuery } = await import("../../lib/library-identity");
 
 /** A candidate, as the server serves one. */
 const candidate = (title: string, id: number) => ({ title, year: 2020 + id % 5, provider: "tmdb", id, score: 1, poster: null });
@@ -413,5 +413,53 @@ describe("the screen « Corriger » opens on a filed medium", () => {
     held.state = { resolveTarget: RELEASE, resolveMedium: MEDIUM };
     expect(screenText()).toContain(i18next.t("screens.resolution.noCandidates"));
     expect(i18next.t("screens.resolution.noCandidates")).not.toContain("fournisseurs");
+  });
+});
+
+// The replay of 2026-12-29: reloaded, the correction of a medium no decision is recorded for said « Aucun média
+// identifié », showed no file and offered « Ce n'est pas un média » over a film of the library.
+describe("the correction screen opened by its address alone, on a library folder no decision names", () => {
+  const LIBRARY = "/disk/films/The Quiet Harbour (2004)";
+  const queryKey = identityQuery({ folder: LIBRARY }).queryKey;
+  const identity = {
+    kind: "movie", title: "The Quiet Harbour", year: 2004, seen: "state", candidates: [candidate("The Quiet Harbour", 7)],
+    folders: [{ path: LIBRARY, disk: "disk", files: [{ name: "The Quiet Harbour.nfo", part: "sheet" }], standing: null }],
+  };
+
+  /**
+   * Draws the screen as a reload leaves it: nothing kept, the folder's read answered or refused.
+   *
+   * @param outcome What the read came to.
+   * @returns The markup.
+   */
+  function reloaded(outcome: { data: object } | { status: number; code: string }): string {
+    held.param = LIBRARY;
+    const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } });
+    if ("data" in outcome) client.setQueryData(queryKey, outcome.data);
+    else client.getQueryCache().build(client, { queryKey }).setState({ status: "error", error: { title: "", params: {}, ...outcome } as unknown as Error });
+    return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(ResolutionScreen)));
+  }
+
+  it("opens on the same medium: its files, its candidates, a search by hand", () => {
+    const html = reloaded({ data: identity });
+    expect(html).toContain("The Quiet Harbour.nfo");
+    expect(html).toContain('data-provider-id="7"');
+    expect(html).toContain("data-manual");
+    expect(html).not.toContain("data-not-media");
+    expect(html).not.toContain("data-leave");
+    expect(html).not.toContain(i18next.t("screens.resolution.noMediaIdentified"));
+  });
+
+  it("says that it could not be read, never that no medium is identified", () => {
+    const html = reloaded({ status: 503, code: "library.disk_unreachable" });
+    expect(html).toContain('data-part="surface-error"');
+    expect(html).not.toContain(i18next.t("screens.resolution.noMediaIdentified"));
+    expect(html).not.toContain("data-not-media");
+  });
+
+  it("keeps its own ways out for a path that is no library folder", () => {
+    const html = reloaded({ status: 422, code: "request.invalid" });
+    expect(html).toContain("data-leave");
+    expect(html).not.toContain('data-part="surface-error"');
   });
 });

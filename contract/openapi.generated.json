@@ -2180,9 +2180,34 @@
         "title": "DecisionChoiceModel",
         "type": "object"
       },
+      "DecisionResolved": {
+        "additionalProperties": false,
+        "description": "``resolveDecision``'s answer.\n\nAttributes:\n    queued: Something keeps the scrape the choice asks from starting now: it runs in its turn.",
+        "properties": {
+          "queued": {
+            "title": "Queued",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "resolved",
+              "dismissed",
+              "superseded"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "queued"
+        ],
+        "title": "DecisionResolved",
+        "type": "object"
+      },
       "DecisionStateModel": {
         "additionalProperties": false,
-        "description": "``resolveDecision``'s and ``dismissDecision``'s answer: the decision's new state.\n\nAttributes:\n    state: ``resolved`` or ``dismissed``.",
+        "description": "``dismissDecision``'s answer: the decision's new state.\n\nAttributes:\n    state: ``resolved`` or ``dismissed``.",
         "properties": {
           "state": {
             "enum": [
@@ -3782,7 +3807,7 @@
       },
       "FolderIdentityCorrected": {
         "additionalProperties": false,
-        "description": "``correctFolderIdentity``'s answer.\n\nAttributes:\n    corrected: How many folders are being corrected.\n    folders: Of how many shown: fewer, and something began to work on one meanwhile, which is as it was.",
+        "description": "``correctFolderIdentity``'s answer.\n\nAttributes:\n    corrected: How many folders are being corrected.\n    folders: Of how many shown: fewer, and something began to work on one meanwhile, which is as it was.\n    queued: Something keeps one of them from being written in now: it is, in its turn.",
         "properties": {
           "corrected": {
             "title": "Corrected",
@@ -3791,11 +3816,16 @@
           "folders": {
             "title": "Folders",
             "type": "integer"
+          },
+          "queued": {
+            "title": "Queued",
+            "type": "boolean"
           }
         },
         "required": [
           "corrected",
-          "folders"
+          "folders",
+          "queued"
         ],
         "title": "FolderIdentityCorrected",
         "type": "object"
@@ -4824,7 +4854,7 @@
       },
       "JournalRow": {
         "additionalProperties": false,
-        "description": "One entry of the journal of deletions (the contract's ``JournalRow``).\n\nAttributes:\n    at: When, epoch seconds.\n    op: What was done, as a code.\n    path: To what.\n    title: The medium's title, when the index knows it.\n    kind: ``movie`` or ``show`` when the index knows the medium; the interface words a film's row and a\n        show's differently.\n    actor: What did it, as a code.\n    run_uid: The run it belongs to.\n    rewritten: What a ``metadata-refresh`` wrote over its previous copy, as codes; ``None`` when the row does\n        not say, and for another operation.\n    removed: What a ``delete`` removed, as a code; ``None`` for another operation.\n    partial: Whether the act stopped part-way: some of it was done, the rest stayed.\n    unconfirmed: Whether how the act ended is not known: it was begun and nothing says it done (it still runs,\n        or its process stopped in the middle of it), or its call raised after it was made.\n    renamed_to: The name a ``move`` gave; ``None`` for another operation, or when the row does not say.",
+        "description": "One entry of the journal of deletions (the contract's ``JournalRow``).\n\nAttributes:\n    at: When, epoch seconds.\n    op: What was done, as a code.\n    path: To what.\n    title: The medium's title, when the index knows it.\n    kind: ``movie`` or ``show`` when the index knows the medium; the interface words a film's row and a\n        show's differently.\n    actor: What did it, as a code.\n    run_uid: The run it belongs to.\n    rewritten: What a ``metadata-refresh`` wrote over its previous copy, as codes; ``None`` when the row does\n        not say, and for another operation.\n    removed: What a ``delete`` removed, as a code; ``None`` for another operation.\n    partial: Whether the act stopped part-way: some of it was done, the rest stayed.\n    unconfirmed: Whether how the act ended is not known: it was begun and nothing says it done (it still runs,\n        or its process stopped in the middle of it), or its call raised after it was made.\n    renamed_to: The name a ``move`` gave; ``None`` for another operation, or when the row does not say.\n    kept: What a correction did to a file of the folder it corrected, as a code; ``None`` for another act.",
         "properties": {
           "actor": {
             "enum": [
@@ -4847,6 +4877,17 @@
           "at": {
             "title": "At",
             "type": "number"
+          },
+          "kept": {
+            "enum": [
+              "kept-apart",
+              "put-back",
+              "given-back",
+              "exchanged",
+              "discarded",
+              null
+            ],
+            "title": "Kept"
           },
           "kind": {
             "enum": [
@@ -9621,7 +9662,7 @@
       },
       "QueuedActModel": {
         "additionalProperties": false,
-        "description": "One act asked by hand that waited its turn.\n\nAttributes:\n    uid: What names it.\n    verb: What was asked.\n    title: The medium.\n    state: ``queued`` while it waits, ``running``, then ``settled``.\n    asked_at: When it was asked.\n    settled_at: When it ended; ``None`` before.\n    wait_reason: Why it still waits; ``None`` once started, and until the supervisor said it.\n    outcome: What became of it: ``done``; ``kept``, the medium was not deleted; ``refused``, it was no longer what\n        was confirmed, nothing was touched; ``interrupted``, it began and its end is not known, or it failed on\n        the way. ``None`` before.\n    reason: Why it was kept (a ``LibraryDeletion`` reason) or refused (a refusal's code); on ``interrupted``,\n        ``internal`` when it failed on the way; on ``done``, a code when there was nothing left to do. ``None``\n        otherwise.\n    correction_block: On ``library.correction_refused``, why the file cannot be renamed, as its preview says it.\n    owed_until: On ``seed_owed``, when the seeding is met.\n    tracker: On ``seed_rules_unwritten``, the tracker.\n    folders_deleted: On ``kept``, how many of its folders went all the same.\n    folders_partly_deleted: On ``kept``, how many of its folders are still there with part of their files gone.\n    plex_follows: Whether folders went that Plex is told of apart, after the act ended.\n    ref: The library medium it acts on; ``None`` for any other act.\n    media_id: The staged medium it acts on, as it was when asked; ``None`` for any other act.\n    journey_id: The journey it ends, or that carries its staged medium; ``None`` when none does.\n    decision_id: The decision an ``enqueue_staged`` filed.\n    cancellable: Whether the reader may take it back now.\n    mine: Whether the reader asked it.",
+        "description": "One act asked by hand that waited its turn.\n\nAttributes:\n    uid: What names it.\n    verb: What was asked; ``correct_identity`` is \u00ab Corriger \u00bb or \u00ab Identifier \u00bb on a library folder, which leaves\n        the list once done: its journey says how it ended.\n    title: The medium.\n    state: ``queued`` while it waits, ``running``, then ``settled``.\n    asked_at: When it was asked.\n    settled_at: When it ended; ``None`` before.\n    wait_reason: Why it still waits; ``None`` once started, and until the supervisor said it.\n    outcome: What became of it: ``done``; ``kept``, the medium was not deleted; ``refused``, it was no longer what\n        was confirmed, nothing was touched; ``interrupted``, it began and its end is not known, or it failed on\n        the way. ``None`` before.\n    reason: Why it was kept (a ``LibraryDeletion`` reason) or refused (a refusal's code); on ``interrupted``,\n        ``internal`` when it failed on the way; on ``done``, a code when there was nothing left to do. ``None``\n        otherwise.\n    correction_block: On ``library.correction_refused``, why the file cannot be renamed, as its preview says it.\n    owed_until: On ``seed_owed``, when the seeding is met.\n    tracker: On ``seed_rules_unwritten``, the tracker.\n    folders_deleted: On ``kept``, how many of its folders went all the same.\n    folders_partly_deleted: On ``kept``, how many of its folders are still there with part of their files gone.\n    plex_follows: Whether folders went that Plex is told of apart, after the act ended.\n    ref: The library medium it acts on; ``None`` for any other act.\n    folder: The library folder a ``correct_identity`` writes in; ``None`` for any other act.\n    entry: The entry of the quarantine it deletes or gives back; ``None`` for any other act.\n    media_id: The staged medium it acts on, as it was when asked; ``None`` for any other act.\n    journey_id: The journey it ends, or that carries its staged medium; ``None`` when none does.\n    decision_id: The decision an ``enqueue_staged`` filed.\n    cancellable: Whether the reader may take it back now.\n    mine: Whether the reader asked it.",
         "properties": {
           "askedAt": {
             "description": "epoch seconds",
@@ -9668,6 +9709,28 @@
               }
             ],
             "title": "Decisionid"
+          },
+          "entry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
           },
           "foldersDeleted": {
             "title": "Foldersdeleted",
@@ -9789,7 +9852,22 @@
             "type": "string"
           },
           "verb": {
-            "$ref": "#/components/schemas/ActVerb"
+            "enum": [
+              "delete_library",
+              "keep_folder",
+              "discard_staged",
+              "delete_staged",
+              "enqueue_staged",
+              "abandon_journey",
+              "correct_episode",
+              "undo_correction",
+              "close_correction",
+              "delete_quarantined",
+              "return_quarantined",
+              "correct_identity"
+            ],
+            "title": "Verb",
+            "type": "string"
           },
           "waitReason": {
             "enum": [
@@ -9824,6 +9902,8 @@
           "foldersPartlyDeleted",
           "plexFollows",
           "ref",
+          "folder",
+          "entry",
           "mediaId",
           "journeyId",
           "decisionId",
@@ -15284,8 +15364,23 @@
       },
       "UnidentifiedFolder": {
         "additionalProperties": false,
-        "description": "One library folder no provider id names: shown apart, with no sheet; ``correctFolderIdentity`` says what it is.\n\nAttributes:\n    title: The title the index holds for it.\n    kind: ``movie`` or ``show``.\n    path: Its media folder, or ``None`` when the index records none.",
+        "description": "One library folder no provider id names: shown apart, with no sheet; ``correctFolderIdentity`` says what it is.\n\nAttributes:\n    title: The title the index holds for it.\n    kind: ``movie`` or ``show``.\n    path: Its media folder, or ``None`` when the index records none.\n    disk: The disk it is on, as the settings name it, or ``None`` when the index records none.\n    disk_away: Whether that disk is not there: the folder is said as it was last seen, and waits for it.",
         "properties": {
+          "disk": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk"
+          },
+          "diskAway": {
+            "title": "Diskaway",
+            "type": "boolean"
+          },
           "kind": {
             "enum": [
               "movie",
@@ -15313,7 +15408,9 @@
         "required": [
           "title",
           "kind",
-          "path"
+          "path",
+          "disk",
+          "diskAway"
         ],
         "title": "UnidentifiedFolder",
         "type": "object"
@@ -22070,7 +22167,7 @@
     },
     "/acts": {
       "get": {
-        "description": "The acts asked by hand that wait, run, or ended in the last day.\n\nAn account reads its own; ``system.view`` reads them all.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acts.",
+        "description": "The acts asked by hand that wait, run, or ended in the last day, and the corrections that wait or run.\n\nAn account reads its own; ``system.view`` reads them all.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acts.",
         "operationId": "readQueuedActs",
         "responses": {
           "200": {
@@ -24346,7 +24443,7 @@
     },
     "/decisions/{decisionId}/resolve": {
       "post": {
-        "description": "Resolve a pending decision with the candidate chosen: its folder's tunnel resumes from its scrape.\n\nArgs:\n    decision_id: The decision.\n    ask: The provider and its id of the chosen medium, and the route it was reached by.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The decision's new state, ``resolved``.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``decisionId``.",
+        "description": "Resolve a pending decision with the candidate chosen: its folder's tunnel resumes from its scrape.\n\nArgs:\n    decision_id: The decision.\n    ask: The provider and its id of the chosen medium, and the route it was reached by.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The decision's new state, ``resolved``, and whether its scrape waits its turn.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``decisionId``.",
         "operationId": "resolveDecision",
         "parameters": [
           {
@@ -24397,7 +24494,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DecisionStateModel"
+                  "$ref": "#/components/schemas/DecisionResolved"
                 }
               }
             },
@@ -25496,7 +25593,7 @@
         "summary": "Read Folder Identity"
       },
       "post": {
-        "description": "Say what a filed medium is: its decision opened and settled at once, its folder scraped in place.\n\nArgs:\n    body: The folder, the medium chosen and the state shown.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    How many folders are being corrected.",
+        "description": "Say what a filed medium is: its decision opened and settled at once, its folder scraped in place.\n\nArgs:\n    body: The folder, the medium chosen and the state shown.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    How many folders are being corrected, and whether they wait their turn.",
         "operationId": "correctFolderIdentity",
         "parameters": [
           {

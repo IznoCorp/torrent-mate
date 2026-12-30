@@ -153,11 +153,15 @@ class UnidentifiedFolder(ContractModel):
         title: The title the index holds for it.
         kind: ``movie`` or ``show``.
         path: Its media folder, or ``None`` when the index records none.
+        disk: The disk it is on, as the settings name it, or ``None`` when the index records none.
+        disk_away: Whether that disk is not there: the folder is said as it was last seen, and waits for it.
     """
 
     title: str
     kind: Literal["movie", "show"]
     path: str | None
+    disk: str | None
+    disk_away: bool
 
     @classmethod
     def from_item(cls, item: UnidentifiedItem) -> UnidentifiedFolder:
@@ -169,7 +173,13 @@ class UnidentifiedFolder(ContractModel):
         Returns:
             The body.
         """
-        return cls(title=item.title, kind="show" if item.kind == "show" else "movie", path=item.folder)
+        return cls(
+            title=item.title,
+            kind="show" if item.kind == "show" else "movie",
+            path=item.folder,
+            disk=item.disk,
+            disk_away=item.disk_away,
+        )
 
 
 class FormerFileModel(ContractModel):
@@ -290,10 +300,12 @@ class FolderIdentityCorrected(ContractModel):
     Attributes:
         corrected: How many folders are being corrected.
         folders: Of how many shown: fewer, and something began to work on one meanwhile, which is as it was.
+        queued: Something keeps one of them from being written in now: it is, in its turn.
     """
 
     corrected: int
     folders: int
+    queued: bool
 
 
 class LibraryItemsPage(ContractModel):

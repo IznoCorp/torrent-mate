@@ -25,7 +25,7 @@ the injected bus. Never imports triage packages.
 from __future__ import annotations
 
 from contextlib import nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Protocol, cast
 
@@ -155,6 +155,7 @@ class DetectAction:
         outcome: The decision — the CLI maps ``outcome`` (+ dry-run) to the
             exact rich-markup label used before the extraction.
         unread_seasons: The seasons a ``SKIPPED_PARTIAL`` show lost, empty for every other outcome.
+        media_ref: The ids of the medium whose follow the pass ended, ``None`` for every other outcome.
     """
 
     kind: str
@@ -165,6 +166,7 @@ class DetectAction:
     episode_title: str | None
     outcome: DetectOutcome
     unread_seasons: tuple[int, ...] = ()
+    media_ref: MediaRef | None = None
 
 
 @dataclass(frozen=True)
@@ -524,7 +526,8 @@ class DetectService:
                 if show is not None and self._ended_shows.end(
                     self._store, show, self._event_bus, today=today, now=now, polled=catalog
                 ):
-                    actions.append(DetectAction("show", show.title, None, None, None, None, DetectOutcome.SHOW_ENDED))
+                    ended = DetectAction("show", show.title, None, None, None, None, DetectOutcome.SHOW_ENDED)
+                    actions.append(replace(ended, media_ref=show.media_ref))
 
         summary = DetectSummary(
             enqueued=counts.enqueued,
@@ -1244,7 +1247,8 @@ class DetectService:
                     self._store.follow.delete(mf.id)
                     self._event_bus.emit(FilmAcquired(media_ref=mf.media_ref, title=mf.title, followed_id=mf.id))
                     log.info("acquire.detect.film_acquired_unfollowed", series=mf.title)
-                    actions.append(DetectAction("movie", mf.title, None, None, None, None, DetectOutcome.FILM_ACQUIRED))
+                    ended = DetectAction("movie", mf.title, None, None, None, None, DetectOutcome.FILM_ACQUIRED)
+                    actions.append(replace(ended, media_ref=mf.media_ref))
                     counts.skipped_owned += 1
                     return
                 except Exception as exc:  # noqa: BLE001 — fail-soft; retried next run

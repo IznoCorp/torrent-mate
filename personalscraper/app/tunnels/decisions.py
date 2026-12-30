@@ -1467,7 +1467,7 @@ class DecisionService:
         via: str,
         title: str | None,
         seen: str,
-    ) -> int:
+    ) -> RunAsked | None:
         """Say what a library folder is, whether a decision was ever recorded for it or not: opened and settled at once.
 
         NOTHING WAITS BETWEEN THE TWO: a correction left half-way would keep a medium that has nothing in « À traiter ».
@@ -1485,7 +1485,7 @@ class DecisionService:
             seen: The state of the files shown (:meth:`former_files`).
 
         Returns:
-            The decision.
+            What answers the ask, as :meth:`resolve` does.
 
         Raises:
             AppConflict: ``library.folders_changed`` or ``library.folder_unreadable``.
@@ -1500,13 +1500,12 @@ class DecisionService:
             named, year = parse_title_year(folder.name)
             row = self._row(str(self._wait_on(actor, folder, media_kind, named, year, [])))
         try:
-            self.resolve(actor, str(row.id), provider, provider_id, via=via, title=title, seen=seen)
+            return self.resolve(actor, str(row.id), provider, provider_id, via=via, title=title, seen=seen)
         except AppRefusal:
             if opened:
                 with suppress(DecisionStarted, DecisionNotPending):
                     self.dismiss(actor, str(row.id))
             raise
-        return row.id
 
     def _decision_of(self, folder: Path) -> DecisionRow | None:
         """The decision a library folder's identity is settled by again.

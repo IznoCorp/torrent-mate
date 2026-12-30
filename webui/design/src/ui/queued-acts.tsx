@@ -28,6 +28,8 @@ type Place = {
   verbs?: readonly ActVerb[];
   /** The library medium a sheet is about, by its provider ids: only its own acts. */
   of?: Record<string, string | number>;
+  /** The entries the quarantine still lists: the end of an act on one that is gone goes with it. */
+  entries?: readonly string[];
   /** « day »: every end the server still lists; otherwise the recent ends that need the reader's eye. */
   ended?: "day";
 };
@@ -39,10 +41,11 @@ type Place = {
  * @param place The place.
  * @returns True when it was asked there, and is open or its end is still to be read there.
  */
-export function showsAct(act: QueuedAct, { verbs, of, ended }: Place): boolean {
+export function showsAct(act: QueuedAct, { verbs, of, entries, ended }: Place): boolean {
   if (verbs !== undefined && !verbs.includes(act.verb)) return false;
   if (of !== undefined && (act.ref === null || String(of[act.ref.provider] ?? "") !== act.ref.providerId)) return false;
   if (isOpenAct(act) || ended === "day") return true;
+  if (entries !== undefined && act.entry !== null && !entries.includes(act.entry)) return false;
   if (actState(act) === "done" || act.settledAt === null) return false;
   return pageNow().getTime() - act.settledAt * 1000 < SHOWN_WHERE_ASKED_MILLISECONDS;
 }

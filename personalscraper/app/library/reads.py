@@ -14,9 +14,10 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
+from types import MappingProxyType
 from typing import Final, Literal
 
 from personalscraper.acquire.catalogue import CatalogueEpisode
@@ -47,6 +48,7 @@ from personalscraper.app.library.listing import (
 )
 from personalscraper.app.library.sheets import MediaSheets
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.sqlite import is_mounted
 from personalscraper.indexer.library_view import (
     LIBRARY_PAGE_SIZE,
     IndexItem,
@@ -274,6 +276,8 @@ class LibraryReads:
         clock: Callable[[], float] = time.time,
         language_posters: Callable[[], FollowPosters] = dict,
         language_synopses: SynopsesReader = no_synopses,
+        disks: Mapping[str, Path] = MappingProxyType({}),
+        mounted: Callable[[Path], bool] = is_mounted,
     ) -> None:
         """Hold the index, the catalogue view and the sheets; nothing is opened yet.
 
@@ -286,7 +290,11 @@ class LibraryReads:
                 listing; none by default.
             language_synopses: Reads the synopses held in the metadata language for a listing's rows; none by
                 default.
+            disks: Where each configured disk is, by its id.
+            mounted: Whether a disk is there.
         """
+        self._disks = disks
+        self._mounted = mounted
         self._language_synopses = language_synopses
         self._language_posters = language_posters
         self._index = index
@@ -302,19 +310,23 @@ class LibraryReads:
 
     @requires("readLibraryItems")
     def read_unidentified(self, actor: Actor) -> tuple[UnidentifiedItem, ...]:
-        """Read the library folders no provider id names: on no listing, shown apart and read-only.
+        """Read the library folders no provider id names: on no listing, shown apart.
 
         Args:
             actor: Who reads; authorised by ``@requires`` (``library.read``).
 
         Returns:
-            The folders, by title, each with the path the index holds for it.
+            The folders, by title, each with its path and whether its disk is away: its folders stay listed as the
+            last scan that read it saw them, and none can be identified until it is back.
 
         Raises:
             AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
         """
         with open_reader(self._index) as reader:
-            return tuple(reader.unidentified_items())
+            found = reader.unidentified_items()
+        named = {one.disk for one in found if one.disk is not None and one.disk in self._disks}
+        away = {disk for disk in named if not self._mounted(self._disks[disk])}
+        return tuple(replace(one, disk_away=one.disk in away) for one in found)
 
     @requires("readLibraryItems")
     def read_items(

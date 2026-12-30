@@ -30,16 +30,17 @@ from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelI
 from personalscraper.app.tunnels.quarantine import Quarantine
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.app.tunnels.staging import LibraryJournal
-from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel
+from personalscraper.app.tunnels.steps import RungKernel, TunnelRunContext, TunnelRunOutcome, run_tunnel
 from personalscraper.core._contracts import ApiError
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.former_files import KEPT_DIR, GivenBack, LeftKept
-from personalscraper.indexer.destructive_journal import list_recent
+from personalscraper.indexer.destructive_journal import list_recent, read_page
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.lock import library_folder_lock
-from personalscraper.naming_patterns import CASE_RENAME_MARK
+from personalscraper.naming_patterns import CASE_RENAME_MARK, PATTERNS
 from personalscraper.scraper.decision_candidate import DecisionCandidate
+from personalscraper.scraper.found_poster import give_found_poster
 from tests._destruction_journal import RecordingJournal
 from tests._images import jpeg
 from tests.unit.app.tunnels.test_corrected_identity import (
@@ -127,6 +128,7 @@ class _Unrecorded:
             decisions=self.decisions,
             mounted=lambda _disk: self.mounted,
         )
+        self.plex: list[Path] = []
         self.quarantine = Quarantine(
             config=self.config,
             store=medium.store,
@@ -135,6 +137,7 @@ class _Unrecorded:
             bus=EventBus(),
             folder_now=self.decisions.folder_now,
             mounted=lambda _disk: self.mounted,
+            told_plex=self.plex.append,
         )
 
     def index(self, folder: Path) -> None:
@@ -208,11 +211,12 @@ class _Unrecorded:
         opened = [one for one in self.medium.store.tunnels.listed() if str(one.id).startswith("opened-")]
         return max(opened, key=lambda one: int(str(one.id).split("-")[1]))
 
-    def run(self, *, writing: bool = False) -> TunnelRunOutcome:
+    def run(self, *, writing: bool = False, plex: RungKernel | None = None) -> TunnelRunOutcome:
         """Run the latest correction's scrape, relaunched when it is blocked.
 
         Args:
             writing: Whether a run writes the library meanwhile.
+            plex: What stands for the check that Plex shows the medium; the journey ends at its scrape when ``None``.
 
         Returns:
             How it ended.
@@ -223,7 +227,7 @@ class _Unrecorded:
             self.medium.store.tunnels.save(journey)
         context = TunnelRunContext(
             tunnels=self.medium.store.tunnels,
-            kernels={Rung.SCRAPE: self.medium.kernels().scrape},
+            kernels={Rung.SCRAPE: self.medium.kernels().scrape} | ({} if plex is None else {Rung.PLEX: plex}),
             data_dir=self.config.paths.data_dir,
             event_bus=EventBus(),
             clock=lambda: float(self._clock()),
@@ -273,6 +277,22 @@ def filed(chain: Callable[[str], _Chain]) -> Callable[[str], _Unrecorded]:
         It.
     """
     return lambda kind: _Unrecorded(chain(kind))
+
+
+def _accented(medium: _Unrecorded, chosen: str) -> _Unrecorded:
+    """Give a filed film an accented name, without a poster, and name the film it really is.
+
+    Args:
+        medium: The film.
+        chosen: The title of the one chosen.
+
+    Returns:
+        It.
+    """
+    (medium.folder / "Autumn Quarry-poster.jpg").unlink()
+    (medium.folder / "Autumn Quarry.mkv").rename(medium.folder / "Autumn Qu\u00e9ry.mkv")
+    medium.medium.provider.media[_CHOSEN] = _sheet("movie", _CHOSEN, chosen, "2021-05-04")
+    return medium
 
 
 def _content(folder: Path) -> dict[str, bytes]:
@@ -656,6 +676,140 @@ class TestTheWayBack:
         assert (medium.now / "Winter Harbour-poster.jpg").read_bytes() == poster
         assert _ids_said(medium.now) == {str(_CHOSEN)}
         assert set(medium.kept()) == {"Autumn Quarry.nfo", ".plexmatch"}, "the images fetched were the application's"
+        assert medium.plex == [medium.now], "Plex keeps the poster it read until it is told"
+
+    def test_the_poster_of_an_accented_film_goes_and_returns_too(self, filed: Callable[[str], _Unrecorded]) -> None:
+        """It is named ``poster.jpg``: left there, the former film's would be shown for the new one.
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = filed("movie")
+        mine = jpeg(size=(60, 90), comment=b"mine")
+        (medium.folder / "Autumn Quarry-poster.jpg").unlink()
+        (medium.folder / "Autumn Quarry.mkv").rename(medium.folder / "Autumn Qu\u00e9ry.mkv")
+        (medium.folder / "poster.jpg").write_bytes(mine)
+        medium.correct()
+        medium.run()
+        assert medium.kept()["poster.jpg"] == mine
+        assert not (medium.now / "poster.jpg").exists()
+
+        medium.give_back()
+
+        assert (medium.now / "Winter Harbour-poster.jpg").read_bytes() == mine
+
+    @pytest.mark.parametrize("chosen", ["Winter Harbour", "Winter Harb\u00f4ur"])
+    def test_a_poster_and_its_copy_both_return(self, filed: Callable[[str], _Unrecorded], chosen: str) -> None:
+        """Both took the one name of the poster: each return changed one for the other, and one always stayed kept.
+
+        Args:
+            filed: What files a medium.
+            chosen: The title of the film it is, with an accent or without.
+        """
+        medium = _accented(filed("movie"), chosen)
+        titled, copy = (jpeg(size=(60, 90), comment=one) for one in (b"titled", b"copy"))
+        (medium.folder / "Autumn Qu\u00e9ry-poster.jpg").write_bytes(titled)
+        (medium.folder / "poster.jpg").write_bytes(copy)
+        medium.correct()
+        assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+        assert {titled, copy} <= set(medium.kept().values())
+
+        done = medium.give_back()
+
+        assert set(medium.kept()) == {"Autumn Quarry.nfo", ".plexmatch"}
+        assert {one for _, one in done.kept} == {LeftKept.NAMES_ANOTHER}
+        after = {name: content for name, content in _content(medium.now).items() if name.endswith("poster.jpg")}
+        shown = PATTERNS.format("movie_poster", Title=chosen)
+        assert after == {shown: copy, ({"poster.jpg", f"{chosen}-poster.jpg"} - {shown}).pop(): titled}
+        assert medium.give_back().back == ()
+
+    def test_one_of_the_two_the_disk_refused_returns_next_time(
+        self, filed: Callable[[str], _Unrecorded], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Alone at the next return, the second would take the place of the first, which would be kept again.
+
+        Args:
+            filed: What files a medium.
+            monkeypatch: The test's monkeypatch.
+        """
+        medium = _accented(filed("movie"), "Winter Harbour")
+        contents = [jpeg(size=(60, 90), comment=one) for one in (b"titled", b"copy")]
+        (medium.folder / "Autumn Qu\u00e9ry-poster.jpg").write_bytes(contents[0])
+        (medium.folder / "poster.jpg").write_bytes(contents[1])
+        medium.correct()
+        medium.run()
+        move, refused = former_files._move, []
+
+        def refuse_once(source: Path, target: Path) -> None:
+            """Refuse the first poster to go back."""
+            if not refused and source.name.endswith("poster.jpg") and KEPT_DIR in source.parts:
+                refused.append(source)
+                raise OSError(5, "Input/output error")
+            move(source, target)
+
+        monkeypatch.setattr(former_files, "_move", refuse_once)
+        medium.give_back()
+        medium.give_back()
+
+        assert refused
+        assert set(medium.kept()) == {"Autumn Quarry.nfo", ".plexmatch"}
+        assert set(contents) <= set(_content(medium.now).values())
+
+    def test_a_poster_returns_into_an_accented_film_under_the_name_plex_finds(
+        self, filed: Callable[[str], _Unrecorded]
+    ) -> None:
+        """Under the film's title, Plex would never show it, and the one fetched would stay.
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = filed("movie")
+        chosen = "Winter Harb\u00f4ur"
+        medium.medium.provider.media[_CHOSEN] = _sheet("movie", _CHOSEN, chosen, "2021-05-04")
+        mine = jpeg(size=(60, 90), comment=b"mine")
+        (medium.folder / "Autumn Quarry-poster.jpg").write_bytes(mine)
+        medium.correct()
+        medium.run()
+        assert (medium.now / "poster.jpg").read_bytes() != mine
+
+        assert "poster.jpg" in medium.give_back().back
+
+        assert (medium.now / "poster.jpg").read_bytes() == mine
+        assert not list(medium.now.glob("*-poster.jpg"))
+        assert mine not in medium.kept().values()
+
+    def test_a_png_poster_s_copy_leaves_the_corrected_folder(self, filed: Callable[[str], _Unrecorded]) -> None:
+        """Named ``poster.png``, it was neither listed nor moved: Plex went on showing the former film's poster.
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = _accented(filed("movie"), "Winter Harbour")
+        mine = jpeg(size=(60, 90), comment=b"mine")
+        (medium.folder / "Autumn Qu\u00e9ry-poster.png").write_bytes(mine)
+        copy = give_found_poster(medium.folder)
+        assert copy is not None and copy.name in medium.listed()
+
+        medium.correct()
+        medium.run()
+
+        assert not [one for one in medium.now.iterdir() if one.stem == "poster"]
+        assert mine in medium.kept().values()
+
+    def test_plex_is_told_nothing_when_nothing_went_back(self, filed: Callable[[str], _Unrecorded]) -> None:
+        """A sheet that stays kept changes no image.
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = filed("movie")
+        for one in ("Autumn Quarry-poster.jpg", "Autumn Quarry-landscape.jpg", "Autumn Quarry (2018)-trailer.mp4"):
+            (medium.folder / one).unlink()
+        medium.correct()
+        medium.run()
+
+        assert medium.give_back().back == ()
+        assert medium.plex == []
 
     @pytest.mark.parametrize("kind", ["movie", "tvshow"])
     def test_corrected_back_the_folder_has_everything_again(
@@ -697,6 +851,36 @@ class TestTheWayBack:
         medium.give_back()
 
         assert b"chosen since" in medium.kept().values()
+
+    def test_the_journal_names_the_medium_and_what_became_of_each_file(
+        self, filed: Callable[[str], _Unrecorded]
+    ) -> None:
+        """Kept apart, given back, exchanged, deleted: the replay of 2026-12-29 read « .replaced » and a key.
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = filed("movie")
+        medium.correct()
+        medium.run()
+        (medium.now / "Winter Harbour-poster.jpg").write_bytes(b"chosen since")
+        medium.give_back()
+        [entry] = medium.quarantine.read(_SYSTEM)
+        medium.quarantine.delete(_SYSTEM, entry.id, seen=entry.state)
+
+        _total, lines = read_page(medium.config.app_db_path, limit=100, offset=0)
+
+        said = {(line.kept, line.op, Path(line.path).name) for line in lines if line.kept}
+        assert {
+            ("kept-apart", "move", "Autumn Quarry.nfo"),
+            ("given-back", "move", "Autumn Quarry-poster.jpg"),
+            ("exchanged", "delete", "Winter Harbour-landscape.jpg"),
+            ("exchanged", "move", "Winter Harbour-poster.jpg"),
+        } <= {(kept and kept[0], op, name) for kept, op, name in said}
+        assert ("discarded", "delete") in {(kept and kept[0], op) for kept, op, _name in said}
+        # WHAT WAS EXCHANGED IS OF THE FOLDER'S MEDIUM NOW, all the rest of the one it was.
+        named = {(kept and kept[0] == "exchanged", kept and kept[1]) for kept, _op, _name in said}
+        assert named == {(True, medium.now.name), (False, medium.folder.name)}
 
     @pytest.mark.parametrize("step", [1, 2, 3])
     def test_an_exchange_cut_short_loses_neither_file(

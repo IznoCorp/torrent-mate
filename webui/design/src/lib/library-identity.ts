@@ -24,6 +24,9 @@ export const IDENTITY_ADDRESS = "/api/v1/library/identity";
 /** The refusal of a decision whose medium is not in the library: it is a staged one's, answered as such. */
 const NOT_FILED = "decision.medium_gone";
 
+/** The refusal of a folder that is no medium's on a library disk. */
+const NO_LIBRARY_FOLDER = "request.invalid";
+
 /**
  * One name for a target, for a cache and for an act.
  *
@@ -78,6 +81,26 @@ export function shownIdentity(queryClient: QueryClient, target: IdentityTarget):
  */
 export function isStaged(failure: unknown): boolean {
   return failure != null && refusalCode(failure) === NOT_FILED;
+}
+
+/**
+ * Whether a refused read says that the folder asked about is none of the library's: a staged one, or no medium's.
+ *
+ * @param failure What the read answered.
+ * @returns True when it does.
+ */
+export function isNoLibraryFolder(failure: unknown): boolean {
+  return failure != null && refusalCode(failure) === NO_LIBRARY_FOLDER;
+}
+
+/**
+ * Whether a correction waits its turn behind what is at work, whichever way its answer came.
+ *
+ * @param answer What the server answered.
+ * @returns True when the scrape it asks does not start now.
+ */
+export function waitsItsTurn(answer: unknown): boolean {
+  return (answer as { queued?: unknown } | null | undefined)?.queued === true;
 }
 
 /**

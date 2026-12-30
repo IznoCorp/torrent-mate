@@ -141,7 +141,7 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
 
     def read_unidentified(self: LibraryReads, actor: object) -> tuple[UnidentifiedItem, ...]:
         """One folder no provider id names (not recorded in ``calls``: it rides beside every page)."""
-        return (UnidentifiedItem(7, "movie", "Home Video", "/disk1/films/Home Video"),)
+        return (UnidentifiedItem(7, "movie", "Home Video", "/disk1/films/Home Video", "disk1", True),)
 
     def read_categories(self: LibraryReads, actor: object) -> list[CategoryCount]:
         """Two leaves."""
@@ -337,7 +337,15 @@ class TestReadLibraryItems:
             "loaded": 38,
             "items": [_FILM_ITEM, _SHOW_ITEM],
             # The folders no id names ride beside the page: they are on no listing.
-            "unidentified": [{"title": "Home Video", "kind": "movie", "path": "/disk1/films/Home Video"}],
+            "unidentified": [
+                {
+                    "title": "Home Video",
+                    "kind": "movie",
+                    "path": "/disk1/films/Home Video",
+                    "disk": "disk1",
+                    "diskAway": True,
+                }
+            ],
         }
         assert asked == [
             ("read_items", {"category": None, "sort": LibrarySort.RECENT, "reversed": False, "query": None, "page": 0})

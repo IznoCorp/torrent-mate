@@ -6,6 +6,7 @@ import { GET, POST, field, route } from "./shared";
 import { decidedMedium, settleCorrection, type DecidedMedium } from "./decisions";
 import { keepFormer } from "./quarantine";
 import { holdersOf } from "./membership";
+import { queueAct } from "./queued-acts";
 import { mockState } from "../state";
 import { refused, type MockRequest, type MockRoute } from "../router";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -74,18 +75,29 @@ export function identityRoutes(): MockRoute[] {
         return refused(409, "the files changed since they were shown", "library.folders_changed");
       const provider = words(request, "provider");
       if (medium.kind === "movie" && provider !== "tmdb") return refused(400, "a film is TMDB's", "request.invalid");
-      if (mockState().pipelineSince !== null) return refused(409, "the pipeline holds the library", "library.locked");
-      const files = filesOf(medium);
-      settleCorrection(medium, {
-        provider, providerId: Number(field(request.body, "providerId")), title: words(request, "title") || undefined,
-        via: words(request, "via") === "search_override" ? "search_override" : "pick",
-      });
-      keepFormer({
-        id: `kept-${medium.folder}`, title: medium.folder.split("/").pop() ?? medium.title, former: true, kept: null,
-        origin: medium.folder.replace(`${DISK}/`, "disk1:"), setAsideAt: null, sizeBytes: files.length * FILE_BYTES,
-        files: files.length, state: medium.folder,
-      });
-      return { corrected: 1, folders: 1 };
+      const correct = () => {
+        const files = filesOf(medium);
+        settleCorrection(medium, {
+          provider, providerId: Number(field(request.body, "providerId")), title: words(request, "title") || undefined,
+          via: words(request, "via") === "search_override" ? "search_override" : "pick",
+        });
+        keepFormer({
+          id: `kept-${medium.folder}`, title: medium.folder.split("/").pop() ?? medium.title, former: true, kept: null,
+          origin: medium.folder.replace(`${DISK}/`, "disk1:"), setAsideAt: null, sizeBytes: files.length * FILE_BYTES,
+          files: files.length, state: medium.folder,
+        });
+        return {};
+      };
+      // A RUN AT WORK: the choice is taken, its folder written once the run is over.
+      const held = () => mockState().pipelineSince !== null;
+      const queued = held();
+      if (queued) {
+        queueAct({
+          verb: "correct_identity", title: medium.title, folder: medium.folder, subject: medium.folder, waitReason: "behind_run",
+          ref: (field(request.body, "ref") as Schemas["MediaRef"] | undefined) ?? null, held, run: correct,
+        });
+      } else correct();
+      return { corrected: 1, folders: 1, queued };
     }),
   ];
 }

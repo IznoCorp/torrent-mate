@@ -1555,6 +1555,8 @@
       "runSorted_other": "{{count}} rangés",
       "runBlocked_one": "{{count}} bloqué",
       "runBlocked_other": "{{count}} bloqués",
+      "followsEnded_one": "{{count}} suivi terminé et retiré",
+      "followsEnded_other": "{{count}} suivis terminés et retirés",
       "runNothing": "rien de nouveau",
       "runNothingOwned_one": "rien de nouveau, {{count}} déjà possédé",
       "runNothingOwned_other": "rien de nouveau, {{count}} déjà possédés",
@@ -1845,6 +1847,8 @@
         "skipped_owned": "déjà possédés",
         "skipped_dup": "doublons",
         "skipped_partial": "séries lues en partie",
+        "skipped_set_aside": "épisodes mis de côté par vous",
+        "follows_ended": "suivis terminés et retirés",
         "resurrected": "repris",
         "closed_owned": "clos, déjà possédés",
         "ownership_unknown": "laissés intacts, médiathèque illisible",
@@ -1902,7 +1906,8 @@
         "still_owed": "encore attendus",
         "plex_told_again": "signalés de nouveau à Plex",
         "plex_still_lists": "encore affichés par Plex",
-        "plex_disks_unread": "disques encore à relire"
+        "plex_disks_unread": "disques encore à relire",
+        "posters_for_plex": "affiches que Plex peut maintenant lire"
       },
       "nothingCounted": "aucun élément",
       "error": "Erreur enregistrée",
@@ -1980,6 +1985,7 @@
       "unidentifiedHeading_other": "Sans identité · {{count}} dossiers",
       "unidentifiedNote": "Ces dossiers sont dans la médiathèque sans identifiant de fournisseur : ils n'ont pas de fiche. Dites ce qu'ils sont, et ils en auront une. Leur chemin permet de les retrouver sur le disque.",
       "unidentifiedNoPath": "chemin non enregistré",
+      "unidentifiedAway": "Le disque {{disk}} n'est pas branché. Ce dossier pourra être identifié à son retour.",
       "incompleteTitle": "Séries incomplètes",
       "incompleteEpisodes": "{{owned}}/{{all}} épisodes",
       "incompleteSubOne": "{{year}} · il manque {{count}} épisode",
@@ -2750,6 +2756,14 @@
         "metadata-refresh": "fichiers d'accompagnement réécrits (le journal ne notait pas encore lesquels)",
         "move": "renommé ou déplacé",
         "correction-closed": "correction d'épisode fermée, aucun fichier touché"
+      },
+      "kept": {
+        "kept-apart": "« {{file}} » mis de côté : son dossier est devenu celui d'un autre média",
+        "put-back": "« {{file}} » remis à sa place : la correction n'a pas abouti",
+        "given-back": "« {{file}} » rendu à son dossier",
+        "exchanged": "« {{file}} » mis de côté : le fichier rendu au dossier a pris sa place",
+        "exchanged-deleted": "« {{file}} » supprimé : le fichier rendu au dossier a pris sa place",
+        "discarded": "fichiers mis de côté lors d'une correction, supprimés définitivement"
       },
       "renamed": "renommé : « {{before}} » devient « {{after}} »",
       "rewritten": {
@@ -4952,7 +4966,8 @@
       "reclassifyUndone": "« {{title}} » est de retour dans les acquisitions.",
       "choiceUndone": "Choix annulé : « {{title}} » attend toujours votre réponse.",
       "choiceGone": "Trop tard pour annuler : votre choix pour « {{title}} » est déjà parti.",
-      "keptIdentified": "Choix enregistré : {{medium}} est bien l'identité retenue."
+      "keptIdentified": "Choix enregistré : {{medium}} est bien l'identité retenue.",
+      "keptWaits": "Choix enregistré : {{medium}}. Il s'appliquera seul, une fois le travail en cours terminé."
     },
     "media": {
       "seasonResume": {
@@ -5347,7 +5362,8 @@
       "undo_correction": "annulation d'une correction",
       "close_correction": "fermeture d'une correction",
       "delete_quarantined": "suppression de la quarantaine",
-      "return_quarantined": "remise au dossier"
+      "return_quarantined": "remise au dossier",
+      "correct_identity": "identification"
     },
     "wait": {
       "behind_run": "attend la fin de l'exécution en cours",
@@ -5904,7 +5920,11 @@
     "acquisition": {
       "arrived": {
         "title": "Rangé dans la médiathèque",
-        "body": "{{title}} est disponible."
+        "body": "{{title}} est disponible.",
+        "follows_ended": {
+          "title": "Suivis terminés",
+          "body": "Complets dans votre médiathèque, retirés de vos suivis : {{count}}."
+        }
       },
       "to_handle": {
         "title": "À traiter",
@@ -6021,7 +6041,7 @@
       "acquisition": {
         "arrived": {
           "label": "Rangés dans la médiathèque",
-          "description": "Un film ou un épisode suivi est rangé dans la médiathèque."
+          "description": "Un film ou un épisode suivi est rangé dans la médiathèque. Prévient aussi, en une seule fois, quand des suivis terminés sont retirés."
         },
         "to_handle": {
           "label": "À traiter",

@@ -44,10 +44,10 @@ import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
-import { identityQuery, isStaged } from "../../lib/library-identity";
+import { identityQuery, isNoLibraryFolder, isStaged } from "../../lib/library-identity";
 import { useDecisions } from "./decision-queries";
 import { canCorrect, CorrectionFiles } from "./correction-files";
-import { correctedOf, leftDecisionOf, openedJourney, openedMedium, pendingDecisionOf } from "./pending-decision";
+import { addressedFolder, correctedOf, leftDecisionOf, openedJourney, openedMedium, pendingDecisionOf } from "./pending-decision";
 import { useAcquisitionQueue, useStaging } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
 import { Candidates, DecisionCard, ReleaseCard, folderName } from "./resolution-cards";
@@ -155,16 +155,22 @@ export function ResolutionScreen() {
     leftDecisionOf(decisions?.settled ?? [], medium);
   // A MEDIUM OF THE LIBRARY BEING CORRECTED: whatever was decided of it stays so until a candidate is chosen. One
   // whose decision waits is shown the same way: the choice moves the same files out of its folder.
-  const corrected = waiting || typeof carried === "string" ? null : correctedOf(folder, ui.resolveCorrection);
-  const target = corrected ?? (waiting && waiting.mediaId === null ? { decisionId: waiting.id } : null);
+  const opened = waiting || typeof carried === "string" ? null : correctedOf(folder, ui.resolveCorrection);
+  const settledName = folder.startsWith("/") ? folderName(folder) : folder;
+  const settledAlready = settledDecisions.find((one) => one.state === "resolved" && folderName(one.folder).normalize("NFC") === settledName);
+  // OPENED BY ITS ADDRESS, reloaded or shared: where no decision and no card answers, the path itself is asked about,
+  // once every read that could answer has.
+  const addressed = opened || waiting || medium !== null || held || settledAlready || decisions === undefined || stagingOut || queueOut
+    ? null : addressedFolder(folder);
+  const target = opened ?? addressed ?? (waiting && waiting.mediaId === null ? { decisionId: waiting.id } : null);
   const { data: identity, error: identityError, refetch: readIdentity } = useQuery(identityQuery(target));
+  const elsewhere = addressed !== null && isNoLibraryFolder(identityError);
+  const corrected = opened ?? (elsewhere ? null : addressed);
   const former = corrected && settledDecisions.find((one) => folderName(one.folder) === folderName(folder));
   const decision = offeredHere(waiting, corrected === null ? undefined : identity, former);
   // A FOLDER ALREADY SETTLED ASKS NOTHING: its decision says who named it and what, and none of the acts below
   // applies. A folder left as it was is taken up again from here, and a replaced decision says nothing of it.
-  const settledName = folder.startsWith("/") ? folderName(folder) : folder;
-  const settledHere = decision || held ? undefined
-    : settledDecisions.find((one) => one.state === "resolved" && folderName(one.folder).normalize("NFC") === settledName);
+  const settledHere = decision || held ? undefined : settledAlready;
   // THE STAGED MEDIUM « Ce n'est pas un média » files: the opening card's, else the waiting
   // decision's; unsaid where neither speaks, and the verb then asks the folder's own cards. A medium
   // the door kept for another screen's target says nothing here. WHERE IT IS NAMED AS NONE, the
@@ -177,7 +183,7 @@ export function ResolutionScreen() {
   // drawn over a folder already settled, live until the decisions landed and for good where they were refused. The
   // cards count too: a decision is found through the medium they carry.
   // A LIBRARY MEDIUM IS NOT ANSWERED BEFORE ITS FILES ARE SHOWN; a staged one no card names has none to show.
-  const identityUnread = target !== null && identity === undefined && !isStaged(identityError);
+  const identityUnread = target !== null && identity === undefined && !isStaged(identityError) && !elsewhere;
   // AND CARDS THAT COULD NOT BE READ leave its decision unfound: said, never « aucun média identifié ».
   const cardsUnread = unreadOf(stagingRead, queueRead);
   const unknown = !held && !decision && !settledHere;

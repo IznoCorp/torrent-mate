@@ -33,7 +33,8 @@ from personalscraper import cli_helpers
 from personalscraper.acquire.detect import DetectAction, DetectOutcome, DetectService, DetectStatus
 from personalscraper.acquire.events import SeriesFollowed, SeriesUnfollowed
 from personalscraper.acquire.title_resolver import resolve_series_title
-from personalscraper.app.supervisor.acquisition_execution import detect_counts, ended_follows
+from personalscraper.app.notifications.wiring import push_follows_ended
+from personalscraper.app.supervisor.acquisition_execution import detect_counts, ended_follows, follows_left
 from personalscraper.app.tunnels.film_ending import FilmJourneys
 from personalscraper.app.tunnels.show_ending import EndedShows
 from personalscraper.cli_app import app as _root_app
@@ -364,7 +365,9 @@ def follow_detect(
             # §5 « résultat chiffré »: persist the run's numbers on its
             # pipeline_run row so the web surface shows a real result, never
             # a bare success badge.
-            run_rec.record_counts(detect_counts(s), wanted_ids=s.opened, reasons=ended_follows(result))
+            run_rec.record_counts(detect_counts(result), wanted_ids=s.opened, reasons=ended_follows(result))
+            if not dry_run and (left := follows_left(result)):
+                push_follows_ended(config, settings, run_rec.run_uid, left)
         finally:
             if redis_publisher is not None:
                 redis_publisher.close()
