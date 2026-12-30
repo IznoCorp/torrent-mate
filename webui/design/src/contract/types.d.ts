@@ -5264,7 +5264,7 @@ export interface components {
             /** @description the figure; null for `last_scan` */
             count: number | null;
             /**
-             * @description `none` / `to_clean` where the figure is an anomaly; the last scan's end, `late` when it has run for over an hour, `frozen` when the bulk-change guard stopped it before anything was indexed (`parts` then holds its sample: `gone`, `changed`, `unreadable`, `asked`); null for a quantity (`items`, and `soft_deleted` or `without_french` when they count something: no act takes them out) or a scan still running
+             * @description `none` / `to_clean` where the figure is an anomaly; the last scan's end, `late` when it has run for over an hour, `frozen` when the bulk-change guard stopped it before anything was indexed (`parts` then holds its sample: `gone`, `changed`, `unreadable`, `asked`); null for a quantity (`items`, and `soft_deleted`, `without_french` or `outbox` when they count something: no act takes them out, and the index's next write propagates those of the outbox) or a scan still running
              * @enum {string|null}
              */
             state: "none" | "to_clean" | "succeeded" | "late" | "failed" | "frozen" | null;
