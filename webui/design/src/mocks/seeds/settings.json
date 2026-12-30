@@ -1086,7 +1086,12 @@
         "file": "scraper",
         "key": "scraper.artwork_language",
         "type": "text",
-        "raw": "en"
+        "raw": "original",
+        "choices": [
+          "original",
+          "fr",
+          "en"
+        ]
       },
       {
         "file": "scraper",

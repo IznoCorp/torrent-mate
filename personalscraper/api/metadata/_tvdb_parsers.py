@@ -431,6 +431,34 @@ def parse_cast(characters: Any) -> list[CastMember]:
 # -- Media details parser ----------------------------------------------------
 
 
+def aired_seasons(raw: dict[str, Any]) -> dict[int, dict[str, Any]]:
+    """Read the seasons of a series, one record a number.
+
+    TVDB v4 lists one season record per (number × order type): official (aired), dvd, absolute, alternate… Keeping
+    them all duplicated every season number, which downstream multiplied whole seasons of episodes (the §5
+    completeness « double voire triple » bug) and doubled the per-season API calls. The official order is kept when
+    present, and the first record of a number wins regardless.
+
+    Args:
+        raw: Unwrapped ``data`` of a series' extended response.
+
+    Returns:
+        Each season's record by its number, in the response's order; empty for a movie.
+    """
+
+    def order_type(entry: dict[str, Any]) -> str | None:
+        """Read the order a record belongs to."""
+        entry_type = entry.get("type")
+        return entry_type.get("type") if isinstance(entry_type, dict) else None
+
+    listed = [s for s in raw.get("seasons") or [] if isinstance(s, dict)]
+    seasons: dict[int, dict[str, Any]] = {}
+    for one in [s for s in listed if order_type(s) == "official"] or listed:
+        if isinstance(one.get("number"), int):
+            seasons.setdefault(one["number"], one)
+    return seasons
+
+
 def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
     """Map TVDB series or movie extended → MediaDetails.
 
@@ -505,18 +533,7 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
     # golden fixture, edge-case series), leave counts at 0 so the UI can
     # say « inconnu » honestly.
     #
-    # TVDB v4 lists one season record per (number × order type): official
-    # (aired), dvd, absolute, alternate… Keeping them all duplicated every
-    # season number, which downstream multiplied whole seasons of episodes
-    # (the §5 completeness « double voire triple » bug) and doubled the
-    # per-season API calls. Keep the official order when present, and dedupe
-    # by number regardless (first record wins).
-    raw_seasons = [s for s in (raw.get("seasons", []) or []) if isinstance(s, dict)]
     raw_episodes = raw.get("episodes") or []
-
-    def _order_type(entry: dict[str, Any]) -> str | None:
-        entry_type = entry.get("type")
-        return entry_type.get("type") if isinstance(entry_type, dict) else None
 
     # Group episodes by season number to derive per-season counts.
     episode_counts_by_season: dict[int, int] = {}
@@ -528,14 +545,8 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
             if isinstance(sn, int):
                 episode_counts_by_season[sn] = episode_counts_by_season.get(sn, 0) + 1
 
-    official = [s for s in raw_seasons if _order_type(s) == "official"]
     seasons: list[SeasonInfo] = []
-    seen_numbers: set[int] = set()
-    for s in official or raw_seasons:
-        s_num = s.get("number")
-        if not isinstance(s_num, int) or s_num in seen_numbers:
-            continue
-        seen_numbers.add(s_num)
+    for s_num, s in aired_seasons(raw).items():
         # Episode count per season: prefer the count derived from the
         # root ``episodes`` array (real-world path — the live API does
         # NOT send ``episodeCount`` on season objects). Fall back to

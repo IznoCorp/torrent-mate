@@ -68,7 +68,7 @@ class TestExampleConfig:
     def test_scraper_artwork_language_loaded(self):
         """config.example/ scraper must define artwork_language."""
         config = load_config_dir(EXAMPLE_DIR)
-        assert config.scraper.artwork_language == "en"
+        assert config.scraper.artwork_language == "original"
 
     def test_acquire_db_path_derived_from_data_dir(self):
         """When acquire.db_path is null, it must be derived from paths.data_dir."""

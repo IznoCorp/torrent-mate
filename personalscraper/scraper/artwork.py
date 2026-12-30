@@ -21,7 +21,6 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from functools import partial
-from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlsplit
@@ -35,6 +34,7 @@ from tenacity import (
 )
 
 from personalscraper.api._contracts import MediaType
+from personalscraper.conf.models.scraper import ORIGINAL_ARTWORK
 from personalscraper.core.artwork_naming import SEASON_ARTWORK_RE, background_plex_reads
 from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.http_helpers import build_retry_logger, make_retryable_predicate
@@ -67,7 +67,7 @@ from personalscraper.scraper.found_poster import (
     misses_background,
 )
 from personalscraper.scraper.held_images import best_of, images_showing
-from personalscraper.scraper.image_sources import UNREAD_DETAILS, MediumImages, ids_of, order_images
+from personalscraper.scraper.image_sources import UNREAD_DETAILS, MediumImages, ids_of, one_language, order_images
 from personalscraper.scraper.video_frame import frame_of
 from personalscraper.written_files import WrittenFiles, media_named_by
 
@@ -131,17 +131,18 @@ _is_retryable = make_retryable_predicate()
 def build_lang_priority(preferred: str = "en") -> dict[str | None, int]:
     """Build a language priority map with the preferred language first.
 
-    English and French are always included as fallbacks (this project
-    targets French media). Languages not in the map get priority 3
+    ``original`` (:data:`~personalscraper.conf.models.scraper.ORIGINAL_ARTWORK`) names no language: the order is then
+    English and French, for what is not in the medium's own (:class:`MediumImages`). English and French are always
+    included as fallbacks (this project targets French media). Languages not in the map get priority 3
     (same as textless/null images).
 
     Args:
-        preferred: ISO 639-1 code for the preferred artwork language.
+        preferred: ISO 639-1 code for the preferred artwork language, or ``original``.
 
     Returns:
         Dict mapping language codes to priority (0 = best).
     """
-    if preferred == "en":
+    if preferred in ("en", ORIGINAL_ARTWORK):
         return {"en": 0, "fr": 1}
     if preferred == "fr":
         return {"fr": 0, "en": 1}
@@ -312,7 +313,8 @@ class ArtworkDownloader:
 
         Args:
             dry_run: If True, only log what would be downloaded.
-            artwork_language: Preferred language for artwork selection (ISO 639-1).
+            artwork_language: Preferred language for artwork selection (ISO 639-1), or ``original``: a poster is taken
+                in its medium's own language first.
             db_path: Resolved ``Config.indexer.db_path`` passed through from
                 the caller.  When ``None``, the write-through outbox publish
                 in :meth:`download_image` is silently skipped (best-effort contract).
@@ -328,6 +330,7 @@ class ArtworkDownloader:
         self._written = written or WrittenFiles(None)
         self.dry_run = dry_run
         self._lang_priority = build_lang_priority(artwork_language)
+        self._own_language_first = artwork_language == ORIGINAL_ARTWORK
         self._session = requests.Session()
         self._db_path = db_path
         self._registry = registry
@@ -665,6 +668,7 @@ class ArtworkDownloader:
             ids_of(details, media_type),
             {"poster": list(carried.get("posters") or []), "backdrop": backdrops},
             self._lang_priority,
+            one_language(details.get("original_language")) if self._own_language_first else None,
             answered=not details.get(UNREAD_DETAILS),
         )
 
@@ -849,7 +853,7 @@ class ArtworkDownloader:
         Show-level images use fixed filenames (poster.jpg, fanart.jpg).
         Season posters use the names of NamingPatterns, for the
         seasons whose folder is there, the specials included: the season's own
-        poster first, else the show's.
+        poster first, else the show's (:meth:`MediumImages.season_addresses`).
 
         Args:
             show_data: Its details (from ``get_tv()``, as a dict).
@@ -892,7 +896,7 @@ class ArtworkDownloader:
                 images.addresses("backdrop"),
             ),
         ]
-        own = {one.get("season_number", 0): one.get("poster_path") for one in show_data.get("seasons") or []}
+        listed = {one.get("season_number", 0): one for one in show_data.get("seasons") or []}
         for folder in sorted(path for path in show_dir.iterdir() if path.is_dir() and SEASON_DIR_RE.match(path.name)):
             number = season_number_from_dir(folder.name)
             if number is None or season not in (None, number):
@@ -902,7 +906,7 @@ class ArtworkDownloader:
             if not dest.exists() and numbered.exists():
                 # The specials' under its other name, a person's or a tool's: it is the one judged, never doubled.
                 dest = numbered
-            addresses = chain([own[number]] if own.get(number) else [], images.addresses("poster"))
+            addresses = images.season_addresses(number, listed.get(number) or {})
             place = _Place(MissingPart.SEASON_POSTER, dest, folder, number)
             # One another tool wrote (``season-specials-poster.jpg``) is the season's own: no second one is fetched.
             if self._held_otherwise(place) is not ImageState.REAL:

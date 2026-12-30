@@ -179,7 +179,8 @@ function valueTable(key: string): string | null {
   // A CATEGORY READ BY ITS IDENTIFIER (« movies_animation ») where the disks' panel says « Films d'animation »
   // (preprod reading, 2026-12-27): one thing, one name.
   if (key.startsWith("genre_mapping.") || key === "anime_rule.maps_to") return "categories";
-  return nameOf(key) === "applies_to" ? "applies_to" : null;
+  const name = nameOf(key);
+  return name === "applies_to" || name === "artwork_language" ? name : null;
 }
 
 /**

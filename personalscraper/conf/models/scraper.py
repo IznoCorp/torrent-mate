@@ -1,17 +1,23 @@
 """Scraper runtime config models (scraper, ingest, sort, process_clean, thresholds)."""
 
+from typing import Final
+
 from pydantic import Field, field_validator
 
 from personalscraper.conf.models._base import _StrictModel
 from personalscraper.conf.models._refusals import refused_value
 
 __all__ = [
+    "ORIGINAL_ARTWORK",
     "IngestConfig",
     "ProcessCleanConfig",
     "ScraperConfig",
     "SortConfig",
     "ThresholdsConfig",
 ]
+
+#: The value of ``scraper.artwork_language`` that names no language: each medium's own.
+ORIGINAL_ARTWORK: Final = "original"
 
 
 class ScraperConfig(_StrictModel):
@@ -29,14 +35,18 @@ class ScraperConfig(_StrictModel):
             the provider lacks the episode and no phantom-season remap was
             found (``"{episode_default_name} {N}"``). Default ``"Episode"``
             gives ``"Episode 8"`` for an E08 fallback.
-        artwork_language: Preferred language for artwork selection (ISO 639-1).
+        artwork_language: Preferred language for artwork selection (ISO 639-1), or ``original``: the poster of a
+            film, a show or a season is taken in the medium's own language first. What has none in it, a medium
+            whose language no provider says and the backgrounds go by English, French, then no text.
     """
 
     language: str = Field(default="fr-FR", min_length=2)
     fallback_language: str = Field(default="en-US", min_length=2)
     prefer_local_title: bool = Field(default=True)
     episode_default_name: str = Field(default="Episode", min_length=1)
-    artwork_language: str = Field(default="en", min_length=2)
+    artwork_language: str = Field(
+        default=ORIGINAL_ARTWORK, min_length=2, json_schema_extra={"choices": [ORIGINAL_ARTWORK, "fr", "en"]}
+    )
 
 
 class IngestConfig(_StrictModel):

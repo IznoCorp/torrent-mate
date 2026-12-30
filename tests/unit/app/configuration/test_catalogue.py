@@ -421,6 +421,7 @@ def test_a_category_a_codec_and_a_resolution_name_the_words_they_take(
     for key in ("preferred_codec", "fallback_codecs", "rejected_codecs"):
         assert found[f"library.video.{key}"][1].choices == VIDEO_CODECS
     assert found["library.video.preferred_resolution"][1].choices == RESOLUTIONS
+    assert found["scraper.artwork_language"][1].choices == ("original", "fr", "en")
 
 
 def test_a_rate_is_served_with_its_floor(config_dir: Path, actor_with: Callable[..., Actor]) -> None:

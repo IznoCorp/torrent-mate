@@ -593,6 +593,21 @@ class TMDBClient(
             return []
         return parse_artwork(raw)
 
+    def get_season_posters(self, tv_id: str, season: int) -> list[ArtworkItem]:
+        """Fetch every poster of a season, in every language.
+
+        A details read names one poster a season, in the client's language when TMDB has one.
+
+        Args:
+            tv_id: TMDB TV show ID.
+            season: The season's number; 0 for the specials.
+
+        Returns:
+            Its posters.
+        """
+        raw = self._transport.get(f"/tv/{tv_id}/season/{season}/images")
+        return parse_artwork(raw, season=season) if isinstance(raw, dict) else []
+
     # -- Protocol: get_videos -----------------------------------------------
 
     def get_videos(

@@ -599,6 +599,25 @@ class TestGetArtworkUrlsTvdb:
 
         assert [one.url for one in client.get_artwork_urls("999", media_type="tv")] == ["https://x/p.jpg"]
 
+    def test_a_season_s_posters_bear_its_aired_number(self, client: TVDBClient, transport: MagicMock) -> None:
+        """Each is said of its season by the aired order; its background is no background of the show's."""
+        aired, dvd = {"type": "official"}, {"type": "dvd"}
+        seasons = [{"id": 4, "number": 1, "type": aired}, {"id": 9, "number": 1, "type": dvd}]
+        artworks = [
+            {"type": 7, "image": "https://x/s1.jpg", "seasonId": 4, "language": "fra"},
+            {"type": 7, "image": "https://x/dvd.jpg", "seasonId": 9, "language": "fra"},
+            {"type": 8, "image": "https://x/wide.jpg", "seasonId": 4},
+            {"type": 2, "image": "https://x/p.jpg"},
+        ]
+        transport.get.return_value = {"status": "success", "data": {"artworks": artworks, "seasons": seasons}}
+
+        items = client.get_artwork_urls("999", media_type="tv")
+
+        assert [(one.type, one.season, one.url) for one in items] == [
+            ("poster", None, "https://x/p.jpg"),
+            ("season_poster", 1, "https://x/s1.jpg"),
+        ]
+
 
 class TestFindMovieId:
     """A film found at TVDB by the ids it bears elsewhere."""

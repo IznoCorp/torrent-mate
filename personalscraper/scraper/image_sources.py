@@ -1,25 +1,39 @@
 """Where the images of a medium come from: every provider the settings name, in their order.
 
 The images the medium's own details carried come first, then each provider of ``ArtworkProvider`` is asked in turn, and
-only while none has answered with an image that serves. An image in a language of the settings, or with no text on it,
-goes before any other; one in another language is better than none.
+only while none has answered with an image that serves. A poster in the medium's own language goes first when the
+settings ask it. Then an image in a language of the settings, or with no text on it, goes before any other; one in
+another language is better than none.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
 from personalscraper.api._contracts import MediaType
 from personalscraper.api.metadata._contracts import ArtworkProvider
+from personalscraper.core.languages import language_code
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from personalscraper.api.metadata._base import EpisodeInfo
+    from personalscraper.api.metadata._base import ArtworkItem, EpisodeInfo
     from personalscraper.api.metadata.registry import ProviderRegistry
+    from personalscraper.api.metadata.tmdb import TMDBClient
 
-__all__ = ["UNREAD_DETAILS", "Artwork", "MediumImages", "ids_of", "order_images", "told_of", "whole_still"]
+__all__ = [
+    "UNREAD_DETAILS",
+    "Artwork",
+    "MediumImages",
+    "as_artwork",
+    "ids_of",
+    "one_language",
+    "order_images",
+    "told_of",
+    "whole_still",
+    "written_in",
+]
 
 log = get_logger("scraper.image_sources")
 
@@ -30,21 +44,34 @@ UNREAD_DETAILS: Final = "unread_details"
 #: What an image shows, as the providers sort them.
 ImageType = Literal["poster", "backdrop"]
 
-#: TVDB's three-letter codes of the languages an artwork setting can name; any other is « another language ».
-_TWO_LETTERS: Final = {
-    "fra": "fr",
-    "eng": "en",
-    "spa": "es",
-    "deu": "de",
-    "ita": "it",
-    "jpn": "ja",
-    "kor": "ko",
-    "por": "pt",
-    "rus": "ru",
-    "zho": "zh",
-    "ara": "ar",
-    "nld": "nl",
+#: The codes the providers write a language with, folded onto one, beside those :func:`language_code` knows: TVDB's
+#: three letters against TMDB's two, and the languages one of them splits where its images do not (Cantonese is
+#: ``cn`` on a TMDB film, whose posters are ``zh``; Bokmål and Nynorsk are Norwegian).
+_ONE_CODE: Final[Mapping[str, str]] = {
+    **dict.fromkeys(("cn", "yue", "zhtw"), "zh"),
+    **dict.fromkeys(("nor", "nb", "nob", "nn", "nno"), "no"),
+    **{"ara": "ar", "ben": "bn", "bos": "bs", "bul": "bg", "cat": "ca", "ces": "cs", "ell": "el", "est": "et"},
+    **{"eus": "eu", "fas": "fa", "fin": "fi", "gle": "ga", "glg": "gl", "heb": "he", "hin": "hi", "hrv": "hr"},
+    **{"hun": "hu", "hye": "hy", "ind": "id", "isl": "is", "kan": "kn", "kat": "ka", "kaz": "kk", "khm": "km"},
+    **{"lav": "lv", "lit": "lt", "mal": "ml", "mar": "mr", "mkd": "mk", "mon": "mn", "msa": "ms", "pan": "pa"},
+    **{"pol": "pl", "ron": "ro", "slk": "sk", "slv": "sl", "sqi": "sq", "srp": "sr", "swe": "sv", "tam": "ta"},
+    **{"tel": "te", "tgl": "tl", "tha": "th", "tur": "tr", "ukr": "uk", "urd": "ur", "vie": "vi"},
 }
+#: TMDB's code of a work with no spoken language.
+_WORDLESS: Final = "xx"
+
+
+def one_language(raw: str | None) -> str | None:
+    """Read the language a provider names, of a medium or of an image, in one code for both.
+
+    Args:
+        raw: The provider's code (``"fr"``, ``"fra"``, ``"cn"``, ``"xx"``…).
+
+    Returns:
+        Its code; ``None`` when it names none.
+    """
+    code = language_code(raw)
+    return None if code == _WORDLESS else _ONE_CODE.get(code, code) if code else None
 
 
 def _language(image: Artwork) -> str | None:
@@ -56,8 +83,32 @@ def _language(image: Artwork) -> str | None:
     Returns:
         Its two-letter code; ``None`` for an image with no text.
     """
-    language = image.get("iso_639_1") or None
-    return _TWO_LETTERS.get(language, language) if language else None
+    return one_language(image.get("iso_639_1"))
+
+
+def written_in(images: Iterable[Artwork], language: str | None) -> list[Artwork]:
+    """The images written in one language, the best voted first.
+
+    Args:
+        images: The images.
+        language: The language, in the code :func:`one_language` gives; ``None`` keeps none.
+
+    Returns:
+        Those that have an address.
+    """
+    return order_images((one for one in images if language is not None and _language(one) == language), {})
+
+
+def as_artwork(item: ArtworkItem) -> Artwork:
+    """Write an image of a client as the details' payloads spell it.
+
+    Args:
+        item: The image.
+
+    Returns:
+        It.
+    """
+    return {"file_path": item.url, "iso_639_1": item.language, "vote_average": item.vote_average}
 
 
 def order_images(images: Iterable[Artwork], languages: Mapping[str | None, int]) -> list[Artwork]:
@@ -144,6 +195,8 @@ class MediumImages:
         ids: Its ids, by provider (:func:`ids_of`).
         carried: The images its details carried, by type.
         languages: The rank of each language of the settings.
+        own_language: The medium's, whose posters go before any other; ``None`` when the settings do not ask it, or
+            no provider says it.
         answered: Whether a provider said what images it has: only then can « none has one » be said.
         unanswered: The classes of what kept a provider from answering: nothing then says it has no image.
     """
@@ -153,6 +206,7 @@ class MediumImages:
     ids: Mapping[str, str]
     carried: Mapping[ImageType, list[Artwork]]
     languages: Mapping[str | None, int]
+    own_language: str | None = None
     answered: bool = True
     unanswered: list[str] = field(default_factory=list)
     _asked: dict[str, dict[ImageType, list[Artwork]]] = field(default_factory=dict)
@@ -167,6 +221,14 @@ class MediumImages:
             Each address once, as the provider gives it.
         """
         said: set[str] = set()
+        # A details read carries French, English and textless images alone: another language's are at the provider's own
+        # list, which is asked before an English one is settled for. A background is best without text: none of this.
+        if wanted == "poster" and self.own_language is not None:
+            for read in self._pools(wanted):
+                for image in written_in(read(), self.own_language):
+                    if image["file_path"] not in said:
+                        said.add(image["file_path"])
+                        yield image["file_path"]
         others: list[Artwork] = []
         for read in self._pools(wanted):
             for image in order_images(read(), self.languages):
@@ -180,6 +242,49 @@ class MediumImages:
             if image["file_path"] not in said:
                 said.add(image["file_path"])
                 yield image["file_path"]
+
+    def season_addresses(self, season: int, details: Mapping[str, Any]) -> Iterator[str]:
+        """The addresses of a season's poster: its own in the medium's language, the provider's pick, the medium's.
+
+        A season's own poster in another language goes before the medium's: it alone tells the season from the others.
+
+        Args:
+            season: The season.
+            details: What the details say of it: its ``posters`` when they list them, and its ``poster_path``.
+
+        Yields:
+            Each, as the provider gives it; the same may come twice.
+        """
+        for image in written_in(self._season_posters(season, details), self.own_language):
+            yield image["file_path"]
+        if details.get("poster_path"):
+            yield details["poster_path"]
+        yield from self.addresses("poster")
+
+    def _season_posters(self, season: int, details: Mapping[str, Any]) -> list[Artwork]:
+        """The posters of a season, in every language, from the provider the details come from.
+
+        Args:
+            season: The season.
+            details: What the details say of it.
+
+        Returns:
+            Them; none when the medium's language is not asked for, or the provider did not answer.
+        """
+        if self.own_language is None or not details:
+            return []
+        if "posters" in details:
+            return list(details["posters"])
+        # TVDB's details list them; TMDB's do not, and another provider may number the seasons otherwise.
+        if "tmdb" not in self.ids or self.registry is None:
+            return []
+        try:
+            tmdb = cast("TMDBClient", self.registry.get("tmdb"))
+            found = tmdb.get_season_posters(self.ids["tmdb"], season)
+        except Exception as exc:  # noqa: BLE001 — a client raises many classes: the pick of the details is left
+            log.warning("season_posters_unanswered", season=season, error=type(exc).__name__)
+            return []
+        return [as_artwork(one) for one in found]
 
     def _pools(self, wanted: ImageType) -> Iterator[Callable[[], list[Artwork]]]:
         """The places images are read from, in their order.
@@ -216,9 +321,7 @@ class MediumImages:
             self.answered = self.answered or bool(medium)
             for item in items:
                 if item.type in found:
-                    found[item.type].append(
-                        {"file_path": item.url, "iso_639_1": item.language, "vote_average": item.vote_average}
-                    )
+                    found[item.type].append(as_artwork(item))
         except Exception as exc:  # noqa: BLE001 — a client raises many classes: each says the provider gave no answer
             self.unanswered.append(type(exc).__name__)
             log.warning("images_provider_unanswered", provider=name, error=type(exc).__name__)

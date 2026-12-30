@@ -168,7 +168,7 @@ The category ids and the move rules each family follows are in [`storage.md`](st
 | `scraper.fallback_language` | string | `en-US` | Used when `language` has no translation. |
 | `scraper.prefer_local_title` | bool | true | Prefer the title in the configured language over the API match's. |
 | `scraper.episode_default_name` | string | `Episode` | The prefix of the synthetic title of an episode the provider lacks (`Episode 8`). |
-| `scraper.artwork_language` | string | `en` | The preferred artwork language (ISO 639-1). |
+| `scraper.artwork_language` | string | `original` | The language of the posters. `original`: the medium's own first, for a film, a show and a season; then, and for the backgrounds, English, French, no text, any other. An ISO 639-1 code (`fr`, `en`…): that one first for every medium, then the same. |
 | `ingest.min_ratio` | float | 0.0 | The seeding ratio a completed torrent needs to be ingested; below it, it stays in the client. 0 disables the threshold. The one floor of the ingest deferral and its lifts: a tracker's `economy.min_ratio` never replaces it. |
 | `ingest.force_copy` | bool | false | Always copy, never move, so the client's payload is always preserved. Off, ingest copies while the torrent seeds or a seed obligation lives, and moves otherwise. |
 | `sort.verify_seed_pure` | bool | false | The sort step also skips any staging item matching a torrent the triage leaves alone (`seed-pure`), as a defence in depth behind the always-on ingest skip. |

@@ -195,7 +195,14 @@ One chain for films, shows, seasons and episodes (`scraper/artwork.py`, `scraper
    or IMDb id it bears (`TVDBClient.find_movie_id`); a sheet with an IMDb id alone is resolved by TMDB. An image in a language of the settings, or with no text, at any
    provider comes before one in another language;
    This holds for a medium's poster and landscape. A season's poster and an episode's image are asked only to the
-   provider its details come from: no other is tried for them;
+   provider its details come from: no other is tried for them.
+   With `scraper.artwork_language` at `original`, a **poster** in the medium's own language (`original_language` of its
+   details) comes before all of these, at any provider: a details read carries French, English and textless images alone,
+   so the provider's whole list is asked for any other language. When there is none, or no provider says the language,
+   the order is the settings' of before: English, French, no text, any other. A season takes its own poster in that
+   language, then the provider's pick for it, then the show's. Backgrounds are not concerned. The codes of the two
+   providers are folded onto one (`image_sources.one_language`): `fra`, `cn` (Cantonese, whose posters TMDB lists as
+   `zh`), `nb`, `xx` (no language);
 3. a frame of the video (`scraper/video_frame.py`, ffmpeg), which carries the application's mark in a JPEG comment: a real
    image replaces it at the next scrape or repair.
 
