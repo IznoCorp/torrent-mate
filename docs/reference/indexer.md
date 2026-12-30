@@ -205,7 +205,8 @@ six hours, then once a day after 12 failures), also after a restart; an index he
 
 **The index part is done once the folder has its row with every file of it linked**, for the filing as for each try
 after it (`filed_index._told`): the folder no medium records is staged from its NFO, its files are scanned and linked,
-then `reidentify.missing_of` reads what the index holds, whatever the scan answered. What is missing is logged
+then `reidentify.missing_of` compares what the index holds with the videos on the disk (`_walker.videos_below`: those a
+walk records, by its own rules), whatever the scan answered. What is missing is logged
 (`tunnel.filing_not_in_the_library`: `row`, `files` or `links`) and stays owed. A folder no provider id names can be
 given a row by no pass: the library page lists it as unidentified (`unidentified_folder`) and it is no longer owed,
 until a person's correction tells the index of it. One whose NFO could not be read is tried again. A folder left with

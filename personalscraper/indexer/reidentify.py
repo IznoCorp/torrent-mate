@@ -17,15 +17,14 @@ from __future__ import annotations
 
 import sqlite3
 import time
-import unicodedata
 from collections.abc import Sequence
 from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper._fs_utils import name_key, name_variants
 from personalscraper.conf.ids import TV_CATEGORY_IDS
 from personalscraper.core.identity import ItemId
-from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.sqlite import apply_pragmas, refuse_newer_schema
 from personalscraper.indexer.deletion import forget_copy_files, remove_items
 from personalscraper.indexer.duplicates import item_copies
@@ -48,6 +47,7 @@ from personalscraper.indexer.scanner._modes._item_stage import (
     _category_dirs_on_disk,
     scan_and_stage_dir,
 )
+from personalscraper.indexer.scanner._walker import videos_below
 from personalscraper.indexer.schema import ItemAttributeRow
 from personalscraper.logger import get_logger
 
@@ -98,11 +98,7 @@ def _files_of(conn: sqlite3.Connection, folders: Sequence[Path]) -> list[tuple[i
     """
     found: list[tuple[int, int | None, str]] = []
     # In each spelling the index may hold: as the scrape wrote the name, or as the disk lists it.
-    spelt = [
-        one
-        for folder in folders
-        for one in (str(folder), unicodedata.normalize("NFC", str(folder)), unicodedata.normalize("NFD", str(folder)))
-    ]
+    spelt = [one for folder in folders for one in (str(folder), *sorted(name_variants(str(folder))))]
     for folder in dict.fromkeys(spelt):
         found.extend(
             conn.execute(
@@ -312,12 +308,12 @@ def missing_of(config: Config, folder: Path) -> str | None:
         folder: The media folder.
 
     Returns:
-        ``None`` when a medium records it and holds every file of it, or when it waits for a person; else ``"row"``
-        (no medium records it), ``"files"`` (the index knows none of its files) or ``"links"`` (some are no one's, or
+        ``None`` when a medium records it, the index holds each video the disk has there, and that medium holds every
+        file the index has there, or when it waits for a person; else ``"row"`` (no medium records it), ``"files"``
+        (the index does not hold a video of it, by the scanner's own rules) or ``"links"`` (some are no one's, or
         another medium's).
 
     Raises:
-        OSError: When the folder cannot be read.
         sqlite3.Error: When the index cannot be read.
     """
     db_path = config.indexer.db_path
@@ -328,11 +324,11 @@ def missing_of(config: Config, folder: Path) -> str | None:
         if not own:
             refused = conn.execute("SELECT reason FROM unidentified_folder WHERE folder_key = ?", (key,)).fetchone()
             return "row" if refused is None or refused[0] == REASON_NFO_UNREADABLE else None
-        holders = [item_id for _file_id, item_id, _path in _files_of(conn, [folder])]
-    if not holders:
-        empty = not any(one.suffix.lower().lstrip(".") in VIDEO_EXTENSIONS for one in folder.rglob("*"))
-        return None if empty else "files"
-    return None if own.issuperset(holders) else "links"
+        files = _files_of(conn, [folder])
+    held = {dispatch_path_key(name_key(path)) for _file_id, _item_id, path in files}
+    if any(dispatch_path_key(name_key(video)) not in held for video in videos_below(str(folder))):
+        return "files"
+    return None if own.issuperset(item_id for _file_id, item_id, _path in files) else "links"
 
 
 def retire_emptied(db_path: Path, owners: Sequence[int]) -> int:

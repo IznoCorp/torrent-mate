@@ -18,6 +18,7 @@ Provides:
 - :func:`_walk_dir` — thin backward-compatible wrapper over :func:`walk`.
 - :func:`_list_dir_entries` — shared ``os.scandir`` listing primitive (ACC-08:
   the ONLY ``scandir`` call-site in ``scanner/``).
+- :func:`videos_below` — the videos a walk of a folder would record.
 - :func:`_verify_dir_mtime_reliable` — one-time check that dir mtime is updated on child writes.
 - :func:`_sample_fresh_fingerprints` — sample fresh tier-1 fingerprints for Merkle delta.
 - :func:`_build_disk_fingerprints` — build FileFingerprint list from DB rows.
@@ -28,10 +29,11 @@ from __future__ import annotations
 import os
 import sqlite3
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
 from personalscraper._fs_utils import name_variants
+from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.fingerprint import round_mtime_ns
 from personalscraper.indexer.merkle import FileFingerprint
@@ -308,6 +310,37 @@ def _list_dir_entries(dir_abs: str) -> list[os.DirEntry[str]]:
     """
     with os.scandir(dir_abs) as it:
         return list(it)
+
+
+def videos_below(folder: str) -> Iterator[str]:
+    """List the videos a walk of a folder would record, by the walk's own rules, without the index.
+
+    What :func:`walk` leaves out is left out: the names :func:`_should_exclude` refuses, an entry whose ``stat`` fails.
+    Hidden and empty files are recorded like any other. A folder that cannot be listed, or that goes meanwhile, has none
+    here: the walk is what reports it.
+
+    Args:
+        folder: Absolute path of the folder.
+
+    Yields:
+        The absolute path of each video, as the disk lists it.
+    """
+    try:
+        entries = _list_dir_entries(folder)
+    except OSError:
+        return
+    for entry in entries:
+        if _should_exclude(entry.name):
+            continue
+        try:
+            entry.stat(follow_symlinks=False)
+            is_dir = entry.is_dir(follow_symlinks=False)
+        except OSError:
+            continue
+        if is_dir:
+            yield from videos_below(entry.path)
+        elif os.path.splitext(entry.name)[1].lstrip(".").lower() in VIDEO_EXTENSIONS:
+            yield entry.path
 
 
 # ---------------------------------------------------------------------------

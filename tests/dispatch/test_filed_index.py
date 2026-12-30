@@ -6,8 +6,11 @@ A scan holding the index, a provider down or a worker killed left the library pa
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import sqlite3
 import time
+import unicodedata
 from collections.abc import Callable
 from contextlib import closing, nullcontext
 from pathlib import Path
@@ -17,6 +20,7 @@ from uuid import uuid4
 
 import pytest
 
+from personalscraper._fs_utils import NTFS_QUESTION_MARK
 from personalscraper.acquire.catalogue import CatalogueRefreshReport
 from personalscraper.app.tunnels import corrected_index, filed_index
 from personalscraper.app.tunnels.corrected_index import OwedIndex
@@ -40,7 +44,7 @@ from personalscraper.dispatch.post_maintenance import run_scoped_refresh
 from personalscraper.indexer.db import indexer_lock
 from personalscraper.indexer.merkle import DiskMountStatus
 from personalscraper.indexer.reidentify import missing_of, stage_unknown_folder
-from personalscraper.indexer.scanner import ScanMode, scan
+from personalscraper.indexer.scanner import ScanMode, _walker, scan
 from personalscraper.pipeline_protocol import StepContext
 from personalscraper.pipeline_steps import DispatchStep
 from personalscraper.verify.verifier import VerifyResult
@@ -881,3 +885,117 @@ def test_the_second_folder_of_a_medium_has_its_row(scanned: Config) -> None:
 
     assert settle_owed(scanned, event_bus=EventBus(), registry=None, reconcile=None) == 2
     assert _records(scanned) == []
+
+
+def _staged(config: Config, folder: Path) -> Path:
+    """Have the index hold a folder: its row, and its files linked.
+
+    Args:
+        config: The configuration.
+        folder: The media folder.
+
+    Returns:
+        It.
+    """
+    stage_unknown_folder(config, config.disks[0], folder)
+    run_scoped_refresh(config, config.disks[0].id, [folder])
+    assert missing_of(config, folder) is None
+    return folder
+
+
+@pytest.mark.parametrize("path", ["filing", "retry"])
+def test_an_episode_the_refresh_missed_keeps_the_show_owed(
+    scanned: Config, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    """The show is held with one episode, and the new one is on the disk alone: it is not told yet.
+
+    Killed by: looking at the disk only when the index holds no file of the folder.
+    """
+    folder = _staged(scanned, _show(scanned))
+    (folder / "Saison 01" / "S01E02 - Lies.mkv").write_bytes(b"lies" * 4096)
+    with monkeypatch.context() as missed:
+        report = SimpleNamespace(files_scanned=0, failed_steps=[], unreadable=[])
+        missed.setattr("personalscraper.dispatch.post_maintenance.run_scoped_refresh", lambda *_a, **_k: report)
+        missed.setattr("personalscraper.dispatch.post_maintenance._scan_disk_incremental", lambda *_a, **_k: 0)
+        if path == "filing":
+            settle_filing(
+                scanned, _filed(scanned, folder), event_bus=EventBus(), registry=MagicMock(), reconcile=lambda: True
+            )
+        else:
+            owe_written(scanned, [folder])
+            assert settle_owed(scanned, event_bus=EventBus(), registry=None, reconcile=None) == 0
+        assert missing_of(scanned, folder) == "files"
+    assert len(_records(scanned)) == 1
+
+    assert settle_owed(scanned, now=time.time() + _HOUR, event_bus=EventBus(), registry=None, reconcile=None) == 1
+    assert _held(scanned, folder) == (1, 3, 0)
+
+
+def test_what_the_scanner_never_records_is_not_missed(scanned: Config) -> None:
+    """It would be owed for ever: the names it leaves out, and an entry listed that has no file behind it."""
+    folder = _staged(scanned, _show(scanned))
+    season = folder / "Saison 01"
+    (season / "._S01E02 - Lies.mkv").write_bytes(b"x")
+    for stage in (".merge_backup", ".tmp_merge_S01E02"):
+        (folder / stage).mkdir()
+        (folder / stage / "S01E02 - Lies.mkv").write_bytes(b"x")
+
+    assert missing_of(scanned, folder) is None
+
+
+def test_what_the_scanner_records_is_missed_until_it_did(scanned: Config) -> None:
+    """A hidden video and an empty one have their row like any other: the next refresh gives it."""
+    folder = _staged(scanned, _film(scanned))
+    for name in (".hidden.mkv", "empty.mkv"):
+        (folder / name).touch()
+        assert missing_of(scanned, folder) == "files"
+        run_scoped_refresh(scanned, scanned.disks[0].id, [folder])
+        assert missing_of(scanned, folder) is None
+
+
+def test_a_video_that_goes_or_cannot_be_read_while_it_is_looked_for_raises_nothing(
+    scanned: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The refresh itself says what it could not read: this only compares what is there."""
+    folder = _staged(scanned, _show(scanned))
+    listed = _walker._list_dir_entries
+
+    def lists(path: str) -> list[os.DirEntry[str]]:
+        """List a folder whose season goes, and which has an entry with no file behind it.
+
+        Args:
+            path: The folder.
+
+        Returns:
+            Its entries.
+        """
+        entries = listed(path)
+        if path == str(folder):
+            shutil.rmtree(folder / "Saison 01")
+            (folder / "ghost.mkv").unlink()
+        return entries
+
+    (folder / "ghost.mkv").write_bytes(b"x")
+    monkeypatch.setattr(_walker, "_list_dir_entries", lists)
+
+    assert missing_of(scanned, folder) is None
+
+
+@pytest.mark.parametrize(
+    "spelt",
+    [
+        lambda text: unicodedata.normalize("NFC", text),
+        lambda text: unicodedata.normalize("NFD", text),
+        lambda text: text.replace("?", NTFS_QUESTION_MARK),
+    ],
+    ids=["NFC", "NFD", "U+F025"],
+)
+def test_a_name_spelt_otherwise_is_the_same_video(scanned: Config, spelt: Callable[[str], str]) -> None:
+    """The index may hold the name as the disk lists it, and the folder be named as the scrape wrote it."""
+    folder = _staged(scanned, _film(scanned, "Où es-tu ? (2001)"))
+    with closing(sqlite3.connect(str(scanned.indexer.db_path))) as conn, conn:
+        conn.create_function("spelt", 1, spelt)
+        conn.execute("UPDATE media_file SET filename = spelt(filename)")
+        conn.execute("UPDATE path SET rel_path = spelt(rel_path)")
+
+    assert missing_of(scanned, folder) is None
