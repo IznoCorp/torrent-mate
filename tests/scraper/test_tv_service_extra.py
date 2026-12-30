@@ -245,7 +245,7 @@ class TestTvdbSeriesToShowDataLegacyDict:
         client = MagicMock()
         client.get_artwork_urls.side_effect = RuntimeError("api down")
         out = _tvdb_series_to_show_data({"name": "X"}, tvdb_id=99, tvdb_client=client)
-        assert out["images"] == {"posters": [], "backdrops": []}
+        assert out["images"] == {"posters": [], "backdrops": [], "unanswered": "RuntimeError"}
 
 
 # ---------------------------------------------------------------------------

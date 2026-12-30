@@ -4830,7 +4830,7 @@ export interface components {
             draftUrl: string | null;
             /** @description whether the draft's identifier is recorded, which `discardCrossSeedDraft` deletes by: false for a draft the list found by its title alone, after a worker was killed, which only its person can delete on the site (K7 P14 F1), and false for a publication never drafted */
             discardable: boolean;
-            /** @description whether the medium was corrected after the draft was written: the draft may describe the former one, and only its person can keep it from being published on the tracker's site; false for a publication never drafted */
+            /** @description whether the medium was corrected after the publication or its draft was written: its page may describe the former one, and only its person can put it right on the tracker's site; nothing is sent there */
             correctedSince: boolean;
         };
         /** @description one file a publication would share */
@@ -5299,10 +5299,10 @@ export interface components {
         /** @description ONE THING A FILED MEDIUM MISSES, tried again by itself where the medium is filed. */
         OwedThing: {
             /**
-             * @description what; `episode_titles`: the episodes bear another language's titles, their own list not having answered at the filing; `poster_untold` and `episode_images_untold`: an image the folder holds and Plex failed to take, listed once a try failed
+             * @description what; `episode_titles`: the episodes bear another language's titles, their own list not having answered at the filing; `poster_language`: a poster is in another language than the medium's, what lists its own having failed at the filing; `poster_untold` and `episode_images_untold`: an image the folder holds and Plex failed to take, listed once a try failed
              * @enum {string}
              */
-            kind: "trailer" | "episode_titles" | "poster" | "landscape" | "season_poster" | "episode_image" | "episode_nfo" | "poster_untold" | "episode_images_untold";
+            kind: "trailer" | "episode_titles" | "poster_language" | "poster" | "landscape" | "season_poster" | "episode_image" | "episode_nfo" | "poster_untold" | "episode_images_untold";
             /**
              * @description why the last try gave nothing: it exists nowhere today (`none_found`), it did not come (`failed`), another act was asked to do it (`asked`), its source did not answer (`unanswered`), the medium's own disk is full, away or refuses it (`blocked`); null before the first try
              * @enum {string|null}

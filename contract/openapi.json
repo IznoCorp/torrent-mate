@@ -18797,7 +18797,7 @@
           },
           "correctedSince": {
             "type": "boolean",
-            "description": "whether the medium was corrected after the draft was written: the draft may describe the former one, and only its person can keep it from being published on the tracker's site; false for a publication never drafted"
+            "description": "whether the medium was corrected after the publication or its draft was written: its page may describe the former one, and only its person can put it right on the tracker's site; nothing is sent there"
           }
         },
         "required": [
@@ -20401,6 +20401,7 @@
             "enum": [
               "trailer",
               "episode_titles",
+              "poster_language",
               "poster",
               "landscape",
               "season_poster",
@@ -20409,7 +20410,7 @@
               "poster_untold",
               "episode_images_untold"
             ],
-            "description": "what; `episode_titles`: the episodes bear another language's titles, their own list not having answered at the filing; `poster_untold` and `episode_images_untold`: an image the folder holds and Plex failed to take, listed once a try failed"
+            "description": "what; `episode_titles`: the episodes bear another language's titles, their own list not having answered at the filing; `poster_language`: a poster is in another language than the medium's, what lists its own having failed at the filing; `poster_untold` and `episode_images_untold`: an image the folder holds and Plex failed to take, listed once a try failed"
           },
           "cause": {
             "type": [
