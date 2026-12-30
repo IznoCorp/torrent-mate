@@ -9,7 +9,9 @@ one, which is the operator's wish.
 WHICH FILE IS JUDGED AGAINST WHICH. A film: the film that arrives, its parts added up, against the film held, its parts
 added up. A show: each episode file that arrives, on its own, against the length its episodes have in the files it
 destroys: all of it for a file of the same episodes, its share for one that held more (a double's half), their sum
-where it takes the place of several. One bad file holds the show. A part takes the place of the same part alone.
+where it takes the place of several. One bad file holds the show. A file that destroys nothing is not judged: a double
+too short for the singles it names, or cut, goes beside them (:mod:`personalscraper.dispatch.doubles`). A part takes
+the place of the same part alone.
 
 It is part of each family's guard, so the supervised journeys, the hand commands and the relaunch all pass through it,
 the dry run included, and a journey asks it again under the folder's lock.

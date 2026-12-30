@@ -14,7 +14,7 @@ import pytest
 from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
 from personalscraper.reports.reasons import StepReasonCode
-from tests._fake_lengths import BROKEN, UNKNOWN, video
+from tests._fake_lengths import BROKEN, UNKNOWN, fake_ffprobe, video
 from tests._provider_ids import write_id_nfo
 from tests.dispatch.test_filing_precedence import _dispatch, _folder, _on_disk, config, disk
 
@@ -202,8 +202,6 @@ _TWO = "Saison 01/S01E02 - Next.mkv"
         ({_DOUBLE: video(90, "both")}, {_ONE: video(45, "1"), _TWO: video(20, "2, cut")}),
         ({_DOUBLE: video(90, "both")}, {_ONE: video(45, "1"), _TWO: video(45, "2, cut", stops_at=20)}),
         ({_ONE: video(45, "1"), _TWO: video(45, "2")}, {_ONE: video(80, "longer"), _TWO: video(12, "cut")}),
-        ({_ONE: video(45, "1"), _TWO: video(45, "2")}, {_DOUBLE: video(50, "cut")}),
-        ({_ONE: video(45, "1")}, {_DOUBLE: video(46, "one of the two")}),
         ({_ONE: video(45, "1")}, {_ONE: video(UNKNOWN, "no ffprobe")}),
         ({_ONE: video(UNKNOWN, "no ffprobe")}, {_ONE: video(8, "short")}),
         ({_ONE: video(52, "whole")}, {"Saison 01/S01E01 - Pilot - pt1.mkv": video(40, "part 1")}),
@@ -219,8 +217,6 @@ _TWO = "Saison 01/S01E02 - Next.mkv"
         "one-of-two-cut",
         "one-of-two-stops",
         "a-long-one-hides-none",
-        "a-double-too-short",
-        "a-double-of-one",
         "arrival-unknown",
         "held-unknown",
         "a-part-over-the-whole",
@@ -296,6 +292,33 @@ def test_a_whole_episode_replaces_the_one_held(
 
     assert result.action == "merged"
     assert {name: data for name, data in _tree(library).items() if name.startswith("Saison")} == arriving
+
+
+@pytest.mark.parametrize(
+    "both",
+    [video(50, "both"), video(90, "both", stops_at=50), video(UNKNOWN, "both")],
+    ids=["too-short", "cut-off", "read-once-failed"],
+)
+def test_a_double_not_known_to_hold_its_singles_is_filed_beside_them(
+    config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, both: bytes
+) -> None:
+    """It destroys nothing, so it is not refused. A length that fails once is not read again before the removal."""
+    asked: list[tuple[Path, tuple[str, ...]]] = []
+
+    def ask(path: Path, *question: str) -> str | None:
+        """Fail the first read of the double, when that is the case, and answer a whole one after."""
+        first = (path, question) not in asked
+        asked.append((path, question))
+        return f"{90 * 60}" if both == video(UNKNOWN, "both") and not first else fake_ffprobe(path, *question)
+
+    monkeypatch.setattr("personalscraper.core.video_length._ask", ask)
+    held = {_ONE: video(45, "1"), _TWO: video(45, "2")}
+    library = _on_disk(config, disk, CID.TV_SHOWS, _SHOW, held)
+    staged = _folder(tmp_path / "staging", _SHOW, {"tvshow.nfo": b"<tvshow/>", _DOUBLE: both})
+
+    assert _dispatch(config, staged, CID.TV_SHOWS, None).action == "merged"
+    assert {n: d for n, d in _tree(library).items() if n.startswith("Saison")} == {**held, _DOUBLE: both}
+    assert len(asked) == len(set(asked))
 
 
 def test_a_single_leaves_a_held_double_whatever_its_length(config: Config, disk: Path, tmp_path: Path) -> None:

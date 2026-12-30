@@ -10,12 +10,15 @@ no second read: the length ffprobe gives of an AVI, an MPEG or a TS is already t
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Final
 
 from personalscraper.logger import get_logger
 
-__all__ = ["played_minutes", "video_minutes"]
+__all__ = ["each_length_read_once", "played_minutes", "video_minutes"]
 
 log = get_logger("video_length")
 
@@ -28,6 +31,50 @@ _PROMISING: Final = frozenset({".mkv", ".webm", ".mp4", ".m4v", ".mov"})
 #: How long before its announced end a file is read, and the share of its length its last picture must reach.
 _TAIL_SECONDS: Final = 30
 _WHOLE_SHARE: Final = 0.95
+
+#: What was answered of each file, as it was then, while one filing runs; ``None`` outside of one.
+_ANSWERS: ContextVar[dict[tuple[object, ...], str | None] | None] = ContextVar("video_length_answers", default=None)
+
+
+@contextmanager
+def each_length_read_once() -> Iterator[None]:
+    """Give one and the same answer of a file to every step that asks its length inside this context.
+
+    A filing judges what arrives, asks the seeding, writes the journal and removes, each from the lengths. A disk that
+    fails one read and answers the next would have a file removed that no step before had judged. A failure is kept too;
+    a file written since is read again.
+
+    Yields:
+        Nothing.
+    """
+    token = _ANSWERS.set({})
+    try:
+        yield
+    finally:
+        _ANSWERS.reset(token)
+
+
+def _answer(video: Path, *question: str) -> str | None:
+    """Ask ffprobe one thing of a video, once inside :func:`each_length_read_once`.
+
+    Args:
+        video: The file.
+        question: What is asked.
+
+    Returns:
+        As :func:`_ask`.
+    """
+    answers = _ANSWERS.get()
+    if answers is None:
+        return _ask(video, *question)
+    try:
+        now = video.stat()
+    except OSError:
+        return _ask(video, *question)
+    key = (video, now.st_size, now.st_mtime_ns, question)
+    if key not in answers:
+        answers[key] = _ask(video, *question)
+    return answers[key]
 
 
 def _ask(video: Path, *question: str) -> str | None:
@@ -86,7 +133,7 @@ def video_minutes(video: Path) -> float | None:
         Its minutes; 0 when the file cannot be read as a video; ``None`` when nothing could tell, which is never taken
         for a fact about the file.
     """
-    answer = _ask(video, "-show_entries", "format=duration")
+    answer = _answer(video, "-show_entries", "format=duration")
     if not answer:
         return None if answer is None else 0.0
     return max(_numbers(answer), default=0.0) / 60 or None
@@ -105,7 +152,7 @@ def played_minutes(video: Path) -> float | None:
     if not minutes or video.suffix.lower() not in _PROMISING:
         return minutes
     seconds = minutes * 60
-    answer = _ask(
+    answer = _answer(
         video,
         *("-select_streams", "v:0", "-read_intervals", f"{max(0.0, seconds - _TAIL_SECONDS):.0f}%"),
         *("-show_entries", "packet=pts_time,dts_time"),
