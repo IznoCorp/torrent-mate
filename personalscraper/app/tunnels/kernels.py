@@ -1077,7 +1077,7 @@ class EngineKernels:
             exhausted: The providers' chains that ran out during it.
 
         Raises:
-            RungBlocked: Every provider of a chain was unreachable.
+            RungBlocked: Every provider of a chain was unreachable, or answered an error of its own.
             RungRefused: It failed otherwise.
         """
         self._told_as_it_is(tunnel, folder)
@@ -1091,12 +1091,12 @@ class EngineKernels:
             (event for event in exhausted if event.attempted and all(map(_unanswered, event.attempted))),
             None,
         )
-        if unanswered is not None:
-            raise RungBlocked(
-                BlockReason.PROVIDER_UNREACHABLE,
-                {"provider": str(unanswered.attempted[0].provider)},
-                f"scrape failed: {result.error}",
-            )
+        errors = 0 if unanswered is None else _errors_in_a_row(tunnel, unanswered)
+        if unanswered is not None and errors <= _MAX_ERRORS_IN_A_ROW:
+            waited: BlockDetails = {"provider": str(unanswered.attempted[0].provider)}
+            if errors:
+                waited[_ERROR_ANSWERS] = errors
+            raise RungBlocked(BlockReason.PROVIDER_UNREACHABLE, waited, f"scrape failed: {result.error}")
         refused = next(
             (event for event in exhausted if event.attempted and all(map(_key_refused, event.attempted))),
             None,
@@ -2181,17 +2181,28 @@ def _raise_lack_of_room(result: DispatchResult, category: str | None) -> None:
     )
 
 
+#: The first of the statuses by which a server says it fails itself, and the one by which it asks to be left alone.
+_SERVER_ERRORS: Final = 500
+_TOO_MANY_REQUESTS: Final = 429
+
+#: The exception of a body that is not the JSON promised: a web page, an answer cut short.
+_UNREADABLE_BODY: Final = "JSONDecodeError"
+
+#: How many scrapes in a row may meet a provider's error before the journey waits for a person, and the detail
+#: counting them from a block to the next.
+_MAX_ERRORS_IN_A_ROW: Final = 3
+_ERROR_ANSWERS: Final = "error_answers"
+
 #: The statuses by which a provider refuses the key it is given.
 _KEY_REFUSED_STATUSES: Final = frozenset({401, 403})
 
 
 def _unanswered(outcome: AttemptOutcome) -> bool:
-    """Say whether a provider's failed attempt got no response at all.
+    """Say whether a provider's failed attempt got no answer to what was asked: a cause to wait out.
 
-    Its circuit open, or a ``network`` attempt whose exception is a transport failure (a refused
-    connection, a timeout, a name not resolved). An error the provider answered with — an
-    ``ApiError`` carrying its HTTP status, a body that does not parse — is never one: a probe would
-    see the same answer, so the scrape is refused, not blocked on a cause to wait out.
+    Its circuit open, a transport failure (a refused connection, a timeout, a name not resolved), or an answer that
+    says the provider itself is not working (:func:`_answered_an_error`). The lift watch's probe reads each of these
+    as a provider that does not answer. Any other status (a refused key, a 404) is an answer.
 
     Args:
         outcome: One attempt of an exhausted chain.
@@ -2199,9 +2210,41 @@ def _unanswered(outcome: AttemptOutcome) -> bool:
     Returns:
         Whether the provider did not answer.
     """
-    if outcome.reason == "circuit_open":
+    if outcome.reason == "circuit_open" or _answered_an_error(outcome):
         return True
     return outcome.reason == "network" and outcome.detail in _no_response_names()
+
+
+def _answered_an_error(outcome: AttemptOutcome) -> bool:
+    """Say whether a provider answered an error of its own: a 5xx, a 429, a body that cannot be read.
+
+    Args:
+        outcome: One attempt of an exhausted chain.
+
+    Returns:
+        Whether it did.
+    """
+    status = outcome.http_status or 0
+    return outcome.detail == _UNREADABLE_BODY or status >= _SERVER_ERRORS or status == _TOO_MANY_REQUESTS
+
+
+def _errors_in_a_row(tunnel: Tunnel, event: ProviderExhaustedEvent) -> int:
+    """How many scrapes of this journey met a provider's error in a row, this one included.
+
+    The probe asks another title: a provider that fails on this one alone would lift the wait for ever.
+
+    Args:
+        tunnel: The tunnel, inside its scrape.
+        event: The chain that ran out.
+
+    Returns:
+        The count; 0 when no provider answered an error, which the probe tells from an outage.
+    """
+    if not any(map(_answered_an_error, event.attempted)):
+        return 0
+    last = tunnel.blocks[-1] if tunnel.blocks else None
+    before = last.details.get(_ERROR_ANSWERS) if last is not None and last.rung is Rung.SCRAPE else None
+    return (before if isinstance(before, int) else 0) + 1
 
 
 def _key_refused(outcome: AttemptOutcome) -> bool:

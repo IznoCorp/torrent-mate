@@ -29,7 +29,7 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.blocks import RungBlocked, volume_of
 from personalscraper.app.tunnels.events import TunnelBlocked
 from personalscraper.app.tunnels.kernels import EngineKernels, RungRefused
-from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.model import BlockReason, LiftedBlock, Resumes, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import SandboxGuardError
@@ -404,11 +404,17 @@ def _exhausting(monkeypatch: pytest.MonkeyPatch, bus: EventBus, medium: Path, *r
         bus: The bus the registry emits on.
         medium: The medium scraped.
         *reasons: Each attempted provider's failure, ``tmdb`` first, as ``reason`` or
-            ``reason:detail`` (the exception's class name the chain records).
+            ``reason:detail`` (the exception's class name the chain records), a number being the
+            HTTP status of an ``ApiError``.
     """
     names = ["tmdb", "tvdb"]
     attempted = tuple(
-        AttemptOutcome(provider=names[i], reason=reason, detail=detail or None)  # type: ignore[arg-type]
+        AttemptOutcome(
+            provider=names[i],  # type: ignore[arg-type]
+            reason=reason,  # type: ignore[arg-type]
+            detail="ApiError" if detail.isdigit() else detail or None,
+            http_status=int(detail) if detail.isdigit() else None,
+        )
         for i, (reason, _, detail) in enumerate(r.partition(":") for r in reasons)
     )
 
@@ -464,11 +470,32 @@ def test_a_transport_failure_with_no_response_counts_as_unanswered(
     assert block.reason is BlockReason.PROVIDER_UNREACHABLE
 
 
-@pytest.mark.parametrize("detail", ["ApiError", "JSONDecodeError", "HTTPError", None])
+@pytest.mark.parametrize("detail", ["503", "500", "429", "JSONDecodeError"])
+def test_a_provider_answering_an_error_of_its_own_is_waited_for_and_bounded(
+    config: Config, monkeypatch: pytest.MonkeyPatch, detail: str
+) -> None:
+    """A 5xx, a 429, a web page or a cut body: it waits like a silence. Met again after three waits, a person's."""
+    bus = EventBus()
+    medium = _medium(config)
+    _exhausting(monkeypatch, bus, medium, f"network:{detail}", f"network:{detail}")
+    tunnel = _tunnel()
+
+    for count in (1, 2, 3):
+        block = _block(lambda: _kernels(config, event_bus=bus).scrape(tunnel, medium))
+        assert block.reason is BlockReason.PROVIDER_UNREACHABLE
+        assert block.details == {"provider": "tmdb", "error_answers": count}
+        tunnel.blocks.append(LiftedBlock(Rung.SCRAPE, block.reason, block.details, 1, 2))
+
+    with pytest.raises(RungRefused) as raised:
+        _kernels(config, event_bus=bus).scrape(tunnel, medium)
+    assert not isinstance(raised.value, RungBlocked)
+
+
+@pytest.mark.parametrize("detail", ["ApiError", "401", "404", "HTTPError", None])
 def test_an_answered_http_error_is_never_unreachable(
     config: Config, monkeypatch: pytest.MonkeyPatch, detail: str | None
 ) -> None:
-    """Every provider answered with an error (a 401, a 404, a body not JSON): ``step_error``, never a lift."""
+    """Every provider refused what was asked (a 401, a 404): ``step_error``, never a lift."""
     bus = EventBus()
     medium = _medium(config)
     reason = "network" if detail is None else f"network:{detail}"
