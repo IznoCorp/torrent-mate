@@ -133,7 +133,10 @@ def test_a_sample_that_cannot_be_removed_is_counted_and_named(config: Config, mo
         (
             _fake_rar(error=PermissionError("secret")),
             False,
-            StepReason(StepReasonCode.CLEAN_EXTRACT_FAILED, {"name": "release.rar", "errorClass": "PermissionError"}),
+            StepReason(
+                StepReasonCode.CLEAN_EXTRACT_FAILED,
+                {"name": "release.rar", "errorClass": "PermissionError", "cause": "disk"},
+            ),
         ),
         (_fake_rar(video=False), False, StepReason(StepReasonCode.CLEAN_EXTRACT_NO_VIDEO, {"name": "release.rar"})),
     ],
