@@ -59,7 +59,7 @@ from personalscraper.app.acquisition.refusals import (
     refuse_season_unknown,
 )
 from personalscraper.app.acquisition.removed_downloads import Freed, RemovedDownloads
-from personalscraper.app.errors import AppBadRequest, RefusalCode
+from personalscraper.app.errors import AppBadRequest, AppNotFound, RefusalCode
 from personalscraper.app.library.catalogue import aired_pairs
 from personalscraper.app.library.listing import held_of, open_reader
 from personalscraper.app.tunnels.on_its_way import Coming, brought
@@ -423,13 +423,16 @@ class SeasonAsk:
             return frozenset()
         with closing(self._open_store()) as store:
             try:
-                follow = FollowRepository(store).get(key, "show")
-            except FollowAmbiguous:
+                follow, _ = self._row_of(FollowRepository(store), key)
+            except (FollowAmbiguous, AppNotFound):
                 return frozenset()  # the ask itself refuses it
-        if follow is None or follow.removed_at is not None:
-            return frozenset()
-        if follow.scope is Scope.FOLLOW and not actor.is_requester(
-            [one.account_id for one in follow.requesters_or_owner(self._owner())]
+        if follow is None:
+            return frozenset()  # no row, no torrent
+        # A REMOVED FOLLOW IS ANYONE'S TO ASK AGAIN: the ask revives its row, its torrents with it.
+        if (
+            follow.removed_at is None
+            and follow.scope is Scope.FOLLOW
+            and not actor.is_requester([one.account_id for one in follow.requesters_or_owner(self._owner())])
         ):
             return frozenset()  # the ask itself refuses it
         return self._removed.absent(key, int(follow.id), season)
@@ -517,6 +520,32 @@ class SeasonAsk:
         )
         return season_id, absorbed
 
+    def _row_of(self, repository: FollowRepository, key: AcquisitionKey) -> tuple[Follow | None, HeldShow | None]:
+        """Find the row an ask of *key* is written on: the one reading of it, before and inside the transaction.
+
+        Args:
+            repository: The follows.
+            key: The show's key.
+
+        Returns:
+            The row, a removed one included, ``None`` when the ask will write it; and the library's show, read only
+            for a row removed or missing.
+
+        Raises:
+            AppNotFound: ``acquisition.not_found`` when nothing answers the key.
+            FollowAmbiguous: Two rows hold the key.
+        """
+        follow = repository.get(key, "show")
+        if follow is not None and follow.removed_at is None:
+            return follow, None
+        held = self._shows.held_show(key.ref())
+        if held is None:
+            raise refuse_not_found(key)
+        if follow is None:
+            # The library may know the show by an id the key does not name, which a row holds.
+            follow = repository.get(AcquisitionKey.of(held.ref, "show"), "show")
+        return follow, held
+
     def _subject(self, store: AcquireStore, actor: Actor, key: AcquisitionKey, season: int, now: int) -> _Subject:
         """Resolve and write the subject the season is asked of (inside the transaction).
 
@@ -537,18 +566,10 @@ class SeasonAsk:
         """
         owner = self._owner()
         repository = FollowRepository(store)
-        follow = repository.get(key, "show")
-        held: HeldShow | None = None
+        follow, held = self._row_of(repository, key)
         started = False
         joined = False
         abandoned: tuple[MediaRef, ...] = ()
-        if follow is None or follow.removed_at is not None:
-            held = self._shows.held_show(key.ref())
-            if held is None:
-                raise refuse_not_found(key)
-            if follow is None:
-                # The library may know the show by an id the key does not name, which a row holds.
-                follow = repository.get(AcquisitionKey.of(held.ref, "show"), "show")
         if follow is not None and follow.removed_at is None and follow.scope is Scope.FOLLOW:
             requesters = [one.account_id for one in follow.requesters_or_owner(owner)]
             if not actor.is_requester(requesters):

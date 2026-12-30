@@ -11,6 +11,7 @@ from personalscraper.acquire.domain import TORRENT_GONE, SeedObligation
 from personalscraper.acquire.download_readings import DownloadReading
 from personalscraper.acquire.events import AcquisitionChanged, TorrentRemoved
 from personalscraper.app.acquisition.model import AcquisitionKey
+from personalscraper.app.acquisition.seasons import HeldShow
 from personalscraper.app.acquisition.triggers import AcquisitionRuns
 from personalscraper.app.errors import AppConflict, AppForbidden, AppUnavailable, RefusalCode
 from personalscraper.app.supervisor.model import Lane
@@ -21,6 +22,7 @@ SHOW = AcquisitionKey.parse("tvdb:81189")
 HASH = "a" * 40
 OTHER = "b" * 40
 SEASON = 3
+AIRED = frozenset({(SEASON, 1), (SEASON, 2)})
 
 
 @pytest.fixture
@@ -180,6 +182,49 @@ def test_a_client_that_does_not_say_it_is_gone_refuses(
 
     assert refused.value.code is code
     assert _still_taken(world, row)
+
+
+#: The show by an id its row does not name, which the library alone links to it.
+BY_LIBRARY = AcquisitionKey.parse("tmdb:1396")
+
+
+@pytest.mark.parametrize("kind", ["season", "episode"])
+@pytest.mark.parametrize("answer", ["silent", "back", "gone"])
+@pytest.mark.parametrize("row_is", ["removed", "removed-by-another", "found-by-the-library"])
+def test_a_row_the_ask_revives_or_finds_by_the_library_has_its_torrent_asked_too(
+    world: FollowWorld, row_is: str, answer: str, kind: str
+) -> None:
+    """The client is asked of the very row the ask is written on, and one search leaves at the first tap or none."""
+    show = HeldShow(ref=SHOW.ref(), title="Breaking Bad", year=2008, aired=AIRED, owned=frozenset())
+    world.shows.shows |= {SHOW.wire: show, BY_LIBRARY.wire: show}
+    if kind == "season":
+        rows = [_taken(world)]
+    else:
+        rows = [world.episode(1, SEASON, one, "grabbed") for one in (1, 2)]
+        for row in rows:
+            world.grabbed(row, HASH)
+        _read(world, HASH, removed=True)
+    if row_is != "found-by-the-library":
+        world.follows.remove(actor(ALICE), SHOW)
+    who, key = {
+        "removed": (ALICE, SHOW),
+        "removed-by-another": (BOB, SHOW),
+        "found-by-the-library": (ALICE, BY_LIBRARY),
+    }[row_is]
+    world.client_silent = answer == "silent"
+    if answer == "back":
+        world.gone.clear()
+
+    if answer != "gone":
+        with pytest.raises(AppUnavailable if answer == "silent" else AppConflict):
+            world.seasons.ask(actor(who), key, SEASON)
+        assert all(_still_taken(world, row) for row in rows)
+        return
+    asked = world.seasons.ask(actor(who), key, SEASON)
+
+    assert (asked.reused, asked.queued, len(_queued(world))) == (False, True, 1)
+    held = [world.store.wanted.get(row) for row in rows]
+    assert [one.grabbed_hash for one in held if one is not None] == [None] * len(rows)
 
 
 def test_a_request_given_another_torrent_is_left_alone(world: FollowWorld) -> None:
