@@ -120,6 +120,16 @@ export function isOpenAct(act: QueuedAct): boolean {
   return act.state !== "settled";
 }
 
+/**
+ * Whether a deletion stopped half way with something still there: it waits for the person to finish it.
+ *
+ * @param act The act.
+ * @returns True while the server says what remains.
+ */
+export function isCutShort(act: QueuedAct): boolean {
+  return act.reason === "library.deletion_cut_short" && act.videosLeft !== null;
+}
+
 /** The refusals that mean the medium, or the correction, is no longer what was confirmed. */
 const CHANGED: readonly string[] = [
   "library.folders_changed", "media.ambiguous", "library.folder_unreadable", "library.correction_gone",
@@ -148,6 +158,28 @@ function refusedBecause({ reason: code, correctionBlock }: QueuedAct): string {
 export function quarantineKeptWords(reason: string | null): string {
   const key = `screens.maintenance.quarantine.kept.${reason ?? "failed"}`;
   return i18next.t(i18next.exists(key) ? key : "screens.maintenance.quarantine.kept.failed");
+}
+
+/**
+ * What remains of a deletion cut short, and how to finish it.
+ *
+ * « SUPPRIMEZ CE MÉDIA » IS NEVER SAID OF ONE THE READER KEEPS, nor once other files came in its folder.
+ *
+ * @param act The act.
+ * @returns The sentences.
+ */
+function cutShortWords({ title, verb, videosLeft, videosBefore, foldersLeft, folderKept, filedAgain }: QueuedAct): string {
+  const count = videosLeft ?? 0;
+  // A folder is named as the duplicates' page names it.
+  const named = (folder: string): string => folder.replace(":", " · ");
+  const facts = { title, count, before: videosBefore ?? 0 };
+  const videos = count === 0 ? say("end.cutShort.noVideo", { title })
+    : filedAgain ? say("end.cutShort.filedAgain", facts)
+      : verb === "keep_folder"
+        ? say("end.cutShort.keep_folder", { ...facts, folder: named(folderKept ?? ""), button: i18next.t("screens.library.sameId.keep") })
+        : say("end.cutShort.delete_library", facts);
+  if (foldersLeft.length === 0) return videos;
+  return `${videos} ${say("end.cutShort.folders", { count: foldersLeft.length, folders: foldersLeft.map(named).join(", ") })}`;
 }
 
 /** The reasons a return leaves files kept, each with a sentence of its own; any other is a disk's refusal. */
@@ -189,6 +221,7 @@ export function endWords(act: QueuedAct): string {
     const saysIt = CHANGED.includes(String(reason)) && reason !== "library.folders_changed";
     return say(saysIt ? "end.refusedSaid" : "end.refused", { title, reason: refusedBecause(act) });
   }
+  if (isCutShort(act)) return cutShortWords(act);
   return say("end.interrupted", { title });
 }
 

@@ -5,7 +5,7 @@
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { pageNow } from "../lib/clock";
-import { actState, isOpenAct, lineWords, useQueuedActs, type ActState, type ActVerb, type QueuedAct } from "../lib/queued-acts";
+import { actState, isCutShort, isOpenAct, lineWords, useQueuedActs, type ActState, type ActVerb, type QueuedAct } from "../lib/queued-acts";
 import { unreadOf } from "../lib/unread";
 import { Chip } from "./chip";
 import { SurfaceUnread } from "./state-surfaces";
@@ -47,6 +47,8 @@ export function showsAct(act: QueuedAct, { verbs, of, entries, ended }: Place): 
   if (of !== undefined && (act.ref === null || String(of[act.ref.provider] ?? "") !== act.ref.providerId)) return false;
   if (isOpenAct(act) || ended === "day") return true;
   if (entries !== undefined && act.entry !== null && !entries.includes(act.entry)) return false;
+  // LEFT TO FINISH: it stays beside « Supprimer » for as long as the server lists it.
+  if (isCutShort(act)) return true;
   if (actState(act) === "done" || act.settledAt === null) return false;
   return pageNow().getTime() - act.settledAt * 1000 < SHOWN_WHERE_ASKED_MILLISECONDS;
 }

@@ -605,6 +605,60 @@ def folders_deleted_since(db_path: Path, since: float) -> dict[Path, float]:
         conn.close()
 
 
+def intent_is_open(db_path: Path, *, op: str, path: Path, actor: str) -> bool:
+    """Whether the last line of an act on a path is its intent: nothing said how it ended.
+
+    Args:
+        db_path: Path of ``app.db``.
+        op: The operation.
+        path: What it acts on.
+        actor: Who does it.
+
+    Returns:
+        Whether it is.
+
+    Raises:
+        sqlite3.Error: The journal could not be read.
+    """
+    conn = connect_read_only(db_path, isolation_level=None)
+    try:
+        row = conn.execute(
+            "SELECT detail FROM destructive_op WHERE op = ? AND path = ? AND actor = ? ORDER BY id DESC LIMIT 1",
+            (op, str(path), actor),
+        ).fetchone()
+    finally:
+        conn.close()
+    return row is not None and str(row[0] or "").startswith(INTENT_PREFIX)
+
+
+def named_since(db_path: Path, *, path: Path, actor: str, since: float) -> bool:
+    """Whether the journal holds a deletion of a path by somebody since a moment, however it ended.
+
+    Args:
+        db_path: Path of ``app.db``.
+        path: What was deleted.
+        actor: Who did it.
+        since: The moment, epoch seconds.
+
+    Returns:
+        Whether it does.
+
+    Raises:
+        sqlite3.Error: The journal could not be read.
+    """
+    conn = connect_read_only(db_path, isolation_level=None)
+    try:
+        return (
+            conn.execute(
+                "SELECT 1 FROM destructive_op WHERE op = ? AND path = ? AND actor = ? AND ts >= ? LIMIT 1",
+                (OP_DELETE, str(path), actor, since),
+            ).fetchone()
+            is not None
+        )
+    finally:
+        conn.close()
+
+
 #: How the detail of a medium's deletion names it (``app/library/deleting``).
 _MEDIUM_NAMED: Final = re.compile(r"\bmedia (tvdb|tmdb|imdb)/(\w+)")
 
@@ -916,6 +970,7 @@ __all__ = [
     "JournalEntry",
     "carry_destruction_row",
     "filings_and_moves",
+    "intent_is_open",
     "journal_reachable",
     "read_page",
     "record_destruction",

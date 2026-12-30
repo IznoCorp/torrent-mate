@@ -37,6 +37,7 @@ from personalscraper.app.accounts.role_repository import RoleRepository
 from personalscraper.app.accounts.session_repository import SessionRepository
 from personalscraper.app.acquisition.rejection_repository import SuggestionRejectionRepository
 from personalscraper.app.idempotency.repository import IdempotencyRepository
+from personalscraper.app.store.begun_deletion_repository import BegunDeletionRepository
 from personalscraper.app.store.boot_repository import BootRepository
 from personalscraper.app.store.component_repository import ComponentRepository
 from personalscraper.app.store.correction_repository import CorrectionRepository
@@ -99,6 +100,7 @@ class AppStore:
         self._corrections: CorrectionRepository | None = None
         self._owed: OwedRepository | None = None
         self._plex_gone: PlexGoneRepository | None = None
+        self._begun_deletions: BegunDeletionRepository | None = None
         self._closed = False
         # ``db_lock`` serialises open + migrate across processes only; this one serialises
         # the threads of one process, so concurrent first accesses open a single connection.
@@ -476,6 +478,18 @@ class AppStore:
             self._plex_gone = PlexGoneRepository(conn, lock=self._conn_lock)
         return self._plex_gone
 
+    @property
+    def begun_deletions(self) -> BegunDeletionRepository:
+        """The deletions of the library begun and not ended (opens, and migrates, the store on first access).
+
+        Returns:
+            The repository over this store's connection.
+        """
+        conn = self._ensure_open()
+        if self._begun_deletions is None:
+            self._begun_deletions = BegunDeletionRepository(conn, lock=self._conn_lock)
+        return self._begun_deletions
+
     def close(self) -> None:
         """Close the connection if it was opened, once no thread uses it any more; idempotent and fail-soft.
 
@@ -507,6 +521,7 @@ class AppStore:
             self._corrections = None
             self._owed = None
             self._plex_gone = None
+            self._begun_deletions = None
             conn, self._conn = self._conn, None
         if conn is None:
             return

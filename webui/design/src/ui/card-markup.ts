@@ -93,6 +93,11 @@ export type CardMarkupContent = {
   /** Who asked for it — the card's last text line (§12). */
   requester?: string;
   strip?: StripCell[];
+  /**
+   * Where the strip leads, when it leads somewhere: its cells and its figure are then one control, named for a screen
+   * reader, and the chip above them leads there too.
+   */
+  stripAct?: { label: string; icon: string; attributes: MarkupAttributes };
   /** Whether the lines stand in the middle of a card taller than they are (a torrent's row). */
   centred?: boolean;
   /** The option a section offers at the card's foot — or several, in order. */
@@ -170,7 +175,7 @@ export function cardMarkup(content: CardMarkupContent): string {
       ? `<span class="sr-only" data-part="card/figure-said">${escapeMarkup(content.fraction ?? "")}</span>`
       : figure) +
     (content.chip
-      ? `<span class="${chip({ tone: content.chip.tone as ChipTone })}" data-part="chip" data-tone="${escapeMarkup(content.chip.tone)}">${escapeMarkup(content.chip.label)}</span>`
+      ? `<span class="${chip({ tone: content.chip.tone as ChipTone })}"${attributesMarkup(content.stripAct?.attributes ?? {})} data-part="chip" data-tone="${escapeMarkup(content.chip.tone)}">${escapeMarkup(content.chip.label)}</span>`
       : "") +
     (content.rating != null ? `<span class="${cardRating()}">${escapeMarkup(content.rating)}</span>` : "") +
     (content.details ?? []).map(markMarkup).join("");
@@ -192,9 +197,11 @@ export function cardMarkup(content: CardMarkupContent): string {
         )
         .join("")}</div>`
     : "";
-  const strip = ladderFigure
-    ? `<div class="${cardStripRow()}" data-part="card/strip-row">${cells}<span class="${cardFraction()}" aria-hidden="true">${escapeMarkup(content.fraction ?? "")}</span></div>`
-    : cells;
+  const act = content.stripAct;
+  const row = `${cells}<span class="${cardFraction()}" aria-hidden="true">${escapeMarkup(content.fraction ?? "")}</span>`;
+  const strip = !ladderFigure ? cells
+    : act === undefined ? `<div class="${cardStripRow()}" data-part="card/strip-row">${row}</div>`
+    : `<button class="${cardStripRow({ pressable: true })}" data-part="card/strip-row" aria-label="${escapeMarkup(act.label)}"${attributesMarkup(act.attributes)}>${row}${iconMarkup(act.icon, 2)}</button>`;
   const options = content.foot === undefined ? [] : Array.isArray(content.foot) ? content.foot : [content.foot];
   const foot = options
     .map((one) => `<button class="${actionButton({ kind: "cardFoot", tone: one.solid ? "solid" : "plain" })}" data-part="card/foot"${one.solid ? ' data-solid=""' : ""}${attributesMarkup(one.attributes)}>${escapeMarkup(one.label)}</button>`)

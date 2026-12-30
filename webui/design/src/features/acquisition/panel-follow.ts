@@ -311,7 +311,7 @@ function followPanel(
     // AND « INTROUVABLE » in the tone its card's chip wears: one chip, one variant.
     // A LIBRARY FOLDER WEARS NO STATUS: its row serves none (the auditor's round 2 on torrent-mate#1416, point 5).
     // A DOWNLOAD THE TRIAGE LEAVES ALONE wears the same neutral tone: nothing is under way for it.
-    puce: target.libraryFolder !== undefined ? null : [facts.closure !== null || facts.triageWait != null ? CLOSED_TONE
+    puce: target.libraryFolder !== undefined ? null : [facts.ended || facts.triageWait != null ? CLOSED_TONE
       : facts.plexNotFound && facts.stage !== null ? AWAITING_ANSWER_TONE : STATUS_TONE[shownStatus(follow)],
       // A FOLLOW'S JOURNEY HELD UP IS NOT « en cours »: the chip says what holds it, over the sentence below.
       facts.stage ?? (facts.heldUp !== null && follow.status === "acquiring"

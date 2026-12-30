@@ -42,6 +42,7 @@ import {
 import { originLine, plexChip, plexFoundNothing, plexNoSection, plexTitleSuspect } from "./card-markup";
 import { followOffered } from "./follow-offer";
 import { opensProfile } from "./todo-order";
+import { journeyItem, journeysOf, type JourneysHeld } from "./journeys";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
 import { settledDecisionOf } from "./decision-block";
 
@@ -184,6 +185,20 @@ export type FollowFacts = {
    * (`ladderIdOf`) — or null where no card serves one: the act is then not offered.
    */
   journey: string | null;
+  /** Every journey under way of the medium, and what addresses their list: several are listed, never the first alone. */
+  journeys?: JourneysHeld;
+  /** With several journeys under way, the one the acts of « À traiter » act on, said on each of them: « Saison 3 ». */
+  stopItem?: string | null;
+  /** The same for the one closed and not yet seen. */
+  closureItem?: string | null;
+  /** The same for the one release waiting to be taken, the one card to resolve and the one set aside. */
+  takeItem?: string | null;
+  resolveItem?: string | null;
+  setAsideItem?: string | null;
+  /** The journey of the one card that asks for a year or a choice about its audio; null where several ask. */
+  askingJourney?: string | null;
+  /** Every journey the panel stands for is closed: nothing of it runs. */
+  ended?: boolean;
   /** The card of « À traiter » or « En cours » the panel stands for, if any: a one-off's drop reads it (row 1016). */
   acquisitionCard: QueueCard | undefined;
 };
@@ -268,14 +283,18 @@ function decisionJourneyOf(decisions: Decisions | undefined, title: string): str
  * Args:
  *     answer: The queue as it answered, if it has.
  *     subject: What the panel is about.
+ *     several: Whether several journeys are under way: each sentence then names its own.
  *
  * Returns:
  *     Each distinct sentence (the reason's whole one, else the step's own), in the cards' order; empty where no
  *     answering card stopped on a step.
  */
-function failuresOf(answer: AcquisitionQueue | undefined, subject: MediumTarget): string[] {
-  const said = (answer ? answeringStops(answer, subject.own) : []).flatMap((one) =>
-    one.failedStep === undefined ? [] : [failureInWords(one.failedStep, one.failedReason)]);
+function failuresOf(answer: AcquisitionQueue | undefined, subject: MediumTarget, several: boolean): string[] {
+  const said = (answer ? answeringStops(answer, subject.own) : []).flatMap((one) => {
+    if (one.failedStep === undefined) return [];
+    const failure = failureInWords(one.failedStep, one.failedReason);
+    return [several ? i18next.t("panels.follow.ofItem", { item: journeyItem(one), said: failure }) : failure];
+  });
   return [...new Set(said)];
 }
 
@@ -408,6 +427,49 @@ export function followOf(target: MediumTarget, followed: readonly Follow[]): Fol
 }
 
 /**
+ * What every card says of one question, where they all say the same.
+ *
+ * SEVERAL JOURNEYS SAY SEVERAL THINGS: one's state is not the show's, and it is said on its own line of their list.
+ *
+ * @param cards The cards.
+ * @param asked What is read off one.
+ * @returns The one answer, or null where there is none, or where they differ.
+ */
+function sharedBy<Answer>(cards: readonly QueueCard[], asked: (card: QueueCard) => Answer | null): Answer | null {
+  const said = new Set(cards.map(asked));
+  const [only] = said;
+  return said.size === 1 ? only : null;
+}
+
+/**
+ * Where one card stands, as the panel's chip says it.
+ *
+ * @param card The card, or what is read of one.
+ * @returns The words, or null for a card on no ladder.
+ */
+function standingOf(card: Pick<QueueCard, "ladder"> & Partial<QueueCard>): string | null {
+  // A DOWNLOAD COMPLETE THE TRIAGE LEAVES ALONE (seeding only, or not this instance's): its panel says the reason its
+  // card says, never the rung « copie… » as one under way, and offers no identification — no folder stands behind it.
+  // HELD BY THE PAUSE, OR BY ITS FOLDER: « en cours d'acquisition » stood over a journey the pause had stopped.
+  const left = triageWait(card) ?? heldUp(card);
+  if (left !== null) return i18next.t(`surfaces.ladder.causeShort.${left}`);
+  // A FILM THAT IS NOT OUT YET (row 813): the panel says the date its card says.
+  if (card.releaseDate != null || card.releaseUndated === true) return awaitedReleaseLabel(card);
+  const ladder = card.ladder;
+  if (ladder === undefined || ladder.length === 0) return null;
+  // THE CARD'S OWN WORDS: releases that all failed the profile read « hors profil », not « rien trouvé ».
+  if (card.foundNothing) return nothingToTakeWord(card, i18next.t);
+  const rung = ladder[currentRung(ladder)];
+  return rungName(rung.rung, rung.state);
+}
+
+/** Whether a card's ladder has not passed its last rung. */
+const isInFlight = (card: Pick<QueueCard, "ladder"> | undefined): boolean => {
+  const ladder = card?.ladder;
+  return ladder !== undefined && ladder.length > 0 && ladder[ladder.length - 1].state !== "done";
+};
+
+/**
  * Gathers what is true about one medium.
  *
  * THE FALLBACK CHAIN IS THE ENGINE'S, unchanged: a follow if one is watched, an
@@ -456,38 +518,33 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   const answer = cache.held<AcquisitionQueue>(queueKey(scenario));
   // THE CARDS THE ADDRESS NAMES, by the id it carries (served-state P2): a card's panel reads its
   // own card, never the first card of its title.
-  const todo = answer ? answeringStops(answer, subject.own)[0] : undefined;
+  const stops = answer ? answeringStops(answer, subject.own) : [];
+  const journeys = journeysOf(answer, { title, ids: own?.ids, kind: own?.kind ?? null }, subject.own);
+  // SEVERAL JOURNEYS UNDER WAY: none of them speaks for the show. What one alone says is said on its own line of their
+  // list; an act of « À traiter » stays here where ONE is stopped, and names it.
+  const several = journeys.cards.length > 1;
+  const todo = several && stops.length > 1 ? undefined : stops[0];
   const arrival = answer?.arrivals.find(subject.own);
   // THE CLOSED TUNNEL THE TOUCHED CARD STANDS FOR, not yet seen — beside a new
   // one, when the medium came back (Q8). BY ITS JOURNEY'S ID, never its title: a pack
   // and an episode of it closed together are two closures of one title (M1). READ OFF
   // THE ANSWER HELD NOW, not the card the panel opened on: a tunnel that closes under an
   // open panel redraws it (dev audit 2, E5).
-  const closed = (answer ? answeringStops(answer, subject.own).find((one) => one.closure != null) : undefined)
+  const closures = stops.filter((one) => one.closure != null);
+  const closed = (several && closures.length > 1 ? undefined : closures[0])
     ?? (subject.card?.closure != null ? subject.card : undefined);
-  const acquisition = todo ?? (answer ? inFlightCards(answer).find(subject.own) : undefined);
+  const acquisition = several ? undefined : todo ?? (answer ? inFlightCards(answer).find(subject.own) : undefined);
   // A MEDIUM IN FLIGHT IS NOT « À JOUR » NOR « ACQUIS »: until its ladder's last
   // rung is passed it is being acquired, at the rung its card stands on.
-  const ladder = (acquisition ?? arrival)?.ladder;
-  // A DOWNLOAD COMPLETE THE TRIAGE LEAVES ALONE (seeding only, or not this instance's): its panel says the reason its
-  // card says, never the rung « copie… » as one under way, and offers no identification — no folder stands behind it.
-  const triageReason = acquisition === undefined ? null : triageWait(acquisition);
-  // HELD BY THE PAUSE, OR BY ITS FOLDER: « en cours d'acquisition » stood over a journey the pause had stopped.
-  const heldReason = acquisition === undefined ? null : heldUp(acquisition);
-  const standing = triageReason !== null || heldReason !== null
-    ? i18next.t(`surfaces.ladder.causeShort.${triageReason ?? heldReason}`)
-    // A FILM THAT IS NOT OUT YET (row 813): the panel says the date its card says.
-    : acquisition?.releaseDate != null || acquisition?.releaseUndated === true
-    ? awaitedReleaseLabel(acquisition)
-    : ladder !== undefined && ladder.length > 0
-    ? acquisition?.foundNothing
-      // THE CARD'S OWN WORDS: releases that all failed the profile read « hors profil », not « rien trouvé ».
-      ? nothingToTakeWord(acquisition, i18next.t)
-      : rungName(ladder[currentRung(ladder)].rung, ladder[currentRung(ladder)].state)
-    : null;
+  const standingCards = several ? journeys.cards : acquisition === undefined ? [] : [acquisition];
+  const triageReason = sharedBy(standingCards, triageWait);
+  const heldReason = sharedBy(standingCards, heldUp);
+  const standing = standingCards.length > 0 ? sharedBy(standingCards, standingOf)
+    : arrival === undefined ? null : standingOf({ ladder: arrival.ladder });
   const nothingFound = plexFoundNothing(todo?.plexMatch);
-  const inFlight = ladder !== undefined && ladder.length > 0 && ladder[ladder.length - 1].state !== "done";
-  const carried = (acquisition ?? arrival ?? subject.card)?.kind ?? membership.kind ?? null;
+  const inFlight = several ? journeys.cards.some(isInFlight) : isInFlight(acquisition ?? arrival);
+  const ended = several ? journeys.cards.every((card) => card.closure != null) : closed !== undefined;
+  const carried = (acquisition ?? arrival ?? journeys.cards[0] ?? subject.card)?.kind ?? membership.kind ?? null;
   // THE FOLLOW THE ADDRESS NAMES, served — a card's panel reads its own medium's follow, by key, never
   // another medium's of the same title (served-state P2); a bare title looks it up by title.
   const served = followOf(subject, followed);
@@ -559,7 +616,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     const decisions = cache.held<Decisions>(DECISIONS_QUERY.queryKey);
     return decisionJourneyOf(decisions, title) ?? decisionJourneyOf(decisions, follow.title);
   };
-  const offered = arrival ?? (ASKED_ONCE.has(acquisition?.requester?.via ?? "") ? acquisition : undefined);
+  const offered = arrival ?? standingCards.find((card) => ASKED_ONCE.has(card.requester?.via ?? ""));
   const resolvable = queue.blocked.concat(queue.stuck ?? []);
   // « RÉSOUDRE » IS THE CARD'S FOOT'S OWN DERIVATION (R43, one card, one behaviour): a card the triage leaves alone
   // is read, never resolved (`causeOf`).
@@ -567,9 +624,16 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   const toResolve = resolving.length > 0;
   const toProfile = toResolve && resolving.every(opensProfile);
   // EVERY RELEASE OF THE LAST SEARCH WAS REFUSED, and by what: the card's own answer, else its follow's.
-  const allRefused = acquisition?.allFiltered === true || (served?.allFiltered === true && !toTake);
-  const lastRefusals = acquisition?.searchRefusals ?? served?.searchRefusals;
-  const setAsideCard = answer ? setAsideCards(answer).find(subject.own) : undefined;
+  // OF SEVERAL JOURNEYS, THE ONE THAT IS REFUSED; where several are, the follow's own last search answers.
+  const refusedCards = journeys.cards.filter((card) => card.allFiltered === true || card.searchRefusals !== undefined);
+  const refusedCard = several ? (refusedCards.length === 1 ? refusedCards[0] : undefined) : acquisition;
+  const allRefused = refusedCard?.allFiltered === true || (served?.allFiltered === true && !toTake);
+  const lastRefusals = refusedCard?.searchRefusals ?? served?.searchRefusals;
+  const setAsideOwn = answer ? setAsideCards(answer).filter(subject.own) : [];
+  const taking = queue.takeable.filter(subject.own);
+  const asking = stops.filter((one) => asksAudio(one.failedReason) || asksYear(one.failedReason));
+  // WHAT AN ACT IS OF, where its card is not the only one the panel stands for.
+  const itemOf = (cards: readonly QueueCard[], among: number) => (cards.length === 1 && among > 1 ? journeyItem(cards[0]) : null);
   // ONE FIGURE (row 754, § 13): the sheet's, Incomplets' — held among what aired, over what aired. A season with no
   // aired count adds to neither side; what is held outside the count is said apart (`apart`), never added to it. With
   // no season dated anywhere there is no denominator, and the held count is said alone, in words (row 628).
@@ -591,12 +655,12 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     // stopped on, which reads as one still running.
     // AND A CHECK PLEX FOUND NOTHING IN never reads « vérifié dans Plex » alone (NE-DOIT-PAS-1):
     // its card's own words.
-    stage: closed !== undefined
+    stage: ended
       ? i18next.t("surfaces.ladder.closed")
       : triageReason !== null
       ? standing
       : !isFollowed && inFlight
-      ? nothingFound && standing !== null ? plexChip(todo?.plexMatch, standing) : standing
+      ? nothingFound && !several && standing !== null ? plexChip(todo?.plexMatch, standing) : standing
       : null,
     triageWait: triageReason,
     heldUp: heldReason,
@@ -613,39 +677,48 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     plexTitleSuspect: plexTitleSuspect(todo?.plexMatch),
     plexNotFound: nothingFound,
     plexNoSection: plexNoSection(todo?.plexMatch),
-    tunnelError: answer
-      ? answeringStops(answer, subject.own).some((one) => one.failedStep !== undefined)
-      : false,
-    asksAudio: answer ? answeringStops(answer, subject.own).some((one) => asksAudio(one.failedReason)) : false,
-    asksYear: answer ? answeringStops(answer, subject.own).some((one) => asksYear(one.failedReason)) : false,
-    abandonedInPlace: answer ? answeringStops(answer, subject.own).some(abandonedInPlace) : false,
-    typedYear: answer ? answeringStops(answer, subject.own).some((one) => one.typedYear !== undefined) : false,
-    failures: failuresOf(answer, subject),
+    tunnelError: stops.some((one) => one.failedStep !== undefined),
+    asksAudio: stops.some((one) => asksAudio(one.failedReason)),
+    asksYear: stops.some((one) => asksYear(one.failedReason)),
+    abandonedInPlace: stops.some(abandonedInPlace),
+    typedYear: stops.some((one) => one.typedYear !== undefined),
+    failures: failuresOf(answer, subject, several),
     // OVER EVERY ANSWERING CARD, in error or not: beside a card of another folder, the panel names
     // none, so « Abandonner » opened from that other card moves no folder.
-    errorMedium: answer ? oneMediumOf(answeringStops(answer, subject.own), subject) : null,
+    errorMedium: oneMediumOf(stops, subject),
     setAsideMedium: answer ? oneMediumOf(setAsideCards(answer), subject) : null,
     resolveMedium: oneMediumOf(resolvable, subject),
     resolveJourney: oneIdOf(resolvable, subject, "journeyId"),
     closure: closed === undefined ? null : closed.title,
-    journeyId: answer ? oneIdOf(answeringStops(answer, subject.own), subject, "journeyId") : null,
+    journeyId: oneIdOf(stops, subject, "journeyId"),
     closureJourneyId: closed?.journeyId ?? null,
     // THE FOLLOW'S OWN KEY, read off the follow the panel is about — a served follow carries its identity — or,
     // for a medium nobody follows that waits to be taken, the key its one takeable card serves.
     followKey: followKeyOf(follow) ?? oneKeyOf(queue.takeable, subject),
     takeAcquisitionId: oneIdOf(queue.takeable, subject, "acquisitionId"),
-    setAside: setAsideCard !== undefined,
+    setAside: setAsideOwn.length > 0,
     hasSheet: Object.keys(sheetTarget).length > 0,
     sheetTarget,
     // THE SAME OFFER THE CARD'S FOOT MAKES, from the same derivation (R43).
     followOffer: offered !== undefined && followOffered(offered, followed) ? offered.ids ?? null : null,
     // AND A FOLLOW SEVERAL ACCOUNTS ASKED FOR says who (round 9 Q16), where no
     // card of it stands in a list to say it.
-    origin: acquisition
+    // SEVERAL SEASONS ASKED say who asked, once: never the season of the first one.
+    origin: several
+      ? [...new Set(journeys.cards.map((card) => originLine(card, true)))].filter(Boolean).join(" · ") || null
+      : acquisition
       ? originLine(acquisition) ?? null
       : (follow.requesters?.length ?? 0) > 1 ? originLine({ requesters: follow.requesters }) ?? null : null,
     // NO CARD: its decision's, read by title until P3 keys decisions by id.
     journey: ladderCard !== undefined ? ladderIdOf(ladderCard) : subject.card === undefined ? decided() : null,
+    journeys,
+    stopItem: itemOf(stops, journeys.cards.length),
+    closureItem: itemOf(closures, journeys.cards.length),
+    takeItem: itemOf(taking, journeys.cards.length),
+    resolveItem: itemOf(resolving, journeys.cards.length),
+    setAsideItem: itemOf(setAsideOwn, journeys.cards.length + setAsideOwn.length),
+    askingJourney: asking.length === 1 ? ladderIdOf(asking[0]) : null,
+    ended,
     acquisitionCard: acquisition,
     // ONE DERIVATION: the card's fraction, the header's, and the sum of the
     // season headers all read this computation.

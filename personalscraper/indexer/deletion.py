@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import time
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from enum import StrEnum
@@ -241,6 +241,38 @@ def _scandir_rmtree(path: Path, ghosts: list[str] | None = None) -> None:
             # the recursion will surface ENOTEMPTY if any ghost remains.
             continue
     os.rmdir(path)
+
+
+def tell_gone(folder: Path, db_path: Path) -> None:
+    """Ask the index to look at a folder again: its drain retires the files the disk answers « no such file » for.
+
+    Args:
+        folder: The media folder, gone or having lost files.
+        db_path: The index.
+    """
+    _publish_deleted(folder, "deletion cut short", db_path)
+
+
+def clear_leavings(folder: Path, leavings: Iterable[Path]) -> bool:
+    """Remove the files named, one by one, then the folders they leave empty, *folder* with them.
+
+    NEVER A TREE: a file nobody named, one that came meanwhile, keeps its folder and stays.
+
+    Args:
+        folder: The media folder.
+        leavings: Its files that go.
+
+    Returns:
+        Whether the folder is gone whole.
+    """
+    try:
+        for path in leavings:
+            path.unlink(missing_ok=True)
+        for top, _folders, _files in os.walk(folder, topdown=False):
+            os.rmdir(top)
+    except OSError as exc:
+        log.warning("library_clean_leavings_kept", path=str(folder), error=str(exc))
+    return not os.path.lexists(folder)
 
 
 def delete_media_folder(
@@ -495,6 +527,8 @@ def forget_copy_files(
 
 __all__ = [
     "JOURNAL_UNREACHABLE",
+    "clear_leavings",
+    "tell_gone",
     "DeleteOutcome",
     "DeleteResult",
     "delete_media_folder",

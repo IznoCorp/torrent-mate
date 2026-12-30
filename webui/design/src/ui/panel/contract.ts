@@ -39,6 +39,8 @@ export type Action = {
   mention?: string;
   /** The mention follows the label, centred with it, instead of standing at the button's far end. */
   mentionBeside?: boolean;
+  /** What the act leads to, said under its label, on as many lines as it takes. */
+  detail?: string;
   infobulle?: string;
   /**
    * The press leaves the focus where it is: a field the person typed in keeps it, and its keyboard, until the

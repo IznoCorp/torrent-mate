@@ -19,6 +19,7 @@ import { PAUSED, pauseAct } from "./follow-pause";
 import { heldRights } from "../../lib/account";
 import { nothingSought } from "../../lib/follow-outcome";
 import { today } from "../../lib/clock";
+import { journeysAct } from "./journeys";
 
 const say = (key: string) => i18next.t(`panels.follow.${key}`);
 
@@ -44,6 +45,45 @@ function noReleaseYet(follow: { releaseDate?: string | null; releaseUndated?: bo
   if (follow.releaseUndated === true) return true;
   return follow.releaseDate != null && Date.parse(follow.releaseDate) - Date.parse(today()) > SEARCH_LEAD_MS;
 }
+
+/**
+ * What names the one card an act is of, at its far end — nothing where the panel stands for that card alone.
+ *
+ * @param item The season, or the episode.
+ * @returns The act's mention.
+ */
+const ofItem = (item: string | null | undefined): Pick<Action, "mention"> => (item == null ? {} : { mention: item });
+
+/**
+ * « Voir le parcours », or « Voir les parcours (5) » where several are under way.
+ *
+ * @param facts What is true about the medium.
+ * @returns The act, or null where no journey is served.
+ */
+function seeJourney(facts: FollowFacts): Action | null {
+  if (facts.journeys !== undefined && facts.journeys.cards.length > 1) return journeysAct(facts.journeys);
+  return facts.journey === null ? null : { text: say("seeJourney"), icone: icons.list, target: { journey: facts.journey } };
+}
+
+/**
+ * The act that answers a card's question in its own journey: that card's, or the list where several ask.
+ *
+ * @param facts What is true about the medium.
+ * @param text The act's words.
+ * @returns The act, or null where no journey is served.
+ */
+function answerInJourney(facts: FollowFacts, text: string): Action | null {
+  const asking = facts.askingJourney === undefined ? facts.journey : facts.askingJourney;
+  if (asking === null) return seeJourney(facts);
+  return { text, icone: icons.list, target: { journey: asking }, ...ofItem(facts.stopItem) };
+}
+
+/** An act as the panel's first one. */
+const led = (act: Action | null): Action | null => (act === null ? null : { ...act, ton: "primary" });
+
+/** Whether an act already leads to the medium's journeys. */
+const leadsToJourneys = (act: Action | null): boolean =>
+  act?.target?.journey !== undefined || String(act?.target?.panel ?? "").startsWith("journeys:");
 
 // The status of a follow whose grab is running.
 const BEING_ACQUIRED = "acquiring";
@@ -91,41 +131,36 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
   // NO SECTION OF PLEX COVERS IT: there is no item to correct, the check is run again.
   if (facts.plexNoSection && idOffered(facts.journeyId))
     return {
-      text: say("plexRecheck"), icone: icons.refresh, ton: "primary",
+      text: say("plexRecheck"), icone: icons.refresh, ton: "primary", ...ofItem(facts.stopItem),
       target: { "journey-requeue": follow.title, ...onJourney(facts) },
     };
   if (facts.plexNotFound && idOffered(facts.journeyId))
     return {
-      text: say("plexCorrect"), icone: icons.search, ton: "primary",
+      text: say("plexCorrect"), icone: icons.search, ton: "primary", ...ofItem(facts.stopItem),
       target: { "plex-correct": follow.title, ...onJourney(facts) },
     };
   // WHAT « À TRAITER » ASKS OF THIS CARD comes first, and never an identity
   // pick: a match is confirmed, a step that cannot finish is relaunched.
   if (facts.plexMatch && !facts.plexNotFound && idOffered(facts.journeyId))
     return {
-      text: say("plexConfirm"), icone: icons.check, ton: "primary",
+      text: say("plexConfirm"), icone: icons.check, ton: "primary", ...ofItem(facts.stopItem),
       target: { "plex-confirm": follow.title, ...onJourney(facts) },
     };
   // A CLOSED TUNNEL ASKS TO BE READ, once (Q8, Q9): « Marquer comme vu » is the
   // card's own act, in its panel and never as a « × » on it (DECIDED 2).
   if (facts.closure !== null && idOffered(facts.closureJourneyId))
     return {
-      text: i18next.t("panels.journey.markSeen"), icone: icons.check, ton: "primary",
+      text: i18next.t("panels.journey.markSeen"), icone: icons.check, ton: "primary", ...ofItem(facts.closureItem),
       target: { "closure-seen": facts.closure, ...onJourney(facts, facts.closureJourneyId) },
     };
-  if (facts.asksAudio && facts.journey !== null && rights !== undefined && actOffered("audio-keep", follow, rights))
-    return {
-      text: i18next.t("screens.acquisition.todoAudioFoot"), icone: icons.list, ton: "primary",
-      target: { journey: facts.journey },
-    };
-  if (facts.asksYear && facts.journey !== null && rights !== undefined && actOffered("journey-year", follow, rights))
-    return {
-      text: i18next.t("screens.acquisition.todoYearFoot"), icone: icons.list, ton: "primary",
-      target: { journey: facts.journey },
-    };
+  const answered = facts.asksAudio && rights !== undefined && actOffered("audio-keep", follow, rights)
+    ? answerInJourney(facts, i18next.t("screens.acquisition.todoAudioFoot"))
+    : facts.asksYear && rights !== undefined && actOffered("journey-year", follow, rights)
+    ? answerInJourney(facts, i18next.t("screens.acquisition.todoYearFoot")) : null;
+  if (answered !== null) return { ...answered, ton: "primary" };
   if (facts.tunnelError && idOffered(facts.journeyId))
     return {
-      text: say("requeue"), icone: icons.refresh, ton: "primary",
+      text: say("requeue"), icone: icons.refresh, ton: "primary", ...ofItem(facts.stopItem),
       target: { "journey-requeue": follow.title, ...onJourney(facts) },
     };
   // BLOCKED WITH NO FOLDER (the profile rejected every release found): the identification has nothing to
@@ -145,14 +180,16 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
       text: i18next.t("screens.releases.openProfile"), icone: icons.sort, ton: "primary",
       target: { profile: follow.title, ...onFollow(facts) },
     };
-  if (facts.toResolve && !facts.toProfile)
+  // SEVERAL TO RESOLVE: the act names none of them, and their list says which wait.
+  const oneToResolve = facts.resolveMedium !== null || facts.resolveJourney !== null || (facts.journeys?.cards.length ?? 0) < 2;
+  if (facts.toResolve && !facts.toProfile && oneToResolve)
     return {
-      text: say("resolve"), icone: icons.play, ton: "primary",
+      text: say("resolve"), icone: icons.play, ton: "primary", ...ofItem(facts.resolveItem),
       target: { resolution: follow.title, [STAGED_MEDIUM]: carriedMedium(facts.resolveMedium), [JOURNEY_ID]: carriedId(facts.resolveJourney) },
     };
   if (facts.toTake && idOffered(facts.followKey) && idOffered(facts.takeAcquisitionId))
     return {
-      text: say("takeNow"), icone: icons.play, ton: "primary",
+      text: say("takeNow"), icone: icons.play, ton: "primary", ...ofItem(facts.takeItem),
       target: { take: follow.title, ...onFollow(facts), [ACQUISITION_ID]: facts.takeAcquisitionId },
     };
   // AN INCOMPLETE SERIES NOBODY FOLLOWS HAS NO SEARCH TO ASK: « Compléter » opened an empty Acquisition and advised a
@@ -178,11 +215,7 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
   // A GRAB ALREADY RUNNING IS NOT SEARCHED AGAIN: the follow leads to the
   // journey of what runs — a whole season's recovery first (Q14 = A).
   // AND WITH NO JOURNEY HELD, it leads to nothing rather than to a search: the grab runs anyway.
-  if (facts.isFollowed && follow.status === BEING_ACQUIRED)
-    return facts.journey === null ? null : {
-      text: say("seeJourney"), icone: icons.list, ton: "primary",
-      target: { journey: facts.journey },
-    };
+  if (facts.isFollowed && follow.status === BEING_ACQUIRED) return led(seeJourney(facts));
   // A PAUSED FOLLOW IS NOT SEARCHED: the engine skips it, and « recherche en file » promised a result that never
   // came. What a tap can do for it is resume it, and that is what the panel leads with.
   if (facts.isFollowed && idOffered(facts.followKey) && follow.status === PAUSED)
@@ -213,10 +246,7 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
   // the journey of its card, by the id the card serves — and to nothing where
   // the card serves none (a direct add no tunnel carries yet): never a button
   // that leads nowhere (served-state P2).
-  return facts.journey === null ? null : {
-    text: say("seeJourney"), icone: icons.list, ton: "primary",
-    target: { journey: facts.journey },
-  };
+  return led(seeJourney(facts));
 }
 
 /**
@@ -247,29 +277,29 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     facts.followOffer && lead?.target?.follow === undefined ? followAct(follow.title, facts.followOffer) : null,
     // The second answer « À traiter » offers at the card's foot.
     facts.plexNoSection ? null : facts.plexNotFound && idOffered(facts.journeyId)
-      ? { text: say("plexRecheck"), icone: icons.refresh, target: { "journey-requeue": follow.title, ...onJourney(facts) } }
+      ? { text: say("plexRecheck"), icone: icons.refresh, ...ofItem(facts.stopItem), target: { "journey-requeue": follow.title, ...onJourney(facts) } }
       // NOT OVER THE RIGHT IDENTIFIER UNDER ANOTHER TITLE: there a correction changes nothing.
       : facts.plexMatch && !facts.plexNotFound && !facts.plexTitleSuspect && idOffered(facts.journeyId)
-      ? { text: say("plexCorrect"), icone: icons.search, target: { "plex-correct": follow.title, ...onJourney(facts) } }
+      ? { text: say("plexCorrect"), icone: icons.search, ...ofItem(facts.stopItem), target: { "plex-correct": follow.title, ...onJourney(facts) } }
       : null,
     // PLEX MAY HAVE READ THE FOLDER SINCE it answered: the card's third foot.
     facts.plexMatch && !facts.plexNotFound && !facts.plexTitleSuspect && idOffered(facts.journeyId)
-      ? { text: say("plexRecheck"), icone: icons.refresh, target: { "journey-requeue": follow.title, ...onJourney(facts) } }
+      ? { text: say("plexRecheck"), icone: icons.refresh, ...ofItem(facts.stopItem), target: { "journey-requeue": follow.title, ...onJourney(facts) } }
       : null,
     // A filed medium is abandoned by its journey, a staged one in error by its folder.
     // A CLOSED TUNNEL HAS NOTHING LEFT TO ABANDON (row 869): the act is absent on its panel, whatever a sibling of
     // the same title reads.
     facts.plexNotFound && idOffered(facts.journeyId) && facts.closure === null
-      ? { text: say("abandon"), icone: icons.trash, ton: "danger", target: { "plex-abandon": follow.title, ...onJourney(facts) } }
+      ? { text: say("abandon"), icone: icons.trash, ton: "danger", ...ofItem(facts.stopItem), target: { "plex-abandon": follow.title, ...onJourney(facts) } }
       : facts.abandonedInPlace && idOffered(facts.journeyId) && facts.closure === null
-      ? { text: say("abandon"), icone: icons.trash, ton: "danger", target: { "lost-abandon": follow.title, ...onJourney(facts) } }
+      ? { text: say("abandon"), icone: icons.trash, ton: "danger", ...ofItem(facts.stopItem), target: { "lost-abandon": follow.title, ...onJourney(facts) } }
       // NOR IS IT OFFERED WITHOUT ONE FOLDER TO SET ASIDE: none, or several, which their own cards each offer.
       : facts.tunnelError && facts.errorMedium !== null && facts.closure === null
-      ? { text: say("abandon"), icone: icons.trash, ton: "danger", target: { "journey-abandon": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.errorMedium) } }
+      ? { text: say("abandon"), icone: icons.trash, ton: "danger", ...ofItem(facts.stopItem), target: { "journey-abandon": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.errorMedium) } }
       : null,
     // The second foot « Mis de côté » offers.
     facts.setAside
-      ? { text: say("deleteStaged"), icone: icons.trash, ton: "danger", target: { "staging-delete": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.setAsideMedium) } }
+      ? { text: say("deleteStaged"), icone: icons.trash, ton: "danger", ...ofItem(facts.setAsideItem), target: { "staging-delete": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.setAsideMedium) } }
       : null,
     // « Voir la fiche » is reachable whenever a sheet exists. It is omitted only
     // when it is ALREADY the primary action, which happens for a medium that is
@@ -285,9 +315,9 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // gave the reader two buttons he could not tell apart (B-313).
     // THE JOURNEY IS WHERE A YEAR TYPED WRONG IS CORRECTED: the door says so to whoever may, sheet or not.
     (facts.hasSheet || facts.toResolve || facts.toTake || facts.incomplete || facts.isFollowed || facts.typedYear)
-      && lead?.target?.journey === undefined && facts.journey !== null
-      ? { text: facts.typedYear && actOffered("journey-year", follow, heldRights())
-        ? i18next.t("panels.journey.yearCorrect") : say("seeJourney"), icone: icons.list, target: { journey: facts.journey } }
+      && !leadsToJourneys(lead)
+      ? facts.typedYear && facts.journey !== null && actOffered("journey-year", follow, heldRights())
+        ? { text: i18next.t("panels.journey.yearCorrect"), icone: icons.list, target: { journey: facts.journey } } : seeJourney(facts)
       : null,
     // Chasing a release only means something for a medium still being acquired.
     // Offered on a complete one it is a button that can only disappoint.

@@ -186,7 +186,20 @@ export const cardStrip = cva(
  */
 export const cardStripRow = cva("striprow mt-auto pt-4 border-t border-border flex items-center gap-3 " +
   // THE FIGURE NEVER WRAPS NOR SHRINKS: the dots give way, down to the narrowest phone (320 px).
-  "[&>.frac]:flex-none [&>.frac]:whitespace-nowrap");
+  "[&>.frac]:flex-none [&>.frac]:whitespace-nowrap", {
+  variants: {
+    // A STRIP THAT LEADS SOMEWHERE IS A CONTROL. Its row keeps the height it had; what a thumb reaches is taken from
+    // the air above and below it, 44 px in all, so no card grows.
+    pressable: {
+      true: "w-full relative text-left text-foreground bg-transparent border-x-0 border-b-0 px-0 pb-0 cursor-pointer active:opacity-70 " +
+        "after:content-[''] after:absolute after:inset-x-0 after:top-1/2 after:h-[44px] after:-translate-y-1/2 " +
+        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary " +
+        "[&>svg]:w-[12px] [&>svg]:h-[12px] [&>svg]:flex-none [&>svg]:text-muted-foreground",
+      false: "",
+    },
+  },
+  defaultVariants: { pressable: false },
+});
 
 /**
  * One step of the strip, joined to the step before it by a line that is
