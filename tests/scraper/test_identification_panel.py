@@ -391,7 +391,7 @@ def test_the_year_a_release_states_is_never_outvoted() -> None:
 )
 def test_a_show_is_judged_by_the_folder_s_title_not_by_what_was_searched(local: str, held: str) -> None:
     """TMDB is asked for « Rome » in « Les Secrets de Rome »: the only show it answers with is not certain for that."""
-    show = SearchResult(provider="tmdb", provider_id="a", title=held, year=2010, media_type="tv", vote_count=900)
+    show = SearchResult(provider="tmdb", provider_id="9", title=held, year=2010, media_type="tv", vote_count=900)
     client = _Shows([], {}, [show])
 
     match, candidates = match_tvshow_detailed(client, client, local, None, local_seasons={1})  # type: ignore[arg-type]
