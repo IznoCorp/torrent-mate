@@ -13,6 +13,7 @@ from pathlib import Path
 
 from personalscraper.app.accounts.events import (
     AccountRightsChanged,
+    OwnAccountMoved,
     PlexSessionOpened,
     RightsChangeCause,
     RosterChanged,
@@ -257,6 +258,12 @@ def make_account_rights_changed() -> AccountRightsChanged:
 def make_plex_session_opened() -> PlexSessionOpened:
     """Realistic :class:`PlexSessionOpened` factory."""
     return PlexSessionOpened(account_id="account-3f2a9c1e", device="Firefox · macOS")
+
+
+@register_factory(OwnAccountMoved)
+def make_own_account_moved() -> OwnAccountMoved:
+    """Realistic :class:`OwnAccountMoved` factory: the account alone."""
+    return OwnAccountMoved(account_ids=("account-3f2a9c1e",))
 
 
 @register_factory(RosterChanged)

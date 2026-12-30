@@ -216,8 +216,29 @@ export function liveFirst<Card extends QueueCard>(cards: readonly Card[], which:
 }
 
 /**
+ * One read as the server answers it now: the held answer, asked again first where an event made it stale. A server
+ * that does not answer leaves the held one.
+ *
+ * @param client The cache.
+ * @param query The read, as a query definition.
+ * @returns Its answer.
+ */
+async function answeredNow<Result>(
+  client: QueryClient, query: { queryKey: readonly unknown[]; queryFn: () => Promise<Result> },
+): Promise<Result> {
+  try {
+    return await client.fetchQuery({ ...query, staleTime: Infinity });
+  } catch (failure) {
+    const held = client.getQueryData<Result>(query.queryKey);
+    if (held === undefined) throw failure;
+    return held;
+  }
+}
+
+/**
  * The card an addressed id names, the queue and the staging read when the cache holds none yet — a
- * panel opened cold.
+ * panel opened cold — or holds one an event made stale: a journey read again off its card as it was before the event
+ * said the step before.
  *
  * @param which The id the address carries, as a predicate on a card.
  * @returns The card, or undefined when no answer serves one.
@@ -227,12 +248,12 @@ export async function servedCardWhere(which: (card: QueueCard) => boolean): Prom
   // this before the shell installs them, and an answer of « no card » then left its panel unopened.
   const client = heldClient ?? sharedQueryClient ?? null;
   if (client === null) return undefined;
-  const queue = await client.ensureQueryData(currentQueueQuery());
+  const queue = await answeredNow(client, currentQueueQuery());
   const queued = liveFirst(everyCard(queue), which);
   if (queued !== undefined && queued.closure == null) return queued;
   // A FOLDER IN STAGING IS SERVED BY THE STAGING READ: its journey is opened from a decision or a
   // folder as much as from the queue, so a cold open reads that answer too.
-  const staging = await client.ensureQueryData(currentStagingQuery());
+  const staging = await answeredNow(client, currentStagingQuery());
   return liveFirst(everyCard(queue, staging), which);
 }
 

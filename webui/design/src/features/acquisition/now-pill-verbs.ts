@@ -8,7 +8,7 @@ import { queueKey, type AcquisitionQueue } from "../../lib/queue";
 import { panel, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { registerVerb } from "../../lib/verbs";
-import { registerProducer, type PanelCache } from "../../ui/panel/contract";
+import { CHOICES_STAND, registerProducer, type PanelCache } from "../../ui/panel/contract";
 import { choicesDescriptor, closeThenApply } from "../../ui/pill-select";
 import {
   NOW_FILTER_MEMORY, NOW_SEARCH_KEY, NOW_SORT_MEMORY, nowFilterInForce, nowSortInForce,
@@ -27,6 +27,7 @@ function heldQueue(cache: PanelCache): AcquisitionQueue | undefined {
 }
 
 registerProducer("now-filter", {
+  followsEvents: false, because: CHOICES_STAND,
   produce: (_subject, cache) => {
     const queue = heldQueue(cache);
     if (queue === undefined) return null;
@@ -49,6 +50,7 @@ registerProducer("now-filter", {
 });
 
 registerProducer("now-sort", {
+  followsEvents: false, because: CHOICES_STAND,
   produce: () => {
     const current = nowSortInForce(store.read().state);
     return choicesDescriptor(

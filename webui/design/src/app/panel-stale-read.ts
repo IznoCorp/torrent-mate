@@ -5,7 +5,9 @@
 // what is held, the stale read is asked, and the panel is drawn again when it lands.
 import { hashKey, type QueryClient } from "@tanstack/react-query";
 
-import { followsEvents, needsFor } from "../ui/panel/contract";
+import { accountQuery } from "../lib/account";
+import { isRequestFailure } from "../lib/query-client";
+import { followsEvents, needsFor, producerFor } from "../ui/panel/contract";
 
 /** The panel on screen, as its host knows it. */
 export type OpenPanel = {
@@ -62,4 +64,38 @@ export function followStaleReads(queryClient: QueryClient, host: OpenPanel): (ki
       readStaleNeeds(open.kind, open.subject);
   });
   return readStaleNeeds;
+}
+
+/** The first status of a server's own failure: under it, the server answered about the read itself. */
+const SERVER_FAILURE = 500;
+
+/**
+ * Asks everything the open panel reads again, a right of the account having moved, and closes it where the server
+ * serves its subject no more: it named what the right hid for as long as it stayed open (2026-12-30).
+ *
+ * A READ REFUSED IS FORGOTTEN: the cache keeps the former answer beside a refusal. One that met no answer (the network,
+ * a server that failed) proves nothing, and the panel stays.
+ *
+ * @param queryClient The cache the producers read.
+ * @param host The panel on screen.
+ * @param close Closes it, and says why.
+ */
+export async function standAgain(queryClient: QueryClient, host: OpenPanel, close: () => void): Promise<void> {
+  const asked = host.open();
+  if (asked === null) return;
+  let unknown = false;
+  await Promise.all([accountQuery, ...needsFor(asked.kind, asked.subject)].map(async (required) => {
+    try {
+      await queryClient.fetchQuery({ ...required, staleTime: 0 } as Parameters<QueryClient["fetchQuery"]>[0]);
+    } catch (failure) {
+      if (isRequestFailure(failure) && failure.status < SERVER_FAILURE)
+        queryClient.removeQueries({ queryKey: required.queryKey, exact: true, type: "inactive" });
+      else unknown = true;
+    }
+  }));
+  const open = host.open();
+  if (unknown || open?.kind !== asked.kind || open.subject !== asked.subject) return;
+  const held = <Result>(key: readonly unknown[]) => queryClient.getQueryData<Result>(key as unknown[]);
+  if ((producerFor(asked.kind)?.(asked.subject, { held }) ?? null) === null) close();
+  else if (followsEvents(asked.kind) && !isTypingInPanel()) host.redraw();
 }

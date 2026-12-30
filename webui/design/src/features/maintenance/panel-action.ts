@@ -183,6 +183,7 @@ function maintenancePanel(
 // typed address — and answering it here is what lets the engine stop reading
 // its own fixture to decide.
 registerProducer("action", {
+  followsEvents: true,
   produce: maintenancePanel,
   needs: [maintenanceActionsQuery, accountQuery],
   holds: (identifier, cache) => actionOf(identifier, cache) !== null,

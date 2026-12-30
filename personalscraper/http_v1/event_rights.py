@@ -154,6 +154,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             # and what waits in the queue, and a run that found nothing emits no other event.
             "readFollows",
             "readAcquisitionQueue",
+            "readAcquisitionStatus",
         ),
         "WatcherRunTriggered": ("readSchedulers", "readPipelineHistory", "readLocks"),
         "BackfillStarted": ("readSchedulers", "readPipelineHistory", "readLocks"),
@@ -193,7 +194,14 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "ProviderCallCompleted": ("readDependencies",),
         "ProviderExhaustedEvent": ("readDependencies",),
         "LockedCapabilityUnresolved": ("readErrors",),
-        "ConfigurationChanged": ("readSettings", "readConfigurationStatus", "readConfigurationFile", "readSchedulers"),
+        "ConfigurationChanged": (
+            "readSettings",
+            "readConfigurationStatus",
+            "readConfigurationFile",
+            "readSchedulers",
+            # « Suivis » says when the next search runs, to every account.
+            "readAcquisitionStatus",
+        ),
         # The writes made by hand that no engine event names.
         "DecisionsChanged": ("readDecisions",),
         "StagingChanged": ("readStaging", "readDeletionJournal", "readQuarantine"),
@@ -317,6 +325,8 @@ EVENT_RIGHTS: Final[Mapping[str, EventRequirement]] = MappingProxyType(
         # E8: no account learns another's rights moved. No read follows it: it is the
         # accounts' own.
         "AccountRightsChanged": Addressed("account_ids"),
+        # Where an account is signed in and what it was told: its own, like the reads.
+        "OwnAccountMoved": Addressed("account_ids"),
         # A deck is its account's own (O-9 A): no other account learns what it rejected.
         "SuggestionsChanged": Addressed("account_ids"),
     }

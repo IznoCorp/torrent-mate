@@ -73,6 +73,7 @@ from personalscraper.acquire.events import (
     TrackerDisabled,
 )
 from personalscraper.api.notify.fcm import PushMessage, tag_of, urgency_of
+from personalscraper.app.accounts.events import OwnAccountMoved
 from personalscraper.app.accounts.notice_repository import NOTICE_CAP_PER_ACCOUNT
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.library.identity import ref_key
@@ -288,15 +289,19 @@ class PushNotices(Protocol):
 class AppStoreNotices:
     """:class:`PushNotices` over the environment's ``app.db``, opened at the first write."""
 
-    def __init__(self, store: AppStore, *, clock: Callable[[], float] = time.time) -> None:
+    def __init__(
+        self, store: AppStore, *, clock: Callable[[], float] = time.time, bus: EventBus | None = None
+    ) -> None:
         """Hold the store without opening it.
 
         Args:
             store: The environment's ``app.db``.
             clock: The epoch clock.
+            bus: Where a notice kept is published (``OwnAccountMoved``); ``None`` publishes nothing.
         """
         self._store = store
         self._clock = clock
+        self._bus = bus
 
     def keep(self, account_id: str, code: str, params: Mapping[str, str]) -> None:
         """Write the notice, unless the account already holds the same one unread, or read it lately.
@@ -322,6 +327,8 @@ class AppStoreNotices:
         ):
             return
         self._store.notices.insert_notice(account_id, code, params, now=now)
+        if self._bus is not None:
+            self._bus.emit(OwnAccountMoved(account_ids=(account_id,)))
 
 
 def job_failed_entry(job: str) -> str:

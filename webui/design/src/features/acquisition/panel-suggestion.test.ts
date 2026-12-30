@@ -20,7 +20,7 @@ function metaOf(rating: number | null): { meta: unknown; facts: string } {
   const suggestion = { id: "s1", title: "Silo", year: 2023, kind: "show",
     why: { code: "similar_to_owned", titles: [], count: null }, rating } as unknown as Schemas["Suggestion"];
   const cache = { held: () => ({ suggestions: [suggestion], nextCursor: null }) } as never;
-  const descriptor = producerFor("suggestion")?.("0", cache);
+  const descriptor = producerFor("suggestion")?.("s1", cache);
   if (!descriptor) throw new Error("the suggestion panel has no descriptor");
   return { meta: descriptor.meta, facts: factsLine(suggestion) };
 }
@@ -53,7 +53,7 @@ describe("a suggested series' panel", () => {
     await i18next.changeLanguage("fr");
     const said = (kind: string): string => {
       const suggestion = { id: "s1", title: "Silo", year: 2023, kind, ids: { tvdb: 1 }, why: { code: "similar_to_owned", titles: [], count: null }, rating: null };
-      return JSON.stringify(producerFor("suggestion")?.("0", { held: () => ({ suggestions: [suggestion], nextCursor: null }) } as never)?.blocs);
+      return JSON.stringify(producerFor("suggestion")?.("s1", { held: () => ({ suggestions: [suggestion], nextCursor: null }) } as never)?.blocs);
     };
     expect(said("show")).toContain(i18next.t("panels.add.unownedShow"));
     expect(said("movie")).not.toContain(i18next.t("panels.add.unownedShow"));

@@ -21,6 +21,6 @@ describe("the boot's clock", () => {
   it("is the real clock on the design host", async () => {
     const clock = await import("../lib/clock");
     clock.bootClock(true, FROZEN);
-    expect(clock.today()).toBe(new Date().toISOString().slice(0, 10));
+    expect(clock.today()).toBe(new Date().toLocaleDateString("sv-SE"));
   });
 });

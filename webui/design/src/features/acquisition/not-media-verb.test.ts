@@ -50,6 +50,7 @@ vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, run: (value: string, element?: HTMLElement) => void) => void verbs.set(name, run),
 }));
 vi.mock("../../ui/panel/contract", () => ({
+  CHOICES_STAND: "",
   registerProducer: (name: string, producer: { produce: (subject?: string) => { meta?: string } | null }) =>
     void producers.set(name, producer),
 }));

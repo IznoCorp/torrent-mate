@@ -13,8 +13,10 @@ from typing import Final
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.accounts.events import OwnAccountMoved
 from personalscraper.app.accounts.notice_repository import NoticeParam
 from personalscraper.app.store.store import AppStore
+from personalscraper.core.event_bus import EventBus
 
 #: The most notices one read answers, the newest kept.
 NOTICE_READ_LIMIT: Final = 50
@@ -42,14 +44,18 @@ class NoticeView:
 class NoticeService:
     """Reads the signed-in account's notices and marks them read."""
 
-    def __init__(self, store: AppStore, *, clock: Callable[[], float] = time.time) -> None:
+    def __init__(
+        self, store: AppStore, *, clock: Callable[[], float] = time.time, bus: EventBus | None = None
+    ) -> None:
         """Build the service; nothing is opened until the first call.
 
         Args:
             store: The environment's ``app.db``, opened on first use.
             clock: The epoch clock.
+            bus: Where notices marked read are published (``OwnAccountMoved``); ``None`` publishes nothing.
         """
         self._store = store
+        self._bus = bus
         self._clock = clock
 
     @requires("readNotices")
@@ -85,4 +91,7 @@ class NoticeService:
         Raises:
             AppForbidden: ``instance.read_only`` (``@requires``, before anything is written).
         """
-        return self._store.notices.mark_read_up_to(actor.account_id, up_to, now=self._clock())
+        marked = self._store.notices.mark_read_up_to(actor.account_id, up_to, now=self._clock())
+        if marked and self._bus is not None:
+            self._bus.emit(OwnAccountMoved(account_ids=(actor.account_id,)))
+        return marked

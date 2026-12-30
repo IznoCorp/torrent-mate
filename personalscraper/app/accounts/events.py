@@ -1,4 +1,6 @@
-"""The accounts' domain events: E8, an account's rights moved; a session a Plex sign-in opened; the roster moved."""
+"""The accounts' domain events: E8, an account's rights moved; a session a Plex sign-in opened;
+what an account reads of itself moved; the roster moved.
+"""
 
 from __future__ import annotations
 
@@ -49,6 +51,20 @@ class PlexSessionOpened(Event):
 
     account_id: AccountId
     device: str | None
+
+
+@dataclass(frozen=True, kw_only=True)
+class OwnAccountMoved(Event):
+    """What some accounts read of themselves in Profil moved: where they are signed in, or what they were told.
+
+    Published after the write commits. It names the accounts alone, so a relay can deliver it to their
+    sessions; what moved is read through the operations.
+
+    Attributes:
+        account_ids: The accounts whose sessions or notices moved.
+    """
+
+    account_ids: tuple[str, ...]
 
 
 @dataclass(frozen=True, kw_only=True)

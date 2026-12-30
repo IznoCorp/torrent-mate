@@ -296,12 +296,21 @@ export type PanelRegistration = {
    */
   needs?: readonly PanelNeed[] | ((subject: string) => readonly PanelNeed[]);
   holds?: (subject: string, cache: PanelCache) => boolean;
+} & (
   /**
-   * Whether the open panel is read again the moment an event makes one of its needs stale. For a panel of facts
-   * with nothing to type or choose: a redraw puts the whole panel back.
+   * The open panel is read again the moment an event makes one of its needs stale: a panel of facts. A redraw puts
+   * the whole panel back; a field being typed in is left alone.
    */
-  followsEvents?: boolean;
-};
+  | { followsEvents: true }
+  /**
+   * It stands as it was opened, AND SAYS WHY: a journey's panel left this unsaid, and offered the buttons of a step
+   * long passed for as long as it stayed open (2026-12-30). A kind that declares neither does not compile.
+   */
+  | { followsEvents: false; because: string }
+);
+
+/** Why a list of choices stands as it was opened: its rows must not move under the finger. */
+export const CHOICES_STAND = "a list of choices, opened to be tapped and closed at once";
 
 const producers = new Map<string, PanelProducer>();
 const needs = new Map<

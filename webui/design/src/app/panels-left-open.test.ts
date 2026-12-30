@@ -1,0 +1,167 @@
+// A panel left open says what the server says now, and closes once the account may no longer see its subject.
+//
+// WHAT MAKES THIS NON-VACUOUS. The panel host, the live rules, the cache and the producers are the real ones, and only
+// the network answers for itself: a journey's panel kept « Téléchargement » and its buttons to the end of the filing,
+// closed on nothing when the right to see it was withdrawn, and a suggestion's was addressed by a place in a list that
+// moves (2026-12-30).
+import { QueryObserver } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import i18next from "../lib/unit-words";
+
+vi.stubGlobal("location", { pathname: "/acquisition", search: "" });
+vi.stubGlobal("document", { activeElement: null, addEventListener: () => undefined, querySelectorAll: () => [] });
+vi.stubGlobal("window", {
+  location: { pathname: "/acquisition", search: "" }, addEventListener: () => undefined,
+  history: { state: null, length: 1, pushState: () => undefined, replaceState: () => undefined },
+});
+vi.mock("../lib/store-access", () => ({
+  useUiState: () => ({ phase: "ready", scen: "" }),
+  useStoreContent: () => 0,
+  store: { read: () => ({ state: { scen: "", page: "acquisition" } }), write: () => undefined },
+}));
+vi.mock("./artwork-arrival", () => ({ installArtworkArrival: () => undefined }));
+vi.mock("./layers", () => ({ registerLayer: () => undefined, unwindLayer: () => undefined }));
+vi.mock("./page-switch", () => ({ walk: { driven: false } }));
+
+type Rung = { rung: string; state: string; at: number };
+const DOWNLOADING: Rung[] = [{ rung: "grabbed", state: "done", at: 1790000000 }, { rung: "downloaded", state: "now", at: 1790000001 }];
+const FILED: Rung[] = [{ rung: "grabbed", state: "done", at: 1790000000 }, { rung: "shelved", state: "done", at: 1790000900 }];
+const card = (ladder: Rung[], journeyId: string | null) => ({
+  title: "An Invented Film", kind: "movie", ids: { tmdb: 41 }, poster: null, season: null, episode: null, journeyId,
+  acquisitionId: "wanted-41", mediaId: "medium-41", requesters: [{ id: "b", name: "Somebody Else" }], ladder,
+});
+const suggestion = (id: string) => ({
+  id, title: `Invented ${id}`, kind: "movie", ids: { tmdb: 1 }, year: 2031, rating: null, poster: null,
+  why: { code: "similar_to_owned", titles: ["Another"], count: 1 },
+});
+
+const server = { ladder: DOWNLOADING, journeyId: "tunnel-41" as string | null, seen: true, suggestions: [suggestion("one"), suggestion("two")], down: false };
+
+/** What the network answers: the queue and the journey cut by the reader's right, as the server cuts them. */
+function served(address: string): { status: number; body: unknown } {
+  if (server.down) return { status: 503, body: {} };
+  if (address.includes("/acquisition/to-handle"))
+    return { status: 200, body: { takeable: [], inFlight: server.seen ? [card(server.ladder, server.journeyId)] : [], blocked: [], arrivals: [], outages: [] } };
+  if (address.includes("/acquisition/journeys"))
+    return server.seen ? { status: 200, body: server.ladder }
+      : { status: 400, body: { title: "unknown", detail: "", code: "request.invalid", params: { keys: ["journeyId"] } } };
+  if (address.includes("/staging/media")) return { status: 200, body: { stuck: [], moving: [], settled: [] } };
+  if (address.includes("/decisions")) return { status: 200, body: { pending: [], settled: [] } };
+  if (address.includes("/acquisition/suggestions")) return { status: 200, body: { suggestions: server.suggestions, nextCursor: null } };
+  if (address.includes("/auth/me"))
+    return { status: 200, body: { id: "a", name: "Reader", email: "", role: { id: "r", kind: "ordinary", rights: [] }, forbiddenWrites: [] } };
+  if (address.includes("/api/v1/acts")) return { status: 200, body: { acts: [] } };
+  return { status: 200, body: [] };
+}
+vi.stubGlobal("fetch", async (address: string) => {
+  const { status, body } = served(address);
+  const answer = { ok: status < 400, status, json: async () => body, clone: () => answer, headers: new Headers() };
+  return answer;
+});
+
+const { createQueryClient, installSharedQueryClient } = await import("../lib/query-client");
+const { announce } = await import("../lib/relay-events");
+const doors = await import("../lib/shell-doors");
+const { installPanelHost } = await import("./panel-host");
+const { installLiveUpdates } = await import("./live-updates");
+const { createStore } = await import("./store");
+const { currentQueueQuery } = await import("../lib/queue");
+await import("../features/acquisition/panel-journey");
+await import("../features/acquisition/panel-suggestion");
+
+const said: string[] = [];
+const store = createStore();
+const client = createQueryClient();
+installSharedQueryClient(client);
+doors.fillBridgeDoor({ pushLayer: () => undefined } as never);
+doors.fillToastDoor({ show: ({ message }: { message: string }) => void said.push(message) } as never);
+installPanelHost(store, client);
+installLiveUpdates(client);
+
+let sequence = 0;
+const tell = (type: string) => announce({ id: `1-${(sequence += 1)}`, type, data: {} });
+const drawn = () => JSON.stringify(store.read().state.panelDescriptor);
+const isOpen = () => store.read().state.panelOpen === true;
+const settled = () => new Promise((done) => setTimeout(done, 30));
+
+beforeEach(async () => {
+  doors.panel.close();
+  client.clear();
+  Object.assign(server, { ladder: DOWNLOADING, journeyId: "tunnel-41", seen: true, down: false, suggestions: [suggestion("one"), suggestion("two")] });
+  said.length = 0;
+});
+
+describe("a journey's panel left open", () => {
+  it("climbs with its medium, and leaves the passed step's words", async () => {
+    await doors.panel.produce("ladder", "wanted-41");
+    const before = drawn();
+    server.ladder = FILED;
+    tell("TunnelProgressed");
+
+    await vi.waitFor(() => expect(drawn()).not.toBe(before));
+    expect(isOpen()).toBe(true);
+  });
+
+  it("follows a download no journey carries yet, whose steps are its card's", async () => {
+    server.journeyId = null;
+    await doors.panel.produce("ladder", "wanted-41");
+    const before = drawn();
+    server.ladder = FILED;
+    tell("GrabSucceeded");
+
+    await vi.waitFor(() => expect(drawn()).not.toBe(before));
+  });
+
+  it("closes, and says so, once the account may no longer see its medium", async () => {
+    await doors.panel.produce("ladder", "wanted-41");
+    expect(isOpen()).toBe(true);
+    server.seen = false;
+    tell("AccountRightsChanged");
+
+    await vi.waitFor(() => expect(isOpen()).toBe(false));
+    expect(said).toEqual([i18next.t("navigation.panelWithdrawn")]);
+  });
+
+  it("stays while its subject is still served, and while the server answers nothing", async () => {
+    await doors.panel.produce("ladder", "wanted-41");
+    tell("AccountRightsChanged");
+    await settled();
+    expect(isOpen()).toBe(true);
+    server.down = true;
+    tell("AccountRightsChanged");
+    await settled();
+    expect(isOpen()).toBe(true);
+    expect(said).toEqual([]);
+  });
+});
+
+describe("a list read under other rights", () => {
+  it("is asked again while drawn, and forgotten while no screen draws it", async () => {
+    const key = currentQueueQuery().queryKey;
+    server.seen = false;
+    const watched = new QueryObserver<{ inFlight: unknown[] }>(client, currentQueueQuery() as never);
+    const leave = watched.subscribe(() => undefined);
+    await vi.waitFor(() => expect(watched.getCurrentResult().data?.inFlight).toHaveLength(0));
+    server.seen = true;
+    tell("AccountRightsChanged");
+    await vi.waitFor(() => expect(watched.getCurrentResult().data?.inFlight).toHaveLength(1));
+    leave();
+
+    server.seen = false;
+    tell("AccountRightsChanged");
+    await settled();
+    expect(client.getQueryData(key)).toBeUndefined();
+  });
+});
+
+describe("a suggestion's panel left open", () => {
+  it("keeps to its own title when the list moves under it", async () => {
+    await doors.panel.produce("suggestion", "two");
+    server.suggestions = [suggestion("three"), suggestion("one"), suggestion("two")];
+    tell("SuggestionsChanged");
+    await settled();
+
+    expect(drawn()).toContain("Invented two");
+    expect(drawn()).not.toContain("Invented one");
+  });
+});
