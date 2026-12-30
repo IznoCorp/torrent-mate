@@ -10,7 +10,7 @@ single biggest source of false-positive "missing artwork" findings.
 
 | Type     | Layout           | Examples                                   |
 | -------- | ---------------- | ------------------------------------------ |
-| Movies   | MediaElch suffix | `<Title>-poster.jpg`, `<Title>-fanart.jpg` |
+| Movies   | MediaElch suffix | `<Title>-poster.jpg`, `<Title>-banner.jpg` |
 | TV shows | Kodi canonical   | `poster.jpg`, `fanart.jpg`, `tvshow.nfo`   |
 
 The split is not arbitrary:
@@ -34,18 +34,20 @@ Title (Year)/
   Title.mkv
   Title.nfo
   Title-poster.jpg
-  Title-fanart.jpg
+  fanart.jpg         # the background, bare: Plex reads it whatever the title
   Title-banner.jpg
   Title-clearlogo.png
   Title-clearart.png
   Title-discart.png
-  Title-landscape.jpg
   .actors/           # Actor thumbnail images
 ```
 
 **A title with an accent: the poster is `poster.jpg`**, not `Title-poster.jpg` (`NamingPatterns.accented_movie_poster`).
 Plex finds the second by the bytes of the video's name, and they never match on an HFS+ disk:
 `plex-api.md`, « A name with an accent ». Every other file keeps its name.
+
+**The background is `fanart.jpg`**, a film's as a show's (`NamingPatterns.background`). A `Title-landscape.jpg` or a
+`landscape.jpg`, which an earlier version wrote, is still read; Plex reads neither.
 
 ## TV Show Folders
 

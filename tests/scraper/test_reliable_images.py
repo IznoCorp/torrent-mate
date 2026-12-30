@@ -432,7 +432,7 @@ def test_the_frame_of_a_real_video_has_its_place_s_shape(tmp_path: Path, upright
 def test_a_rescrape_of_the_library_asks_again_for_a_poster_of_the_video(film: Path, poster: bytes, asked: bool) -> None:
     """« --only artwork » skipped a film whose poster is the video's: nobody would have looked for a real one."""
     (film / "Film-poster.jpg").write_bytes(poster)
-    (film / "Film-landscape.jpg").write_bytes(jpeg())
+    (film / "fanart.jpg").write_bytes(jpeg())
 
     assert _detect_needs(film, "movie", "artwork")[1] is asked
 
@@ -519,7 +519,7 @@ def test_a_broken_fanart_is_no_background(film: Path) -> None:
         _FILM, film, PATTERNS, only=MissingPart.LANDSCAPE
     )
 
-    assert written == [film / "Film-landscape.jpg"]
+    assert written == [film / "fanart.jpg"]
     assert lacks_of_folder(film, show=False)[0].params["part"] == "poster"
 
 
@@ -644,7 +644,7 @@ def test_a_missing_poster_is_repaired(film: Path, test_config: Config, repairs: 
     repairs.answers["p.jpg"] = jpeg()
     assert _again(film, MissingPart.POSTER, **facts) is None
     assert image_state(film / "Film-poster.jpg") is ImageState.REAL
-    assert not (film / "Film-landscape.jpg").exists(), "the one image asked, no other"
+    assert not (film / "fanart.jpg").exists(), "the one image asked, no other"
 
 
 def test_a_repair_writes_over_nothing_when_the_journal_is_away(
@@ -1240,7 +1240,7 @@ def test_a_show_whose_first_provider_has_no_poster_gets_the_other_s(tmp_path: Pa
     assert (tmdb_id, tmdb.asked) == (233039, ["233039"])
     assert {one.name: one.read_bytes() for one in show.glob("*.jpg")} == {
         "poster.jpg": jpeg(200),
-        "landscape.jpg": wide,
+        "fanart.jpg": wide,
         "season01-poster.jpg": jpeg(200),
     }
     assert (said, frames) == ([], [])
@@ -1267,7 +1267,7 @@ def show(tmp_path: Path) -> Path:
         '<tvshow><title>Show</title><uniqueid type="tvdb" default="true">5</uniqueid></tvshow>', encoding="utf-8"
     )
     (folder / "poster.jpg").write_bytes(jpeg())
-    (folder / "landscape.jpg").write_bytes(jpeg())
+    (folder / "fanart.jpg").write_bytes(jpeg())
     (folder / "season01-poster.jpg").write_bytes(jpeg()[:-30])
     return folder
 

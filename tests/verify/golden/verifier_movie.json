@@ -11,7 +11,7 @@
     "status": "valid",
     "warnings": [
       "Largest video is 0 MB (possible sample)",
-      "Landscape not found: Movie NoLandscape-landscape.jpg"
+      "Landscape not found: fanart.jpg"
     ]
   },
   "movie_missing_nfo": {

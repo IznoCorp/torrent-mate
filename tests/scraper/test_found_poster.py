@@ -335,10 +335,11 @@ def test_a_rescrape_of_a_show_keeps_the_season_s_poster_it_holds(tmp_path: Path)
 def test_a_medium_that_lacks_only_a_name_plex_finds_is_rescraped(tmp_path: Path, kind: str) -> None:
     """Every image is there: a rescrape answered « already in order », and the poster waited for the daily look."""
     if kind == "movie":
-        folder = _film(tmp_path, poster=jpeg(40), landscape=jpeg(50, (160, 90)))
+        folder = _film(tmp_path, poster=jpeg(40))
+        (folder / "fanart.jpg").write_bytes(jpeg(50, (160, 90)))
     else:
-        folder = _show(tmp_path, "poster.jpg", "landscape.jpg", "Saison01-poster.jpg", "season00-poster.jpg")
-        (folder / "landscape.jpg").write_bytes(jpeg(50, (160, 90)))
+        folder = _show(tmp_path, "poster.jpg", "fanart.jpg", "Saison01-poster.jpg", "season00-poster.jpg")
+        (folder / "fanart.jpg").write_bytes(jpeg(50, (160, 90)))
     assert _detect_needs(folder, kind, "artwork") == (False, True, False)
 
     _ = give_found_poster(folder) if kind == "movie" else give_found_season_posters(folder)

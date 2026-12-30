@@ -73,7 +73,7 @@ class TestDetectNeeds:
         (movie / "Movie.mkv").write_bytes(b"\x00" * 1000)
         (movie / "Movie.nfo").write_text('<movie><uniqueid type="tmdb">1</uniqueid></movie>')
         (movie / "Movie-poster.jpg").write_bytes(jpeg())
-        (movie / "Movie-landscape.jpg").write_bytes(jpeg())
+        (movie / "Movie-fanart.jpg").write_bytes(jpeg())
 
         needs_nfo, needs_artwork, needs_episodes = _detect_needs(movie, "movie", None)
         assert needs_nfo is False
@@ -197,7 +197,7 @@ class TestRescrapeItem:
         (movie / "Movie.mkv").write_bytes(b"\x00" * 1000)
         (movie / "Movie.nfo").write_text('<movie><uniqueid type="tmdb">1</uniqueid></movie>')
         (movie / "Movie-poster.jpg").write_bytes(jpeg())
-        (movie / "Movie-landscape.jpg").write_bytes(jpeg())
+        (movie / "Movie-fanart.jpg").write_bytes(jpeg())
 
         result = _rescrape_item(
             media_dir=movie,
@@ -514,7 +514,7 @@ class TestDetectNeedsAdditional:
         (season / "Show S01E01 - Pilot.mkv").write_bytes(b"\x00" * 100)
         (show / "tvshow.nfo").write_text('<tvshow><uniqueid type="tmdb">10</uniqueid></tvshow>')
         (show / "poster.jpg").write_bytes(jpeg())
-        (show / "landscape.jpg").write_bytes(jpeg())
+        (show / "fanart.jpg").write_bytes(jpeg())
         (show / "season01-poster.jpg").write_bytes(jpeg())
         (season / "Show S01E01 - Pilot-thumb.jpg").write_bytes(jpeg())
 
@@ -2228,7 +2228,7 @@ class TestRescrapeLibraryItemIdThreading:
         (movie / "Movie.mkv").write_bytes(b"\x00" * 1000)
         (movie / "Movie.nfo").write_text('<movie><uniqueid type="tmdb">42</uniqueid></movie>')
         (movie / "Movie-poster.jpg").write_bytes(jpeg())
-        (movie / "Movie-landscape.jpg").write_bytes(jpeg())
+        (movie / "Movie-fanart.jpg").write_bytes(jpeg())
         return movie
 
     def _run_item(

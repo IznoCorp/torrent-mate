@@ -1,22 +1,22 @@
 """Artwork downloader for movie and TV show images.
 
-Downloads poster and landscape images from the medium's providers, in the settings' order
+Downloads poster and background images from the medium's providers, in the settings' order
 (:mod:`~personalscraper.scraper.image_sources`), else takes them from its video. Uses configurable
 language-priority selection (default en > fr > null) and tenacity retry.
 
-Only poster + landscape are downloaded automatically for movies. TV shows
-also get season posters. Other artwork types (fanart, clearlogo, etc.)
+Only poster + background (``fanart.jpg``) are downloaded automatically for movies. TV shows
+also get season posters. Other artwork types (banner, clearlogo, etc.)
 are defined in NamingPatterns for compatibility with manually added files
 but are NOT downloaded by this module.
 
 Mapping notes (from docs/reference/tvdb-api.md):
-- TMDB: posters[] → poster, backdrops[] → landscape
-- TVDB: type 2 = Poster, type 3 = Background (≈landscape), type 7 = Season poster
-- TVDB has no "landscape" type — Background is the closest equivalent
+- TMDB: posters[] → poster, backdrops[] → background
+- TVDB: type 2 = Poster, type 3 = Background, type 7 = Season poster
 """
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
@@ -58,7 +58,12 @@ from personalscraper.owed import POSTER_UNTOLD, note_owed
 from personalscraper.process._journal import JournalUnreachable, journaled
 from personalscraper.reports.reasons import MissingPart, ReasonParam, StepReason, StepReasonCode
 from personalscraper.scraper._shared import _find_video_file, unwritten_cause
-from personalscraper.scraper.found_poster import give_found_poster, give_found_season_posters
+from personalscraper.scraper.found_poster import (
+    give_found_background,
+    give_found_poster,
+    give_found_season_posters,
+    misses_background,
+)
 from personalscraper.scraper.held_images import best_of, images_showing
 from personalscraper.scraper.image_sources import UNREAD_DETAILS, MediumImages, ids_of, order_images
 from personalscraper.scraper.video_frame import frame_of
@@ -563,7 +568,9 @@ class ArtworkDownloader:
         if failed:
             cause, error_class = ("unjudged" if failed[0] == UnjudgedImage.__name__ else "failed"), failed[0]
         missing = place.reason(StepReasonCode.SCRAPE_IMAGE_MISSING, cause, error_class)
-        if before is not ImageState.STAND_IN:
+        # A frame an earlier version put under a name Plex does not read is enough: Plex shows better by itself.
+        framed = place.part is MissingPart.LANDSCAPE and held is ImageState.STAND_IN
+        if before is not ImageState.STAND_IN and not framed:
             video = place.videos if place.videos.is_file() else _find_video_file(place.videos)
             frame = frame_of(video, upright=place.upright) if video is not None else None
             if frame is None:
@@ -659,7 +666,7 @@ class ArtworkDownloader:
         reasons: list[StepReason] | None = None,
         only: MissingPart | None = None,
     ) -> list[Path]:
-        """Put a film's poster and landscape in place.
+        """Put a film's poster and background in place.
 
         Args:
             movie_data: Its details (from ``get_movie()``, as a dict).
@@ -669,12 +676,11 @@ class ArtworkDownloader:
             only: The one part asked; ``None`` for both.
 
         Returns:
-            The images put in place: those downloaded, and the poster written again under the name Plex finds.
+            The images put in place: those downloaded, and those written again under the name Plex finds.
         """
         title = movie_data.get("title", "")
         images = self._images_of(movie_data, MediaType.MOVIE)
         poster = movie_dir / patterns.format("movie_poster", Title=title)
-        landscape = movie_dir / patterns.format("movie_landscape", Title=title)
         found: Path | None = None
         if not self.dry_run and only in (None, MissingPart.POSTER) and poster.name == patterns.accented_movie_poster:
             # One a person or an earlier version named by the title is kept, not asked for anew.
@@ -684,10 +690,29 @@ class ArtworkDownloader:
                 log.warning("poster_not_named_for_plex", folder=movie_dir.name, error=str(exc))
         places: list[tuple[_Place, Iterable[str]]] = [
             (_Place(MissingPart.POSTER, poster, movie_dir), images.addresses("poster")),
-            (_Place(MissingPart.LANDSCAPE, landscape, movie_dir), images.addresses("backdrop")),
+            (_Place(MissingPart.LANDSCAPE, movie_dir / patterns.background, movie_dir), images.addresses("backdrop")),
         ]
+        again = [one for one in (found, self._background_again(movie_dir, only)) if one is not None]
         came = self._obtain_each(self._to_fill(places, only), images, reasons)
-        return came if found is None or found in came else [found, *came]
+        return [*(one for one in again if one not in came), *came]
+
+    def _background_again(self, folder: Path, only: MissingPart | None) -> Path | None:
+        """Write a background held as a ``landscape`` again under the name Plex reads, instead of asking for one.
+
+        Args:
+            folder: The medium's.
+            only: The one part asked; ``None`` for all of them.
+
+        Returns:
+            It; ``None`` when nothing was to be written, or could be: what was held stays.
+        """
+        if self.dry_run or only not in (None, MissingPart.LANDSCAPE):
+            return None
+        try:
+            return give_found_background(folder, holding=self._holding)
+        except (OSError, PlaceKept) as exc:
+            log.warning("background_not_named_for_plex", folder=folder.name, error=str(exc))
+            return None
 
     @contextmanager
     def _owing_plex_the_word(self, folder: Path) -> Iterator[None]:
@@ -714,21 +739,41 @@ class ArtworkDownloader:
     def _to_fill(
         self, places: list[tuple[_Place, Iterable[str]]], only: MissingPart | None
     ) -> list[tuple[_Place, Iterable[str]]]:
-        """Keep the images asked, less the background a folder holds under another name (``fanart.jpg``).
+        """Keep the images asked, less the background a folder holds under another name (``The Film-fanart.jpg``).
 
         Args:
             places: Each, with where it can be downloaded.
             only: The one part asked; ``None`` for all of them.
 
         Returns:
-            Those to put in place: a second background would be read by nothing.
+            Those to put in place: no second background is asked for beside a real one, but over a broken
+            ``fanart.jpg``, the one Plex reads.
         """
         return [
             (place, addresses)
             for place, addresses in places
             if only in (None, place.part)
-            and (place.part is not MissingPart.LANDSCAPE or self._held_otherwise(place) is not ImageState.REAL)
+            and (
+                place.part is not MissingPart.LANDSCAPE
+                or self._held_otherwise(place) is not ImageState.REAL
+                or (os.path.lexists(place.dest) and self._misses_background(place.dest.parent))
+            )
         ]
+
+    @staticmethod
+    def _misses_background(folder: Path) -> bool:
+        """Whether Plex reads no background of a folder that holds a real one.
+
+        Args:
+            folder: The medium's.
+
+        Returns:
+            It; ``False`` for a folder that cannot be read.
+        """
+        try:
+            return misses_background(folder)
+        except OSError:
+            return False
 
     def download_tvshow_artwork(
         self,
@@ -740,9 +785,9 @@ class ArtworkDownloader:
         only: MissingPart | None = None,
         season: int | None = None,
     ) -> list[Path]:
-        """Put a show's poster, landscape and season posters in place.
+        """Put a show's poster, background and season posters in place.
 
-        Show-level images use fixed filenames (poster.jpg, landscape.jpg).
+        Show-level images use fixed filenames (poster.jpg, fanart.jpg).
         Season posters use the names of NamingPatterns, for the
         seasons whose folder is there, the specials included: the season's own
         poster first, else the show's.
@@ -756,7 +801,7 @@ class ArtworkDownloader:
             season: The one season whose poster is asked; ``None`` for each.
 
         Returns:
-            The images put in place: those downloaded, and the season posters written again under the names Plex reads.
+            The images put in place: those downloaded, and those written again under the names Plex reads.
         """
         found: list[Path] = []
         if not self.dry_run and only in (None, MissingPart.SEASON_POSTER):
@@ -765,11 +810,13 @@ class ArtworkDownloader:
                 found = give_found_season_posters(show_dir, holding=partial(self._owing_plex_the_word, show_dir))
             except (OSError, PlaceKept) as exc:
                 log.warning("poster_not_named_for_plex", folder=show_dir.name, error=str(exc))
+        if (background := self._background_again(show_dir, only)) is not None:
+            found = [*found, background]
         images = self._images_of(show_data, MediaType.TV)
         places: list[tuple[_Place, Iterable[str]]] = [
             (_Place(MissingPart.POSTER, show_dir / patterns.tvshow_poster, show_dir), images.addresses("poster")),
             (
-                _Place(MissingPart.LANDSCAPE, show_dir / patterns.tvshow_landscape, show_dir),
+                _Place(MissingPart.LANDSCAPE, show_dir / patterns.background, show_dir),
                 images.addresses("backdrop"),
             ),
         ]

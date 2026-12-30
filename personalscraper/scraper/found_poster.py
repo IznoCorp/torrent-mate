@@ -1,4 +1,4 @@
-"""A poster under a name Plex finds, when the one held is not: a film's with an accent, a season's named in French.
+"""An image under a name Plex finds, when the one held is not: a poster with an accent, a season's, a background.
 
 Plex keeps a file's path composed (NFC) and compares it, byte for byte, with what the disk lists. HFS+ lists every
 name decomposed, whatever form was written, so the image « {video}-poster.jpg » of an accented film is never found and
@@ -10,25 +10,42 @@ where it is. A torrent may seed from the film's own folder, and a person may hav
 A season's « Saison01-poster.jpg », as an earlier version named it, is read by nobody but the application: it is
 written again as the scraper names it (``season01-poster.jpg``, ``season-specials-poster.jpg``), by the same rule.
 
+A background an earlier version wrote as a ``landscape`` is read by nobody but the application either: a rescrape writes
+it again as ``fanart.jpg``, by the same rule. Nothing else does: the pass over the filed media leaves them.
+
 A FILM'S COPY IS ALWAYS ``poster.jpg``, whatever the first one's ending, as every image a provider gives is: it is the
 one name a correction moves out of the folder, and a reader judges an image by its content.
 """
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from typing import Final
 
-from personalscraper.core.artwork_naming import posters_plex_misses, season_of_poster, season_posters_plex_misses
+from personalscraper.core.artwork_naming import (
+    background_names,
+    background_plex_reads,
+    posters_plex_misses,
+    season_of_poster,
+    season_posters_plex_misses,
+)
 from personalscraper.core.image_file import ImageState, PlaceKept, place_image
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import PATTERNS, SEASON_DIR_RE, season_number_from_dir
 from personalscraper.nfo_utils import parse_title_year
 from personalscraper.scraper.held_images import best_of
 
-__all__ = ["give_found_poster", "give_found_season_posters", "misses_poster", "gave_season_poster"]
+__all__ = [
+    "gave_season_poster",
+    "give_found_background",
+    "give_found_poster",
+    "give_found_season_posters",
+    "misses_background",
+    "misses_poster",
+]
 
 log = get_logger("scraper.found_poster")
 
@@ -101,8 +118,70 @@ def give_found_season_posters(
     return again
 
 
+def give_found_background(
+    folder: Path, *, holding: Callable[[], AbstractContextManager[None]] = nullcontext
+) -> Path | None:
+    """Write a medium's background again as ``fanart.jpg``, when Plex reads none of those it holds.
+
+    Args:
+        folder: The medium's folder.
+        holding: Takes the folder for the write.
+
+    Returns:
+        The background written; ``None`` when Plex reads one already, there is no real one to write, or a broken
+        ``fanart.jpg`` is there, which is not this function's to write over.
+
+    Raises:
+        FolderBusy: ``holding`` could not take the folder: nothing was written.
+        PlaceKept: A ``fanart.jpg`` came meanwhile: it stays.
+        OSError: The folder could not be read, or the disk refused the image: nothing changed.
+    """
+    found = folder / PATTERNS.background
+    if os.path.lexists(found) or not _missed_backgrounds(folder):
+        return None
+    with holding():
+        # Read again: another work may have had the folder until now.
+        return _written_again(_missed_backgrounds(folder), found)
+
+
+def misses_background(folder: Path) -> bool:
+    """Whether a medium holds a real background, and Plex reads none of those it holds.
+
+    Args:
+        folder: Its folder.
+
+    Returns:
+        It.
+
+    Raises:
+        OSError: The folder could not be listed.
+    """
+    return bool(_missed_backgrounds(folder))
+
+
+def _missed_backgrounds(folder: Path) -> list[Path]:
+    """List a medium's real backgrounds when Plex reads none that shows anything.
+
+    Args:
+        folder: Its folder.
+
+    Returns:
+        Them. A frame of the video is none: Plex shows better by itself. Empty too when nothing could judge the one
+        Plex reads.
+
+    Raises:
+        OSError: The folder could not be listed.
+    """
+    held = [folder / name for name in background_names(one.name for one in folder.iterdir() if one.is_file())]
+    read = [one for one in held if background_plex_reads(one.name)]
+    if best_of(read)[1] in (ImageState.REAL, ImageState.UNREAD):
+        return []
+    others = [one for one in held if one not in read]
+    return others if best_of(others)[1] is ImageState.REAL else []
+
+
 def _written_again(posters: list[Path], found: Path) -> Path | None:
-    """Write the best of some posters under a name Plex finds, whole, over nothing.
+    """Write the best of some images of one thing under a name Plex finds, whole, over nothing.
 
     Args:
         posters: Them.
@@ -119,7 +198,7 @@ def _written_again(posters: list[Path], found: Path) -> Path | None:
     if poster is None or state not in _SHOWN:
         return None
     place_image(found, poster.read_bytes(), only_free=True)
-    log.info("poster_named_for_plex", folder=found.parent.name, poster=found.name)
+    log.info("image_named_for_plex", folder=found.parent.name, image=found.name)
     return found
 
 

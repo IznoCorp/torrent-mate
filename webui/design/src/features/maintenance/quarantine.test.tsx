@@ -187,7 +187,7 @@ describe("giving a corrected folder its files back", () => {
   });
 
   it("asks first, then says how many are back and why the others are not", async () => {
-    seen.answer = { back: ["poster.jpg", "landscape.jpg"], kept: [{ name: "movie.nfo", reason: "names_another" }], act: null };
+    seen.answer = { back: ["poster.jpg", "fanart.jpg"], kept: [{ name: "movie.nfo", reason: "names_another" }], act: null };
     askToReturn(kept);
     expect(seen.sent).toEqual([]);
     await (seen.opened[0] as DialogDescriptor).actions[0].run!();

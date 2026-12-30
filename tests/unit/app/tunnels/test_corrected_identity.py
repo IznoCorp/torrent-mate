@@ -548,7 +548,7 @@ def test_what_a_person_put_or_edited_is_kept(chain: Callable[[str], _Chain]) -> 
     for name, content in kept.items():
         (film.folder / name).write_bytes(content)
     (film.folder / "Extras").mkdir()
-    shutil.copy(film.folder / "Autumn Quarry-landscape.jpg", film.folder / "Extras" / "kept.jpg")
+    shutil.copy(film.folder / "fanart.jpg", film.folder / "Extras" / "kept.jpg")
 
     film.identify(_CHOSEN, "Winter Harbour", "2021-05-04")
     kernels = film.kernels()
@@ -601,7 +601,7 @@ def test_each_removal_is_journaled_and_none_is_made_without_its_journal(chain: C
 
     assert _ids_said(film.folder) == _drawn_for(film.folder) == {str(_CHOSEN)}
     removed = {Path(str(row["path"])).name for row in journal.rows if "written for" in str(row["detail"])}
-    assert removed == {"Autumn Quarry.nfo", "Autumn Quarry-poster.jpg", "Autumn Quarry-landscape.jpg"}
+    assert removed == {"Autumn Quarry.nfo", "Autumn Quarry-poster.jpg", "fanart.jpg"}
 
 
 @pytest.mark.parametrize("kind", ["movie", "tvshow"])

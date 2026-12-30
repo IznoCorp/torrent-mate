@@ -692,3 +692,15 @@ def test_a_special_s_image_moved_away_is_kept_at_a_doubt(tmp_path: Path) -> None
     assert real_images.restore_real_images(backup, library)
 
     assert (library / _BRIDE_THUMB).read_bytes() == jpeg()
+
+
+def test_a_landscape_of_the_library_and_the_fanart_that_comes_are_both_kept(tmp_path: Path) -> None:
+    """A film filed by an earlier version, filed again: its landscape stays, and Plex reads the new ``fanart.jpg``."""
+    held = {"Film-landscape.jpg": jpeg(10, (160, 90))}
+    dest = _folder(tmp_path / "Disk1" / "films" / _NAME, {"Film.mkv": b"old", **held})
+
+    assert _movie.replace(
+        _folder(tmp_path / "staging" / _NAME, {"Film.mkv": b"new", "fanart.jpg": jpeg(200, (160, 90))}), dest
+    )
+
+    assert {one.name: one.read_bytes() for one in dest.glob("*.jpg")} == {**held, "fanart.jpg": jpeg(200, (160, 90))}

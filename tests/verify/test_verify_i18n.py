@@ -408,10 +408,10 @@ _CASES: dict[str, tuple[Case, str, str]] = {
     ),
     "artwork_landscape.not_found_movie": (
         _landscape_movie,
-        "Landscape not found: Fight Club-landscape.jpg",
-        "Visuel horizontal introuvable : Fight Club-landscape.jpg",
+        "Landscape not found: fanart.jpg",
+        "Visuel horizontal introuvable : fanart.jpg",
     ),
-    "artwork_landscape.not_found_tvshow": (_landscape_tvshow, "landscape.jpg not found", "landscape.jpg introuvable"),
+    "artwork_landscape.not_found_tvshow": (_landscape_tvshow, "fanart.jpg not found", "fanart.jpg introuvable"),
     "artwork_landscape.missing_from_index": (
         _landscape_index,
         "Landscape missing (from index)",

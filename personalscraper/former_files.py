@@ -48,7 +48,7 @@ from itertools import count
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Final
 
-from personalscraper.core.artwork_naming import SEASON_ARTWORK_RE, own_artwork_kind, season_of_poster
+from personalscraper.core.artwork_naming import BACKGROUND_KINDS, SEASON_ARTWORK_RE, own_artwork_kind, season_of_poster
 from personalscraper.core.dispatch_marks import KEPT_DIR
 from personalscraper.core.media_types import (
     TV_TRAILER_SUBFOLDER,
@@ -302,7 +302,9 @@ def _read_by_plex(name: str, stems: frozenset[str]) -> FormerPart | None:
     kind = own_artwork_kind(name, stems)
     if kind is None:
         return None
-    return {"poster": FormerPart.POSTER, "landscape": FormerPart.LANDSCAPE}.get(kind, FormerPart.OTHER_IMAGE)
+    if kind in BACKGROUND_KINDS:
+        return FormerPart.LANDSCAPE
+    return FormerPart.POSTER if kind == "poster" else FormerPart.OTHER_IMAGE
 
 
 def _show_part(name: str, stems: frozenset[str], patterns: NamingPatterns) -> FormerPart | None:
@@ -1144,7 +1146,7 @@ def _other_places(name: str, today: str, kind: str, folder: Path) -> Iterator[st
         folder: The media folder now.
 
     Yields:
-        The other name of a film's poster, the name the file had, then its name of today with a number.
+        The other name of a film's poster or background, the name the file had, then its name of today with a number.
     """
     if kind == "movie":
         bare, titled = (
@@ -1153,12 +1155,29 @@ def _other_places(name: str, today: str, kind: str, folder: Path) -> Iterator[st
         )
         if fold_text(today) in (bare, fold_text(titled)):
             yield titled if fold_text(today) == bare else bare
+        if _is_former_background(name, kind):
+            yield PATTERNS.format("movie_landscape", Title=parse_title_year(folder.name)[0])
     yield name
     path = PurePosixPath(today)
     # A trailer is known by the end of its name: numbered after it, it would be a second film.
     ending = "-trailer" if is_trailer_filename(path.name) else ""
     for number in count(1):
         yield str(path.with_name(f"{path.stem.removesuffix(ending)} ({number}){ending}{path.suffix}"))
+
+
+def _is_former_background(name: str, kind: str) -> bool:
+    """Whether a kept file is a background under the name an earlier version gave it, which Plex does not read.
+
+    Args:
+        name: The name it had, at its folder's root.
+        kind: ``movie`` or ``tvshow``.
+
+    Returns:
+        It.
+    """
+    if kind == "movie":
+        return name.lower().endswith(PATTERNS.movie_landscape.removeprefix("{Title}"))
+    return name.lower() == PATTERNS.tvshow_landscape
 
 
 def _name_today(name: str, kind: str, folder: Path, videos: Sequence[Path]) -> str:
@@ -1174,13 +1193,15 @@ def _name_today(name: str, kind: str, folder: Path, videos: Sequence[Path]) -> s
         The name; the one it had where nothing says another.
     """
     path = PurePosixPath(name)
+    if len(path.parts) == 1 and _is_former_background(path.name, kind):
+        return PATTERNS.background
     if kind == "movie":
         if len(path.parts) > 1 or path.name == _PLEX_HINT:
             return name
         title = parse_title_year(folder.name)[0]
         if is_trailer_filename(path.name):
             return f"{folder.name}-trailer{path.suffix}"
-        for pattern in ("movie_nfo", "movie_poster", "movie_landscape"):
+        for pattern in ("movie_nfo", "movie_poster"):
             if path.name.lower().endswith(getattr(PATTERNS, pattern).removeprefix("{Title}")):
                 return PATTERNS.format(pattern, Title=title)
         if path.name.lower() == PATTERNS.accented_movie_poster:
