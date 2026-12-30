@@ -70,6 +70,8 @@ function card(episode: number, mediaId: string | null, fields: Record<string, un
 const STOPPED = { ladder: [{ rung: "scraped", state: "blocked", reason: "no_match", at: null }] };
 const FAILED = { failedStep: "scrape", ladder: [{ rung: "scraped", state: "blocked", reason: "step_error", at: null }] };
 const STRAY = { ...FAILED, failedReason: { code: "step.not_a_medium", params: { name: TITLE, directory: "098-AUTRES" } } };
+/** What draws « Choisir » in place of « Relancer ». */
+const AUDIO = { code: "step.verify.audio_missing", params: { accepted: ["fr"], found: ["en"] } };
 const ASIDE = { ladder: [{ rung: "sorted", state: "aside", reason: null, at: null }] };
 
 /**
@@ -113,7 +115,7 @@ describe("the feet « À traiter » draws on a card's folder", () => {
 
   it("are offered on the earlier journey of a folder a later one uses, each act naming its own journey", async () => {
     const before = [held.blocked, held.arrivals];
-    held.blocked = [{ ...card(4, null, FAILED), removalMediaId: "bbbbbbbbbbbbbbbb" }, card(5, "bbbbbbbbbbbbbbbb", FAILED)];
+    held.blocked = [{ ...card(4, null, { ...FAILED, failedReason: AUDIO }), removalMediaId: "bbbbbbbbbbbbbbbb" }, card(5, "bbbbbbbbbbbbbbbb", FAILED)];
     held.arrivals = [{ ...card(8, null, ASIDE), removalMediaId: "bbbbbbbbbbbbbbbb" }];
     const drawn = await drawnTab();
     [held.blocked, held.arrivals] = before;

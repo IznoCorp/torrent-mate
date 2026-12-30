@@ -6,12 +6,15 @@ import dataclasses
 import os
 import time
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from personalscraper.acquire.domain import FollowedSeries, WantedItem
+from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.services import AppServices
@@ -23,6 +26,7 @@ from personalscraper.app.tunnels.video_owners import videos_brought
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import folder_name
 from personalscraper.core.app_store import ensure_app_schema
+from personalscraper.core.identity import MediaRef
 from tests.http_v1.conftest import LISTED_ROLE_ID
 
 _CONTROL = frozenset(
@@ -416,3 +420,35 @@ def test_an_account_removes_its_own_season_beside_one_it_does_not_see(
     assert _ask(show, method, suffix, 5, shown).status_code == 403
     assert _ask(show, method, suffix, 4, shown).status_code == 200
     assert show.files() == held - _OWN
+
+
+@_ACTS
+@pytest.mark.parametrize("season", [4, 5], ids=["the older", "the latest"])
+def test_the_neighbour_s_request_keeps_its_release(show: _Show, method: str, suffix: str, season: int) -> None:
+    """Both were put back to the search: a season nobody abandoned was searched, and paid for, again."""
+    ids: dict[int, int] = {}
+    with closing(build_acquire_store(show.config.acquire)) as store:
+        ref = MediaRef(tvdb_id=910001)
+        followed = store.follow.add(FollowedSeries(media_ref=ref, title="Owl", added_at=1))
+        for one in (4, 5):
+            ids[one] = store.wanted.add(
+                WantedItem(
+                    media_ref=ref, kind="season", status="grabbed", enqueued_at=1, followed_id=followed, season=one
+                )
+            )
+            store.wanted.set_carried_grabbed_hash(ids[one], str(one) * 40)
+    for one, wanted in ids.items():
+        journey = show.journey(one)
+        journey.wanted_id = wanted
+        show.services.app_store.tunnels.save(journey)
+    other, before = 9 - season, show.journey(9 - season)
+
+    assert _ask(show, method, suffix, season).status_code == 200
+
+    with closing(build_acquire_store(show.config.acquire)) as store:
+        rows = {one: store.wanted.get(wanted) for one, wanted in ids.items()}
+    assert {one: (row.status, row.grabbed_hash) for one, row in rows.items() if row is not None} == {
+        season: ("pending", None),
+        other: ("grabbed", str(other) * 40),
+    }
+    assert show.journey(other) == before
