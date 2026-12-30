@@ -229,14 +229,16 @@ def test_what_was_begun_on_a_disk_away_goes_at_a_later_filing(
     free: dict[str, float],
     run: Callable[..., TunnelRunOutcome],
 ) -> None:
-    """The disk is back when another show is filed: the journey filed before proves whose half copy it is."""
+    """The disk is back when the next episode is filed: the journey filed before proves whose half copy it is."""
     del free["disk1"]
     assert run("a") is TunnelRunOutcome.DONE
     assert _filed(second) == [1000] and cut.is_dir()
 
     free["disk1"] = 1.0
     other = _staged(config)
-    store.tunnels.save(_journey("b", "Drift.S01E01.2160p.WEB-GRP", other, chosen_at=200))
+    for one in (other / "Saison 01").iterdir():
+        one.rename(one.with_name(one.name.replace("S01E01 - Pilot", "S01E02 - Second")))
+    store.tunnels.save(_journey("b", "Drift.S01E02.1080p.WEB-GRP", other, chosen_at=200))
     assert run("b") is TunnelRunOutcome.DONE
 
     assert not cut.exists() and _left(disk) == []
