@@ -6,6 +6,7 @@ counted as Python announces it (its audit events), and the worker kills itself j
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import pickle
@@ -52,6 +53,25 @@ def _die_at(order: dict[str, Any]) -> None:
     sys.addaudithook(hook)
 
 
+def _refuse_from(order: dict[str, Any]) -> None:
+    """Have the disk refuse every rename from the Nth on, as one pulled out does.
+
+    Args:
+        order: The order: ``refused_from`` is the N, and the first of ``under`` the disk.
+    """
+    real, met = os.rename, 0
+
+    def rename(old: Any, new: Any, **kwargs: Any) -> None:
+        nonlocal met
+        met += str(new).startswith(order["under"][0])
+        if met >= order["refused_from"]:
+            _say(order, refused=str(new))
+            raise OSError(errno.ENXIO, "Device not configured", str(new))
+        real(old, new, **kwargs)
+
+    os.rename = rename
+
+
 def _file(order: dict[str, Any]) -> None:
     """File the medium as its journey's worker does.
 
@@ -84,6 +104,8 @@ def _file(order: dict[str, Any]) -> None:
     if order.get("rsync"):
         os.environ["PATH"] = f"{order['rsync']}{os.pathsep}{os.environ['PATH']}"
     _die_at(order)
+    if order.get("refused_from"):
+        _refuse_from(order)
     if "die_in" in order:
         owner, _, name = order["die_in"].rpartition(".")
         setattr(resolve_name(owner), name, lambda *args, **kwargs: os.kill(os.getpid(), signal.SIGKILL))

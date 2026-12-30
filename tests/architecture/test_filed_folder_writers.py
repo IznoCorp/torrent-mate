@@ -53,7 +53,13 @@ _WRITERS: Final[dict[str, tuple[_Told, ...]]] = {
     "dispatch/_item.py::_dispatch_item": _FILED,
     "dispatch/_item.py::_dispatch_item_holding": _FILED,
     "dispatch/_item.py::_hold_destination": _FILED,
+    # HOLDS the destination disk's dispatch lock then its library folder's, taken by ``_hold_destination`` in the order of
+    # every filing, from before the library is read again until the staged files are gone and the journey's folder is
+    # saved: no copy in between, so renames and removals only. Both are let go by ``_dispatch_item``'s stack.
     "dispatch/_item.py::_finish_cut_filing": _FILED,
+    # HOLDS the library folder's lock alone, one record at a time, for the renames that end its commit and the removal of
+    # its backup: no copy. Taken before its caller takes any disk's or folder's lock, waited for by the medium's own
+    # journey only, so no two locks are ever crossed. The record's own lock is never waited for.
     # A cut filing brought to its end by whoever comes first: its journey's dispatch then owes the index its folder, as
     # one that copies does. The filing that was cut had owed it too, before its copy.
     "dispatch/commit_record.py::settle_cut_filings": (

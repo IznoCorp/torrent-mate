@@ -483,6 +483,8 @@ _KEPT: ContextVar[list[tuple[int, Path]] | None] = ContextVar("commit_kept", def
 def keeping_until_told() -> Iterator[None]:
     """Keep the record of each filing of the block until its end, which comes once the notices are sent.
 
+    A block that raises leaves them: the journey may not have been saved, and the next worker says the filing again.
+
     Yields:
         Once.
     """
@@ -490,6 +492,10 @@ def keeping_until_told() -> Iterator[None]:
     token = _KEPT.set(kept)
     try:
         yield
+    except Exception:
+        while kept:
+            os.close(kept.pop()[0])
+        raise
     finally:
         _KEPT.reset(token)
         for fd, record in kept:

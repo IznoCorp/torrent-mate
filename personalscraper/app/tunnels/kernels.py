@@ -1762,7 +1762,7 @@ class EngineKernels:
         """
         from personalscraper.app.tunnels.filed_index import owing_filings, settle_filing  # noqa: PLC0415
         from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415
-        from personalscraper.dispatch.commit_record import CutFilingWaits, filing_for_journey  # noqa: PLC0415
+        from personalscraper.dispatch.commit_record import filing_for_journey  # noqa: PLC0415
         from personalscraper.dispatch.filing_signal import announce_filed, announce_filing_complete  # noqa: PLC0415
         from personalscraper.dispatch.run import dispatch_one  # noqa: PLC0415
         from personalscraper.subscribers.dispatch_reconcile import (  # noqa: PLC0415
@@ -1795,8 +1795,7 @@ class EngineKernels:
                 if result.action == _SUPERSEDED and result.winner is not None:
                     raise RungSuperseded(result.winner)
                 if result.action not in _FILED:
-                    if result.destination is not None:
-                        self._refuse_disk_away(result.destination)
+                    self._refuse_unfinished(tunnel, result, again=cut is not None)
                     _raise_lack_of_room(result, verified.category)
                     params = {"action": result.action, "reason": result.reason or _NO_REASON}
                     # A SANDBOX'S GUARD REFUSED THE DESTINATION (row 718): marked beside the raw reason, so the
@@ -1836,8 +1835,8 @@ class EngineKernels:
                     registry=self.registry,
                     reconcile=reconcile.settle if reconcile is not None else None,
                 )
-        except CutFilingWaits as exc:
-            raise self._cut_filing_waits(exc.folder) from exc
+        except Exception as exc:
+            raise self._after_placed(tunnel, verified, exc, again=cut is not None) from exc
         finally:
             if reconcile is not None:
                 reconcile.close()
@@ -1879,6 +1878,51 @@ class EngineKernels:
             category=cut.facts["category"],
             status="valid",
         )
+
+    def _refuse_unfinished(self, tunnel: Tunnel, result: DispatchResult, *, again: bool) -> None:
+        """Have a tunnel whose filing failed wait for what will finish it: its disk, or its own next execution.
+
+        Args:
+            tunnel: The tunnel, inside its dispatch.
+            result: What the dispatch filed nothing with.
+            again: Whether this execution already took up a filing cut short.
+
+        Raises:
+            RungBlocked: The disk it was filed onto is not mounted (``content_missing``).
+            CutFilingWaits: The disk refused a rename and its undoing, and answers again: the record finishes it.
+        """
+        from personalscraper.dispatch.commit_record import CutFilingWaits, is_to_take_up  # noqa: PLC0415
+
+        if result.destination is None:
+            return
+        self._refuse_disk_away(result.destination)
+        if not again and is_to_take_up(self.config.paths.data_dir, tunnel.id):
+            raise CutFilingWaits(result.destination)
+
+    def _after_placed(self, tunnel: Tunnel, verified: VerifyResult, raised: Exception, *, again: bool) -> Exception:
+        """What a dispatch that raised ends its rung with: a medium placed in the library is filed, never blocked.
+
+        Args:
+            tunnel: The tunnel, inside its dispatch.
+            verified: The medium it filed.
+            raised: What the dispatch raised.
+            again: Whether this execution already took up a filing cut short: what raises twice is a person's to see.
+
+        Returns:
+            What to raise: *raised*; or, the record of the filing being there, the execution's end with the tunnel
+            queued again, whose next execution goes on from that record.
+        """
+        from personalscraper.app.tunnels.steps import RungSuperseded  # noqa: PLC0415
+        from personalscraper.dispatch.commit_record import CutFilingWaits, is_to_take_up  # noqa: PLC0415
+
+        if isinstance(raised, CutFilingWaits):
+            return self._cut_filing_waits(raised.folder)
+        if isinstance(raised, (RungRefused, RungSuperseded)) or (again and not tunnel.filed):
+            return raised
+        if not is_to_take_up(self.config.paths.data_dir, tunnel.id):
+            return raised
+        log.error("tunnel.filing_to_take_up", tunnel_id=tunnel.id, exc_info=raised)
+        return self._cut_filing_waits(verified.media_path)
 
     def _cut_filing_waits(self, folder: Path) -> Exception:
         """What a tunnel stops on when its cut filing cannot be brought to its end yet.

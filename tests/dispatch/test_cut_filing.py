@@ -269,6 +269,8 @@ class World:
         journey: str = "journey-1",
         rsync: Path | None = None,
         later: dict[str, str] | None = None,
+        refused_from: int = 0,
+        die_in: str | None = None,
     ) -> int:
         """Have a worker file a staged medium.
 
@@ -279,6 +281,8 @@ class World:
             journey: The journey it files for.
             rsync: The folder of the ``rsync`` it runs; ``None`` for the machine's.
             later: The units a later choice holds (``film``, ``1x2``), each with its release.
+            refused_from: The rename from which the disk refuses every one; ``0`` for none.
+            die_in: The function at whose call it is killed; ``None`` for none.
 
         Returns:
             How it ended: its exit code, or minus the signal.
@@ -292,6 +296,8 @@ class World:
             "said": str(self.said),
             "rsync": None if rsync is None else str(rsync),
             "later": later,
+            "refused_from": refused_from,
+            **({} if die_in is None else {"die_in": die_in}),
             "under": [str(self.disk), str(self.root / "staging"), str(self.config.paths.data_dir / "filings")],
         }
         assert self._workers.stdin is not None and self._workers.stdout is not None
@@ -439,6 +445,26 @@ def test_a_filing_cut_anywhere_is_taken_up_and_said_once(world: World, name: str
     assert _at_each_cut(world, case, taken_up) >= 5
 
 
+@pytest.mark.parametrize("name", CASES)
+def test_a_disk_lost_among_the_renames_is_finished_at_its_return(world: World, name: str) -> None:
+    """Its worker lives: files are set aside, the undoing fails too, and the show was refused for its own backup."""
+    case = CASES[name]
+    for refused in range(1, 60):
+        source, filed = world.lay(case)
+        assert world.file(source, case.category, refused_from=refused) == 0
+        if not world.told("refused"):
+            break
+        where = f"refused from rename {refused}, {world.told('refused')[0]}"
+        _whole(case, filed, where)
+        if world.told("saved"):
+            continue  # lost once the medium is filed: what is refused is the tidying after it
+        assert world.told("result") == ["error"] and source.exists(), where
+
+        assert world.file(source, case.category) == 0, where
+        _filed_once(world, case, source, filed, where)
+    assert refused > 1, "the disk refused nothing"
+
+
 @pytest.mark.parametrize("name", ["the next episode", "an episode replaced"])
 def test_the_next_episode_passes_before_the_cut_one_is_taken_up(world: World, name: str) -> None:
     """Another journey files the show's following episode first, then the one that was cut is told filed."""
@@ -515,7 +541,7 @@ def test_another_release_staged_under_the_same_name_is_filed(world: World) -> No
 
 
 def _cut_when(world: World, case: Case, *, staged: bool) -> tuple[Path, Path]:
-    """Cut a filing once its medium is in the library, its journey not told yet.
+    """Cut a filing once its medium is in the library and nothing of the former files waits, its journey not told yet.
 
     Args:
         world: The world.
@@ -525,13 +551,24 @@ def _cut_when(world: World, case: Case, *, staged: bool) -> tuple[Path, Path]:
     Returns:
         The staged folder and the library's.
     """
-    for at in range(1, 60):
+    if not staged:
+        # No file changes between the removal of the staged folder and the save: cut as the index is told.
         source, filed = world.lay(case)
-        assert world.file(source, case.category, at=at) == -signal.SIGKILL
-        if world.records() and _digests(filed) == _expected(case.after) and source.exists() is staged:
-            assert world.told("saved") == [] and world.told("result") == []
-            return source, filed
-    raise AssertionError("no cut fell there")
+        told = "personalscraper.dispatch.media_index.MediaIndex.add"
+        assert world.file(source, case.category, die_in=told) == -signal.SIGKILL
+        assert not source.exists()
+    else:
+        for at in range(1, 60):
+            source, filed = world.lay(case)
+            assert world.file(source, case.category, at=at) == -signal.SIGKILL
+            if world.told("killed_before") == [f"shutil.rmtree {source}"]:
+                break
+        else:
+            raise AssertionError("no cut fell there")
+    assert world.records() and world.told("saved") == [] and world.told("result") == []
+    assert _digests(filed) == _expected(case.after) and not (filed / MERGE_BACKUP_NAME).exists()
+    assert not [left for left in world.left_on_disk() if not left.startswith(".tmp_copy")]
+    return source, filed
 
 
 @pytest.mark.parametrize("name", ["a new film", "the next episode"])

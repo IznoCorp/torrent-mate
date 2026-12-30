@@ -1974,7 +1974,7 @@ def _tell_filed(
     *,
     correlation_id: str | None = None,
 ) -> None:
-    """Tell the index and the bus that a medium is filed.
+    """Tell the index and the bus that a medium is filed; an index that cannot be written stops nothing.
 
     Args:
         dispatcher: The dispatcher.
@@ -1989,16 +1989,19 @@ def _tell_filed(
 
     # Index write-through (canonical casing rule per family; identical today).
     if result.action in (spec.existing_action, "moved") and result.destination:
-        canonical_name = spec.canonical_name_rule(result, src)
-        dispatcher.index.add(
-            IndexEntry(
-                name=canonical_name,
-                disk=result.disk or "",
-                category=category_id,
-                path=str(result.destination),
-                media_type=spec.media_type,
+        try:
+            canonical_name = spec.canonical_name_rule(result, src)
+            dispatcher.index.add(
+                IndexEntry(
+                    name=canonical_name,
+                    disk=result.disk or "",
+                    category=category_id,
+                    path=str(result.destination),
+                    media_type=spec.media_type,
+                )
             )
-        )
+        except Exception:  # the medium is filed whatever the index answers, and the refresh that follows is owed it
+            log.error("dispatch.index_not_told", item=src.name, destination=str(result.destination), exc_info=True)
 
     # No outbox row for the indexer here. The ``move`` op keys a ``media_file`` row — a
     # FILE — while a dispatch hands a FOLDER: filled with the folder's sizes it

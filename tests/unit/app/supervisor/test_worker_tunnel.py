@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import pickle
+import pkgutil
 import shutil
 import signal
 import sqlite3
@@ -1336,6 +1337,110 @@ def test_a_worker_killed_outright_once_the_film_is_in_the_library_is_taken_up_as
     assert checked == [tunnel.filed_path]
     assert verified == [], "the medium was read again in the staging"
     assert list((config.paths.data_dir / "filings").iterdir()) == []
+
+
+@pytest.mark.usefixtures("sigterm_net")
+@pytest.mark.parametrize("raises", ["index", "staged folder", "the end of the move", "remarks"])
+def test_what_raises_once_the_film_is_in_the_library_never_blocks_its_journey(
+    store: AppStore, test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raises: str
+) -> None:
+    """The library's database held by another writer, or anything raised after the move: filed, told once, done.
+
+    The journey was blocked by hand on « database is locked », then closed ``files_absent``, its film in the library,
+    with no notice and no Plex refresh.
+    """
+    if shutil.which("rsync") is None:
+        pytest.skip("rsync not available on this system")
+    config = _filing_disk(test_config, tmp_path / "Disk1")
+    medium = _staged_medium(config)
+    request = _running_tunnel(store)
+    _verifying(monkeypatch)
+    where = {
+        "index": "personalscraper.dispatch.media_index.MediaIndex.add",
+        "staged folder": "personalscraper.dispatch._transfer.force_rmtree",
+        "the end of the move": "personalscraper.dispatch.dispatcher.announce_filed",
+        "remarks": "personalscraper.app.tunnels.kernels.add_remarks",
+    }[raises]
+    module, name = where.rsplit(".", 1)
+    owner = pkgutil.resolve_name(module)
+    real, failures = getattr(owner, name), [sqlite3.OperationalError("database is locked")]
+
+    def _raising_once(*args: object, **kwargs: object) -> object:
+        """Raise the first time, then do as the real one."""
+        if failures:
+            raise failures.pop()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(owner, name, _raising_once)
+    told: list[ItemDispatched] = []
+    bus = EventBus()
+    bus.subscribe(ItemDispatched, told.append)
+    kernels = _engine_dispatching(config, bus)
+    checked: list[str | None] = []
+    kernels[Rung.PLEX] = lambda tunnel, medium: checked.append(tunnel.filed_path)
+    body = worker.tunnel_body(_opener(kernels))
+
+    for _execution in range(2):
+        body(config, None, request, store)  # type: ignore[arg-type] — the fake opener ignores the settings
+        tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+        assert tunnel is not None and tunnel.block_reason is None, tunnel
+        if tunnel.state is TunnelState.DONE:
+            break
+        _a_minute_later(store)
+
+    assert failures == [], "nothing raised: the case proves nothing"
+    assert (tunnel.state, tunnel.closure_reason) == (TunnelState.DONE, None)
+    assert tunnel.filed_path is not None and (Path(tunnel.filed_path) / "movie.mkv").read_bytes() == b"\x00" * 16
+    assert not medium.exists()
+    assert {(event.action, str(event.target_path)) for event in told} == {("moved", tunnel.filed_path)}
+    assert len({event.correlation_id for event in told}) == 1, "a second notice beside the first"
+    assert checked == [tunnel.filed_path]
+    assert list((config.paths.data_dir / "filings").iterdir()) == []
+
+
+@pytest.mark.usefixtures("sigterm_net")
+def test_a_filing_whose_journey_could_not_be_saved_is_taken_up_by_the_next_worker(
+    store: AppStore, test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The journeys' own database refuses every write from the filing on: the record stays, and the film is filed."""
+    if shutil.which("rsync") is None:
+        pytest.skip("rsync not available on this system")
+    config = _filing_disk(test_config, tmp_path / "Disk1")
+    medium = _staged_medium(config)
+    request = _running_tunnel(store)
+    _verifying(monkeypatch)
+    repository = type(store.tunnels)
+    refused: list[TunnelId] = []
+    holding = [True]
+    real_save = repository.save
+
+    def _held(self: object, tunnel: Tunnel) -> None:
+        """Refuse the save of a journey whose medium left the staging, during the first execution."""
+        if not medium.exists() and holding:
+            refused.append(tunnel.id)
+            raise sqlite3.OperationalError("database is locked")
+        real_save(self, tunnel)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(repository, "save", _held)
+    kernels = _engine_dispatching(config)
+    checked: list[str | None] = []
+    kernels[Rung.PLEX] = lambda tunnel, medium: checked.append(tunnel.filed_path)
+    body = worker.tunnel_body(_opener(kernels))
+    with pytest.raises(sqlite3.OperationalError):
+        body(config, None, request, store)  # type: ignore[arg-type] — the fake opener ignores the settings
+    holding.clear()
+    assert refused
+    unsaved = store.tunnels.get(TunnelId("tunnel-1"))
+    assert unsaved is not None and unsaved.filed_path is None
+    assert len(list((config.paths.data_dir / "filings").iterdir())) == 1
+    _a_minute_later(store)
+
+    assert body(config, None, request, store) == 0  # type: ignore[arg-type]
+
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None and (tunnel.state, tunnel.closure_reason) == (TunnelState.DONE, None)
+    assert tunnel.filed_path is not None and (Path(tunnel.filed_path) / "movie.mkv").exists()
+    assert checked == [tunnel.filed_path]
 
 
 def test_a_block_after_filing_is_resumed_after_the_filing(

@@ -191,6 +191,7 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   | a video found nowhere whole | | nothing is removed: the backup stays and is said |
   | the disk is not mounted | | the record waits; the journey blocks `content_missing`, its staged folder whole or gone, and is resumed when the disk is back |
   | another worker has the record, or the disk answers errors | | the journey stays queued and tries again (`CutFilingWaits`); it is never closed « files absent » while its record is there |
+  | anything raises once the files are placed (the library's database held by another writer) | the record | never a block: the index is owed (`dispatch.index_not_told`), anything else queues the journey again, and it goes on from its record (`EngineKernels._after_placed`) |
   | the videos are no more in the library when the journey comes | the record, settled | the record goes, the staged copy is filed again; nothing is removed nor said on the record's word (`is_filed`) |
   | a release chosen later has taken their place | the record, settled | that release keeps its files and its record: the film is `superseded`, the episode left to it (`kept_newer`) |
 

@@ -1984,6 +1984,31 @@ def test_a_disk_pulled_out_in_the_middle_of_the_copy_is_waited_for(
     assert blocked.value.details == {"path": str(dest), "volume": "/Volumes/TMScratch-absent"}
 
 
+def test_a_filing_whose_disk_came_back_already_is_queued_again(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its renames failed half way, the record there: the next execution finishes them, no person has to."""
+    from personalscraper.app.tunnels.steps import PlacementChanged
+    from personalscraper.dispatch.commit_record import Commit, Filing
+
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    _dispatching(monkeypatch, medium)
+    disk = config.disks[0].path
+    dest = disk / "films" / "Inception (2010)"
+
+    def failing(verified: object, *args: object, **kwargs: object) -> DispatchResult:
+        """Write the filing down, then fail among its renames."""
+        filing = Filing(config.paths.data_dir, "tunnel-1")
+        filing.write(Commit("new", medium, dest, disk / ".stage", None, {"f.mkv": 9}))
+        filing.close()
+        return DispatchResult(source=medium, destination=dest, action="error")
+
+    monkeypatch.setattr("personalscraper.dispatch.run.dispatch_one", failing)
+
+    with pytest.raises(PlacementChanged) as waits:
+        _kernels(config).dispatch(_tunnel(), medium)
+
+    assert waits.value.folder == dest
+
+
 def test_a_cut_filing_another_worker_has_leaves_the_journey_queued(config: Config) -> None:
     """The execution stops on the held folder, tried again: the tunnel is neither closed nor blocked."""
     from personalscraper.app.tunnels.steps import PlacementChanged
