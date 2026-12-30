@@ -385,7 +385,7 @@ class TestAnotherWriting:
 
             def search_multi(self, query: str) -> list[SearchResult]:
                 """One of that name, one not."""
-                return [_on_tmdb("1", "Héritiers", 2024), _on_tmdb("2", "Riches héritiers du golfe", 2020)]
+                return [_on_tmdb("1", "Héritiers", 2024), _on_tmdb("2", "Une fortune disputée", 2020)]
 
         found = _found("les heritiers", _More(_on_tmdb("9", "Les Héritiers", 1996, votes=40)))
         assert [one.title for one in found] == ["Héritiers", "Les Héritiers"]
