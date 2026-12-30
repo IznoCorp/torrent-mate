@@ -21,6 +21,8 @@ _ANY_STEP = {
     "step.crashed",
     "step.skipped",
     "step.stopped",
+    "step.not_started",
+    "step.settings_unread",
     "step.folder_lost",
     "step.not_a_medium",
     "step.follow.film_ended",

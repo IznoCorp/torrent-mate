@@ -50,6 +50,10 @@ KILLED_EXIT: Final = 6
 #: queue, waiting ``quota_spent``.
 QUOTA_SPENT_EXIT: Final = 7
 
+#: The exit code of a worker that could not read the settings, or was refused by them: nothing ran, and nothing says
+#: so but this code. The supervisor starts a tunnel's again a bounded number of times, then blocks it on that cause.
+SETTINGS_EXIT: Final = 8
+
 #: The directory of the kill marks, under ``paths.data_dir``.
 KILL_MARKS_DIR: Final = "kills"
 

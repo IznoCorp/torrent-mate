@@ -27,6 +27,7 @@ a port.
 
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Callable, Collection, Iterable, Iterator
 from contextlib import ExitStack, closing, contextmanager
@@ -53,7 +54,7 @@ from personalscraper.app.tunnels.blocks import (
 from personalscraper.app.tunnels.corrected_index import owe_corrected, refresh_corrected
 from personalscraper.app.tunnels.events import StagingChanged
 from personalscraper.app.tunnels.filed_torrents import FiledTorrentsRecorder
-from personalscraper.app.tunnels.folder_mark import bears, find_marked, interrupted_marks
+from personalscraper.app.tunnels.folder_mark import bears, find_marked, find_moved, interrupted_marks
 from personalscraper.app.tunnels.model import (
     BlockReason,
     ClosureReason,
@@ -202,6 +203,23 @@ class FolderTunnels(Protocol):
 
         Returns:
             The tunnels, newest first.
+        """
+        ...
+
+
+#: Why the ingest skips a torrent it brought in already.
+_ALREADY_INGESTED: Final = "already_ingested"
+
+
+@runtime_checkable
+class ListedTunnels(Protocol):
+    """Where every tunnel is read (``TunnelRepository``)."""
+
+    def listed(self) -> list[Tunnel]:
+        """Read every tunnel.
+
+        Returns:
+            Them.
         """
         ...
 
@@ -518,7 +536,12 @@ class EngineKernels:
         from personalscraper.api.torrent import TorrentUnreachableError, scoped  # noqa: PLC0415
         from personalscraper.conf.sandbox_guard import assert_within_sandbox  # noqa: PLC0415
         from personalscraper.conf.staging import find_ingest_dir, staging_path  # noqa: PLC0415
-        from personalscraper.ingest.ingest import IngestContext, filed_reader, ingest_one  # noqa: PLC0415
+        from personalscraper.ingest.ingest import (  # noqa: PLC0415
+            IngestContext,
+            filed_reader,
+            ingest_one,
+            landed_before,
+        )
         from personalscraper.ingest.tracker import IngestTracker  # noqa: PLC0415
 
         if tunnel.info_hash is None:
@@ -531,13 +554,6 @@ class EngineKernels:
         except TorrentUnreachableError as exc:
             raise self._client_unreachable(exc) from exc
         torrent = next((t for t in scoped(completed, scope) if t.hash == tunnel.info_hash), None)
-        if torrent is None:
-            self._raise_removed(self.torrent_client, tunnel)
-            raise RungRefused(
-                f"torrent {tunnel.info_hash} is not completed in the client",
-                code=RunErrorCode.TORRENT_NOT_COMPLETED,
-                params={"hash": tunnel.info_hash},
-            )
         ingest_dir = staging_path(self.config, find_ingest_dir(self.config))
         assert_within_sandbox(self.config, ingest_dir)
         ingest_dir.mkdir(parents=True, exist_ok=True)
@@ -554,6 +570,9 @@ class EngineKernels:
             filed_at=filed_reader(self._provenance),
             # No min_ratio: the ingest waits on the global ``ingest.min_ratio`` alone (rows 826, 832).
         )
+        if torrent is None:
+            landed = landed_before(tunnel.info_hash, None, context) if medium is None else None
+            return landed or self._not_completed(self.torrent_client, tunnel)
         try:
             outcome = ingest_one(torrent, context)
         except TorrentUnreachableError as exc:
@@ -563,10 +582,12 @@ class EngineKernels:
             # The triage leaves this torrent alone for good (kept for seeding, or no longer this instance's):
             # nothing will ever pass the ingest, so the tunnel closes on why instead of blocking on a step error.
             raise RungVanished(triaged, f"ingest skipped by the triage: {outcome.reason}")
-        if outcome.dest is not None and outcome.kind in (OutcomeKind.TRANSFERRED, OutcomeKind.SKIPPED):
-            return outcome.dest
-        if outcome.kind is OutcomeKind.SKIPPED and outcome.reason == "already_ingested" and medium is not None:
-            return None
+        dest = outcome.dest if outcome.kind in (OutcomeKind.TRANSFERRED, OutcomeKind.SKIPPED) else None
+        if outcome.reason == _ALREADY_INGESTED:
+            # Killed once the ingest was recorded, before the journey kept where: the place is proven again.
+            dest = medium or landed_before(tunnel.info_hash, torrent, context)
+        if dest is not None:
+            return None if dest is medium else dest
         if outcome.kind is OutcomeKind.DEFERRED:
             self._raise_deferral(outcome)
         raise RungRefused(
@@ -574,6 +595,27 @@ class EngineKernels:
             code=RunErrorCode.INGEST_REFUSED,
             params={"kind": str(outcome.kind), "reason": str(outcome.reason or outcome.kind)},
             step_reason=_ingest_step_reason(outcome, context.tally.report.reasons),
+        )
+
+    def _not_completed(self, client: QBitClient | TransmissionClient, tunnel: Tunnel) -> NoReturn:
+        """End or refuse an ingest whose torrent the client does not list as completed.
+
+        Args:
+            client: The torrent client.
+            tunnel: The tunnel; its ``info_hash`` names the torrent.
+
+        Raises:
+            RungOwned: The torrent is gone and the library owns the medium.
+            RungVanished: The torrent is gone.
+            RungBlocked: The client does not answer.
+            RungWaiting: The torrent is gone and what the library owns could not be read.
+            RungRefused: The client holds the torrent, not completed.
+        """
+        self._raise_removed(client, tunnel)
+        raise RungRefused(
+            f"torrent {tunnel.info_hash} is not completed in the client",
+            code=RunErrorCode.TORRENT_NOT_COMPLETED,
+            params={"hash": str(tunnel.info_hash)},
         )
 
     def _client_unreachable(self, error: Exception) -> RungBlocked:
@@ -710,9 +752,19 @@ class EngineKernels:
         """
         from personalscraper.app.tunnels.steps import PlacementChanged  # noqa: PLC0415
         from personalscraper.conf.staging import find_ingest_dir, staging_path  # noqa: PLC0415
-        from personalscraper.sorter.run import media_root_for, sort_one  # noqa: PLC0415
+        from personalscraper.sorter.run import follow_sorted, media_root_for, sort_one  # noqa: PLC0415
         from personalscraper.sorter.sorter import DESTINATION_REFUSED  # noqa: PLC0415
 
+        sorted_to = self._sorted_away(tunnel, medium)
+        if medium is not None and sorted_to is not None:
+            root = media_root_for(sorted_to, self.config.paths.staging_dir)
+            if root != folder:
+                raise PlacementChanged(root)  # its lock is taken first
+            log.warning("tunnel.cut_sort_found", tunnel_id=tunnel.id, folder=str(medium), found=str(sorted_to))
+            _learn_sorted(tunnel, _carried_by(sorted_to))
+            tunnel.brought_files = videos_brought(sorted_to)
+            follow_sorted(medium, root, self.config, provenance=self._provenance)
+            return root
         medium = self._staged(tunnel, medium)
         if medium.parent != staging_path(self.config, find_ingest_dir(self.config)):
             return None
@@ -730,6 +782,8 @@ class EngineKernels:
             return folder is None or media_root_for(destination, staging_dir) == folder
 
         carried, videos = _carried_by(medium), videos_brought(medium)
+        # Kept before anything moves: killed after the move, the next execution finds the medium by it.
+        mark_before_rename(tunnel, medium, journeys=self._journeys)
         result = sort_one(
             medium,
             self.config,
@@ -751,6 +805,27 @@ class EngineKernels:
         tunnel.brought_files = videos
         return media_root_for(result.destination, staging_dir)
 
+    def _sorted_away(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """Find where a sort cut short had moved the medium, by what the disk knows it by.
+
+        Args:
+            tunnel: The tunnel, which keeps the mark its sort wrote before the move.
+            medium: Where it was: the ingest directory.
+
+        Returns:
+            The medium, in its category or in its show's folder there; ``None`` when it is still at its place, no sort
+            of it was cut short, or nothing there is proven to be it.
+        """
+        from personalscraper.conf.staging import find_ingest_dir, staging_path  # noqa: PLC0415
+
+        ingest_dir = staging_path(self.config, find_ingest_dir(self.config))
+        if tunnel.filed or tunnel.folder_mark is None or medium is None or medium.parent != ingest_dir:
+            return None
+        if os.path.lexists(medium):
+            return None
+        categories = [staging_path(self.config, entry) for entry in self.config.staging_dirs]
+        return find_moved([one for one in categories if one != ingest_dir], tunnel.folder_mark)
+
     def sort_placement(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
         """Say which media folder the sort will file the medium into, moving nothing (the sorter's dry run).
 
@@ -770,6 +845,9 @@ class EngineKernels:
         if medium is None or medium.parent != staging_path(self.config, find_ingest_dir(self.config)):
             return None
         staging_dir = self.config.paths.staging_dir
+        sorted_to = self._sorted_away(tunnel, medium)
+        if sorted_to is not None:
+            return media_root_for(sorted_to, staging_dir)
         # The plan types the medium as the real sort does: by the kind its grab recorded first.
         provenance = self._provenance
         known_type = provenance_type_hint(provenance)(medium) if provenance is not None else None
@@ -1702,10 +1780,35 @@ class EngineKernels:
             RungSuperseded: A release chosen later holds the medium's place: nothing was filed.
         """
         from personalscraper.app.store.filing_board import AppFilingBoard  # noqa: PLC0415 — the engine loads lazily
+        from personalscraper.dispatch.copy_hold import files_copied  # noqa: PLC0415 — idem
         from personalscraper.dispatch.filing_progress import reporting_filings  # noqa: PLC0415 — idem
 
+        staged = {} if medium is None else files_copied(medium)
         with reporting_filings(AppFilingBoard(self.config.app_db_path, tunnel.id)):
-            return self._file(tunnel, medium)
+            filed = self._file(tunnel, medium)
+        self._drop_cut_copies({} if medium is None else {r: f for r, f in staged.items() if not (medium / r).exists()})
+        return filed
+
+    def _drop_cut_copies(self, filed: dict[str, list[int]]) -> None:
+        """Remove what the copies cut short left on the disks, of the media that are filed now.
+
+        Those of the journeys filed before are judged too: the disk that held one may have been away then. Never
+        raises: the medium is filed.
+
+        Args:
+            filed: The files this filing took out of the staging, as they were there.
+        """
+        from personalscraper.dispatch.begun_copies import drop_filed_copies, videos_of  # noqa: PLC0415 — idem
+
+        try:
+            known = set(videos_of(filed))
+            if isinstance(self.filings, ListedTunnels):
+                for one in self.filings.listed():
+                    if one.filed_path is not None and Path(one.filed_path).is_dir():
+                        known.update(one.brought_files)
+            drop_filed_copies(self.config, known, self.destruction)
+        except Exception as exc:
+            log.warning("tunnel.cut_copies_unread", error=str(exc), exc_info=True)
 
     def _file(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
         """File the medium on its disk, under the disk's dispatch lock, then what the batch runs after.

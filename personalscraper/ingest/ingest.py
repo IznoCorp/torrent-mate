@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import ctypes
 import errno
+import hashlib
 import os
 import shutil
 import stat
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -55,6 +57,9 @@ if TYPE_CHECKING:
 log = get_logger("ingest")
 
 STAGING_TMP_PREFIX = ".ingest_tmp_"
+#: Prefix of the note a copy keeps beside its temporary place, for as long as that place may hold something of it. It is
+#: what proves a leftover is a copy of this application's own: hidden, as the place is.
+COPY_NOTE_PREFIX = ".ingest_copy_"
 #: The tracker action of a move whose destination was verified but whose source could not be removed.
 SOURCE_LEFT_ACTION = "moved_source_left"
 
@@ -469,29 +474,92 @@ def _check_disk_space(staging_dir: Path, required_bytes: int, min_free_gb: int) 
     return free_after >= min_free_gb * (1024**3)
 
 
+def _remove_path(path: Path) -> None:
+    """Remove a file, a link or a whole folder.
+
+    Args:
+        path: It.
+
+    Raises:
+        OSError: It cannot be removed.
+    """
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink()
+
+
 def _discard_tmp(tmp_dest: Path) -> None:
     """Remove a ``.ingest_tmp_`` copy this call made, best effort.
 
-    Only ever called on a path this module named for its own copy: a leftover is swept at boot, but a
-    leftover also makes the next copy of the same release fail on « exists », so it goes at once.
+    Only ever called on the place this very call holds (:func:`_place_to_copy`).
 
     Args:
         tmp_dest: The temporary copy, whole or partial.
     """
     try:
-        if tmp_dest.is_dir() and not tmp_dest.is_symlink():
-            shutil.rmtree(tmp_dest)
-        elif tmp_dest.exists() or tmp_dest.is_symlink():
-            tmp_dest.unlink()
+        if os.path.lexists(tmp_dest):
+            _remove_path(tmp_dest)
     except OSError as cleanup_err:
         log.warning("cleanup_failed_after_transfer", path=str(tmp_dest), error=str(cleanup_err))
+
+
+@contextmanager
+def _place_to_copy(dest: Path) -> Iterator[Path]:
+    """Hold a free temporary place beside *dest*, what a copy cut short left there removed first.
+
+    THE PROOF IS THE NOTE: it is written before anything is copied, at a place nothing was at, and names that place. A
+    leftover it names is a copy whose process is gone (the note's lock is free), and the source it was made from is
+    still whole, a source being removed only once its copy is in place. A leftover no note names is not known to be
+    ours: it stays, said, and the copy takes another place.
+
+    Args:
+        dest: The final destination.
+
+    Yields:
+        The place, free.
+
+    Raises:
+        OSError: Another process copies to *dest* now, or the leftover or the note cannot be written.
+    """
+    from personalscraper.dispatch.copy_hold import _open_locked, _read, _write  # noqa: PLC0415 — the engine's own lock
+
+    note = dest.parent / f"{COPY_NOTE_PREFIX}{hashlib.sha256(os.fsencode(dest.name)).hexdigest()[:24]}"
+    fd = _open_locked(note, create=True)
+    if fd is None:
+        raise OSError(errno.EBUSY, "another copy to this place is under way", str(dest))
+    place: Path | None = None
+    try:
+        ours = _read(fd).get("stage")
+        first = f"{STAGING_TMP_PREFIX}{dest.name}"
+        named = [first, *(f"{STAGING_TMP_PREFIX}{number}_{dest.name}" for number in range(2, 10))]
+        if ours in named and os.path.lexists(dest.parent / ours):
+            log.warning("ingest.cut_copy_restarted", path=str(dest.parent / ours))
+            _remove_path(dest.parent / ours)
+        free = [name for name in named if not os.path.lexists(dest.parent / name)]
+        if not free:
+            raise OSError(errno.EEXIST, "leftovers of unknown origin take every temporary place", str(dest))
+        if free[0] != first:
+            log.warning("ingest.unproven_leftover_kept", path=str(dest.parent / first))
+        place = dest.parent / free[0]
+        _write(fd, {"stage": place.name})
+        yield place
+    finally:
+        try:
+            # Kept while its place holds something: the next copy knows it for this one's.
+            if place is not None and not os.path.lexists(place):
+                note.unlink(missing_ok=True)
+        except OSError as exc:
+            log.warning("ingest.copy_note_left", path=str(note), error=str(exc))
+        os.close(fd)
 
 
 def copy_verified(source: Path, dest: Path, *, clone: bool, refused: list[Path] | None = None) -> bool:
     """Copy *source* to a temporary sibling of *dest*, verify it, and only then rename it to *dest*.
 
     *dest* never holds a partial copy: a copy that raises or that does not verify is removed from its
-    temporary place, and *dest* is not touched. The ingest and the staging tunnels' move both copy
+    temporary place, and *dest* is not touched. One whose process was killed is started again by the next
+    (:func:`_place_to_copy`). The ingest and the staging tunnels' move both copy
     through here.
 
     Args:
@@ -507,25 +575,25 @@ def copy_verified(source: Path, dest: Path, *, clone: bool, refused: list[Path] 
     Raises:
         OSError: The copy or the final rename failed; the temporary copy is removed first.
     """
-    tmp_dest = dest.parent / f"{STAGING_TMP_PREFIX}{dest.name}"
-    try:
-        copy_file = _clone_or_copy if clone and _clones_in_place(source, tmp_dest.parent) else shutil.copy2
-        if source.is_dir():
-            shutil.copytree(source, tmp_dest, copy_function=copy_file)
-        else:
-            copy_file(source, tmp_dest)
-        if not _verify_transfer(source, tmp_dest):
-            mismatch = _tree_mismatch(source, tmp_dest)
-            log.error("transfer_size_mismatch", source=str(source), tmp=str(tmp_dest), path=mismatch)
-            if refused is not None:
-                refused.append(source if mismatch is None else source / mismatch)
+    with _place_to_copy(dest) as tmp_dest:
+        try:
+            copy_file = _clone_or_copy if clone and _clones_in_place(source, tmp_dest.parent) else shutil.copy2
+            if source.is_dir():
+                shutil.copytree(source, tmp_dest, copy_function=copy_file)
+            else:
+                copy_file(source, tmp_dest)
+            if not _verify_transfer(source, tmp_dest):
+                mismatch = _tree_mismatch(source, tmp_dest)
+                log.error("transfer_size_mismatch", source=str(source), tmp=str(tmp_dest), path=mismatch)
+                if refused is not None:
+                    refused.append(source if mismatch is None else source / mismatch)
+                _discard_tmp(tmp_dest)
+                return False
+            # Atomic rename (same filesystem): the only moment dest comes to exist.
+            os.rename(tmp_dest, dest)
+        except OSError:
             _discard_tmp(tmp_dest)
-            return False
-        # Atomic rename (same filesystem): the only moment dest comes to exist.
-        os.rename(tmp_dest, dest)
-    except OSError:
-        _discard_tmp(tmp_dest)
-        raise
+            raise
     return True
 
 
@@ -1050,6 +1118,64 @@ def _record_staged(torrent: TorrentItem, dest: Path, ctx: IngestContext) -> None
         )
     except Exception as exc:  # noqa: BLE001 — advisory: never fails ingest
         log.warning("ingest_provenance_write_failed", name=torrent.name, error=str(exc))
+
+
+def landed_before(info_hash: str, torrent: TorrentItem | None, ctx: IngestContext) -> Path | None:
+    """Find where a torrent already recorded as ingested landed, for a journey killed before it kept the place.
+
+    TWO PROOFS, never the name alone. While the torrent's files are there, the staged ones match them path by path and
+    size by size, the ingest's own judgement of a destination already present. Once a move took them, the tracker and
+    the provenance, both written by torrent once its files had landed whole, name the same place.
+
+    What the ingest does after its tracker's write is done again: the instance's tag, and the leaving of the client by
+    a torrent whose files were moved away.
+
+    Args:
+        info_hash: The torrent.
+        torrent: It, as the client lists it; ``None`` when it left the client, as a moved one does.
+        ctx: The ingest's context.
+
+    Returns:
+        The staged folder or file, still in the ingest directory; ``None`` when it is not proven.
+    """
+    entry = ctx.tracker.get_entry(info_hash) or {}
+    recorded, action = entry.get("dest_path"), entry.get("action")
+    if not isinstance(recorded, str) or not recorded or (torrent is None and action != "moved"):
+        return None
+    dest = Path(recorded)
+    if dest.parent != ctx.ingest_dir or _read_presence(dest) is not True:
+        return None
+    source = None if torrent is None else ctx.client.get_content_path(torrent)
+    if source is not None and _read_presence(source) is not False:
+        mismatch = _tree_mismatch(source, dest, allow_extra=action == SOURCE_LEFT_ACTION)
+        if mismatch is not None:
+            log.warning("ingest.landed_unproven", hash=info_hash, dest=str(dest), path=mismatch)
+            return None
+    elif _ingest_path_of(ctx.provenance, info_hash) != str(dest):
+        log.warning("ingest.landed_unproven", hash=info_hash, dest=str(dest), path=None)
+        return None
+    log.info("ingest.landed_before", hash=info_hash, dest=str(dest))
+    if torrent is not None:
+        _mark_taken(torrent, ctx)
+        if action == "moved" and source is not None and _read_presence(source) is False:
+            _remove_moved_torrent(torrent, ctx)
+    return dest
+
+
+def _ingest_path_of(provenance: object | None, info_hash: str) -> str | None:
+    """Read where the provenance says a torrent was ingested.
+
+    Args:
+        provenance: The provenance store, or ``None``; looked up on the class, as :func:`filed_reader` does.
+        info_hash: The torrent.
+
+    Returns:
+        The place; ``None`` when it does not say.
+    """
+    if provenance is None or not callable(getattr(type(provenance), "ingest_path_of", None)):
+        return None
+    said = provenance.ingest_path_of(info_hash)  # type: ignore[attr-defined]
+    return said if isinstance(said, str) else None
 
 
 def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
