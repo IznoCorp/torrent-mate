@@ -28,6 +28,7 @@ import { followKeyOf, followKeyOfTitle } from "../../lib/follow-key";
 import { idOn } from "../../lib/act-ids";
 import { asMediaKind } from "../../lib/held-identity";
 import { releases } from "./queries";
+import { watchPick } from "../../lib/pick-end";
 import { baseTitle } from "../../lib/titles";
 
 /** The address the picker lives at, and the only one this verb acts on. */
@@ -118,7 +119,8 @@ type Chosen = { id: string; resolution: string; source: string; language: string
  * THE PICKER STAYS UNTIL THEN, its button busy: it was left at the tap under « retenue … suivez-le », and a refusal
  * left the person on another screen, told of a take that had not happened. Accepted, or kept by the outbox, the act is
  * done and the picker leaves — unless the person has left it already. Refused, the queue says why and the row is
- * there to press again.
+ * there to press again. ACCEPTED AND NOT TAKEN AFTER ALL — somebody picked another at the same instant — it is said when
+ * its run ends (`lib/pick-end.ts`).
  *
  * @param target The follow and its card, by their ids.
  * @param chosen The release.
@@ -126,7 +128,7 @@ type Chosen = { id: string; resolution: string; source: string; language: string
  */
 async function takeChosen(target: TakeTarget, chosen: Chosen, title: string): Promise<void> {
   const from = window.location.href;
-  const outcome = await queueActions?.take(target, chosen.id);
+  const outcome = await queueActions?.take(target, chosen.id, (runUid) => watchPick(runUid, title));
   if (outcome === undefined || outcome === "refused") return;
   if (window.location.href === from) bridge.back();
   redraw();

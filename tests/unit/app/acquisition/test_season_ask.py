@@ -32,7 +32,7 @@ from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.indexer.ownership import IndexerOwnershipChecker
 from tests.fixtures.acquire_rows import remove_follow_row
-from tests.unit.app.acquisition.follow_world import ALICE, BOB, DAVE, MEMBER, NOW, OWNER, FollowWorld, actor
+from tests.unit.app.acquisition.follow_world import ALICE, BOB, DAVE, MEMBER, NOW, OWNER, SEER, FollowWorld, actor
 from tests.unit.app.library.world import FixtureIndex, catalogued
 
 SHOW = AcquisitionKey.parse("tvdb:81189")
@@ -180,11 +180,11 @@ def test_absorbed_count_counts_aired_episodes_not_owned(world: FollowWorld) -> N
 
 
 def test_a_follow_not_the_actors_is_refused(world: FollowWorld) -> None:
-    """A season of someone else's follow, without ``pilot.any``: ``acquisition.not_requester``."""
+    """A season of someone else's follow, without ``pilot.any``: ``acquisition.not_requester`` to who sees it."""
     _followed(world)
 
     with pytest.raises(AppForbidden) as refused:
-        world.seasons.ask(actor(BOB), SHOW, 1)
+        world.seasons.ask(actor(BOB, role=SEER), SHOW, 1)
 
     assert refused.value.code is RefusalCode.ACQUISITION_NOT_REQUESTER
 

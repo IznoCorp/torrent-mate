@@ -24,9 +24,9 @@ from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.follows import ChosenProfile
 from personalscraper.app.acquisition.model import AcquisitionKey, QualityFloor
-from personalscraper.app.errors import AppForbidden
+from personalscraper.app.errors import AppForbidden, AppNotFound
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind
-from tests.unit.app.acquisition.follow_world import ALICE, BOB, CAROL, NOW, FollowWorld, actor
+from tests.unit.app.acquisition.follow_world import ALICE, BOB, CAROL, NOW, SEER, FollowWorld, actor
 
 SHOW = AcquisitionKey.parse("tvdb:81189")
 OTHER = AcquisitionKey.parse("tvdb:4242")
@@ -211,7 +211,7 @@ def test_who_did_not_ask_for_it_is_refused_and_who_pilots_them_all_is_not(world:
     _follow(world)
 
     with pytest.raises(AppForbidden):
-        world.follows.set_profile(actor(BOB), SHOW, ChosenProfile(override=DISC))
+        world.follows.set_profile(actor(BOB, role=SEER), SHOW, ChosenProfile(override=DISC))
     assert world.follows.set_profile(actor(CAROL), SHOW, ChosenProfile(override=DISC)).profile_override == DISC
 
 
@@ -552,7 +552,7 @@ def test_who_pilots_every_acquisition_sets_no_floor_for_one_it_did_not_ask_for(w
     """A floor is one requester's own; the override is the acquisition's. Refused, nothing of the write stands."""
     _follow(world)
 
-    with pytest.raises(AppForbidden):
+    with pytest.raises(AppNotFound):  # she pilots every acquisition, and reads no other's
         world.follows.set_profile(actor(CAROL), SHOW, ChosenProfile(floor=QualityFloor.P1080, override=DISC))
 
     (view,) = world.follows.read_follows(actor(ALICE))

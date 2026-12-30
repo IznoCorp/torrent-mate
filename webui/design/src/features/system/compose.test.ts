@@ -312,6 +312,7 @@ describe("the errors", () => {
     ["release_gone", "la release choisie n'est plus proposée"],
     // french-ok: the rendered words
     ["release_not_taken", "la release choisie n'a pas été prise"],
+    ["release_already_chosen", "une autre release avait déjà été choisie"],
   ])("words an acquisition pass's own cause (%s)", (code, words) => {
     const rows = errorRows({ total: 1, outOf: 9, latest: { at: SINCE, runUid: "a", command: "prime", dryRun: false, step: "search", code } });
     expect(rows[0].secondaryLine).toContain(words);

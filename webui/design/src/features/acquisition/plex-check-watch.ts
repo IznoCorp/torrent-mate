@@ -13,6 +13,7 @@ import { passed } from "./journey-passed";
 import { watchForReblock } from "./journey-reblock";
 import { followRelaunch } from "./relaunch-watch";
 import { followReplacement } from "./replace-watch";
+import { followPick } from "../../lib/pick-end";
 import { followSearch } from "../../lib/search-outcome";
 import { stoppedAt, stoppedRung } from "./todo-order";
 
@@ -33,7 +34,7 @@ export function watchPlexCheck(client: QueryClient, journeyId: string, after: nu
 }
 
 /**
- * Takes up again, on arrival, the watch of every check, relaunch, replacement and search asked for on this device whose outcome was
+ * Takes up again, on arrival, the watch of every check, relaunch, replacement, search and pick asked for on this device whose outcome was
  * not said: the page that watched it was reloaded, or closed. The other kinds are taken up where they are asked.
  *
  * ONE WHOSE OUTCOME CAME MEANWHILE IS SAID AT ONCE: the first look finds its card blocked again, or gone.
@@ -45,6 +46,7 @@ export function resumeAskedOutcomes(client: QueryClient): void {
     if (asked.kind === "relaunch") followRelaunch(client, key, asked, true);
     else if (asked.kind === "replace") followReplacement(client, key, asked, true);
     else if (asked.kind === "search") void followSearch(key, asked.title);
+    else if (asked.kind === "pick") void followPick(key, asked.title);
     else if (asked.kind === undefined || asked.kind === "plex") follow(client, key, asked, true);
   }
 }

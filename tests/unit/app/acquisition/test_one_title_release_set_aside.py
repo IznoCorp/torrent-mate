@@ -35,6 +35,7 @@ from tests.unit.app.acquisition.follow_world import (
     CADENCE,
     CAROL,
     OWNER,
+    SEER,
     SYSTEM,
     TODAY,
     FollowWorld,
@@ -401,7 +402,7 @@ class TestEpisodeSetAside:
         fid = self._show(world)
 
         with pytest.raises(AppForbidden):
-            world.follows.set_episode_aside(actor(BOB), SHOW, 2, 5)
+            world.follows.set_episode_aside(actor(BOB, role=SEER), SHOW, 2, 5)
         assert world.store.set_aside.holds(fid, 2, 5) is False
 
         world.follows.set_episode_aside(actor(CAROL), SHOW, 2, 5)
