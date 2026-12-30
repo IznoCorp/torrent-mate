@@ -681,3 +681,51 @@ describe("the quality screen of a season asked once", () => {
     expect(text).not.toContain(i18next.t("screens.profile.scopeThisFollow"));
   });
 });
+
+describe("the add address of a season asked once", () => {
+  const ASKED = { ...DUNE, title: "Nebula", kind: "show", ids: { tvdb: 4242 }, addedAt: 0, profileOverride: { sources: ["BluRay"] } };
+
+  /** The page reached from « Choisir le profil » of a show a season of which was asked once. */
+  async function addPage(follow: typeof ASKED | undefined, requester: boolean) {
+    route.name = "tvdb:4242";
+    route.search = { title: "Nebula", kind: "show" };
+    held.follow = follow;
+    held.request = follow !== undefined;
+    held.requester = requester;
+    const page = await readQualityScreen();
+    expect(page.html).toContain('data-follow="Nebula"');
+    expect(page.html).not.toContain("data-save-profile");
+    expect(page.html).not.toMatch(/data-follow="Nebula"[^>]*disabled/);
+    return page;
+  }
+
+  it("keeps the follow with a profile for its asker, over the request's own choices", async () => {
+    const { html, text } = await addPage(ASKED, true);
+
+    expect(checked(html, "data-qres")).toEqual(["1080p"]);
+    expect(text).toContain("BluRay seulement"); // french-ok: screens.profile.only
+    // UNCHANGED, NOTHING IS SENT: the request's row keeps what it holds.
+    expect(html).not.toContain("data-follow-profile");
+  });
+
+  it("sends what the asker takes back, cleared", async () => {
+    const { keepDraft } = await import("../../lib/screen-draft");
+    keepDraft("/quality/tvdb:4242", { floor: null, override: {} });
+    const { html } = await addPage(ASKED, true);
+    keepDraft("/quality/tvdb:4242", {});
+
+    expect(html).toContain('data-follow-profile="{&quot;floor&quot;:null,&quot;override&quot;:{}}"');
+  });
+
+  it("offers the follow to another member who sees the request, with nothing of it ticked", async () => {
+    // Another's floor is read as nobody's own: `ownQuality` is the reader's.
+    const { html, text } = await addPage({ ...ASKED, ownQuality: undefined as unknown as string }, false);
+
+    expect(checked(html, "data-qres")).not.toContain("1080p");
+    expect(text).not.toContain("BluRay seulement"); // french-ok: screens.profile.only
+  });
+
+  it("offers the follow to a member who sees only their own", async () => {
+    await addPage(undefined, false);
+  });
+});

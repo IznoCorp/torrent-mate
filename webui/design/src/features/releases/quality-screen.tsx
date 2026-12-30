@@ -500,6 +500,9 @@ function DefaultProfile() {
 /**
  * A medium's profile: its follow's, or the one it is about to be added with.
  *
+ * A SEASON ASKED ONCE FOLLOWS NOTHING: at the add address the form that follows stays, for whoever reaches it, over
+ * the request's choices when they are its asker. The request's own page is the one its card opens.
+ *
  * THE ADDRESS NAMES THE MEDIUM TO ADD (`?title=&kind=`) where the act came from what is not followed yet. Once its
  * follow is read back, the same address is the follow's own page.
  *
@@ -508,12 +511,20 @@ function DefaultProfile() {
  * @param props.kind Its kind.
  */
 function MediumProfile({ subject, title, kind }: { subject: string; title?: string; kind?: MediaKind }) {
-  const { follow, read } = useFollowAt(subject, kind);
-  // A FOLLOW THE CACHE HOLDS FROM THE TAP carries no date: the server has not answered it yet. A SEASON ASKED ONCE is
-  // served as well: its own page holds what was chosen for it, which a follow then keeps.
-  const served = follow?.addedAt !== undefined;
+  const { follow, request, read } = useFollowAt(subject, kind);
+  const rights = useRights();
+  // THE REQUEST'S CHOICES ARE SHOWN AS THEIRS to who made it alone: another member's follow starts from the profile.
+  const held = request === true && follow !== undefined && isRequester(follow, rights)
+    ? {
+      floor: (follow.ownQuality ?? null) as Resolution | null,
+      exception: follow.subtitlesAccepted === true,
+      override: follow.profileOverride ?? NOTHING,
+    }
+    : undefined;
+  // A FOLLOW THE CACHE HOLDS FROM THE TAP carries no date: the server has not answered it yet.
+  const served = request !== true && follow?.addedAt !== undefined;
   return title !== undefined && kind !== undefined && read && !served && FOLLOW_KEY_ADDRESS.test(subject)
-    ? <AddProfile medium={{ key: subject, title, kind }} listed={follow !== undefined} />
+    ? <AddProfile medium={{ key: subject, title, kind }} listed={request !== true && follow !== undefined} held={held} />
     : <FollowProfile subject={subject} />;
 }
 
