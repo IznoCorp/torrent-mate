@@ -510,8 +510,9 @@ def _run_dry(
         starved = any(one.seeders < registry.ranking.min_seeders for one in others)
         taken = SearchRefusals(raw=len(results), causes=taken_before(item, others, tried))
         if not ranked and not starved and taken.causes:
-            key = "only_removed" if taken.only_removed else "already_tried"
-            console.print("  [yellow]" + t(f"cli_acquisition.grab.{key}") + "[/yellow]")
+            removed = taken.only_removed
+            said = t("cli_acquisition.grab.only_removed") if removed else t("cli_acquisition.grab.already_tried")
+            console.print("  [yellow]" + said + "[/yellow]")
             continue
         if not representatives:
             console.print("  [yellow]" + t("cli_acquisition.grab.all_filtered") + "[/yellow]")
