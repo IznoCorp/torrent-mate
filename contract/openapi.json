@@ -20780,6 +20780,7 @@
           "step.scrape.episodes_not_renamed",
           "step.scrape.episodes_unmatched",
           "step.scrape.episode_coverage_unknown",
+          "step.scrape.names_another",
           "step.scrape.medium_gone",
           "step.scrape.folder_unreadable",
           "step.scrape.folder_removed",

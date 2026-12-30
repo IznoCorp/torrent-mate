@@ -101,6 +101,26 @@ Show Name (Year)/
   span no wider than dispatch's `_MAX_BARE_SPAN`), an optional title. Four episode digits are
   refused: dispatch would read `E1000` as `E100`.
 - TV folder creation: sorter creates `Show Name/` (no year), scraper renames to `Show Name (Year)/` after API matching (idempotent).
+- **Two works of one title never share a staging folder** (`personalscraper/namesakes.py`). Names contradict when they
+  state another provider id, another part's number (`Kill Bill Volume 1` and `Volume 2`) or years more than one apart;
+  a name that states nothing contradicts nothing. A show's release that states another year than the staged folder of
+  its title goes into `Show Name (Year)/`; two grabs known for two ids are parted without any year
+  (`Show Name [tvdb-<id>]/`), and two known for one id are joined whatever year they state. An undated release goes
+  into `Show Name/`, as it always did.
+- **What the year of a show's release says** (`stated_years`):
+
+  | The name | Read as |
+  | --- | --- |
+  | `Doctor.Who.S01E01` | nothing: joins the title's folder |
+  | `Doctor.Who.2005.S01E01`, `Chernobyl.S01.INTEGRALE.2019` | the show's year, one more or less |
+  | `Doctor.Who.2005-2014.S01-S08`, `Breaking.Bad.2008-13.S01-S05` | the show began the first year; any year of the run is its own, and none stays in the title |
+  | `Top.Chef.2025.S16E01` | the season's, or another show's: the sort keeps it apart, the scrape finds the show whose season aired that year and puts the folder into that show's |
+  | `Long.Show.2024.S01E110` | the same doubt; the id it was grabbed for stands unless the provider's dates deny it |
+  | `Fargo.S01E02.1979` | the episode's own title: nothing |
+  | `1923.S01E01`, `Blade.Runner.2099.2026.S01E01` | the title's own number: nothing |
+- **A file whose name contradicts its folder's work keeps that name** (`scraper/_other_works.py`,
+  `step.scrape.names_another`): the scrape and its repair neither rename it, nor replace an episode with it, and a person
+  is asked. The year a season aired in counts as the show's own (`Show.2025.S03E01` of a show of 2022).
 
 ## Filename Sanitization
 
