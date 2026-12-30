@@ -132,7 +132,8 @@ def drop_filed_copies(
 def drop_ended_records(config: Config) -> None:
     """Remove the records of the copies that are over: no process writes them, and their stage is gone.
 
-    A worker killed once its files are placed leaves its own: a few hundred bytes, which nothing reads again.
+    A copy removes its own; one stays when an rsync still lived as its copy was brought to its end, when its medium was
+    never filed again, or from an earlier version. A few hundred bytes, which nothing reads again.
 
     Args:
         config: The configuration, which names the disks; one that is not mounted is left for a later filing.

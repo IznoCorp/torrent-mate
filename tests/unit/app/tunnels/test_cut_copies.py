@@ -248,7 +248,7 @@ def test_what_was_begun_on_a_disk_away_goes_at_a_later_filing(
 def test_the_records_of_the_copies_that_are_over_go_at_the_next_filing(
     cut: Path, second: Path, free: dict[str, float], run: Callable[..., TunnelRunOutcome]
 ) -> None:
-    """A worker killed once its files were placed left one: the batch alone, run by hand, ever took it away."""
+    """One left behind, its stage gone, stayed: the batch alone, run by hand, ever took it away."""
     free["disk1"] = 1e-9
     over = second / ".tmp_copy_0123abcd"
     over.write_text('{"stage": ".tmp_dispatch_3_tv_Elsewhere (2020)", "files": {"a.mkv": [1, 2, 3]}}')
