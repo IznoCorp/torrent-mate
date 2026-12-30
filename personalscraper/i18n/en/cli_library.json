@@ -416,6 +416,7 @@
       "mixed": "the best copy overall scores lower on one episode",
       "audio_language_lost": "a copy to delete holds an audio language the best one lacks",
       "french_subtitle_lost": "a copy to delete may hold a French subtitle, and the best one has neither it nor French audio",
+      "lesser_heavier": "a copy with a lower score, or one of its episodes, is heavier than the best one: the choice is yours",
       "seed_owed": "a copy to delete still owes seeding"
     },
     "plex": "Plex: {{outcome}}",

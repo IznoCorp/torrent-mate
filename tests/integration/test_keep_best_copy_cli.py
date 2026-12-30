@@ -275,6 +275,36 @@ def _tie(shelf: Shelf) -> None:
     shelf.file(release, 2, _FOLDER, "Film.mkv")
 
 
+def _heavier_lesser_copy(shelf: Shelf) -> None:
+    """An x264 MKV of 6 beside an x265 MP4 of 4: the ranking marks the lighter one better."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv", video=_HD, size=6)
+    shelf.file(release, 2, _FOLDER, "Film.mp4", video=("V_MPEGH/ISO/HEVC", 1920, 800), size=4)
+
+
+def _heavier_copy_of_a_show(shelf: Shelf) -> None:
+    """One episode of the lesser copy weighs more, the whole of it less."""
+    first, second = shelf.show()
+    for disk, video, sizes in ((1, _UHD, (9, 4)), (2, _HD, (3, 6))):
+        shelf.file(first, disk, _SEASON, "S01E01 - A.mkv", video=video, size=sizes[0])
+        shelf.file(second, disk, _SEASON, "S01E02 - B.mkv", video=video, size=sizes[1])
+
+
+def _heavier_third_copy(shelf: Shelf) -> None:
+    """Of two lesser copies, one weighs more than the best: neither goes."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv")
+    shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD, size=2)
+    shelf.file(release, 2, "movies/Film bis (2020)", "Film.mkv", video=_HD, size=9)
+
+
+def _two_copies_told_apart_by_their_size_alone(shelf: Shelf) -> None:
+    """The same facts, one six gigabytes heavier: the weight says nothing of the quality."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv", size=4)
+    shelf.file(release, 2, _FOLDER, "Film.mkv", size=10)
+
+
 def _unknown_codec(shelf: Shelf) -> None:
     """A copy in a codec the translation does not know."""
     release = shelf.movie()
@@ -503,6 +533,10 @@ def _corrected_by_hand(shelf: Shelf) -> None:
     ("seed", "reason"),
     [
         (_tie, "tie"),
+        (_two_copies_told_apart_by_their_size_alone, "tie"),
+        (_heavier_lesser_copy, "lesser_heavier"),
+        (_heavier_copy_of_a_show, "lesser_heavier"),
+        (_heavier_third_copy, "lesser_heavier"),
         (_corrected_by_hand, "another_medium"),
         (_unknown_codec, "facts_missing"),
         (_language_only_the_lesser_holds, "audio_language_lost"),

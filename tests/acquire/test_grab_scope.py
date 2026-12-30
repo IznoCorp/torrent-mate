@@ -113,7 +113,7 @@ def _candidate(tracker_id: str, info_hash: str | None, seeders: int) -> TrackerR
         provider=PROVIDER,
         tracker_id=tracker_id,
         title=f"Movie 2010 MULTi 1080p BluRay x265-GRP{tracker_id}",
-        size=ByteSize(5_000_000_000 + seeders),
+        size=ByteSize(5_000_000_000 - seeders),
         seeders=seeders,
         leechers=0,
         resolution="1080p",

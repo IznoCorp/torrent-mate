@@ -89,8 +89,8 @@ class RefusalCause(StrEnum):
     #: Far too small for the resolution its name states, while the other releases of the film are those of a long one.
     TOO_SMALL = "too_small"
 
-    #: Every release left is too light for the film's length at the resolution its name states: a fake, or a picture not
-    #: worth it. The search keeps them for a person to pick from.
+    #: Every release left is too light for the length of what it is to hold (the film, the episode, the season) at the
+    #: resolution its name states: a fake, or a picture not worth it. The search keeps them for a person to pick from.
     UNDERSIZED = "undersized"
 
     #: Adult content: the tracker's adult category, or an unambiguous adult mark in the name.

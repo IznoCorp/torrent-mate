@@ -416,6 +416,7 @@
       "mixed": "la meilleure copie au total est moins bien notée sur un épisode",
       "audio_language_lost": "une copie à supprimer a une langue audio que la meilleure n'a pas",
       "french_subtitle_lost": "une copie à supprimer a peut-être un sous-titre français, et la meilleure n'a ni ce sous-titre ni audio français",
+      "lesser_heavier": "une copie moins bien notée est plus lourde que la meilleure, ou l'un de ses épisodes l'est : à vous de choisir",
       "seed_owed": "une copie à supprimer doit encore être partagée"
     },
     "plex": "Plex : {{outcome}}",

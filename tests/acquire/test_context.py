@@ -45,6 +45,7 @@ def test_acquire_context_fields() -> None:
         "other_film",
         "other_film_named",
         "film_length",
+        "show_length",
         "known_titles",
         "namesake_shows",
     }

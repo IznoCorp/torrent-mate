@@ -23,10 +23,10 @@ A ceiling only refuses: what the quality profile refuses stays refused, whatever
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
+from personalscraper.acquire.episode_names import episodes_listed
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals, WantedKind
 
 if TYPE_CHECKING:
@@ -36,10 +36,6 @@ if TYPE_CHECKING:
 #: The bytes of one decimal gigabyte, the unit a ceiling is typed, stored, compared and TOLD in: the person who set
 #: 15 GB reads 15 GB in a refusal. The interface tells a release's own size in binary gigabytes (« Gio »).
 BYTES_PER_GIGABYTE: Final = 1_000_000_000
-
-#: The episodes a name spells one by one or as a range, each with its own ``E``: ``S01E05E06``, ``S01E05-E06``.
-_EPISODES_SPELLED: Final = re.compile(r"(?<![0-9])s\d{1,3}(e\d{1,4}(?:[-._ ]{0,3}e\d{1,4})+)(?![0-9])", re.IGNORECASE)
-
 
 #: The most episodes one piece of work holds: a triple one. A name that lists more is a pack.
 _MOST_IN_ONE_PIECE: Final = 3
@@ -57,13 +53,8 @@ def episodes_named(release_name: str) -> int:
     Returns:
         Their number, from 1 to 3.
     """
-    spelled = _EPISODES_SPELLED.search(release_name)
-    if spelled is None:
-        return 1
-    numbers = [int(one) for one in re.findall(r"\d+", spelled.group(1))]
-    if len(numbers) == 2 and "-" in spelled.group(1) and numbers[1] > numbers[0]:
-        numbers = list(range(numbers[0], numbers[1] + 1))
-    followed = numbers == list(range(numbers[0], numbers[0] + len(numbers)))
+    numbers = episodes_listed(release_name, bare_numbers=False)
+    followed = numbers == tuple(range(numbers[0], numbers[0] + len(numbers))) if numbers else False
     return len(numbers) if followed and len(numbers) <= _MOST_IN_ONE_PIECE else 1
 
 
