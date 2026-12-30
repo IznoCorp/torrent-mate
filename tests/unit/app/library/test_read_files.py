@@ -133,6 +133,7 @@ def test_a_film_reads_its_quality_its_audio_and_its_subtitles(world: World, tmp_
         (("V_MPEG4/ISO/AVC\0", "A_AAC\0"), ("x264", "AAC")),
         (("V_MPEG4/ISO/AVC", "161"), ("x264", "WMA")),
         (("V_MPEG4/ISO/AVC", "E-AC-3"), ("x264", "DDP")),
+        (("V_MS/VFW/FOURCC / MP43", "A_AAC"), ("DivX", "AAC")),
         (("V_UNKNOWN\0", "A_UNKNOWN\0"), ("V_UNKNOWN", "A_UNKNOWN")),
     ],
 )

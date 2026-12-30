@@ -259,7 +259,7 @@ _VIDEO_CODECS: Final[Mapping[str, tuple[str, ...]]] = {
     **dict.fromkeys(("v_mpeg4/iso/sp", "v_mpeg4/iso/asp", "v_mpeg4/iso/ap", "mp4v-20", "xvid"), _MPEG4),
     **dict.fromkeys(("divx", "dx50"), _DIVX),
     **dict.fromkeys(("wvc1", "vc-1"), ("VC-1",)),
-    "div3": ("DivX",),
+    **dict.fromkeys(("div3", "mp43"), ("DivX",)),
     "mp42": ("MSMPEG4v2",),
     "mpeg video": ("MPEG1",),
     "4": ("VP6",),
