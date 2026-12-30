@@ -203,6 +203,7 @@ class StepReasonCode(StrEnum):
     DISPATCH_MOVED = "step.dispatch.moved"  # name, disk
     DISPATCH_MERGED = "step.dispatch.merged"  # name, disk
     DISPATCH_SPECIAL_KEPT = "step.dispatch.special_kept"  # name, file, files: list, as SCRAPE_SPECIAL_KEPT
+    DISPATCH_SPECIAL_NOT_RENAMED = "step.dispatch.special_not_renamed"  # name, file: it might replace another one
     DISPATCH_REPLACED = "step.dispatch.replaced"  # name, disk
     DISPATCH_NO_CATEGORY = "step.dispatch.no_category"  # name
     DISPATCH_ILLEGAL_NAMES = "step.dispatch.illegal_names"  # name
@@ -330,6 +331,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.TRAILERS_STATE_LOCKED,
         StepReasonCode.TRAILERS_STATE_WRITE_FAILED,
         StepReasonCode.DISPATCH_SPECIAL_KEPT,
+        StepReasonCode.DISPATCH_SPECIAL_NOT_RENAMED,
         StepReasonCode.DISPATCH_NO_CATEGORY,
         StepReasonCode.DISPATCH_ILLEGAL_NAMES,
         StepReasonCode.DISPATCH_DISK_FULL,

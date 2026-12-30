@@ -95,6 +95,8 @@ class TransportPolicy:
         rate_limit: RateLimitPolicy for throttling.
         extra_headers: Additional headers sent with every request.
         response_format: Expected response body format.
+        visible_text: Whether the answer's texts lose their invisible characters
+            (:mod:`personalscraper.core.visible_text`): a metadata provider's name folders.
     """
 
     provider_name: str
@@ -106,3 +108,4 @@ class TransportPolicy:
     rate_limit: RateLimitPolicy = field(default_factory=RateLimitPolicy)
     extra_headers: dict[str, str] = field(default_factory=dict)
     response_format: Literal["json", "xml", "text"] = "json"
+    visible_text: bool = False

@@ -8,7 +8,7 @@ and by the detection (for the rows that never had them, and again while the film
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING
 
@@ -89,9 +89,11 @@ class Awaited:
     Attributes:
         release_date: The release date still ahead, ISO-8601 (« sortie prévue le … »); ``None`` when the
             provider announces the film and names no date (« annoncé, date inconnue »).
+        read: Whether the provider was asked yet: a film awaited by its year alone has a date nobody read.
     """
 
     release_date: str | None
+    read: bool = True
 
 
 def awaited_of(release_date: str | None, unreleased: bool, today: date, year: int | None = None) -> Awaited | None:
@@ -139,8 +141,12 @@ def followed_film_awaited(follow: FollowedSeries | None, card: FollowCard | None
     if follow is None or follow.kind != "movie" or follow.replace_owned:
         return None
     if card is None:
-        return awaited_of(None, False, today, follow.year)
-    return awaited_of(card.release_date, card.unreleased, today, follow.year)
+        awaited = awaited_of(None, False, today, follow.year)
+    else:
+        awaited = awaited_of(card.release_date, card.unreleased, today, follow.year)
+    if awaited is None or (card is not None and card.release_read_at is not None):
+        return awaited
+    return replace(awaited, read=False)
 
 
 def other_film_taken(release_name: str | None, follow: FollowedSeries | None, card: FollowCard | None) -> str | None:

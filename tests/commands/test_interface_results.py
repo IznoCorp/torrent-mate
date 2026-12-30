@@ -155,3 +155,41 @@ def test_the_diagnosis_hands_the_disk_away_and_the_store_unread(
     with patch("personalscraper.indexer.outbox._drain.lost_failed_rows", side_effect=locked):
         assert _check_index_outbox_failed(conn).unread
     conn.close()
+
+
+@pytest.mark.parametrize("interface", [True, False], ids=["interface", "terminal"])
+def test_the_subtitles_left_and_the_folders_unread_are_said(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], interface: bool
+) -> None:
+    """What the pass left, or could not read, was in the technical log alone."""
+    from personalscraper.commands.library.name_subtitles import _print
+    from personalscraper.core.unread import Unread, UnreadReason
+    from personalscraper.i18n import Language, use_language
+    from personalscraper.maintenance.subtitle_names import MediumNames, NotNamed, SubtitleName, SubtitleNames
+
+    names = [
+        SubtitleName("Subs/2.srt", "Alien.srt", silent=True),
+        SubtitleName("CD2.srt", None, NotNamed.OWNER_UNKNOWN),
+        SubtitleName("Alien.fre.idx", None, NotNamed.LANGUAGE_UNKNOWN),
+    ]
+    found = SubtitleNames([MediumNames(Path("/disk/Alien (1979)"), names)], 1, [Unread("Un/Subs", UnreadReason.FOLDER)])
+    if interface:
+        monkeypatch.setenv("PERSONALSCRAPER_RUN_UID", "run")
+    else:
+        monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
+
+    with use_language(Language("en")):
+        _print(found, apply=True, named=1, untold=["Alien (1979)"])
+
+    said = capsys.readouterr().out
+    if interface:
+        facts, *others = said.splitlines()
+        assert json.loads(facts)["plex_untold"] == ["Alien (1979)"]
+        assert [len(one["notes"]) for one in json.loads(facts)["subtitle_groups"]] == [3]
+        assert others == ["Not read: Un/Subs (folder cannot be read)"]
+        said = "\n".join(json.loads(facts)["subtitle_groups"][0]["notes"])
+    else:
+        assert "Un/Subs" in said and "Plex could not be told" in said
+    assert "its language could not be read" in said.splitlines()[0 if interface else 1]
+    assert "CD2.srt" in said and "which video it goes with is unknown" in said
+    assert "Alien.fre.idx" in said and "it is beside its video" in said

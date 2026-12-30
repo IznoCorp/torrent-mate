@@ -546,6 +546,7 @@ class QueueCardModel(ContractModel):
         release_date: Its film's release date while it is ahead and the request waits on a search (row 813): no
             search runs before it; left out otherwise.
         release_undated: Its film is announced with no date; left out otherwise.
+        release_unread: With it: the provider was not asked for the date yet; left out otherwise.
         next_search_at: The search pass that finds it due again, epoch seconds; left out when
             the row is not waiting on one.
         replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends
@@ -596,6 +597,7 @@ class QueueCardModel(ContractModel):
     found_nothing: bool | None = None
     release_date: str | None = None
     release_undated: bool | None = None
+    release_unread: bool | None = None
     all_filtered: bool | None = None
     next_search_at: float | None = None
     replacing: bool | None = None
@@ -686,6 +688,7 @@ class QueueCardModel(ContractModel):
             "search_queued": card.search_queued,
             "tracker_key_refused": card.tracker_key_refused,
             "release_undated": card.release_undated,
+            "release_unread": card.release_unread,
         }
         values.update({name: True for name, holds in said.items() if holds})
         return cls(**values)

@@ -339,5 +339,35 @@
       "deferred": 0,
       "pending_depth": 0
     }
+  },
+  "library-name-subtitles": {
+    "outcome": "success",
+    "facts": {
+      "apply": true,
+      "subtitles_named": 2,
+      "subtitles_kept": 2,
+      "subtitle_groups": [
+        {
+          "title": "La Vallée des brumes (2014)",
+          "notes": [
+            "Saison 01/Subs/S01E03/2_French.srt → Saison 01/S01E03 - Le Retour.fr.srt",
+            "Saison 01/Subs/S01E04/3.srt → Saison 01/S01E04 - La Crue.srt (sa langue n'a pas pu être lue)"
+          ]
+        },
+        {
+          "title": "Double Séance (2001)",
+          "notes": [
+            "Subs/French.srt garde son nom : on ne sait pas à quelle vidéo il va",
+            "CD2.srt garde son nom : on ne sait pas à quelle vidéo il va"
+          ]
+        }
+      ],
+      "plex_untold": [
+        "La Vallée des brumes (2014)"
+      ]
+    },
+    "lines": [
+      "Non lu : Le Phare (1998)/Subs (dossier illisible)"
+    ]
   }
 }

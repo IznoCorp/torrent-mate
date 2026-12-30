@@ -50,20 +50,25 @@ from personalscraper.naming_patterns import season_number_from_dir as parse_seas
 # (``Saison 1934/S1934E06``, Looney Tunes); the ``1x02`` form stays at two, and each of
 # its numbers is read whole (no digit before, none after): the tail of a resolution
 # (``1920x1080`` held a ``20x108``) is no marker, and a whole one never fits.
-_EPISODE_RE = re.compile(r"[sS](\d{1,2}|\d{4})[eE](\d{1,3})(?:[-–][eE]?(\d{1,3}))?|(?<!\d)(\d{1,2})x(\d{1,3})(?!\d)")
+# A span's end is read whole too: ``S01E01-2023`` holds a year, no span to 202.
+_EPISODE_RE = re.compile(
+    r"[sS](?P<season>\d{1,2}|\d{4})[eE](?P<start>\d{1,3})(?:[-–](?:[eE](?P<marked>\d{1,3})|(?P<bare>\d{1,3}))(?!\d))?"
+    r"|(?<!\d)(?P<x_season>\d{1,2})x(?P<x_start>\d{1,3})(?!\d)"
+)
 
-# Widest believable span (a whole-season Intégrale file): anything larger is a
-# parsing artefact (e.g. a year glued to the marker) and degrades to single.
-_MAX_SPAN_LENGTH = 60
+# Widest believable BARE span (``S09E23-24``): anything larger is a parsing artefact (a resolution, a year) and
+# degrades to single. An ``-Ezz`` one names its last episode, as the scraper writes a season held in one file
+# (``S02E01-E151``): it is believed at any length, as the dispatch believes it (``dispatch._item``).
+_MAX_BARE_SPAN = 60
 
 
 def parse_episode_span(filename: str) -> tuple[int, int] | None:
     """Extract the full ``(start, end)`` episode coverage from a filename.
 
     Recognises ``SxxEyy`` (with an optional ``-zz`` / ``-Ezz`` span suffix) and
-    ``xxXyy`` markers. A single-episode file returns ``(n, n)``. A reversed or
-    absurdly long span degrades to ``(start, start)`` — the start episode is
-    always real, the suffix is then treated as title noise.
+    ``xxXyy`` markers. A single-episode file returns ``(n, n)``. A reversed span,
+    or an absurdly long one no ``E`` marks, degrades to ``(start, start)`` — the start
+    episode is always real, the suffix is then treated as title noise.
 
     Args:
         filename: Bare filename (no directory component).
@@ -74,16 +79,15 @@ def parse_episode_span(filename: str) -> tuple[int, int] | None:
     match = _EPISODE_RE.search(filename)
     if match is None:
         return None
-    # Either group 2 (S01E02) or group 5 (1x02) carries the start number.
-    start_str = match.group(2) or match.group(5)
+    start_str = match["start"] or match["x_start"]
     if start_str is None:
         return None
     start = int(start_str)
-    end_str = match.group(3)
+    end_str = match["marked"] or match["bare"]
     if end_str is None:
         return (start, start)
     end = int(end_str)
-    if end <= start or (end - start) > _MAX_SPAN_LENGTH:
+    if end <= start or (match["marked"] is None and (end - start) > _MAX_BARE_SPAN):
         return (start, start)
     return (start, end)
 

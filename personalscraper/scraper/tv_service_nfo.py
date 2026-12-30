@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import episode_nfo_usable_or_unreadable, read_episode_nfo_roots
 from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
-from personalscraper.scraper.episode_manager import episode_file_stem, titled_with_part
+from personalscraper.scraper.episode_manager import RELEASED_AS, episode_file_stem, titled_with_part
 from personalscraper.scraper.nfo_generator import NFOGenerator
 from personalscraper.written_files import WrittenFiles
 
@@ -235,6 +235,7 @@ class TvServiceNfoMixin:
                 "studio": studio,
                 "crew": [],
                 "still_path": still_path,
+                RELEASED_AS: info.get(RELEASED_AS, ""),
             }
 
             # Stream info from the renamed video
@@ -325,6 +326,7 @@ class TvServiceNfoMixin:
             "studio": studio,
             "crew": [],
             "still_path": info.get("still_path", ""),
+            RELEASED_AS: info.get(RELEASED_AS, ""),
         }
         try:
             xml = self._nfo.generate_episode_nfo(episode_data, stream_info)
