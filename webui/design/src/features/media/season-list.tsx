@@ -203,7 +203,10 @@ export function SeasonList({
         // the matrix all empty themselves through this one term, and the body
         // falls back to « Épisodes non détaillés pour cette saison », which
         // asserts nothing.
-        const held = ownershipKnown && owns ? ownedSeason(owned, row.n) : null;
+        // A SHOW HELD WITH NO EPISODE RECOGNISED has no held number, and that is an answer: its season is missing whole,
+        // as an unheld season of any show is. Numbers not read, or a count they do not explain, stay unknown.
+        const noneHeld = owned !== undefined && row.own === 0 ? new Set<number>() : null;
+        const held = ownershipKnown && owns ? ownedSeason(owned, row.n) ?? noneHeld : null;
         /* THE COUNT IS THE ROW'S OWN, the server's: what is held of what aired (`heldAired`, or the followed show's
            completeness). Re-derived here as « held number <= aired count », it counted a held episode as aired
            whenever a season's aired episodes are not numbered 1..N (row 801). */

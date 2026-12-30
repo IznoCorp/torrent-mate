@@ -16,7 +16,7 @@ import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import Final, Literal
 
@@ -589,17 +589,24 @@ class LibraryReads:
                 read_at[mount_path, folder] = found.setdefault((stat.st_dev, stat.st_ino), resolved[1])
         tracks: dict[Path, dict[str, VideoTracks]] = {}
         unplaced: dict[Path, tuple[SubtitleTrack, ...]] = {}
+        no_episode: list[str] = []
         for kind, copy in copies:
             directory = next((read_at[at] for one in copy.spellings if (at := (copy.mount_path, one)) in read_at), None)
             content = read_folder(directory) if directory is not None else None
             if directory is not None and content is not None:
                 tracks.setdefault(directory, {}).update(tracks_of(copy, content, kind))
                 unplaced[directory] = unplaced_subtitles(content, kind)
+                no_episode += [
+                    PurePosixPath(one.name).name
+                    for one in copy.files
+                    if kind == "show" and one.episode is None and one.name in content.videos
+                ]
         return measure_folders(
             found.values(),
             unresolved=unresolved,
             tracks=tracks,
             unplaced=[one for beside in unplaced.values() for one in beside],
+            unplaced_videos=no_episode,
         )
 
     @requires("readMediaSeasons")

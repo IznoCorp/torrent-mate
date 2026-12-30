@@ -105,8 +105,8 @@ class TestAC5ExactShortTitlesUnaffected:
     """AC-5: 'FROM' → 'FROM' at 1.0 must be unaffected by any guard."""
 
     def test_from_matches_from_at_full_score(self) -> None:
-        """_score_result('FROM', None, 'FROM') must be >= HIGH_CONFIDENCE."""
-        result = _sr("FROM", None)
+        """_score_result('FROM', None, 'FROM' of 2022) must be >= HIGH_CONFIDENCE."""
+        result = _sr("FROM", 2022)
         score = _score_result("FROM", None, result)
         assert score >= HIGH_CONFIDENCE, f"Legit short exact match broken: score={score:.3f} for 'FROM' → 'FROM'"
 

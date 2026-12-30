@@ -303,3 +303,41 @@ class TestShowsOfAYear:
         """Nothing is certain then."""
         (tmp_path / "library.db").write_bytes(b"no index")
         assert IndexerOwnershipChecker(tmp_path / "library.db").shows_of(2020) == []
+
+
+class TestHoldsShow:
+    """A show is held as soon as its folder holds a live file: the sheet's own rule, for the add screen too."""
+
+    @staticmethod
+    def _seed(db: Path, *, size: int = 1_000_000, deleted_at: int | None = None) -> None:
+        """Make the seeded title a show whose one file belongs to no episode."""
+        _seed_library_db(db)
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.execute("UPDATE media_item SET kind = 'show'")
+            conn.execute("UPDATE media_file SET size_bytes = ?, deleted_at = ?", (size, deleted_at))
+
+    @pytest.mark.parametrize("size", [1_000_000, 0])
+    def test_a_video_no_episode_holds_or_an_empty_one_is_enough(self, tmp_path: Path, size: int) -> None:
+        """« La quatrième dimension » (1959) on dev, 2026-12-30: one unnumbered video, one of 0 bytes."""
+        db = tmp_path / "library.db"
+        self._seed(db, size=size)
+        with closing(IndexerOwnershipChecker(db)) as checker:
+            assert checker.owned_pairs(MediaRef(tvdb_id=9001)) == set()
+            assert checker.holds_show(MediaRef(tvdb_id=9001)) is True
+            assert checker.shows_of(2020) == [HeldShow(("Test",), frozenset({"tvdb"}))]
+
+    def test_neither_a_gone_show_nor_another_id_nor_a_film_is_held(self, tmp_path: Path) -> None:
+        """A film may carry the show's number: it is not the show."""
+        gone, film = tmp_path / "gone.db", tmp_path / "film.db"
+        self._seed(gone, deleted_at=1)
+        _seed_library_db(film)
+        with closing(IndexerOwnershipChecker(gone)) as checker:
+            assert checker.holds_show(MediaRef(tvdb_id=9001)) is False
+        with closing(IndexerOwnershipChecker(film)) as checker:
+            assert checker.holds_show(MediaRef(tvdb_id=9001)) is False
+            assert checker.holds_show(MediaRef(tvdb_id=1)) is False
+
+    def test_a_broken_index_holds_nothing(self, tmp_path: Path) -> None:
+        """Fail-soft, as every other read of the checker."""
+        (tmp_path / "library.db").write_bytes(b"no index")
+        assert IndexerOwnershipChecker(tmp_path / "library.db").holds_show(MediaRef(tvdb_id=9001)) is False

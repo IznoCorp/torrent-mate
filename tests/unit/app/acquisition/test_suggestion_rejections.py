@@ -145,6 +145,10 @@ class _Library:
         """No episode is held."""
         return set()
 
+    def holds_show(self, media_ref: MediaRef) -> bool:
+        """No show is held."""
+        return False
+
     def close(self) -> None:
         """Nothing to release."""
 

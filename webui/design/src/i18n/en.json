@@ -1082,6 +1082,13 @@
       "airedEpisodes": "Aired episodes",
       "ownedPlural": "Owned",
       "apart": "Off-catalogue or undated",
+      "uncountedVideos": {
+        "label": "Videos not counted",
+        "noEpisode_one": "{{count}} with no recognised episode",
+        "noEpisode_other": "{{count}} with no recognised episode",
+        "empty_one": "{{count}} empty",
+        "empty_other": "{{count}} empty"
+      },
       "completeness": "Completeness",
       "underOnePercent": "under 1%",
       "information": "Information",

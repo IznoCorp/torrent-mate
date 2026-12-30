@@ -277,6 +277,36 @@ All in `personalscraper/scraper/confidence.py`:
 | `HIGH_CONFIDENCE` | `0.8` | At or above it the match is accepted (unless ambiguous). |
 | `AMBIGUITY_DELTA` | `0.05` | A runner-up within this gap of the winner makes the match ambiguous. |
 
+### What a match must be to need no question
+
+Only **the same title** reaches `HIGH_CONFIDENCE` (`_match_score.is_same_title`): equal letters and digits once accents,
+case, punctuation, spaces and « and » are set aside, on the title, the original title or an alias. Whatever a candidate
+shares with the local title otherwise, it stays under 0.79 and a person is asked. A country the local name states
+(« The Office (US) ») matches only a title that states it; the sorter reads one only where it closes the title, before
+the season's mark (`NameCleaner.country`). « œ » is « oe », and « Alien³ » is « Alien 3 ». A show found by a part of the
+local title (« Rome » in « Les Secrets de Rome ») is not certain for that.
+
+- **The year** decides between the holders of one title: the stated year or one year off scores 1.0, a film of another
+  year or with no year 0.75, a show begun before the stated year 0.87 (a release states a season's year too).
+- **Namesakes** (`_score_results`, `outvotes`): a film a year off gives way to the one of the exact year when that one
+  has as many votes; one of the same year gives way when it is unknown beside it (40 votes at least, twenty times the
+  other's). With no year stated, a better known film whose title holds the local one stands level with it. TVDB gives no votes: a
+  namesake a year off whose title states its year or country gives way to the show of the exact year.
+- **Shows**: TVDB is canonical and never overridden when it holds the title. When it does not, TMDB says which show it
+  is and TVDB is asked again with TMDB's spelling (`match_tvshow_through_tmdb`). Several shows of one title are told
+  apart by the seasons of the folder, then by TMDB's votes (`settle_namesakes`); failing both, a person is asked.
+  The votes never name a show of another year than the stated one, nor one that lacks the season. A person is asked
+  too when the year points to one show and the seasons to another.
+- **A provider that does not answer** proves nothing: with the seasons of one namesake unread, a person is asked, unless
+  a show began the very year the name states and the folder holds its first season. TVDB failing the second question is told as its first failure is
+  (`ProviderFallbackTriggered`), and TMDB's match stands.
+- **What a person follows** is never dropped: a film or a show set aside by its year or its namesake's votes
+  (`SET_ASIDE`) is the one meant when it is followed; one set aside by its seasons is offered beside the match
+  (`level_with_followed`).
+
+`tests/scraper/test_identification_panel.py` holds public names with what the providers answered of them and the medium
+each must give, or the question it must ask.
+
 ### Three triggers
 
 `classify_decision_trigger` (`scraper/decision_triage.py`) is called by the movie and the TV service:
@@ -292,9 +322,10 @@ All in `personalscraper/scraper/confidence.py`:
 
 Each media kind has two matching functions in `confidence.py`:
 
-- `match_movie` / `match_tvshow` return only the best `MatchResult` (or `None`), for the paths that do not need the list.
+- `match_movie` / `match_tvshow` return only the best `MatchResult` (or `None`), for the paths that do not need the list;
+  its confidence is under 0.8 when another candidate stands level with it (`alone_or_unsure`).
 - `match_movie_detailed` / `match_tvshow_detailed` return `(MatchResult | None, list[DecisionCandidate])`: the best match
-  and a snapshot of at most five scored candidates, sorted by descending score. The batch enqueue stores it
+  and a snapshot of the five best scored candidates, or of all those that bear the title, sorted by descending score. The batch enqueue stores it
   (`candidates_json`), and the interface's live search of a decision uses the same scoring (rapidfuzz WRatio plus year
   validation).
 

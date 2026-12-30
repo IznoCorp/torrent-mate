@@ -206,8 +206,8 @@ Once a day, and each hour while some are left, the supervisor also reads the fil
 
 `readMediaFiles` serves what was read (`copies.tracks_of`): each video's resolution, codec, audio tracks and subtitles,
 those beside it included; `tracks` is null while no pass has read the file, or once it was replaced.
-`unplacedSubtitles` are the subtitle files of a show that no episode is known to go with. The sheet says it all, and
-how many folders could not be read.
+`unplacedSubtitles` are the subtitle files of a show that no episode is known to go with, `unplacedVideos` its videos
+that are no known episode's. The sheet says it all, how many videos are empty, and how many folders could not be read.
 
 ### Hard-delete exceptions
 
