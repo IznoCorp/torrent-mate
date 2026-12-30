@@ -12,9 +12,9 @@ from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 from typing import Literal
+from unittest.mock import MagicMock
 
 import pytest
-from structlog.testing import capture_logs
 
 from personalscraper.app.library.arrivals import arrivals_of
 from personalscraper.app.library.folder_identity import IdentityTarget
@@ -227,16 +227,35 @@ def _dated(medium: _Unrecorded) -> dict[str, tuple[int, int]]:
     return {Path(folder).name: (at, max(at, int(arrived(kind, folder, ids)))) for folder, at, kind, ids in rows}
 
 
+@pytest.fixture
+def warned(monkeypatch: pytest.MonkeyPatch) -> Callable[[], list[str]]:
+    """What the telling of the index warns of.
+
+    ITS OWN LOGGERS ARE REPLACED: ``capture_logs`` hears nothing of one another test has already used.
+
+    Args:
+        monkeypatch: The test's monkeypatch.
+
+    Returns:
+        The events warned of since the test began, read when called.
+    """
+    heard = MagicMock()
+    for module in ("app.tunnels.corrected_index", "indexer.reidentify", "indexer.scanner._modes.enrich"):
+        monkeypatch.setattr(f"personalscraper.{module}.log", heard)
+    return lambda: [call.args[0] for call in (*heard.warning.call_args_list, *heard.error.call_args_list)]
+
+
 @pytest.mark.parametrize("kind", ["movie", "tvshow"])
 @pytest.mark.parametrize("chosen", ["Autumn Quarry", "Winter Harbour", "Cr\u00f3nica del Puerto"])
 @pytest.mark.parametrize("form", ["NFC", "NFD"])
 def test_a_medium_corrected_then_corrected_back_keeps_the_date_it_entered(
-    filed: _Filed, kind: str, chosen: str, form: Literal["NFC", "NFD"]
+    filed: _Filed, warned: Callable[[], list[str]], kind: str, chosen: str, form: Literal["NFC", "NFD"]
 ) -> None:
     """It jumped to the top of « Ajout récent » though its video never moved, and the index failed on the way back.
 
     Args:
         filed: What files a medium.
+        warned: What the telling of the index warns of.
         kind: ``movie`` or ``tvshow``.
         chosen: The title of the medium chosen: the former's own, another, or one with an accent.
         form: How the index spells an accent: as the scrape wrote it, or as the disk of a Mac lists it.
@@ -259,37 +278,39 @@ def test_a_medium_corrected_then_corrected_back_keeps_the_date_it_entered(
     )
     now = f"{chosen} ({year})"
 
-    with capture_logs() as logs:
-        medium.correct()
-        assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
-        assert _listed(medium) == {now: str(_CHOSEN)}
-        assert _dated(medium) == {now: (_ENTERED, _REPLACED)}
-        with closing(sqlite3.connect(medium.index_path)) as conn, conn:
-            for row, path in conn.execute("SELECT id, rel_path FROM path").fetchall():
-                conn.execute("UPDATE path SET rel_path = ? WHERE id = ?", (unicodedata.normalize(form, path), row))
+    medium.correct()
+    assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+    assert _listed(medium) == {now: str(_CHOSEN)}
+    assert _dated(medium) == {now: (_ENTERED, _REPLACED)}
+    with closing(sqlite3.connect(medium.index_path)) as conn, conn:
+        for row, path in conn.execute("SELECT id, rel_path FROM path").fetchall():
+            conn.execute("UPDATE path SET rel_path = ? WHERE id = ?", (unicodedata.normalize(form, path), row))
 
-        medium.correct(_FORMER, target=IdentityTarget(folder=str(medium.now)))
-        assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+    medium.correct(_FORMER, target=IdentityTarget(folder=str(medium.now)))
+    assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
 
     assert _listed(medium) == {"Autumn Quarry (2018)": str(_FORMER)}
     assert _dated(medium) == {"Autumn Quarry (2018)": (_ENTERED, _REPLACED)}
-    assert [one["event"] for one in logs if one["log_level"] in ("warning", "error")] == []
+    assert warned() == []
 
 
-def test_a_folder_the_index_cannot_read_is_still_said(filed: _Filed, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_folder_the_index_cannot_read_is_still_said(
+    filed: _Filed, warned: Callable[[], list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A true failure of the index keeps its line in the log, and the correction is told again.
 
     Args:
         filed: What files a medium.
+        warned: What the telling of the index warns of.
         monkeypatch: The test's monkeypatch.
     """
     medium = filed("movie")
     medium.correct()
-    with monkeypatch.context() as patched, capture_logs() as logs:
+    with monkeypatch.context() as patched:
         patched.setattr("personalscraper.indexer.reidentify.scan_and_stage_dir", _refuses)
         medium.run()
 
-    assert "tunnel.correction_index_stage_failed" in [one["event"] for one in logs]
+    assert warned() == ["tunnel.correction_index_stage_failed"]
     monkeypatch.setattr(corrected_index, "is_mounted", lambda _path: True)
     assert corrected_index.tell_owed(medium.config, event_bus=EventBus()) == 1
     assert _listed(medium) == {"Winter Harbour (2021)": str(_CHOSEN)}
