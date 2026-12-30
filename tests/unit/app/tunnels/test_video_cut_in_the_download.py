@@ -7,12 +7,14 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+import qbittorrentapi
 
 from personalscraper.api._contracts import ApiError
+from personalscraper.api.torrent import TorrentAuthError, TorrentClientError, TorrentUnreachableError
 from personalscraper.api.torrent.qbittorrent import QBitClient
 from personalscraper.app.tunnels.blocks import step_reason_kept
 from personalscraper.app.tunnels.lifts import LiftWatch
-from personalscraper.app.tunnels.model import Rung, TunnelState
+from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, TunnelState
 from personalscraper.app.tunnels.probes import EngineLiftProbes
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.app.tunnels.steps import TunnelRunOutcome
@@ -26,6 +28,7 @@ from tests.unit.app.tunnels.test_cut_arrivals import _FILM, _World, world
 __all__ = ["config", "disk", "world"]
 
 _WHOLE = 4096
+_SILENT = TorrentUnreachableError(provider="qbittorrent", http_status=0, message="connection refused")
 
 
 class _Listing(MagicMock):
@@ -106,7 +109,9 @@ def test_a_video_cut_on_the_disk_may_be_given_up(world: Callable[[str], _World])
     assert watch.tick(EngineLiftProbes(one.config, torrent_client=one.client, registry=None), 5000) == []
 
 
-@pytest.mark.parametrize("told", ["not-complete", "checking", "nothing-listed", "not-on-the-disk", "refused"])
+@pytest.mark.parametrize(
+    "told", ["not-complete", "checking", "nothing-listed", "not-on-the-disk", "refused", "silent", "silent-after"]
+)
 def test_a_client_that_checks_the_files_again_lifts_nothing(world: Callable[[str], _World], told: str) -> None:
     """Nothing says the sizes differ, and nothing says the file is whole: the hold waits for that proof.
 
@@ -131,8 +136,11 @@ def test_a_client_that_checks_the_files_again_lifts_nothing(world: Callable[[str
         one.client.sizes.return_value = []
     elif told == "not-on-the-disk":
         one.client.sizes.return_value = [listed, (f"{_FILM}/another.mkv", 7)]
+    elif told == "silent":
+        one.client.get_completed.side_effect = _SILENT
     else:
-        one.client.sizes.side_effect = ApiError(provider="qbittorrent", http_status=404, message="gone")
+        gone = ApiError(provider="qbittorrent", http_status=404, message="gone")
+        one.client.sizes.side_effect = gone if told == "refused" else _SILENT
 
     assert watch.tick(probes, 5000) == []
     assert one.journey().state is TunnelState.BLOCKED
@@ -171,6 +179,25 @@ def test_a_client_that_does_not_give_the_sizes_concludes_nothing(world: Callable
     assert one.run() is TunnelRunOutcome.DONE
 
 
+@pytest.mark.parametrize(
+    "raised",
+    [_SILENT, TorrentAuthError(provider="qbittorrent", http_status=401, message="bad login")],
+    ids=["silent", "sign-in-refused"],
+)
+def test_a_client_silent_when_asked_the_sizes_is_waited_for(
+    world: Callable[[str], _World], raised: TorrentClientError
+) -> None:
+    """A wait on the client, which resumes by itself: never a stop for a hand, and nothing is copied."""
+    one = world("film-folder")
+    _listing(one, refused=raised)
+
+    assert one.run() is TunnelRunOutcome.BLOCKED
+
+    stopped = one.journey()
+    assert (stopped.block_reason, stopped.resumes) == (BlockReason.CLIENT_UNREACHABLE, Resumes.AUTO)
+    assert list((one.config.paths.staging_dir / "097-TEMP").iterdir()) == []
+
+
 def test_a_file_left_out_of_the_download_is_not_listed_as_whole() -> None:
     """One deselected, or still coming, is on the disk with any size."""
     client = QBitClient.__new__(QBitClient)
@@ -183,6 +210,29 @@ def test_a_file_left_out_of_the_download_is_not_listed_as_whole() -> None:
     ]
 
     assert client.whole_files("a" * 40) == [("F/film.mkv", 10)]
+
+
+@pytest.mark.parametrize(
+    ("answered", "raised"),
+    [
+        (qbittorrentapi.APIConnectionError("refused"), TorrentUnreachableError),
+        (qbittorrentapi.LoginFailed("bad login"), TorrentAuthError),
+        (qbittorrentapi.NotFound404Error("gone"), ApiError),
+    ],
+    ids=["silent", "sign-in-refused", "torrent-gone"],
+)
+def test_what_qbittorrent_answers_instead_of_the_files_is_told_apart(
+    answered: Exception, raised: type[ApiError]
+) -> None:
+    """Silent or refusing, it is waited for; a torrent it no longer knows is no silence of its own."""
+    client = QBitClient.__new__(QBitClient)
+    client._client = MagicMock()
+    client._client.torrents_files.side_effect = answered
+
+    with pytest.raises(ApiError) as said:
+        client.whole_files("a" * 40)
+
+    assert type(said.value) is raised
 
 
 @pytest.mark.parametrize("content", ["F/film.mkv", "F", "."], ids=["the-file-itself", "its-folder", "no-folder"])

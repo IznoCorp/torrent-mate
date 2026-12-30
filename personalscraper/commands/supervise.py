@@ -520,9 +520,15 @@ def supervise(ctx: typer.Context) -> None:
 
     # The torrent client serves only the watcher, and with the tunnels on the arrivals (the watch's
     # ticks and the sweep a run asked is) and the lift probes: tunnels off, a disabled watcher never
-    # contacts it.
+    # contacts it. It may come up after this process (a reboot): it is taken up once it answers, and what needs none
+    # goes on meanwhile.
     tunnels_on = config.pipeline.tunnels.enabled
-    app_context = build_app_context(config, settings, build_torrent_client=config.watch.enabled or tunnels_on)
+    app_context = build_app_context(
+        config,
+        settings,
+        build_torrent_client=config.watch.enabled or tunnels_on,
+        torrent_client_awaited=True,
+    )
     # The trackers' breakers on this bus come from real calls: the tracker health hears them (K5).
     attach_tracker_health(app_context.tracker_health, app_context.event_bus)
     services = build_app_services(config, settings, event_bus=app_context.event_bus)

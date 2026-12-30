@@ -15133,6 +15133,38 @@
             ],
             "description": "for `library_full`, the bytes the medium needs. A DEMAND (BK1)"
           },
+          "disk": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "for `content_missing`, the disk waited on, by its name; several in the same state are separated by a comma. Null on any other rung"
+          },
+          "diskState": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "absent",
+              "unreadable",
+              "read_only",
+              null
+            ],
+            "description": "for `content_missing`, what is wrong with `disk`: not mounted, mounted and not readable, or mounted read-only"
+          },
+          "clientRefusal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "login",
+              "banned",
+              null
+            ],
+            "description": "for `client_unreachable`, how the torrent client that answers refuses the engine: its sign-in (`login`), or its address, banned for a while (`banned`); absent or null when it does not answer"
+          },
           "resumes": {
             "type": [
               "string",
@@ -19185,6 +19217,15 @@
             "type": "boolean",
             "description": "whether the rung was stopped on purpose, by the pipeline's stop or by an act that needed its medium: nothing had failed. Absent on any other block"
           },
+          "diskState": {
+            "type": "string",
+            "enum": [
+              "absent",
+              "unreadable",
+              "read_only"
+            ],
+            "description": "for `content_missing`, what was wrong with the disk waited on. Absent on any other block"
+          },
           "search": {
             "$ref": "#/components/schemas/SearchAsked",
             "description": "what the search was answered which a person's « look for another release » asked, on the block of that answer. Absent on any other block, and until it is asked"
@@ -20898,6 +20939,7 @@
           "step.dispatch.merge_landing_kept",
           "step.dispatch.folder_unlisted",
           "step.dispatch.existing_copy_unknown",
+          "step.dispatch.disk_failing",
           "step.dispatch.seed_obligations_unknown",
           "step.dispatch.seed_owed",
           "step.dispatch.seed_rules_unwritten",

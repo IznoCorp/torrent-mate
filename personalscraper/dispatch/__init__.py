@@ -7,14 +7,15 @@ Orphan recovery of interrupted staging is the single-owner
 ``crash_recovery.sweep_orphans``.
 
 :func:`media_ref_from_nfo`, the provider ids a medium's NFO names, and :func:`covered_episodes`, the
-episodes a release's name covers, are read from here outside the package.
+episodes a release's name covers, are read from here outside the package, and so is :func:`folder_size_gb`.
 """
 
+from pathlib import Path
 from typing import Literal, overload
 
 from personalscraper.dispatch._identity import media_ref_from_nfo, read_media_ref, record_folder_medium
 
-__all__ = ["covered_episodes", "media_ref_from_nfo", "read_media_ref", "record_folder_medium"]
+__all__ = ["covered_episodes", "folder_size_gb", "media_ref_from_nfo", "read_media_ref", "record_folder_medium"]
 
 
 @overload
@@ -46,3 +47,17 @@ def covered_episodes(name: str, *, marked_only: bool = False) -> tuple[tuple[int
     from personalscraper.dispatch._item import _covered_episodes  # noqa: PLC0415 — the template pulls the engine in
 
     return _covered_episodes(name, marked_only=marked_only)
+
+
+def folder_size_gb(folder: Path) -> float:
+    """What a folder weighs, as the filing counts it when it looks for room.
+
+    Args:
+        folder: The folder.
+
+    Returns:
+        Its size in GB.
+    """
+    from personalscraper.dispatch._transfer import dir_size_gb  # noqa: PLC0415 — the template pulls the engine in
+
+    return dir_size_gb(folder)

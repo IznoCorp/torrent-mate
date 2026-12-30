@@ -52,6 +52,7 @@ from typing import Final, Protocol
 
 from personalscraper.app.tunnels.blocks import waits_for_its_size
 from personalscraper.app.tunnels.closures import carries_its_medium, held_folder
+from personalscraper.app.tunnels.disk_waits import names_library_disks
 from personalscraper.app.tunnels.model import BlockReason, Resumes, Tunnel, TunnelId
 from personalscraper.logger import get_logger
 
@@ -124,6 +125,17 @@ class LiftProbes(Protocol):
 
         Returns:
             Whether it is.
+        """
+        ...
+
+    def receives(self, disk: str) -> bool:
+        """Say whether a library disk can be read and written.
+
+        Args:
+            disk: The disk's id.
+
+        Returns:
+            Whether it can; ``True`` for a disk no longer configured, which nothing waits for.
         """
         ...
 
@@ -277,9 +289,7 @@ class LiftWatch:
             for subject, held in _by_subject(by_reason.get(reason, []), key).items():
                 if _probed(reason, subject, partial(probes.answering, reason, subject)) is True:
                     lifted += held
-        for volume, held in _by_subject(by_reason.get(BlockReason.CONTENT_MISSING, []), "volume").items():
-            if volume is not None and _probed(BlockReason.CONTENT_MISSING, volume, partial(probes.mounted, volume)):
-                lifted += held
+        lifted += _by_disk(by_reason.get(BlockReason.CONTENT_MISSING, []), probes)
         lifted += _by_ratio(by_reason.get(BlockReason.RATIO_BELOW_THRESHOLD, []), probes)
         lifted += [
             one
@@ -423,6 +433,42 @@ def _probed[T](reason: BlockReason | None, subject: object, probe: Callable[[], 
     except Exception:  # a probe that fails proves nothing lifted
         log.warning("tunnel.lift_probe_failed", reason=reason, subject=subject, exc_info=True)
         return None
+
+
+def _by_disk(tunnels: list[Tunnel], probes: LiftProbes) -> list[Tunnel]:
+    """Probe once each library disk, and each volume, that some journeys wait for.
+
+    Args:
+        tunnels: The tunnels blocked ``content_missing``.
+        probes: The probes.
+
+    Returns:
+        Those whose disk is back.
+    """
+    lifted: list[Tunnel] = []
+    on_library = [tunnel for tunnel in tunnels if names_library_disks(tunnel.block_details)]
+    for disks, held in _by_subject(on_library, "disk").items():
+        names = names_library_disks(held[0].block_details)
+        if _probed(BlockReason.CONTENT_MISSING, disks, partial(_all_receive, probes, names)):
+            lifted += held
+    elsewhere = [tunnel for tunnel in tunnels if not names_library_disks(tunnel.block_details)]
+    for volume, held in _by_subject(elsewhere, "volume").items():
+        if volume is not None and _probed(BlockReason.CONTENT_MISSING, volume, partial(probes.mounted, volume)):
+            lifted += held
+    return lifted
+
+
+def _all_receive(probes: LiftProbes, disks: list[str]) -> bool:
+    """Say whether every one of some library disks can receive a filing.
+
+    Args:
+        probes: The probes.
+        disks: The disks' ids.
+
+    Returns:
+        Whether all can.
+    """
+    return all(probes.receives(disk) for disk in disks)
 
 
 def _by_subject(tunnels: list[Tunnel], key: str | None) -> dict[str | None, list[Tunnel]]:

@@ -9,8 +9,10 @@ Key design decisions:
     - ``DiskStatus`` is a pure runtime state dataclass.
 """
 
+import os
 import shutil
 from dataclasses import dataclass
+from enum import StrEnum
 
 from personalscraper.conf.environment import is_sandboxed
 from personalscraper.conf.models.config import Config
@@ -37,6 +39,38 @@ class DiskStatus:
     config: DiskConfig
     free_space_gb: float
     is_mounted: bool
+
+
+class DiskFault(StrEnum):
+    """What keeps a disk from receiving a filing, beside its room."""
+
+    ABSENT = "absent"
+    UNREADABLE = "unreadable"
+    READ_ONLY = "read_only"
+
+
+def disk_fault(config: DiskConfig) -> DiskFault | None:
+    """Say what keeps a disk from being read or written now, as the dispatch would find it.
+
+    Args:
+        config: The disk.
+
+    Returns:
+        ``ABSENT`` when it is not mounted, ``UNREADABLE`` when its root cannot be listed or measured (or, in a
+        sandbox, is not marked as its own), ``READ_ONLY`` when its volume takes no write; ``None`` when it can
+        receive.
+    """
+    if not _volume_is_mounted(config.path):
+        return DiskFault.ABSENT
+    if not get_disk_status(config).is_mounted:
+        return DiskFault.UNREADABLE
+    try:
+        os.listdir(config.path)
+        flags = os.statvfs(config.path).f_flag
+    except OSError as exc:
+        log.warning("disk_unreadable", disk=config.id, error=str(exc))
+        return DiskFault.UNREADABLE
+    return DiskFault.READ_ONLY if flags & os.ST_RDONLY else None
 
 
 def get_disk_configs(config: Config) -> list[DiskConfig]:

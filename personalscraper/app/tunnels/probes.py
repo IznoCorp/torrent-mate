@@ -12,6 +12,7 @@ supervisor's own torrent client and provider registry, the mount table and the d
   from a silence (a block is lifted by neither);
 - Plex answers when a fresh client lists its sections — a client kept would answer from its cache;
 - a volume is mounted per ``is_mounted`` (``core/sqlite/_fs_probe.py``);
+- a library disk receives when it is mounted, can be listed and is not read-only (``disk_fault``);
 - the room is the ingest directory's free bytes and each library disk's free GB, an unmounted disk
   at ``0``, with the disks each category may be filed on and the floors the config holds now (a
   block's lift is judged on these, not on the need the block recorded).
@@ -175,6 +176,19 @@ class EngineLiftProbes:
             Whether it is.
         """
         return self._mounted(volume)
+
+    def receives(self, disk: str) -> bool:
+        """Say whether a library disk is there, can be listed and takes writes.
+
+        Args:
+            disk: The disk's id.
+
+        Returns:
+            Whether it can receive a filing; ``True`` for a disk no longer configured.
+        """
+        from personalscraper.dispatch.disk_scanner import disk_fault  # noqa: PLC0415
+
+        return all(disk_fault(config) is None for config in self._config.disks if config.id == disk)
 
     def space(self) -> SpaceReading:
         """Read the ingest directory's free bytes, every library disk's free GB and the floors in force.

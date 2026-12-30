@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+import requests
 
 from personalscraper.api.metadata.registry._errors import UnknownProviderError
 from personalscraper.api.torrent._errors import TorrentUnreachableError
@@ -99,6 +100,9 @@ def test_a_provider_answers_when_one_search_returns(config: Config) -> None:
 @pytest.mark.parametrize(
     "error",
     [
+        ApiError(provider="tmdb", http_status=503, message="unavailable"),
+        ApiError(provider="tmdb", http_status=429, message="too many"),
+        requests.exceptions.JSONDecodeError("Expecting value", "<html>", 0),
         ApiError(provider="tmdb", http_status=0, message="timed out"),
         CircuitOpenError("tmdb", 30.0),
         OSError("connection refused"),

@@ -65,6 +65,7 @@ class _Probes:
         self.calls: list[tuple[str, object]] = []
         self.answering_: set[tuple[BlockReason, str | None]] = set()
         self.mounted_: set[str] = set()
+        self.receiving_: set[str] = set()
         self.reading = SpaceReading(staging_free_bytes=0, disk_free_gb={}, category_disks={})
         self.ratios_: dict[str, float] = {}
         self.ratio_floors_: dict[str | None, float] = {}
@@ -109,6 +110,18 @@ class _Probes:
         """
         self._call("mounted", volume)
         return volume in self.mounted_
+
+    def receives(self, disk: str) -> bool:
+        """Say whether a library disk can receive a filing.
+
+        Args:
+            disk: Its id.
+
+        Returns:
+            Whether it can.
+        """
+        self._call("receives", disk)
+        return disk in self.receiving_
 
     def space(self) -> SpaceReading:
         """Read the room in the staging and on the disks.
@@ -1035,3 +1048,19 @@ def test_the_tick_sweeps_the_decisions_whose_folder_is_gone(store: AppStore) -> 
         raise RuntimeError("the queue is locked")
 
     LiftWatch(store.tunnels, resume=lambda tunnel: service.lift(_ADMIN, tunnel), sweep=failing).tick(_Probes(), _NOW)
+
+
+def test_a_filing_resumes_once_every_library_disk_it_names_receives(store: AppStore, watch: LiftWatch) -> None:
+    """Two disks named, one back: the journey waits; both back, it resumes. Each disk is probed once a cycle."""
+    details: BlockDetails = {"disk": "disk_a, disk_b", "disk_state": "absent"}
+    _blocked(store, "movie-1", BlockReason.CONTENT_MISSING, details, rung=Rung.DISPATCH)
+    _blocked(store, "movie-2", BlockReason.CONTENT_MISSING, details, rung=Rung.DISPATCH)
+    probes = _Probes()
+    probes.receiving_ = {"disk_a"}
+
+    assert watch.tick(probes, _NOW) == []
+
+    probes.calls.clear()
+    probes.receiving_ = {"disk_a", "disk_b"}
+    assert sorted(watch.tick(probes, _NOW)) == ["movie-1", "movie-2"]
+    assert probes.count("receives") == 2

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
+from functools import cached_property
 from pathlib import Path
 from typing import ClassVar, NoReturn
 
@@ -82,7 +83,7 @@ class TransmissionClient(
     REQUIRED_CREDS: ClassVar[list[str]] = ["TRANSMISSION_USERNAME", "TRANSMISSION_PASSWORD"]
     provider_name = "transmission"
 
-    def __init__(self, host: str, port: int, username: str, password: str) -> None:
+    def __init__(self, host: str, port: int, username: str, password: str, *, connect: bool = True) -> None:
         """Initialize the Transmission RPC client.
 
         Args:
@@ -90,14 +91,21 @@ class TransmissionClient(
             port: Transmission RPC port.
             username: HTTP Basic Auth username.
             password: HTTP Basic Auth password.
+            connect: Reach Transmission now, as the library does when it is built; ``False`` leaves it to the
+                first call, which raises what the listings raise while Transmission does not answer.
         """
         self._host = host
         self._port = port
-        self._client = transmission_rpc.Client(
-            host=host,
-            port=port,
-            username=username,
-            password=password,
+        self._username = username
+        self._password = password
+        if connect:
+            _ = self._client
+
+    @cached_property
+    def _client(self) -> transmission_rpc.Client:
+        """The library's client, which reaches Transmission as it is built; kept once it did."""
+        return transmission_rpc.Client(
+            host=self._host, port=self._port, username=self._username, password=self._password
         )
 
     # -- Protocol: queries ---------------------------------------------------
@@ -475,13 +483,16 @@ class TransmissionClient(
 # -- Factory entry point -----------------------------------------------------
 
 
-def build_client(name: str, entry: TorrentClientEntry, env: Mapping[str, str]) -> TransmissionClient:
+def build_client(
+    name: str, entry: TorrentClientEntry, env: Mapping[str, str], *, connect: bool = True
+) -> TransmissionClient:
     """Construct a TransmissionClient with pre-check.
 
     Args:
         name: Provider name (must be ``"transmission"``).
         entry: Client configuration from torrent.json5.
         env: Credential source.
+        connect: Run the pre-check and reach Transmission now; ``False`` contacts nothing.
 
     Returns:
         A TransmissionClient instance.
@@ -498,6 +509,9 @@ def build_client(name: str, entry: TorrentClientEntry, env: Mapping[str, str]) -
             http_status=0,
             message="Missing TRANSMISSION_USERNAME or TRANSMISSION_PASSWORD",
         )
+
+    if not connect:
+        return TransmissionClient(entry.host, entry.port, username, password, connect=False)
 
     base_url = f"http://{entry.host}:{entry.port}"
     transport = HttpTransport(

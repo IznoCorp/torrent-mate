@@ -1208,7 +1208,12 @@ class TestOpenEngine:
 
         @contextmanager
         def boundary(
-            _config: object, _settings: object, *, build_torrent_client: bool = False, trial: bool = False
+            _config: object,
+            _settings: object,
+            *,
+            build_torrent_client: bool = False,
+            torrent_client_awaited: bool = False,
+            trial: bool = False,
         ) -> Iterator[_Context]:
             """Open the fake boundary.
 
@@ -1216,11 +1221,13 @@ class TestOpenEngine:
                 _config: Unused.
                 _settings: Unused.
                 build_torrent_client: Whether a client was asked.
+                torrent_client_awaited: Whether the pass goes on while that client does not answer: always.
                 trial: Unused.
 
             Yields:
                 The context.
             """
+            assert torrent_client_awaited
             clients.append(build_torrent_client)
             yield context
 
