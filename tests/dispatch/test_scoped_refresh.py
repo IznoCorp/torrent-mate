@@ -1075,7 +1075,7 @@ def test_a_file_a_filing_replaced_leaves_the_index_with_it(library, monkeypatch)
     conn = sqlite3.connect(db_path)
     assert conn.execute("SELECT reason FROM deleted_item").fetchall() == [("dispatch_replaced",)]
     conn.close()
-    assert _filed(cfg, label, show, monkeypatch) == [0], "a filing is told to the pages, and nothing more left the index"
+    assert _filed(cfg, label, show, monkeypatch) == [0], "a filing is told to the pages, though no file left"
 
 
 def test_a_disk_that_dropped_retires_nothing_after_a_filing(library, monkeypatch) -> None:
