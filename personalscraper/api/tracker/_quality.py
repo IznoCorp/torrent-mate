@@ -41,11 +41,12 @@ _TITLE_PATTERNS: dict[str, re.Pattern[str]] = {
     # ``DDP2.0``), a point or a space between their figures (``DDP5 1``). ``DDPA`` is a DDP with Atmos, ``DTS:X`` a
     # DTS-HD with objects (never the ``DTS`` of ``DTS.x264``), ``MLP FBA`` MediaInfo's name for TrueHD, and the D of
     # ``EAC3D`` a German group's « dubbed ». Atmos is no codec: ``Atmos.TrueHD.7.1`` read as « Atmos » scored nothing
-    # (:data:`_FALLBACKS`).
+    # (:data:`_FALLBACKS`). « True HD » before a number of lines is the picture's.
     "audio": re.compile(
-        r"\b(true-?hd|mlp[. ]fba|dts[-. ]?hd|dts[-:. ]?x(?![a-z0-9]|[-. ]?26[45])|dts|e-?ac-?3"
-        r"|ddpa|ddp?\+?(?:[. ]?[57]\.1)?|aac|ac3|ac-?4|flac|alac|l?pcm|vorbis|mp[23])"
-        r"(?=[. ]?\d[. ]\d|ma\b|(?<=3)d\b|[^a-z0-9]|$)",
+        r"\b(true-?hd|true[. ]hd(?![-. ]?\d{3,4}[pi])|mlp[. ]fba|dts[-. ]?hd"
+        r"|dts[-:. ]?x(?=\d[. ]\d|[^a-z0-9]|$)(?![-. ]?26[45])|dts|(?:e-?)?ac-?3"
+        r"|ddpa|ddp?\+?(?:[. ]?[57]\.1)?|aac|flac|mp3)"
+        r"(?=[. ]?\d[. ]\d|(?<=ddp)[57]1\b|ma\b|(?<=3)d\b|[^a-z0-9]|$)",
         re.IGNORECASE,
     ),
     "format": re.compile(r"\.(mkv|mp4|avi|m4v|wmv|mov)$", re.IGNORECASE),
@@ -65,15 +66,24 @@ _OPUS = re.compile(
     re.IGNORECASE,
 )
 
+#: The rare codecs, read when no usual one is: ``PCM.TrueHD`` is scored by its TrueHD.
+_RARE_SOUND = re.compile(r"\b(l?pcm|alac|vorbis|mp2)(?=[. ]?\d[. ]\d|[^a-z0-9]|$)", re.IGNORECASE)
+
+#: AC-4, which no ranking places near another codec: read last, or it would take the points of the one beside it.
+_AC4 = re.compile(r"\b(ac-?4)(?=[. ]?\d[. ]\d|[^a-z0-9]|$)", re.IGNORECASE)
+
 #: What is read, by field and in this order, when the field's own pattern finds nothing.
-_FALLBACKS: dict[str, tuple[re.Pattern[str], ...]] = {"resolution": (_ULTRA_HD,), "audio": (_OPUS, _ATMOS)}
+_FALLBACKS: dict[str, tuple[re.Pattern[str], ...]] = {
+    "resolution": (_ULTRA_HD,),
+    "audio": (_RARE_SOUND, _OPUS, _ATMOS, _AC4),
+}
 
 #: Where a release's name stops being the medium's title: a year, a season or a resolution.
 _FIRST_MARKER = re.compile(r"(?<=[\W_])(?:19\d\d|20\d\d|S\d{1,2}(?:E\d{1,3})*|\d{3,4}p)(?=[\W_]|$)", re.IGNORECASE)
 
 #: The channels a name states: a layout (``5.1``, ``DDP5.1``, ``AAC 2 0``) or a count (``6CH``). Only the layouts
-#: that exist: ``DV.8.1`` is a profile of Dolby Vision, ``v2.0`` a version.
-_LAYOUT = re.compile(r"(?<![\dv])(1[. ]0|[2-5][. ][01]|[67][. ]1)(?!\d)", re.IGNORECASE)
+#: that exist: ``DV.8.1`` is a profile of Dolby Vision, ``v2.0`` a version. The point is left out after a DDP alone.
+_LAYOUT = re.compile(r"(?<![\dv])(1[. ]0|[2-5][. ][01]|[67][. ]1|(?<=ddp)[57]1)(?!\d)", re.IGNORECASE)
 _CHANNEL_COUNT = re.compile(r"(?<!\d)([1-9])ch\b", re.IGNORECASE)
 _CHANNEL_WORDS = {"stereo": 2, "mono": 1}
 _CHANNEL_WORD = re.compile(r"\b(stereo|mono)\b", re.IGNORECASE)

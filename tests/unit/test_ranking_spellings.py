@@ -108,6 +108,16 @@ def test_dts_hd_written_with_a_dot_is_not_a_plain_dts() -> None:
         ("1080p.BluRay.MLP.FBA.7.1.x265", "1080p.BluRay.TrueHD.7.1.x265"),
         ("1080p.BluRay.DTS-X.7.1.x265", "1080p.BluRay.DTS-HD.7.1.x265"),
         ("1080p.BluRay.DTS.X.x265", "1080p.BluRay.DTS-HD.x265"),
+        ("1080p.BluRay.DTS-X7.1.x265", "1080p.BluRay.DTS-HD.7.1.x265"),
+        ("1080p.BluRay.DTS:X7.1.x265", "1080p.BluRay.DTS-HD.7.1.x265"),
+        ("1080p.BluRay.DTSX7.1.x265", "1080p.BluRay.DTS-HD.7.1.x265"),
+        ("1080p BluRay True HD 7 1 x265", "1080p.BluRay.TrueHD.7.1.x265"),
+        ("1080p.BluRay.AC-3.5.1.x265", "1080p.BluRay.AC3.5.1.x265"),
+        ("1080p.WEB-DL.DDP51.x264", "1080p.WEB-DL.DDP5.1.x264"),
+        # Of two sounds, the usual one counts: a rare one never hides it.
+        ("1080p.WEB-DL.AC4.DDP5.1.x264", "1080p.WEB-DL.DDP5.1.x264"),
+        ("1080p.WEB-DL.AC4.Atmos.x264", "1080p.WEB-DL.Atmos.x264"),
+        ("1080p.BluRay.PCM.TrueHD.7.1.x265", "1080p.BluRay.TrueHD.7.1.x265"),
         ("1080p WEB-DL DDP5 1 H 264", "1080p.WEB-DL.DDP5.1.x264"),
         ("1080p.WEB-DL.DDPA5.1.x264", "1080p.WEB-DL.DDP5.1.x264"),
         ("GERMAN.EAC3D.DL.1080p.WEB.x264", "GERMAN.DL.1080p.WEB.EAC3.x264"),
@@ -138,6 +148,9 @@ def test_a_codec_nothing_places_is_read_and_gets_no_point() -> None:
         ("Invented.Film.2020.1080p.BluRay.x265-OPUS", None),
         ("Invented.Film.2020.1080p.BluRay.DTS.x264-GRP", "DTS"),
         ("Invented.Film.2020.1080p.BluRay.DTS.X264-GRP", "DTS"),
+        ("Invented.Film.2020.1080p.BluRay.DTS.X.264-GRP", "DTS"),
+        ("Invented.Film.2020.1080p.BluRay.DTS.x265.5.1-GRP", "DTS"),
+        ("Invented.Film.2020.True.HD.1080p.AC3.x264-GRP", "AC3"),
     ],
 )
 def test_a_word_of_a_title_or_a_group_is_no_codec(name: str, audio: str | None) -> None:

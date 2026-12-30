@@ -287,6 +287,8 @@ def test_the_lightest_wins_when_its_sound_is_an_opus() -> None:
     [
         ("Film.2021.MULTi.1080p.WEB.DDP5.1.x265-G", 6),
         ("Film 2021 MULTi 1080p WEB EAC3 5 1 x265-G", 6),
+        ("Film.2021.MULTi.1080p.WEB.DDP51.x265-G", 6),
+        ("Film.2021.MULTi.1080p.WEB.DDP.x265.51-G", None),
         ("Film.2021.1080p.BluRay.TrueHD.7.1.Atmos.x265-G", 8),
         ("Film.2021.1080p.WEB.AAC2.0.H.264-G", 2),
         ("Film.2021.1080p.WEB.AAC.2.1.x264-G", 3),
