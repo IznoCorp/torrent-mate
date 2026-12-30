@@ -17,7 +17,7 @@ import dataclasses
 import os
 import signal
 import time
-from contextlib import suppress
+from contextlib import closing, suppress
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
@@ -649,6 +649,19 @@ def supervise(ctx: typer.Context) -> None:
                 app_context.torrent_client,
                 cadence_s=config.watch.poll_interval_s,
             )
+        )
+    if app_context.torrent_client is not None:
+        # What the queue says of the downloads under way: their progress, a pause, a standstill, a removal.
+        from personalscraper.acquire.download_readings import DownloadReader  # noqa: PLC0415 — with the engine only
+        from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — idem
+        from personalscraper.app.tunnels.facts import SharedTorrentClient  # noqa: PLC0415 — idem
+
+        supervisor.attach_download_reader(
+            DownloadReader(
+                lambda: closing(build_acquire_store(config.acquire)),
+                SharedTorrentClient(config.torrent).listed,
+                app_context.event_bus,
+            ).tick
         )
     if acquire is not None:
         # While today's searches are spent the cross-seed lane starts nothing (K6 DESIGN § 2.5).

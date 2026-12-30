@@ -1099,6 +1099,7 @@ def _build_tunnel_services(
         AcquireTrackers,
         ProvenanceGrabDates,
         SharedTorrentClient,
+        WatchedDownloads,
         queued_follow_passes,
         searches_under_way,
     )
@@ -1184,7 +1185,9 @@ def _build_tunnel_services(
                     never_filed=_never_filed(config),
                 ),
             ),
-            client if client is not None else _NoDownloads(),
+            WatchedDownloads(client, lambda: build_acquire_store(config.acquire))
+            if client is not None
+            else _NoDownloads(),
             StagingTree(config),
             owner=CardRequester(owner_id, name_of(owner_id)[0], RequesterVia.QBITTORRENT),
             staging_root=config.paths.staging_dir,
@@ -1211,6 +1214,7 @@ def _build_tunnel_services(
             held_key=held_key,
             sheet_medium=sheet_medium,
             remarks=lambda tunnel_id: remarks_of(config.paths.data_dir, tunnel_id),
+            name_of=name_of,
         )
 
     decisions = DecisionService(
@@ -1579,19 +1583,19 @@ def _build_acquisition_services(
 
     schedules = LiveSchedules(resolve_config_path(), config.schedules).read
 
-    def reads_follow(reader: Actor, row: FollowedSeries) -> bool:
-        """Whether an account reads a follow: its own, or every one with ``acquisition.see.others``.
+    def asks_follow(reader: Actor, row: FollowedSeries) -> bool:
+        """Whether an account is one of a follow's own requesters, whatever else its role reads.
 
         Args:
             reader: The account.
             row: The follow's row.
 
         Returns:
-            :meth:`Follow.readable_by`'s answer; ``False`` for a row gone meanwhile.
+            Whether :meth:`Follow.ask_of` finds its ask; ``False`` for a row gone meanwhile.
         """
         with closing(open_store()) as store:
             follow = None if row.id is None else FollowRepository(store).get_by_id(FollowId(row.id))
-        return follow is not None and follow.readable_by(reader, owner())
+        return follow is not None and follow.ask_of(reader.account_id, owner=owner()) is not None
 
     held_films = IndexedFilms(LibraryIndex(index_db), open_store=open_store)
     # ONE TITLE PER MEDIUM (row 811): the library's titles, read by every composing read of the acquisition.
@@ -1699,7 +1703,7 @@ def _build_acquisition_services(
             follows=_PerCallFollowLookup(open_store),
             owned_copy=owned_copies.owned_copy,
             titles=titles,
-            reads=reads_follow,
+            asks=asks_follow,
             poster_of=poster_of,
         ),
         suggestions=Suggestions(

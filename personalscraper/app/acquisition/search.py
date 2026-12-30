@@ -259,7 +259,7 @@ class ProviderSearch:
         follows: _FollowLookup | None = None,
         owned_copy: Callable[[MediaRef], OwnedCopy | None] | None = None,
         titles: OneTitle | None = None,
-        reads: Callable[[Actor, FollowedSeries], bool] | None = None,
+        asks: Callable[[Actor, FollowedSeries], bool] | None = None,
         poster_of: PosterChoice | None = None,
     ) -> None:
         """Hold the seams; no provider is asked and no database opened yet.
@@ -277,12 +277,12 @@ class ProviderSearch:
                 composer owns its lifecycle.
             owned_copy: Reads the held copy of an owned film (``ownedCopy``, row 1012); ``None`` reads none.
             titles: The titles the library says (row 811): a result the library holds is said with its title.
-            reads: Whether a reader may read a follow, and so be told of it; ``None`` tells every one.
+            asks: Whether a reader is one of a follow's own requesters; ``None`` tells every follow.
             poster_of: Chooses the poster of a medium resolved by its id as the scrape files it; ``None`` takes the
                 first one its provider names.
         """
         self._poster_of: PosterChoice = poster_of or (lambda _client, details, _kind: first_poster_url(details))
-        self._reads = reads
+        self._asks = asks
         self._titles = titles
         self._clients = clients
         self._indexer_db = indexer_db
@@ -586,7 +586,7 @@ class ProviderSearch:
         film's held copy, as the replacement dialog reads it (row 1012), read once per owned film.
 
         Args:
-            actor: The reader: a follow it does not read is not told to it.
+            actor: The reader: a follow that is not its own is not flagged.
             media: The media to flag.
             lot: Every candidate of the search the media are a page of, for a show no id tells
                 (:func:`_owned_by_name`); ``None`` for a lookup, which asks by id.
@@ -605,9 +605,9 @@ class ProviderSearch:
                     flagged = _owned_by_name(checker, flagged, lot)
             finally:
                 checker.close()
-        follows, reads = self._follows, self._reads
+        follows, asks = self._follows, self._asks
         if follows is not None:
-            flagged = _flag_followed(follows, flagged, lambda row: reads is None or reads(actor, row))
+            flagged = _flag_followed(follows, flagged, lambda row: asks is None or asks(actor, row))
         reader = self._owned_copy
         if reader is not None:
             flagged = [
@@ -855,19 +855,19 @@ def _owned_by_name(
 
 
 def _flag_followed(
-    follows: _FollowLookup, media: list[SearchedMedium], reads: Callable[[FollowedSeries], bool]
+    follows: _FollowLookup, media: list[SearchedMedium], asks: Callable[[FollowedSeries], bool]
 ) -> list[SearchedMedium]:
     """Flag which media a standing follow holds, in ONE lookup for the whole page.
 
     The lookup is P1's, within each medium's kind (TMDB numbers films and shows apart). A row
     stands when its scope is ``follow`` (a one-off request is not a follow) and it is not
-    removed; a paused follow stands. A follow the reader does not read is not told to it: flagged,
-    it named another account's ask, and closed the add to an account that could then never join it.
+    removed; a paused follow stands. A follow that is not the reader's own is not flagged: it
+    named another account's ask, and closed the add to an account that could then never join it.
 
     Args:
         follows: The follow lookup.
         media: The media of the page.
-        reads: Whether the reader reads a follow; asked of the rows that stand only.
+        asks: Whether a follow is the reader's own; asked of the rows that stand only.
 
     Returns:
         The same media, in the same order, with ``followed`` set.
@@ -875,7 +875,7 @@ def _flag_followed(
     kinds: list[FollowKind] = ["movie" if medium.kind == "movie" else "show" for medium in media]
     answers = follows.find_all_by_refs([(_ref_of(medium), kind) for medium, kind in zip(media, kinds, strict=True)])
     return [
-        replace(medium, followed=any(row.scope == "follow" and row.removed_at is None and reads(row) for row in rows))
+        replace(medium, followed=any(row.scope == "follow" and row.removed_at is None and asks(row) for row in rows))
         for medium, rows in zip(media, answers, strict=True)
     ]
 

@@ -31,8 +31,8 @@ HASH = "a" * 40
 TODAY = date(2026, 6, 1)
 #: What a torrent added by hand brings, by the request it answers: its journey's key, and its files' episodes.
 BY_HAND: dict[WantedKind, tuple[str, tuple[tuple[int, int], ...]]] = {
-    "season": ("tvdb:81189", ((2, 1), (2, 2))),
-    "episode": ("tvdb:81189", ((2, 1),)),
+    "season": ("tvdb:81189", ((2, 1), (2, 2), (2, 3))),
+    "episode": ("tvdb:81189", ((2, 1), (2, 2))),
     "movie": ("tmdb:10001", ()),
 }
 KINDS: list[WantedKind] = ["season", "episode", "movie"]
@@ -88,7 +88,7 @@ class World:
         followed = self.acquire.follow.add(row)
         if not film:
             self.acquire.aired.replace_for_followed(
-                followed, [(2, 1, None, "2026-01-01"), (2, 2, None, "2026-01-08")], now=1
+                followed, [(2, number, None, f"2026-01-0{number}") for number in (1, 2, 3)], now=1
             )
         return followed
 
@@ -130,7 +130,7 @@ class World:
         Returns:
             Every request that stands after it: its kind, season and episode.
         """
-        episodes = [AiredEpisode(SHOW, 2, number, date(2026, 1, number)) for number in (1, 2)]
+        episodes = [AiredEpisode(SHOW, 2, number, date(2026, 1, number)) for number in (1, 2, 3)]
         catalog = SeriesCatalog(None, SHOW, "Continuing", episodes)
         [followed] = self.acquire.follow.list_active()
         service = DetectService(
@@ -206,7 +206,7 @@ def world(tmp_path: Path) -> Iterator[World]:
         It.
     """
     trackers = MagicMock(spec=GrabOrchestrator)
-    trackers.search.return_value = SearchVerdict(outcome="no_candidates", found=0)
+    trackers.search.return_value = SearchVerdict(disposition="not_found", outcome="no_candidates", found=0)
     trackers.grab.return_value = GrabOutcome(disposition="retryable", reason="search_api_error")
     app = AppStore(tmp_path / "app.db")
     app.tunnels.get(TunnelId("none"))  # created now: a journey must not be what creates it
@@ -219,12 +219,12 @@ def world(tmp_path: Path) -> Iterator[World]:
 
 
 @pytest.mark.parametrize(
-    ("kind", "asked"), [("season", []), ("episode", [("episode", 2, 2)]), ("movie", [])], ids=KINDS
+    ("kind", "asked"), [("season", []), ("episode", [("episode", 2, 3)]), ("movie", [])], ids=KINDS
 )
 def test_the_detection_asks_nothing_that_comes(
     world: World, kind: WantedKind, asked: list[tuple[str, int, int]]
 ) -> None:
-    """A season or a film added by hand opens no request; beside one episode, the other alone is asked."""
+    """A season or a film added by hand opens no request; beside two episodes of three, the last alone is asked."""
     world.follow(kind)
     world.by_hand(kind)
     assert world.detect() == asked
