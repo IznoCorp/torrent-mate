@@ -294,7 +294,7 @@ class QueueRepository:
         """Every request of a tunnel still queued or running, oldest ask first: the ones an ask for it may join.
 
         :meth:`RunRequest.joins` stays the rule: this only narrows the rows it is asked about. A tunnel
-        has two at most: the one running, and a rescrape queued behind it.
+        has two at most: the one running, and a rescrape, or the relaunch of its block, queued behind it.
 
         Args:
             tunnel_id: The tunnel.
