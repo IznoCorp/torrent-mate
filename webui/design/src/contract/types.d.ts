@@ -657,7 +657,7 @@ export interface paths {
         put?: never;
         /**
          * Search now for one follow
-         * @description Queued like the grab (operator ruling O-6 B, 2026-11-27): the answer says « en file » at once, and the result arrives on the follow and in the release picker once the search has run.
+         * @description Queued like the grab (operator ruling O-6 B, 2026-11-27): the answer says « en file » at once, and the result arrives on the follow and in the release picker once the search has run. A request whose torrent was removed from the client (two answers of the watcher, checked again here) goes back in the queue and is searched with the others. Refused 503 `acquisition.client_silent` when nothing else waits and the client does not answer.
          */
         post: operations["searchForFollow"];
         delete?: never;
@@ -701,7 +701,7 @@ export interface paths {
         put?: never;
         /**
          * Take one season of a medium, as a one-off request when it is not followed
-         * @description Asks for one season of a medium WITHOUT following it (round 10 Q2): a medium nobody follows gets a one-off request that ends with its season, and « Suivre » is what turns it into a follow. The path says `follows` where its neighbours say `followed`; the spelling is not functional and stays.
+         * @description Asks for one season of a medium WITHOUT following it (round 10 Q2): a medium nobody follows gets a one-off request that ends with its season, and « Suivre » is what turns it into a follow. The path says `follows` where its neighbours say `followed`; the spelling is not functional and stays. A season whose torrent was removed from the client (two answers of the watcher, checked again here) goes back in the queue and is searched at once (201). Refused 503 `acquisition.client_silent` when the client does not answer that check.
          */
         post: operations["grabSeasonForFollow"];
         delete?: never;
@@ -7335,7 +7335,7 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            /** @description refused, nothing queued: `follow.paused` when the follow is paused in force (no pass takes its asks); `acquisition.nothing_sought` when none of its asks waits on a search (every one is offered, taken, done or abandoned, or it holds none); `follow.not_released` when it is a film no release can exist of yet (announced with no date, or out in more than a month); `follow.ambiguous` when two rows hold the key */
+            /** @description refused, nothing queued: `follow.paused` when the follow is paused in force (no pass takes its asks); `acquisition.nothing_sought` when none of its asks waits on a search (every one is offered, taken, done or abandoned, or it holds none); `follow.not_released` when it is a film no release can exist of yet (announced with no date, or out in more than a month); `acquisition.still_arriving` when its only ask is one whose torrent was read as removed from the client and is there again; `follow.ambiguous` when two rows hold the key */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7502,7 +7502,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
-            /** @description refused: `acquisition.season_unknown` on a one-off request of a show whose episode list is not known yet — neither the library's aired catalogue nor an aired cache lists it, so nothing is asked for and `absorbedCount` is never answered 0, an open season included; or `follow.ambiguous` */
+            /** @description refused: `acquisition.season_unknown` on a one-off request of a show whose episode list is not known yet — neither the library's aired catalogue nor an aired cache lists it, so nothing is asked for and `absorbedCount` is never answered 0, an open season included; `acquisition.still_arriving` when the season's torrent was read as removed from the client and is there again; or `follow.ambiguous` */
             409: {
                 headers: {
                     [name: string]: unknown;

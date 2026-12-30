@@ -10,7 +10,8 @@ queue reads that beside the client's own answer, for the three things one answer
 - how it stood when the client last answered, while it does not: a silent client proves nothing.
 
 It reads and says. No torrent is paused, resumed, removed or searched again from here: the engine's own readings
-(``stall_watch``, the reconciliation's ``absent_since:`` marks and their thirty minutes) are apart, and decide.
+(``stall_watch``, the reconciliation's ``absent_since:`` marks and their thirty minutes) decide. A removal read here
+only starts the reconciliation's count, which waited for its next pass.
 
 Reads are lock-free (WAL). Writes use ``BEGIN IMMEDIATE`` via the shared ``_write_tx`` context manager.
 """
@@ -26,6 +27,7 @@ from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire._stall import _STALLED_STATES
 from personalscraper.acquire.events import DownloadsMoved
+from personalscraper.acquire.reconcile import ABSENT_SINCE
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -307,7 +309,15 @@ class DownloadReader:
         dropped = held.keys() - hashes
         moved = [one for key, one in readings.items() if key not in held or one.says() != held[key].says()]
         if moved or dropped:
+            # THE RECONCILIATION'S FIRST READING, dated from the first answer without it: its second one, thirty
+            # minutes later, still decides alone. A torrent back in the client ends that count.
+            lost = {one.info_hash: float(one.missed_at or now) for one in moved if one.removed_at is not None}
+            back = {one.info_hash for one in moved if (was := held.get(one.info_hash)) is not None and was.removed_at}
             with self._open_store() as store:
                 store.download_readings.settle([one.said() for one in moved], dropped)
+                counted = store.watch.get_marks(ABSENT_SINCE) if lost else {}
+                store.watch.set_marks(
+                    ABSENT_SINCE, {key: at for key, at in lost.items() if key not in counted}, delete=back - lost.keys()
+                )
         self._held = readings
         return spoke or bool(moved)

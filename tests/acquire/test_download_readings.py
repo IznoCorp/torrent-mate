@@ -215,7 +215,27 @@ def test_a_removal_is_said_at_the_second_answer_without_the_torrent_never_at_the
 
     row = world.store.wanted.get(world.wanted_id)
     assert row is not None and (row.status, row.grabbed_hash) == ("grabbed", _HASH)
-    assert world.store.watch.get_marks("absent_since:") == {}
+
+
+def test_a_removal_starts_the_reconciliation_s_count_and_a_return_ends_it(world: _World) -> None:
+    """From the first answer without it; an earlier count of the reconciliation's own is left as it is."""
+    marks = lambda: world.store.watch.get_marks("absent_since:")  # noqa: E731 — read at each step
+    world.client.items[_HASH] = item = _item(0.4)
+    world.at(0)
+    del world.client.items[_HASH]
+    world.at(1)
+    assert marks() == {}, "one answer proves nothing"
+    world.at(2)
+    assert marks() == {_HASH: _NOW + 60}
+    world.client.items[_HASH] = item
+    world.at(3)
+    assert marks() == {}
+
+    world.store.watch.set_marks("absent_since:", {_HASH: 5.0})
+    del world.client.items[_HASH]
+    world.at(4)
+    world.at(5)
+    assert marks() == {_HASH: 5.0}
 
 
 def test_a_torrent_back_after_one_absence_starts_the_count_again(world: _World) -> None:
