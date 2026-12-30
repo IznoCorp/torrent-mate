@@ -267,7 +267,7 @@ describe("the errors", () => {
   it("composes the tally and the latest failure from facts", () => {
     const rows = errorRows({
       total: 14, outOf: 425,
-      latest: { at: SINCE, runUid: "a", command: "grab", step: "grab", code: "step_error" },
+      latest: { at: SINCE, runUid: "a", command: "grab", dryRun: false, step: "grab", code: "step_error" },
     });
     expect(rows).toHaveLength(1);
     // Preprod reading of 2026-12-26: the row read « Du code a levé — des erreurs » over refused configurations and
@@ -280,10 +280,16 @@ describe("the errors", () => {
 
   // Dev, 2026-12-26: the row counted the failures and led nowhere.
   it("leads to the failed run when there is one, to their list when there are several", () => {
-    const latest = { at: SINCE, runUid: "a", command: "grab", step: "grab", code: "step_error" };
+    const latest = { at: SINCE, runUid: "a", command: "grab", dryRun: false, step: "grab", code: "step_error" };
     expect(errorRows({ total: 1, outOf: 9, latest })[0].target).toEqual({ run: "a" });
     expect(errorRows({ total: 7, outOf: 9, latest })[0].target).toEqual({ "failed-runs": "7" });
     expect(errorRows({ total: 0, outOf: 9, latest: null })[0].target).toBeUndefined();
+  });
+
+  it("says the latest failed run was dry", () => {
+    const latest = { at: SINCE, runUid: "a", command: "library-gc", dryRun: true, step: null, code: null };
+    expect(errorRows({ total: 1, outOf: 9, latest })[0].secondaryLine).toContain("», à blanc"); // french-ok: the rendered line
+    expect(errorRows({ total: 1, outOf: 9, latest: { ...latest, dryRun: false } })[0].secondaryLine).not.toContain("à blanc"); // french-ok: the rendered line
   });
 
   it("names a command recorded with its arguments", () => {
@@ -307,7 +313,7 @@ describe("the errors", () => {
     // french-ok: the rendered words
     ["release_not_taken", "la release choisie n'a pas été prise"],
   ])("words an acquisition pass's own cause (%s)", (code, words) => {
-    const rows = errorRows({ total: 1, outOf: 9, latest: { at: SINCE, runUid: "a", command: "prime", step: "search", code } });
+    const rows = errorRows({ total: 1, outOf: 9, latest: { at: SINCE, runUid: "a", command: "prime", dryRun: false, step: "search", code } });
     expect(rows[0].secondaryLine).toContain(words);
   });
 
@@ -407,7 +413,7 @@ describe("one medium's passage", () => {
 
 describe("what the review asked of the system page's lines", () => {
   it("counts one failed run in the singular", () => {
-    const rows = errorRows({ total: 1, outOf: 425, latest: { at: SINCE, runUid: "a", command: null, step: null, code: null } });
+    const rows = errorRows({ total: 1, outOf: 425, latest: { at: SINCE, runUid: "a", command: null, dryRun: false, step: null, code: null } });
     expect(rows[0].secondaryLine).toContain("1 exécution sur 425"); // french-ok: the rendered words
     expect(rows[0].secondaryLine).not.toContain("1 exécutions"); // french-ok: the rendered words
   });
@@ -425,7 +431,7 @@ describe("what the review asked of the system page's lines", () => {
   });
 
   it("words the command of the errors row and of a passage", () => {
-    const rows = errorRows({ total: 2, outOf: 3, latest: { at: SINCE, runUid: "a", command: "library-clean", step: null, code: null } });
+    const rows = errorRows({ total: 2, outOf: 3, latest: { at: SINCE, runUid: "a", command: "library-clean", dryRun: false, step: null, code: null } });
     expect(rows[0].secondaryLine).toContain("commande « Supprimer les restes des disques »"); // french-ok: the rendered words
     expect(whatRan({ subject: null, kind: "maintenance", command: "prime", trigger: "web" }, say as never))
       .toBe("commande « Amorce d'un suivi »"); // french-ok: the rendered words
@@ -523,7 +529,7 @@ describe("what a failed command's errors row names", () => {
   it("names no step for a step that is the command's own argument line", () => {
     const rows = errorRows({
       total: 1, outOf: 2,
-      latest: { at: SINCE, runUid: "a", command: "library-clean", step: "library-clean --apply", code: null },
+      latest: { at: SINCE, runUid: "a", command: "library-clean", dryRun: false, step: "library-clean --apply", code: null },
     });
     expect(rows[0].secondaryLine).not.toContain("--apply");
     expect(rows[0].secondaryLine).not.toContain("étape"); // french-ok: the rendered word it must not draw
@@ -604,14 +610,14 @@ describe("what the preprod reading asked of the system page's rows", () => {
     ["config_invalid", "la configuration des fournisseurs est invalide"], // french-ok: the rendered words
     ["job_failed", "la tâche s'est arrêtée sur une erreur"], // french-ok: the rendered words
   ])("words the latest failure's own cause (%s), never a crashed step", (code, words) => {
-    const rows = errorRows({ total: 1, outOf: 9, latest: { at: SINCE, runUid: "a", command: "health-check", step: null, code } });
+    const rows = errorRows({ total: 1, outOf: 9, latest: { at: SINCE, runUid: "a", command: "health-check", dryRun: false, step: null, code } });
     expect(rows[0].secondaryLine).toContain(words);
     expect(rows[0].secondaryLine).not.toContain("une étape a échoué"); // french-ok: the words of another cause
     expect(rows[0].secondaryLine).not.toContain(code);
   });
 
   it("prints no bare code for a cause it has no short word for", () => {
-    const rows = errorRows({ total: 1, outOf: 9, latest: { at: SINCE, runUid: "a", command: null, step: "ingest", code: "ingest_refused" } });
+    const rows = errorRows({ total: 1, outOf: 9, latest: { at: SINCE, runUid: "a", command: null, dryRun: false, step: "ingest", code: "ingest_refused" } });
     expect(rows[0].secondaryLine).not.toContain("ingest_refused");
     expect(rows[0].secondaryLine).toContain("une étape a échoué"); // french-ok: the rendered words
   });

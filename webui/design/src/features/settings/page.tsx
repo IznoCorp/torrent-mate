@@ -47,6 +47,7 @@ import { cannotRunNote, keyRefusedNote, settingsRow } from "./variants";
 import { guidance } from "../../ui/variants/layout";
 import { Breakable } from "../../ui/breakable";
 import { Reading, SurfaceError } from "../../ui/state-surfaces";
+import { saysSomething, searched } from "../../lib/title-search";
 import { KEY_BREAKS, VALUE_BREAKS } from "./breaks";
 import { Markup, emptyNoteMarkup } from "../../ui/markup";
 import { bridge } from "../../lib/shell-doors";
@@ -210,17 +211,6 @@ function SearchField(): ReactElement {
       ) : null}
     </div>
   );
-}
-
-/**
- * What the search compares: case ignored, and every space one ordinary space. The catalogue holds no-break spaces
- * before « : ; ! ? » and inside quotation marks, and a keyboard types an ordinary one.
- *
- * @param text What a row says, or what was typed.
- * @returns The text to compare.
- */
-function searchable(text: string): string {
-  return text.toLowerCase().replace(/\s+/g, " ");
 }
 
 /**
@@ -404,24 +394,18 @@ export function SettingsPage(): ReactElement | null {
     );
   }
 
-  const query = searchable(SETTINGS_STATE.q.trim());
-  if (query) {
+  const query = SETTINGS_STATE.q;
+  if (saysSomething(query)) {
     const all = flattenSettings(SETTINGS);
     // A SETTING IS FOUND BY WHAT ITS ROW SAYS — its label, its key, its value with its unit — and by its note:
     // « 72 » and « heures » found nothing while a row read « 72 heures ».
-    const found = all.filter(
-      (setting) =>
-        searchable(settingLabel(setting)).includes(query) ||
-        searchable(setting.key).includes(query) ||
-        searchable(rowValue(setting)).includes(query) ||
-        searchable(settingNote(setting.key) ?? "").includes(query),
+    const found = searched(
+      all, (setting) => [settingLabel(setting), setting.key, rowValue(setting), settingNote(setting.key)], query,
     );
     // THE SECRETS ARE SEARCHED TOO, by their name and their key: « tmdb » found the provider's switch and never the
     // key it needs, under a count that said « réglages » over the settings alone.
-    const secrets = SECRETS.filter(
-      (secret) =>
-        searchable(t(`settings.secrets.${secret.key}`, { defaultValue: secret.key })).includes(query) ||
-        searchable(secret.key).includes(query),
+    const secrets = searched(
+      SECRETS, (secret) => [t(`settings.secrets.${secret.key}`, { defaultValue: secret.key }), secret.key], query,
     );
     const hits = found.length + secrets.length;
     return (

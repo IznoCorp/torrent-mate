@@ -70,7 +70,8 @@ describe("the search typed in the zone", () => {
     expect(titles(orderTodo(ALL, "disks", "urgency", "sil"))).toEqual(["Silo"]);
   });
   it("counts each cause with the search applied", () => {
-    expect(todoCounts(ALL, "u").all).toBe(3);
+    expect(todoCounts(ALL, "l").all).toBe(1);
+    expect(todoCounts(ALL, "u").all).toBe(0); // « u » opens no word of the three titles that hold it
     expect(todoCounts(ALL, "du").ratio).toBe(1);
     expect(todoCounts(ALL, "du").disks).toBe(0);
   });

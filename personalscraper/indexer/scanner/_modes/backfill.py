@@ -26,7 +26,6 @@ def _scan_disk_enrich_backfill(
     started_at_monotonic: float,
     budget_exhausted: list[bool],
     scan_run_id: int,
-    quick_enrich: bool = False,
 ) -> None:
     """Backfill missing migration-004 columns on already-enriched files.
 
@@ -60,19 +59,16 @@ def _scan_disk_enrich_backfill(
             budget is reached.
         scan_run_id: PK of the active ``scan_run`` row, written into the
             stats payload on budget exhaustion.
-        quick_enrich: When ``True``, uses ``parse_speed=0.5``.
     """
     if disk.mount_path is None:
         log.warning("indexer.enrich.disk_no_mount", disk_id=disk.id, label=disk.label)
         return
 
-    parse_speed: float = 0.5 if quick_enrich else 1.0
-
     wrapper: MediaInfoWrapper | None
     try:
         from personalscraper.indexer.scanner import _modes as modes_api  # noqa: PLC0415
 
-        wrapper = modes_api.MediaInfoWrapper(min_size_mb=0, parse_speed=parse_speed)
+        wrapper = modes_api.MediaInfoWrapper(min_size_mb=0)
     except MediaInfoUnavailableError:
         log.warning("indexer.enrich.mediainfo_unavailable", disk_id=disk.id, label=disk.label)
         wrapper = None
@@ -149,8 +145,14 @@ def _scan_disk_enrich_backfill(
 
         try:
             stream_rows = wrapper.extract_streams(file_path)
-        except Exception:  # noqa: BLE001 — pymediainfo / enzyme can raise broadly
-            log.warning("indexer.enrich.backfill_extract_failed", file_id=file_id, path=str(file_path))
+        except Exception as exc:  # noqa: BLE001 — pymediainfo / enzyme can raise broadly
+            log.warning(
+                "indexer.enrich.backfill_extract_failed",
+                file_id=file_id,
+                path=str(file_path),
+                error=str(exc),
+                error_type=type(exc).__name__,
+            )
             continue
 
         if not stream_rows:

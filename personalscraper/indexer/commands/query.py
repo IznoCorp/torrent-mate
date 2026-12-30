@@ -13,6 +13,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.run_history_port import FINDINGS_EXIT
 from personalscraper.i18n import t
 from personalscraper.indexer.failures import failure_words
+from personalscraper.indexer.unread_videos import ENRICH_DUE_SQL
 from personalscraper.logger import get_logger
 
 log = get_logger("indexer.cli")
@@ -56,7 +57,7 @@ def library_status_command(
     - Repair queue: pending depth, age of oldest row.
     - Outbox: pending depth.
     - Deleted items: count.
-    - Enrich-pending count (``media_file.enriched_at IS NULL``).
+    - Enrich-pending count (the files the next enrich pass takes).
     - Category-orphan count (DESIGN §17.2): items with a ``category_id`` not
       present in the current config's declared categories.
 
@@ -212,7 +213,7 @@ def library_status_command(
 
             # --- Enrich-pending count ---
             enrich_pending = conn.execute(
-                "SELECT COUNT(*) FROM media_file WHERE enriched_at IS NULL AND deleted_at IS NULL"
+                f"SELECT COUNT(*) FROM media_file mf WHERE mf.deleted_at IS NULL AND {ENRICH_DUE_SQL}"  # noqa: S608
             ).fetchone()[0]
             say(t("cli_library.indexer_query.enrich_pending", total=str(enrich_pending)))
 

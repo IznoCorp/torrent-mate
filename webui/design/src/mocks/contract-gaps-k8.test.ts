@@ -108,7 +108,7 @@ describe("the errors are a tally and the latest, as facts (K8-G2)", () => {
     expect(Object.keys(SCHEMAS.CodeErrors.properties).sort()).toEqual(["latest", "outOf", "total"]);
     const answer = call("GET", "/system/errors").payload;
     expect(typeof answer.total).toBe("number");
-    expect(Object.keys(answer.latest).sort()).toEqual(["at", "code", "command", "runUid", "step"]);
+    expect(Object.keys(answer.latest).sort()).toEqual(["at", "code", "command", "dryRun", "runUid", "step"]);
   });
 });
 

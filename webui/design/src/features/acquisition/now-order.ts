@@ -8,7 +8,7 @@
 import type { QueueCard } from "../../lib/engine-queue";
 import { letterMarks, NO_MARKS, type ScrollMarks } from "../../lib/scroll-marks";
 import { compareTitles } from "../../lib/title-order";
-import { titleMatches } from "./title-search";
+import { saysSomething, searched } from "../../lib/title-search";
 
 /** The filter's choices, in the order its panel offers them. */
 export const NOW_FILTERS = ["all", "series", "movies"] as const;
@@ -46,8 +46,7 @@ function progressOf(card: QueueCard): number {
 const byTitle = (left: QueueCard, right: QueueCard) => compareTitles(left.title, right.title);
 
 /**
- * The cards a filter keeps among those whose title holds the search, in the
- * order a sort asks.
+ * The cards a filter and the search keep: the best answers to the search first, then in the order a sort asks.
  *
  * @param cards The cards on their way, in the order the queue serves them.
  * @param filter The filter in force.
@@ -56,11 +55,11 @@ const byTitle = (left: QueueCard, right: QueueCard) => compareTitles(left.title,
  * @returns A new array: the cards kept, ordered.
  */
 export function orderNow(cards: readonly QueueCard[], filter: NowFilter, sort: NowSort, search: string): QueueCard[] {
-  const found = cards.filter((card) => kept(card, filter) && titleMatches(card.title, search));
-  if (sort === "progress") return found.sort((left, right) => progressOf(right) - progressOf(left) || byTitle(left, right));
-  if (sort === "az") return found.sort(byTitle);
-  if (sort === "za") return found.sort((left, right) => byTitle(right, left));
-  return found;
+  const found = cards.filter((card) => kept(card, filter));
+  if (sort === "progress") found.sort((left, right) => progressOf(right) - progressOf(left) || byTitle(left, right));
+  if (sort === "az") found.sort(byTitle);
+  if (sort === "za") found.sort((left, right) => byTitle(right, left));
+  return searched(found, (card) => [card.title], search);
 }
 
 /**
@@ -82,8 +81,9 @@ export function nowCounts(cards: readonly QueueCard[], search: string): Record<N
  *
  * @param ordered The cards, in the order drawn.
  * @param sort The sort in force.
- * @returns The letters for a title; none for the queue's own order or the progress.
+ * @param search The search typed, or empty.
+ * @returns The letters for a title; none for the queue's own order, the progress, or under a search.
  */
-export function nowMarks(ordered: readonly QueueCard[], sort: NowSort): ScrollMarks {
-  return sort === "az" || sort === "za" ? letterMarks(ordered.map((card) => card.title)) : NO_MARKS;
+export function nowMarks(ordered: readonly QueueCard[], sort: NowSort, search = ""): ScrollMarks {
+  return !saysSomething(search) && (sort === "az" || sort === "za") ? letterMarks(ordered.map((card) => card.title)) : NO_MARKS;
 }

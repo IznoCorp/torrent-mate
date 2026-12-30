@@ -13,6 +13,8 @@ It reads and writes nothing. One line per check:
 - each enabled tracker, and each metadata provider the settings name, has its key in the secrets file;
 - its torrent client carries production's scope, and its data folder is not v0's and is marked
   ``prod``;
+- the index says how many videos in place have no track read: step D7 reads them, so the count is said and
+  stops nothing;
 - every disk is mounted, and the data folder, the staging folder and a disk keep their room;
 - no v0 run holds ``pipeline.lock``, and no v0 ``scrape-resolve`` holds its item's lock;
 - v0's overlay has not moved since production's was copied from it (production's is a git clone
@@ -35,10 +37,11 @@ import json
 import logging
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -59,7 +62,9 @@ from personalscraper.conf.isolation import (
 )
 from personalscraper.conf.loader import validate_candidate
 from personalscraper.conf.models.config import Config
+from personalscraper.core.sqlite import connect_read_only
 from personalscraper.core.sqlite._fs_probe import is_mounted
+from personalscraper.indexer.unread_videos import count_unread
 from personalscraper.lock import any_scrape_resolve_active, is_lock_held
 
 #: The PM2 apps of v1's production (ecosystem.config.js), and the names each must carry.
@@ -350,6 +355,37 @@ def disk_lines(config: Config) -> list[Line]:
     return lines
 
 
+def track_lines(config: Config) -> list[Line]:
+    """Say how many videos of production's index have no track read, which step D7 repairs by itself.
+
+    Args:
+        config: Production's overlay, loaded.
+
+    Returns:
+        One line, green whatever the count; red when the index cannot be read, and none while there is no index yet.
+    """
+    index = config.indexer.db_path
+    if not isinstance(index, Path) or not index.is_file():
+        return []
+    try:
+        # A store closed cleanly has no journal beside it: read as the file it is, nothing is written beside it.
+        journal = index.with_name(f"{index.name}-wal")
+        settled = not journal.exists() or journal.stat().st_size == 0
+        opened = (
+            sqlite3.connect(f"{index.resolve().as_uri()}?mode=ro&immutable=1", uri=True)
+            if settled
+            else connect_read_only(index)
+        )
+        with closing(opened) as conn:
+            unread = count_unread(conn)
+    except sqlite3.Error as exc:
+        return [Line(False, f"production's index cannot be read: {type(exc).__name__}")]
+    if not unread.total:
+        return [Line(True, "every video of the index has its tracks read")]
+    left = f", {unread.given_up} of them no longer tried" if unread.given_up else ""
+    return [Line(True, f"{unread.total} videos of the index have no track read{left}: step D7 reads them again")]
+
+
 def v0_run_lines(v0_data: Path) -> list[Line]:
     """Judge that v0 runs nothing: its ``pipeline.lock`` and its scrape locks are only read.
 
@@ -543,7 +579,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         lines.append(Line(True, f"the overlay {args.config} loads in 'prod'"))
         lines += overlay_lines(config) + tracker_lines(config, args.env_file)
         lines += provider_lines(config, args.env_file) + scope_lines(config)
-        lines += data_folder_lines(config, args.v0_data) + disk_lines(config)
+        lines += data_folder_lines(config, args.v0_data) + disk_lines(config) + track_lines(config)
     lines += v0_run_lines(args.v0_data)
     lines += config_copy_lines(args.v0_config, args.config)
     lines += build_lines(args.clone)

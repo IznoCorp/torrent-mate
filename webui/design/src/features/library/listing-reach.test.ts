@@ -26,7 +26,7 @@ function answered(path: string): Answer {
 }
 
 describe("the index of the listing", () => {
-  it.each(["sort=az", "sort=az&reversed=1", "sort=az&query=le", "sort=az&category=movies"])("marks the rows the pages carry, asked %s", (query) => {
+  it.each(["sort=az", "sort=az&reversed=1", "sort=az&category=movies"])("marks the rows the pages carry, asked %s", (query) => {
     const index = answered(`index?${query}`);
     const titles: string[] = [];
     for (let page = 0; titles.length < index.matching; page += 1)
@@ -40,6 +40,11 @@ describe("the index of the listing", () => {
 
   it("marks nothing for « ce qu'il manque »", () => { // french-ok: the sort's own name
     expect(answered("index?sort=missing").by).toBeNull();
+  });
+
+  it("marks nothing for a search, whose best answers come first", () => {
+    expect(answered("items?sort=az&query=le").items.length).toBeGreaterThan(0);
+    expect(answered("index?sort=az&query=le").by).toBeNull();
   });
 });
 

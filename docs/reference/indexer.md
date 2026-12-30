@@ -28,6 +28,7 @@ table list gives the role of each table.
 | `media_release` | A specific version of a work (quality, edition, primary language). |
 | `media_file` | Physical file; drift signal via `(size_bytes, mtime_ns, ctime_ns, oshash)`. |
 | `media_stream` | One row per video, audio or subtitle stream inside a `media_file` (from pymediainfo). |
+| `unread_video` | The videos a pass tried and read no track from (or no codec): the content tried, how many times, when, and the cause. The row leaves once the tracks are read. |
 | `item_issue` | Scanner-detected quality issues per item (`junk_files`, `ntfs_unsafe`, …). |
 | `index_outbox` | Write-through events from dispatch, the scraper and trailers; drained by the indexer. An `nfo_write`, `artwork_write` or `trailer_download` row whose medium the index does not hold yet stays pending until it does, for 24 h, then fails; one whose file is gone from its disk is done. A failed row is retried by every drain for 24 h after it was written; a failed row that a later row for the same file supersedes is marked done instead, whatever its age. Past the 24 h, `library-doctor` counts the rows not superseded (`index_outbox_failed`) until a full `library-index` whose walk of their disk goes to its end, started after they were written, retires them. A walk retires only the ops whose facts it rewrites (`move`, `nfo_write`, `artwork_write`); a lost `trailer_download` row (only the enrich pass writes `trailer_found`) and a row naming no disk stay counted. A retired « file gone » change is then only at its first miss strike: the index lists the file until its strikes reach the soft-delete threshold. |
 | `pending_op` | Hinted-handoff writes for unmounted disks; replayed on remount. |
@@ -264,13 +265,19 @@ plus one utility mode. The mode is chosen with `--mode` on the CLI.
 | ------------- | ------------------------------------------------------------------- | ------------------------------------------------ |
 | `quick`       | Only directories whose `dir_mtime_ns` changed since last walk.      | Cheapest; O(changed dirs).                      |
 | `incremental` | All directories; stat every file; no content hash.                  | Weekly maintenance; catches slow drift.          |
-| `enrich`      | Only files where `enriched_at IS NULL` or `enriched_at` is stale.   | Back-fill mediainfo + NFO + artwork after add.   |
+| `enrich`      | Files never read or changed since, and videos with no track or no known codec. | Back-fill mediainfo + NFO + artwork after add.   |
 | `full`        | Every file on every disk, regardless of cached mtimes.              | Cold rebuild; after disk replacement.            |
 | `verify`      | Re-stat every file; enqueue a repair on mismatch; no soft-delete. | On-demand quality gate (wraps `library-verify`). |
 
 A filing reads its own files at once (`dispatch/post_maintenance.py`, `read_filed_files`): the headers of the files below
 the folder just filed or corrected, for 30 s at most, with no lock held while a file is read. What the budget leaves,
 and what no filing brought, is the `index_enrich` job's.
+
+A video whose tracks cannot be read is never stamped `enriched_at`: the pass logs `indexer.enrich.tracks_unread` with the cause,
+records it in `unread_video` and tries it again at the next passes, five times for one content (`indexer/unread_videos.py`,
+`ENRICH_DUE_SQL`). The readers are handed an open file and never a path: libmediainfo spells a path in the process's locale, and
+under the C locale refuses every one that holds an accent. A file pays the read ceiling
+(`indexer.scan.read_rate_mb_per_sec`) for the bytes read of it, not for its size. `library-doctor` counts the videos with no track.
 
 `--disk LABEL` narrows any mode to a single disk and forces `max_workers=1` to
 prevent accidental parallel I/O on the USB hub.
