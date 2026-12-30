@@ -37,7 +37,7 @@ import type { Right, Rights } from "../../lib/rights";
 import { CLOSED_TONE, closureMarkup } from "./closure-markup";
 import type { Schemas } from "../../lib/contract-schemas";
 import { lacksSentences } from "../../lib/lacks";
-import { asksAudio, isStop, namesFolderTaken, reasonInWords, shortReasonInWords, stopInWords } from "../../lib/reasons";
+import { asksAudio, isStop, namesArchives, namesFolderTaken, reasonInWords, shortReasonInWords, stopInWords } from "../../lib/reasons";
 import type { TriggerHold } from "./trigger-wait";
 
 
@@ -596,7 +596,7 @@ function cardBodyAddress(medium: Pick<MediumCard, "title" | "journeyId" | "acqui
  * @returns The sentence.
  */
 function failedStepSaid(step: string, reason: Schemas["StepReason"] | null | undefined): string {
-  if (reason && namesFolderTaken(reason)) return reasonInWords(reason);
+  if (reason && (namesFolderTaken(reason) || namesArchives(reason))) return reasonInWords(reason);
   const named = i18next.t(`screens.run.step.${step}`);
   const short = reason ? shortReasonInWords(reason) : null;
   if (short !== null) return i18next.t("surfaces.card.failedStepShort", { step: named, reason: short });

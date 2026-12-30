@@ -13995,6 +13995,7 @@
           "step.clean.extract_no_video",
           "step.clean.extract_incomplete",
           "step.clean.extract_renamed",
+          "step.clean.archives_left",
           "step.clean.extract_partly",
           "step.clean.sample_stripped",
           "step.clean.would_strip_sample",

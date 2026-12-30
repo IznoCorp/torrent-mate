@@ -150,6 +150,20 @@ _SUPERSEDED: Final = "superseded"
 #: The verify statuses a medium is dispatched on.
 _DISPATCHABLE: Final = frozenset({"valid", "fixed"})
 
+#: What the clean says of an archive it keeps.
+_ARCHIVE_KEPT: Final = frozenset(
+    {
+        StepReasonCode.CLEAN_EXTRACT_FAILED,
+        StepReasonCode.CLEAN_EXTRACT_INCOMPLETE,
+        StepReasonCode.CLEAN_EXTRACT_RENAMED,
+        StepReasonCode.CLEAN_EXTRACT_PARTLY,
+        StepReasonCode.CLEAN_EXTRACT_NO_VIDEO,
+    }
+)
+
+#: How many archives a card names.
+_NAMED_AT_MOST: Final = 3
+
 #: The check an episode the scrape did not place fails, whatever its show's other episodes pass.
 _UNPLACED: Final = "season_structure"
 
@@ -820,7 +834,8 @@ class EngineKernels:
             The folder after a reclean renamed it.
 
         Raises:
-            RungRefused: No medium, neither a film nor a show (:class:`RungNoMedium`), or its clean failed.
+            RungRefused: No medium, neither a film nor a show (:class:`RungNoMedium`), its clean failed, or archives
+                are left: relaunched, the tunnel extracts them again.
             RungOwned: A book, an album or an application, in its place already.
         """
         from personalscraper.core.destruction_port import require_destruction  # noqa: PLC0415
@@ -835,6 +850,14 @@ class EngineKernels:
             problems = _problems(cleaned.report.reasons) or cleaned.folder.name
             raise RungRefused(
                 f"clean failed: {problems}", code=RunErrorCode.CLEAN_FAILED, params={"problems": problems}
+            )
+        if (left := _archives_reason(cleaned.folder, cleaned.report.reasons)) is not None:
+            problems = left.code.value
+            raise RungRefused(
+                f"clean failed: {problems}",
+                code=RunErrorCode.CLEAN_FAILED,
+                params={"problems": problems},
+                step_reason=left,
             )
         return cleaned.folder
 
@@ -2245,6 +2268,41 @@ def _ingest_step_reason(outcome: IngestOutcome, reasons: list[StepReason]) -> St
     if outcome.kind is OutcomeKind.FAILED and reasons:
         return reasons[-1]
     return None
+
+
+def _archives_reason(folder: Path, reasons: Iterable[StepReason]) -> StepReason | None:
+    """Why a cleaned folder still holds archives.
+
+    Args:
+        folder: The folder.
+        reasons: What the clean said.
+
+    Returns:
+        What it said of the first archive it could not remove, naming the others kept for the same cause; that
+        nothing extracts them, when it said nothing; ``None`` when none is left.
+    """
+    from personalscraper.core.media_types import archives_in  # noqa: PLC0415
+
+    left = archives_in(folder)
+    if not left:
+        return None
+    said = [reason for reason in reasons if reason.code in _ARCHIVE_KEPT]
+    if not said:
+        return StepReason(StepReasonCode.CLEAN_ARCHIVES_LEFT, {"name": _listed(one.name for one in left)})
+    first = said[0]
+    alike = [one for one in said if one.code is first.code and one.params.get("cause") == first.params.get("cause")]
+    together: dict[str, ReasonParam] = {
+        key: _listed(str(one.params[key]) for one in alike)
+        for key in ("name", "file", "files", "out")
+        if key in first.params
+    }
+    return StepReason(first.code, {**first.params, **together})
+
+
+def _listed(names: Iterable[str]) -> str:
+    """Name the first few of a list, and say there are more."""
+    every = list(dict.fromkeys(names))
+    return ", ".join(every[:_NAMED_AT_MOST]) + (", …" if len(every) > _NAMED_AT_MOST else "")
 
 
 def _problems(reasons: list[StepReason]) -> str:

@@ -370,6 +370,18 @@ def is_archive_filename(name: str) -> bool:
     return bool(_RAR_VOLUME_RE.search(name))
 
 
+def archives_in(folder: Path) -> list[Path]:
+    """The archives a folder still holds, at any depth: they keep its medium from being filed.
+
+    Args:
+        folder: The medium's folder.
+
+    Returns:
+        Them, sorted.
+    """
+    return sorted(one for one in folder.rglob("*") if one.is_file() and is_archive_filename(one.name))
+
+
 # ---------------------------------------------------------------------------
 # Trailer presence — THE shared rule
 # ---------------------------------------------------------------------------

@@ -52,7 +52,7 @@ from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.logger import get_logger
 from personalscraper.models import StepReport
 from personalscraper.naming_patterns import is_merge_landing, merge_landings_in
-from personalscraper.process._journal import journaled
+from personalscraper.process._journal import JournalUnreachable, journaled
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode, staging_relative
 
 log = get_logger("process.extract")
@@ -403,6 +403,29 @@ def _place_landed_members(landing: Path, release_dir: Path, left: Collection[Pat
         os.rename(landing / member, place)
 
 
+def _why_not_out(error: Exception) -> str:
+    """What kept a set from being extracted, as the interface words it.
+
+    Args:
+        error: What was raised.
+
+    Returns:
+        The cause's code; ``unknown`` for what none names.
+    """
+    import rarfile
+
+    causes: tuple[tuple[tuple[type[Exception], ...], str], ...] = (
+        ((rarfile.RarCannotExec,), "extractor"),
+        ((rarfile.PasswordRequired, rarfile.RarWrongPassword, rarfile.NoCrypto), "password"),
+        ((_MemberNameTakenError,), "taken"),
+        ((JournalUnreachable,), "unknown"),
+        ((rarfile.RarWriteError, rarfile.RarCreateError, OSError), "disk"),
+        ((rarfile.BadRarFile, rarfile.NotRarFile, rarfile.NeedFirstVolume, rarfile.RarCRCError), "damaged"),
+        ((rarfile.RarFatalError,), "damaged"),
+    )
+    return next((cause for kinds, cause in causes if isinstance(error, kinds)), "unknown")
+
+
 def _is_first_volume(name: str) -> bool:
     """Check whether a ``.rar`` filename is the entry volume of its set.
 
@@ -720,7 +743,8 @@ def extract_release_archives(
             )
             report.error_count += 1
             reason = StepReason(
-                StepReasonCode.CLEAN_EXTRACT_FAILED, {"name": entry.name, "errorClass": type(exc).__name__}
+                StepReasonCode.CLEAN_EXTRACT_FAILED,
+                {"name": entry.name, "errorClass": type(exc).__name__, "cause": _why_not_out(exc)},
             )
             if isinstance(exc, _IncompleteSetError):
                 reason = StepReason(StepReasonCode.CLEAN_EXTRACT_INCOMPLETE, {"name": entry.name, "files": str(exc)})

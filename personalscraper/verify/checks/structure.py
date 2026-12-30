@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from personalscraper.core.clips import films_among
 from personalscraper.core.completeness import media_completeness
-from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_archive_filename, is_trailer_path
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, archives_in, is_trailer_path
 from personalscraper.i18n import t
 from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.nfo_utils import parse_title_year
@@ -380,7 +380,7 @@ class NoArchiveFiles:
         Returns:
             Single-element list with the ``no_archive_files`` result.
         """
-        archives = sorted(f for f in ctx.media_dir.rglob("*") if f.is_file() and is_archive_filename(f.name))
+        archives = archives_in(ctx.media_dir)
         if archives:
             names = ", ".join(f.name for f in archives[:3])
             if len(archives) > 3:
