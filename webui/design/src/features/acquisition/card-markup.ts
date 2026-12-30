@@ -866,9 +866,10 @@ function stripAct(medium: MediumCard, item: string | undefined, step: string | u
  *
  * @param medium The medium, as the list holds it.
  * @param foot The section's action, if it offers one.
+ * @param steady Whether the card keeps one height at every step, for a list read while its cards move.
  * @returns The card's markup.
  */
-export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | MediumCardFoot[]): string {
+export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | MediumCardFoot[], steady = false): string {
   const title = medium.title;
   // A SHEET STANDS BEHIND A PROVIDER THE MEDIUM IS ADDRESSED BY, never behind its title.
   const hasSheet = providerAddress(medium.ids, medium.k ?? medium.kind) !== null;
@@ -950,6 +951,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     foot: footOptions.length === 0
       ? undefined
       : footOptions.map((one: MediumCardFoot) => ({ label: one.label, solid: one.solid, attributes: one.attributes ?? {} })),
+     steady,
      footRow: footRow(),
      originRow: originRow(),
   });

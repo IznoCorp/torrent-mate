@@ -1,0 +1,234 @@
+"""The lists and the sheet hold still while they are read (operator, 2026-12-30: « les écrans sautent »).
+
+The built application on contract-shaped answers of an invented show: no engine moves a journey through its eight
+steps on demand. What is measured is the layout, in a real browser, at a phone's width and at a desktop's.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from playwright.sync_api import Browser, BrowserContext, Page, Route, expect
+
+from tests.app_e2e.conftest import PAGE_TIMEOUT_MS, AppServer
+
+pytestmark = pytest.mark.app_e2e
+
+RUNGS = ("requested", "searched", "grabbed", "downloading", "arrived", "identified", "shelved", "verified")
+IDS = {"tvdb": 9001}
+SINCE = 1_767_090_000
+GIB = 1024**3
+#: What a copy under way says of itself.
+COPY = {
+    "item": "Kestrel S04",
+    "disk": "Disk1",
+    "folder": "series/Kestrel",
+    "bytesTotal": 42 * GIB,
+    "bytesDone": 12 * GIB,
+    "since": SINCE,
+    "etaSeconds": 700,
+    "position": None,
+    "queueLength": None,
+}
+#: Every step of a journey that « En cours » draws: its rung, how it stands there, and what it adds to the card.
+STEPS: dict[str, tuple[str, str, dict[str, Any]]] = {
+    "asked": ("searched", "pending", {}),
+    "downloading": ("downloading", "now", {}),
+    "waiting": ("arrived", "waiting", {"reason": "pipeline_busy"}),
+    "disk wait": ("shelved", "waiting", {"filing": {**COPY, "state": "waiting", "position": 2, "queueLength": 3}}),
+    "copying": ("shelved", "now", {"filing": {**COPY, "state": "copying"}}),
+    "stalled": ("shelved", "now", {"filing": {**COPY, "state": "stalled"}}),
+    "finishing": ("shelved", "now", {"filing": {**COPY, "state": "finishing"}}),
+    "plex": ("verified", "now", {}),
+}
+
+
+def _card(season: int, rung: str, state: str, stage: dict[str, Any]) -> dict[str, Any]:
+    """A season's card as the queue serves it.
+
+    Args:
+        season: The season.
+        rung: The rung it stands on.
+        state: How it stands there.
+        stage: What the rung says beside its state.
+
+    Returns:
+        The card.
+    """
+    at = RUNGS.index(rung)
+    return {
+        "title": "Kestrel",
+        "kind": "show",
+        "ids": IDS,
+        "season": season,
+        "episode": None,
+        "acquisitionId": str(season),
+        "journeyId": f"j{season}",
+        "mediaId": f"m{season}" if "filing" in stage else None,
+        "poster": None,
+        "trigger": "manual",
+        "requesters": [{"id": "a", "name": "Camille", "via": "follow"}],
+        "plexCheck": {"since": SINCE, "until": SINCE + 1800} if rung == "verified" else None,
+        "ladder": [
+            {
+                "rung": name,
+                "at": SINCE if index < at else None,
+                "state": "done" if index < at else state if index == at else "pending",
+                **(stage if index == at else {}),
+            }
+            for index, name in enumerate(RUNGS)
+        ],
+    }
+
+
+@pytest.fixture(params=[390, 1440])
+def context(browser: Browser, request: pytest.FixtureRequest) -> Iterator[BrowserContext]:
+    """A French context at a phone's width, then at a desktop's.
+
+    Args:
+        browser: The browser.
+        request: The fixture request, whose parameter is the width.
+
+    Yields:
+        The context.
+    """
+    opened = browser.new_context(locale="fr-FR", viewport={"width": request.param, "height": 844})
+    opened.set_default_timeout(PAGE_TIMEOUT_MS)
+    yield opened
+    opened.close()
+
+
+def _answer(page: Page, answers: dict[str, Any]) -> None:
+    """Answer some reads, by what their address ends with; the server answers the others.
+
+    Args:
+        page: The page.
+        answers: The answers, read at each request.
+    """
+
+    def answer(route: Route) -> None:
+        path = route.request.url.split("?")[0]
+        held = next((body for end, body in answers.items() if path.endswith(end)), None)
+        if route.request.method == "GET" and held is not None:
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(held))
+        else:
+            route.continue_()
+
+    page.route("**/api/v1/**", answer)
+
+
+def _heights(page: Page) -> list[int]:
+    """The height of each card drawn.
+
+    Args:
+        page: The page.
+
+    Returns:
+        Them, in pixels.
+    """
+    heights: list[int] = page.locator("[data-part=card]").evaluate_all(
+        "(cards) => cards.map((one) => Math.round(one.getBoundingClientRect().height))"
+    )
+    return heights
+
+
+def test_a_card_keeps_its_height_at_every_step(app_server: AppServer, signed_in_page: Page) -> None:
+    """A sentence, a bar and an act come and go: the card under it stays where it was."""
+    page, queue = signed_in_page, {"takeable": [], "arrivals": [], "blocked": [], "outages": [], "lostSeeds": []}
+    _answer(page, {"/acquisition/to-handle": queue, "/acquisition/followed": []})
+    heights = {}
+    for name, (rung, state, stage) in STEPS.items():
+        queue["inFlight"] = [_card(4, rung, state, stage), _card(5, "searched", "pending", {})]
+        page.goto(f"{app_server.origin}/acquisition")
+        page.get_by_role("tab").nth(1).click()
+        expect(page.locator("[data-part=card]")).to_have_count(2)
+        heights[name] = _heights(page)
+    assert len({tuple(both) for both in heights.values()}) == 1, heights
+
+
+def test_the_sheet_opens_without_moving_what_it_drew(app_server: AppServer, signed_in_page: Page) -> None:
+    """Its reads land one after the other: nothing already drawn is pushed (0.45 at 390 px before)."""
+    page, numbers = signed_in_page, list(range(1, 9))
+    seasons = [{"number": one, "episodes": 8, "airDate": "2021-01-01", "offCatalogue": []} for one in (1, 2, 3)]
+    follow = {
+        **{"title": "Kestrel", "kind": "show", "ids": IDS, "year": 2022, "poster": None, "status": "acquiring"},
+        **{"showStatus": "ended", "addedAt": SINCE, "nextAirDate": None, "searches": 1, "owned": 8, "aired": 24},
+        "requesters": [{"id": "a", "name": "Camille", "via": "follow"}],
+    }
+    _answer(
+        page,
+        {
+            "/acquisition/followed": [follow],
+            "/media/tvdb/9001": {
+                **{"title": "Kestrel", "kind": "show", "ids": IDS, "year": 2022, "owned": True, "runtime": 35},
+                **{"rating": None, "genres": [], "directors": [], "creators": ["Jane Maker"], "status": None},
+                **{"trailer": None, "poster": None, "episodes": {}, "seasons": seasons, "lacks": [], "owed": []},
+                "overview": "A kitchen, three seasons, and all that keeps them apart. " * 9,
+                "cast": [{"name": f"Actor {one}", "character": f"Role {one}"} for one in range(8)],
+            },
+            "/seasons": {
+                **{"seasons": seasons, "owned": {"1": numbers}, "aired": {"1": 8, "2": 8, "3": 8}},
+                **{"tally": {"aired": 24, "owned": 8}, "heldAired": {"1": 8}, "offCatalogue": {}},
+                **{"missing": {"2": numbers, "3": numbers}, "onItsWay": {"3": numbers}},
+            },
+        },
+    )
+    page.add_init_script(
+        """
+        const late = [[/media\\/tvdb\\/9001(\\?|$)/, 600], [/\\/seasons/, 1000]];
+        const real = window.fetch;
+        window.fetch = async (...asked) => {
+          const answer = await real(...asked);
+          const wait = late.find(([address]) => address.test(String(asked[0].url ?? asked[0])))?.[1];
+          if (window.opening && wait) await new Promise((done) => setTimeout(done, wait));
+          return answer;
+        };
+        window.shift = 0;
+        new PerformanceObserver((list) => {
+          for (const one of list.getEntries()) if (window.opening) window.shift += one.value;
+        }).observe({ type: "layout-shift" });
+        """
+    )
+    page.goto(f"{app_server.origin}/acquisition?tab=follows")
+    poster = page.locator("[data-mediasheet]").first
+    expect(poster).to_be_visible()
+    page.evaluate("window.opening = true")
+    poster.click()
+    expect(page.locator("[data-part=season]").first).to_be_attached()
+    expect(page.locator("[data-part='media/waits']")).to_have_count(0)
+    page.wait_for_timeout(300)  # the last frame's shift is reported after it is drawn
+    assert page.evaluate("window.shift") < 0.02
+
+
+def test_a_follow_keeps_its_height_from_its_ask_to_its_downloads(app_server: AppServer, signed_in_page: Page) -> None:
+    """Its line of asks and its chip change: the follow under it stays where it was."""
+    page, follows = signed_in_page, [{}, {}]
+    _answer(page, {"/acquisition/followed": follows})
+    asks = {"foundNothing": 0, "allFiltered": 0, "inconclusive": 0, "notSearched": 5, "foundOthers": 0}
+    held = {
+        **{"kind": "show", "year": 2022, "poster": None, "showStatus": "ended", "addedAt": SINCE, "searches": 1},
+        **{
+            "nextAirDate": None,
+            "owned": 10,
+            "aired": 46,
+            "requesters": [{"id": "a", "name": "Camille", "via": "follow"}],
+        },
+    }
+    states: dict[str, dict[str, Any]] = {
+        "verifying": {"status": "verifying", "askCounts": asks},
+        "asked": {"status": "acquiring", "askCounts": asks, "onItsWay": 36},
+        "coming": {"status": "acquiring", "onItsWay": 36},
+        "unverified": {"status": "unverified", "askCounts": asks},
+        "held": {"status": "up_to_date", "owned": 46},
+    }
+    heights = {}
+    for name, state in states.items():
+        follows[0] = {**held, "title": "Kestrel", "ids": IDS, **state}
+        follows[1] = {**held, "title": "Lapwing", "ids": {"tvdb": 9002}, "status": "up_to_date", "owned": 46}
+        page.goto(f"{app_server.origin}/acquisition?tab=follows")
+        expect(page.locator("[data-part=card]")).to_have_count(2)
+        heights[name] = _heights(page)
+    assert len({tuple(sorted(both)) for both in heights.values()}) == 1, heights

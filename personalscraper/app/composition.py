@@ -101,6 +101,7 @@ if TYPE_CHECKING:
     from personalscraper.app.trackers.health import TrackerHealth
     from personalscraper.app.tunnels.levers import PipelineLevers
     from personalscraper.app.tunnels.model import LibraryCorrection, Tunnel
+    from personalscraper.app.tunnels.on_its_way import OnItsWay
     from personalscraper.conf.models.api_config import TrackerEconomyConfig
     from personalscraper.conf.models.config import Config
     from personalscraper.conf.models.providers import ProvidersConfig
@@ -718,13 +719,14 @@ def build_app_services(
         tunnels=config.pipeline.tunnels,
     )
     owed = _build_owed(config, app_store)
-    view, library, sheets, rescrape, deletion = _build_library_services(
-        config, lookup, plex, runs, event_bus, app_store, owed
-    )
     sessions = SessionService(app_store, idle_days=config.web.session_idle_days)
+    credentials = CredentialService(app_store, sessions)
+    on_its_way = _on_its_way(config, app_store, credentials)
+    view, library, sheets, rescrape, deletion = _build_library_services(
+        config, lookup, plex, runs, event_bus, app_store, owed, on_its_way
+    )
     accounts = RosterService(app_store, event_bus)
     roles = RoleService(app_store, event_bus)
-    credentials = CredentialService(app_store, sessions)
     # The channel the setting names: without a service account the in-app notice is written and the push is
     # logged unsent. It is built at the first send, so ``app.db`` is not opened here.
     push_channel = push_channel_of(app_store, settings.fcm_service_account_file)
@@ -733,7 +735,9 @@ def build_app_services(
     # The trackers' and obligations' events of this process's bus (the web's, the supervisor's) are pushed.
     push_relay = build_push_relay(config, app_store, push_channel)
     push_relay.subscribe(event_bus)
-    acquisition = _build_acquisition_services(config, lookup, app_store, runs, credentials, view, event_bus, sessions)
+    acquisition = _build_acquisition_services(
+        config, lookup, app_store, runs, credentials, view, event_bus, sessions, on_its_way
+    )
     trackers = _build_tracker_services(config, app_store, runs, event_bus, lookup)
     tunnels = _build_tunnel_services(config, settings, lookup, app_store, credentials, event_bus, plex)
     # A folder deleted closes the identification that waits on it, whichever screen deleted it.
@@ -1457,6 +1461,7 @@ def _build_acquisition_services(
     view: CatalogueView,
     event_bus: EventBus,
     sessions: SessionService,
+    on_its_way: OnItsWay,
 ) -> AcquisitionServices:
     """Build the acquisition's services (K3), inert, and subscribe the follows to the rights' moves.
 
@@ -1475,6 +1480,7 @@ def _build_acquisition_services(
         view: The aired catalogue and the ownership the library services share.
         event_bus: The process's bus, whose ``AccountRightsChanged`` re-projects the follows.
         sessions: Names the actor an account is, for a follow rule that asks by itself.
+        on_its_way: Reads what is on its way to the library.
 
     Returns:
         The bundle.
@@ -1521,7 +1527,6 @@ def _build_acquisition_services(
     from personalscraper.app.torrent_session import shared_torrent_client  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import NeverTaken, SharedTorrentClient  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.on_its_way import OnItsWay  # noqa: PLC0415 — idem
     from personalscraper.conf.environment import current_environment  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
     from personalscraper.conf.models.schedules import JobId  # noqa: PLC0415 — idem
@@ -1616,7 +1621,6 @@ def _build_acquisition_services(
 
     acquire_db = config.acquire.db_path
     assert acquire_db is not None  # resolved by the config loader
-    on_its_way = OnItsWay(app_db=config.app_db_path, acquire_db=acquire_db).read
     follows = FollowService(
         read_show=read_show,
         poster_of=poster_of,
@@ -1633,7 +1637,7 @@ def _build_acquisition_services(
         held_films=held_films,
         titles=titles,
         journeys=FilmJourneys(config.app_db_path),
-        on_its_way=on_its_way,
+        on_its_way=on_its_way.read,
         # Leaving a follow ends the grabbed ask whose complete download the arrival watch will never take.
         never_taken=NeverTaken(
             SharedTorrentClient(config.torrent).read_downloads,
@@ -1660,6 +1664,7 @@ def _build_acquisition_services(
             runs=runs,
             owner=owner,
             bus=event_bus,
+            on_its_way=on_its_way.taken_now,
         ),
         completeness=FollowCompleteness(
             open_store=open_store,
@@ -1670,7 +1675,7 @@ def _build_acquisition_services(
             if config.torrent.active and not config.torrent.active_client_disabled()
             else None,
             titles=titles,
-            on_its_way=on_its_way,
+            on_its_way=on_its_way.read,
         ),
         releases=ReleaseOffers(open_store=open_store, owner=owner),
         ranking=RankingPreview(
@@ -1831,6 +1836,47 @@ def _build_plex_sign_in(
     )
 
 
+def _on_its_way(config: Config, app_store: AppStore, credentials: CredentialService) -> OnItsWay:
+    """Build the one reader of what is on its way to the library, for the figures and the season's ask.
+
+    Args:
+        config: The typed configuration.
+        app_store: The environment's ``app.db``.
+        credentials: Names the account a requester-less follow is the ask of (ruling 9).
+
+    Returns:
+        The reader; nothing is opened until a read.
+    """
+    from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
+    from personalscraper.app.acquisition.follows import requester_name  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
+        AcquireFacts,
+        AcquireTrackers,
+        queued_follow_passes,
+        searches_under_way,
+    )
+    from personalscraper.app.tunnels.on_its_way import OnItsWay  # noqa: PLC0415 — idem
+
+    acquire_db = config.acquire.db_path
+    assert acquire_db is not None  # resolved by the config loader
+    facts = AcquireFacts(
+        open_store=lambda: build_acquire_store(config.acquire),
+        name_of=partial(requester_name, app_store),
+        owner=lambda: credentials.system_actor().account_id,
+        queued_follows=lambda: queued_follow_passes(app_store.runs),
+        searches=lambda: searches_under_way(app_store.runs),
+    )
+    trackers = AcquireTrackers(
+        open_store=lambda: build_acquire_store(config.acquire),
+        names=lambda: [name for name, tracker in config.tracker.providers.items() if tracker.enabled],
+    )
+    return OnItsWay(
+        app_db=config.app_db_path,
+        acquire_db=acquire_db,
+        asked=lambda: facts.asked_seasons(trackers.unreachable_trackers()),
+    )
+
+
 def _build_library_services(
     config: Config,
     providers: ProviderLookup,
@@ -1839,6 +1885,7 @@ def _build_library_services(
     event_bus: EventBus,
     app_store: AppStore,
     owed: OwedReads,
+    on_its_way: OnItsWay,
 ) -> tuple[CatalogueView, LibraryReads, MediaSheets, LibraryRescrape, LibraryDeletion]:
     """Build the library's services over one catalogue view, one index, the providers and Plex.
 
@@ -1864,6 +1911,7 @@ def _build_library_services(
         event_bus: The process's bus, where a deletion is published.
         app_store: The environment's ``app.db``, where a deletion reads who writes the library.
         owed: What the filed media still miss, which a sheet says.
+        on_its_way: Reads what is on its way to the library.
 
     Returns:
         The catalogue view (which owns and closes the catalogue store and the ownership
@@ -1909,7 +1957,6 @@ def _build_library_services(
     )
     from personalscraper.app.owed.image_marks import ImageMarks  # noqa: PLC0415 — the library tree loads here
     from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.on_its_way import OnItsWay  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
     from personalscraper.indexer.library_view import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         LibraryIndex,
@@ -1959,7 +2006,7 @@ def _build_library_services(
             language_synopses=language_synopses,
             original_languages=lambda: read_original_languages(acquire_db),
             disks={disk.id: disk.path for disk in config.disks},
-            on_its_way=OnItsWay(app_db=config.app_db_path, acquire_db=acquire_db).read,
+            on_its_way=on_its_way.read,
         ),
         sheets,
         LibraryRescrape(index=index, runs=runs, config=config),

@@ -76,6 +76,13 @@ export const cardReason = cva(
 );
 
 /**
+ * The reason's room on a card whose journey moves while its list is read (`CardMarkupContent.steady`): two lines on a
+ * phone, one where the card is wide, whether or not a sentence stands in it. A sentence that comes or goes then moves
+ * nothing under a finger. It is a floor, never a cut: a longer sentence is still said whole.
+ */
+export const cardReasonRoom = cva("creason block mt-2 text-2 leading-[1.4] min-h-[2.8em] min-[640px]:min-h-[1.4em] text-muted-foreground");
+
+/**
  * A synopsis. It is background, not a reason, so it clamps — which keeps a
  * list scannable — and that is why the two are separate blocks.
  */
@@ -115,6 +122,18 @@ export const cardProgress = cva(
   "cprogress block w-full h-[6px] mt-3 rounded-full overflow-hidden appearance-none [border:0] bg-muted " +
     "[&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-info [&::-moz-progress-bar]:bg-info",
 );
+
+/**
+ * The same count on a steady card: it lies ON the rule above the strip, which is there at every step, so a copy that
+ * begins or ends takes no height.
+ */
+export const cardProgressOnRule = cva(
+  "cprogress absolute inset-x-0 -top-[2px] block w-full h-[4px] rounded-full overflow-hidden appearance-none [border:0] bg-muted " +
+    "[&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-info [&::-moz-progress-bar]:bg-info",
+);
+
+/** The last line of a steady card: who asked, and the acts of the step it stands on, at the height an act takes. */
+export const cardFootRoom = cva("mt-2 min-h-[44px]");
 
 /** The state's second line: what is pending, what has just arrived. */
 export const cardAnnotations = cva("cannotations mt-2 flex flex-wrap items-center gap-2");
@@ -195,7 +214,7 @@ export const cardStripRow = cva("striprow mt-auto pt-4 border-t border-border fl
         "after:content-[''] after:absolute after:inset-x-0 after:top-1/2 after:h-[44px] after:-translate-y-1/2 " +
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary " +
         "[&>svg]:w-[12px] [&>svg]:h-[12px] [&>svg]:flex-none [&>svg]:text-muted-foreground",
-      false: "",
+      false: "relative",
     },
   },
   defaultVariants: { pressable: false },

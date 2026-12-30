@@ -77,3 +77,9 @@ export type LiveExemptions = {
  * first event is read at once, and the last one always.
  */
 export const FIGURES_EVERY_MS = 2_000;
+
+/**
+ * The least time between two reads of any key: a medium being filed says a dozen things a second, and each one asked the
+ * queue, the follows and the dependencies again. The first event is read at once, and the last one always.
+ */
+export const LIVE_EVERY_MS = 1_000;

@@ -19,7 +19,7 @@
 // hands out events; this decides what they mean.
 import { hashKey, type QueryClient } from "@tanstack/react-query";
 
-import type { LiveRule } from "../lib/live-rule";
+import { LIVE_EVERY_MS, type LiveRule } from "../lib/live-rule";
 import { subscribeToEvents, type RelayEvent } from "../lib/relay-events";
 
 // ONE LINE PER FEATURE — the frame naming its features, which is what
@@ -92,7 +92,7 @@ export function installLiveUpdates(queryClient: QueryClient): void {
   // WHEN EACH KEY WAS LAST ASKED, and those whose next read waits for its time (`LiveRule.everyMs`).
   const asked = new Map<string, number>();
   const waiting = new Set<string>();
-  const ask = (key: readonly unknown[], everyMs = 0): void => {
+  const ask = (key: readonly unknown[], everyMs = LIVE_EVERY_MS): void => {
     const hash = hashKey(key);
     const early = (asked.get(hash) ?? -Infinity) + everyMs - Date.now();
     // PAST THE WHOLE TIME, the clock went back: the key would wait for as long as it did.

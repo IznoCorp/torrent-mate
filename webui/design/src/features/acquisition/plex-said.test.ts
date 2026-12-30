@@ -37,10 +37,10 @@ describe("a check under way", () => {
 
   it("says since when, and when its answer comes at the latest", () => {
     expect(words({ ladder, plexCheck: { since: at(14, 31), until: at(14, 33) } }))
-      .toContain("vérification Plex en cours depuis 14 h 31. Réponse au plus tard à 14 h 33."); // french-ok: rendered
+      .toContain("Vérification Plex depuis 14 h 31, réponse au plus tard à 14 h 33."); // french-ok: rendered
   });
   it("promises no time while it waits its turn", () => {
     expect(words({ ladder, plexCheck: { since: at(14, 31) } }))
-      .toContain("vérification Plex demandée à 14 h 31, elle attend son tour."); // french-ok: rendered
+      .toContain("Vérification Plex demandée à 14 h 31, elle attend son tour."); // french-ok: rendered
   });
 });

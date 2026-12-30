@@ -10,17 +10,20 @@ Two facts say an episode is on its way, read together:
 - a RELEASE TAKEN for it is downloading, its journey not opened yet. Once a journey stands for that torrent the
   journey alone speaks: ended with an episode left out, that episode is missing again.
 
-What is asked and not taken yet is not on its way: nothing brings it.
+A third says it of the figures alone: a season ASKED WHOLE stands in the queue (:attr:`Coming.asked`), its release not
+taken yet. Its row reads « Demandée » on the sheet and the panel, so no screen counts it missing. It brings no file: a
+new ask of that season is refused by its open row, never by this reading.
 """
 
 from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from personalscraper.app.tunnels.model import TunnelState
@@ -62,13 +65,15 @@ class Coming:
     """What is on its way, read once for one answer.
 
     Attributes:
-        units: By show key, the seasons and the episodes on their way.
+        units: By show key, the seasons and the episodes a release taken or a journey brings.
+        asked: By show key, the seasons asked whole whose card stands in the queue, no release taken.
     """
 
     units: Mapping[str, frozenset[Unit]]
+    asked: Mapping[str, frozenset[Unit]] = MappingProxyType({})
 
     def of(self, ids: Mapping[str, object] | MediaRef | None) -> frozenset[Unit]:
-        """The units on their way of one show.
+        """The units of one show no figure says missing: brought, or asked.
 
         Args:
             ids: The show's ids, or its reference.
@@ -76,10 +81,34 @@ class Coming:
         Returns:
             Them; none for a show with no id.
         """
-        if ids is None:
-            return frozenset()
-        named = ids if isinstance(ids, Mapping) else {"tvdb": ids.tvdb_id, "tmdb": ids.tmdb_id, "imdb": ids.imdb_id}
-        return frozenset().union(*(self.units.get(key, frozenset()) for key in show_keys(named)))
+        return self.taken(ids) | _units_of(self.asked, ids)
+
+    def taken(self, ids: Mapping[str, object] | MediaRef | None) -> frozenset[Unit]:
+        """The units of one show a release taken or a journey brings.
+
+        Args:
+            ids: The show's ids, or its reference.
+
+        Returns:
+            Them; none for a show with no id.
+        """
+        return _units_of(self.units, ids)
+
+
+def _units_of(units: Mapping[str, frozenset[Unit]], ids: Mapping[str, object] | MediaRef | None) -> frozenset[Unit]:
+    """One show's units, whichever id names it.
+
+    Args:
+        units: The units, by show key.
+        ids: The show's ids, or its reference.
+
+    Returns:
+        Them; none for a show with no id.
+    """
+    if ids is None:
+        return frozenset()
+    named = ids if isinstance(ids, Mapping) else {"tvdb": ids.tvdb_id, "tmdb": ids.tmdb_id, "imdb": ids.imdb_id}
+    return frozenset().union(*(units.get(key, frozenset()) for key in show_keys(named)))
 
 
 #: Nothing on its way, or no reader wired.
@@ -102,15 +131,23 @@ def brought(units: frozenset[Unit], pairs: Iterable[tuple[int, int]]) -> frozens
 class OnItsWay:
     """Reads what is on its way, from ``app.db`` (the journeys) and ``acquire.db`` (the releases taken)."""
 
-    def __init__(self, *, app_db: Path, acquire_db: Path) -> None:
+    def __init__(
+        self,
+        *,
+        app_db: Path,
+        acquire_db: Path,
+        asked: Callable[[], Iterable[tuple[frozenset[str], int]]] = tuple,
+    ) -> None:
         """Hold where both are; nothing is opened until a read.
 
         Args:
             app_db: ``app.db``.
             acquire_db: ``acquire.db``.
+            asked: Reads the seasons asked whole whose card stands in the queue, each with its show's keys.
         """
         self._app_db = app_db
         self._acquire_db = acquire_db
+        self._asked = asked
 
     def read(self) -> Coming:
         """Read what is on its way now.
@@ -120,16 +157,21 @@ class OnItsWay:
             be coming, and the queue still says what it carries.
         """
         try:
-            return self._read()
+            taken = self.taken_now()
+            asked: dict[str, set[Unit]] = {}
+            for keys, number in self._asked():
+                for key in keys:
+                    asked.setdefault(key, set()).add((number, None))
+            return replace(taken, asked={key: frozenset(held) for key, held in asked.items()})
         except sqlite3.Error:
             log.warning("app.tunnels.on_its_way_unreadable", exc_info=True)
             return NOTHING_COMING
 
-    def _read(self) -> Coming:
-        """Read both databases, read only.
+    def taken_now(self) -> Coming:
+        """Read what a release or a journey brings, for a season's ask: unread, it would take a second release.
 
         Returns:
-            What is on its way.
+            It, without the seasons only asked.
 
         Raises:
             sqlite3.Error: One cannot be read.

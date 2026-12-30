@@ -94,6 +94,24 @@ describe("a show's figures", () => {
   });
 });
 
+// EIGHT READS OF THE FOLLOWS IN ONE SECOND, six of the queue, five of the decisions, while a season was filed (preprod,
+// 2026-12-30): no feature need say it, a key is asked at most once a second, and the last event is always read.
+describe("a medium that says ten things in a second", () => {
+  it.each([QUEUE, DECISIONS, JOURNEYS])("has %s read at once, then once after them", async (address) => {
+    let reads = 0;
+    for (let one = 0; one < 10; one += 1) {
+      reads += refreshedBy("TunnelProgressed").filter((key) => key === address).length;
+      asked.length = 0;
+      await vi.advanceTimersByTimeAsync(90);
+      reads += asked.filter((key) => key === address).length;
+    }
+    asked.length = 0;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(reads).toBe(1);
+    expect(asked.filter((key) => key === address)).toHaveLength(1);
+  });
+});
+
 describe("the signed-in account", () => {
   it("AccountRightsChanged reads it again", () => {
     expect(refreshedBy("AccountRightsChanged")).toEqual([ACCOUNT]);
