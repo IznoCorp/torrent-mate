@@ -186,18 +186,6 @@ class TestOneEscalationRule:
         assert orch.search.call_count == 3, "episode, season probe, episode: the second episode asks no probe"
         assert _season_row(store) is None
 
-    def test_a_pack_the_profile_or_the_limits_refuse_proves_no_season(self, store: ConcreteAcquireStore) -> None:
-        """A VOSTFR pack, or one over the ceiling: the season is not asked, the episode goes on for itself."""
-        _follow(store)
-        wid = store.wanted.add(_episode(attempts=1))
-        refused = SearchVerdict(disposition="not_found", outcome="all_filtered", found=0)
-
-        orch, _bus = _search(store, [_MISS_OF_OTHERS, refused])
-
-        assert orch.search.call_count == 2, "the season's own search is asked"
-        assert _season_row(store) is None
-        assert store.wanted.get(wid).status == "pending"
-
     def test_a_search_that_concluded_something_else_than_a_miss_does_not_escalate(
         self, store: ConcreteAcquireStore
     ) -> None:

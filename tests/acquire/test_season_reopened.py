@@ -15,6 +15,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from personalscraper.acquire._dedup import SearchOutcome
+from personalscraper.acquire.cost_limits import CostLimits
 from personalscraper.acquire.desired import QualityProfile
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_FAILED,
@@ -27,11 +29,13 @@ from personalscraper.acquire.domain import (
     FollowedSeries,
     WantedItem,
 )
-from personalscraper.acquire.orchestrator import SearchVerdict
+from personalscraper.acquire.orchestrator import GrabOrchestrator, SearchVerdict
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.tracker._base import TrackerResult
-from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.api.tracker._ranking import RankingConfig
+from personalscraper.conf.models.acquire import AcquireConfig, BandwidthConfig
+from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.ownership import OwnershipUnknown
 from personalscraper.core.units import ByteSize
@@ -358,3 +362,38 @@ def test_an_unread_library_asks_no_whole_season(store: ConcreteAcquireStore) -> 
     _search(store, _Trackers(packs={"pack"}), _Library(blind=True))
 
     assert store.wanted.list_for_followed(1, kind="season") == []
+
+
+@pytest.mark.parametrize(
+    ("audio", "size", "asked"),
+    [("MULTi.VFF", 8, True), ("VOSTFR", 8, False), ("MULTi.VFF", 40, False)],
+    ids=["one it takes", "no French audio", "over the ceiling"],
+)
+def test_a_pack_among_an_episode_s_answers_is_judged_by_the_season_s_own_search(
+    store: ConcreteAcquireStore, audio: str, size: int, asked: bool
+) -> None:
+    """The real search and filters: a pack nobody would take turned an episode into a season request."""
+    pack = _release(f"Test.Show.S03.{audio}.1080p.WEB.H264-GRP", "ab" * 20)
+    pack = replace(pack, size=ByteSize(size * 1_000_000_000))
+    registry = MagicMock()
+    registry.search.side_effect = lambda *_a, **_k: SearchOutcome(
+        results=[pack], trackers_queried=1, trackers_errored=0
+    )
+    chain = GrabOrchestrator(
+        tracker_registry=registry,
+        torrent_client=None,
+        event_bus=EventBus(),
+        ranking=RankingConfig(min_seeders=0),
+        title_resolver=lambda _item: "Test Show",
+        original_language_resolver=lambda _item: "en",
+        accepted_audio=frozenset({"VF"}),
+        cost_limits=CostLimits(max_size_gb=15),
+        bandwidth=BandwidthConfig(),
+    )
+    row = WantedItem(media_ref=_REF, kind="episode", status="pending", enqueued_at=_NOW, followed_id=1, season=3)
+    episode = store.wanted.add(replace(row, episode=6, attempts=1))
+
+    _search(store, chain)  # type: ignore[arg-type]
+
+    assert bool(store.wanted.list_for_followed(1, kind="season")) is asked
+    assert store.wanted.get(episode).status == ("absorbed" if asked else "pending")  # type: ignore[union-attr]
