@@ -26,7 +26,7 @@ class Singles(NamedTuple):
 
     Attributes:
         held: Those the double holds: they go, as any replaced episode does.
-        apart: Those it is too short to hold: they stay.
+        apart: Those it is not proved to hold: they stay.
     """
 
     held: frozenset[Path]
@@ -41,8 +41,8 @@ def singles_met(filed: Iterable[Path], staged: Iterable[Path]) -> Singles:
         staged: The staged files of the same season.
 
     Returns:
-        Them. A special is in neither (its number is not its key), nor a file whose length, or the double's, could not
-        be read: it is then judged by its first episode alone, as every other.
+        Them. A special is in neither (its number is not its key), nor the double's
+        first episode when a length could not be read: it is then judged by its number alone, as every other.
     """
     in_place = [one for one in filed if one.is_file()]
     arriving = [one for one in staged if one.is_file()]
@@ -56,8 +56,13 @@ def singles_met(filed: Iterable[Path], staged: Iterable[Path]) -> Singles:
         if not own or any(season == 0 for season, _ in own) or any(own == one for one in covering.values()):
             continue
         for name, covered in covering.items():
-            if own < covered and (fits := _fits(videos[name] / name, len(covered), video, len(own))) is not None:
-                verdicts[video.name] = verdicts.get(video.name, False) or fits
+            if not own < covered:
+                continue
+            fits = _fits(videos[name] / name, len(covered), video, len(own))
+            if fits is None and min(own) == min(covered):
+                continue
+            # Unread, nothing proves the double holds the episodes after its first: those stay.
+            verdicts[video.name] = verdicts.get(video.name, False) or bool(fits)
     names = videos_of(in_place)
     owners = {one: goes_with(one.name, names) for one in in_place}
     return Singles(
