@@ -23,6 +23,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRights } from "../../lib/account";
 import { seasonTakeOffered } from "../../lib/rights";
 import { heldOverTotal } from "../../lib/season-rows";
+import { episodeInSeason, onItsWaySaid, seasonStanding } from "../../lib/season-standing";
 import type { CatalogSeason, MediaSheetFields, SeasonRow } from "./sheet-fields";
 import { dateLabel, episodeStateLabel, episodeRanges } from "./format";
 import { notAiredState, type ServedEpisodeStates } from "./episode-states";
@@ -40,6 +41,8 @@ export function SeasonList({
   seasons,
   owned,
   missing: servedMissing = {},
+  coming,
+  comingNumbers,
   offCatalogue,
   undated = {},
   uncounted = {},
@@ -96,6 +99,10 @@ export function SeasonList({
    * the seventeenth.
    */
   missing?: MediaSeasons["missing"];
+  /** Of the missing ones, how many of each season something brings, from the read the counts come from. */
+  coming?: Record<number, number>;
+  /** Their numbers, as the seasons read serves them beside `missing`. */
+  comingNumbers?: MediaSeasons["onItsWay"];
   /**
    * How many held numbers each season's catalogue does not list, by season
    * number (BK7) — the line under the row, never the fraction.
@@ -222,7 +229,14 @@ export function SeasonList({
         const listed = catalog.find((season) => season.number === row.n)?.episodes ?? null;
         const ownListed = held && listed != null ? [...held].filter((element) => element <= listed).length : row.own;
         const complete = owns && (row.aired != null ? nbOwn >= row.aired : listed != null && ownListed >= listed);
-        const missing = row.aired != null ? row.aired - nbOwn : null;
+        // WHERE IT STANDS: held, on its way or missing, the one derivation the follow's panel reads too.
+        const comes = comingNumbers?.[String(row.n)] ?? [];
+        const standing = seasonStanding({
+          aired: row.aired, held: nbOwn, onItsWay: coming?.[row.n], coming: comes,
+          lacking: owns && held && row.aired ? servedMissing[String(row.n)] ?? [] : [],
+          recovery: asked.get(row.n), settling: settling.has(row.n),
+        });
+        const allComing = standing.missing === 0 && standing.onItsWay > 0;
         // WHEN THE SEASON AIRS, read from the catalogue for an owned row too: the
         // owned numbers carry no date. A season that has not aired yet is not
         // missing — nothing of it can be held — so it is offered no act; one
@@ -246,7 +260,7 @@ export function SeasonList({
               ? (row.aired ?? Math.max(...held))
               : row.aired || 0;
         // WHICH AIRED EPISODES ARE MISSING is the server's answer, by number (row 801).
-        const missingNums = owns && held && row.aired ? servedMissing[String(row.n)] ?? [] : [];
+        const missingNums = standing.missingNumbers;
         const body = list ? (
           <div className={`${factsPanel()} ${noInfoPlace()}`} data-part="panel">
             {list.map((episode) => {
@@ -256,7 +270,7 @@ export function SeasonList({
               /* State comes from the LIST of owned numbers. A « number <=
                  owned count » threshold assumes the hole is always at the
                  end of the season: false for 35 series in this library. */
-              const episodeState = notAired === "announced" && episode.airDate
+              const own = notAired === "announced" && episode.airDate
                 ? notAired
                 : servedStates?.[row.n]?.[episode.number]
                   ?? notAired
@@ -268,7 +282,9 @@ export function SeasonList({
                     ? "unverified"
                     : held.has(episode.number)
                       ? "in_library"
-                      : statesUnread ? "unverified" : "to_grab");
+                      : comes.includes(episode.number) ? "acquiring" : statesUnread ? "unverified" : "to_grab");
+              // An episode still to air is no part of what its season's recovery brings.
+              const episodeState = episode.airDate != null && episode.airDate > TODAY ? own : episodeInSeason(own, standing);
               present.add(episodeState);
               return <EpisodeRow episode={episode} state={episodeState} key={episode.number} />;
             })}
@@ -285,8 +301,9 @@ export function SeasonList({
             >
               {Array.from({ length: bound }, (ignored, index) => {
                 const number = index + 1;
-                const episodeState = servedStates?.[row.n]?.[number]
-                  ?? (held.has(number) ? "in_library" : statesUnread ? "unverified" : "to_grab");
+                const episodeState = episodeInSeason(servedStates?.[row.n]?.[number]
+                  ?? (held.has(number) ? "in_library" : comes.includes(number) ? "acquiring" : statesUnread ? "unverified" : "to_grab"),
+                standing);
                 present.add(episodeState);
                 return (
                   <span
@@ -375,7 +392,7 @@ export function SeasonList({
                 <span className={chip({ tone: "info" })} data-part="season/queued" data-tone="info">
                   {t("screens.media.seasonWaitingOnPipeline")}
                 </span>
-              ) : asked.has(row.n) ? (
+              ) : asked.has(row.n) && standing.underWay ? (
                 /* « DEMANDÉE » IN THE ROW'S HEAD, where the follow panel draws it:
                    a folded season still says it is asked for. One mark
                    at a time, « En file » first (DECIDED 4). */
@@ -383,10 +400,18 @@ export function SeasonList({
               ) : (
                 ""
               )}{" "}
-              {ownershipKnown && owns && missing != null && missing > 0 && !settling.has(row.n) ? (
+              {/* ON ITS WAY, where no mark above says the step: an episode asked alone, a pack added by hand. */}
+              {ownershipKnown && owns && standing.onItsWay > 0 && !asked.has(row.n) ? (
+                <span className={chip({ tone: "info" })} data-part="season/coming" data-tone="info">
+                  {onItsWaySaid(standing.onItsWay)}
+                </span>
+              ) : (
+                ""
+              )}{" "}
+              {ownershipKnown && owns && standing.missing > 0 ? (
                 <span className={chip({ tone: "warning" })} data-part="season/missing" data-tone="warning">
-                  {missing}{" "}
-                  {missing > 1
+                  {standing.missing}{" "}
+                  {standing.missing > 1
                     ? t("common.missingPlural")
                     : t("common.missing")}
                 </span>
@@ -415,13 +440,13 @@ export function SeasonList({
               <SeasonUndated count={ownershipKnown && owns ? undated[String(row.n)] : 0} />
               <SeasonUncounted count={ownershipKnown && owns ? uncounted[String(row.n)] : 0} />
             </>}>
-            {missingNums.length && !settling.has(row.n) ? (
+            {missingNums.length ? (
               <p className={missingList()} data-part="season/missing-list">
                 {t("screens.media.missingList", {
                   // french-ok: the INTERPOLATION placeholder, named by
                   // `missingList` in fr.json — renaming this half alone
                   // leaves « Manquants : {{liste}} » on screen.
-                  liste: episodeRanges(missingNums),
+                  liste: episodeRanges([...missingNums]),
                 })}
               </p>
             ) : (
@@ -453,7 +478,7 @@ export function SeasonList({
                 `askForSeason` — so the two surfaces cannot drift apart. */}
             {/* THE ACT IS WITHDRAWN WHILE THE SEASON'S RECOVERY LIVES: its mark
                 stands in the row's head. */}
-            {asked.has(row.n) || settling.has(row.n) ? null : (owns || followed) && takeOffered && grabKey !== null && !complete && !seasonUpcoming ? (
+            {standing.underWay || allComing ? null : (owns || followed) && takeOffered && grabKey !== null && !complete && !seasonUpcoming ? (
               followUnread || requestUnread ? <NoInfo>{t("screens.media.seasonWaitsForRead")}</NoInfo> : <button
                 type="button"
                 className={`${actionButton({ kind: "panelAction" })} ${seasonGrabSpacing()} ${seasonGrabTaken()}`}

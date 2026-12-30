@@ -3,6 +3,7 @@
 // list beneath.
 import type { AcquisitionStanding } from "../../lib/film-request";
 import type { MediaSeasons } from "./queries";
+import { comingInAll } from "../../lib/season-rows";
 import type { ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -118,6 +119,8 @@ export function MediaLibraryFacts({
   seasons,
   owned,
   missing,
+  coming = {},
+  comingNumbers,
   offCatalogue,
   undated,
   uncounted,
@@ -186,6 +189,9 @@ export function MediaLibraryFacts({
   owned: MediaSeasons["owned"] | undefined;
   /** The aired episodes not held, season by season, as the server serves them — handed to the season list. */
   missing?: MediaSeasons["missing"];
+  /** Of those, how many of each season something brings, and their numbers — handed to the season list. */
+  coming?: Record<number, number>;
+  comingNumbers?: MediaSeasons["onItsWay"];
   /** How many held numbers each season's catalogue does not list — handed to the season list. */
   offCatalogue: Record<string, number>;
   /** How many held episodes of each season carry no air date and are not past its catalogue — handed to the season list. */
@@ -342,6 +348,13 @@ export function MediaLibraryFacts({
                     : own}
               </span>
             </div>
+            {/* WHAT COMES, beside what is held and never in it: the figure every other screen says of the show. */}
+            {comingInAll(coming) > 0 && !seasonsInFlight && !seasonsFailed ? (
+              <div className={keyValueRow()} data-part="key-value" data-line="coming">
+                <span>{t("screens.media.onItsWay")}</span>
+                <span>{comingInAll(coming)}</span>
+              </div>
+            ) : null}
             <div className={keyValueRow()} data-part="key-value">
               <span>{t("screens.media.completeness")}</span>
               <span>
@@ -407,6 +420,8 @@ export function MediaLibraryFacts({
         seasons={seasons}
         owned={owned}
         missing={missing}
+        coming={coming}
+        comingNumbers={comingNumbers}
         offCatalogue={offCatalogue}
         undated={undated}
         uncounted={uncounted}

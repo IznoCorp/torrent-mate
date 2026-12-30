@@ -26,7 +26,7 @@ import { useTranslation } from "react-i18next";
 import { sheetHeadingPlace, synopsisText } from "./variants";
 import { type MediaSheet, type Trailer } from "../../features/media/types";
 import { useStoreContent } from "../../lib/store-access";
-import { carriedSheet, completenessHeld, apartOf, offCatalogueBySeason, seasonTally, seasonsHeld, useFollowCompleteness, useMediaFiles, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards } from "./queries";
+import { carriedSheet, comingBySeason, completenessHeld, apartOf, offCatalogueBySeason, seasonTally, seasonsHeld, useFollowCompleteness, useMediaFiles, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards } from "./queries";
 import { backAction, body as bodyClass, screen, screenBar, scrollport, sectionHeading, screenBarNote } from "../../ui/variants";
 import { Icon } from "../../ui/icon";
 import { SkeletonLine, SurfaceError } from "../../ui/state-surfaces";
@@ -387,6 +387,8 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
             seasons={sorted}
             owned={catalogue?.owned}
             missing={catalogue?.missing}
+            coming={comingBySeason(followedTitle !== null ? completenessRead.data : undefined, catalogue)}
+            comingNumbers={catalogue?.onItsWay}
             offCatalogue={offCatalogueBySeason(catalogue)}
             undated={apart.undated}
             uncounted={apart.uncounted}

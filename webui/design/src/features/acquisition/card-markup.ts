@@ -10,7 +10,7 @@
 // `data-mediasheet` and `data-panel` on the button tapped, which is
 // why every attribute below is one the delegation reads.
 import { mediumNamed, numberSaid, sameTitle } from "../../lib/medium-named";
-import { TRIAGE_WAITS, awaitsRelease, ladderIdOf, plexCheckOwed, seasonCode, type LostSeed, type TrackerOutage } from "../../lib/arrival-slots";
+import { TRIAGE_WAITS, asksSomebody, awaitsRelease, ladderIdOf, plexCheckOwed, seasonCode, type LostSeed, type TrackerOutage } from "../../lib/arrival-slots";
 import { grabFailedSentence, heldPickSentence, nothingToTakeWord, refusalVerdict } from "../../lib/follow-outcome";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
@@ -175,6 +175,7 @@ const RUNG_TONE: Record<StripState, string> = {
   done: "success",
   now: "info",
   waiting: "neutral",
+  asks: "neutral",
   blocked: "danger",
   aside: "neutral",
   skipped: "neutral",
@@ -490,7 +491,7 @@ function runningLine(rung: Rung): string | undefined {
  */
 function ladderMarkup(ladder: Rung[], match: MediumCard["plexMatch"], searchNothing: string | null) {
   const current = currentRung(ladder, { foundNothing: searchNothing !== null });
-  const strip: StripCell[] = ladder.map((rung) => ({ state: rung.state }));
+  const strip: StripCell[] = ladder.map((rung) => ({ state: asksSomebody(rung) ? "asks" : rung.state }));
   const reason = ladder[current].reason;
   const setAside = ladder[current].state === "aside";
   // THE RUNG'S TENSE FOLLOWS ITS STATE (operator, 2026-12-12, ruling A, both parts): a rung that is not
@@ -872,8 +873,9 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
   const footOptions = foot === undefined ? [] : Array.isArray(foot) ? foot : [foot];
   // THE SEASON NAMES THE CARD where no line is served: v1 sends the season and the episode, never
   // the maquette's pre-formatted line (D-L08-5), and a show's seasons all read the same title.
-  // A FOLDER SEVERAL JOURNEYS SHARE is named by all it holds: an act on it reaches them all.
-  const line = medium.secondaryLine ?? medium.folderHolds?.join(", ") ?? seasonCode(medium);
+  // ITS OWN JOURNEY'S, NEVER ITS NEIGHBOUR'S: a season's card in a folder two seasons share named both (2026-12-30). All
+  // the folder holds is said by its panel, beside the acts that reach it, and names a card with no season of its own.
+  const line = medium.secondaryLine ?? seasonCode(medium) ?? medium.folderHolds?.join(", ");
   return cardMarkup({
     title,
     // french-ok: the non-medium marker R46 reads, a contract value

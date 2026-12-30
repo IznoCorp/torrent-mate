@@ -368,6 +368,7 @@ class MediaSeasons(ContractModel):
         held_aired: How many of each season's aired episodes are held, keyed by season number; ``None``
             where ``aired`` is.
         missing: The numbers of each season's aired episodes not held, ascending, keyed by season number.
+        on_its_way: Of those, the ones something brings, keyed by season number; a season with none is absent.
     """
 
     seasons: list[SeasonModel]
@@ -376,6 +377,7 @@ class MediaSeasons(ContractModel):
     tally: ShowTallyModel | None
     held_aired: dict[int, int | None]
     missing: dict[int, list[int]]
+    on_its_way: dict[int, list[int]] = {}
 
     @classmethod
     def from_facts(cls, facts: SeasonsFacts) -> MediaSeasons:
@@ -396,6 +398,7 @@ class MediaSeasons(ContractModel):
             ),
             held_aired=dict(facts.held_aired),
             missing={season: list(numbers) for season, numbers in facts.missing.items()},
+            on_its_way={season: list(numbers) for season, numbers in facts.on_its_way.items()},
         )
 
 

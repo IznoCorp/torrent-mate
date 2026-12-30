@@ -3,7 +3,7 @@
 // THE FEATURE THE BACKEND TALKS TO MOST, and the one where « no polling
 // remains » has to be thought about rather than applied. Most of its events are
 // state changes; one of them is a TICK.
-import type { LiveExemptions, LiveRule } from "../../lib/live-rule";
+import { FIGURES_EVERY_MS, type LiveExemptions, type LiveRule } from "../../lib/live-rule";
 
 /** What is proposed. */
 const SUGGESTIONS_KEY = ["/api/v1/acquisition/suggestions"];
@@ -49,13 +49,18 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
       + "silence permanent rather than momentary",
   },
   {
-    types: ["ItemProgressed"],
+    // WHAT A FOLLOW COUNTS: held, on its way, missing (`lib/season-standing.ts`). Not `ItemDispatched`, which comes
+    // 0.3 to 0.6 s BEFORE the index holds the episodes: the list was read then, and kept the former count (preprod,
+    // 2026-12-30). Nor `ItemProgressed`, one per item and step, which asked the same list ten times in one second.
+    types: ["GrabSucceeded", "GrabFailed", "GrabReswitched", "TorrentRemoved", "TunnelQueued", "TunnelProgressed",
+            "TunnelClosed", "TunnelDone", "LibraryScanCompleted"],
     keys: [FOLLOWED_KEY],
+    everyMs: FIGURES_EVERY_MS,
     because:
-      "the rung an item reaches may be its last, « vérifié dans Plex », and a "
-      + "film confirmed in the library leaves the follows by itself (ruling 3). "
-      + "The engine's per-step event is what carries a rung; ending the follow "
-      + "at the Plex confirmation rather than at detection is a demand owed",
+      "a release taken or a journey opened puts episodes on their way, its sort says which, its end or a torrent "
+      + "removed takes them off, and the scan that "
+      + "follows a filing is the moment the library counts them: the follows' list and the sheet's completeness, "
+      + "which stands under the same key, say the three figures",
   },
   {
     types: ["WantedEnqueued", "WantedAbandoned", "GrabSucceeded", "GrabFailed",
@@ -215,19 +220,6 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
     because:
       "a pause holds every tunnel waiting for its turn, and a resume lets it go: no tunnel moves at that moment, so "
       + "no tunnel event says it, and an open journey went on reading « en attente » under a pause",
-  },
-  {
-    types: ["ItemDispatched"],
-    keys: [FOLLOWED_KEY],
-    because:
-      "a follow shows « 95 sur 96 », and a dispatched episode is what will "
-      + "move it. ⚠ NOT YET, and the sentence used to say so in the present "
-      + "tense: today `ItemDispatched` is emitted per item and the ownership "
-      + "counts are derived from the index, which the post-dispatch scan writes "
-      + "AFTERWARDS — so at this instant the number has not moved and "
-      + "`LibraryScanCompleted` is the event that carries the change. It is "
-      + "kept because the maquette's contract is what the backend will follow "
-      + "(D7) and a dispatched item is where this belongs; the demand is filed",
   },
   {
     types: ["ItemProgressed"],

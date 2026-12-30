@@ -1817,6 +1817,18 @@
                         }
                       },
                       "description": "the numbers of each season's aired episodes the library does not hold, ascending, keyed by season number — what the row's « Manquants » names and its « n manquants » counts; empty for a season with nothing aired, the specials and a show never catalogued."
+                    },
+                    "onItsWay": {
+                      "type": "object",
+                      "properties": {},
+                      "required": [],
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer"
+                        }
+                      },
+                      "description": "of `missing`, the numbers a release taken or a journey not ended brings, keyed by season number: on their way, never said missing. A season with none is absent."
                     }
                   },
                   "required": [
@@ -12796,6 +12808,10 @@
               "show"
             ],
             "description": "always a series — an incomplete medium is one whose aired episodes outnumber the held ones"
+          },
+          "onItsWay": {
+            "type": "integer",
+            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings: neither held nor missing. The figure the follow's own row prints for the same show"
           }
         },
         "required": [
@@ -13057,6 +13073,10 @@
               "$ref": "#/components/schemas/AccountRef"
             },
             "description": "who else follows it, holds `acquisition.pause.own` and has not paused it: while there is one, THE CALLER's own pause stops nothing (operator, 2026-12-30: « Tant que tout le monde l'a pas mis […] en pause »). Left out when nobody"
+          },
+          "onItsWay": {
+            "type": "integer",
+            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings: neither held nor missing. Shows only; left out when none"
           }
         },
         "required": [
@@ -18071,6 +18091,10 @@
           "setAside": {
             "type": "integer",
             "description": "how many of the season's episodes a person stopped waiting for: what « Reprendre » (`resumeSeason`) takes back. Left out when none"
+          },
+          "onItsWay": {
+            "type": "integer",
+            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings: neither held nor missing. Left out when none"
           }
         },
         "required": [

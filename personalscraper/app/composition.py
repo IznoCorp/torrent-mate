@@ -1522,6 +1522,7 @@ def _build_acquisition_services(
     from personalscraper.app.torrent_session import shared_torrent_client  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import NeverTaken, SharedTorrentClient  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.on_its_way import OnItsWay  # noqa: PLC0415 — idem
     from personalscraper.conf.environment import current_environment  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
     from personalscraper.conf.models.schedules import JobId  # noqa: PLC0415 — idem
@@ -1614,6 +1615,9 @@ def _build_acquisition_services(
         asked = FollowedSeries(media_ref=ref, title=title, added_at=0, kind="show")
         return next(iter(poll_catalog([asked], registry, today=today)), None)
 
+    acquire_db = config.acquire.db_path
+    assert acquire_db is not None  # resolved by the config loader
+    on_its_way = OnItsWay(app_db=config.app_db_path, acquire_db=acquire_db).read
     follows = FollowService(
         read_show=read_show,
         poster_of=poster_of,
@@ -1630,6 +1634,7 @@ def _build_acquisition_services(
         held_films=held_films,
         titles=titles,
         journeys=FilmJourneys(config.app_db_path),
+        on_its_way=on_its_way,
         # Leaving a follow ends the grabbed ask whose complete download the arrival watch will never take.
         never_taken=NeverTaken(
             SharedTorrentClient(config.torrent).read_downloads,
@@ -1666,6 +1671,7 @@ def _build_acquisition_services(
             if config.torrent.active and not config.torrent.active_client_disabled()
             else None,
             titles=titles,
+            on_its_way=on_its_way,
         ),
         releases=ReleaseOffers(open_store=open_store, owner=owner),
         ranking=RankingPreview(
@@ -1904,6 +1910,7 @@ def _build_library_services(
     )
     from personalscraper.app.owed.image_marks import ImageMarks  # noqa: PLC0415 — the library tree loads here
     from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.on_its_way import OnItsWay  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
     from personalscraper.indexer.library_view import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         LibraryIndex,
@@ -1953,6 +1960,7 @@ def _build_library_services(
             language_synopses=language_synopses,
             original_languages=lambda: read_original_languages(acquire_db),
             disks={disk.id: disk.path for disk in config.disks},
+            on_its_way=OnItsWay(app_db=config.app_db_path, acquire_db=acquire_db).read,
         ),
         sheets,
         LibraryRescrape(index=index, runs=runs, config=config),

@@ -394,6 +394,7 @@ class FollowModel(ContractModel):
         ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.
         owned: A show's episodes held; unassigned on a film.
         aired: A show's episodes aired; unassigned on a film.
+        on_its_way: Of those not held, the ones something brings; unassigned when none.
         fresh: Made recently enough to be marked as such.
         ids: The medium's provider ids.
         poster: The poster's address, ``None`` when none is known.
@@ -439,6 +440,7 @@ class FollowModel(ContractModel):
     ask_counts: AskCountsModel | None = None
     owned: int | None = None
     aired: int | None = None
+    on_its_way: int | None = None
     fresh: bool | None = None
     ids: dict[str, ProviderIdValue]
     poster: str | None
@@ -475,7 +477,11 @@ class FollowModel(ContractModel):
             The body.
         """
         # Integers in the contract: a count the service does not know (no aired catalogue cached) is left unassigned.
-        counts = {"owned": view.owned, "aired": view.aired} if view.kind == "show" else {}
+        counts = (
+            {"owned": view.owned, "aired": view.aired, "on_its_way": view.on_its_way or None}
+            if view.kind == "show"
+            else {}
+        )
         shows_only: dict[str, Any] = {name: count for name, count in counts.items() if count is not None}
         # Left out, not null, where no search is due: the answer is read with ``exclude_unset``.
         due: dict[str, Any] = {} if view.next_search_at is None else {"next_search_at": view.next_search_at}
@@ -756,6 +762,7 @@ class SeasonCompletenessModel(ContractModel):
         announced: Episodes announced and not yet aired.
         episodes: Its episodes, by number.
         set_aside: How many of its episodes a person stopped waiting for; left out when none.
+        on_its_way: Of the aired ones not held, those something brings; left out when none.
     """
 
     season: int
@@ -765,6 +772,7 @@ class SeasonCompletenessModel(ContractModel):
     announced: int
     episodes: list[EpisodeCompletenessModel]
     set_aside: int | None = None
+    on_its_way: int | None = None
 
     @classmethod
     def from_fact(cls, fact: SeasonCompleteness) -> SeasonCompletenessModel:
@@ -784,6 +792,7 @@ class SeasonCompletenessModel(ContractModel):
             announced=fact.announced,
             episodes=[EpisodeCompletenessModel.from_fact(one) for one in fact.episodes],
             **({"set_aside": fact.set_aside} if fact.set_aside else {}),
+            **({"on_its_way": fact.on_its_way} if fact.on_its_way else {}),
         )
 
 
