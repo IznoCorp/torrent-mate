@@ -199,7 +199,7 @@ failed, or a bad argument), 4 (an ffprobe error).
 
 ### trailers purge
 
-Removes the orphan trailers, those whose media's video is gone. Options: `--dry-run`, `--disk`, `--since`,
+Removes the orphan trailers, those whose media's video is gone, on the disks and in the staging's movie and show folders. Options: `--dry-run`, `--disk`, `--since`,
 `--include-state`, `--level`, `--season`. Exit codes: 0 (ok), 1 (error), 2 (a bad `--since`, `--level` or `--season`).
 
 ### personalscraper run flags

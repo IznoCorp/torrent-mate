@@ -1017,6 +1017,29 @@ class TestAbandonJourney:
         states = {one.id: one.state for one in store.on_staging_path("/s/Drift")}
         assert states == {"lost": TunnelState.DONE, "beside": TunnelState.DONE, "other": TunnelState.BLOCKED}
 
+    def test_the_request_of_a_release_that_is_no_medium_is_searched_again(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """200; the acquisition it answered waits for its next search, the release given up among those tried."""
+        with closing(build_acquire_store(test_config.acquire)) as store:
+            film = MediaRef(tmdb_id=949)
+            followed = store.follow.add(FollowedSeries(media_ref=film, title="Heat", added_at=1, kind="movie"))
+            wanted = store.wanted.add(
+                WantedItem(media_ref=film, kind="movie", status="grabbed", enqueued_at=1, followed_id=followed)
+            )
+            store.wanted.set_carried_grabbed_hash(wanted, "e" * 40)
+        client = v1_client(rights=_CONTROL)
+        tunnel = _stored(client, info_hash="e" * 40, wanted_id=wanted)
+        stray = StepReason(StepReasonCode.NOT_A_MEDIUM, {"name": "Install Disc.iso", "directory": "098-AUTRES"})
+        tunnel.block_details = {DETAIL_STEP_REASON: step_reason_json(stray)}
+        _services(client).app_store.tunnels.save(tunnel)
+
+        assert client.post("/acquisition/journeys/tunnel-1/abandon").json() == {"ok": True}
+
+        with closing(build_acquire_store(test_config.acquire)) as store:
+            assert [one.id for one in store.wanted.list_pending()] == [wanted]
+            assert store.wanted.list_tried_hashes(wanted) == ("e" * 40,)
+
     def test_a_running_journey_not_filed_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
         """A worker is on it and its medium is in the staging: 409 ``journey.not_filed``, nothing is queued."""
         client = v1_client(rights=_CONTROL)

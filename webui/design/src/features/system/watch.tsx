@@ -18,7 +18,7 @@ import { useCheckBusy, useLaunchedWatch, useWatchRun } from "./watch-run";
 import { useRights } from "../../lib/account";
 import { checkScope } from "../../lib/check-scope";
 import { grabFailedSentence, refusalVerdict } from "../../lib/follow-outcome";
-import { detectionWords, unreadWords, type DetectionCounts } from "./detection-words";
+import { detectionWords, endedWords, unreadWords, type DetectionCounts } from "./detection-words";
 import { runErrorInWords } from "../../lib/reasons";
 import { useSchedulers } from "./queries";
 import { momentItRan } from "./run-list";
@@ -72,7 +72,11 @@ export function figuresOf(counts: DetectionCounts, t: TFunction, searchAt?: numb
   const next = (counts.unsearched ?? 0) > 0 && searchAt != null
     ? [t("screens.system.watchNextSearch", { when: momentOf(searchAt) })]
     : [];
-  return [found.endsWith(".") || counts.available === undefined ? found : `${found}.`, ...next, ...unreadWords(counts, say)].join(" ");
+  const ended = endedWords(counts, say);
+  return [
+    found.endsWith(".") || counts.available === undefined ? found : `${found}.`,
+    ...next, ...(ended === null ? [] : [`${ended}.`]), ...unreadWords(counts, say),
+  ].join(" ");
 }
 
 /**

@@ -39,7 +39,7 @@ import { identityTarget } from "../../lib/held-identity";
 import { filingDetails, filingLine } from "../../lib/filing-progress";
 import { withheldSentences } from "../../lib/replacement-withheld";
 import { closureWords } from "./closure-markup";
-import { failureInWords, isStop, asksAudio, asksYear, folderLost, mayLookAgain, reasonInWords } from "../../lib/reasons";
+import { failureInWords, isStop, asksAudio, asksYear, abandonedInPlace, mayLookAgain, reasonInWords } from "../../lib/reasons";
 import { isOpenAct, lineWords, queuedActsQuery, type QueuedAct } from "../../lib/queued-acts";
 import { costInWords } from "../../lib/ratio-cost";
 import { unansweredSentence } from "../../lib/follow-outcome";
@@ -378,7 +378,7 @@ function mediumActs(own: QueueCard | undefined, waiting: QueuedAct | undefined):
       text: i18next.t("acts.cancel"), icone: icons.close, target: { "queued-act-cancel": waiting.uid },
     }];
   }
-  if (own !== undefined && own.closure == null && idOffered(own.journeyId) && folderLost(own.failedReason))
+  if (own !== undefined && own.closure == null && idOffered(own.journeyId) && abandonedInPlace(own))
     return [{
       text: i18next.t("panels.journey.abandon"), icone: icons.trash, ton: "danger",
       target: { "lost-abandon": own.title, [JOURNEY_ID]: carriedId(own.journeyId) },

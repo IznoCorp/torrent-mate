@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from personalscraper.brought_files import BroughtFiles
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
-from personalscraper.conf.staging import find_by_file_type, find_ingest_dir, folder_name
+from personalscraper.conf.staging import find_by_file_type, find_ingest_dir, folder_name, is_staged_medium
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.folder_renames import rename_folder
@@ -349,6 +349,7 @@ def clean_item(
     Raises:
         SandboxGuardError: In a sandbox, the folder is outside the sandbox's marked,
             mounted roots. Nothing is touched.
+        ValueError: The folder is not of the movie or TV category: nothing says it is a medium, nothing is touched.
     """
     from personalscraper.process.extract import extract_release_archives, strip_sample_artifacts
     from personalscraper.process.reclean import reclean_folder
@@ -356,6 +357,8 @@ def clean_item(
     from personalscraper.sorter.cleaner import NameCleaner
 
     assert_all_within_sandbox(config, folder)
+    if not is_staged_medium(config, folder):
+        raise ValueError(f"not a staged movie or TV medium: {folder}")
     event_bus.emit(ItemProgressed(step="clean", item=folder.name, status="started"))
     report = StepReport(name="clean")
 
@@ -410,6 +413,7 @@ def cleanup_item(
     dry_run: bool = False,
     event_bus: EventBus,
     journal: DestructionPort,
+    whole_trees: bool = False,
 ) -> StepReport:
     """Remove the empty directories under one folder: the cleanup step's kernel.
 
@@ -423,6 +427,8 @@ def cleanup_item(
         dry_run: If True, preview without deleting.
         event_bus: The bus the folder's ``started`` and terminal events go to.
         journal: The destructive journal each removal is recorded in.
+        whole_trees: Remove only the first-level folders that hold no file at all, never an empty directory
+            inside one that holds something.
 
     Returns:
         StepReport with ``success_count`` = directories removed and their
@@ -438,7 +444,9 @@ def cleanup_item(
     assert_all_within_sandbox(config, folder)
 
     event_bus.emit(ItemProgressed(step="cleanup", item=str(folder.name), status="started"))
-    report = cleanup_empty_dirs(folder, dry_run=dry_run, journal=journal, staging_dir=config.paths.staging_dir)
+    report = cleanup_empty_dirs(
+        folder, dry_run=dry_run, journal=journal, staging_dir=config.paths.staging_dir, whole_trees=whole_trees
+    )
     # Emit "skipped" when no empty dirs were found in this folder, "removed" otherwise.
     # Aligns with plan phase-07 §7.1 (DESIGN.md §9: removed / skipped).
     terminal_status = "removed" if report.success_count > 0 else "skipped"
@@ -487,14 +495,22 @@ def run_cleanup(
     # Artifact-prone dirs: layout debris (e.g. an empty legacy "TV SHOWS/"
     # folder) lands in the ingest dir and gets sorted to the "other" category,
     # where the web UI would present it as a blocked media. Sweeping empty
-    # trees here auto-heals that class (operator directive 2026-07-16).
+    # trees here auto-heals that class (operator directive 2026-07-16). A folder that
+    # holds something there is a person's: an empty directory inside it is part of it.
     ingest_dir = staging / folder_name(find_ingest_dir(config))
     other_dir = staging / folder_name(find_by_file_type(config, FileType.OTHER))
 
     cleanup_report = StepReport(name="cleanup")
 
     for category_dir in (movies_dir, tvshows_dir, ingest_dir, other_dir):
-        cat_report = cleanup_item(category_dir, config=config, dry_run=dry_run, event_bus=event_bus, journal=journal)
+        cat_report = cleanup_item(
+            category_dir,
+            config=config,
+            dry_run=dry_run,
+            event_bus=event_bus,
+            journal=journal,
+            whole_trees=category_dir in (ingest_dir, other_dir),
+        )
         cleanup_report.success_count += cat_report.success_count
         cleanup_report.error_count += cat_report.error_count
         cleanup_report.details.extend(cat_report.details)

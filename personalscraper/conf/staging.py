@@ -12,12 +12,12 @@ from typing import TYPE_CHECKING
 
 from personalscraper.conf.ids import MOVIE_CATEGORY_IDS, TV_CATEGORY_IDS
 from personalscraper.conf.sandbox_guard import assert_within_sandbox
+from personalscraper.core.media_types import FileType
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.conf.models.staging import StagingDirConfig
-    from personalscraper.core.media_types import FileType
 
 _log = get_logger("staging")
 
@@ -84,6 +84,35 @@ def folder_names_of(config: Config, file_type: FileType) -> frozenset[str]:
         when the configuration has none.
     """
     return frozenset(folder_name(entry) for entry in config.staging_dirs if entry.file_type == file_type.value)
+
+
+def media_folder_names(config: Config) -> frozenset[str]:
+    """Name every staging directory that holds media: those of the films and those of the shows.
+
+    AN ALLOW-LIST, read by everything that walks the staging by itself. Any other directory (books, music,
+    applications, what the sort did not recognise, the ingest's own, one whose kind is added later) may hold a
+    person's files, which nothing moves, renames nor removes unasked.
+
+    Args:
+        config: The loaded Config instance.
+
+    Returns:
+        Their on-disk names (:func:`folder_name`).
+    """
+    return folder_names_of(config, FileType.MOVIE) | folder_names_of(config, FileType.TVSHOW)
+
+
+def is_staged_medium(config: Config, path: Path) -> bool:
+    """Whether a path stands directly under a film or a show directory of the staging.
+
+    Args:
+        config: The loaded Config instance.
+        path: The path, absolute.
+
+    Returns:
+        True when it does.
+    """
+    return path.parent.parent == config.paths.staging_dir and path.parent.name in media_folder_names(config)
 
 
 def library_series_of(config: Config) -> dict[str, bool]:

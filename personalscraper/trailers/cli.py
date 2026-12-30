@@ -40,6 +40,7 @@ from personalscraper.app.composition import build_app_context
 from personalscraper.app.notifications.wiring import attach_push_relay
 from personalscraper.conf.ids import TV_CATEGORY_IDS
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox
+from personalscraper.conf.staging import media_folder_names
 from personalscraper.core.event_bus import current_correlation_id
 from personalscraper.core.media_types import film_trailers, find_trailer, trailer_folders_in
 from personalscraper.core.sqlite._fs_probe import is_mounted
@@ -1002,12 +1003,14 @@ def _discover_fs_orphan_trailers(
                     continue  # present media, missing from index — heal, keep trailer
                 orphans.extend(_trailers_in_media_dir(media_dir))  # no media → true orphan
 
-    # 2. Staging root (disk=None only) — deletion by FS truth, no heal (not a disk).
+    # 2. Staging root (disk=None only) — deletion by FS truth, no heal (not a disk). Its film and
+    #    show directories alone: elsewhere a file named as a trailer is a person's.
     if disk is None:
         staging = _staging_root(config)
         if staging is not None:
             try:
-                categories = [c for c in staging.iterdir() if c.is_dir()]
+                media = media_folder_names(config)
+                categories = [c for c in staging.iterdir() if c.name in media and c.is_dir()]
             except OSError:
                 categories = []
             for category in categories:

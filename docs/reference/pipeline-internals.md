@@ -188,7 +188,7 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   lock order is in [`architecture.md`](architecture.md#concurrency-the-writer-hold-and-the-lease).
 - **Crash recovery.** `crash_recovery.py` owns the single orphan sweep: `.tmp_dispatch_*` stages and their older
   `_tmp_dispatch_*` form, `.merge_backup/` snapshots, `.ingest_tmp_*` copy stages and a stale torrent-client lockout
-  file. A `.merge_backup/` is never deleted with what it holds: each file goes back to its free place in the library;
+  file. In the staging it looks into the movie and show folders alone. A `.merge_backup/` is never deleted with what it holds: each file goes back to its free place in the library;
   one whose place is taken stays, and the backup is left and reported (`merge_backup_left`). One that
   holds images alone is a finished merge's whose disk refused to give a real image back: the sweep and the show's next
   merge try again (`settle_image_backup`), and it goes once nothing real is left in it.

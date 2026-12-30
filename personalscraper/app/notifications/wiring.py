@@ -10,7 +10,7 @@ at the first push. Every relay shares the environment's :class:`~.push_memory.Pu
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import TYPE_CHECKING
 
@@ -30,6 +30,7 @@ from personalscraper.logger import get_logger
 from personalscraper.push.dispatch import PushChannel, UnconfiguredPush, build_push_channel
 
 if TYPE_CHECKING:
+    from personalscraper.acquire.detect import DetectAction
     from personalscraper.api.notify.fcm import PushMessage
     from personalscraper.api.torrent._contracts import TorrentLister
     from personalscraper.app.store.store import AppStore
@@ -44,6 +45,7 @@ __all__ = [
     "attach_push_relay",
     "build_push_relay",
     "push_channel_of",
+    "push_follows_ended",
     "push_health_finding",
     "push_job_failed",
     "rearm_health_finding",
@@ -248,6 +250,30 @@ def push_job_failed(config: Config, settings: Settings, job: str) -> None:
             store.close()
     except Exception:  # the job's own outcome stands: alerting never crashes its worker
         log.warning("push_job_failed_failed", job=job, exc_info=True)
+
+
+def push_follows_ended(config: Config, settings: Settings, run_uid: str, follows: Sequence[DetectAction]) -> None:
+    """Push the follows a detection ended, one notice an account, and wait for the sends.
+
+    Fail-soft: a push that cannot be made is logged, and never changes the detection's outcome.
+
+    Args:
+        config: The typed configuration.
+        settings: The env-var settings; ``fcm_service_account_file`` names the push's service account.
+        run_uid: The detection's run, which names them.
+        follows: The decisions that ended a follow.
+    """
+    try:
+        store = build_app_store(config)
+        try:
+            channel = push_channel_of(store, settings.fcm_service_account_file)
+            relay = build_push_relay(config, store, channel)
+            relay.push_follows_ended(run_uid, follows)
+            relay.close()
+        finally:
+            store.close()
+    except Exception:  # the detection's own outcome stands: its run still names them
+        log.warning("push_follows_ended_failed", run_uid=run_uid, exc_info=True)
 
 
 def rearm_job_failed(config: Config, job: str) -> None:

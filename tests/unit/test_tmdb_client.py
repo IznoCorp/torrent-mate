@@ -92,6 +92,26 @@ class TestSearchDispatch:
         assert first_call.args[0] == "/search/tv"
 
 
+class TestSearchMulti:
+    """Films and shows in one call."""
+
+    def test_one_page_of_films_and_shows_without_the_people(self, client: TMDBClient, transport: MagicMock) -> None:
+        """A person is no medium; the kind is each row's own, and one page is asked."""
+        transport.get.return_value = {
+            "total_pages": 9,
+            "results": [
+                {"id": 1, "media_type": "movie", "title": "Interstellar", "release_date": "2014-11-05"},
+                {"id": 2, "media_type": "person", "name": "Someone"},
+                {"id": 3, "media_type": "tv", "name": "Interstellar Ella", "first_air_date": "2022-01-01"},
+            ],
+        }
+        found = client.search_multi("interste\u0301")
+        assert [(one.provider_id, str(one.media_type)) for one in found] == [("1", "movie"), ("3", "tv")]
+        transport.get.assert_called_once_with(
+            "/search/multi", params={"query": "interst\u00e9", "language": "fr-FR", "page": 1}
+        )
+
+
 # ── get_details dispatcher ────────────────────────────────────────────
 
 
