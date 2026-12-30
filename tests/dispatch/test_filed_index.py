@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+from collections.abc import Callable
 from contextlib import closing, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
@@ -38,6 +39,7 @@ from personalscraper.dispatch.filing_signal import announce_filing_begins
 from personalscraper.dispatch.post_maintenance import run_scoped_refresh
 from personalscraper.indexer.db import indexer_lock
 from personalscraper.indexer.merkle import DiskMountStatus
+from personalscraper.indexer.scanner import ScanMode, scan
 from personalscraper.pipeline_protocol import StepContext
 from personalscraper.pipeline_steps import DispatchStep
 from personalscraper.verify.verifier import VerifyResult
@@ -624,3 +626,202 @@ def test_a_catalogue_that_never_answers_is_left_to_its_daily_job(config: Config,
         settle_owed(config, event_bus=EventBus(), registry=MagicMock(), reconcile=None, now=now)
 
     assert _records(config) == []
+
+
+def _show(config: Config, name: str = "Dark (2017)", tvdb: str = "334824") -> Path:
+    """File a show's new folder: its sheet and one episode.
+
+    Args:
+        config: The configuration.
+        name: The folder's name.
+        tvdb: The id its NFO names.
+
+    Returns:
+        The folder.
+    """
+    folder = Path(config.disks[0].path) / config.category("tv_shows").folder_name / name
+    (folder / "Saison 01").mkdir(parents=True)
+    (folder / "Saison 01" / "S01E01 - Pilot.mkv").write_bytes(name.encode() * 4096)
+    title, year = name[:-1].split(" (")
+    (folder / "tvshow.nfo").write_text(
+        f'<?xml version="1.0"?><tvshow><title>{title}</title><year>{year}</year>'
+        f'<uniqueid type="tvdb" default="true">{tvdb}</uniqueid></tvshow>',
+        encoding="utf-8",
+    )
+    return folder
+
+
+def _held(config: Config, folder: Path) -> tuple[int, int, int]:
+    """What the index holds of a folder.
+
+    Args:
+        config: The configuration.
+        folder: The media folder.
+
+    Returns:
+        How many media record it as their own, how many live files it has there, how many of those are no one's.
+    """
+    with closing(sqlite3.connect(str(config.indexer.db_path))) as conn:
+        media = conn.execute(
+            "SELECT COUNT(*) FROM item_attribute WHERE key = 'dispatch_path' AND value = ?", (str(folder),)
+        ).fetchone()[0]
+        files, alone = conn.execute(
+            "SELECT COUNT(*), COUNT(*) - COUNT(f.release_id) FROM media_file f JOIN path p ON p.id = f.path_id"
+            " WHERE f.deleted_at IS NULL AND (p.rel_path LIKE ? OR p.rel_path LIKE ?)",
+            (f"%{folder.name}", f"%{folder.name}/%"),
+        ).fetchone()
+    return int(media), int(files), int(alone)
+
+
+@pytest.fixture
+def scanned(config: Config, monkeypatch: pytest.MonkeyPatch) -> Config:
+    """The configuration, the maintenance after a filing being the real one on it.
+
+    Args:
+        config: The configuration.
+        monkeypatch: The test's patches.
+
+    Returns:
+        It.
+    """
+
+    def scan_disk(_config: Config, disk: str, *, event_bus: EventBus) -> int:
+        """Scan as the command does, which reads the configuration from its own file.
+
+        Args:
+            _config: The configuration.
+            disk: The label of the disk.
+            event_bus: The bus.
+
+        Returns:
+            The command's exit code.
+        """
+        for folder in Path(config.disks[0].path).glob("*/*"):
+            run_scoped_refresh(config, disk, [folder])
+        return 0
+
+    monkeypatch.setattr("personalscraper.dispatch.post_maintenance._scan_disk_incremental", scan_disk)
+    monkeypatch.setattr("personalscraper.dispatch.post_maintenance.read_filed_files", lambda *_a, **_k: True)
+    return config
+
+
+@pytest.mark.parametrize("make", [_film, _show])
+def test_a_filing_whose_row_the_index_refused_has_it_by_the_refresh(
+    scanned: Config, make: Callable[[Config], Path]
+) -> None:
+    """The index held at the instant of the filing, free after it: the page has the new medium, its files with it.
+
+    Killed by: a refresh that scans and links only. It answered « done » with every file no one's, and nothing owed it.
+    """
+    folder = make(scanned)
+
+    settle_filing(
+        scanned, _filed(scanned, folder), event_bus=EventBus(), registry=MagicMock(), reconcile=lambda: True
+    )
+
+    assert _held(scanned, folder) == (1, 2, 0)
+    assert _records(scanned) == []
+
+
+@pytest.mark.parametrize("make", [_film, _show])
+def test_a_filing_the_index_still_refuses_is_owed_until_it_has_its_row(
+    scanned: Config, monkeypatch: pytest.MonkeyPatch, make: Callable[[Config], Path]
+) -> None:
+    """Held longer still: the record stays, and the supervisor's cycle gives the folder its row."""
+    folder = make(scanned)
+    with monkeypatch.context() as held:
+        held.setattr(
+            "personalscraper.indexer.reidentify.scan_and_stage_dir",
+            MagicMock(side_effect=sqlite3.OperationalError("database is locked")),
+        )
+        settle_filing(
+            scanned, _filed(scanned, folder), event_bus=EventBus(), registry=MagicMock(), reconcile=lambda: True
+        )
+        (record,) = _records(scanned)
+    assert record["parts"] == list(filed_index.PARTS)
+
+    ask = {"event_bus": EventBus(), "registry": None, "reconcile": None}
+    assert settle_owed(scanned, now=time.time() + _HOUR, **ask) == 1
+
+    assert (_held(scanned, folder), _records(scanned)) == ((1, 2, 0), [])
+
+
+@pytest.mark.parametrize("path", ["filing", "retry"])
+@pytest.mark.parametrize("missing", ["the row", "the link", "the files"])
+def test_a_refresh_is_done_only_once_the_folder_has_its_row_and_its_files(
+    scanned: Config, monkeypatch: pytest.MonkeyPatch, path: str, missing: str
+) -> None:
+    """Whatever the refresh answers, the filing and the retry judge by what the index holds.
+
+    Killed by: either path believing its scan, which counts no failure when a file finds no medium.
+    """
+    folder = _film(scanned)
+    if missing == "the row":
+        monkeypatch.setattr("personalscraper.indexer.reidentify.stage_unknown_folder", lambda *_a: None)
+    elif missing == "the link":
+        monkeypatch.setattr("personalscraper.dispatch.post_maintenance._run_relink", lambda *_a, **_k: {"unmatched": 2})
+    else:
+        report = SimpleNamespace(files_scanned=0, failed_steps=[], unreadable=[])
+        monkeypatch.setattr("personalscraper.dispatch.post_maintenance.run_scoped_refresh", lambda *_a, **_k: report)
+        monkeypatch.setattr("personalscraper.dispatch.post_maintenance._scan_disk_incremental", lambda *_a, **_k: 0)
+
+    if path == "filing":
+        settle_filing(
+            scanned, _filed(scanned, folder), event_bus=EventBus(), registry=MagicMock(), reconcile=lambda: True
+        )
+    else:
+        owe_written(scanned, [folder])
+        assert settle_owed(scanned, event_bus=EventBus(), registry=None, reconcile=None) == 0
+
+    (record,) = _records(scanned)
+    assert "index" in record["parts"]
+
+
+@pytest.mark.parametrize("path", ["filing", "retry"])
+def test_a_folder_no_id_names_is_left_to_a_person_and_not_tried_for_ever(scanned: Config, path: str) -> None:
+    """No pass can give it a row: « À identifier » lists it, and only what a person says of it can change that."""
+    folder = _film(scanned)
+    (folder / "Amélie.nfo").write_text("<movie><title>Amélie</title></movie>", encoding="utf-8")
+
+    if path == "filing":
+        settle_filing(
+            scanned, _filed(scanned, folder), event_bus=EventBus(), registry=MagicMock(), reconcile=lambda: True
+        )
+    else:
+        owe_written(scanned, [folder])
+        assert settle_owed(scanned, event_bus=EventBus(), registry=None, reconcile=None) == 1
+
+    assert _records(scanned) == []
+    with closing(sqlite3.connect(str(scanned.indexer.db_path))) as conn:
+        assert conn.execute("SELECT path FROM unidentified_folder").fetchall() == [(str(folder),)]
+
+
+def test_a_folder_whose_sheet_cannot_be_read_now_is_tried_again(scanned: Config) -> None:
+    """A disk that answers badly passes: the sheet may name an id at the next try."""
+    folder = _film(scanned)
+    sheet = folder / "Amélie.nfo"
+    whole = sheet.read_text(encoding="utf-8")
+    sheet.write_text("<movie", encoding="utf-8")
+    owe_written(scanned, [folder])
+    ask = {"event_bus": EventBus(), "registry": None, "reconcile": None}
+    assert (settle_owed(scanned, **ask), len(_records(scanned))) == (0, 1)
+
+    sheet.write_text(whole, encoding="utf-8")
+    assert (settle_owed(scanned, now=time.time() + _HOUR, **ask), _records(scanned)) == (1, [])
+    assert _held(scanned, folder) == (1, 2, 0)
+
+
+@pytest.mark.parametrize("make", [_film, _show])
+def test_files_already_no_ones_have_their_medium_by_the_weekly_scan(
+    config: Config, make: Callable[[Config], Path]
+) -> None:
+    """Left so before the refresh judged by the row, nothing owed: the full scan stages the folder and links them."""
+    folder = make(config)
+    run_scoped_refresh(config, config.disks[0].id, [folder])
+    assert _held(config, folder) == (0, 2, 2)
+
+    with closing(sqlite3.connect(str(config.indexer.db_path), isolation_level=None)) as conn:
+        disks = [disk for disk in corrected_index._disk_rows(conn) if disk.label == config.disks[0].id]
+        scan(disks, ScanMode.full, generation=2, conn=conn, config=config, event_bus=EventBus())
+
+    assert _held(config, folder) == (1, 2, 0)
