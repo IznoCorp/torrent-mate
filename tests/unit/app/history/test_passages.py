@@ -566,6 +566,24 @@ def test_a_followed_medium_is_titled_by_its_follow(world: _World, title: str, sa
     assert [row.subject for row in world.rows()] == [said]
 
 
+def test_a_passage_names_the_release_its_request_took(world: _World) -> None:
+    """The name its card says before and after the arrival, never the one the torrent gives itself."""
+    acquire = build_acquire_store(world.config.acquire)
+    try:
+        acquire.provenance.upsert_grab(
+            "a" * 40, followed_id=None, media_ref=None, kind="movie", grabbed_at=1, release_name="Nebula.2021-GRP"
+        )
+    finally:
+        acquire.close()
+    world.tunnel(release_name="Nebula (2021)", info_hash="a" * 40, wanted_id=1)
+
+    world.run(_passes(world, Rung.INGEST))
+
+    with sqlite3.connect(world.app_db) as conn:
+        (options,) = conn.execute("SELECT options_json FROM pipeline_run").fetchone()
+    assert json.loads(options)["release"] == "Nebula.2021-GRP"
+
+
 def test_a_medium_the_library_holds_is_titled_as_every_screen_says_it(
     world: _World, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -1432,6 +1432,23 @@ def _arrived(tunnel: Tunnel) -> Stage:
     return _laid(LadderRung.ARRIVED, tunnel, _ARRIVED)
 
 
+def _release_of(tunnel: Tunnel, acquisition: Acquisition | None) -> str | None:
+    """The release a journey's card names: the one its request took, as the card said it before the arrival.
+
+    The torrent names itself otherwise than the tracker that offered it, and the card changed name on arriving.
+
+    Args:
+        tunnel: The journey.
+        acquisition: Its request, if any.
+
+    Returns:
+        The name; the torrent's own for a journey no request took, or of a request that took another since.
+    """
+    if acquisition is None or (acquisition.grabbed_hash or "").lower() != (tunnel.info_hash or "").lower():
+        return tunnel.release_name
+    return acquisition.release_name or tunnel.release_name
+
+
 def watch_refusal(tunnel: Tunnel | None, ingested: Callable[[], bool], grabbed_at: int | None = None) -> str | None:
     """Why the arrival watch never takes a complete torrent the triage does not keep.
 
@@ -2286,7 +2303,7 @@ class CardReads:
             episode=episode,
             folder_holds=holds,
             remarks=() if self._remarks is None else self._remarks(tunnel.id),
-            release=tunnel.release_name,
+            release=_release_of(tunnel, acquisition),
             asked_for=acquisition.title if other is not None and acquisition is not None else None,
             # Only once filed: until then its request still stands, and asking again would ask twice.
             asked_for_key=acquisition.media_key

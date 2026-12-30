@@ -8,9 +8,12 @@ acquire lobe and cannot import it: it receives the records through this port, in
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, closing, contextmanager
 from pathlib import Path
 from typing import Protocol
+
+from personalscraper.core.app_store import connect_for_write
+from personalscraper.core.path_forms import rebased
 
 
 class FiledRecords(Protocol):
@@ -23,6 +26,64 @@ class FiledRecords(Protocol):
         Never advisory: records that cannot be written raise, and the folder must keep its name.
         """
         ...
+
+
+class JourneysToo:
+    """The seeding records of the library's folders, and the journeys that filed into them (``app.db``).
+
+    A correction renamed the folder with its seeding records and the path of its own journey: every other journey of
+    that folder kept a path where nothing is any more, and was found by it no longer.
+    """
+
+    def __init__(self, records: FiledRecords, app_db: Path) -> None:
+        """Hold both.
+
+        Args:
+            records: The seeding records.
+            app_db: The ``app`` store's file; absent, it holds no journey.
+        """
+        self._records = records
+        self._app_db = app_db
+
+    @contextmanager
+    def moving_filed(self, old: Path, new: Path) -> Iterator[None]:
+        """Point the seeding records and the journeys at the folder's new name, or neither.
+
+        THE SEEDING RECORDS ARE COMMITTED LAST: whatever fails before leaves them on the folder's former name, which
+        the caller gives back.
+
+        Args:
+            old: The library folder before its rename.
+            new: The folder after it.
+
+        Yields:
+            Nothing; both write transactions are open.
+
+        Raises:
+            sqlite3.Error: One store cannot be read or written.
+        """
+        with self._records.moving_filed(old, new):
+            if not self._app_db.is_file():
+                yield
+                return
+            with closing(connect_for_write(self._app_db)) as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    # A journey that takes over a library folder names it as its staged path too.
+                    for column in ("filed_path", "staging_path"):
+                        rows = conn.execute(
+                            f"SELECT id, {column} FROM tunnel WHERE {column} IS NOT NULL"  # noqa: S608 — fixed names
+                        ).fetchall()
+                        moved = [(there, row[0]) for row in rows if (there := rebased(row[1], old, new)) is not None]
+                        conn.executemany(
+                            f"UPDATE tunnel SET {column} = ? WHERE id = ?",  # noqa: S608 — fixed names
+                            moved,
+                        )
+                    yield
+                except BaseException:
+                    conn.execute("ROLLBACK")
+                    raise
+                conn.execute("COMMIT")
 
 
 class NoFiledRecords:

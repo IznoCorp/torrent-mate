@@ -653,7 +653,7 @@ def _options(config: Config, tunnel: Tunnel) -> str:
     Returns:
         Its title, the season it carries and its release's name, as JSON.
     """
-    options = {"subject": _title(config, tunnel), "season": tunnel.season, "release": tunnel.release_name}
+    options = {"subject": _title(config, tunnel), "season": tunnel.season, "release": _release(config, tunnel)}
     return json.dumps(options, ensure_ascii=False)
 
 
@@ -711,6 +711,29 @@ def _outcome(settlement: Settlement | None, steps: list[dict[str, object]]) -> s
     if settlement is Settlement.ERROR or any(step["status"] == "error" for step in steps):
         return "error"
     return "success" if settlement is Settlement.SUCCESS else "killed"
+
+
+def _release(config: Config, tunnel: Tunnel) -> str | None:
+    """The release's name, as its card says it: the one its request took, else the torrent's own.
+
+    Args:
+        config: Loaded configuration (``acquire.db`` holds the grabs).
+        tunnel: The tunnel.
+
+    Returns:
+        The name, if any.
+    """
+    if tunnel.wanted_id is None or tunnel.info_hash is None:
+        return tunnel.release_name
+    from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
+
+    try:
+        with closing(build_acquire_store(config.acquire)) as acquire:
+            grab = acquire.provenance.by_hash(tunnel.info_hash)
+    except Exception:  # the line is written all the same, with the name the torrent gives itself
+        log.warning("app.history.passage_release_unread", tunnel_id=tunnel.id, exc_info=True)
+        return tunnel.release_name
+    return (None if grab is None else grab.release_name) or tunnel.release_name
 
 
 def _title(config: Config, tunnel: Tunnel) -> str:
