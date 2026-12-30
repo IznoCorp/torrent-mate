@@ -24,6 +24,7 @@ import { NOT_FOUND_ROW, opensFor, rowFor } from "./navigation";
 import { NotFoundPage } from "./not-found";
 import { CeilingNotice } from "./ceiling-notice";
 import { useAccount, useRights } from "../lib/account";
+import { useDay } from "../lib/day-turn";
 import { isRequestFailure } from "../lib/query-client";
 import { body } from "../ui/variants";
 import { Reading, SurfaceError } from "../ui/state-surfaces";
@@ -67,6 +68,7 @@ export function PageHost(): ReactElement | null {
   const migrated = rowFor(page);
   const rights = useRights();
   const account = useAccount();
+  useDay();
   const { t } = useTranslation();
 
   // `aria-busy` ON THE MAIN REGION, from the ONE place that knows every page's

@@ -10,7 +10,8 @@ at the first push. Every relay shares the environment's :class:`~.push_memory.Pu
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from functools import partial
 from typing import TYPE_CHECKING
 
@@ -27,8 +28,10 @@ from personalscraper.app.notifications.push_memory import HEALTH_FINDING, push_m
 from personalscraper.app.notifications.titles import disk_name, medium_title, shown_title
 from personalscraper.app.store.store import build_app_store
 from personalscraper.core.closing import close_each
+from personalscraper.core.event_bus import EventBus
 from personalscraper.logger import get_logger
 from personalscraper.push.dispatch import PushChannel, UnconfiguredPush, build_push_channel
+from personalscraper.subscribers.redis_stream import build_redis_publisher
 
 if TYPE_CHECKING:
     from personalscraper.acquire.detect import DetectAction
@@ -39,13 +42,13 @@ if TYPE_CHECKING:
     from personalscraper.app.trackers.corrected import CorrectedMediaRead
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
-    from personalscraper.core.event_bus import EventBus
     from personalscraper.push.dispatch import DispatchReport
 
 __all__ = [
     "AttachedRelay",
     "attach_push_relay",
     "build_push_relay",
+    "notices_bus",
     "push_channel_of",
     "push_follows_ended",
     "push_health_finding",
@@ -229,6 +232,29 @@ def attach_push_relay(
     return AttachedRelay(close)
 
 
+@contextmanager
+def notices_bus(config: Config, origin: str) -> Iterator[EventBus]:
+    """Give a writer of notices that no process's bus serves one the live feed carries, for as long as it writes.
+
+    What is emitted on it reaches the open screens as every other event does. Fail-soft: with no stream to reach, the
+    notice is written all the same.
+
+    Args:
+        config: The typed configuration; its ``web`` section names the stream.
+        origin: The role of the process, as the stream's entries carry it.
+
+    Yields:
+        The bus; what it carried is sent before this returns, or given up after the publisher's own deadline.
+    """
+    bus = EventBus()
+    publisher = build_redis_publisher(bus, config.web, origin=origin)
+    try:
+        yield bus
+    finally:
+        if publisher is not None:
+            publisher.close()
+
+
 def push_health_finding(config: Config, settings: Settings, code: str, params: Mapping[str, str | float]) -> None:
     """Push what the health check found, and wait for the sends; the check has no event to emit.
 
@@ -244,9 +270,10 @@ def push_health_finding(config: Config, settings: Settings, code: str, params: M
         store = build_app_store(config)
         try:
             channel = push_channel_of(store, settings.fcm_service_account_file)
-            relay = build_push_relay(config, store, channel)
-            relay.push_health_finding(code, params)
-            relay.close()
+            with notices_bus(config, "worker") as bus:
+                relay = build_push_relay(config, store, channel, bus=bus)
+                relay.push_health_finding(code, params)
+                relay.close()
         finally:
             store.close()
     except Exception:  # the check's own outcome stands: alerting never crashes it
@@ -268,9 +295,10 @@ def push_job_failed(config: Config, settings: Settings, job: str, *, client_down
         store = build_app_store(config)
         try:
             channel = push_channel_of(store, settings.fcm_service_account_file)
-            relay = build_push_relay(config, store, channel)
-            relay.push_job_failed(job, config.torrent.active if client_down else "")
-            relay.close()
+            with notices_bus(config, "worker") as bus:
+                relay = build_push_relay(config, store, channel, bus=bus)
+                relay.push_job_failed(job, config.torrent.active if client_down else "")
+                relay.close()
         finally:
             store.close()
     except Exception:  # the job's own outcome stands: alerting never crashes its worker
@@ -279,6 +307,8 @@ def push_job_failed(config: Config, settings: Settings, job: str, *, client_down
 
 def push_follows_ended(config: Config, settings: Settings, run_uid: str, follows: Sequence[DetectAction]) -> None:
     """Push the follows a detection ended, one notice an account, and wait for the sends.
+
+    A push alone: it leaves no notice, and an open list of follows heard of each by its ``SeriesUnfollowed``.
 
     Fail-soft: a push that cannot be made is logged, and never changes the detection's outcome.
 
