@@ -1,0 +1,144 @@
+// From the ask to the count, a season says where it stands, on the sheet and in the follow's panel alike.
+//
+// THE OPERATOR, preprod, 2026-12-30, five seasons on their way: « Récupérer la saison 3 » offered while season 3 was
+// downloading, « 10 manquants » and « Manquants : E01–E10 » beside « Demandée », the finished name of a step still
+// running, and a season stopped said « rangé ». One line a stage here, read on both surfaces from one queue answer. // french-ok: operator verbatim
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { describe, expect, it, vi } from "vitest";
+import i18next from "../../i18n";
+import { rungName } from "../../lib/current-rung";
+import type { QueueCard } from "../../lib/engine-queue";
+import { queueKey } from "../../lib/queue";
+import { completenessQuery, seasonsQuery, type FollowCompleteness } from "../../lib/season-rows";
+import { mediaSheetQuery } from "../../lib/media-sheet";
+import { rendererFor } from "../../ui/panel/contract";
+
+vi.mock("./season-unknown", () => ({ SeasonUnknown: () => null }));
+vi.mock("./season-grab", () => ({ useAskedInFlight: () => new Set(), askForSeason: vi.fn() }));
+vi.mock("../../lib/account", () => ({ useRights: () => ({ holds: () => true, holdsAny: () => true }) }));
+vi.mock("../../lib/store-access", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/store-access")>()),
+  useStoreContent: () => "",
+}));
+vi.mock("../../lib/query-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/query-client")>()),
+  useServerStateVersion: () => 0,
+}));
+
+const TITLE = "Kestrel";
+const RUNGS = ["requested", "searched", "grabbed", "downloading", "arrived", "identified", "shelved", "verified"];
+
+/**
+ * The card of season 3, standing on one rung.
+ *
+ * @param rung The rung.
+ * @param state How it stands there.
+ * @param more What else the card says.
+ * @returns The card.
+ */
+function season3(rung: string, state: string, more: Record<string, unknown> = {}): QueueCard {
+  const at = RUNGS.indexOf(rung);
+  const { reason, ...card } = more;
+  return {
+    title: TITLE, kind: "show", ids: { tvdb: 9001 }, season: 3, episode: null, acquisitionId: "7", journeyId: "j3",
+    trigger: "manual",
+    ladder: RUNGS.map((name, index) => ({
+      rung: name, at: null, state: index < at ? "done" : index === at ? state : "pending",
+      ...(index === at && reason !== undefined ? { reason } : {}),
+    })),
+    ...card,
+  } as unknown as QueueCard;
+}
+
+type Bucket = "takeable" | "inFlight" | "arrivals" | "blocked";
+type Stage = { bucket: Bucket; card: QueueCard; coming: boolean; held?: number; says: string };
+
+const said = (rung: string, state: string) => rungName(rung, state);
+const STAGES: Record<string, Stage> = {
+  "asked, waiting its turn": { bucket: "inFlight", card: season3("searched", "pending"), coming: false, says: said("searched", "pending") },
+  "searching": { bucket: "inFlight", card: season3("searched", "now"), coming: false, says: said("searched", "now") },
+  "found, waiting to be taken": { bucket: "takeable", card: season3("grabbed", "pending"), coming: false, says: said("grabbed", "pending") },
+  "downloading": { bucket: "inFlight", card: season3("downloading", "now"), coming: true, says: said("downloading", "now") },
+  "sorting": { bucket: "arrivals", card: season3("arrived", "now"), coming: true, says: said("arrived", "now") },
+  "filing": { bucket: "arrivals", card: season3("shelved", "now"), coming: true, says: said("shelved", "now") },
+  "filed, checked, not counted yet": { bucket: "arrivals", card: season3("verified", "now"), coming: true, says: said("verified", "now") },
+  "a check that lasts": { bucket: "arrivals", card: season3("verified", "waiting"), coming: true, says: said("verified", "waiting") },
+  "stopped at the identification": { bucket: "arrivals", card: season3("identified", "blocked"), coming: true, says: said("identified", "blocked") },
+  "stopped at the filing": { bucket: "blocked", card: season3("shelved", "blocked"), coming: true, says: said("shelved", "blocked") },
+};
+const NUMBERS = Array.from({ length: 10 }, (_, index) => index + 1);
+
+/** What one surface draws of a show of three seasons whose third is at a stage: one season held, one missing whole. */
+async function drawn(surface: "sheet" | "panel", stage: Stage | null): Promise<string> {
+  void i18next.changeLanguage("fr");
+  const client = new QueryClient();
+  const empty = { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] };
+  client.setQueryData(queueKey(""), stage === null ? empty : { ...empty, [stage.bucket]: [stage.card] });
+  const coming = stage?.coming ? 10 : undefined;
+  const state = (number: number) => ({ episode: number, state: stage?.coming ? "acquiring" : "to_grab" });
+  const completeness = {
+    followedId: "tvdb:9001", title: TITLE, kind: "show", source: "cache", providerCatalogEmpty: false,
+    seasons: [
+      { season: 3, total: 10, owned: 0, queued: 0, announced: 0, episodes: NUMBERS.map(state), ...(coming ? { onItsWay: coming } : {}) },
+      { season: 2, total: 10, owned: 0, queued: 0, announced: 0, episodes: NUMBERS.map((episode) => ({ episode, state: "to_grab" })) },
+      { season: 1, total: 10, owned: 10, queued: 0, announced: 0, episodes: NUMBERS.map((episode) => ({ episode, state: "in_library" })) },
+    ],
+  } as unknown as FollowCompleteness;
+  const seasons: [number, number, number][] = [[3, 10, 0], [2, 10, 0], [1, 10, 10]];
+  const answer = {
+    aired: { 3: 10, 2: 10, 1: 10 }, owned: { 1: NUMBERS }, missing: { 2: NUMBERS, 3: NUMBERS },
+    tally: null, heldAired: {}, onItsWay: coming ? { 3: NUMBERS } : {},
+  };
+  client.setQueryData(completenessQuery(TITLE, "tvdb:9001").queryKey, completeness);
+  client.setQueryData(seasonsQuery("tvdb", "9001", "show").queryKey, answer as never);
+  client.setQueryData(mediaSheetQuery("tvdb", "9001", "show").queryKey, { ids: { tvdb: 9001 }, owned: true, seasons: [], episodes: {} } as never);
+  if (surface === "panel") {
+    await import("./panel-seasons");
+    const node = rendererFor("saisons")!({
+      type: "saisons", follow: { title: TITLE, kind: "show", status: "acquiring", ids: { tvdb: 9001 } } as never, seasons,
+    });
+    return renderToStaticMarkup(createElement(QueryClientProvider, { client }, node));
+  }
+  const { SeasonList } = await import("./season-list");
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(SeasonList, {
+    followed: true, followTitle: TITLE, title: TITLE,
+    sheet: { ids: { tvdb: 9001 }, seasons: [], episodes: {} } as never,
+    sheetInFlight: false, failed: false, ownershipKnown: true, seasons, owned: { 1: NUMBERS }, owns: true,
+    missing: { 2: NUMBERS, 3: NUMBERS }, offCatalogue: {}, catalog: [],
+    coming: coming ? { 3: coming } : {}, comingNumbers: coming ? { 3: NUMBERS } : {},
+  })));
+}
+
+/** One season's row in what a surface drew. */
+const rowOf = (html: string, season: number) =>
+  html.split(/(?=<\w+[^>]*data-part="season")/).find((row) => new RegExp(`${i18next.t("common.season")} ${season}\\b`).test(row.replace(/<[^>]*>/g, "")))!;
+
+const SURFACES = ["sheet", "panel"] as const;
+const LINES = Object.entries(STAGES).flatMap(([name, stage]) => SURFACES.map((surface) => [name, surface, stage] as const));
+
+describe("a season on its way", () => {
+  it.each(LINES)("%s, on the %s: its step, nothing missing, no second recovery", async (_, surface, stage) => {
+    const html = await drawn(surface, stage);
+    const row = rowOf(html, 3).replaceAll("&#x27;", "'");
+
+    expect(row).not.toContain("data-grab-season");
+    expect(row).not.toContain('data-part="season/missing"');
+    expect(row).not.toContain('data-part="season/missing-list"');
+    expect(row).not.toContain('data-state="to_grab"');
+    expect(row).toMatch(new RegExp(`data-part="season/standing"[^>]*>${stage.says}<`));
+    const stopped = stage.card.ladder!.some((rung) => rung.state === "blocked");
+    expect(row).toContain(i18next.t(stopped ? "screens.media.seasonStopped" : "screens.media.seasonRequested"));
+    // THE SEASON NOTHING BRINGS stays said, and offered.
+    expect(rowOf(html, 2)).toContain("data-grab-season");
+    expect(rowOf(html, 2)).toContain('data-part="season/missing"');
+  });
+
+  it.each(SURFACES)("its ask ended with nothing filed, the %s says it missing and offers it again", async (surface) => {
+    const row = rowOf(await drawn(surface, null), 3);
+
+    expect(row).toContain("data-grab-season");
+    expect(row).toContain('data-part="season/missing"');
+  });
+});

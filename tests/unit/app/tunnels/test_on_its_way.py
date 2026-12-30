@@ -1,0 +1,151 @@
+"""What is on its way to the library: the releases taken and the journeys not ended, read together.
+
+The operator, 2026-12-30, several seasons recovering at once: seasons on their way were said missing, and each
+screen counted them its own way.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from personalscraper.app.acquisition.model import AcquisitionKey
+from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.on_its_way import NOTHING_COMING, OnItsWay
+from tests.unit.app.acquisition.follow_world import ALICE, NOW, FollowWorld, actor
+
+SHOW = AcquisitionKey.parse("tvdb:81189")
+HASH = "a" * 40
+
+
+@pytest.fixture
+def world(tmp_path: Path) -> Iterator[FollowWorld]:
+    """A followed show whose season 3 aired two episodes and season 4 one, none held.
+
+    Args:
+        tmp_path: The test's temporary directory.
+
+    Yields:
+        The world.
+    """
+    built = FollowWorld(tmp_path)
+    built.follows.create(actor(ALICE), SHOW, title="Breaking Bad", kind="show", year=2008)
+    built.settle_all()
+    built.aired(1, [(3, 1, "2026-01-01"), (3, 2, "2026-01-08"), (4, 1, "2026-02-01")])
+    try:
+        yield built
+    finally:
+        built.close()
+
+
+def _journey(world: FollowWorld, state: TunnelState, *, carried: tuple[tuple[int, int], ...] = ()) -> None:
+    """A journey of season 3's pack.
+
+    Args:
+        world: The world.
+        state: Where it stands.
+        carried: The episodes its files name, once sorted.
+    """
+    blocked = state is TunnelState.BLOCKED
+    world.app_store.tunnels.save(
+        Tunnel(
+            id=TunnelId("t"),
+            created_at=NOW,
+            updated_at=NOW,
+            info_hash=HASH,
+            media_key=SHOW.wire,
+            season=3,
+            carried=carried,
+            rung=Rung.PLEX,
+            state=state,
+            block_reason=BlockReason.PLEX_MATCH if blocked else None,
+            resumes=Resumes.HAND if blocked else None,
+            blocked_since=NOW if blocked else None,
+        )
+    )
+
+
+def _ask(world: FollowWorld, status: str) -> None:
+    """Season 3's ask, its release's torrent held.
+
+    Args:
+        world: The world.
+        status: The row's status.
+    """
+    world.grabbed(world.season_row(1, 3, status=status), HASH)
+
+
+def _figures(world: FollowWorld) -> tuple[int, int]:
+    """Season 3's count on its sheet, and the show's on the follows' list.
+
+    Args:
+        world: The world.
+
+    Returns:
+        Both.
+    """
+    seasons = {one.season: one for one in world.completeness.read(actor(ALICE), SHOW).seasons}
+    (follow,) = world.follows.read_follows(actor(ALICE))
+    assert seasons[4].on_its_way == 0
+    return seasons[3].on_its_way, follow.on_its_way
+
+
+def test_an_ask_that_took_nothing_brings_nothing(world: FollowWorld) -> None:
+    """Asked, no release taken: the season is still missing."""
+    world.season_row(1, 3)
+    assert _figures(world) == (0, 0)
+
+
+def test_a_release_taken_brings_its_season_before_its_journey_opens(world: FollowWorld) -> None:
+    """Downloading: both episodes are on their way, on the list as on the sheet."""
+    _ask(world, "grabbed")
+    assert _figures(world) == (2, 2)
+
+
+@pytest.mark.parametrize("state", [TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED])
+def test_a_journey_brings_what_its_files_name(world: FollowWorld, state: TunnelState) -> None:
+    """Sorted, the pack names one episode of the two: the other is missing."""
+    _ask(world, "grabbed")
+    _journey(world, state)
+    assert _figures(world) == (2, 2)
+    _journey(world, state, carried=((3, 1),))
+    assert _figures(world) == (1, 1)
+    (season,) = [one for one in world.completeness.read(actor(ALICE), SHOW).seasons if one.season == 3]
+    assert [one.on_its_way for one in season.episodes] == [True, False]
+
+
+def test_a_season_filed_is_on_its_way_until_the_library_counts_it(world: FollowWorld) -> None:
+    """Its ask closed at the filing and its Plex check owed: on its way, then held, never missing between."""
+    _ask(world, "done")
+    _journey(world, TunnelState.QUEUED, carried=((3, 1), (3, 2)))
+    assert _figures(world) == (2, 2)
+    world.ownership.pairs = {(3, 1), (3, 2)}
+    assert _figures(world) == (0, 0)
+
+
+@pytest.mark.parametrize("state", [TunnelState.DONE, TunnelState.CLOSED])
+def test_a_journey_ended_brings_nothing_more(world: FollowWorld, state: TunnelState) -> None:
+    """Ended, the ask still holding its torrent: what it left out is missing again."""
+    _ask(world, "grabbed")
+    _journey(world, state)
+    assert _figures(world) == (0, 0)
+
+
+def test_a_show_whose_pass_still_searches_says_what_already_comes(tmp_path: Path) -> None:
+    """One season downloading while the pass searches the next: « acquiring », never « verifying » to its end."""
+    world = FollowWorld(tmp_path)
+    try:
+        world.follows.create(actor(ALICE), SHOW, title="Breaking Bad", kind="show", year=2008)
+        world.aired(1, [(3, 1, "2026-01-01"), (4, 1, "2026-02-01")])
+        assert [one.status for one in world.follows.read_follows(actor(ALICE))] == ["verifying"]
+        _ask(world, "grabbed")
+        assert [one.status for one in world.follows.read_follows(actor(ALICE))] == ["acquiring"]
+    finally:
+        world.close()
+
+
+def test_databases_not_there_bring_nothing(tmp_path: Path) -> None:
+    """A first start reads no figure from files nothing wrote."""
+    assert OnItsWay(app_db=tmp_path / "app.db", acquire_db=tmp_path / "acquire.db").read() == NOTHING_COMING

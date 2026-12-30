@@ -461,7 +461,7 @@ def test_an_unreadable_cache_is_ignorance(world: FollowWorld) -> None:
 def test_an_unreadable_queue_reads_never_searched(world: FollowWorld) -> None:
     """The wanted rows failing: every aired episode not held reads ``unverified``, the catalogue still shown."""
     row = _followed(world)
-    world.episode(row, 1, 2, "grabbed")
+    world.episode(row, 1, 2, "available")
 
     with patch.object(_WantedSubStore, "list_for_followed", side_effect=RuntimeError("corrupt")):
         read = world.completeness.read(actor(ALICE), SHOW)

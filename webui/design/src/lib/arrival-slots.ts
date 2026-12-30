@@ -121,6 +121,19 @@ export function triageWait(card: Laddered): string | null {
   return rung?.reason ?? null;
 }
 
+/** The reason of a Plex check whose answer is somebody's to give. */
+const PLEX_ANSWER = "plex_match";
+
+/**
+ * Whether a rung waits for somebody's answer or gesture, rather than for its turn, a disk or a look at Plex.
+ *
+ * @param rung The rung.
+ * @returns True when it asks somebody something.
+ */
+export function asksSomebody(rung: { state: string; reason?: string | null }): boolean {
+  return rung.state === "waiting" && (rung.reason === PLEX_ANSWER || TRIAGE_WAITS.has(rung.reason ?? ""));
+}
+
 /** What holds a journey that nobody has to lift: it goes on by itself, and its sheet says what it waits for. */
 const HELD_UP: ReadonlySet<string> = new Set(["pipeline_paused", "medium_held"]);
 
@@ -414,8 +427,9 @@ export function tabHolding(
  * @returns The cards.
  */
 export function liveCards(queue: { inFlight: QueueCard[]; arrivals: QueueCard[]; blocked: QueueCard[] }): QueueCard[] {
-  // A CARD FILED, ITS PLEX CHECK OWED, IS NO LIVE ACQUISITION: the library holds its medium already.
-  return [...inFlightCards(queue).filter((card) => !plexCheckOwed(card)), ...stoppedCards(queue)];
+  // A FILM FILED, ITS PLEX CHECK OWED, IS NO LIVE ACQUISITION: the library holds it already. AN EPISODE OR A SEASON
+  // STILL IS ONE: the library may not have counted it yet, and its show is what is held (`season-standing.ts`).
+  return [...inFlightCards(queue).filter((card) => !plexCheckOwed(card) || card.season != null), ...stoppedCards(queue)];
 }
 
 /**

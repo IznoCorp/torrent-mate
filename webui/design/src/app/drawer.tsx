@@ -28,7 +28,7 @@ import { installDrawerDismissGesture } from "./drawer-gesture";
 import { installGroupRules } from "./drawer-rules";
 import { chooseRail, currentRail } from "./rail";
 import { registerLayer, unwindLayer } from "./layers";
-import { NAVIGATION, absentFor, opensFor, type NavigationGroup, type NavigationRow } from "./navigation";
+import { NAVIGATION, opensFor, type NavigationGroup, type NavigationRow } from "./navigation";
 import { icons } from "./icons";
 import { useRights } from "../lib/account";
 import type { Rights } from "../lib/rights";
@@ -46,7 +46,6 @@ import {
   drawerEntryCountCollapsed,
   drawerEntryLabel,
   drawerEntryDrawing,
-  drawerEntryReserved,
   drawerGroup,
   drawerGroupTitle,
   drawerHead,
@@ -65,7 +64,9 @@ import {
 function grouped(rights: Rights): { key: NavigationGroup; rows: NavigationRow[] }[] {
   const groups: { key: NavigationGroup; rows: NavigationRow[] }[] = [];
   for (const row of NAVIGATION) {
-    if (!row.group || absentFor(row, rights)) continue;
+    // WHAT AN ACCOUNT MAY NOT OPEN IS NOT IN ITS MENU, nor said to exist (operator, 2026-12-30). Nor is anything drawn
+    // before its rights are known: an entry shown, then taken away, would have said it.
+    if (!row.group || !opensFor(row, rights)) continue;
     const seen = groups.find((candidate) => candidate.key === row.group);
     if (seen) seen.rows.push(row);
     else groups.push({ key: row.group, rows: [row] });
@@ -187,29 +188,18 @@ export function NavigationDrawer(): ReactElement {
               {t(`navigation.groups.${group.key}`)}
             </p>
             {group.rows.map((row) => {
-              // A MARKED ROW CARRIES NO COUNT (F29): it would be a live number
-              // the account cannot open the page to explain.
-              // NOR IS ONE RESERVED BEFORE THE ACCOUNT HAS ANSWERED: on a slow opening every page read « Réservé ».
-              const reserved = rights.known && !opensFor(row, rights);
-              const badge = !reserved && row.badge ? row.badge() : 0;
+              const badge = row.badge ? row.badge() : 0;
               return (
                 <a
                   key={row.id}
                   href="#"
                   data-navgo={row.id}
-                  data-reserved={reserved || undefined}
                   aria-current={page === row.id ? "page" : undefined}
                   title={collapsed ? t(row.labelKey) : undefined}
-                  className={drawerEntry({ current: page === row.id, reserved, collapsed })}
+                  className={drawerEntry({ current: page === row.id, collapsed })}
                 >
                   <Icon paths={row.icon} className={drawerEntryDrawing()} />
                   <span className={drawerEntryLabel({ collapsed })}>{t(row.labelKey)}</span>
-                  {reserved ? (
-                    <span className={drawerEntryReserved({ collapsed })} data-part="shell/drawer-reserved">
-                      <Icon paths={icons.lock} className={drawerEntryDrawing()} />
-                      {t("access.reservedTag")}
-                    </span>
-                  ) : null}
                   {badge ? (
                     <span
                       className={`${drawerEntryCount()} ${collapsed ? drawerEntryCountCollapsed() : ""}`}

@@ -18,6 +18,7 @@ import { heldIdentity, identityTarget, providerAddress } from "../../lib/held-id
 import { mediaRefOf, membershipByRefQuery, membershipQuery, type Membership } from "../../lib/membership";
 import { knownCatalogue, mediaSheetQuery, type CatalogueSeason, type KnownCatalogue } from "../../lib/media-sheet";
 import { apartOf, completenessHeld, completenessQuery, heldOverTotal, seasonTally, seasonsQuery, seasonsHeld, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
+import { seasonStanding } from "../../lib/season-standing";
 import { currentStagingQuery, everyCard, queueKey, queueNow, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import { store } from "../../lib/store-access";
 import { currentRung, rungName } from "../../lib/current-rung";
@@ -52,6 +53,8 @@ const ASKED_ONCE = new Set(["request", "requestRemoved"]);
 /** A row of « Incomplets », as far as the panel reads it. */
 type IncompleteRow = {
   title: string; owned: number; aired: number; ids?: Record<string, string | number> | null; kind?: string | null;
+  /** Of those it lacks, how many something brings. */
+  onItsWay?: number;
 };
 
 export type { Follow };
@@ -598,8 +601,10 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     .slice()
     .sort((one, other) => other[0] - one[0]);
   const isFilm = follow.kind === "movie";
-  const incomplete = incompleteShow !== undefined;
-  const inLibrary = incomplete || membership.inLibrary;
+  // INCOMPLETE IS WHAT NOTHING BRINGS: with the rest on its way, « Chercher ce qui manque » searched for nothing.
+  const incomplete = incompleteShow !== undefined && seasonStanding({
+    aired: incompleteShow.aired, held: incompleteShow.owned, onItsWay: incompleteShow.onItsWay }).missing > 0;
+  const inLibrary = incompleteShow !== undefined || membership.inLibrary;
   const queue = queueNow();
   const toTake = queue.takeable.some(subject.own);
   // A WHOLE SEASON'S RECOVERY OF IT, running — the journey « Voir le parcours » opens first.

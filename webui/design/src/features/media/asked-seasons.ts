@@ -15,7 +15,8 @@
 // qBittorrent opens a tunnel with no acquisition, its card titled with the release's
 // name. Matched by the title alone, the row offered « Récupérer la saison N » while
 // that season was dispatching. Its card is the medium's by its served identity.
-import { liveCards } from "../../lib/arrival-slots";
+import { isBlock, liveCards, plexCheckOwed } from "../../lib/arrival-slots";
+import { isSetAside } from "../../lib/set-aside";
 import { ofMedium } from "../../lib/film-request";
 import { currentRung } from "../../lib/current-rung";
 import type { QueueCard } from "../../lib/engine-queue";
@@ -34,6 +35,10 @@ const SKIPPED = "skipped";
  */
 export type SeasonRecovery = {
   asked: boolean; rung: string | null;
+  /** How that rung stands: under way it is named as such, « téléchargement », never « téléchargé ». */
+  state: string;
+  /** It stopped, for a person or an outside cause: « À traiter » draws its card. */
+  stopped?: boolean;
   /** Its last search concluded and nothing is being grabbed: the row says that, not a rung it has not reached. */
   foundNothing?: boolean;
   /** The releases found all fail his profile: the row says that, never « rien trouvé » (row 616). */
@@ -45,6 +50,8 @@ export type SeasonRecovery = {
    * « En file » from it, on every device and after a reload — the browser keeps no mark of its own.
    */
   queued?: boolean;
+  /** Filed, its Plex check owed: the recovery ends once the library's count holds the season. */
+  filed?: boolean;
 };
 
 /**
@@ -62,17 +69,23 @@ export function askedSeasons(
 ): Map<number, SeasonRecovery> {
   const seasons = new Map<number, SeasonRecovery>();
   if (queue === undefined) return seasons;
-  for (const card of liveCards(queue)) {
+  // AND THE SEASONS FOUND, WAITING FOR THEIR TURN TO BE TAKEN: they stand in the list of what may be taken, and said
+  // nothing on their row for as long as the other seasons were searched (30 to 46 s, 2026-12-30).
+  const found = (queue.takeable ?? []).filter((card) => !isSetAside(card));
+  for (const card of [...found, ...liveCards(queue)]) {
     if (!ofMedium(card, title, ids) || card.season == null || card.episode != null) continue;
     const ladder = card.ladder ?? [];
     const foundNothing = card.foundNothing === true;
-    const standing = ladder.length > 0 ? ladder[currentRung(ladder, { foundNothing })].rung : REQUESTED;
+    const at = ladder.length > 0 ? ladder[currentRung(ladder, { foundNothing })] : { rung: REQUESTED, state: "done" };
+    const standing = at.rung;
     const asked = !ladder.some((rung) => rung.rung === REQUESTED && rung.state === SKIPPED);
     seasons.set(card.season, {
-      asked, rung: standing === REQUESTED ? null : standing, foundNothing,
+      asked, rung: standing === REQUESTED ? null : standing, state: at.state, foundNothing,
+      ...(isBlock(card) ? { stopped: true } : {}),
       allFiltered: card.allFiltered === true,
       ...(card.searchRefusals === undefined ? {} : { searchRefusals: card.searchRefusals }),
       queued: card.searchQueued === true,
+      ...(plexCheckOwed(card) ? { filed: true } : {}),
     });
   }
   return seasons;
