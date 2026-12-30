@@ -129,6 +129,20 @@ def posters_plex_misses(names: Iterable[str], titles: Iterable[str]) -> list[str
     return [] if any(one_spelling(name) for name in posters) else posters
 
 
+def season_posters_plex_misses(names: Iterable[str], season: int) -> list[str]:
+    """List a season's posters when Plex reads none of them: all named in French, as an earlier version did.
+
+    Args:
+        names: Plain filenames, of the show's folder and of the season's.
+        season: The season.
+
+    Returns:
+        Them; empty when there is none, or one Plex reads.
+    """
+    posters = [name for name in names if season_of_poster(name) == season]
+    return posters if all(name.lower().startswith("saison") for name in posters) else []
+
+
 def _video_stems(names: Iterable[str]) -> set[str]:
     """The names of the videos among some files, trailers left out, without their extension.
 
@@ -329,4 +343,5 @@ __all__ = [
     "own_artwork_kind",
     "posters_plex_misses",
     "season_of_poster",
+    "season_posters_plex_misses",
 ]

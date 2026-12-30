@@ -179,14 +179,15 @@ what the disk lists. HFS+ lists every name decomposed, whatever form was written
 
 An earlier version named a season's images in French (« Saison01-poster.jpg »). Plex reads none of them: of the 46
 seasons of production that have no other poster on the disk, 22 show one from its own sources and 24 none (read on
-2026-12-30). The application reads them as the season's (`core/artwork_naming.py`), and neither renames nor doubles them.
+2026-12-30). The application reads them as the season's (`core/artwork_naming.py`), and writes such a poster a second
+time under the name Plex reads (`season01-poster.jpg`, `season-specials-poster.jpg`), as an accented film's below.
 
 So the poster of an accented film is named `poster.jpg` from its scrape on. One filed under its title is written a second
-time under that name (`scraper/found_poster.py`) by the hourly retry, twenty films a pass, and Plex is told; the run
+time under that name (`scraper/found_poster.py`) by the hourly retry, twenty media a pass, and Plex is told; the run
 counts them (`posters_for_plex`). That Plex is to be told is kept in `app.db` (`owed`, « poster_untold ») from before the
 poster is written, by the retry and by a rescrape alike: Plex away, or a process killed, leaves it to a later pass, after
-an hour, three, twelve, then a day each time. Only a film Plex took the word of is counted. The copy is `poster.jpg`
-whatever the first one's ending. Nothing is renamed nor removed: a torrent may seed from the folder. Every film is
+an hour, three, twelve, then a day each time. Only a medium Plex took the word of is counted. A film's copy is `poster.jpg`
+whatever the first one's ending. Nothing is renamed nor removed: a torrent may seed from the folder. Every medium is
 looked at once a day, so one that comes back is repaired. The poster a person chose in Plex stays the one it shows.
 
 ### What left the disks

@@ -38,7 +38,7 @@ from personalscraper.indexer.destructive_journal import list_recent, read_page
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.lock import library_folder_lock
 from personalscraper.naming_patterns import CASE_RENAME_MARK, PATTERNS
-from personalscraper.scraper.found_poster import give_found_poster
+from personalscraper.scraper.found_poster import give_found_poster, give_found_season_posters
 from tests._destruction_journal import RecordingJournal
 from tests._images import jpeg
 from tests.unit.app.tunnels.test_corrected_identity import (
@@ -424,6 +424,28 @@ def test_what_an_older_tool_left_of_the_former_medium_goes_too(filed: Callable[[
 
     assert not older & set(_content(medium.now)) and mine <= set(_content(medium.now))
     assert {name: medium.kept()[name] for name in older} == {name: name.encode() for name in older}
+
+
+def test_a_corrected_show_keeps_neither_a_season_s_poster_nor_the_one_written_for_plex(
+    filed: Callable[[str], _Unrecorded],
+) -> None:
+    """Else Plex would show the former show's season for ever.
+
+    Args:
+        filed: What files a medium.
+    """
+    medium = filed("tvshow")
+    mine = jpeg(size=(60, 90), comment=b"mine")
+    (medium.folder / "season01-poster.jpg").unlink(missing_ok=True)
+    (medium.folder / "Saison01-poster.jpg").write_bytes(mine)
+    assert give_found_season_posters(medium.folder) == [medium.folder / "season01-poster.jpg"]
+    assert {"Saison01-poster.jpg", "season01-poster.jpg"} <= medium.listed()
+
+    medium.correct()
+    medium.run()
+
+    assert not [name for name, content in _content(medium.now).items() if content == mine]
+    assert mine in medium.kept().values()
 
 
 def test_a_show_two_folders_hold_is_corrected_in_both(filed: Callable[[str], _Unrecorded]) -> None:

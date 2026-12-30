@@ -1,6 +1,6 @@
 """One pass over what the library's media miss: find it, try what is due, keep the dates.
 
-It also gives a filed film whose poster Plex cannot find by its name one it can
+It also gives a filed film, or a season, whose poster Plex cannot find by its name one it can
 (:mod:`~personalscraper.scraper.found_poster`).
 
 A pass never works beside a filing, a correction or a deletion of the same folder: it holds the folder's tunnel lock
@@ -48,7 +48,7 @@ from personalscraper.lock import (
 )
 from personalscraper.logger import get_logger
 from personalscraper.owed import POSTER_UNTOLD
-from personalscraper.scraper.found_poster import give_found_poster, misses_poster
+from personalscraper.scraper.found_poster import give_found_poster, give_found_season_posters, misses_poster
 from personalscraper.written_files import media_named_by
 
 __all__ = ["OwedWork"]
@@ -238,7 +238,7 @@ class OwedWork:
         return found
 
     def _show_posters(self, reader: LibraryReader, media: _Media) -> int:
-        """Give the films whose poster Plex cannot find one it can, a few a pass, and tell Plex of each.
+        """Give the films and the seasons whose poster Plex cannot find one it can, a few a pass, and tell Plex of each.
 
         THE WORD TO PLEX IS OWED BEFORE THE POSTER IS WRITTEN: the folder shows nothing missing any more after it, and
         Plex may go away, or the process stop, before it is told. It is owed until Plex takes it.
@@ -263,7 +263,8 @@ class OwedWork:
             if medium is None:
                 continue
             try:
-                if misses_poster(medium.folder):
+                # A show may miss one season's still, and have another's to tell of.
+                if item is not None and item.kind != "show" and misses_poster(medium.folder):
                     # The disk refused it after the word was owed, or a person took it away.
                     self._owed.forget(row.medium, row.kind)
                     continue
@@ -290,7 +291,7 @@ class OwedWork:
         return told
 
     def _untold(self) -> list[OwedRow]:
-        """The films whose poster Plex is to be told of now.
+        """The media whose poster Plex is to be told of now.
 
         Returns:
             Their rows, the one that waited longest first.
@@ -305,7 +306,7 @@ class OwedWork:
     def _name_posters(self, reader: LibraryReader, media: _Media, most: int) -> None:
         """Write the posters Plex can find, what it is told of them being owed first.
 
-        Every film is looked at once a day, one just filed by every pass; a look cut short goes on at the next one.
+        Every medium is looked at once a day, one just filed by every pass; a look cut short goes on at the next one.
 
         Args:
             reader: The open index.
@@ -317,7 +318,7 @@ class OwedWork:
         whole = looked is None or now - looked >= _LOOK_EVERY_S
         named, ended = 0, True
         for item in {item.item_id: item for item in media.values()}.values():
-            if item.kind == "show" or (not whole and item.date_created < now - _LOOK_EVERY_S):
+            if not whole and item.date_created < now - _LOOK_EVERY_S:
                 continue
             medium = self._filed(reader, item)
             if medium is None:
@@ -327,9 +328,10 @@ class OwedWork:
                 break
             try:
                 assert_all_within_sandbox(self._config, medium.folder)
-                named += give_found_poster(medium.folder, holding=partial(self._owing_the_word, medium)) is not None
+                give = give_found_season_posters if item.kind == "show" else give_found_poster
+                named += bool(give(medium.folder, holding=partial(self._owing_the_word, medium)))
             except FolderBusy:
-                # One corrected since into another film waits for the index, not for this pass.
+                # One corrected since into another medium waits for the index, not for this pass.
                 ended = ended and _names_another(medium)
             except (OSError, PlaceKept, SandboxGuardError) as exc:
                 log.warning("owed.poster_not_named", folder=medium.folder.name, error=str(exc))
@@ -338,10 +340,10 @@ class OwedWork:
 
     @contextmanager
     def _owing_the_word(self, medium: OwedMedium) -> Iterator[None]:
-        """Hold a film's folder for its poster, Plex being owed the word of it from before it is written.
+        """Hold a medium's folder for its poster, Plex being owed the word of it from before it is written.
 
         Args:
-            medium: The film.
+            medium: The medium.
 
         Yields:
             Nothing.

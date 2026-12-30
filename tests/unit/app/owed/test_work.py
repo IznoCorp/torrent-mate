@@ -342,6 +342,36 @@ def test_the_filed_films_whose_poster_plex_cannot_find_are_given_one_it_can(libr
     assert len(library.slept) == 25
 
 
+def test_the_shows_whose_season_posters_are_named_in_french_are_given_ones_plex_reads(library: Library) -> None:
+    """The same pass, the same rule: the word owed first, few media a pass, and nothing the day after."""
+    item = library.index.item("Orbit", kind="show", tvdb="501", created=int(library.now - 30 * DAY))
+    library.index.episodes(item, 1, [1], folder="series/Orbit/Saison 01")
+    folder = library.root / "series" / "Orbit"
+    for season in ("Saison 01", "Saison 02"):
+        (folder / season).mkdir(parents=True)
+    for name in ("Saison01-poster.jpg", "saison02-poster.jpg"):
+        (folder / name).write_bytes(jpeg())
+    film = _accented(library, 1)
+    library.plex_takes = False
+    library.work().run()
+    row = library.row("tvshow:tvdb:501")
+    assert row is not None and row.kind == "poster_untold"
+    (folder / "Saison 03").mkdir()
+    (folder / "saison03-poster.jpg").write_bytes(jpeg())
+
+    library.now += HOUR
+    library.plex_takes = True
+    assert library.work().run()["posters_for_plex"] == 2, "one season more to give hides no word owed for the others"
+
+    assert sorted(library.plex) == sorted([folder.name, film.name])
+    assert {one.name for one in folder.glob("season*")} == {"season01-poster.jpg", "season02-poster.jpg"}
+    library.now += DAY
+    assert library.work().run()["posters_for_plex"] == 1
+    assert (folder / "season03-poster.jpg").exists()
+    library.now += DAY
+    assert "posters_for_plex" not in library.work().run()
+
+
 def test_the_whole_library_s_posters_are_looked_at_once_a_day(library: Library) -> None:
     """The look costs a listing a film: a poster that comes back is seen the day after, one just filed at once."""
     library.work().run()

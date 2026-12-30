@@ -313,11 +313,13 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
     if isinstance(raw_origin, list):
         origin_countries = [c for c in raw_origin if isinstance(c, str)]
     production_countries: list[str] = []
+    country_names: list[str] = []
     for pc in raw.get("production_countries", []) or []:
         if isinstance(pc, dict):
             code = pc.get("iso_3166_1")
             if isinstance(code, str):
                 production_countries.append(code)
+                country_names.append(str(pc.get("name") or ""))
 
     # Seasons (TV only). Provider responses give a ``seasons[*]`` block on
     # ``/tv/{id}`` with ``season_number``, ``episode_count``, ``overview``,
@@ -438,6 +440,7 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
         genre_ids=genre_ids,
         origin_countries=origin_countries,
         production_countries=production_countries,
+        production_country_names=country_names,
         primary_backdrop_url=primary_backdrop_url,
         director=director,
         directors=directors,
