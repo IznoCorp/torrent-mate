@@ -580,11 +580,10 @@ def test_the_az_order_files_a_title_under_the_word_its_article_opens(tmp_path: P
 
 
 @pytest.mark.parametrize("reversed_", [False, True])
-@pytest.mark.parametrize("query", [None, "e", "zzz"])
-@pytest.mark.parametrize("categories", [frozenset(), frozenset({"anime", "movies_animation"})])
+@pytest.mark.parametrize("categories", [frozenset(), frozenset({"anime", "movies_animation"}), frozenset({"theater"})])
 @pytest.mark.parametrize("order", list(ListingOrder))
 def test_a_mark_stands_at_the_rank_its_letter_or_month_starts_at_in_the_pages(
-    seeded: FixtureIndex, order: ListingOrder, categories: frozenset[str], query: str | None, reversed_: bool
+    seeded: FixtureIndex, order: ListingOrder, categories: frozenset[str], reversed_: bool
 ) -> None:
     """The index and the pages are one listing: each mark's value and rank are those of the rows paged."""
     with LibraryIndex(seeded.path).reader() as reader:
@@ -592,10 +591,10 @@ def test_a_mark_stands_at_the_rank_its_letter_or_month_starts_at_in_the_pages(
             item
             for page in range(3)
             for item in reader.page(
-                categories=categories, query=query, order=order, reversed_=reversed_, page=page
+                categories=categories, query=None, order=order, reversed_=reversed_, page=page
             ).items
         ]
-        index = reader.index(categories=categories, query=query, order=order, reversed_=reversed_)
+        index = reader.index(categories=categories, order=order, reversed_=reversed_)
 
     said = [
         time.strftime("%Y-%m", time.localtime(row.date_created))

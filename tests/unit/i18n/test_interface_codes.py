@@ -193,6 +193,7 @@ _REFUSAL_SENTENCES = {
     RefusalCause.EXTRAS: ("only",),
     RefusalCause.RECORDED: ("only",),
     RefusalCause.TOO_SMALL: ("only",),
+    RefusalCause.UNDERSIZED: ("kept",),
     RefusalCause.NOT_THE_SEASON: ("none",),
     RefusalCause.NOT_THE_EPISODE: ("none",),
 }
