@@ -28,6 +28,9 @@ const HELD_COPY_CAUSE = "held_copy";
 /** The cause a film's search names when no release left states a year and another film bears its title. */
 const YEAR_CAUSE = "year";
 
+/** The cause a search names for a release too few people share. */
+const SEEDERS_CAUSE = "seeders";
+
 /**
  * The sentence of each cause that says one thing whatever the profile accepts, by its cause as the server names it.
  * The language is worded apart (its sentence names the accepted set), and so is the title (it is set aside first).
@@ -61,6 +64,10 @@ const NOT_FREELEECH_CAUSE = "not_freeleech";
 
 /** The causes that are demands of the quality profile: where one refused every release, the profile is the way out. */
 const PROFILE_CAUSES: readonly string[] = [LANGUAGE_CAUSE, "resolution", "source", "codec", "track", "stereo_3d"];
+
+/** Every cause this client words, those of a replacement's search apart. */
+const KNOWN_CAUSES: ReadonlySet<string> =
+  new Set([...Object.keys(CAUSE_SENTENCES), LANGUAGE_CAUSE, TITLE_CAUSE, OVER_SIZE_CAUSE, NOT_FREELEECH_CAUSE]);
 
 /**
  * How many releases one cause refused.
@@ -220,7 +227,7 @@ function costBesideProfile(refusals: SearchRefusals | null | undefined): string 
 export function costDoorBesideProfile(
   refusals: SearchRefusals | null | undefined, t: TFunction,
 ): { label: string; setting: string } | null {
-  return doorOf(costBesideProfile(refusals), t);
+  return doorOf(refusals, "limitAndProfile", t);
 }
 
 /**
@@ -234,9 +241,13 @@ export function waitsForAPick(refusals: SearchRefusals | null | undefined): bool
   return refusals != null && countOf(refusals, YEAR_CAUSE) > 0;
 }
 
-/** The door of a cost limit: its words and its setting, null without one. */
-function doorOf(cause: string | null, t: TFunction): { label: string; setting: string } | null {
-  return cause === null ? null : { label: t(`screens.acquisition.costDoor.${cause}`), setting: COST_SETTINGS[cause] };
+/** The door of the cost limit a search's reason names: its words and its setting, null where the reason is another. */
+function doorOf(
+  refusals: SearchRefusals | null | undefined, wanted: Reason["is"], t: TFunction,
+): { label: string; setting: string } | null {
+  const reason = refusals == null ? null : reasonOf(refusals);
+  if (reason?.limit === undefined || reason.is !== wanted) return null;
+  return { label: t(`screens.acquisition.costDoor.${reason.limit}`), setting: COST_SETTINGS[reason.limit] };
 }
 
 /**
@@ -250,29 +261,74 @@ function doorOf(cause: string | null, t: TFunction): { label: string; setting: s
 export function costDoor(
   refusals: SearchRefusals | null | undefined, t: TFunction,
 ): { label: string; setting: string } | null {
-  return doorOf(costCause(refusals), t);
+  return doorOf(refusals, "limit", t);
 }
 
+/** Why a search that found releases took none, with the cost limit it names, if any. */
+type Reason = {
+  is: "betterSetAside" | "noneBetter" | "yearUnsaid" | "copyInPlace" | "limit" | "limitAndProfile" | "profile" | "sources" | "others";
+  limit?: string;
+};
+
 /**
- * The short word of a search that found releases and kept none: the ceiling or the freeleech rule where a cost limit
- * refused them, « hors profil » otherwise, and both where they share the releases.
+ * The reason that matters of a search that took nothing: THE ONE CHOICE its short word, its sentence and its door follow.
  *
- * ONE WORD for the queue's chip, the follow's card, the panel and the season's row: « hors profil » over a release
- * the size ceiling refused sent its reader to a profile that refuses nothing.
+ * Each picked by itself, a card said « pas meilleure que la version en place » beside « hors profil et au-dessus de
+ * 0,18 Gio » (dev, 2026-12-30).
+ *
+ * A better release the title's profile set aside speaks first: « none better » beside it is false, and hides the way
+ * out. Then a release that passed every demand and is no better than the copy in place: that is why nothing was taken,
+ * whatever was refused beside it. Then those kept for a person's pick, whose names state no year. The copy in place
+ * itself is nobody's refusal: it speaks only where nothing else but another film was found.
+ *
+ * @param refusals What the search stored; one of before the causes names none, and is the profile's.
+ * @returns The reason.
+ */
+function reasonOf(refusals: SearchRefusals): Reason {
+  if (countOf(refusals, BETTER_OFF_PROFILE_CAUSE) > 0) return { is: "betterSetAside" };
+  if (countOf(refusals, NOT_BETTER_CAUSE) > 0) return { is: "noneBetter" };
+  if (countOf(refusals, YEAR_CAUSE) > 0) return { is: "yearUnsaid" };
+  const beside = besideHeldCopy(refusals);
+  if (beside !== refusals && beside.rawCount <= countOf(beside, TITLE_CAUSE)) return { is: "copyInPlace" };
+  const alone = costCause(beside);
+  if (alone !== null) return { is: "limit", limit: alone };
+  const shared = costBesideProfile(beside);
+  if (shared !== null) return { is: "limitAndProfile", limit: shared };
+  // A CAUSE THIS CLIENT DOES NOT KNOW, and none at all, say what a filtered search has always said.
+  const known = beside.causes.length > 0 && beside.causes.every(({ cause }) => KNOWN_CAUSES.has(cause));
+  if (!known || offProfile(beside) > 0) return { is: "profile" };
+  return { is: soleCause(beside) === SEEDERS_CAUSE ? "sources" : "others" };
+}
+
+/** The short word of each reason that names no cost limit. */
+const REASON_WORDS: Readonly<Record<Exclude<Reason["is"], "limit" | "limitAndProfile">, string>> = {
+  betterSetAside: "surfaces.ladder.allFiltered",
+  noneBetter: "surfaces.ladder.nothingBetter",
+  yearUnsaid: "surfaces.ladder.yearUnsaid",
+  copyInPlace: "surfaces.ladder.nothingBetter",
+  profile: "surfaces.ladder.allFiltered",
+  sources: "surfaces.ladder.tooFewSources",
+  others: "surfaces.ladder.foundOthers",
+};
+
+/**
+ * The short word of a search that found releases and kept none.
+ *
+ * ONE WORD for the queue's chip, the follow's card, the panel and the season's row, of the reason their sentence says
+ * (`reasonOf`): « hors profil » over a release the size ceiling refused sent its reader to a profile that
+ * refuses nothing.
  *
  * @param refusals What the search stored, if it stored anything.
  * @param t The translation function.
  * @returns The word.
  */
 export function filteredWord(refusals: SearchRefusals | null | undefined, t: TFunction): string {
-  if (waitsForAPick(refusals)) return t("surfaces.ladder.yearUnsaid");
-  const alone = limitWord(costCause(refusals), refusals, t);
-  if (alone !== null) return alone;
-  const beside = limitWord(costBesideProfile(refusals), refusals, t);
-  if (beside !== null) return t("surfaces.ladder.filteredAndLimit", { limit: beside });
-  // A REPLACEMENT'S SEARCH: what it left matches the profile, it is no better than what is in place.
-  const noBetter = refusals != null && countOf(refusals, BETTER_OFF_PROFILE_CAUSE) === 0 && countOf(refusals, NOT_BETTER_CAUSE) + countOf(refusals, HELD_COPY_CAUSE) > 0;
-  return t(noBetter ? "surfaces.ladder.nothingBetter" : "surfaces.ladder.allFiltered");
+  if (refusals == null) return t(REASON_WORDS.profile);
+  const { is, limit } = reasonOf(refusals);
+  if (is !== "limit" && is !== "limitAndProfile") return t(REASON_WORDS[is]);
+  const said = limitWord(limit ?? null, refusals, t);
+  if (said === null) return t(REASON_WORDS.profile);
+  return is === "limit" ? said : t("surfaces.ladder.filteredAndLimit", { limit: said });
 }
 
 /**
@@ -415,11 +471,8 @@ function rowCode(season: number, episode: number | undefined): string {
  * counted: five found, three of another film, two without French says « 2 trouvées, aucune en français ». Any other
  * mix says nothing here: the card keeps today's sentence.
  *
- * A REPLACEMENT'S SEARCH THAT FOUND NOTHING BETTER SAYS SO FIRST (row 1012): the releases it counts under
- * `not_better` passed every demand of the profile, and none is scored above the copy in place. That is why nothing
- * was taken, whatever the profile refused beside them, so it is said with its own count. So are the releases kept for
- * a person's pick because no name states the year (`year`), then the copy in place found with nothing else to take
- * (`held_copy`), what refused the releases beside it said after it.
+ * WHICH REASON SPEAKS IS `reasonOf`'s, the short word's too: a replacement's search that found nothing better says so
+ * with its own count (row 1012), and the copy in place is said with what refused the releases beside it.
  *
  * @param refusals What the search stored.
  * @param t The translation function.
@@ -429,15 +482,17 @@ export function refusalVerdict(refusals: SearchRefusals, t: TFunction): string |
   if (refusals.rawCount === 0) return t("screens.acquisition.noReleaseOnTrackers");
   // COUNTED WITH NO CAUSE, by a search of before the causes: how many came back is known, and « rien trouvé » is false.
   if (refusals.causes.length === 0) return t("screens.acquisition.refused.noneKept", { count: refusals.rawCount });
-  // A BETTER ONE THE TITLE'S PROFILE SET ASIDE SPEAKS FIRST: « none better » beside it is false, and hides the way out.
-  const setAside = countOf(refusals, BETTER_OFF_PROFILE_CAUSE);
-  if (setAside > 0) return t("screens.acquisition.refused.better_off_profile.setAside", { count: setAside });
-  const notBetter = countOf(refusals, NOT_BETTER_CAUSE);
   const inPlace = countOf(refusals, HELD_COPY_CAUSE);
-  if (notBetter > 0) return t("screens.acquisition.refused.not_better.none", { count: notBetter + inPlace });
-  const yearUnsaid = countOf(refusals, YEAR_CAUSE);
-  if (yearUnsaid > 0) return t("screens.acquisition.refused.year.notStated", { count: yearUnsaid });
-  if (inPlace > 0) return heldCopyVerdict(refusals, inPlace, t);
+  switch (reasonOf(refusals).is) {
+    case "betterSetAside":
+      return t("screens.acquisition.refused.better_off_profile.setAside", { count: countOf(refusals, BETTER_OFF_PROFILE_CAUSE) });
+    case "noneBetter":
+      return t("screens.acquisition.refused.not_better.none", { count: countOf(refusals, NOT_BETTER_CAUSE) + inPlace });
+    case "yearUnsaid":
+      return t("screens.acquisition.refused.year.notStated", { count: countOf(refusals, YEAR_CAUSE) });
+    default:
+      if (inPlace > 0) return heldCopyVerdict(refusals, inPlace, t);
+  }
   const ofAnotherFilm = countOf(refusals, TITLE_CAUSE);
   if (ofAnotherFilm === refusals.rawCount) {
     return t("screens.acquisition.refused.title.anotherFilm", { count: ofAnotherFilm });
@@ -589,6 +644,18 @@ export function unconcludedSentence(
 }
 
 /**
+ * What a follow says of a search several causes refused between them, none of them alone.
+ *
+ * @param refusals What the search stored, if it stored anything.
+ * @param t The translation function.
+ * @returns The profile's sentence where the profile refused one, or where no cause is known; the short word's otherwise.
+ */
+function severalCausesSentence(refusals: SearchRefusals | null | undefined, t: TFunction): string {
+  return refusals == null || reasonOf(refusals).is !== "others" ? t("screens.acquisition.noConformRelease")
+    : t("surfaces.card.searchRefusedBare", { verdict: filteredWord(refusals, t) });
+}
+
+/**
  * What a pending follow says of its last search, from what the server serves — never one sentence for all.
  *
  * Releases exist and the profile rejects them all (`allFiltered`) wins; then a search that concluded nothing about
@@ -606,7 +673,7 @@ export function outcomeSentence(follow: Follow, t: TFunction): string {
   // ON THE CARD THE VERDICT IS A SENTENCE AMONG OTHERS (the next search follows it): it ends as one.
   const verdict = refusalSentence(follow, t);
   const refused = verdict === null ? null : t("screens.acquisition.verdictSentence", { verdict });
-  if (follow.allFiltered === true) return refused ?? t("screens.acquisition.noConformRelease");
+  if (follow.allFiltered === true) return refused ?? severalCausesSentence(follow.searchRefusals, t);
   const unconcluded = unconcludedSentence(follow, t);
   if (unconcluded !== null) return unconcluded;
   if (follow.searchInconclusive === true || follow.searches > 0) {

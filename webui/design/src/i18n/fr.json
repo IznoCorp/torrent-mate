@@ -3878,6 +3878,7 @@
       "notReleased": "pas encore sorti",
       "allFiltered": "hors profil",
       "nothingBetter": "rien de mieux",
+      "tooFewSources": "pas assez de sources",
       "filteredAndLimit": "hors profil et {{limit}}",
       "searchAwaited": "en attente d'une recherche",
       "rungsInProgress": {

@@ -47,7 +47,7 @@ function world(options: { standalone: boolean; served: string; hasWaiting: boole
   };
   vi.stubGlobal("navigator", { serviceWorker: container, userAgent: "x", platform: "x", maxTouchPoints: 0 });
   vi.stubGlobal("window", { matchMedia: () => ({ matches: options.standalone }), name: "" });
-  vi.stubGlobal("document", { addEventListener: () => {}, visibilityState: "visible" });
+  vi.stubGlobal("document", { addEventListener: () => {}, visibilityState: "visible", querySelector: () => null, querySelectorAll: () => [] });
   vi.stubGlobal("location", { reload });
   vi.stubGlobal("sessionStorage", { getItem: () => options.remembered ?? null, setItem: () => {} });
   vi.stubGlobal("setInterval", () => 0);

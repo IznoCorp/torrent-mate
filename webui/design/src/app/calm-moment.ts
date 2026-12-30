@@ -33,6 +33,16 @@ function inAField(): boolean {
 }
 
 /**
+ * Whether the page drawn holds something entered and not sent: what a form marks `data-unsent` while it does, and a new
+ * password, kept nowhere. A LIST'S FILTER IS NOT: the reload brings it back (`kept-over-reload.ts`).
+ */
+function unsentOnPage(): boolean {
+  const page = globalThis.document;
+  return page.querySelector("[data-unsent]") !== null
+    || [...page.querySelectorAll<HTMLInputElement>('input[autocomplete="new-password"]')].some((field) => field.value !== "");
+}
+
+/**
  * Whether the page may be loaded again now.
  *
  * @returns True when nothing the person is doing, or was just told, would be lost.
@@ -41,7 +51,7 @@ export function readCalm(): boolean {
   if (inAField() || readWindowOpen()) return false;
   // A MESSAGE UP says what an act came to, or offers to undo it: read before the page goes.
   if (writeUnderWay() || anyFlight() || anyActTaken() || toast?.read?.()?.shown === true) return false;
-  return !anyDraft() && (pendingEdits()?.waiting() ?? 0) === 0;
+  return !unsentOnPage() && !anyDraft() && (pendingEdits()?.waiting() ?? 0) === 0;
 }
 
 /** Does what waits if the moment is calm, or looks again later. */

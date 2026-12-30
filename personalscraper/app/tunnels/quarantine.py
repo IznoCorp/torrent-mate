@@ -43,6 +43,7 @@ from personalscraper.app.errors import AppConflict, AppForbidden, AppNotFound, R
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import hold
 from personalscraper.app.tunnels.events import StagingChanged
+from personalscraper.app.tunnels.filed_index import owe_written
 from personalscraper.app.tunnels.staging import (
     QUARANTINE_DIR,
     DestructionJournal,
@@ -408,6 +409,8 @@ class Quarantine:
                 raise AppConflict("What is kept cannot be listed.", code=RefusalCode.LIBRARY_FOLDER_UNREADABLE) from exc
         self._bus.emit(StagingChanged(media_id=entry_id))
         if done.back:
+            owe_written(self._config, [folder])
+            # The sheet reads the folder: it is right now. The list is told again once the index holds the files.
             self._bus.emit(LibraryEpisodesCorrected(source="app.tunnels.quarantine", files=len(done.back)))
             # Plex keeps the images it read: the one given back would not show over the one it replaced.
             self._told_plex(folder)
@@ -623,6 +626,7 @@ class Quarantine:
             raise WriterRunning(f"deletion of {entry_id!r} refused: its folder is held") from exc
         except OSError as exc:
             raise QuarantineUnreadable("a file on its way back could not be put in its folder") from exc
+        owe_written(self._config, [folder])
         self._bus.emit(StagingChanged(media_id=entry_id))
         return True
 

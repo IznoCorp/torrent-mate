@@ -60,6 +60,7 @@ def run(
     from personalscraper.app.owed.model import OwedContext  # noqa: PLC0415 — idem
     from personalscraper.app.owed.trailer import say_trailers_came  # noqa: PLC0415 — idem
     from personalscraper.app.owed.work import OwedWork  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.filed_index import owe_written  # noqa: PLC0415 — idem
     from personalscraper.conf.plex_scope import library_settings  # noqa: PLC0415 — idem
     from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
     from personalscraper.owed import OwedKindId  # noqa: PLC0415 — idem
@@ -73,7 +74,7 @@ def run(
     changed: list[Path] = []
 
     def _told_plex(folder: Path) -> bool:
-        """Tell Plex that a folder changed, and keep it for the pages.
+        """Tell Plex that a folder changed, owe it to the index, and keep it for the pages.
 
         Args:
             folder: The media folder.
@@ -82,6 +83,7 @@ def run(
             Whether Plex took it.
         """
         changed.append(folder)
+        owe_written(config, [folder])
         return plex is not None and plex.changed(folder)
 
     services = build_app_services(config, settings, event_bus=event_bus)
@@ -132,7 +134,7 @@ def run(
 def _tell_the_pages(config: Config, event_bus: EventBus, changed: int) -> None:
     """Have the index hold what the pass put in the folders, then tell the pages that show it.
 
-    The images wait beside the index: the supervisor applies them each hour, and a poster obtained was drawn then.
+    A poster obtained is drawn at once; the supervisor's next cycle reads each folder whole (``owe_written``).
 
     Args:
         config: Loaded configuration.

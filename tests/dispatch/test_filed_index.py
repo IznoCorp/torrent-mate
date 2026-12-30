@@ -19,7 +19,14 @@ import pytest
 from personalscraper.acquire.catalogue import CatalogueRefreshReport
 from personalscraper.app.tunnels import corrected_index, filed_index
 from personalscraper.app.tunnels.corrected_index import OwedIndex
-from personalscraper.app.tunnels.filed_index import overdue, owe_again, owing_filings, settle_filing, settle_owed
+from personalscraper.app.tunnels.filed_index import (
+    overdue,
+    owe_again,
+    owe_written,
+    owing_filings,
+    settle_filing,
+    settle_owed,
+)
 from personalscraper.app.tunnels.kernels import EngineKernels
 from personalscraper.app.tunnels.model import Tunnel, TunnelId
 from personalscraper.conf.models.config import Config
@@ -286,6 +293,59 @@ def test_a_folder_owed_again_is_owed_whole_or_what_it_already_was(config: Config
     (heat,) = [one for one in _records(config) if one["folder"] != str(folder)]
     assert heat["parts"] == ["quality"]
     assert float(str(heat["next_at"])) <= time.time()
+
+
+def test_files_put_in_a_filed_folder_owe_the_index_alone(config: Config, parts: dict[str, MagicMock]) -> None:
+    """No provider is asked again for an image; a folder owed already keeps the rest of it, in one record."""
+    folder, heat = _film(config), _film(config, "Heat (1995)", "949")
+    parts["catalogue"].return_value = CatalogueRefreshReport(failed=1)
+    _settle(config, heat, parts)
+
+    owe_written(config, [folder, folder, heat, Path(config.paths.staging_dir) / "Ran (1985)"])
+
+    records = {Path(str(one["folder"])): one for one in _records(config)}
+    assert len(_records(config)) == 2
+    assert {one: said["parts"] for one, said in records.items()} == {
+        folder: ["index", "quality"],
+        heat: ["index", "catalogue", "quality"],
+    }
+    assert all(float(str(one["next_at"])) <= time.time() for one in records.values())
+
+
+def test_files_put_beside_a_filing_at_work_are_owed_apart(config: Config, parts: dict[str, MagicMock]) -> None:
+    """The filing takes its own record away once it told the index, which may be before the act wrote."""
+    folder = _film(config)
+    parts["quality"].side_effect = lambda *_a, **_k: owe_written(config, [folder]) is None
+
+    with owing_filings(config):
+        announce_filing_begins(config.disks[0].id, folder)
+        _settle(config, folder, parts)
+
+    assert [one["parts"] for one in _records(config)] == [["index", "quality"]]
+
+
+def test_files_put_while_the_supervisor_reads_the_folder_are_owed_still(
+    config: Config, parts: dict[str, MagicMock]
+) -> None:
+    """The cycle took the record away once done: what came after its reading waited for the weekly scan."""
+    folder = _film(config)
+    owe_written(config, [folder])
+    parts["quality"].side_effect = lambda *_a, **_k: owe_written(config, [folder]) is None
+    ask = {"event_bus": EventBus(), "registry": None, "reconcile": None}
+
+    assert settle_owed(config, **ask) == 0
+    parts["quality"].side_effect = None
+    assert (settle_owed(config, **ask), _records(config)) == (1, [])
+
+
+def test_a_cycle_settles_for_a_minute_and_the_next_goes_on(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A rescrape of a whole disk owes hundreds of folders: the supervisor starts runs meanwhile."""
+    owe_written(config, [_film(config), _film(config, "Heat (1995)", "949")])
+    seconds = iter(range(0, 1000, 40))
+    monkeypatch.setattr(filed_index, "time", SimpleNamespace(time=time.time, monotonic=lambda: float(next(seconds))))
+    ask = {"event_bus": EventBus(), "registry": None, "reconcile": None}
+
+    assert [settle_owed(config, **ask), settle_owed(config, **ask)] == [1, 1]
 
 
 @pytest.mark.parametrize("entry", ["tunnel", "run"])

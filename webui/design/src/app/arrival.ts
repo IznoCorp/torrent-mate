@@ -13,6 +13,7 @@ import { bridge, redraw, resetLandingDial } from "../lib/shell-doors";
 import { reopenAddressedPanel } from "./addressed-panels";
 import { entry, loadingDone } from "./entry";
 import { onEngineBack } from "./layers";
+import { takenOverReload } from "./kept-over-reload";
 import { walk } from "./page-switch";
 import { NAVIGATION } from "./navigation";
 import { OPENING_DIALS } from "./opening-dials";
@@ -73,7 +74,7 @@ const INITIAL_STATE = {
 export function installArrival(store: Store): void {
   // THE SORT IS THE DEVICE'S: read when the document opens, never at module evaluation, so it is the choice
   // kept at this opening.
-  store.adoptState({ ...INITIAL_STATE, ...rememberedSort() });
+  store.adoptState({ ...INITIAL_STATE, ...rememberedSort(), ...takenOverReload() });
   // THE BOOT IS AN ARRIVAL TOO: every page resets its dials the way a landing
   // from elsewhere does — the feature decides what they open on, so a page
   // reached later from the bar opens where its feature says — and an address

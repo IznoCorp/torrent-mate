@@ -16,6 +16,7 @@ from personalscraper.app.library.plex_gone import PlexGone
 from personalscraper.app.owed import kinds
 from personalscraper.app.owed.episode_images import EpisodeImages
 from personalscraper.app.owed.model import Attempt, Outcome, OwedMedium
+from personalscraper.app.tunnels.filed_index import settle_owed
 from personalscraper.app.tunnels.model import Rung, RungEntry, RungState, Tunnel, TunnelId, TunnelState
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
@@ -297,3 +298,41 @@ def test_a_poster_obtained_is_in_the_index_when_the_pages_are_told(
 
     assert shown == [True]
     assert (folder / "Solaris-trailer.mp4").exists()
+
+
+def test_the_images_obtained_are_in_the_index_at_the_supervisor_s_next_cycle(
+    library: Library,  # noqa: F811 — the fixture
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Forty-eight images of a show's episodes waited for the weekly scan: no row of the outbox names one.
+
+    A try that brought some and is not over has them known too; one that brought nothing owes nothing.
+    """
+    for module in ("app.tunnels.filed_index", "dispatch.post_maintenance"):
+        monkeypatch.setattr(f"personalscraper.{module}.is_mounted", lambda _path: True)
+    folders = [library.movie(title, tmdb, age=30 * DAY)[1] for title, tmdb in (("Solaris", "593"), ("Stalker", "1398"))]
+    disk = library.config.disks[0].model_copy(update={"path": library.root})
+    library.config = library.config.model_copy(update={"disks": [disk]})
+    with library.index.conn:
+        library.index.conn.execute("UPDATE disk SET label = ?", (disk.id,))
+
+    def obtain(_context: object, medium: OwedMedium) -> Attempt:
+        """Bring an image for the first, nothing for the second."""
+        if medium.folder == folders[1]:
+            return Attempt(Outcome.NOTHING)
+        (medium.folder / "S01E01 - One-thumb.jpg").write_bytes(jpeg())
+        return Attempt(Outcome.MORE, came=True)
+
+    monkeypatch.setattr(kinds, "KINDS", (library.kind(obtain=obtain),))
+
+    def held() -> list[str]:
+        """The images the index counts."""
+        rows = library.index.conn.execute("SELECT filename FROM media_file WHERE filename LIKE '%.jpg'")
+        return [name for (name,) in rows]
+
+    _pass(library)
+    assert held() == []
+
+    assert settle_owed(library.config, event_bus=EventBus(), registry=None, reconcile=None) == 1
+
+    assert held() == ["S01E01 - One-thumb.jpg"]

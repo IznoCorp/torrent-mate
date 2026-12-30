@@ -35,7 +35,7 @@ from tenacity import (
 )
 
 from personalscraper.api._contracts import MediaType
-from personalscraper.core.artwork_naming import background_plex_reads
+from personalscraper.core.artwork_naming import SEASON_ARTWORK_RE, background_plex_reads
 from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.http_helpers import build_retry_logger, make_retryable_predicate
 from personalscraper.core.image_file import (
@@ -113,8 +113,11 @@ def _kind_from_stem(stem: str) -> str | None:
         A whitelisted ``kind`` value (subset of
         :data:`~personalscraper.indexer.outbox._ALLOWED_ARTWORK_KINDS`)
         when the stem contains a known token, otherwise ``None`` so the
-        caller can skip the outbox publish.
+        caller can skip the outbox publish. ``None`` for a season's image: a
+        show with none of its own was said to hold a poster.
     """
+    if SEASON_ARTWORK_RE.match(stem):
+        return None
     lowered = stem.lower()
     for token, kind in _KIND_BY_STEM_TOKEN:
         if token in lowered:

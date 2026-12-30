@@ -55,6 +55,7 @@
 import { askTheHost } from "../lib/platform-network";
 import { readCondition, subscribeToCondition } from "../lib/relay-condition";
 import { whenCalm } from "./calm-moment";
+import { keepOverReload } from "./kept-over-reload";
 import { alreadyInstalled, setUpdateWaiting } from "./install-state";
 
 /** What the running bundle was built from. The build injects it. */
@@ -235,6 +236,7 @@ function reloadOnce(
     rememberReload(servedBuildIdentity);
   }
   reloading = true;
+  keepOverReload();
   globalThis.location.reload();
 }
 
@@ -252,6 +254,7 @@ function reloadOnce(
 function reloadAsked(served: string): void {
   rememberReload(served);
   reloading = true;
+  keepOverReload();
   globalThis.location.reload();
 }
 

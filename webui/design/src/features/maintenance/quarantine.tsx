@@ -112,7 +112,8 @@ export function QuarantineSection(): ReactElement {
       )}
       <QueuedActs verbs={VERBS} entries={entries.map((entry) => entry.id)} />
       {entries.length === 0 ? null : (
-        <div className={`${optionList()} quarantine`} data-part="quarantine">
+        <div className={`${optionList()} quarantine`} data-part="quarantine"
+          data-unsent={going.length > 0 ? "" : undefined}>
           {entries.map((entry) => (
             <Fragment key={entry.id}>
             <button
