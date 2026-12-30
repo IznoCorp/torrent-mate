@@ -377,7 +377,7 @@ const SHOWS = new Set([
 const SHOWING = 'a, input, select, textarea, label, summary, [data-part="screen/back"], [data-part="view/switch"] *';
 
 /** What a person presses. */
-const PRESSED = 'button, a, input, select, textarea, summary, [role="button"], [role="switch"], [role="option"]';
+const PRESSED = 'button, a, input, select, textarea, summary, [role="button"], [role="option"]';
 
 /**
  * The control a person presses at an element: itself or the one it is drawn in, and never something holding others.
