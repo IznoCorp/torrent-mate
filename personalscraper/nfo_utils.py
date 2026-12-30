@@ -10,6 +10,7 @@ Also hosts the three NFO helper functions extracted from
 """
 
 import codecs
+import os
 import re
 from collections.abc import Iterable
 from pathlib import Path
@@ -487,3 +488,28 @@ def nfo_metadata_from_root(root: ET.Element) -> dict[str, Any]:
         "canonical_provider": canonical_provider,
         "ratings": ratings,
     }
+
+
+def film_runtime(movie_dir: Path) -> float | None:
+    """How long a film's sheet says it runs.
+
+    Args:
+        movie_dir: The film's folder.
+
+    Returns:
+        Its minutes; ``None`` when no sheet of it says a length.
+    """
+    try:
+        names = [one for one in os.listdir(movie_dir) if one.lower().endswith(".nfo") and not one.startswith(".")]
+        for name in own_sheet_first(movie_dir, names):
+            try:
+                said = (ET.parse(movie_dir / name).getroot().findtext("runtime") or "").strip()
+            except (ET.ParseError, LookupError, ValueError) as exc:
+                # An encoding the parser does not know raises one of the last two: that sheet says nothing.
+                log.warning("nfo_runtime_unread", folder=str(movie_dir), sheet=name, error=str(exc))
+                continue
+            if said.isdecimal() and int(said) > 0:
+                return float(said)
+    except OSError as exc:
+        log.warning("nfo_runtime_unread", folder=str(movie_dir), error=str(exc))
+    return None

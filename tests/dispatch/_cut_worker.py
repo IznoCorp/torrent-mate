@@ -84,7 +84,7 @@ def _file(order: dict[str, Any]) -> None:
     from personalscraper.config import Settings
     from personalscraper.core.event_bus import EventBus, current_correlation_id
     from personalscraper.core.sqlite import _fs_probe
-    from personalscraper.dispatch import commit_record, doubles
+    from personalscraper.dispatch import _whole, commit_record, doubles
     from personalscraper.dispatch.dispatcher import Dispatcher
     from personalscraper.dispatch.events import ItemDispatched
     from personalscraper.dispatch.media_index import MediaIndex
@@ -94,7 +94,9 @@ def _file(order: dict[str, Any]) -> None:
     real, disk = _fs_probe._is_mount_root, order["under"][0]
     # The library disk is a mounted one, a folder standing in for it or not.
     _fs_probe._is_mount_root = lambda path: path == disk or real(path)
-    doubles.seconds_of = lambda video: float(video.stat().st_size)  # a stand-in of a video lasts as long as it weighs
+    # A stand-in of a video lasts as long as it weighs.
+    doubles.seconds_of = lambda video, **_: float(video.stat().st_size)
+    _whole.played_minutes = _whole.video_minutes = lambda video: float(video.stat().st_size)
     current_correlation_id.set(str(uuid4()))
 
     notices: list[ItemDispatched] = []

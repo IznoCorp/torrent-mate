@@ -52,6 +52,7 @@ from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_wit
 from personalscraper.core.delete_permit import ALLOW, FilingBreak, ObligationsUnreadable, PermitDecision
 from personalscraper.core.event_bus import current_correlation_id
 from personalscraper.core.listed_absent import listed_absent
+from personalscraper.core.video_length import each_length_read_once
 from personalscraper.dispatch import _transfer
 from personalscraper.dispatch._identity import conflicting_ids, media_ref_from_nfo, unverified_cause
 from personalscraper.dispatch._types import (
@@ -1273,6 +1274,8 @@ def _dispatch_item(
         A :class:`DispatchResult` describing the operation.
     """
     with ExitStack() as held:
+        # The guard, the seeding, the journal and the removal go by the same lengths.
+        held.enter_context(each_length_read_once())
         hold_disk: Callable[[str, Callable[[], None]], None] | None = None
         hold_folder: Callable[[Path], None] | None = None
         if disk_lock:

@@ -98,3 +98,15 @@ def test_video_in_subdir_ignored(tmp_path: Path) -> None:
 
     assert result.passed is True
     assert result.message == ""
+
+
+def test_the_discs_of_one_film_are_one_copy_of_it(tmp_path: Path) -> None:
+    """« Title - cd1 » and « - cd2 » are one film, which Plex joins; with one missing they are two videos."""
+    movie_dir = tmp_path / "Amadeus (1984)"
+    movie_dir.mkdir()
+    (movie_dir / "Amadeus - cd1.avi").write_bytes(b"1")
+    (movie_dir / "Amadeus - cd2.avi").write_bytes(b"2")
+    assert _check(movie_dir).passed
+
+    (movie_dir / "Amadeus - cd2.avi").rename(movie_dir / "Amadeus - cd3.avi")
+    assert not _check(movie_dir).passed

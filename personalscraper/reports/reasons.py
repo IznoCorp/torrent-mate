@@ -151,6 +151,8 @@ class StepReasonCode(StrEnum):
     SCRAPE_EPISODES_NOT_RENAMED = "step.scrape.episodes_not_renamed"  # name, count
     SCRAPE_EPISODES_UNMATCHED = "step.scrape.episodes_unmatched"  # name, files: list
     SCRAPE_EPISODE_COVERAGE_UNKNOWN = "step.scrape.episode_coverage_unknown"  # name, files: list, kept as named
+    # The cause is a Piece (bonus, part, short, unread, beside); each length in minutes, absent when unknown.
+    SCRAPE_PIECE_HELD = "step.scrape.piece_held"  # name, file, cause, minutes, expected: kept as named, not filed
     SCRAPE_NAMES_ANOTHER = "step.scrape.names_another"  # name, files: list, whose names say another work, kept as named
     SCRAPE_MEDIUM_GONE = "step.scrape.medium_gone"  # name: deleted from the library meanwhile. Nothing failed.
     SCRAPE_FOLDER_UNREADABLE = "step.scrape.folder_unreadable"  # name: in the library, its folder not on the disks
@@ -213,6 +215,10 @@ class StepReasonCode(StrEnum):
     DISPATCH_REPLACE_IDENTITY_CONFLICT = "step.dispatch.replace_identity_conflict"  # name, provider, sourceId, targetId
     DISPATCH_MERGE_IDENTITY_CONFLICT = "step.dispatch.merge_identity_conflict"  # name, provider, sourceId, targetId
     DISPATCH_IDENTITY_UNVERIFIED = "step.dispatch.identity_unverified"  # name, cause: an UnverifiedCause or none
+    # The one of the two copies that could not be read to its end. Both files stay.
+    DISPATCH_LENGTH_UNREAD = "step.dispatch.length_unread"  # name, file, cause: which copy, and why
+    # The lengths in minutes. Both files stay.
+    DISPATCH_SHORTER_KEPT = "step.dispatch.shorter_kept"  # name, file: the library's, minutes, expected: its length
     DISPATCH_MERGE_LANDING_KEPT = "step.dispatch.merge_landing_kept"  # name, path: the folder holding a landing
     DISPATCH_FOLDER_UNLISTED = "step.dispatch.folder_unlisted"  # name, path: a folder that cannot be listed whole
     DISPATCH_EXISTING_COPY_UNKNOWN = "step.dispatch.existing_copy_unknown"  # name, disk
@@ -236,6 +242,9 @@ class StepReasonCode(StrEnum):
 PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
     {
         StepReasonCode.CRASHED,
+        StepReasonCode.SCRAPE_PIECE_HELD,
+        StepReasonCode.DISPATCH_LENGTH_UNREAD,
+        StepReasonCode.DISPATCH_SHORTER_KEPT,
         StepReasonCode.FOLDER_LOST,
         StepReasonCode.NOT_A_MEDIUM,
         StepReasonCode.INGEST_ORPHAN_ENTRY,

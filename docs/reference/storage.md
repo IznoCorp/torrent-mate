@@ -40,6 +40,8 @@ machine that has such a disk, and for a filesystem it does not recognise.
 
 - **Movies** (category ids `movies`, `movies_animation`, `movies_documentary`, `standup`, `theater`): when a folder
   for the same title already exists on a disk, **replace it** with the staged version.
+  Only a whole copy replaces, an episode too: a bonus, one disc of two or a video far shorter than the one held stays in
+  the staging and is said ([`pipeline-internals.md`](pipeline-internals.md)).
 - **TV shows** (`tv_shows`, `tv_shows_animation`, `tv_shows_documentary`, `anime`, `tv_programs`): when a folder
   already exists, **merge** the new episode files into it, replacing the episodes that exist. A double episode
   (`S01E05-E06`) replaces the single ones it names when it lasts long enough to hold them all, added up; otherwise, a

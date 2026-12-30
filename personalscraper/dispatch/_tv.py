@@ -19,6 +19,7 @@ from personalscraper.dispatch._item import (
     merge_transfer,
 )
 from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort, GuardVeto
+from personalscraper.dispatch._whole import shorter_merge
 from personalscraper.dispatch.commit_record import (
     Commit,
     NotBegun,
@@ -149,7 +150,7 @@ def _backup_refusal(dest: Path) -> str | None:
 
 
 def _merge_guard(staging_dir: Path, target_dir: Path) -> str | None:
-    """Skip a merge of a staged show holding a landing or unlisted, or over a backup, then apply the §7 identity guard.
+    """Skip a merge of a show holding a landing, unlisted, or over a backup, then apply the §7 and whole-work guards.
 
     Args:
         staging_dir: The staged show folder.
@@ -162,6 +163,7 @@ def _merge_guard(staging_dir: Path, target_dir: Path) -> str | None:
         _staged_tree_refusal(staging_dir)
         or _backup_refusal(target_dir)
         or merge_identity_conflict(staging_dir, target_dir)
+        or shorter_merge(staging_dir, target_dir)
     )
 
 
