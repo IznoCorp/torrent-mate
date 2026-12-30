@@ -79,6 +79,7 @@ from personalscraper.acquire._filters import (
     screen,
     season_year_window,
     states_a_year,
+    takeable_films,
     unmarked_language,
     without_shows,
 )
@@ -578,6 +579,7 @@ def rank_candidates(
         original_language=original_language,
         accepted_audio=accepted_audio,
         cost_limits=cost_limits,
+        takeable=takeable_films(media_kind, ranking.min_seeders, exclude_hashes),
     )
     # What this acquisition prefers edits the operator's ranking for it alone; the formula stays rank()'s.
     ranking = ranking_for(ranking, profile.override)
@@ -1599,6 +1601,7 @@ class GrabOrchestrator:
                 original_language=original_language,
                 accepted_audio=self._accepted_audio,
                 cost_limits=self._cost_limits,
+                takeable=takeable_films(item.kind, self._ranking.min_seeders, exclude_hashes),
             )
             return serving_trackers(
                 screened.survivors,
@@ -1812,43 +1815,55 @@ class GrabOrchestrator:
             The survivors and the causes.
         """
 
-        def cause_of(release: TrackerResult, under: QualityProfile) -> RefusalCause | None:
-            """Name what refuses a release under one profile.
+        def screened_under(asked: QualityProfile) -> Screened:
+            """Run the hard filters under one profile.
+
+            Args:
+                asked: The profile.
+
+            Returns:
+                The survivors and the causes.
+            """
+            return screen(
+                results,
+                asked,
+                item.media_ref,
+                original_language=original_language,
+                accepted_audio=self._accepted_audio,
+                cost_limits=self._cost_limits,
+                takeable=takeable_films(item.kind, self._ranking.min_seeders, exclude_hashes),
+            )
+
+        def cause_of(release: TrackerResult) -> RefusalCause | None:
+            """Name what refuses a release under the item's profile.
 
             Args:
                 release: The release.
-                under: The profile.
 
             Returns:
                 The cause; ``None`` when it is kept.
             """
             return refusal_of(
                 release,
-                under,
+                profile,
                 item.media_ref,
                 original_language=original_language,
                 accepted_audio=self._accepted_audio,
                 cost_limits=self._cost_limits,
             )
 
-        screened = screen(
-            results,
-            profile,
-            item.media_ref,
-            original_language=original_language,
-            accepted_audio=self._accepted_audio,
-            cost_limits=self._cost_limits,
-        )
+        screened = screened_under(profile)
         plain = replace(profile, min_resolution=None, override=ProfileOverride())
         if held_copy_of(item.criteria_json) is None or profile == plain:
             return screened
-        set_aside = [one for one in results if cause_of(one, profile) in _OFF_PROFILE and cause_of(one, plain) is None]
+        # Screened together: a fake is told by the other releases, whatever the profile refuses of it.
+        set_aside = [one for one in screened_under(plain).survivors if cause_of(one) in _OFF_PROFILE]
         takeable = rank(set_aside, self._ranking, exclude_hashes=exclude_hashes, media_kind=item.kind)
         better = [one for one, _score in self._above_held(item, takeable)[0]]
         if not better:
             return screened
         refusals = Counter(screened.refusals)
-        refusals.subtract(cause for one in better if (cause := cause_of(one, profile)) is not None)
+        refusals.subtract(cause for one in better if (cause := cause_of(one)) is not None)
         causes = {cause: count for cause, count in refusals.items() if count > 0}
         return replace(screened, refusals={**causes, RefusalCause.BETTER_OFF_PROFILE: len(better)})
 

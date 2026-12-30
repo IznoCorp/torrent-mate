@@ -47,6 +47,11 @@ class TestTmdb:
         raw = {"id": 990857, "title": "Le Verger Bleu", "original_language": "fr"}
         assert _tmdb_parsers.parse_media_details(raw, "tmdb").original_language == "fr"
 
+    def test_a_film_nobody_speaks_in_keeps_the_language_it_is_filed_under(self) -> None:
+        """« Flow » is filed as Latvian: TMDB is asked for its trailers in ``lv``, never in its « No Language » code."""
+        raw = {"id": 823219, "title": "Flow", "original_language": "lv", "spoken_languages": [{"iso_639_1": "xx"}]}
+        assert _tmdb_parsers.parse_media_details(raw, "tmdb").original_language == "lv"
+
     def test_an_answer_with_no_language_reads_none(self) -> None:
         """No field: unknown."""
         raw = {"id": 990857, "title": "Le Verger Bleu"}
