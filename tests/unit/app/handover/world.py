@@ -3,17 +3,15 @@
 from __future__ import annotations
 
 import os
-import shutil
 import sqlite3
 from collections.abc import Sequence
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.torrent._base import TorrentItem
-from personalscraper.app.accounts.account_repository import AccountRepository
 from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.model import Account, PlexLink
 from personalscraper.app.handover.carry import Report, apply_handover, preview_handover, verify_handover
@@ -26,7 +24,6 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.config import get_settings
 from personalscraper.core.event_bus import EventBus
-from personalscraper.core.sqlite import open_db
 from personalscraper.dispatch.media_index import MediaIndex
 
 #: The cut: what was followed from this instant on leaves.
@@ -76,7 +73,8 @@ def show(root: Path, title: str, tvdb: int, episodes: Sequence[tuple[int, int]])
     folder.mkdir(parents=True, exist_ok=True)
     name, year = title[:-7], title[-5:-1]
     (folder / "tvshow.nfo").write_text(
-        f'<tvshow><title>{name}</title><year>{year}</year><uniqueid type="tvdb" default="true">{tvdb}</uniqueid></tvshow>'
+        f"<tvshow><title>{name}</title><year>{year}</year>"
+        f'<uniqueid type="tvdb" default="true">{tvdb}</uniqueid></tvshow>'
     )
     for season, episode in episodes:
         season_dir = folder / f"Saison {season:02d}"
@@ -169,8 +167,6 @@ def _with(item: TorrentItem, **changes: Any) -> TorrentItem:
     Returns:
         The new one.
     """
-    from dataclasses import replace
-
     return replace(item, **changes)
 
 
@@ -452,6 +448,7 @@ def _side(base: Config, root: Path, scope: TorrentScope | ProductionScope, compl
                 update={"data_dir": data, "torrent_complete_dir": complete, "staging_dir": root / "staging"}
             ),
             "disks": [DiskConfig(id="medias1", path=disk, categories=[MOVIES, TV_SHOWS])],
+            "thresholds": base.thresholds.model_copy(update={"min_free_space_disk_gb": 0}),
             "torrent": TorrentConfig(active="qbittorrent", clients={"qbittorrent": entry}),
             "indexer": base.indexer.model_copy(update={"db_path": data / "library.db"}),
             "acquire": base.acquire.model_copy(update={"db_path": data / "acquire.db"}),
@@ -482,7 +479,13 @@ def build(tmp_path: Path, base: Config) -> World:
         base, tmp_path / "prod", ProductionScope(sandbox_categories=("tm-preprod",)), tmp_path / "torrents" / "complete"
     )
     for side, members in (
-        (preprod, [("account-owner", "Owner", "owner@x.test", OWNER_PLEX), ("account-guest", "Guest", "g@x.test", GUEST_PLEX)]),
+        (
+            preprod,
+            [
+                ("account-owner", "Owner", "owner@x.test", OWNER_PLEX),
+                ("account-guest", "Guest", "g@x.test", GUEST_PLEX),
+            ],
+        ),
         (prod, [("account-prod-owner", "Owner", "owner@x.test", OWNER_PLEX)]),
     ):
         app = AppStore(side.stores.app_db)
@@ -492,14 +495,4 @@ def build(tmp_path: Path, base: Config) -> World:
     return World(preprod, prod, Client("tm-preprod"))
 
 
-def copytree(source: Path, dest: Path) -> None:
-    """Copy a folder.
-
-    Args:
-        source: It.
-        dest: Where.
-    """
-    shutil.copytree(source, dest)
-
-
-__all__ = ["AFTER", "BEFORE", "CUT", "Client", "World", "build", "film", "open_db", "show"]
+__all__ = ["AFTER", "BEFORE", "CUT", "Client", "World", "build", "film", "show"]

@@ -103,7 +103,8 @@ def test_a_follow_production_holds_is_merged_and_keeps_its_own_values(world: Wor
     world.sql(
         world.prod,
         "acquire",
-        "INSERT INTO followed_series (id, media_ref_json, title, active, added_at, kind) VALUES (7, ?, 'K', 0, 5, 'show')",
+        "INSERT INTO followed_series (id, media_ref_json, title, active, added_at, kind)"
+        " VALUES (7, ?, 'K', 0, 5, 'show')",
         SHOW,
     )
 
@@ -170,7 +171,8 @@ def test_a_journey_still_running_refuses_the_run(world: World) -> None:
     world.sql(
         world.preprod,
         "acquire",
-        "INSERT INTO staging_provenance (info_hash, followed_id, grabbed_at, status) VALUES ('cccc3333', 2, ?, 'grabbed')",
+        "INSERT INTO staging_provenance (info_hash, followed_id, grabbed_at, status)"
+        " VALUES ('cccc3333', 2, ?, 'grabbed')",
         AFTER,
     )
 
@@ -323,4 +325,24 @@ def test_a_run_cut_while_it_emptied_a_folder_never_files_the_leftover(
     assert (filed / "Sight (2021).mkv").stat().st_size == 4096
     assert (filed / "Sight (2021).nfo").is_file()
     assert not folder.exists()
+    assert world.verify() == []
+
+
+def test_a_follow_with_no_file_yet_is_carried_with_what_it_waits_for(world: World) -> None:
+    """Followed since the cut and nothing arrived: production waits for it, the preprod stops asking."""
+    world.follow(2, "Kitchen", SHOW, added_at=AFTER)
+    world.sql(
+        world.preprod,
+        "acquire",
+        "INSERT INTO wanted (followed_id, media_ref_json, kind, season, episode, status, enqueued_at)"
+        " VALUES (2, ?, 'episode', 1, 1, 'searching', ?)",
+        SHOW,
+        AFTER,
+    )
+    world.index()
+
+    assert world.run().problems == []
+
+    assert world.sql(world.prod, "acquire", "SELECT season, episode, status FROM wanted") == [(1, 1, "pending")]
+    assert world.sql(world.preprod, "acquire", "SELECT active FROM followed_series") == [(0,)]
     assert world.verify() == []
