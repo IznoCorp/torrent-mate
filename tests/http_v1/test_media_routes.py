@@ -723,8 +723,10 @@ class TestReadMediaFiles:
                     "tracks": {
                         "resolution": "1080p",
                         "codec": "HEVC",
-                        "audio": [{"language": "fr", "codec": "EAC3", "channels": 6, "atmos": False}],
-                        "subtitles": [{"language": "fr", "forced": True, "external": True}],
+                        "audio": [
+                            {"language": "fr", "codec": "EAC3", "channels": 6, "atmos": False, "original": False}
+                        ],
+                        "subtitles": [{"language": "fr", "forced": True, "external": True, "original": False}],
                     },
                 },
                 {"name": "Vampyr.mkv", "sizeBytes": 1, "tracks": None},
@@ -734,7 +736,7 @@ class TestReadMediaFiles:
             "sideFiles": 4,
             "sideBytes": 1_024,
             "unread": 0,
-            "unplacedSubtitles": [{"language": None, "forced": False, "external": True}],
+            "unplacedSubtitles": [{"language": None, "forced": False, "external": True, "original": False}],
             "unplacedVideos": ["Vampyr.mkv"],
         }
         assert asked == [("read_files", MediaRef(tmdb_id=653))]

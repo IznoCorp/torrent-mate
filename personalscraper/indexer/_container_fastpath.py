@@ -89,6 +89,9 @@ WRAPPED_VIDEO_CODEC: Final = "V_MS/VFW/FOURCC"
 _LANGUAGE_IETF: Final = "LanguageIETF"
 _LANGUAGE_IETF_ID: Final = 0x22B59D
 
+#: The language MediaInfo gives a Matroska track that names none.
+_MADE_UP_LANGUAGE: Final = "en"
+
 _HDR_RESOLUTION_THRESHOLD = 2160  # 4 K and above
 _ATMOS_CHANNEL_THRESHOLD = 8
 
@@ -231,6 +234,8 @@ def extract_via_enzyme(path: Path) -> list[MediaStreamRow] | None:
             spoken = [*(mkv.audio_tracks or []), *(mkv.subtitle_tracks or [])]
             unnamed = {track.number for track in spoken if language_code(track.language) is None}
             ietf = {number: tag for number, tag in _ietf_languages(fh).items() if number in unnamed} if unnamed else {}
+            # « en » written so is what MediaInfo makes up for a language left out: that it was written is kept.
+            ietf |= {track.number: _MADE_UP_LANGUAGE for track in spoken if track.language == _MADE_UP_LANGUAGE}
     except Exception as exc:  # noqa: BLE001 — enzyme raises a wide range of parse errors
         log.debug("indexer.fastpath.enzyme_failed", path=str(path), error=str(exc), error_type=type(exc).__name__)
         return None

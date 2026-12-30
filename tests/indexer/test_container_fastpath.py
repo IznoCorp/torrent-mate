@@ -207,7 +207,10 @@ def _element(tag: str, content: bytes | str | int) -> bytes:
 
 def _track(number: int, kind: int, codec: str, *said: bytes) -> bytes:
     """One ``TrackEntry``."""
-    return _element("AE", _element("D7", number) + _element("83", kind) + _element("86", codec) + b"".join(said))
+    sound = _element("E1", _element("9F", 6)) if kind == 2 else b""
+    return _element(
+        "AE", _element("D7", number) + _element("83", kind) + _element("86", codec) + sound + b"".join(said)
+    )
 
 
 def test_the_newer_language_field_is_read_where_the_older_one_is_left_out(tmp_path: Path) -> None:
@@ -218,7 +221,8 @@ def test_the_newer_language_field_is_read_where_the_older_one_is_left_out(tmp_pa
         _track(1, 2, "A_AC3", _element(language, "fre"), _element(ietf, "fr-CA"))
         + _track(2, 2, "A_AC3", _element(ietf, "en-US"))
         + _track(3, 2, "A_AC3", _element("536E", "Anglais"))
-        + _track(4, 17, "S_TEXT/UTF8", _element(ietf, "en")),
+        + _track(4, 17, "S_TEXT/UTF8", _element(ietf, "en"))
+        + _track(5, 2, "A_AC3", _element(language, "en")),
     )
     seek = _element("53AB", bytes.fromhex("1654AE6B"))
     at = len(_element("114D9B74", _element("4DBB", seek + _element("53AC", 0))))
@@ -233,6 +237,7 @@ def test_the_newer_language_field_is_read_where_the_older_one_is_left_out(tmp_pa
         ("audio", "fre", None, None),
         ("audio", None, "en-US", None),
         ("audio", None, None, "Anglais"),
+        ("audio", "en", "en", None),  # written, where MediaInfo makes the same one up
         ("subtitle", None, "en", None),
     ]
 

@@ -279,8 +279,8 @@ class MediaStreamRow:
             ``'dvd_subtitle'``, ...); ``None`` for non-subtitle or unknown.
         title: The track's title as its container names it (``'French (France) AD'``); ``None`` when it has none.
             Stored as ``''`` then: a ``NULL`` in the table is a title nobody looked for.
-        lang_ietf: The BCP 47 tag of a Matroska track whose ``lang`` its file leaves out (``'en-US'``); ``None``
-            when it has none, or ``lang`` is written.
+        lang_ietf: The BCP 47 tag of a Matroska track whose ``lang`` its file leaves out (``'en-US'``), or writes as
+            a reader makes it up (``'en'``); ``None`` when it has none, or ``lang`` is written otherwise.
     """
 
     id: int
