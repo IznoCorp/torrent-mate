@@ -28,7 +28,7 @@ from personalscraper.i18n import format_decimal, t, t_code
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from personalscraper.app.library.misfiled import AskCountries, Listing, Why
+    from personalscraper.app.library.misfiled import AskCountries, Listing, Misfiled, Why
     from personalscraper.app.library.refiling import Move, Refiling
     from personalscraper.conf.models.config import Config
 
@@ -281,9 +281,12 @@ def _groups(
         The groups.
     """
     groups = []
-    for title, notes in (("done_title", done), ("refused_title", refused)):
+    for title, notes in (
+        (t("cli_library.recategorize.done_title"), done),
+        (t("cli_library.recategorize.refused_title"), refused),
+    ):
         if notes:
-            groups.append({"title": t(f"cli_library.recategorize.{title}"), "notes": list(notes)})
+            groups.append({"title": title, "notes": list(notes)})
     if listing is None or selected:
         return groups
     by_way: dict[tuple[str, str], list[Any]] = {}
@@ -291,17 +294,7 @@ def _groups(
         here = one.medium.folder.split("/")[0]
         by_way.setdefault((here, config.category(one.target).folder_name), []).append(one)
     for (old, new), found in sorted(by_way.items()):
-        notes = [
-            t(
-                "cli_library.recategorize.medium_line" if one.same_disk else "cli_library.recategorize.other_disk_line",
-                ref=one.medium.ref,
-                name=one.medium.title,
-                size=_size(one.medium.size_bytes),
-                disk=one.medium.disk_label,
-            )
-            + (" " + t("cli_library.recategorize.by_default") if one.by_default else "")
-            for one in found
-        ]
+        notes = [_medium_line(one) for one in found]
         total = _size(sum(one.medium.size_bytes for one in found))
         heading = t("cli_library.recategorize.way", old=old, new=new, media=len(found), size=total)
         groups.append({"title": heading, "notes": notes})
@@ -317,6 +310,29 @@ def _groups(
         ]
         groups.append({"title": t("cli_library.recategorize.unjudged_title"), "notes": notes})
     return groups
+
+
+def _medium_line(one: Misfiled) -> str:
+    """One misfiled medium in the listing.
+
+    Args:
+        one: It.
+
+    Returns:
+        Its id, title, size and disk, saying when it cannot be moved or is filed by default.
+    """
+    named: dict[str, Any] = {
+        "ref": one.medium.ref,
+        "name": one.medium.title,
+        "size": _size(one.medium.size_bytes),
+        "disk": one.medium.disk_label,
+    }
+    line = (
+        t("cli_library.recategorize.medium_line", **named)
+        if one.same_disk
+        else t("cli_library.recategorize.other_disk_line", **named)
+    )
+    return f"{line} {t('cli_library.recategorize.by_default')}" if one.by_default else line
 
 
 def _size(size_bytes: int) -> str:
@@ -345,13 +361,15 @@ def _print(payload: Mapping[str, Any]) -> None:
         typer.echo(group["title"])
         for note in group["notes"]:
             typer.echo("  " + note)
+    counts: dict[str, Any] = {
+        "moved": payload.get("media_moved", payload.get("media_to_move")),
+        "refused": payload["media_refused"],
+        "unjudged": payload["media_not_judged"],
+    }
     typer.echo(
-        t(
-            "cli_library.recategorize.summary_applied" if payload["apply"] else "cli_library.recategorize.summary_dry",
-            moved=payload.get("media_moved", payload.get("media_to_move")),
-            refused=payload["media_refused"],
-            unjudged=payload["media_not_judged"],
-        )
+        t("cli_library.recategorize.summary_applied", **counts)
+        if payload["apply"]
+        else t("cli_library.recategorize.summary_dry", **counts)
     )
 
 

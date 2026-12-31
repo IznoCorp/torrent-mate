@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Mapping
-from contextlib import closing
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -19,11 +18,11 @@ from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.library.listing import on_a_mounted_volume
 from personalscraper.conf.classifier import classify, tvdb_genres_named
-from personalscraper.core._contracts import MediaType
+from personalscraper.core import MediaType
 from personalscraper.core.media_types import MEDIA_FOLDER_DEPTH
 from personalscraper.core.path_forms import fold_text
-from personalscraper.core.sqlite import connect_read_only
 from personalscraper.indexer.library_view import parse_ids
+from personalscraper.indexer.refiled import held_files
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import glob_nfo_candidates, read_nfo_root
 from personalscraper.written_files import WrittenFiles
@@ -209,17 +208,8 @@ def filed_media(config: Config, db_path: Path) -> list[tuple[Filed, int]]:
     Returns:
         Each medium at its first folder, and the number of its folders; by title.
     """
-    with closing(connect_read_only(db_path)) as conn:
-        items = {
-            row[0]: row
-            for row in conn.execute("SELECT id, kind, title, category_id, external_ids_json FROM media_item")
-        }
-        rows = conn.execute(
-            "SELECT COALESCE(r.item_id, s.item_id), d.id, d.label, d.mount_path, d.is_mounted, p.rel_path,"
-            " f.size_bytes FROM media_file f JOIN media_release r ON r.id = f.release_id"
-            " LEFT JOIN episode e ON e.id = r.episode_id LEFT JOIN season s ON s.id = e.season_id"
-            " JOIN path p ON p.id = f.path_id JOIN disk d ON d.id = p.disk_id WHERE f.deleted_at IS NULL"
-        ).fetchall()
+    media, rows = held_files(db_path)
+    items = {row[0]: row for row in media}
     held: dict[int, dict[tuple[int, str], tuple[str, str | None, str, int]]] = {}
     for item_id, disk_id, label, mount, mounted, rel_path, size in rows:
         parts = rel_path.strip("/").split("/")[:MEDIA_FOLDER_DEPTH]

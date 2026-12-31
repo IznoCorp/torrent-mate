@@ -1,4 +1,4 @@
-"""Point the index at a media folder moved to another category of its disk.
+"""Read the index for, and point it at, a media folder moved to another category of its disk.
 
 A move cut before this step may be met by a scan, which indexes the folder where it then lies: the index holds the
 same files twice, at the former place and at the new one. They are made one again here: the FORMER row is kept, with
@@ -15,10 +15,10 @@ import time
 from collections.abc import Mapping, Sequence
 from contextlib import closing
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 from personalscraper.core.path_forms import fold_text, rebased
-from personalscraper.core.sqlite import refuse_newer_schema
+from personalscraper.core.sqlite import connect_read_only, refuse_newer_schema
 from personalscraper.core.sqlite._pragmas import apply_pragmas
 from personalscraper.indexer.migrations import MIGRATIONS_DIR
 from personalscraper.indexer.repos.item_repo import ATTR_DISPATCH_PATH
@@ -68,6 +68,81 @@ def rows_below(conn: sqlite3.Connection, disk_id: int, folder: str) -> list[tupl
         if fold_text("/".join(parts[: len(wanted)])).split("/") == wanted:
             found.append((int(path_id), rel_path, parts[len(wanted) :]))
     return found
+
+
+def held_files(db_path: Path) -> tuple[list[tuple[Any, ...]], list[tuple[Any, ...]]]:
+    """Every medium, and every live file with its holder and where it lies.
+
+    Args:
+        db_path: ``library.db``, opened read-only.
+
+    Returns:
+        The media, as ``(id, kind, title, category_id, external_ids_json)``; the files, as ``(item_id, disk_id,
+        label, mount_path, is_mounted, rel_path, size_bytes)``.
+
+    Raises:
+        sqlite3.Error: The index cannot be read.
+    """
+    with closing(connect_read_only(db_path)) as conn:
+        items = conn.execute("SELECT id, kind, title, category_id, external_ids_json FROM media_item").fetchall()
+        files = conn.execute(
+            "SELECT COALESCE(r.item_id, s.item_id), d.id, d.label, d.mount_path, d.is_mounted, p.rel_path,"
+            " f.size_bytes FROM media_file f JOIN media_release r ON r.id = f.release_id"
+            " LEFT JOIN episode e ON e.id = r.episode_id LEFT JOIN season s ON s.id = e.season_id"
+            " JOIN path p ON p.id = f.path_id JOIN disk d ON d.id = p.disk_id WHERE f.deleted_at IS NULL"
+        ).fetchall()
+    return [tuple(row) for row in items], [tuple(row) for row in files]
+
+
+def live_holders_below(db_path: Path, disk_id: int, folder: str) -> set[int | None]:
+    """Who holds the live files of a folder.
+
+    Args:
+        db_path: ``library.db``, opened read-only.
+        disk_id: Its disk.
+        folder: ``<category folder>/<media folder>``, in any spelling.
+
+    Returns:
+        The items; ``None`` among them for a file no item holds.
+
+    Raises:
+        sqlite3.Error: The index cannot be read.
+    """
+    with closing(connect_read_only(db_path)) as conn:
+        return {
+            row[0]
+            for path_id, _rel_path, _below in rows_below(conn, disk_id, folder)
+            for row in conn.execute(
+                "SELECT COALESCE(r.item_id, s.item_id) FROM media_file f"
+                " LEFT JOIN media_release r ON r.id = f.release_id"
+                " LEFT JOIN episode e ON e.id = r.episode_id LEFT JOIN season s ON s.id = e.season_id"
+                " WHERE f.path_id = ? AND f.deleted_at IS NULL",
+                (path_id,),
+            )
+        }
+
+
+def owed_payloads(db_path: Path) -> list[str | None]:
+    """What the index is still owed by its own queues: the payload of each entry not done.
+
+    Args:
+        db_path: ``library.db``, opened read-only.
+
+    Returns:
+        The payloads.
+
+    Raises:
+        sqlite3.Error: The index cannot be read.
+    """
+    with closing(connect_read_only(db_path)) as conn:
+        return [
+            row[0]
+            for row in conn.execute(
+                "SELECT payload_json FROM index_outbox WHERE status IN ('pending', 'deferred')"
+                " UNION ALL SELECT payload_json FROM pending_op WHERE replayed_at IS NULL"
+                " UNION ALL SELECT payload_json FROM repair_queue WHERE status IN ('pending', 'running')"
+            )
+        ]
 
 
 def _same_file(former: sqlite3.Row, scanned: sqlite3.Row, on_disk: Path, recorded: Sequence[int] | None) -> bool:

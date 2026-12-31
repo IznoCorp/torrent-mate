@@ -48,11 +48,11 @@ from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox
 from personalscraper.core.app_store import connect_for_write
 from personalscraper.core.path_forms import fold_text, is_same_or_under, rebased
-from personalscraper.core.sqlite import SqliteLockError, connect_read_only
+from personalscraper.core.sqlite import SqliteLockError
 from personalscraper.indexer.db import indexer_lock
 from personalscraper.indexer.destructive_journal import INTENT_PREFIX, OP_MOVE
 from personalscraper.indexer.folder_identity import names_another_medium
-from personalscraper.indexer.refiled import Unproved, rebase_folder, rows_below
+from personalscraper.indexer.refiled import Unproved, live_holders_below, owed_payloads, rebase_folder
 from personalscraper.io_utils import atomic_write_json, atomic_write_text
 from personalscraper.lock import library_folders_lock
 from personalscraper.logger import get_logger
@@ -342,25 +342,14 @@ class Refiling:
             Refused: ``shared_folder``, ``target_indexed``, ``index_owed`` or ``records_unreadable``.
         """
         try:
-            with closing(connect_read_only(self._index)) as conn:
-                for folder, code in ((move.old, Why.SHARED_FOLDER), (move.new, Why.TARGET_INDEXED)):
-                    for path_id, _rel_path, _below in rows_below(conn, move.disk_id, folder):
-                        holders = {
-                            row[0]
-                            for row in conn.execute(
-                                "SELECT COALESCE(r.item_id, s.item_id) FROM media_file f"
-                                " LEFT JOIN media_release r ON r.id = f.release_id"
-                                " LEFT JOIN episode e ON e.id = r.episode_id LEFT JOIN season s ON s.id = e.season_id"
-                                " WHERE f.path_id = ? AND f.deleted_at IS NULL",
-                                (path_id,),
-                            )
-                        }
-                        if holders - ({move.item_id, None} if folder == move.old else set()):
-                            raise Refused(code)
-                owed = conn.execute(_OWED).fetchall()
+            if live_holders_below(self._index, move.disk_id, move.old) - {move.item_id, None}:
+                raise Refused(Why.SHARED_FOLDER)
+            if live_holders_below(self._index, move.disk_id, move.new):
+                raise Refused(Why.TARGET_INDEXED)
+            owed = owed_payloads(self._index)
         except sqlite3.Error as exc:
             raise Refused(Why.RECORDS_UNREADABLE) from exc
-        if any(_names(payload, move) for (payload,) in owed):
+        if any(_names(payload, move) for payload in owed):
             raise Refused(Why.INDEX_OWED)
         self._check_owed_records(move)
 
@@ -630,13 +619,6 @@ def way_back(move: Move) -> Move:
         files={},
     )
 
-
-#: What the index is still owed, in its own database.
-_OWED: Final = (
-    "SELECT payload_json FROM index_outbox WHERE status IN ('pending', 'deferred')"
-    " UNION ALL SELECT payload_json FROM pending_op WHERE replayed_at IS NULL"
-    " UNION ALL SELECT payload_json FROM repair_queue WHERE status IN ('pending', 'running')"
-)
 
 #: Who the journal names.
 _ACTOR: Final = "recategorize"
