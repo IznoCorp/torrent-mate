@@ -490,3 +490,24 @@ def _ask(service: AcquisitionRuns, act: str, account: str, key: AcquisitionKey) 
     """
     who = actor(account)  # type: ignore[arg-type]
     return service.search(who, key) if act == "search" else service.grab(who, key, None)
+
+
+@pytest.mark.parametrize("season_first", [True, False], ids=["the season first", "the episode first"])
+def test_a_pick_for_a_season_and_one_for_its_episode_never_both_go(world: FollowWorld, season_first: bool) -> None:
+    """Two rows, one content: each pick was accepted, and the episode came twice, alone and within its season."""
+    row = _followed(world)
+    _, episode = _offered(world, row, 1, "Show S01E01 1080p-AAA")
+    other_id, other = _offered(world, row, 2, "Show S02E02 1080p-AAA")
+    world.store.wanted._conn.execute("UPDATE wanted SET season = 2 WHERE id = ?", (other_id,))
+    season_id, season = _offered(world, row, 0, "Show S01 1080p-AAA")
+    world.store.wanted._conn.execute("UPDATE wanted SET kind = 'season', episode = NULL WHERE id = ?", (season_id,))
+    first, second = (season, episode) if season_first else (episode, season)
+
+    _triggers(world).grab(actor(ALICE), SHOW, first[0])
+    with pytest.raises(AppConflict) as refused:
+        _triggers(world).grab(actor(ALICE), SHOW, second[0])
+
+    assert refused.value.code is RefusalCode.ACQUISITION_RELEASE_CHOSEN
+    # AN EPISODE OF ANOTHER SEASON is another content: it goes.
+    _triggers(world).grab(actor(ALICE), SHOW, other[0])
+    assert [job.release_id for _, job in _queued(world)] == [first[0], other[0]]

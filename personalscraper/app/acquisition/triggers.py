@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Final
 from personalscraper.acquire.domain import takes_a_pick
 from personalscraper.acquire.film_release import SEARCH_LEAD_DAYS, followed_film_can_exist
 from personalscraper.acquire.reconcile import owned_for
+from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.follow_repository import FollowAmbiguous, FollowRepository
@@ -269,17 +270,20 @@ class AcquisitionRuns:
                 the instance's own refusals.
             AppConflict: ``follow.ambiguous`` when two rows hold the key;
                 ``acquisition.release_unavailable`` when the picked release's row takes no pick;
-                ``acquisition.release_chosen`` when a release was picked for it an instant before;
+                ``acquisition.release_chosen`` when a release was picked for it, or for the season or
+                episode it overlaps, an instant before;
                 ``acquisition.held`` when the library holds what the release would bring.
         """
         release: str | None = None
         wanted_id: int | None = None
+        overlapping: tuple[int, ...] = ()
         with closing(self._open_store()) as store:
             follow = self._own(store, actor, key)
             row = store.follow.get(int(follow.id))
             if release_id is not None:
                 wanted_id, release = _picked(store, int(follow.id), key, release_id)
                 self._refuse_held(store, wanted_id, key, "" if row is None else row.shown_title)
+                overlapping = SeasonRecovery(store).overlapping(wanted_id)
         job = AcquisitionJob(
             JobKind.GRAB,
             followed_id=int(follow.id),
@@ -288,7 +292,7 @@ class AcquisitionRuns:
             release_id=None if wanted_id is None else release_id,
         )
         try:
-            return str(self._runs.ask_acquisition(actor, job).uid)
+            return str(self._runs.ask_acquisition(actor, job, overlapping=overlapping).uid)
         except ReleaseChosen as exc:
             log.info("app.acquisition.release_chosen", followed_id=job.followed_id, wanted_id=wanted_id)
             raise refuse_release_chosen(key, "" if row is None else row.shown_title) from exc

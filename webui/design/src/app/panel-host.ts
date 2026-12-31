@@ -290,7 +290,9 @@ function producePanel(kind: string, subject = ""): Promise<void> | undefined {
 
 /* A READ AN EVENT MADE STALE is asked again, and the open panel put back on it (`panel-stale-read.ts`). */
 const onScreen = {
-  open: () => (openKind === null || !isPanelOpen() ? null : { kind: openKind, subject: openSubject, named: openNamed }),
+  open: () => (openKind === null || !isPanelOpen() ? null : {
+    kind: openKind, subject: openSubject, named: openNamed, drawn: store.read().state.panelDescriptor,
+  }),
   redraw: redrawPanel,
 };
 const readStaleNeeds = followStaleReads(queryClient, onScreen);

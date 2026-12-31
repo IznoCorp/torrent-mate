@@ -41,7 +41,7 @@ const FOLLOW = { ...SHOW, status: "to_grab", owned: 0, aired: 46, nextAirDate: n
   addedAt: "2031-01-01T00:00:00Z", requesters: [{ id: "b", name: "Somebody Else" }] };
 const ROSTER = { accounts: [{ id: "c", name: "A Third", email: "", signInKind: "local", role: { id: "r", name: "R", kind: "ordinary", rights: [] } }], roles: [] };
 
-const server = { followed: true, manages: true, ladder: DOWNLOADING, journeyId: "tunnel-41" as string | null, seen: true, suggestions: [suggestion("one"), suggestion("two")], down: false };
+const server = { rights: [] as string[], followed: true, manages: true, ladder: DOWNLOADING, journeyId: "tunnel-41" as string | null, seen: true, suggestions: [suggestion("one"), suggestion("two")], down: false };
 
 /** What the network answers: the queue and the journey cut by the reader's right, as the server cuts them. */
 function served(address: string): { status: number; body: unknown } {
@@ -64,7 +64,7 @@ function served(address: string): { status: number; body: unknown } {
   if (address.includes("/decisions")) return { status: 200, body: { pending: [], settled: [] } };
   if (address.includes("/acquisition/suggestions")) return { status: 200, body: { suggestions: server.suggestions, nextCursor: null } };
   if (address.includes("/auth/me"))
-    return { status: 200, body: { id: "a", name: "Reader", email: "", role: { id: "r", kind: "ordinary", rights: [] }, forbiddenWrites: [] } };
+    return { status: 200, body: { id: "a", name: "Reader", email: "", role: { id: "r", kind: "ordinary", rights: server.rights }, forbiddenWrites: [] } };
   if (address.includes("/api/v1/acts")) return { status: 200, body: { acts: [] } };
   return { status: 200, body: [] };
 }
@@ -87,7 +87,7 @@ await import("../features/acquisition/panel-suggestion");
 await import("../features/acquisition/panel-follow");
 await import("../features/acquisition/panel-journeys");
 await import("../features/account/roster-panels");
-const { accountsQuery } = await import("../lib/account");
+const { accountQuery, accountsQuery, heldRights } = await import("../lib/account");
 
 const said: string[] = [];
 const store = createStore();
@@ -107,7 +107,7 @@ const settled = () => new Promise((done) => setTimeout(done, 30));
 beforeEach(async () => {
   doors.panel.close();
   client.clear();
-  Object.assign(server, { followed: true, manages: true, ladder: DOWNLOADING, journeyId: "tunnel-41", seen: true, down: false, suggestions: [suggestion("one"), suggestion("two")] });
+  Object.assign(server, { rights: [], followed: true, manages: true, ladder: DOWNLOADING, journeyId: "tunnel-41", seen: true, down: false, suggestions: [suggestion("one"), suggestion("two")] });
   said.length = 0;
 });
 
@@ -274,5 +274,43 @@ describe("a suggestion's panel left open", () => {
 
     expect(drawn()).toContain("Invented two");
     expect(drawn()).not.toContain("Invented one");
+  });
+});
+
+describe("the acts of a panel left open", () => {
+  // A CHOICE BEING MADE, OR A FIELD BEING FILLED, is left alone by events: these panels went on offering what the
+  // account could no longer do, and only the refusal of the tap said so (accounts play, 2026-12-31).
+  const act = { type: "actions" as const, actions: [{ text: "Do it", target: { "do-it": "1" } }] };
+  const kept = { type: "actions" as const, actions: [{ text: "See it", target: { "see-it": "1" } }] };
+  const field = { value: "typed", defaultValue: "", closest: () => ({}), matches: (one: string) => one !== "select" };
+  registerProducer("invented-choice", {
+    followsEvents: false, because: "a test's choice",
+    produce: () => ({ title: "Invented", blocs: heldRights().holds("library.delete") ? [act, kept] : [kept] }) as never,
+  });
+
+  it.each([["a choice stands", null], ["a field is being filled", field]])("go with the right, where %s", async (_where, focused) => {
+    server.rights = ["library.delete"];
+    await client.fetchQuery(accountQuery);
+    await doors.panel.produce("invented-choice", "x");
+    expect(drawn()).toContain("do-it");
+    Object.assign(document, { activeElement: focused });
+    server.rights = [];
+    tell("AccountRightsChanged");
+
+    await vi.waitFor(() => expect(drawn()).not.toContain("do-it"));
+    expect(drawn()).toContain("see-it");
+    expect(isOpen()).toBe(true);
+    Object.assign(document, { activeElement: null });
+  });
+
+  it("leaves a choice alone while every act of it stands", async () => {
+    await client.fetchQuery(accountQuery);
+    await doors.panel.produce("invented-choice", "x");
+    const before = store.read().state.panelDescriptor;
+    server.rights = ["library.delete"];
+    tell("AccountRightsChanged");
+    await settled();
+
+    expect(store.read().state.panelDescriptor).toBe(before);
   });
 });

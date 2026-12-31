@@ -17,6 +17,7 @@
 import i18next from "i18next";
 import { CancelledError } from "@tanstack/react-query";
 import { read, sharedQueryClient } from "../../lib/query-client";
+import { heldRights } from "../../lib/account";
 import { registerVerb } from "../../lib/verbs";
 import { refusalWords } from "../../lib/refusal";
 import { folderTitle } from "../../lib/titles";
@@ -108,7 +109,8 @@ function metaOf(shared: SharedFolder | undefined): "meta" | "metaShared" | "meta
  */
 function choicePanel(subject?: string): PanelDescriptor | null {
   const offered = sharedQueryClient?.getQueryData<Destination[]>(DESTINATION_READ);
-  if (!subject || offered === undefined) return null;
+  // DECIDING FOR THE PIPELINE IS A RIGHT: withdrawn while the choice stands, it leaves nothing to choose.
+  if (!subject || offered === undefined || !heldRights().holds("pipeline.control")) return null;
   const at = subject.indexOf(SEPARATOR);
   const mediaId = subject.slice(0, at);
   const folder = subject.slice(at + SEPARATOR.length);

@@ -127,6 +127,17 @@ describe("the password door", () => {
 });
 
 describe("the Plex door", () => {
+  it("says before the tap that a local account's password and role go with its link", async () => {
+    // AN ACCOUNT OF THE SAME ADDRESS IS LINKED BY THE SIGN-IN ITSELF: nothing on the gate said what it would lose.
+    network({});
+    const { restGate } = await import("./gate");
+    restGate(false);
+    const said = String(created.find((one) => one.dataset.part === "login/doors")?.textContent);
+    expect(said).toMatch(/votre mot de passe est supprimé/); // french-ok: the interface's own output, asserted
+    expect(said).toMatch(/votre rôle revient à celui de départ/); // french-ok: the interface's own output, asserted
+    expect(sent).toEqual([]);
+  });
+
   it("asks about its PIN as declared JSON, with no idempotency key", async () => {
     network({
       "/api/v1/auth/plex/start": { status: 200, body: { pinId: 42, signInUrl: "https://plex.invalid/pin" } },

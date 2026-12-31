@@ -9,11 +9,15 @@ import type { QueryClient } from "@tanstack/react-query";
 import { needsFor } from "../ui/panel/contract";
 import { addressOf, isScreenPath, withPanel } from "../lib/addresses";
 import { failureWords } from "../lib/refusal";
+import { isRequestFailure } from "../lib/query-client";
 import { liveCards } from "../lib/arrival-slots";
 import { membershipByRefQuery, refOfKey, type MediaRef, type Membership } from "../lib/membership";
 import { currentQueueQuery, type AcquisitionQueue } from "../lib/queue";
 import { layerRecordOf } from "../lib/navigation-entry";
 import { store } from "../lib/store-access";
+
+/** The status of a read the account has no right to. */
+const FORBIDDEN = 403;
 
 /* The address an addressed panel travels at — D1 read literally. The query
    says how THIS surface is being looked at, and under a screen the surface IS
@@ -115,6 +119,8 @@ export function notOpenedWords(queryClient: QueryClient, kind: string, subject: 
   const failed = needsFor(kind, subject)
     .map((required) => queryClient.getQueryState(required.queryKey))
     .find((state) => state?.status === "error");
-  if (failed === undefined) return notReopenedWords(queryClient, kind, subject);
+  // A RIGHT THE ACCOUNT LACKS names nothing of what stands there: it is answered as an address of no subject.
+  const refused = isRequestFailure(failed?.error) && failed.error.status === FORBIDDEN;
+  if (failed === undefined || refused) return notReopenedWords(queryClient, kind, subject);
   return failureWords(failed.error) ?? i18next.t("surfaces.error.body").replace(/\s+/g, " ").trim();
 }

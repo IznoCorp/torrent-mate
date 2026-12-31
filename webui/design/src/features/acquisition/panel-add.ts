@@ -46,6 +46,9 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
   if (result === undefined) return null;
   const translate = i18next.t.bind(i18next);
   const identifyingFolder = identifying();
+  // THE ACT ASKS A RIGHT, the search beneath it none of it: withdrawn while the result stands, the result is only read,
+  // and what was done already goes on being said.
+  const may = heldRights().holds(identifyingFolder ? "pipeline.control" : "acquisition.request");
   // SPENT FROM THE TAP: an ask still out is no more offered again than one the server took.
   const done = isAdded(result) || isAsking(result);
   // UNREAD, the search's own answer says it.
@@ -83,7 +86,7 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
       {
         type: "actions",
         actions: [
-          ...(held && replacementOffered(result) ? [{
+          ...(may && held && replacementOffered(result) ? [{
             // THE ELLIPSIS PROMISES THE QUESTION: nothing is asked of the server before the
             // confirmation. A replacement already asked is said so, and offered no second time.
             text: translate(replacing ? "panels.add.replacementAsked" : "panels.add.replace"),
@@ -91,7 +94,7 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
             desactive: replacing,
             target: { replace: position },
           }] : []),
-          ...(held || unread ? [] : [{
+          ...(held || unread || (!may && !done && !followed && request === null) ? [] : [{
             // ONE DERIVATION: the add SCREEN draws the same word on its own
             // rows, so `addVerb` answers both (§13).
             text: followed ? followedWords(result)

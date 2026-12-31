@@ -14,8 +14,8 @@ const FAILED_REST_MS = 60_000;
 
 /** The panel on screen, as its host knows it. */
 export type OpenPanel = {
-  /** What is open, and what it named when it was drawn (`namedBy`); null when nothing is open. */
-  readonly open: () => { kind: string; subject: string; named?: string | null } | null;
+  /** What is open, what it named when it was drawn (`namedBy`) and what was drawn; null when nothing is open. */
+  readonly open: () => { kind: string; subject: string; named?: string | null; drawn?: unknown } | null;
   /** Draws the open panel again from the cache. */
   readonly redraw: () => void;
 };
@@ -95,6 +95,18 @@ export function followStaleReads(queryClient: QueryClient, host: OpenPanel): (ki
   return readStaleNeeds;
 }
 
+/**
+ * What a drawn panel offers to do: every act's target, wherever it stands in it.
+ *
+ * @param drawn The panel's description, or a part of it.
+ * @returns The targets, as text.
+ */
+function actsOf(drawn: unknown): string[] {
+  if (typeof drawn !== "object" || drawn === null) return [];
+  const own = "target" in drawn && drawn.target ? [JSON.stringify(drawn.target)] : [];
+  return [...own, ...Object.values(drawn).flatMap(actsOf)];
+}
+
 /** The first status of a server's own failure: under it, the server answered about the read itself. */
 const SERVER_FAILURE = 500;
 
@@ -109,6 +121,9 @@ const SERVER_FAILURE = 500;
  * panel observes it, it cannot be removed: it is then read as nothing. One that met no answer (the network,
  * a server that failed) proves nothing, and the panel stays.
  *
+ * AN ACT THE RIGHT TOOK AWAY LEAVES AT ONCE, even from a panel events leave alone, a choice or a field being filled in
+ * it: what was being chosen or written there could only be refused.
+ *
  * @param queryClient The cache the producers read.
  * @param host The panel on screen.
  * @param close Closes it, and says why.
@@ -119,6 +134,8 @@ export async function standAgain(queryClient: QueryClient, host: OpenPanel, clos
   const refused = new Set<string>();
   const held = <Result>(key: readonly unknown[]) =>
     (refused.has(hashKey(key)) ? undefined : queryClient.getQueryData<Result>(key as unknown[]));
+  // WHAT IS ON SCREEN, not what the cache would draw: the account may have been read again before the event came.
+  const offered = actsOf(asked.drawn);
   // Whether each was answered, a refusal being an answer.
   const askAgain = (reads: readonly PanelNeed[]) => Promise.all(reads.map(async (required) => {
     try {
@@ -137,6 +154,9 @@ export async function standAgain(queryClient: QueryClient, host: OpenPanel, clos
   const open = host.open();
   if (unknown || open?.kind !== asked.kind || open.subject !== asked.subject) return;
   const hidden = asked.named != null && namedBy(asked.kind, asked.subject, { held }) === null;
-  if (hidden || (producerFor(asked.kind)?.(asked.subject, { held }) ?? null) === null) close();
+  const drawn = producerFor(asked.kind)?.(asked.subject, { held }) ?? null;
+  const offers = new Set(actsOf(drawn));
+  if (hidden || drawn === null) close();
+  else if (offered.some((act) => !offers.has(act))) host.redraw();
   else if (followsEvents(asked.kind) && !isTypingInPanel()) host.redraw();
 }

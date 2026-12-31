@@ -103,6 +103,23 @@ class SeasonRecovery:
                 return row
         return None
 
+    def overlapping(self, wanted_id: int) -> tuple[int, ...]:
+        """The other rows whose release would bring what this one's would: a season's episodes, an episode's season.
+
+        Args:
+            wanted_id: The row.
+
+        Returns:
+            Their ids, whatever their status; none for a film.
+        """
+        item = self._store.wanted.get(wanted_id)
+        if item is None or item.season is None:
+            return ()
+        rows = self._store.wanted.list_for_followed(
+            item.followed_id, kind="episode" if item.kind == "season" else "season"
+        )
+        return tuple(row.id for row in rows if row.id is not None and row.season == item.season)
+
     def absorb_if_covered(self, item: WantedItem, *, event_bus: EventBus, door: str) -> bool:
         """Absorb an episode row into the open season wanted covering it, if one does.
 

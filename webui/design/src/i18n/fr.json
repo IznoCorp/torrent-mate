@@ -2780,7 +2780,7 @@
         },
         "local": {
           "value": "Mot de passe",
-          "line": "Compte local : votre adresse e-mail n'est pas un utilisateur du serveur Plex. Votre mot de passe se change ci-dessous. Si cette adresse rejoint le serveur Plex, vous entrerez avec Plex et ce mot de passe ne servira plus."
+          "line": "Compte local : votre adresse e-mail n'est pas un utilisateur du serveur Plex. Votre mot de passe se change ci-dessous. Si cette adresse rejoint le serveur Plex, votre première entrée avec Plex liera ce compte : vous n'entrerez plus que par Plex, ce mot de passe sera supprimé et votre rôle reviendra à celui de départ."
         }
       },
       "password": {
@@ -3405,7 +3405,7 @@
       "plexPending": "En attente de Plex : confirmez la connexion dans la page Plex qui vient de s'ouvrir.",
       "plexReopen": "Rouvrir la page Plex",
       "plexCancel": "Annuler",
-      "doors": "Compte lié à Plex : entrez avec Plex. Compte local : entrez avec votre adresse e-mail et votre mot de passe."
+      "doors": "Compte lié à Plex : entrez avec Plex. Compte local : entrez avec votre adresse e-mail et votre mot de passe. Attention : si votre compte Plex a la même adresse, entrer avec Plex lie les deux. Ensuite, vous n'entrez plus que par Plex : votre mot de passe est supprimé et votre rôle revient à celui de départ. Seul le propriétaire du serveur Plex garde les siens."
     },
     "accounts": {
       "accounts": "Les comptes",
@@ -4404,6 +4404,7 @@
     "followEndedHeld": "Ce média n’est plus suivi : votre médiathèque le contient.",
     "followEndedAsked": "Ce média n’est plus suivi, mais sa demande est toujours dans Acquisition.",
     "followEnded": "Ce média n’est plus suivi.",
+    "dialogWithdrawn": "Vos droits ont changé : cette confirmation s'est fermée, rien n'a été fait.",
     "panelWithdrawn": "Vos droits ont changé : ce panneau n'est plus accessible.",
     "panelNotReopened": "Ce panneau ne se rouvre pas depuis l’adresse : ouvrez-le depuis sa carte.",
     "appearance": {

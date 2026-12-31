@@ -11,12 +11,16 @@
 // line, and both raise the same shared scrim: a commit landing a frame later
 // would clear the scrim out from under the dialog. Flushing keeps the ordering
 // every caller already relies on.
+import i18next from "i18next";
 import { flushSync } from "react-dom";
 
 import { registerLayer, unwindLayer } from "./layers";
 import type { DialogDescriptor } from "../ui/dialog/contract";
 import { store } from "../lib/store-access";
-import { bridge, fillDialogDoor } from "../lib/shell-doors";
+import { bridge, fillDialogDoor, toast } from "../lib/shell-doors";
+import { accountQuery, heldRights } from "../lib/account";
+import { sharedQueryClient } from "../lib/query-client";
+import { RIGHTS, type Right } from "../lib/rights";
 
 declare global {
   interface Window {
@@ -25,6 +29,8 @@ declare global {
       open: (descriptor: DialogDescriptor) => void;
       close: (pop?: boolean) => void;
       isOpen: () => boolean;
+      /** Closes it, and says why, once a right the account held as it opened is gone. */
+      standAgain?: () => void;
     };
   }
 }
@@ -36,7 +42,33 @@ function isOpen(): boolean {
   return store.read().state.dialogOpen === true;
 }
 
+/** What the account held as the confirmation on screen opened. */
+let heldAtOpening: readonly Right[] = [];
+
+/** The rights the account holds now. */
+const rightsNow = (): readonly Right[] => RIGHTS.filter(heldRights().holds);
+
+/**
+ * Reads the account again, one of its rights having moved, and closes the confirmation where one is gone.
+ *
+ * WHICH RIGHT A CONFIRMATION ASKS is the act's own matter, and it says none here: one lost closes it, rather than leave
+ * a button that can only be refused. A right gained changes nothing of it.
+ */
+async function standAgain(): Promise<void> {
+  if (!isOpen() || sharedQueryClient === undefined) return;
+  try {
+    await sharedQueryClient.fetchQuery({ ...accountQuery, staleTime: 0 });
+  } catch {
+    // NO ANSWER PROVES NOTHING: the confirmation stays, and the server judges its act.
+    return;
+  }
+  if (!isOpen() || heldAtOpening.every(heldRights().holds)) return;
+  closeDialog();
+  toast?.show({ message: i18next.t("navigation.dialogWithdrawn") });
+}
+
 function openDialog(descriptor: DialogDescriptor): void {
+  heldAtOpening = rightsNow();
   // The layer first, the history entry second — `openPanel`'s own order.
   flushSync(() =>
     store.write({ dialogDescriptor: descriptor, dialogOpen: true }),
@@ -65,7 +97,7 @@ function closeDialog(pop?: boolean): void {
 }
 
 export function installDialogHost(): void {
-  dialog = { open: openDialog, close: closeDialog, isOpen };
+  dialog = { open: openDialog, close: closeDialog, isOpen, standAgain: () => void standAgain() };
   fillDialogDoor(dialog);
   // ON THE LADDER, as a registration. What Back does with that rung is B-229
   // and lands in its own commit; being ASKABLE is this one's.
